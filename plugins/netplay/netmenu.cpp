@@ -1,0 +1,419 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "session.hpp"
+
+#include <cstring>
+#include <vector>
+
+namespace riftwii::lobby {
+namespace {
+
+enum Action { None, Host, Join, Watch, Code, Address, EditCode, EditIp, EditPort, Seats, Connect,
+              Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree };
+
+struct Target {
+    Action action;
+    int left, top, width, height;
+};
+
+class Screen {
+public:
+    Screen(const rwp_screen_info& info, rwp_netplay_request& request)
+        : view(info), left(info.safe_x + 6), width(info.safe_w - 12), title(request.title) {
+        session.init(request);
+        commands.reserve(96);
+        labels.reserve(96);
+        targets.reserve(12);
+    }
+
+    bool loop();
+
+private:
+    Session session;
+    rwp_screen_info view;
+    int left, width;
+    std::string title;
+    std::vector<rwp_draw> commands;
+    std::vector<std::string> labels;
+    std::vector<Target> targets;
+    unsigned focus = 0;
+    bool use_code = false;
+    char code[7]{}, ip[16]{}, port[6]{};
+
+    rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
+        commands.emplace_back();
+        auto& command = commands.back();
+        command.kind = kind;
+        command.x = x;
+        command.y = y;
+        command.w = wide;
+        command.h = high;
+        command.alpha = 255;
+        return command;
+    }
+
+    void text(int x, int y, int wide, const std::string& label, int size = 17,
+              unsigned colour = RWP_COLOR_INK, int lines = 0) {
+        labels.push_back(label);
+        auto& command = draw(RWP_DRAW_TEXT, lines ? x : x + wide / 2, y, wide, lines);
+        command.align = lines ? RWP_ALIGN_LEFT : RWP_ALIGN_CENTER;
+        command.text = labels.back().c_str();
+        while (!lines && size > 12 && host().text_width(command.text, size) > wide) --size;
+        command.size = size;
+        command.color = colour;
+    }
+
+    void button(Action action, int x, int y, int wide, int high, const std::string& label, bool primary = false) {
+        const bool lit = action != None && targets.size() == focus;
+        if (action != None) targets.push_back({action, x, y, wide, high});
+        if (high >= 55 || primary || action == None) {
+            draw(RWP_DRAW_CARD, x, y, wide, high).flags = (lit ? RWP_LIT : 0) | (primary ? RWP_PRIMARY : 0);
+        } else {
+            draw(RWP_DRAW_SKIN, x, y, wide, high).arg = lit ? RWP_SKIN_PILL_LIT : RWP_SKIN_PILL;
+        }
+        const int size = high >= 55 ? 24 : 17;
+        text(x + 9, y + (high - size) / 2 - 1, wide - 18, label, size, action ? RWP_COLOR_INK : RWP_COLOR_INK_SOFT);
+    }
+
+    void choice(Action action, int x, int y, int wide, int high, const std::string& label,
+                const std::string& detail, bool primary = false) {
+        const bool lit = targets.size() == focus;
+        targets.push_back({action, x, y, wide, high});
+        draw(RWP_DRAW_CARD, x, y, wide, high).flags = (lit ? RWP_LIT : 0) | (primary ? RWP_PRIMARY : 0);
+        text(x + 18, y + 12, wide - 36, label, 24, RWP_COLOR_INK, 1);
+        text(x + 18, y + 44, wide - 36, detail, 15, RWP_COLOR_INK_SOFT, 1);
+    }
+
+    void prompt(unsigned key, const char* label) {
+        auto& command = draw(RWP_DRAW_PROMPT);
+        command.arg = key;
+        command.text = label;
+    }
+
+    void hub();
+    void join(uint32_t now);
+    void room(uint32_t now);
+    void frame(uint32_t now);
+    void act(Action action, uint32_t now);
+    void connect();
+    Action input(const rwp_input& keys);
+};
+
+void Screen::hub() {
+    const int column = view.widescreen ? width * 56 / 100 : width;
+    text(left, 88, width, title, 23, RWP_COLOR_ACCENT);
+    choice(Host, left, 135, column, 76, tr("Host a room"),
+           tr("Open a room on this Wii. Friends join you."), true);
+    choice(Join, left, 224, column, 76, tr("Join a room"),
+           tr("Play in a friend's room."));
+    choice(Watch, left, 313, column, 76, tr("Watch"),
+           tr("See a friend's game. Your controllers stay off."));
+    if (view.widescreen) {
+        const int start = left + column + 16;
+        const int wide = width - column - 16;
+        draw(RWP_DRAW_CARD, start, 135, wide, 254);
+        text(start + 14, 159, wide - 28, tr("Netplay"), 24, RWP_COLOR_ACCENT);
+        text(start + 20, 209, wide - 40, tr("Play a game with other Wiis on your network."), 18, RWP_COLOR_INK, 3);
+        text(start + 20, 293, wide - 40, tr("Use the same game and revision as the host."), 17, RWP_COLOR_INK_SOFT, 4);
+    }
+}
+
+void Screen::join(uint32_t now) {
+    const int half = width / 2 - 5;
+    button(Code, left, 87, half, 46, tr("Room code"), use_code);
+    button(Address, left + half + 10, 87, half, 46, tr("Host address"), !use_code);
+    if (use_code) {
+        const int cell = width / 6;
+        targets.push_back({EditCode, left, 145, width, 51});
+        for (int index = 0; index < 6; ++index) {
+            const int x = left + cell * index;
+            draw(RWP_DRAW_CARD, x + 3, 145, cell - 6, 51).flags = focus == 2 ? RWP_LIT : 0;
+            text(x, 155, cell, index < static_cast<int>(std::strlen(code)) ? std::string(1, code[index]) : "-", 24);
+        }
+    } else {
+        button(EditIp, left, 145, width - 148, 51, ip[0] ? ip : tr("Type the host's address"));
+        button(EditPort, left + width - 138, 145, 138, 51, port[0] ? port : std::string(tr("Port")) + " 53790");
+    }
+    const unsigned seats = session.identity.members[0].seats;
+    if (seats) button(Seats, left, 206, half, 40, std::string(tr("Controllers on this Wii")) + ": " + std::to_string(seats));
+    else text(left, 215, half, tr("Watch only"));
+    button(Connect, left + half + 10, 206, half, 40, tr("Connect"), true);
+    text(left, 253, width, tr("Rooms on your home network"), 17, RWP_COLOR_ACCENT);
+    // Rooms that stopped announcing drop out, and the rest close up the gap.
+    int shown = 0;
+    for (unsigned index = 0; index < 3; ++index) {
+        const Nearby& item = session.nearby[index];
+        if (!item.endpoint.ip || now - item.seen >= timeout_ms) continue;
+        button(static_cast<Action>(NearbyOne + index), left, 277 + shown * 41, width, 37, item.label);
+        ++shown;
+    }
+    // Without the search port (another program holds it) a typed address
+    // still works.
+    const char* empty = session.discovery >= 0 ? tr("Looking for rooms...")
+                                               : tr("Can't look for rooms here. Type the host's address.");
+    if (!shown) text(left, 290, width, empty, 16, RWP_COLOR_INK_SOFT);
+    prompt(RWP_KEY_PLUS, tr("Connect"));
+}
+
+void Screen::room(uint32_t now) {
+    const Packet& roster = session.room.roster;
+    const int column = width * 56 / 100;
+    const int right = left + column + 10;
+    const int side = width - column - 10;
+    draw(RWP_DRAW_CARD, left, 82, column, 78);
+    text(left + 8, 94, column - 16, title, 20);
+    text(left + 8, 126, column - 16, std::string(tr("Room code")) + ": " +
+         (session.published.empty() ? tr("Coming soon") : session.published), 16, RWP_COLOR_INK_SOFT);
+    draw(RWP_DRAW_CARD, right, 82, side, 78);
+    const bool internet = session.hosting && !host().background_running() && session.external[0];
+    std::string endpoint = address(session.server.ip, session.server.port);
+    if (session.hosting) endpoint = internet ? std::string(session.external) + ":" + std::to_string(session.port)
+                                             : address(roster.members[0].ip.get(), session.port);
+    text(right + 6, 87, side - 12, session.hosting ? tr("This Wii's address") : tr("Host address"), 15);
+    text(right + 6, 110, side - 12, endpoint, 19, RWP_COLOR_ACCENT);
+    if (session.hosting && !internet) text(right + 5, 137, side - 10, tr("Home network only"), 14);
+
+    constexpr unsigned colours[] = {0x2472ceff, 0xd03f46ff, 0x228553ff, 0xbc7515ff};
+    unsigned member = 0, controller = 0;
+    for (unsigned seat = 0; seat < 4; ++seat) {
+        const int top = 170 + seat * 45;
+        draw(RWP_DRAW_CARD, left, top, column, 41);
+        auto& badge = draw(RWP_DRAW_RECT, left + 6, top + 5, 34, 31);
+        badge.color = colours[seat];
+        badge.arg = 1;
+        text(left + 6, top + 10, 34, "P" + std::to_string(seat + 1), 16, 0xffffffff);
+        while (member < roster.count && controller >= roster.members[member].seats) {
+            ++member;
+            controller = 0;
+        }
+        if (member == roster.count) {
+            text(left + 44, top + 10, column - 52, tr("Open"), 16, RWP_COLOR_INK_SOFT);
+            continue;
+        }
+        const auto& player = roster.members[member];
+        const unsigned self = session.hosting ? 0 : roster.recipient;
+        // The host's row shows the host's ping as each guest measured it; a
+        // guest sees its own ping to the host on the host's row.
+        const unsigned ping = member ? player.ping.get() : roster.members[roster.recipient].ping.get();
+        std::string name = player.name;
+        if (!member) name += std::string("  (") + tr("Host") + ")";
+        text(left + 44, top + 1, column - 135, name, 16, RWP_COLOR_INK, 1);
+        text(left + 44, top + 21, column - 135, std::string(roster.cube ? tr("Controller") : tr("Wii Remote")) +
+             " " + std::to_string(++controller), 14, RWP_COLOR_INK_SOFT, 1);
+        if (member == self) {
+            text(left + column - 90, top + 11, 84, tr("This Wii"), 14, RWP_COLOR_ACCENT);
+            continue;
+        }
+        for (int bar = 0; bar < 3; ++bar) {
+            const int height = 6 + bar * 5;
+            draw(RWP_DRAW_RECT, left + column - 86 + bar * 6, top + 28 - height, 4, height).color =
+                ping < static_cast<unsigned>(240 - bar * 90) ? RWP_COLOR_ACCENT : RWP_COLOR_FIELD;
+        }
+        text(left + column - 65, top + 11, 60, std::to_string(ping) + " ms", 14);
+    }
+    std::string watchers = std::string(tr("Watchers")) + ": " + std::to_string(watching(roster));
+    for (unsigned index = 1; index < roster.count; ++index) {
+        if (!roster.members[index].seats) watchers += std::string("  ") + roster.members[index].name;
+    }
+    draw(RWP_DRAW_CARD, left, 351, column, 46);
+    text(left + 6, 363, column - 12, watchers, 16);
+    const bool edit = session.hosting && session.page == Page::Room;
+    const char* feel = roster.slack == 2 ? tr("Quick") : roster.slack == 4 ? tr("Normal") : tr("Smooth");
+    button(edit ? Controls : None, right, 170, side, 40, std::string(tr("Controls")) + ": " + feel);
+    button(edit ? Seats : None, right, 215, side, 40, std::string(tr("Controllers on this Wii")) + ": " +
+           std::to_string(roster.members[roster.recipient].seats));
+    button(edit ? Allow : None, right, 260, side, 40, std::string(tr("Allow watchers")) + ": " +
+           (roster.watchers ? tr("On") : tr("Off")));
+    const bool ready = playable(roster);
+    text(right + 4, 307, side - 8, tr("Same game / Same mods"), 15, RWP_COLOR_ACCENT);
+    text(right + 4, 326, side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
+    if (session.page == Page::Starting) {
+        text(right + 5, 356, side - 10, tr("Getting everyone ready..."), 16, RWP_COLOR_INK, 2);
+    } else if (session.hosting) {
+        button(edit && ready ? Start : None, right, 351, side, 46, tr("Start game"), ready);
+        if (edit && ready) prompt(RWP_KEY_PLUS, tr("Start game"));
+    } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
+    if (session.page != Page::Ready) return;
+    draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
+    draw(RWP_DRAW_CARD, 79, 140, 482, 200);
+    text(95, 160, 450, tr("Everyone's ready"), 26, RWP_COLOR_ACCENT);
+    const unsigned seats = roster.members[roster.recipient].seats;
+    std::string ports = seats ? (roster.cube ? tr("Controller") : tr("Wii Remote")) : tr("Watch only");
+    for (unsigned index = 1; index <= seats; ++index) ports += "  " + std::to_string(index);
+    text(95, 207, 450, ports, 21);
+    text(95, 244, 450, seats ? tr("Leave the other controllers off.") : tr("Turn off all controllers."), 18);
+    text(95, 278, 450, std::to_string(3 - (now - session.started) / 1000), 32, RWP_COLOR_ACCENT);
+}
+
+void Screen::frame(uint32_t now) {
+    commands.clear();
+    labels.clear();
+    targets.clear();
+    draw(RWP_DRAW_BACKGROUND);
+    draw(RWP_DRAW_SKIN, view.left, 0, view.width, 73).arg = RWP_SKIN_TITLE_BAND;
+    draw(RWP_DRAW_SKIN, view.left, 410, view.width, 70).arg = RWP_SKIN_FOOTER;
+    const Page page = session.page;
+    const bool in_room = page == Page::Room || page == Page::Starting || page == Page::Ready;
+    const char* heading = in_room ? tr("Netplay room") : tr("Netplay");
+    if (page == Page::Join) heading = session.identity.members[0].seats ? tr("Join a room") : tr("Watch");
+    text(left, 27, width, heading, 28, RWP_COLOR_ON_BAND);
+    if (page != Page::Ready && page != Page::Starting) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
+    if (page == Page::Hub) hub();
+    else if (page == Page::Join) join(now);
+    else if (page == Page::Connecting) text(left, 214, width, tr("Connecting..."), 24);
+    else room(now);
+    if (!targets.empty()) prompt(RWP_KEY_A, tr("Select"));
+}
+
+Action Screen::input(const rwp_input& keys) {
+    if (keys.pressed & RWP_KEY_PLUS) {
+        if (session.page == Page::Join) return Connect;
+        if (session.page == Page::Room && session.hosting && playable(session.room.roster)) return Start;
+    }
+    if (targets.empty()) return None;
+    if (focus >= targets.size()) focus = 0;
+    const unsigned previous = focus;
+    if (keys.pressed & (RWP_KEY_RIGHT | RWP_KEY_DOWN)) focus = (focus + 1) % targets.size();
+    if (keys.pressed & (RWP_KEY_LEFT | RWP_KEY_UP)) focus = focus ? focus - 1 : targets.size() - 1;
+    bool hit = !keys.pointer;
+    if (keys.pointer) {
+        for (unsigned index = 0; index < targets.size(); ++index) {
+            const auto& target = targets[index];
+            if (keys.x >= target.left && keys.x < target.left + target.width &&
+                keys.y >= target.top && keys.y < target.top + target.height) {
+                focus = index;
+                hit = true;
+            }
+        }
+    }
+    if (focus != previous) host().sound(RWP_SOUND_HOVER);
+    return hit && (keys.pressed & RWP_KEY_A) ? targets[focus].action : None;
+}
+
+void Screen::connect() {
+    Endpoint endpoint;
+    if (use_code) {
+        if (!session.codes.resolve(code, endpoint)) {
+            if (host().ask_choice(tr("Room code"), tr("Room codes need RiftWii's meeting service; use the host address for now."),
+                                  tr("Host address"), tr("Back"))) {
+                use_code = false;
+                focus = 2;
+            }
+            return;
+        }
+    } else {
+        std::string typed = ip, normalized, error;
+        if (port[0]) typed += std::string(":") + port;
+        if (!NormalizePeer(typed, 53790, normalized, error)) {
+            host().ask_choice(tr("Host address"), tr("Enter an IP address, then a port from 1 to 65535."), tr("OK"), nullptr);
+            return;
+        }
+        unsigned number = 0;
+        for (char byte : normalized) {
+            if (byte == '.' || byte == ':') {
+                endpoint.ip = (endpoint.ip << 8) | number;
+                number = 0;
+            } else number = number * 10 + byte - '0';
+        }
+        endpoint.port = number;
+    }
+    session.connect(endpoint);
+}
+
+void Screen::act(Action action, uint32_t now) {
+    auto& roster = session.room.roster;
+    switch (action) {
+        case Host: case Join: case Watch:
+            // open() says why in session.error when it fails.
+            session.open(action == Host, action == Watch);
+            focus = action == Host ? 0 : 2;
+            break;
+        case Code: case Address:
+            use_code = action == Code;
+            focus = 2;
+            break;
+        case EditCode: host().ask_search(code, sizeof(code), nullptr, nullptr); break;
+        case EditIp: host().ask_search(ip, sizeof(ip), nullptr, nullptr); break;
+        case EditPort: host().ask_search(port, sizeof(port), nullptr, nullptr); break;
+        case Connect: connect(); break;
+        case Controls: roster.slack = roster.slack == 8 ? 2 : roster.slack * 2; break;
+        case Allow: roster.watchers = !roster.watchers; break;
+        case Seats: {
+            auto& seats = session.hosting ? roster.members[0].seats : session.identity.members[0].seats;
+            const unsigned limit = session.hosting ? 4 - players(roster) + seats : 3;
+            seats = seats >= limit ? 1 : seats + 1;
+            break;
+        }
+        case Start: session.start(now); break;
+        case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint); break;
+        case None: break;
+    }
+}
+
+bool Screen::loop() {
+    bool launch = false;
+    for (;;) {
+        const uint32_t now = host().milliseconds();
+        session.pump(now);
+        if (session.error) {
+            // Leave first, so the others hear it before the popup waits
+            // for this player.
+            const char* why = session.error;
+            session.error = nullptr;
+            session.leave(false);
+            focus = 0;
+            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+        }
+        if (session.notice) {
+            const char* why = session.notice;
+            session.notice = nullptr;
+            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+        }
+        if (session.page == Page::Ready && now - session.started >= 3000) {
+            launch = true;
+            break;
+        }
+        frame(now);
+        rwp_input keys{};
+        if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
+        if (session.page == Page::Ready || session.page == Page::Starting) continue;
+        if (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME)) {
+            if (session.page == Page::Hub) break;
+            session.leave(false);
+            focus = 0;
+        } else act(input(keys), now);
+    }
+    session.leave(launch);
+    return launch;
+}
+
+}  // namespace
+
+int run(rwp_netplay_request& request) {
+    rwp_screen_info info{};
+    if (host().screen_open(&info) != 0) return RWP_LAUNCH_FAILED;
+    Screen screen(info, request);
+    request.start = screen.loop();
+    host().screen_close();
+    return RWP_LAUNCH_DONE;
+}
+
+}  // namespace riftwii::lobby
+
+extern "C" {
+int32_t rwp_init(const rwp_host* host) {
+    if (!riftwii::plugin::start_runtime(host) || !RWP_HOST_HAS(host, milliseconds)) return 1;
+    return 0;
+}
+
+static int32_t launch(const void* raw, uint32_t bytes) {
+    if (!raw || bytes < sizeof(rwp_netplay_request)) return RWP_LAUNCH_FAILED;
+    auto& request = *static_cast<rwp_netplay_request*>(const_cast<void*>(raw));
+    if (request.size < sizeof(request)) return RWP_LAUNCH_FAILED;
+    return riftwii::lobby::run(request);
+}
+
+extern const rwp_plugin rwp_exports = {
+    sizeof(rwp_plugin), RWP_API_VERSION, 1, 0, nullptr, nullptr, launch,
+};
+}

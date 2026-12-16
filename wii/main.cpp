@@ -36,6 +36,7 @@
 #include "launchrun.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "autorun.hpp"
+#include "netplayarm.hpp"
 #endif
 #include "headless.hpp"
 #include "console.hpp"
@@ -648,6 +649,8 @@ int main() {
     // The Dolphin harness's test driver (make -f Makefile.wii TEST=1).
     riftwii::wii::startup::Mark(Step::Autorun);
     if (riftwii::wii::AutorunPresent()) {
+        // The harness puts netplay.txt on the card itself (netplayarm.hpp).
+        riftwii::wii::ArmNetplay();
         // As the menu does at start: copies a `channelboot` staged last
         // time go before the driver runs again.
         if (sd_mounted) riftwii::wii::UnstageMovedChannels();

@@ -8,6 +8,7 @@
 // is plugins/gamecube/gcnative.cpp.
 #include "gcplugin.hpp"
 #include "portmap.hpp"
+#include "netplayarm.hpp"
 #include "hidpads.hpp"
 #include "i18n.hpp"
 #include "gcrealcard.hpp"
@@ -1052,8 +1053,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     bool guest = false;
     bool shared = image.shared_card;
     std::string card = card_file(image);
-    struct stat netplay_stat;
-    const bool playing = stat(netplay_path, &netplay_stat) == 0;
+    const bool playing = NetplayFileUsable(netplay_path);
     if (playing) {
         if (image.real_card || image.real_card_b || image.real_card_b_as_a || !image.external_card.empty()) {
             error = "Netplay needs an emulated card.";

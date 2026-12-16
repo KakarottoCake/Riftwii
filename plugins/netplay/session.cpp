@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "session.hpp"
+
+#include <cstdio>
+#include <cstring>
+
+namespace riftwii::lobby {
+namespace {
+
+// docs/NETPLAY.md's default game port; the room uses it too, and closes it
+// before the game opens it again. Rooms are announced on the last of ten.
+constexpr uint16_t room_port = 53790, discovery_port = 53799;
+constexpr char path[] = "sd:/riftwii/netplay.txt";
+
+const char* refusal(Reason reason) {
+    switch (reason) {
+        case Reason::Build: return tr("Use the same version of RiftWii as the host.");
+        case Reason::Game: return tr("Use the same game and revision as the host.");
+        case Reason::Mods: return tr("Your mods or cheats differ from the host's.");
+        case Reason::Full: return tr("The room is full.");
+        case Reason::WatchersOff: return tr("The host turned off watching.");
+        default: return tr("Could not reach the host.");
+    }
+}
+
+void network(void* arg) {
+    auto& session = *static_cast<Session*>(arg);
+    char message[160]{};
+    session.online = host().net_ready(message, sizeof(message)) != 0;
+    // RiftWii's own reason (wii/core/pluginhost.cpp NetReady): the
+    // Downloads switch is off, which netplay is told apart from.
+    // The plugin runtime has no strstr; NetReady's text starts with it.
+    const char prefix[] = "downloads are off";
+    bool starts = true;
+    for (unsigned index = 0; prefix[index]; ++index) {
+        if (message[index] != prefix[index]) {
+            starts = false;
+            break;
+        }
+    }
+    session.downloads_off = !session.online && starts;
+}
+
+void map_port(void* arg) {
+    auto& session = *static_cast<Session*>(arg);
+    host().port_open_upnp(session.port, session.external, sizeof(session.external));
+}
+
+void unmap_port(void*) { host().port_close_upnp(0); }
+
+}  // namespace
+
+void Session::wait() {
+    rwp_draw commands[2]{};
+    commands[0].kind = RWP_DRAW_BACKGROUND;
+    commands[0].alpha = 255;
+    auto& label = commands[1];
+    label.kind = RWP_DRAW_TEXT;
+    label.text = tr("Checking the network...");
+    label.x = 320;
+    label.y = 220;
+    label.size = 22;
+    label.align = RWP_ALIGN_CENTER;
+    label.color = RWP_COLOR_INK;
+    label.alpha = 255;
+    rwp_input input{};
+    while (host().background_running()) host().screen_frame(commands, 2, &input);
+}
+
+void Session::init(const rwp_netplay_request& request) {
+    identity.cube = request.cube;
+    identity.revision = request.revision;
+    identity.mods.set(request.mods);
+    std::strcpy(identity.game, request.game);
+    std::strcpy(identity.build, request.build);
+    std::strcpy(identity.members[0].name, request.nickname);
+    std::snprintf(identity.title, sizeof(identity.title), "%.64s", request.title[0] ? request.title : request.game);
+    for (char& byte : identity.title) {
+        if (byte && (byte < 32 || byte > 126)) byte = '?';
+    }
+}
+
+bool Session::open(bool create, bool watch) {
+    online = downloads_off = false;
+    wait();
+    if (host().background_start(network, this) == 0) wait();
+    if (downloads_off) {
+        error = tr("Netplay needs the network. Turn on Settings > Online > Downloads.");
+        return false;
+    }
+    if (!online || !host().net_local_ip()) {
+        error = tr("Not connected to the network. Check the Wii's Internet settings.");
+        return false;
+    }
+    hosting = create;
+    // The host takes the room port and guests the ones after it. When a
+    // port is taken (another room, another program on the same network
+    // stack), the next one is used: the room shows its address with the
+    // port, and rooms on the home network announce theirs.
+    port = create ? room_port : room_port + 1;
+    socket = -1;
+    for (; port < discovery_port; ++port) {
+        socket = host().udp_open(port);
+        if (socket >= 0) break;
+    }
+    if (socket < 0) {
+        error = tr("Every netplay port (53790 to 53798) is in use. Close the other room and try again.");
+        return false;
+    }
+    Member& self = identity.members[0];
+    self.seats = watch ? 0 : 1;
+    self.ip.set(host().net_local_ip());
+    self.port.set(port);
+    self.token.set((host().milliseconds() ^ self.ip.get() ^ port) | 1u);
+    last_send = 0;
+    if (create) {
+        room = Room{};
+        room.roster = identity;
+        room.roster.session = self.token;
+        room.roster.type = Type::Roster;
+        external[0] = 0;
+        mapped = host().background_start(map_port, this) == 0;
+        published.clear();
+        codes.publish({self.ip.get(), port}, published);
+        page = Page::Room;
+    } else {
+        discovery = host().udp_open(discovery_port);
+        page = Page::Join;
+    }
+    return true;
+}
+
+void Session::connect(Endpoint endpoint) {
+    server = endpoint;
+    page = Page::Connecting;
+    last_host = host().milliseconds();
+    last_send = last_host - 1000;
+}
+
+void Session::send(Packet packet, Type type, Endpoint target) {
+    packet.type = type;
+    host().udp_send(socket, target.ip, target.port, &packet, sizeof(packet));
+}
+
+bool Session::save() {
+    const auto settings = config(room.roster, port, server.ip, server.port);
+    const auto text = FormatNetplayConfig(settings);
+    if (text.empty()) return false;
+    void* file = host().stream_open(path, "wb");
+    if (!file) return false;
+    const bool written = host().stream_write(file, text.data(), text.size()) == text.size();
+    if (host().stream_close(file) != 0 || !written) {
+        host().remove_path(path);
+        return false;
+    }
+    host().log("Saved netplay.txt for %s with %u local seats on port %u.", identity.game, settings.seats, port);
+    return true;
+}
+
+void Session::start(uint32_t now) {
+    if (!playable(room.roster)) return;
+    if (!save()) {
+        error = tr("Could not save netplay.txt. Check that the SD card has room and can be written.");
+        return;
+    }
+    // Every console saves first and answers Ack; the countdown waits for
+    // the host's Go, sent only once all of them did, so no console starts
+    // the game alone.
+    for (bool& answered : room.acknowledged) answered = false;
+    started = now;
+    last_send = now - 1000;
+    page = Page::Starting;
+}
+
+void Session::call_off(uint32_t now, const char* why) {
+    // Back to the room on every console: a guest still waiting on Go goes
+    // back when the next roster comes, and the saved files go.
+    host().remove_path(path);
+    page = Page::Room;
+    last_send = now - 1000;
+    notice = why;
+}
+
+void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
+    if (hosting) {
+        if (packet.type == Type::Hello && page == Page::Room) {
+            const Reason reason = room.join(packet, sender.ip, sender.port, now);
+            if (reason != Reason::Ok) {
+                packet.reason = reason;
+                send(packet, Type::Refuse, sender);
+                return;
+            }
+            Packet welcome = room.roster;
+            welcome.recipient = room.find(sender.ip, sender.port);
+            send(welcome, Type::Welcome, sender);
+            return;
+        }
+        const int index = room.find(sender.ip, sender.port);
+        if (index < 0 || packet.session.get() != room.roster.session.get() ||
+            packet.members[packet.recipient].token.get() != room.roster.members[index].token.get()) return;
+        if (packet.type == Type::Leave && (page == Page::Room || page == Page::Starting)) {
+            room.remove(index);
+            // Every console already saved the old player list, so even a
+            // room that is still playable starts over from the room.
+            if (page == Page::Starting) call_off(now, tr("A player left, so the game did not start."));
+        }
+        if (packet.type == Type::Ack && page == Page::Starting) room.acknowledged[index] = true;
+        if (packet.type == Type::Pong && now - packet.echo.get() <= timeout_ms) {
+            room.seen[index] = now;
+            room.roster.members[index].ping.set(now - packet.echo.get());
+        }
+        return;
+    }
+    if (sender.ip != server.ip || sender.port != server.port ||
+        packet.members[packet.recipient].token.get() != identity.members[0].token.get()) return;
+    if (page == Page::Connecting && packet.type == Type::Refuse) {
+        error = refusal(packet.reason);
+        return;
+    }
+    if (!packet.recipient || !packet.session.get() || packet.mods.get() != identity.mods.get() ||
+        std::strcmp(packet.game, identity.game) || std::strcmp(packet.build, identity.build) ||
+        packet.revision != identity.revision || packet.cube != identity.cube ||
+        packet.members[packet.recipient].seats != identity.members[0].seats) return;
+    if (page == Page::Connecting) {
+        if (packet.type != Type::Welcome) return;
+        page = Page::Room;
+        room.roster = packet;
+    }
+    if (packet.session.get() != room.roster.session.get()) return;
+    last_host = now;
+    if (packet.type == Type::Leave) error = refusal(Reason::Ok);
+    if (packet.type == Type::Ping) send(packet, Type::Pong, server);
+    if (packet.type == Type::Roster) {
+        // A roster while waiting on Go: the host called the start off.
+        if (page == Page::Starting) {
+            host().remove_path(path);
+            page = Page::Room;
+        }
+        if (page == Page::Room) room.roster = packet;
+    }
+    if (packet.type == Type::Start && playable(packet)) {
+        if (page == Page::Room) {
+            room.roster = packet;
+            start(now);
+        }
+        if (page == Page::Starting) send(room.roster, Type::Ack, server);
+    }
+    if (packet.type == Type::Go && page == Page::Starting) {
+        page = Page::Ready;
+        started = now;
+    }
+}
+
+void Session::pump(uint32_t now) {
+    if (socket < 0) return;
+    const bool browse = page == Page::Join;
+    const int source = browse ? discovery : socket;
+    // A busy LAN must not starve input. One extra byte spots truncated packets.
+    for (unsigned attempt = 0; source >= 0 && attempt < 12; ++attempt) {
+        struct { Packet packet; uint8_t extra; } buffer;
+        Endpoint sender;
+        const int size = host().udp_receive(source, &sender.ip, &sender.port, &buffer, sizeof(buffer));
+        if (size <= 0) break;
+        Packet& packet = buffer.packet;
+        if (!valid(packet, size) || !sender.ip) continue;
+        if (!sender.port) sender.port = packet.members[hosting ? packet.recipient : 0].port.get();
+        if (!browse) {
+            receive(packet, sender, now);
+        } else if (packet.type == Type::Announce && packet.count == 1) {
+            for (auto& item : nearby) {
+                if (item.endpoint.ip != sender.ip && item.endpoint.ip && now - item.seen < timeout_ms) continue;
+                item = {sender, std::string(packet.members[0].name) + "  -  " + packet.title, now};
+                break;
+            }
+        }
+    }
+    if (browse) return;
+    if (page == Page::Ready) {
+        // The host repeats Go through its countdown, so a guest that
+        // missed one still counts down.
+        if (hosting && now - last_send >= 120) {
+            last_send = now;
+            Packet message = room.roster;
+            for (unsigned index = 1; index < message.count; ++index) {
+                const auto& member = message.members[index];
+                message.recipient = index;
+                send(message, Type::Go, {member.ip.get(), static_cast<uint16_t>(member.port.get())});
+            }
+        }
+        return;
+    }
+    if (!hosting) {
+        if (now - last_host >= timeout_ms) error = refusal(Reason::Ok);
+        if (page == Page::Connecting && now - last_send >= 400) {
+            send(identity, Type::Hello, server);
+            last_send = now;
+        }
+        return;
+    }
+    const bool starting = page == Page::Starting;
+    if (!starting) room.expire(now);
+    if (starting && room.ready()) {
+        page = Page::Ready;
+        started = now;
+        last_send = now - 1000;
+        return;
+    }
+    if (starting && now - started >= timeout_ms) {
+        call_off(now, tr("A player did not answer, so the game did not start. Try again."));
+        return;
+    }
+    if (now - last_send < (starting ? 120u : 650u)) return;
+    last_send = now;
+    Packet message = room.roster;
+    message.echo.set(now);
+    for (unsigned index = 1; index < message.count; ++index) {
+        const auto& member = message.members[index];
+        Endpoint target{member.ip.get(), static_cast<uint16_t>(member.port.get())};
+        message.recipient = index;
+        send(message, starting ? Type::Start : Type::Roster, target);
+        if (!starting) send(message, Type::Ping, target);
+    }
+    if (!starting) {
+        Packet notice = identity;
+        notice.type = Type::Announce;
+        notice.free = 4 - players(message);
+        host().udp_broadcast(socket, discovery_port, &notice, sizeof(notice));
+    }
+}
+
+void Session::leave(bool launch) {
+    if (!launch && socket >= 0) {
+        if (hosting) {
+            Packet message = room.roster;
+            for (unsigned index = 1; index < message.count; ++index) {
+                message.recipient = index;
+                const auto& guest = message.members[index];
+                send(message, Type::Leave, {guest.ip.get(), static_cast<uint16_t>(guest.port.get())});
+            }
+        } else if (page == Page::Room) {
+            send(room.roster, Type::Leave, server);
+        }
+        host().remove_path(path);
+    }
+    if (socket >= 0) host().udp_close(socket);
+    if (discovery >= 0) host().udp_close(discovery);
+    socket = discovery = -1;
+    if (mapped) {
+        wait();
+        if (launch) host().port_close_upnp(1);
+        else if (host().background_start(unmap_port, nullptr) == 0) wait();
+        mapped = false;
+    }
+    page = Page::Hub;
+}
+
+}  // namespace riftwii::lobby

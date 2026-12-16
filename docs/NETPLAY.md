@@ -12,6 +12,30 @@ Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
 mismatch report. A race with players driving is not checked at a held
 update yet (see "Comparing two consoles at one update").
 
+## Playing from the menu
+
+Open a game's page and choose **Netplay** (between Play and Mods). One
+console picks **Host a room**; the others pick **Join a room** and either
+choose the room under "Rooms on your home network" or type the host's
+address (the host's room shows it). **Watch** joins with every controller
+off. The room lists each player, their controller and ping, and checks
+that everyone has the same game, revision and mods. The host sets
+Controls (Quick, Normal, Smooth: `slack` 2, 4 or 8 for GameCube; Wii
+games keep their tuned 9-frame minimum on Quick and Normal and add 4
+frames on Smooth), how many controllers
+each console brings and whether watchers may join, then presses **Start
+game**. Every console writes the `netplay.txt` below at the same moment,
+shows which controller to use for three seconds and starts the game.
+
+Room codes say "Coming soon": they need RiftWii's meeting service. Until
+then a friend outside the home network joins by the host's public address;
+the host's router is asked to open the port (UPnP).
+
+A `netplay.txt` only steers a launch that came from a room. One left on
+the card by an earlier session is ignored, with a line in `boot.log`, so a
+later plain Play is never netplay by surprise. The test build's autorun
+still reads a file put there by hand.
+
 ## Playing by address
 
 Use matching builds, the same game and revision, a single ISO or RVZ and
@@ -19,8 +43,8 @@ equal memory card sizes. The host sends its game save to each guest, up to
 eight chunks per request. Setup times out after 90 seconds without progress.
 The host repeats the final settings until every guest confirms. Only play
 with people you trust: the connection is not encrypted or authenticated.
-Put `sd:/riftwii/netplay.txt` on each console, including in release builds.
-Remove it to play offline. Example host:
+The room writes `sd:/riftwii/netplay.txt` on each console; the test
+build's autorun also reads one written by hand. Example host:
 
 ```text
 role host

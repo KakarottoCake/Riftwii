@@ -9,6 +9,16 @@
 
 namespace riftwii {
 
+// A paged heap whose entire backing store is already CPU-accessible on Wii.
+struct GcAramHeap {
+    std::uint32_t init_call = 0;
+    std::uint32_t map_call = 0;
+    std::uint32_t heap_load = 0;
+    std::uint32_t backing_offset = 0;
+};
+
+GcAramHeap find_gc_aram_heap(const std::vector<CodeRange>& text);
+
 // A sound engine's ARAM pool clamped to ARGetSize(), in the shape MusyX's
 // ARAM setup has (Doshin the Giant PAL, GKDP01, at 0x8008e384):
 //

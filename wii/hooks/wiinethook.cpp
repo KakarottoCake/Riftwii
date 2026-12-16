@@ -16,6 +16,7 @@
 
 #include "i18n.hpp"
 #include "log.hpp"
+#include "netplayarm.hpp"
 #include "netsock.hpp"
 #include "progress.hpp"
 #include "riftwii/hbmsearch.hpp"
@@ -342,6 +343,7 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     error.clear();
     // Plain C file reads: C++ streams would cost the menu about 400 KB
     // of MEM1 (include/riftwii/wiinetconfig.hpp).
+    if (!NetplayFileUsable("sd:/riftwii/netplay.txt")) return true;  // netplay not set up for this launch
     FILE* file = std::fopen("sd:/riftwii/netplay.txt", "rb");
     if (!file) return true;  // netplay not configured
     // A settings file is a few lines; anything this big is not one.
@@ -511,13 +513,20 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                     }
                     // The guest answers only after its own check passed; this
                     // side waits for its own too.
-                    if (packs_ok && !guest_ready) {
-                        guest_ready = true;
-                        peer_local = rp.local_count;
-                        guest_echo_ts = rp.echo_ts;
-                        guest_ready_tb = now_tb;
-                        const std::uint32_t rtt_ticks = now_tb - rp.echo_ts;
-                        rtt_ms = rtt_ticks / (kTicksPerSec / 1000u);
+                    if (packs_ok) {
+                        // Every answer is a round-trip sample; the lowest
+                        // counts. A guest that stalled (Dolphin blocking on a
+                        // disc read, an IOS hiccup) answers the pings that
+                        // queued up meanwhile, oldest first, and one of those
+                        // alone measured 19 seconds and the slowest delay.
+                        const std::uint32_t sample_ms = (now_tb - rp.echo_ts) / (kTicksPerSec / 1000u);
+                        if (!guest_ready || sample_ms < rtt_ms) rtt_ms = sample_ms;
+                        if (!guest_ready) {
+                            guest_ready = true;
+                            peer_local = rp.local_count;
+                            guest_echo_ts = rp.echo_ts;
+                            guest_ready_tb = now_tb;
+                        }
                     }
                 }
             } else if (rp.role == WNET_ROLE_HOST) {
@@ -553,7 +562,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 }
             }
         }
-        if (cfg.role == WNET_ROLE_HOST &&
+        // A quarter second of answers, so a queued stale one is outvoted.
+        const bool sampled = guest_ready && static_cast<std::uint32_t>(now_tb - guest_ready_tb) >= kTicksPerSec / 4u;
+        if (cfg.role == WNET_ROLE_HOST && sampled &&
             wiinet_host_ready_to_start(cfg, watchers, guest_ready, now_tb, guest_ready_tb, kTicksPerSec)) {
             std::uint32_t missing_ips[WNET_MAX_WATCHERS]{};
             const unsigned missing_count = wiinet_missing_watcher_ips(cfg, watchers, missing_ips);
@@ -592,7 +603,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             handshaked = true;
             break;
         }
-        usleep(10000);
+        // Rest only when nothing is waiting, so a backlog drains at once
+        // instead of a hundred packets a second.
+        if (got <= 0) usleep(10000);
     }
 
     if (!handshaked) {
@@ -816,7 +829,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         ctx->kpad_connect = connect.block + connect.offset;
         ctx->kpad_stride = connect.stride;
     }
-    const WpadConnect2006 extension = find_wpad_extension(text, find_wpad_connect_later(text));
+    const WpadConnect2006 old_connect = find_wpad_connect_2006(text);
+    const WpadConnect2006 wpad_connect = old_connect.table != 0 ? old_connect : find_wpad_connect_later(text);
+    const WpadConnect2006 extension = find_wpad_extension(text, wpad_connect);
     ctx->extension_table = extension.table;
     ctx->extension_offset = extension.offset;
     ctx->local_port = session.local_port;

@@ -663,6 +663,40 @@ count it allocates for is capped by the list's rules.
 | Its text | `tr("...")` in `plugins/appstore/`, translated through `translate`; `tools/lang_source.py` checks them with the menu's |
 | Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it beside `gamecube`, `ctgpr` and `pads` |
 
+## The netplay plugin
+
+The Netplay rooms (docs/NETPLAY.md, "Playing from the menu") are a plugin
+with a screen of its own, built like the appstore one. Its `launch` takes
+`rwp_netplay_request` (`include/riftwii/plugin_netplay.h`: the game, its
+title, revision and kind, the build, the console's nickname and the mods
+fingerprint) and sets `start` when the room started the game. The menu
+(`OpenNetplay` in `wii/menu/rift_menu.cpp`) then calls
+`plugin::ShutdownAll` and, on a start, arms `netplay.txt` for that launch
+(`wii/launch/netplayarm.cpp`).
+
+It adds a network group at the table's end (check
+`RWP_HOST_HAS(host, milliseconds)`):
+
+| Entries | What they do |
+| --- | --- |
+| `udp_open`, `udp_close`, `udp_send`, `udp_receive`, `udp_broadcast` | A non-blocking UDP socket on a port; broadcast finds rooms on the home network |
+| `net_local_ip` | This console's address, for the room card |
+| `port_open_upnp`, `port_close_upnp` | Ask the router to open the room's port while the room is open |
+| `milliseconds` | A clock for pings, timeouts and the start countdown |
+
+The room messages (hello, welcome, refusal, roster, ping, start and its
+acknowledgement) are `src/net/netlobby.cpp`, host-tested in
+`tests/netlobby_tests.cpp`; the file the room writes goes through
+`src/net/netplayconfig.cpp`, the one reader and writer of `netplay.txt`
+(`tests/netplayconfig_tests.cpp`).
+
+| Piece | Where |
+| --- | --- |
+| The plugin | `plugins/netplay/`: `session.cpp` (the sockets, the room's messages, saving `netplay.txt`), `netmenu.cpp` (the pages) |
+| Its own copies | `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp` (`Makefile.plugin`'s `netplay_SRC`; in `Makefile.wii`'s `EXCLUDES`) |
+| The host side | The network entries in `wii/core/plugins.cpp` |
+| Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it with the others |
+
 ## 1. Goals and non-goals
 
 Goals:

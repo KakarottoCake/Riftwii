@@ -46,6 +46,7 @@
 #include "riftwii/gcfont.hpp"
 #include "riftwii/gclayout.hpp"
 #include "riftwii/gcload.hpp"
+#include "riftwii/gcnetsearch.hpp"
 #include "riftwii/gcprograms.hpp"
 #include "riftwii/gcreset.hpp"
 #include "riftwii/gctgc.hpp"
@@ -540,7 +541,7 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
         });
         return play.random_word[0] ? manager : 0;
     }
-    if (!callback || !generator) return 0;
+    if (!callback) return 0;
     std::uint32_t registration = 0, update = 0;
     code.each([&](std::uint32_t site, std::uint32_t word) {
         if (word >> 16 == 0x3863 && code.at(site - 4) >> 16 == 0x3c60 &&
@@ -554,14 +555,18 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
         if (word >> 16 == 0x806d && code.at(site + 4) == 0x38030001 &&
             code.at(site + 8) == (0x900d0000 | (word & 0xffff)) && code.at(site + 12) == 0x4bfffed8)
             play.logic_word = static_cast<std::int16_t>(word);
-        if (word >> 16 == 0x83ed && code.at(site + 4) == 0x281f0000 &&
+        if (generator && word >> 16 == 0x83ed && code.at(site + 4) == 0x281f0000 &&
             bl_target(site + 12, code.at(site + 12)) == generator && code.at(site + 28) == 0x7fff2278 &&
             !play.random_word[1]) play.random_word[1] = static_cast<std::int16_t>(word);
         if (word >> 16 == 0x908d && code.at(site + 20) == (0x800d0000 | (word & 0xffff)) &&
             code.at(site + 24) == 0x3c600019 && code.at(bl_target(site - 4, code.at(site - 4))) == 0x7c6d42e6)
             play.random_word[2] = static_cast<std::int16_t>(word);
     });
-    if (!registration || !update || !play.logic_word || !play.random_word[1] || !play.random_word[2]) return 0;
+    if (!registration || !update) {
+        for (auto& word : play.random_word) word = 0;
+        play.logic_word = 0;
+        return 0;
+    }
     code.put(registration, 0x38600000);
     play.callback = callback;
     return update;
@@ -586,10 +591,54 @@ void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
     logf("GameCube: Netplay sorts music reads at the disc queue %08x (%u callers).\n", play.push, callers);
 }
 
-bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header) {
+// Hudson's Mario Party engine runs a level's setup on the OS idle thread
+// and draws a loading wipe until that thread stores 2 ("finished") in a
+// small-data word; the game loop then frees the setup's stack and goes on.
+// The idle thread only runs while the game thread sleeps, so each console
+// finishes on its own update (Mario Party 6 split on its spinning-book
+// screen). The store becomes GC_NET_LOAD_HELD, and the runtime writes the 2
+// itself at an update every console agrees on (gc_netplay.h, load_word).
+// The idle function's tail, found by shape:
+//   mtctr r12; bctrl            call the setup
+//   li r0,2; stw r0,d(r13)      finished
+//   lis r3; addi r3; crclr 6; bl   OSReport("Init All Finished")
+//   lwz r3,thread(r13); bl      OSCancelThread
+// and the game loop must compare the same word with 2.
+void hook_net_loads(Code& code, gc_netplay& play) {
+    std::uint32_t store = 0;
+    unsigned matches = 0;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x7d8903a6 || code.at(address + 4) != 0x4e800421 || code.at(address + 8) != 0x38000002 ||
+            code.at(address + 12) >> 16 != 0x900d || code.at(address + 16) >> 16 != 0x3c60 ||
+            code.at(address + 20) >> 16 != 0x3863 || code.at(address + 24) != 0x4cc63182 ||
+            !bl_target(address + 28, code.at(address + 28)) || code.at(address + 32) >> 16 != 0x806d ||
+            !bl_target(address + 36, code.at(address + 36)))
+            return;
+        store = address + 8;
+        ++matches;
+    });
+    if (matches != 1) return;
+    const std::uint32_t offset = code.at(store + 4) & 0xffff;
+    bool checked = false;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        // lwz rX,offset(r13) then cmpwi rX,2
+        if ((word >> 26) == 32 && ((word >> 16) & 31) == 13 && (word & 0xffff) == offset &&
+            (code.at(address + 4) & 0xfc1fffff) == 0x2c000002 &&
+            ((code.at(address + 4) >> 16) & 31) == ((word >> 21) & 31))
+            checked = true;
+    });
+    if (!checked) return;
+    code.put(store, 0x38000000 | GC_NET_LOAD_HELD);
+    play.load_word = static_cast<std::int16_t>(offset);
+    logf("GameCube: Netplay finishes background loads together (idle-thread store at %08x).\n", store);
+}
+
+bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header,
+                  std::uint32_t& disable_irq, std::uint32_t& restore_irq,
+                  std::uint32_t& text_end, std::vector<std::uint32_t>& sdk_anchors) {
     std::uint32_t clock = 0, status = 0, drive = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
-        play.sdk_end = std::max(play.sdk_end, address + 4);
+        text_end = std::max(text_end, address + 4);
         // OSGetTime retries on an upper-word rollover. OSGetTick follows it.
         if (word == 0x7c6d42e6 && code.at(address + 4) == 0x7c8c42e6 &&
             code.at(address + 8) == 0x7cad42e6 && code.at(address + 12) == 0x7c032800 &&
@@ -605,6 +654,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
     const auto disable = bl_target(status, code.at(status));
     if (code.at(disable) != 0x7c6000a6 || code.at(disable + 4) != 0x5464045e ||
         code.at(disable + 8) != 0x7c800124 || code.at(disable + 12) != 0x54638ffe) return false;
+    disable_irq = disable;
     for (auto site = status + 4; site < status + 256; site += 4) {
         if (bl_target(site, code.at(site)) != disable || code.at(site + 4) >> 16 != 0x800d ||
             code.at(site + 48) >> 16 != 0x83ed || code.at(site + 52) != 0x281f0000) continue;
@@ -615,6 +665,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
     if (!drive) return false;
     // VIWaitForRetrace sleeps until the counter changes. Find the same
     // OSSleepThread call in DVDReadPrio's cancelled/read-again loop.
+    std::uint32_t retrace_candidate = 0, sleep_candidate = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
         if (word != 0x7c7f1b78 || code.at(address - 4) >> 16 != 0x83cd ||
             code.at(address + 4) >> 16 != 0x386d || code.at(address + 16) != 0x7c1e0040 ||
@@ -622,6 +673,8 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
             bl_target(address - 8, code.at(address - 8)) != disable) return;
         const auto sleep = bl_target(address + 8, code.at(address + 8));
         if (!sleep) return;
+        retrace_candidate = address - 28;
+        sleep_candidate = sleep;
         // SDK libraries can be linked in either order. Search executable
         // sections, not the interval from the clock to the drive code.
         code.each([&](std::uint32_t site, std::uint32_t instruction) {
@@ -631,12 +684,26 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
             play.dvd_queue = static_cast<std::int16_t>(code.at(site + 8));
         });
     });
+    if (retrace_candidate) {
+        restore_irq = find_gc_os_restore_interrupts(code.ranges(), retrace_candidate);
+        if (!play.dvd_queue && sleep_candidate && restore_irq) {
+            play.dvd_queue = find_gc_dvd_queue_fallback(code.ranges(), sleep_candidate, restore_irq);
+            if (play.dvd_queue) play.retrace = retrace_candidate;
+        }
+    }
     if (!play.retrace || !play.dvd_queue) return false;
     hook_net_music(code, play, front + header.hook_net_push);
+    hook_net_loads(code, play);
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
     code.put(clock, branch(clock, front + header.hook_net_clock));
     code.put(clock + 24, branch(clock + 24, front + header.hook_net_tick));
+    sdk_anchors.push_back(clock);
+    sdk_anchors.push_back(status);
+    sdk_anchors.push_back(drive);
+    sdk_anchors.push_back(disable_irq);
+    if (restore_irq) sdk_anchors.push_back(restore_irq);
+    sdk_anchors.push_back(play.retrace);
     logf("GameCube: Shared clock at %08x, disc status checks at %08x and %08x.\n", clock, status, drive);
     return true;
 }
@@ -4400,12 +4467,39 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // go in there.
         std::uint32_t pad_read = find_pad_read(code);
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
+        std::uint32_t net_text_end = 0;
+        std::vector<std::uint32_t> net_sdk_anchors;
         if (main_program && play_addr) {
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
             auto update = find_net_update(code, pad_read, *play);
-            if (!pad_read || !h.hook_net_frame || !hook_net_sdk(code, *play, blob_addr, h)) {
+            std::uint32_t disable_irq = 0, restore_irq = 0;
+            if (!pad_read || !h.hook_net_frame ||
+                !hook_net_sdk(code, *play, blob_addr, h, disable_irq, restore_irq, net_text_end, net_sdk_anchors)) {
                 error = "No verified netplay frame hook for this disc.";
                 return false;
+            }
+            std::uint32_t callback_setter = 0;
+            bool mt_random = false;
+            if (!update) {
+                const std::uint32_t pad_sampling = find_gc_pad_sampling(code.ranges());
+                const GcNetCallbackMatch cb =
+                    find_gc_pad_callback(code.ranges(), pad_read, disable_irq, restore_irq, pad_sampling);
+                if (cb.callback != 0 && !cb.registrations.empty()) {
+                    for (std::uint32_t site : cb.registrations) code.put(site, 0x38600000);
+                    play->callback = cb.callback;
+                    play->retrace_gate = 1;
+                    update = play->retrace;
+                    callback_setter = cb.setter;
+                    const GcMersenneTwister mt = find_gc_mersenne_twister(code.ranges());
+                    if (mt.mti != 0) {
+                        play->random_word[0] = mt.mti;
+                        if (mt.mt != 0) play->random_word[1] = mt.mt;
+                        mt_random = true;
+                    } else if (mt.mt != 0) {
+                        play->random_word[0] = mt.mt;
+                        mt_random = true;
+                    }
+                }
             }
             if (!update) {
                 // A partial manager match is not evidence that any of its
@@ -4420,8 +4514,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",
                      pad_read, update);
             } else if (play->callback) {
-                logf("GameCube: Netplay uses the game's update at %08x and controller callback at %08x.\n",
-                     update, play->callback);
+                if (update == play->retrace) {
+                    play->retrace = blob_addr + h.replay_net_frame;
+                    logf("GameCube: Netplay gates at video wait %08x and runs controller callback %08x on the game thread (turned off registration through %08x).\n",
+                         update, play->callback, callback_setter);
+                } else {
+                    logf("GameCube: Netplay uses the game's update at %08x and controller callback at %08x.\n",
+                         update, play->callback);
+                }
+                if (mt_random) {
+                    logf("GameCube: Netplay checks the Mersenne Twister random state (%08x%s).\n",
+                         play->random_word[0], play->random_word[1] ? " and table start" : "");
+                } else if (!play->random_word[0] && !play->random_word[1] && !play->random_word[2]) {
+                    logf("GameCube: Netplay did not find a random generator, so random values are not checked between consoles.\n");
+                }
             } else if (play->direct_stream) {
                 logf("GameCube: Netplay uses the direct controller manager at %08x.\n", update);
             } else {
@@ -4439,6 +4545,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // wait forever; the games seen ask once and wait for the TV
             // with VIWaitForRetrace, which is the update itself.
             if (const std::uint32_t next_field = find_vi_next_field(code)) {
+                net_sdk_anchors.push_back(next_field);
                 const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
                 code.put(next_field, 0x3C600000 | ((frame + 0x8000) >> 16));  // lis r3,frame@ha
                 code.put(next_field + 4, 0x80630000 | (frame & 0xFFFF));      // lwz r3,frame@l(r3)
@@ -4800,6 +4907,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: memory card in slot A (EXI blocks 0x%08x, EXIImm 0x%08x, EXIGetID 0x%08x)%s\n", ecb,
                      exi[GC_EXI_IMM], exi[GC_EXI_GET_ID],
                      image.real_card_b_as_a ? ": the real card in slot B, through EXI channel 1" : "");
+                if (main_program && play_addr) {
+                    net_sdk_anchors.push_back(exi[GC_EXI_IMM]);
+                    net_sdk_anchors.push_back(exi[GC_EXI_GET_ID]);
+                }
                 if (found_exi.probe_ex_absent && found_exi.old_sdk) {
                     logf("GameCube: memory card: no EXIProbeEx was found; the 0x38-byte layout is accepted without "
                          "one, so the other ten EXI functions are hooked\n");
@@ -4921,6 +5032,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                  aram_raised, aram_limits, !on_wii ? "Dolphin"
                  : test_no_dsp_patch ? "a Wii, the program patch turned off by sd:/riftwii/gc/test/nodsppatch"
                  : "a Wii, the program not one Nintendont's list knows");
+        const auto heap = find_gc_aram_heap(code.ranges());
+        if (heap.init_call) {
+            // No page faults are needed: the Wii can address the backing
+            // bytes directly. Leave the game's normal heap setup intact.
+            const auto base = kGcAramBase + heap.backing_offset;
+            code.put(heap.init_call, 0x60000000);
+            code.put(heap.map_call, 0x60000000);
+            code.put(heap.heap_load, 0x3C800000 | (base >> 16));
+            logf("GameCube: The game uses its paged heap directly in MEM2 at %08x.\n", base);
+        }
         const bool aram_check_skipped = skip_aram_size_check(code);
         const unsigned ai_waits = skip_ai_stream_waits(code);
         logf("GameCube: %u wait(s) for the AI stream counter skipped\n", ai_waits);
@@ -5043,6 +5164,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         logf("GameCube: %u DI register access(es) sent to 0x%08x; AIInitDMA 0x%08x%s\n", di_patches, di_regs, ai_dma,
              ai_dma ? "" : " (not found: no disc audio streaming)");
         if (low.reset != 0) code.put(low.reset, 0x4E800020);  // blr: the drive is not there to reset
+        if (main_program && play_addr) {
+            net_sdk_anchors.push_back(low.read);
+            net_sdk_anchors.push_back(ai_dma);
+            net_sdk_anchors.push_back(ar_dma);
+            net_sdk_anchors.push_back(unhandled);
+            net_sdk_anchors.push_back(pad_read);
+            net_sdk_anchors.push_back(ctx->si_probe);
+            net_sdk_anchors.push_back(ctx->pad_sampling);
+            net_sdk_anchors.push_back(motor);
+            auto* play = static_cast<gc_netplay*>(staged(play_addr));
+            play->sdk_end = compute_gc_net_sdk_end(ctx->set_alarm, net_text_end, net_sdk_anchors);
+            logf("GameCube: Shared clock keeps real time for SDK callers in %08x-%08x.\n",
+                 ctx->set_alarm, play->sdk_end);
+        }
 
         return true;
     };

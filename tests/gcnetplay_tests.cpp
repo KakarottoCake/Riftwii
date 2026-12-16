@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gc_netplay.h"
+#include "riftwii/gcnetsearch.hpp"
 #include <initializer_list>
 #include <memory>
 #include <vector>
@@ -111,8 +112,82 @@ static int music_lane() {
     return 0;
 }
 
+// Mario Party 6: a background load finishes on each console in its own
+// time; it is released only on an update whose samples show it on both.
+static int load_lane() {
+    // The two counts in a read word are kept apart.
+    const uint32_t word = gc_net_read_word(0x123456u, 7);
+    CHECK(gc_net_reads_of(word) == 0x123456u && gc_net_loads_of(word) == 7);
+    CHECK(gc_net_reads_of(gc_net_min_word(gc_net_read_word(5, 1), gc_net_read_word(9, 0))) == 5);
+    CHECK(gc_net_loads_of(gc_net_min_word(gc_net_read_word(5, 1), gc_net_read_word(9, 0))) == 0);
+    // The load count wraps: 0 is one past 255.
+    CHECK(gc_net_loads_behind(255, 0) && !gc_net_loads_behind(0, 255));
+    CHECK(gc_net_loads_of(gc_net_min_word(gc_net_read_word(1, 255), gc_net_read_word(1, 0))) == 255);
+
+    auto& console = fresh();
+    console.delay = 2;
+    console.load_word = 0x80428888u;
+    // Nothing finished yet.
+    CHECK(gc_net_sample_input(&console));
+    console.frame = 1;
+    console.remote[1].reads = gc_net_read_word(0, 0);
+    CHECK(!gc_net_release_load(&console));
+    // This console finished; the other has not.
+    console.loads_seen = 1;
+    CHECK(gc_net_sample_input(&console));
+    console.frame = console.sampled;
+    console.remote[console.frame % GC_NET_WINDOW].reads = gc_net_read_word(0, 0);
+    CHECK(!gc_net_release_load(&console));
+    // Both finished at this update: release once.
+    console.remote[console.frame % GC_NET_WINDOW].reads = gc_net_read_word(0, 1);
+    CHECK(gc_net_release_load(&console));
+    console.loads_released = 1;
+    CHECK(!gc_net_release_load(&console));
+    // Without a load word nothing is released.
+    console.load_word = 0;
+    console.loads_released = 0;
+    CHECK(!gc_net_release_load(&console));
+    return 0;
+}
+
+static int interleaved_music() {
+    auto& console = fresh();
+    const std::uint8_t header[24] = {
+        'I', 'D', 'S', 'P', 0, 0, 4, 0, 0, 0, 12, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 125, 0,
+    };
+    constexpr unsigned start = 0x1000 + 204;
+    gc_net_idsp_header(&console, 0x1000, header, 23);
+    gc_net_idsp_header(&console, 0xfffffff0u, header, sizeof(header));
+    CHECK(console.next_stream == 0);
+    gc_net_idsp_header(&console, 0x1000, header, sizeof(header));
+    CHECK(console.next_stream == 1);
+    CHECK(!gc_net_take_music(&console, 0x1000, 1024));
+    CHECK(!gc_net_take_music(&console, start, 1024 + 32));
+    CHECK(!gc_net_take_music(&console, start, 512 + 16));
+    CHECK(gc_net_take_music(&console, start, 1024));
+    /* Ring-buffer wrap can split a chunk into aligned pieces up to chunk size. */
+    CHECK(gc_net_take_music(&console, start + 1024, 640));
+    CHECK(gc_net_take_music(&console, start + 1024 + 640, 384));
+    CHECK(gc_net_take_music(&console, start + 5 * 1024, 1024));
+    CHECK(!gc_net_take_music(&console, start + 6 * 1024, 1024));
+    /* Re-registering the same stream updates in place and rounds a partial
+     * trailing channel chunk up to a full left/right pair. */
+    std::uint8_t partial[24];
+    std::memcpy(partial, header, sizeof(partial));
+    partial[11] = 0x40; /* channel = 3072 + 64 -> 4 chunks per channel */
+    gc_net_idsp_header(&console, 0x1000, partial, sizeof(partial));
+    CHECK(console.next_stream == 1);
+    CHECK(gc_net_take_music(&console, start + 6 * 1024, 1024));
+    CHECK(gc_net_take_music(&console, start + 7 * 1024, 1024));
+    CHECK(!gc_net_take_music(&console, start + 8 * 1024, 1024));
+    return 0;
+}
+
 int main() {
+    CHECK(interleaved_music() == 0);
     CHECK(music_lane() == 0);
+    CHECK(load_lane() == 0);
     CHECK(session({1, 0}) == 0);
     CHECK(session({2, 2}) == 0);
     CHECK(session({1, 1, 1, 1}) == 0);
@@ -363,5 +438,228 @@ int main() {
     CHECK(gc_net_receive(&receiver, packet, gc_net_encode(&full, packet)));
     CHECK(receiver.received == GC_NET_BATCH);
     CHECK(receiver.remote[15].reads == 14 && receiver.remote[15].pad.data[9] == 14);
+
+    // Pure word resolution: small-data displacements resolve via r13, while
+    // already-resolved RAM addresses (such as mt[0]) pass through unchanged.
+    CHECK(gc_net_resolve_word(0, 0x80335000u) == 0);
+    CHECK(gc_net_resolve_word(static_cast<uint32_t>(-0x5fe8), 0x80335000u) == 0x8032f018u);
+    CHECK(gc_net_resolve_word(0x0100u, 0x80335000u) == 0x80335100u);
+    CHECK(gc_net_resolve_word(0x0101u, 0x80335000u) == 0);
+    CHECK(gc_net_resolve_word(static_cast<uint32_t>(-0x5fe8), 0x80004000u) == 0);
+    CHECK(gc_net_resolve_word(0x8032f700u, 0x80335000u) == 0x8032f700u);
+    CHECK(gc_net_resolve_word(0x81800000u, 0x80335000u) == 0);
+
+    // Gate admission: callback paths gated at VIWaitForRetrace bind to the
+    // game thread and stay closed to interrupts and secondary threads.
+    {
+        gc_netplay& gate = fresh();
+        gate.retrace_gate = 1;
+        CHECK(!gc_net_frame_gate(&gate, 0x00008000u, 0x80400000u, 0));
+        CHECK(!gc_net_frame_gate(&gate, 0x00000000u, 0x80400000u, 1));
+        CHECK(!gc_net_frame_gate(&gate, 0x00008000u, 0u, 1));
+        CHECK(gc_net_frame_gate(&gate, 0x00008000u, 0x80400000u, 1));
+        gate.thread = 0x80400000u;
+        CHECK(gc_net_frame_gate(&gate, 0x00008000u, 0x80400000u, 1));
+        CHECK(!gc_net_frame_gate(&gate, 0x00008000u, 0x80500000u, 1));
+
+        gc_netplay& sdk = fresh();
+        sdk.sdk_input = 1;
+        CHECK(gc_net_frame_gate(&sdk, 0x00008000u, 0x80400000u, 0));
+        CHECK(!gc_net_frame_gate(&sdk, 0x00008000u, 0x80400000u, 1));
+        // Interrupt PADRead switches sdk_input to wait at VIWaitForRetrace instead.
+        CHECK(!gc_net_frame_gate(&sdk, 0x00000000u, 0x80400000u, 0));
+        CHECK(sdk.interrupt_sampler == 1);
+        CHECK(!gc_net_frame_gate(&sdk, 0x00008000u, 0x80400000u, 0));
+        CHECK(gc_net_frame_gate(&sdk, 0x00008000u, 0x80400000u, 1));
+        sdk.thread = 0x80400000u;
+        CHECK(!gc_net_frame_gate(&sdk, 0x00008000u, 0x80500000u, 1));
+
+        gc_netplay& direct = fresh();
+        CHECK(!gc_net_frame_gate(&direct, 0x00008000u, 0x80400000u, 0));
+        CHECK(gc_net_frame_gate(&direct, 0x00008000u, 0x80400000u, 1));
+    }
+
+    // PowerPC finder tests on synthetic big-endian code sections.
+    {
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
+            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+        };
+        constexpr uint32_t kBase = 0x80004000u;
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+
+        // 0x80004000: OSDisableInterrupts, OSRestoreInterrupts, OSSleepThread, PADRead
+        const uint32_t fn_disable = emit(0x4E800020u);
+        const uint32_t fn_restore = emit(0x4E800020u);
+        const uint32_t fn_sleep = emit(0x4E800020u);
+        const uint32_t fn_pad_read = emit(0x4E800020u);
+
+        // VIWaitForRetrace: bl disable; bl sleep; bl restore; blr
+        const uint32_t fn_vi_wait = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sleep, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x4E800020u);
+
+        // DVDRead (Strikers SDK shape): cmplwi r3,10; cmplwi r3,3; addi r3,r13,-0x4a40; bl sleep; b loop; bl restore
+        const uint32_t loop_top = emit(0x2C03000Au);
+        emit(0x2C030003u);
+        emit(0x386DB5C0u);  // addi r3, r13, -0x4a40
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sleep, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), loop_top, false));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x4E800020u);
+
+        // VISetPostRetraceCallback: mr r30,r3; lwz r31,-0x4820(r13); bl disable; stw r30,-0x4820(r13); bl restore; mr r3,r31; blr
+        const uint32_t fn_set_post = emit(0x7C7E1B78u);
+        emit(0x83EDB7E0u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x93CDB7E0u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x7FE3FB78u);
+        emit(0x4E800020u);
+
+        // Unrelated VI callback (does not call PADRead)
+        const uint32_t fn_other_cb = emit(0x4E800020u);
+        // Helper called by pad callback
+        const uint32_t fn_pad_helper = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
+        emit(0x4E800020u);
+        // Retrace pad callback -> calls fn_pad_helper
+        const uint32_t fn_pad_cb = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
+        emit(0x4E800020u);
+
+        // Caller registering both fn_other_cb and fn_pad_cb via VISetPostRetraceCallback
+        emit(0x3C600000u | ((fn_other_cb + 0x8000u) >> 16));
+        emit(0x38630000u | (fn_other_cb & 0xFFFFu));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_post, true));
+        emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
+        const uint32_t reg_site = emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_post, true));
+        emit(0x4E800020u);
+
+        // Mersenne Twister init_genrand (1812433253 = 0x6C078965, mt[0] = 0x8032F700, mti = -0x5fe8(r13))
+        emit(0x3CA08033u);  // lis r5, 0x8033
+        emit(0x38800001u);  // li r4, 1
+        emit(0x38E5F700u);  // addi r7, r5, -0x900 -> 0x8032F700
+        emit(0x3CC06C08u);  // lis r6, 0x6c08
+        emit(0x90670000u);  // stw r3, 0(r7)
+        emit(0x38068965u);  // addi r0, r6, -0x769b -> 0x6c078965
+        emit(0x908DA018u);  // stw r4, -0x5fe8(r13)
+        emit(0x4E800020u);
+
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        CHECK(riftwii::find_gc_os_restore_interrupts(ranges, fn_vi_wait) == fn_restore);
+        CHECK(riftwii::find_gc_dvd_queue_fallback(ranges, fn_sleep, fn_restore) == static_cast<uint32_t>(-0x4a40));
+        const riftwii::GcNetCallbackMatch cb_match =
+            riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0);
+        CHECK(cb_match.callback == fn_pad_cb);
+        CHECK(cb_match.setter == fn_set_post);
+        CHECK(cb_match.registrations.size() == 1 && cb_match.registrations[0] == reg_site);
+        const riftwii::GcMersenneTwister mt = riftwii::find_gc_mersenne_twister(ranges);
+        CHECK(mt.mti == static_cast<uint32_t>(-0x5fe8));
+        CHECK(mt.mt == 0x8032F700u);
+    }
+
+    // PADSetSamplingCallback + genrand_int32 (0x9908B0DF) test.
+    {
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
+            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+        };
+        constexpr uint32_t kBase = 0x80010000u;
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+        const uint32_t fn_unreg = emit(0x4E800020u);
+        const uint32_t fn_reg = emit(0x4E800020u);
+        const uint32_t fn_pad_read = emit(0x4E800020u);
+        const uint32_t fn_sampling = emit(0x4E800020u);
+
+        // PADSetSamplingCallback(cb): lwz r31,-0x4860(r13); stw r3,-0x4860(r13); lis/addi SamplingHandler; bl unreg/reg; mr r3,r31; blr
+        const uint32_t fn_set_samp = emit(0x83EDB7A0u);
+        emit(0x906DB7A0u);
+        emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
+        emit(0x38630000u | (fn_sampling & 0xFFFFu));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_unreg, true));
+        emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
+        emit(0x38630000u | (fn_sampling & 0xFFFFu));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_reg, true));
+        emit(0x7FE3FB78u);
+        emit(0x4E800020u);
+
+        const uint32_t fn_vblank_pad = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
+        emit(0x4E800020u);
+
+        emit(0x3C600000u | ((fn_vblank_pad + 0x8000u) >> 16));
+        const uint32_t samp_reg_site = emit(0x38630000u | (fn_vblank_pad & 0xFFFFu));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_samp, true));
+        emit(0x4E800020u);
+
+        // genrand_int32 with 0x9908B0DF, 624, mti at -0x5fe0(r13)
+        emit(0x800DA020u);  // lwz r0, -0x5fe0(r13)
+        emit(0x2C000270u);  // cmpwi r0, 624
+        emit(0x3C809909u);  // lis r4, -0x66f7 (0x9909)
+        emit(0x3884B0DFu);  // addi r4, r4, -0x4f21 (0xb0df) -> 0x9908b0df
+        emit(0x4E800020u);
+
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const riftwii::GcNetCallbackMatch cb_match =
+            riftwii::find_gc_pad_callback(ranges, fn_pad_read, 0, 0, fn_sampling);
+        CHECK(cb_match.callback == fn_vblank_pad);
+        CHECK(cb_match.setter == fn_set_samp);
+        CHECK(cb_match.registrations.size() == 1 && cb_match.registrations[0] == samp_reg_site);
+        const riftwii::GcMersenneTwister mt = riftwii::find_gc_mersenne_twister(ranges);
+        CHECK(mt.mti == static_cast<uint32_t>(-0x5fe0));
+    }
+    {
+        // SDK linked before game code (Mario Kart: Double Dash!! layout):
+        // game callers after the SDK must see the shared clock, not local mftb.
+        const uint32_t set_alarm = 0x800e667cu;
+        const uint32_t text_end = 0x80315fb0u;
+        const std::vector<uint32_t> mkdd_anchors = {
+            0x800aac5cu,  // DVDLowRead (before set_alarm)
+            0x800ec33cu,  // OSGetTime
+            0x800ed930u,  // PADRead
+            0x800eff3cu,  // SIProbe
+        };
+        const uint32_t sdk_end = riftwii::compute_gc_net_sdk_end(set_alarm, text_end, mkdd_anchors);
+        CHECK(sdk_end == 0x800eff3cu + 0x2000u);
+        CHECK(sdk_end < 0x8013d484u);  // SceneTitle::demo
+        CHECK(sdk_end < 0x80151760u);  // SequenceInfo::setRandomSeed
+
+        // SDK linked near the end of .text (Mario Party 6 / Strikers layouts):
+        const uint32_t mp6_end = riftwii::compute_gc_net_sdk_end(
+            0x800984f0u, 0x80213974u, {0x800a065cu, 0x800aae60u, 0x800bf494u, 0x800c2b70u});
+        CHECK(mp6_end == 0x800c2b70u + 0x2000u);
+        CHECK(mp6_end < 0x800ca864u);
+
+        // Clamping to text_end and ignoring runtime/blob addresses above text_end:
+        const uint32_t clamped = riftwii::compute_gc_net_sdk_end(
+            0x800b4fa0u, 0x800d8000u, {0x800d7298u, 0x817fe1a0u});
+        CHECK(clamped == 0x800d8000u);
+        CHECK(riftwii::compute_gc_net_sdk_end(0, text_end, mkdd_anchors) == text_end);
+        CHECK(riftwii::compute_gc_net_sdk_end(set_alarm, set_alarm, mkdd_anchors) == set_alarm);
+    }
     return 0;
 }

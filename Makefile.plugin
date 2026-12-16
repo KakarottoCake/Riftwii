@@ -34,7 +34,7 @@ PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
 LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore mp3
+PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore netplay mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -47,7 +47,7 @@ RUNTIME_OUT := build-runtime
 # a file of which it uses one function brings that function.
 gamecube_SRC := src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp src/patching/gcprograms.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcload.cpp src/patching/gcaram.cpp \
                 src/patching/gcvideo.cpp src/patching/gcfont.cpp src/patching/gcdsp.cpp src/data/gccontrols.cpp src/patching/gcoverlay.cpp \
-                src/patching/gcrequest.cpp src/patching/gcmempatch.cpp src/patching/mempatch.cpp src/fs/gccard.cpp src/fs/rvz.cpp src/data/sha1.cpp \
+                src/patching/gcrequest.cpp src/patching/gcmempatch.cpp src/patching/gcnetsearch.cpp src/patching/mempatch.cpp src/fs/gccard.cpp src/fs/rvz.cpp src/data/sha1.cpp \
                 src/patching/symsearch.cpp src/patching/codescan.cpp src/patching/codehook.cpp src/patching/hook.cpp \
                 src/fs/fragments.cpp src/patching/gxpatches.cpp src/patching/launch.cpp src/patching/videopatch.cpp src/net/gclan.cpp runtime/rtrvz.c
 gamecube_CXX := yes
@@ -87,6 +87,9 @@ ctgpupd_CXX := yes
 # header for the inflater, which is the loader's (rwp_host's zlib_*).
 appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
 appstore_CXX := yes
+
+netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp
+netplay_CXX := yes
 appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 
 # The MP3 decoder (docs/PLUGINS.md): libmad's decoder objects extracted from

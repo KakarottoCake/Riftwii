@@ -1,0 +1,488 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/gcnetsearch.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace riftwii {
+namespace {
+
+class Words {
+public:
+    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
+    bool has(std::uint32_t a) const { return find(a) != nullptr; }
+    std::uint32_t at(std::uint32_t a) const {
+        const std::uint8_t* p = find(a);
+        if (p == nullptr) return 0;
+        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
+    }
+    template <class F>
+    void each(F f) const {
+        for (const CodeRange& r : text_)
+            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
+    }
+
+private:
+    const std::uint8_t* find(std::uint32_t a) const {
+        for (const CodeRange& r : text_)
+            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
+        return nullptr;
+    }
+    const std::vector<CodeRange>& text_;
+};
+
+unsigned opcode(std::uint32_t w) { return w >> 26; }
+unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31u; }
+unsigned reg_a(std::uint32_t w) { return (w >> 16) & 31u; }
+unsigned reg_b(std::uint32_t w) { return (w >> 11) & 31u; }
+
+std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
+    if ((w & 0xFC000003u) != 0x48000001u) return 0;
+    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFCu);
+    if (d & 0x02000000) d -= 0x04000000;
+    return at + static_cast<std::uint32_t>(d);
+}
+
+bool is_uncond_branch(std::uint32_t at, std::uint32_t w, std::uint32_t& target) {
+    if ((w & 0xFC000003u) != 0x48000000u) return false;
+    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFCu);
+    if (d & 0x02000000) d -= 0x04000000;
+    target = at + static_cast<std::uint32_t>(d);
+    return true;
+}
+
+bool is_mr(std::uint32_t w, unsigned& dst, unsigned& src) {
+    if (opcode(w) != 31 || ((w >> 1) & 0x3FFu) != 444 || reg_d(w) != reg_b(w)) return false;
+    dst = reg_a(w);
+    src = reg_d(w);
+    return true;
+}
+
+bool is_ram_word(std::uint32_t addr) {
+    return addr >= 0x80004000u && addr <= 0x817FFFFCu && (addr & 3u) == 0;
+}
+
+std::uint32_t function_start(const Words& code, std::uint32_t at, std::uint32_t max_back = 0x400) {
+    for (std::uint32_t a = at; at - a < max_back; a -= 4) {
+        if (!code.has(a)) return a != at ? a + 4 : 0;
+        if (code.at(a) == 0x4E800020u && a != at) return a + 4;
+    }
+    return 0;
+}
+
+std::uint32_t function_end(const Words& code, std::uint32_t start, std::uint32_t max_len = 0x400) {
+    for (std::uint32_t a = start; code.has(a) && a - start < max_len; a += 4) {
+        if (code.at(a) == 0x4E800020u) return a;
+    }
+    return 0;
+}
+
+unsigned written_register(std::uint32_t w) {
+    const unsigned op = opcode(w), d = reg_d(w), ra = reg_a(w);
+    switch (op) {
+    case 7: case 8: case 12: case 13: case 14: case 15:
+    case 32: case 33: case 34: case 35:
+    case 40: case 41: case 42: case 43: case 46:
+        return d;
+    case 20: case 21: case 23:
+    case 24: case 25: case 26: case 27: case 28: case 29:
+        return ra;
+    case 31: break;
+    default: return 32;
+    }
+    const unsigned xo = (w >> 1) & 0x3FFu;
+    switch (xo) {
+    case 24: case 26: case 28: case 60: case 124: case 284: case 316:
+    case 412: case 444: case 476: case 536: case 792: case 824:
+    case 922: case 954:
+        return ra;
+    case 19: case 23: case 55: case 87: case 119: case 279: case 311:
+    case 339: case 343: case 375:
+        return d;
+    default: break;
+    }
+    switch (xo & 0x1FFu) {
+    case 8: case 10: case 11: case 40: case 75: case 104: case 136:
+    case 138: case 200: case 202: case 232: case 234: case 235:
+    case 266: case 459: case 491:
+        return d;
+    default: return 32;
+    }
+}
+
+void step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], bool known[32],
+                    std::uint32_t last_write[32]) {
+    const unsigned op = opcode(w), d = reg_d(w), ra = reg_a(w);
+    const std::int32_t simm = static_cast<std::int16_t>(w & 0xFFFFu);
+    const std::uint32_t uimm = w & 0xFFFFu;
+    unsigned dst = 0, src = 0;
+    if (op == 15) {  // lis / addis
+        const bool from = ra != 0 && known[ra];
+        val[d] = (ra == 0 ? 0u : val[ra]) + (static_cast<std::uint32_t>(simm) << 16);
+        known[d] = ra == 0 || from;
+        last_write[d] = addr;
+    } else if (op == 14) {  // li / addi
+        const bool from = ra != 0 && known[ra];
+        val[d] = (ra == 0 ? 0u : val[ra]) + static_cast<std::uint32_t>(simm);
+        known[d] = ra == 0 || from;
+        last_write[d] = addr;
+    } else if (op == 24) {  // ori
+        val[ra] = val[d] | uimm;
+        known[ra] = known[d];
+        last_write[ra] = addr;
+    } else if (is_mr(w, dst, src)) {
+        val[dst] = val[src];
+        known[dst] = known[src];
+        last_write[dst] = addr;
+    } else {
+        if (op == 46) {
+            for (unsigned r = d; r < 32; ++r) known[r] = false;
+            return;
+        }
+        const unsigned wreg = written_register(w);
+        if (wreg < 32) known[wreg] = false;
+        if ((op == 33 || op == 35 || op == 41 || op == 43) && ra != 0) known[ra] = false;
+        if (bl_target(addr, w)) {
+            known[0] = false;
+            for (unsigned r = 3; r <= 12; ++r) known[r] = false;
+        }
+    }
+}
+
+bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t target, unsigned depth,
+                           std::vector<std::uint32_t>& visited) {
+    if (!code.has(fn) || std::find(visited.begin(), visited.end(), fn) != visited.end()) return false;
+    if (visited.size() >= 64) return false;
+    visited.push_back(fn);
+
+    constexpr std::uint32_t kScanBytes = 0x1000;
+    std::uint32_t furthest = fn;
+    for (std::uint32_t a = fn; a - fn < kScanBytes && code.has(a); a += 4) {
+        const std::uint32_t w = code.at(a);
+        if (const std::uint32_t callee = bl_target(a, w)) {
+            if (callee == target) return true;
+            if (depth > 0 && code.has(callee) && callback_calls_target(code, callee, target, depth - 1, visited))
+                return true;
+        }
+        const unsigned op = opcode(w);
+        if (op == 16 && (w & 3u) == 0) {
+            const std::int32_t off = static_cast<std::int16_t>(w & 0xFFFCu);
+            const std::uint32_t dest = a + static_cast<std::uint32_t>(off);
+            if (dest >= fn && dest - fn < kScanBytes && dest > furthest) furthest = dest;
+        }
+        std::uint32_t dest = 0;
+        if (is_uncond_branch(a, w, dest)) {
+            if (dest >= fn && dest - fn < kScanBytes) {
+                if (dest > furthest) furthest = dest;
+            } else if (depth > 0 && code.has(dest) && callback_calls_target(code, dest, target, depth - 1, visited)) {
+                return true;
+            }
+        }
+        if (w == 0x4E800020u && a >= furthest) break;
+    }
+    return false;
+}
+
+bool is_r13_swap_setter(const Words& code, std::uint32_t fn, std::uint32_t end, std::uint32_t disable_irq,
+                        std::uint32_t restore_irq) {
+    unsigned calls = 0;
+    std::uint32_t disable_at = 0, restore_at = 0;
+    unsigned incoming_reg = 3;
+    std::uint32_t lwz_disp = 0x10000;
+    unsigned old_reg = 32;
+    bool stored = false, returned_old = false;
+
+    for (std::uint32_t a = fn; a <= end; a += 4) {
+        const std::uint32_t w = code.at(a);
+        if (const std::uint32_t callee = bl_target(a, w)) {
+            if (calls == 0 && callee == disable_irq) disable_at = a;
+            else if (calls == 1 && callee == restore_irq) restore_at = a;
+            else return false;
+            ++calls;
+            continue;
+        }
+        unsigned dst = 0, src = 0;
+        if (is_mr(w, dst, src)) {
+            if (!disable_at && src == 3) incoming_reg = dst;
+            if (restore_at && dst == 3 && src == old_reg) returned_old = true;
+        }
+        if (!disable_at && (w & 0xFC1F0000u) == 0x800D0000u) {  // lwz rX, disp(r13)
+            old_reg = reg_d(w);
+            lwz_disp = w & 0xFFFFu;
+        }
+        if (disable_at && !restore_at && (w & 0xFC1F0000u) == 0x900D0000u) {  // stw rY, disp(r13)
+            if ((w & 0xFFFFu) == lwz_disp && reg_d(w) == incoming_reg) stored = true;
+        }
+    }
+    return calls == 2 && disable_at && restore_at && lwz_disp < 0x10000 && stored && returned_old;
+}
+
+std::uint32_t find_sampling_setter(const Words& code, std::uint32_t pad_sampling) {
+    if (!pad_sampling) return 0;
+    std::set<std::uint32_t> found;
+    code.each([&](std::uint32_t start, std::uint32_t) {
+        if (code.has(start - 4) && code.at(start - 4) != 0x4E800020u) return;
+        const std::uint32_t end = function_end(code, start, 0xA0);
+        if (!end) return;
+
+        std::uint32_t val[32]{};
+        bool known[32]{};
+        std::uint32_t last_write[32]{};
+        bool references_handler = false;
+        unsigned incoming_reg = 3, old_reg = 32;
+        std::uint32_t lwz_disp = 0x10000, stw_disp = 0x10000;
+        unsigned stw_reg = 32;
+        bool returned_old = false;
+
+        for (std::uint32_t a = start; a <= end; a += 4) {
+            const std::uint32_t w = code.at(a);
+            if (bl_target(a, w) && known[3] && val[3] == pad_sampling) references_handler = true;
+            step_constants(a, w, val, known, last_write);
+            unsigned dst = 0, src = 0;
+            if (is_mr(w, dst, src)) {
+                if (src == 3 && stw_disp == 0x10000) incoming_reg = dst;
+                if (dst == 3 && src == old_reg) returned_old = true;
+            }
+            if ((w & 0xFC1F0000u) == 0x800D0000u && lwz_disp == 0x10000) {
+                old_reg = reg_d(w);
+                lwz_disp = w & 0xFFFFu;
+            }
+            if ((w & 0xFC1F0000u) == 0x900D0000u) {
+                stw_reg = reg_d(w);
+                stw_disp = w & 0xFFFFu;
+            }
+        }
+        if (references_handler && lwz_disp < 0x10000 && stw_disp == lwz_disp &&
+            (stw_reg == 3 || stw_reg == incoming_reg) && returned_old) {
+            found.insert(start);
+        }
+    });
+    return found.size() == 1 ? *found.begin() : 0;
+}
+
+bool find_r3_constant_at_call(const Words& code, std::uint32_t call_site, std::uint32_t& value,
+                              std::uint32_t& patch_site) {
+    std::uint32_t block_start = call_site;
+    for (std::uint32_t a = call_site - 4; code.has(a) && call_site - a <= 48; a -= 4) {
+        const std::uint32_t w = code.at(a);
+        const unsigned op = opcode(w);
+        if (w == 0x4E800020u || op == 16 || op == 18 || op == 19 || bl_target(a, w) != 0) break;
+        block_start = a;
+    }
+    if (block_start == call_site) return false;
+    std::uint32_t val[32]{};
+    bool known[32]{};
+    std::uint32_t last_write[32]{};
+    for (std::uint32_t a = block_start; a < call_site; a += 4)
+        step_constants(a, code.at(a), val, known, last_write);
+    if (!known[3] || last_write[3] == 0) return false;
+    value = val[3];
+    patch_site = last_write[3];
+    return true;
+}
+
+void scan_mt_function(const Words& code, std::uint32_t fn, std::uint32_t end, GcMersenneTwister& out,
+                      bool& has_624) {
+    std::uint32_t val[32]{};
+    bool known[32]{};
+    std::uint32_t last_write[32]{};
+    std::vector<std::uint32_t> r13_disps;
+    std::uint32_t mt_candidate = 0;
+    std::uint32_t mti_cmp = 0;
+
+    for (std::uint32_t a = fn; a <= end; a += 4) {
+        const std::uint32_t w = code.at(a);
+        step_constants(a, w, val, known, last_write);
+        if (w == 0x4E800020u) break;
+        const unsigned op = opcode(w);
+        if ((op == 10 || op == 11 || op == 8) && (w & 0xFFFFu) == 0x0270u) has_624 = true;
+        if ((w & 0xFC1F0000u) == 0x800D0000u || (w & 0xFC1F0000u) == 0x900D0000u) {
+            const std::uint32_t disp = static_cast<std::uint32_t>(static_cast<std::int16_t>(w & 0xFFFFu));
+            r13_disps.push_back(disp);
+            // If loaded and immediately compared with 624 or 623, this is mti.
+            if (op == 32) {
+                const unsigned r = reg_d(w);
+                for (std::uint32_t b = a + 4; b <= std::min(end, a + 16); b += 4) {
+                    const std::uint32_t wb = code.at(b);
+                    if ((opcode(wb) == 10 || opcode(wb) == 11) && reg_a(wb) == r &&
+                        ((wb & 0xFFFFu) == 0x0270u || (wb & 0xFFFFu) == 0x026Fu)) {
+                        mti_cmp = disp;
+                    }
+                }
+            }
+        }
+        // stw rX, 0(rBase) where rBase holds a RAM address (mt[0]).
+        if (op == 36 && (w & 0xFFFFu) == 0 && reg_a(w) != 0 && reg_a(w) != 1 && reg_a(w) != 13 &&
+            known[reg_a(w)] && is_ram_word(val[reg_a(w)]) && !mt_candidate) {
+            mt_candidate = val[reg_a(w)];
+        }
+        if (op == 14 && reg_a(w) != 0 && reg_a(w) != 1 && reg_a(w) != 13 && known[reg_d(w)] &&
+            is_ram_word(val[reg_d(w)]) && !mt_candidate) {
+            mt_candidate = val[reg_d(w)];
+        }
+    }
+    if (mti_cmp) out.mti = mti_cmp;
+    else if (r13_disps.size() == 1) out.mti = r13_disps.front();
+    else if (!r13_disps.empty() && std::count(r13_disps.begin(), r13_disps.end(), r13_disps.front()) ==
+                                        static_cast<std::ptrdiff_t>(r13_disps.size())) {
+        out.mti = r13_disps.front();
+    }
+    out.mt = mt_candidate;
+}
+
+}  // namespace
+
+std::uint32_t find_gc_os_restore_interrupts(const std::vector<CodeRange>& text, std::uint32_t vi_wait) {
+    const Words code(text);
+    if (!vi_wait || !code.has(vi_wait)) return 0;
+    unsigned calls = 0;
+    for (std::uint32_t a = vi_wait; a < vi_wait + 0x60 && code.has(a); a += 4) {
+        const std::uint32_t w = code.at(a);
+        if (w == 0x4E800020u) break;
+        if (const std::uint32_t target = bl_target(a, w)) {
+            ++calls;
+            if (calls == 3) return target;
+        }
+    }
+    return 0;
+}
+
+std::uint32_t find_gc_dvd_queue_fallback(const std::vector<CodeRange>& text, std::uint32_t sleep,
+                                         std::uint32_t restore) {
+    const Words code(text);
+    if (!sleep || !restore) return 0;
+    std::set<std::uint32_t> queues;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (bl_target(a, w) != sleep) return;
+        const std::uint32_t load = code.at(a - 4);
+        if ((load & 0xFFFF0000u) != 0x386D0000u || (load & 0xFFFFu) == 0) return;  // addi r3, r13, disp
+        // Followed by a backwards unconditional branch into the status loop and OSRestoreInterrupts.
+        std::uint32_t back = 0;
+        if (!is_uncond_branch(a + 4, code.at(a + 4), back) || back >= a) return;
+        bool restores = false;
+        for (std::uint32_t c = a + 8; c <= a + 20 && code.has(c); c += 4) {
+            if (bl_target(c, code.at(c)) == restore) restores = true;
+        }
+        if (!restores) return;
+        // Look back up to 0x48 bytes (without crossing a blr) for DVD state checks (10 = canceled, 3 = cover open).
+        bool seen_canceled = false, seen_cover = false;
+        for (std::uint32_t p = a - 8; a - p <= 0x48 && code.has(p); p -= 4) {
+            const std::uint32_t wp = code.at(p);
+            if (wp == 0x4E800020u) break;
+            if (wp == 0x2C03000Au) seen_canceled = true;  // cmplwi r3, 10
+            if (wp == 0x2C030003u) seen_cover = true;     // cmplwi r3, 3
+        }
+        if (seen_canceled && seen_cover)
+            queues.insert(static_cast<std::uint32_t>(static_cast<std::int16_t>(load & 0xFFFFu)));
+    });
+    return queues.size() == 1 ? *queues.begin() : 0;
+}
+
+GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                        std::uint32_t disable_irq, std::uint32_t restore_irq,
+                                        std::uint32_t pad_sampling) {
+    const Words code(text);
+    if (!pad_read) return {};
+
+    std::set<std::uint32_t> setters;
+    if (disable_irq && restore_irq) {
+        code.each([&](std::uint32_t a, std::uint32_t w) {
+            if (bl_target(a, w) != disable_irq) return;
+            const std::uint32_t fn = function_start(code, a, 0x38);
+            if (!fn) return;
+            const std::uint32_t end = function_end(code, fn, 0x70);
+            if (!end) return;
+            if (is_r13_swap_setter(code, fn, end, disable_irq, restore_irq)) setters.insert(fn);
+        });
+    }
+    if (const std::uint32_t sampling_setter = find_sampling_setter(code, pad_sampling)) {
+        setters.insert(sampling_setter);
+    }
+    if (setters.empty()) return {};
+
+    GcNetCallbackMatch match;
+    std::set<std::uint32_t> callbacks;
+    code.each([&](std::uint32_t call_site, std::uint32_t w) {
+        const std::uint32_t setter = bl_target(call_site, w);
+        if (!setter || setters.find(setter) == setters.end()) return;
+        std::uint32_t cb = 0, patch_site = 0;
+        if (!find_r3_constant_at_call(code, call_site, cb, patch_site) || !code.has(cb)) return;
+        std::vector<std::uint32_t> visited;
+        if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
+        callbacks.insert(cb);
+        if (callbacks.size() == 1) {
+            match.callback = cb;
+            match.setter = setter;
+            match.registrations.push_back(patch_site);
+        }
+    });
+    if (callbacks.size() != 1) return {};
+    return match;
+}
+
+GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
+    const Words code(text);
+    GcMersenneTwister from_twist, from_init;
+    bool found_twist = false, found_init = false;
+
+    code.each([&](std::uint32_t fn, std::uint32_t) {
+        if (code.has(fn - 4) && code.at(fn - 4) != 0x4E800020u) return;
+        const std::uint32_t end = function_end(code, fn, 0x240);
+        if (!end) return;
+
+        std::uint32_t val[32]{};
+        bool known[32]{};
+        std::uint32_t last_write[32]{};
+        bool has_twist_const = false, has_init_const = false;
+        for (std::uint32_t a = fn; a <= end; a += 4) {
+            step_constants(a, code.at(a), val, known, last_write);
+            const unsigned wreg = written_register(code.at(a));
+            if (wreg < 32 && known[wreg]) {
+                if (val[wreg] == 0x9908B0DFu) has_twist_const = true;
+                if (val[wreg] == 0x6C078965u) has_init_const = true;
+            }
+        }
+        if (!has_twist_const && !has_init_const) return;
+
+        GcMersenneTwister candidate;
+        bool has_624 = false;
+        scan_mt_function(code, fn, end, candidate, has_624);
+        if (!candidate.mti && !candidate.mt) return;
+        if (has_twist_const && (has_624 || candidate.mti || candidate.mt)) {
+            if (!found_twist) {
+                from_twist = candidate;
+                found_twist = true;
+            }
+        }
+        if (has_init_const && (candidate.mt || has_624)) {
+            if (!found_init) {
+                from_init = candidate;
+                found_init = true;
+            }
+        }
+    });
+    if (found_twist) return from_twist;
+    if (found_init) return from_init;
+    return {};
+}
+
+std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
+                                     const std::vector<std::uint32_t>& anchors) {
+    // Without OSSetAlarm the range can't be placed; the whole executable
+    // keeps real time, as before this bound existed, so the game's alarms
+    // never read the shared clock.
+    if (!set_alarm || text_end <= set_alarm) return text_end;
+    std::uint32_t highest = set_alarm;
+    for (std::uint32_t anchor : anchors) {
+        if (anchor >= set_alarm && anchor < text_end && anchor > highest) highest = anchor;
+    }
+    // Leave room for the tail of the highest discovered SDK object (SIBios,
+    // Pad, vi, EXIBios, or OSTime) without reaching into game code linked after
+    // the SDK.
+    constexpr std::uint32_t kSdkTailBytes = 0x2000u;
+    if (text_end - highest <= kSdkTailBytes) return text_end;
+    return highest + kSdkTailBytes;
+}
+
+}  // namespace riftwii

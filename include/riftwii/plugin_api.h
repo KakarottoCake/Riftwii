@@ -426,6 +426,18 @@ typedef struct rwp_host {
      * an fd ios_open gave: 0 or IOS's negative error. For a launch that
      * fails after opening one, so the menu isn't left holding it. */
     int32_t (*ios_close)(int32_t fd);
+
+    /* Lobby endpoints are in host order. Receive never waits. The router
+     * calls block: run them on the network thread, not in screen_frame. */
+    int32_t (*udp_open)(uint16_t port);
+    void (*udp_close)(int32_t socket);
+    int32_t (*udp_send)(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes);
+    int32_t (*udp_receive)(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity);
+    int32_t (*udp_broadcast)(int32_t socket, uint16_t port, const void* data, uint32_t bytes);
+    uint32_t (*net_local_ip)(void);
+    void (*port_open_upnp)(uint16_t port, char* external, uint32_t capacity);
+    void (*port_close_upnp)(uint32_t handoff);
+    uint32_t (*milliseconds)(void);
 } rwp_host;
 
 /* What a plugin gives RiftWii: a constant table in its image, found by

@@ -6299,3 +6299,168 @@ msgstr "このネットワーク"
 
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"
+
+msgid "Netplay"
+msgstr "ネットプレイ"
+
+msgid "Play a game with other Wiis on your network."
+msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。"
+
+msgid "Host"
+msgstr "ホスト"
+
+msgid "This Wii's address"
+msgstr "このWiiのアドレス"
+
+msgid "Checking the network..."
+msgstr "ネットワークを確認しています..."
+
+msgid "Not connected to the network. Check the Wii's Internet settings."
+msgstr "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "Host address"
+msgstr "ホストのアドレス"
+
+msgid "Controllers on this Wii"
+msgstr "このWiiのコントローラー"
+
+msgid "Watch only"
+msgstr "見るだけ"
+
+msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
+msgstr "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。"
+
+msgid "Could not remove netplay.txt. Check the SD card."
+msgstr "netplay.txtを削除できませんでした。SDカードを確認してください。"
+
+msgid "Allow watchers"
+msgstr "観戦を許可"
+
+msgid "Coming soon"
+msgstr "近日公開"
+
+msgid "Connect"
+msgstr "接続"
+
+msgid "Connecting..."
+msgstr "接続中..."
+
+msgid "Controller"
+msgstr "コントローラー"
+
+msgid "Could not reach the host."
+msgstr "ホストに接続できませんでした。"
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "IPアドレスと1から65535までのポートを入力してください。"
+
+msgid "Everyone's ready"
+msgstr "準備完了"
+
+msgid "Rooms on your home network"
+msgstr "ホームネットワークの部屋"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "このWiiで部屋を作ります。友だちが参加します。"
+
+msgid "Play in a friend's room."
+msgstr "友だちの部屋で遊びます。"
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "友だちのゲームを観戦します。コントローラーはオフのままです。"
+
+msgid "Looking for rooms..."
+msgstr "部屋を探しています..."
+
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "ネットプレイのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
+
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "ネットプレイにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。"
+
+msgid "A player left, so the game did not start."
+msgstr "プレイヤーが抜けたため、ゲームは始まりませんでした。"
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "応答しないプレイヤーがいたため、ゲームは始まりませんでした。もう一度試してください。"
+
+msgid "Getting everyone ready..."
+msgstr "みんなの準備をしています..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "ここでは部屋を探せません。ホストのアドレスを入力してください。"
+
+msgid "This Wii"
+msgstr "このWii"
+
+msgid "Type the host's address"
+msgstr "ホストのアドレスを入力"
+
+msgid "Home network only"
+msgstr "ホームネットワークのみ"
+
+msgid "Host a room"
+msgstr "部屋を作る"
+
+msgid "Join a room"
+msgstr "部屋に入る"
+
+msgid "Leave room"
+msgstr "部屋を出る"
+
+msgid "Leave the other controllers off."
+msgstr "ほかのコントローラーはオフにしてください。"
+
+msgid "Netplay room"
+msgstr "ネットプレイの部屋"
+
+msgid "Quick"
+msgstr "速い"
+
+msgid "Room code"
+msgstr "部屋コード"
+
+msgid "Room codes need RiftWii's meeting service; use the host address for now."
+msgstr "部屋コードにはRiftWiiのマッチングサービスが必要です。今はホストのアドレスを使ってください。"
+
+msgid "Same game / Same mods"
+msgstr "同じゲームとMOD"
+
+msgid "Smooth"
+msgstr "なめらか"
+
+msgid "Start game"
+msgstr "ゲーム開始"
+
+msgid "The host turned off watching."
+msgstr "ホストが観戦をオフにしました。"
+
+msgid "The room is full."
+msgstr "部屋がいっぱいです。"
+
+msgid "Turn off all controllers."
+msgstr "すべてのコントローラーをオフにしてください。"
+
+msgid "Use the same game and revision as the host."
+msgstr "ホストと同じゲームとバージョンを使ってください。"
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "ホストと同じバージョンのRiftWiiを使ってください。"
+
+msgid "Waiting for players"
+msgstr "プレイヤー待ち"
+
+msgid "Waiting for the host to start"
+msgstr "ホストの開始待ち"
+
+msgid "Watch"
+msgstr "観戦する"
+
+msgid "Watchers"
+msgstr "観戦者"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "ホストとMODまたはチートが違います。"

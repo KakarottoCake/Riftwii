@@ -6299,3 +6299,168 @@ msgstr "Esta red"
 
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu router a esta Wii)."
+
+msgid "Netplay"
+msgstr "Partida en red"
+
+msgid "Play a game with other Wiis on your network."
+msgstr "Juega con otras Wii de tu red."
+
+msgid "Host"
+msgstr "Anfitrión"
+
+msgid "This Wii's address"
+msgstr "Dirección de esta Wii"
+
+msgid "Checking the network..."
+msgstr "Comprobando la red..."
+
+msgid "Not connected to the network. Check the Wii's Internet settings."
+msgstr "Sin conexión a la red. Comprueba los ajustes de Internet de la Wii."
+
+msgid "Port"
+msgstr "Puerto"
+
+msgid "Host address"
+msgstr "Dirección del anfitrión"
+
+msgid "Controllers on this Wii"
+msgstr "Mandos en esta Wii"
+
+msgid "Watch only"
+msgstr "Solo ver"
+
+msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
+msgstr "No se pudo guardar netplay.txt. Comprueba que la tarjeta SD tenga espacio y se pueda escribir."
+
+msgid "Could not remove netplay.txt. Check the SD card."
+msgstr "No se pudo borrar netplay.txt. Comprueba la tarjeta SD."
+
+msgid "Allow watchers"
+msgstr "Permitir espectadores"
+
+msgid "Coming soon"
+msgstr "Próximamente"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Connecting..."
+msgstr "Conectando..."
+
+msgid "Controller"
+msgstr "Mando"
+
+msgid "Could not reach the host."
+msgstr "No se pudo contactar con el anfitrión."
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "Escribe una dirección IP y un puerto del 1 al 65535."
+
+msgid "Everyone's ready"
+msgstr "Todos listos"
+
+msgid "Rooms on your home network"
+msgstr "Salas en tu red local"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "Abre una sala en esta Wii. Tus amigos se unen."
+
+msgid "Play in a friend's room."
+msgstr "Juega en la sala de un amigo."
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "Mira la partida de un amigo. Tus mandos quedan apagados."
+
+msgid "Looking for rooms..."
+msgstr "Buscando salas..."
+
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "Todos los puertos de juego en red (53790 a 53798) están en uso. Cierra la otra sala e inténtalo de nuevo."
+
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "El juego en red necesita la red. Activa Ajustes > En línea > Descargas."
+
+msgid "A player left, so the game did not start."
+msgstr "Un jugador se fue, así que el juego no empezó."
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "Un jugador no respondió, así que el juego no empezó. Inténtalo de nuevo."
+
+msgid "Getting everyone ready..."
+msgstr "Preparando a todos..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "No se pueden buscar salas aquí. Escribe la dirección del anfitrión."
+
+msgid "This Wii"
+msgstr "Esta Wii"
+
+msgid "Type the host's address"
+msgstr "Escribe la dirección del anfitrión"
+
+msgid "Home network only"
+msgstr "Solo en la red local"
+
+msgid "Host a room"
+msgstr "Crear sala"
+
+msgid "Join a room"
+msgstr "Unirse a una sala"
+
+msgid "Leave room"
+msgstr "Salir de la sala"
+
+msgid "Leave the other controllers off."
+msgstr "Deja los demás mandos apagados."
+
+msgid "Netplay room"
+msgstr "Sala de juego"
+
+msgid "Quick"
+msgstr "Rápido"
+
+msgid "Room code"
+msgstr "Código de sala"
+
+msgid "Room codes need RiftWii's meeting service; use the host address for now."
+msgstr "Los códigos necesitan el servicio de encuentros de RiftWii; por ahora usa la dirección del anfitrión."
+
+msgid "Same game / Same mods"
+msgstr "Mismo juego y mods"
+
+msgid "Smooth"
+msgstr "Suave"
+
+msgid "Start game"
+msgstr "Iniciar juego"
+
+msgid "The host turned off watching."
+msgstr "El anfitrión no admite espectadores."
+
+msgid "The room is full."
+msgstr "La sala está llena."
+
+msgid "Turn off all controllers."
+msgstr "Apaga todos los mandos."
+
+msgid "Use the same game and revision as the host."
+msgstr "Usa el mismo juego y revisión que el anfitrión."
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "Usa la misma versión de RiftWii que el anfitrión."
+
+msgid "Waiting for players"
+msgstr "Esperando jugadores"
+
+msgid "Waiting for the host to start"
+msgstr "Esperando al anfitrión"
+
+msgid "Watch"
+msgstr "Observar"
+
+msgid "Watchers"
+msgstr "Espectadores"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "Tus mods o trucos difieren de los del anfitrión."

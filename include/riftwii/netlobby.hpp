@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "riftwii/netplayconfig.hpp"
+
+namespace riftwii::lobby {
+
+constexpr unsigned max_members = 12;
+constexpr unsigned timeout_ms = 5000;
+// Start asks every console to save its settings and answer Ack; Go, sent
+// only once all have, starts the countdown everywhere.
+enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go };
+enum class Reason : uint8_t { Ok, Build, Game, Mods, Full, WatchersOff };
+
+// Byte-only wire fields keep the layout identical on PowerPC and the host.
+struct Word {
+    uint8_t bytes[4]{};
+    uint32_t get() const;
+    void set(uint32_t value);
+};
+
+struct Member {
+    Word ip, port, token, ping;
+    char name[21]{};
+    uint8_t seats = 1;
+};
+
+struct Packet {
+    char magic[4] = {'R', 'W', 'L', 1};
+    Type type = Type::Hello;
+    Reason reason = Reason::Ok;
+    char game[7]{}, title[65]{}, build[65]{};
+    Word mods, session, echo;
+    uint8_t revision = 0, cube = 0, slack = 4, watchers = 1;
+    uint8_t count = 1, recipient = 0, free = 3;
+    Member members[max_members]{};
+};
+
+bool valid(const Packet& packet, unsigned bytes);
+unsigned players(const Packet& packet);
+unsigned watching(const Packet& packet);
+bool playable(const Packet& packet);
+std::string address(uint32_t ip, unsigned port = 0);
+NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip, uint16_t host_port);
+
+struct Room {
+    Packet roster;
+    uint32_t seen[max_members]{};
+    bool acknowledged[max_members]{};
+    int find(uint32_t ip, unsigned port) const;
+    Reason join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now);
+    void remove(unsigned index);
+    void expire(uint32_t now);
+    bool ready() const;
+};
+
+}  // namespace riftwii::lobby

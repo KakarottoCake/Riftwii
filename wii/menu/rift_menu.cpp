@@ -48,6 +48,7 @@
 
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "netplayarm.hpp"
 #include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
@@ -175,6 +176,10 @@
 #include "riftwii/settingsfile.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/gamepage.hpp"
+#include "riftwii/plugin_netplay.h"
+#include "riftwii/netplaypacks.hpp"
+#include "textfile.hpp"
+#include "umsdev.hpp"
 #include "gamefiles.hpp"
 #include "riftwii/textlines.hpp"
 #include <network.h>
@@ -6789,7 +6794,8 @@ static bool ReadHomebrewTitlesNow()
 // labels are translated when the player's catalog knows them; otherwise
 // the author's text is shown as written.
 static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& rows,
-	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0)
+	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0,
+	const std::function<bool()>& tick = nullptr)
 {
 	const PageBounds page = wide ? WidePageBounds() : PageBounds{};
 	GuiText titleTxt(title.c_str(), 30, skin::kInk);
@@ -6829,6 +6835,7 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+		if (tick && tick()) list.Refresh();
 		const int focused = list.Selected();
 		if (focused >= 0 && static_cast<std::size_t>(focused) < help.size())
 			noteTxt.SetText(help[static_cast<std::size_t>(focused)].c_str());
@@ -7126,6 +7133,18 @@ static void MenuNetworkShares()
 		}
 		return !build();
 	});
+}
+
+static const char* const kNetplayPath = "sd:/riftwii/netplay.txt";
+
+static bool RemoveNetplayFiles()
+{
+	riftwii::wii::DisarmNetplay();
+	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
+		const std::string path = std::string(kNetplayPath) + suffix;
+		if (std::remove(path.c_str()) != 0 && errno != ENOENT) return false;
+	}
+	return true;
 }
 
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
@@ -18015,7 +18034,58 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	return changed;
 }
 
-enum class GameTile { Play, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
+static bool OpenNetplay(const FrontendState& state)
+{
+	using namespace riftwii;
+	rwp_netplay_request request{};
+	request.size = sizeof(request);
+	request.cube = SelectedGcGame(state) != nullptr;
+	request.revision = state.game_revision;
+	std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
+	std::snprintf(request.title, sizeof(request.title), "%s", GameOwnTitle(state).c_str());
+	std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+	// IPL.NIK is ten big-endian UTF-16 characters and a length. The lobby
+	// accepts printable ASCII names only, never half a character.
+	u16 nickname[11]{};
+	if (CONF_GetLength("IPL.NIK") == sizeof(nickname) && CONF_Get("IPL.NIK", nickname, sizeof(nickname)) >= 0) {
+		for (unsigned index = 0; index < 10 && nickname[index]; ++index) {
+			if (nickname[index] < 32 || nickname[index] > 126) break;
+			request.nickname[index] = static_cast<char>(nickname[index]);
+		}
+	}
+	if (!request.nickname[0]) std::strcpy(request.nickname, "Wii");
+
+	// File layout and the assembled code bytes are only known after the
+	// launch planner runs. Its full pack check still runs before play.
+	NetPackList packs;
+	for (const auto& selection : state.model.selections()) {
+		std::string xml, error;
+		const auto& path = selection.xml_sd_path;
+		if (path.rfind("usb:", 0) == 0) wii::ums::ReadText(path, xml, error);
+		else wii::ReadWholeFile(path, xml);
+		net_pack_add(packs, selection, net_pack_hash(xml));
+	}
+	for (const auto& pack : state.model.packages) {
+		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
+	}
+	if (state.model.game.cheats) {
+		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	}
+	request.mods = net_pack_list_print(packs);
+	std::string message;
+	const int result = wii::plugin::Launch("netplay", &request, sizeof(request), message);
+	wii::plugin::ShutdownAll("the netplay menu closed");
+	if (result != RWP_LAUNCH_DONE && !message.empty()) {
+		HaltGui();
+		ShowPopup(tr("Netplay"), message, tr("OK"));
+		ResumeGui();
+	}
+	const bool start = result == RWP_LAUNCH_DONE && request.start;
+	if (start) wii::ArmNetplay();
+	return start;
+}
+
+enum class GameTile { Play, Netplay, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
 
 // The game page's tiles: Play first and largest, the mods beside it, then
 // what is changed most (cheats, saves), then the rest; the favourite
@@ -18044,7 +18114,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		t.icon = icon;
 		t.on = on;
 		t.primary = kind == GameTile::Play;
-		t.opensPage = kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
+		t.opensPage = kind == GameTile::Netplay || kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
 			kind == GameTile::Options || kind == GameTile::About;
 		tiles.push_back(t);
 		what.push_back(kind);
@@ -18113,11 +18183,17 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		addCover();
 		return;
 	}
-	const int playWidth = 252 + (tilesWidth - kTilesW) / 2;
+	const bool netplay = !toBuild && !state.use_share && !cheatsLocked && state.game_id.size() == 6;
+	const int playWidth = netplay ? (tilesWidth - 20) * 38 / 100 : 252 + (tilesWidth - kTilesW) / 2;
+	const int modsX = netplay ? tilesX + (tilesWidth - 20) * 72 / 100 + 20 : tilesX + playWidth + 12;
+	if (netplay) playValue.clear();
 	add(GameTile::Play, tilesX, kTilesTop, playWidth, 84, play, playValue, &skin::iconPlay, false);
+	if (netplay)
+		add(GameTile::Netplay, tilesX + playWidth + 10, kTilesTop, modsX - tilesX - playWidth - 20, 84,
+			tr("Netplay"), "", nullptr, false);
 	// "On" alone: the tile is narrow ("1 switched on" was cut to "1 switc..."),
 	// and Play beside it says how many.
-	add(GameTile::Mods, tilesX + playWidth + 12, kTilesTop, tilesWidth - playWidth - 12, 84, tr("Mods"),
+	add(GameTile::Mods, modsX, kTilesTop, page.right - modsX, 84, tr("Mods"),
 		shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("On"),
 		&skin::iconMods, enabled != 0);
 	add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
@@ -19568,6 +19644,7 @@ static int MenuHome(FrontendState& state)
 	// banner, which plays on: it only shows if a check keeps the player on
 	// it (the status says why); a launch goes from the banner to its own
 	// screen.
+	bool openRoom = false;
 	bool bannerHeld = false;
 	if (g_startOnOpen) {
 		g_startOnOpen = false;
@@ -19934,6 +20011,7 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
+				case GameTile::Netplay: say(tr("Play a game with other Wiis on your network.")); break;
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -19967,7 +20045,8 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play) {
+			if (tile == GameTile::Play || tile == GameTile::Netplay) {
+				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
 				if (hero.HasArt()) MenuCoverCloseup(state.game_id, PageCoverName(state));
@@ -20171,7 +20250,7 @@ static int MenuHome(FrontendState& state)
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {
 				// Back: stays on the page (a game just made stays made)
-			} else if (!LaunchNote(state).empty() && !state.warning_shown) {
+			} else if (!openRoom && !LaunchNote(state).empty() && !state.warning_shown) {
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
@@ -20205,6 +20284,24 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
+			} else if (!RemoveNetplayFiles()) {
+				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
+			} else if (openRoom && ![&]() {
+				// The room starts the game on every Wii at once, so a note
+				// before playing (an RVZ image, low memory) is read here, once,
+				// and the room opens on the same press.
+				if (!LaunchNote(state).empty() && !state.warning_shown) {
+					state.warning_shown = true;
+					ShowPopup(tr("Before you play"), LaunchNote(state), tr("OK"));
+				}
+				mainWindow->Remove(&w);
+				ResumeGui();
+				const bool start = OpenNetplay(state);
+				HaltGui();
+				mainWindow->Append(&w);
+				return start;
+			}()) {
+				RemoveNetplayFiles();
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
@@ -20247,6 +20344,12 @@ static int MenuHome(FrontendState& state)
 		} else if (dumpBtn.GetState() == STATE::CLICKED) {
 			menu = MENU_DUMP;
 		}
+		// A room that started a launch which was then called off (the mods
+		// could not be prepared, the player went back) leaves nothing armed
+		// for a later launch.
+		if (openRoom && startHandled && menu != MENU_LAUNCH && menu != MENU_BOOT && riftwii::wii::NetplayArmed())
+			RemoveNetplayFiles();
+		if (startHandled && startBtn.button.GetState() != STATE::CLICKED) openRoom = false;
 		if (bannerHeld && startHandled) {
 			// Start handled: staying on the page, it comes in now (the
 			// launch screen takes the banner's place itself; Play on the
