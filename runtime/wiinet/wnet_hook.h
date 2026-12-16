@@ -13,7 +13,7 @@ extern "C" {
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 140u
+#define RT_WNET_CONTEXT_BYTES 164u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -74,6 +74,10 @@ struct rt_wnet_context {
     uint32_t kpad_stride;
     uint32_t extension_table;
     uint32_t extension_offset;
+    uint32_t local_port;
+    uint32_t watcher_count;
+    uint32_t watcher_ips[WNET_MAX_WATCHERS];
+    uint32_t watcher_ports[WNET_MAX_WATCHERS];
 };
 
 struct rt_wnet_di_slot {
@@ -150,7 +154,23 @@ struct rt_wnet_state {
     uint32_t fault_injected;
     uint32_t outage_start_tb;
     uint8_t announced[WNET_MAX_SEATS];
+    struct wnet_watch_peer watchers[WNET_MAX_WATCHERS];
+    uint32_t watch_last_ack_tb;
+    /* Test harnesses only (written from outside through Dolphin): non-zero
+     * holds the game at the gate before that frame, past the dead-peer
+     * timeout, so two consoles can be compared at exactly the same frame.
+     * Zero lets it go on. Nothing on a console writes it. */
+    volatile uint32_t test_hold;
+    uint32_t sweep_caller;
 };
+
+/* Galaxy 2 can start another complete controller sweep before the next
+ * retrace after a network wait. A separate HOME watcher (Mario Kart Wii)
+ * reading channel zero again is not the start of another sweep. */
+static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
+    const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
+    return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+}
 
 #ifdef __cplusplus
 }

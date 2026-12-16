@@ -23,6 +23,8 @@ extern "C" {
 
 #define WNET_ROLE_HOST 1u
 #define WNET_ROLE_GUEST 2u
+#define WNET_ROLE_WATCH 3u
+#define WNET_MAX_WATCHERS 2u
 
 #define WNET_DEV_CORE 0u
 #define WNET_DEV_FREESTYLE 1u
@@ -33,6 +35,7 @@ extern "C" {
 
 #define WNET_PKT_CKPT 0x01u
 #define WNET_PKT_STOP 0x02u
+#define WNET_PKT_WATCH_ACK 0x04u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -68,6 +71,13 @@ extern "C" {
 #define WNET_KPAD_CL_RELEASE 0x68u
 #define WNET_KPAD_CL_AXES 0x6Cu
 #define WNET_KPAD_EX_END 0x84u
+/* The 2006 KPAD (a 136-byte status: Excite Truck, Marvel: Ultimate Alliance)
+ * has the device type as a whole word at 0x5C, the pointer flag at 0x84, the
+ * error at 0x85 and no data format; everything else is where the later ones
+ * have it (runtime/pad/pad_hook.c). */
+#define WNET_KPAD_2006_BYTES 136u
+#define WNET_KPAD_2006_DPD_VALID 0x84u
+#define WNET_KPAD_2006_WPAD_ERR 0x85u
 
 /* Synced and quantized controller snapshot for one seat on one frame (24 bytes). */
 struct wnet_seat_input {
@@ -188,9 +198,29 @@ int wnet_sync_frame_ready(const struct wnet_sync* s, uint32_t frame);
 const struct wnet_frame_slot* wnet_sync_get_slot(const struct wnet_sync* s, uint32_t frame);
 int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int has_ckpt);
 
+struct wnet_watch_peer {
+    uint32_t ip;
+    uint16_t port;
+    uint8_t active;
+    uint8_t dropped;
+    uint32_t ack_frame;       /* highest contiguous frame confirmed by watcher */
+    uint32_t last_sent_frame; /* highest agreed frame sent to watcher */
+    uint32_t last_tx_tb;      /* timebase ticks when host last sent to watcher */
+    uint32_t last_rx_tb;      /* timebase ticks when host last heard from watcher */
+};
+
 size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
                           const struct wnet_ckpt* ckpt, int stop_flag);
 int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
+
+void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay);
+int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,
+                           uint32_t now_tb, uint32_t ticks_per_frame);
+size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
+                                uint8_t* out, size_t cap, const struct wnet_ckpt* ckpt, int stop_flag);
+int wnet_decode_watch_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
+size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* out, size_t cap);
+int wnet_decode_watch_ack(const uint8_t* in, size_t len, uint32_t* out_ack_frame, uint16_t* out_port);
 
 #ifdef __cplusplus
 }

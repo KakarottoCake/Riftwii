@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "portmap.hpp"
+
+#include <cstring>
+#include <fcntl.h>
+#include <network.h>
+#include <ogc/lwp_watchdog.h>
+#include <unistd.h>
+
+#include "log.hpp"
+#include "netsock.hpp"
+#include "riftwii/checkedalloc.hpp"
+#include "riftwii/http.hpp"
+
+namespace riftwii::wii {
+namespace {
+
+class Datagram {
+public:
+    Datagram() {
+        socket_ = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+        if (socket_ < 0) return;
+        const int flags = net_fcntl(socket_, F_GETFL, 0);
+        if (flags < 0 || net_fcntl(socket_, F_SETFL, flags | 4) < 0) {
+            net_close(socket_);
+            socket_ = -1;
+        }
+    }
+    ~Datagram() {
+        if (socket_ >= 0) net_close(socket_);
+    }
+    bool send(std::uint32_t ip, unsigned port, const void* data, unsigned size) {
+        if (socket_ < 0) return false;
+        sockaddr_in dest{};
+        dest.sin_family = AF_INET;
+        dest.sin_len = sizeof(dest);
+        dest.sin_addr.s_addr = htonl(ip);
+        dest.sin_port = htons(port);
+        return net_sendto(socket_, data, size, 0, reinterpret_cast<sockaddr*>(&dest), sizeof(dest)) ==
+               static_cast<int>(size);
+    }
+    int receive(std::uint32_t gateway, unsigned port, void* data, unsigned capacity, unsigned timeout) {
+        const auto start = gettime();
+        for (unsigned attempts = 0; attempts < 300 && diff_msec(start, gettime()) < timeout; ++attempts) {
+            sockaddr_in from{};
+            socklen_t length = sizeof(from);
+            const int got = net_recvfrom(socket_, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
+            if (got > 0 && static_cast<unsigned>(got) < capacity && ntohl(from.sin_addr.s_addr) == gateway &&
+                (!port || ntohs(from.sin_port) == port)) return got;
+            usleep(5000);
+        }
+        return 0;
+    }
+    bool discover_gateway(std::uint32_t gateway, unsigned window_ms, gcrouter::Endpoint& endpoint) {
+        if (socket_ < 0) return false;
+        const auto start = gettime();
+        bool found = false;
+        char reply[2049];
+        while (diff_msec(start, gettime()) < window_ms) {
+            sockaddr_in from{};
+            socklen_t length = sizeof(from);
+            const int got = net_recvfrom(socket_, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &length);
+            if (got > 0) {
+                if (!found && static_cast<unsigned>(got) < sizeof(reply) &&
+                    ntohl(from.sin_addr.s_addr) == gateway) {
+                    gcrouter::Endpoint candidate;
+                    if (gcrouter::location({reply, static_cast<std::size_t>(got)}, gateway, candidate)) {
+                        endpoint = candidate;
+                        found = true;
+                    }
+                }
+                continue;
+            }
+            usleep(5000);
+        }
+        return found;
+    }
+private:
+    int socket_ = -1;
+};
+
+}  // namespace
+
+void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t port) {
+    if (result.offered_port != 0) {
+        logf("%s: The router offered UDP port %u instead of %u, so RiftWii gave it back.\n",
+             scope, result.offered_port, port);
+    }
+    if (!result.mapped) {
+        if (result.port_taken) {
+            if (result.lookup_saw_other) {
+                logf("%s: UDP port %u is already mapped to another device on your network.\n", scope, port);
+            } else {
+                logf("%s: The router said UDP port %u is already taken (UPnP error 718).\n", scope, port);
+            }
+        } else if (result.upnp_outcome == gcrouter::AddOutcome::Refused) {
+            if (result.upnp_error_code == 606) {
+                logf("%s: The router refused to open UDP port %u (not authorized, UPnP error 606).\n", scope, port);
+            } else {
+                logf("%s: The router refused to open UDP port %u because of a port rule (UPnP error %u).\n",
+                     scope, port, result.upnp_error_code);
+            }
+        } else if (result.upnp_error_code != 0) {
+            logf("%s: The router rejected opening UDP port %u (UPnP error %u).\n",
+                 scope, port, result.upnp_error_code);
+        }
+        logf("%s: The router did not confirm a mapping. Forward UDP port %u manually if playing over the internet.\n",
+             scope, port);
+        return;
+    }
+    if (result.reused_upnp) {
+        logf("%s: Reusing this Wii's existing UDP port %u mapping (UPnP).\n", scope, port);
+    } else {
+        logf("%s: The router opened UDP port %u for guests (%s).\n",
+             scope, port, result.used_upnp ? "UPnP" : "NAT-PMP");
+    }
+    if (result.external_ip.empty()) {
+        logf("%s: The router did not report an outside address, so look up your public address separately if guests need it.\n",
+             scope);
+    } else if (gcrouter::is_behind_another_router(result.address_class)) {
+        logf("%s: The router's outside address (%s) is a %s address, so another router is in the way and port opening will not help from the internet.\n",
+             scope, result.masked_external_ip.c_str(),
+             result.address_class == gcrouter::AddressClass::CarrierShared ? "carrier-shared" : "private");
+    } else if (result.address_class == gcrouter::AddressClass::OtherReserved) {
+        logf("%s: The router's outside address (%s) is a reserved address that guests cannot reach over the internet.\n",
+             scope, result.masked_external_ip.c_str());
+    }
+}
+
+bool PortMap::http(const std::string& action, std::string& response, int& status) {
+    status = 0;
+    response.clear();
+    SocketTransport connection;
+    std::string error;
+    if (!connection.connect({gateway_, endpoint_.port}, 1200, error)) return false;
+    connection.set_receive_timeout(1200);
+    std::string request = action.empty() ? "GET " : "POST ";
+    request += endpoint_.path + " HTTP/1.1\r\nHost: " + gcrouter::address(gateway_) + ":" +
+               std::to_string(endpoint_.port) + "\r\nConnection: close\r\n";
+    request += action.empty() ? "\r\n" : action;
+    // At most 32 KiB from the router: its description and SOAP answers are a
+    // few KiB. The answer is framed by the shared HTTP parser, so a chunked
+    // body is decoded and one cut short is a failure (CodeRabbit on #798).
+    constexpr std::size_t limit = 32768;
+    std::vector<std::uint8_t> raw;
+    if (!connection.send(request.data(), request.size()) || !try_resize(raw, limit)) return false;
+    std::size_t used = 0;
+    HttpReadState reading;
+    const auto start = gettime();
+    bool closed = false;
+    bool complete = false;
+    for (unsigned part = 0; part < 96 && diff_msec(start, gettime()) < 3000; ++part) {
+        std::size_t got = 0;
+        if (used == raw.size() || !connection.receive_some(raw.data() + used, raw.size() - used, got)) return false;
+        if (!got) {
+            closed = true;
+            break;
+        }
+        used += got;
+        raw.resize(used);
+        complete = http_response_complete(raw, reading);
+        if (complete) break;
+        raw.resize(limit);
+    }
+    raw.resize(used);
+    // Out of time or pieces before the router finished: not an answer.
+    if (!closed && !complete) return false;
+    HttpResponse parsed;
+    std::string parse_error;
+    if (!parse_http_response(raw, parsed, parse_error)) return false;
+    status = parsed.status;
+    response.assign(parsed.body.begin(), parsed.body.end());
+    return true;
+}
+
+bool PortMap::discover() {
+    Datagram socket;
+    if (!socket.send(0xeffffffa, 1900, gcrouter::discover, std::strlen(gcrouter::discover))) return false;
+    if (!socket.discover_gateway(gateway_, 1400, endpoint_)) return false;
+    std::string response;
+    int status = 0;
+    return http({}, response, status) && status == 200 && gcrouter::control(response, gateway_, endpoint_);
+}
+
+bool PortMap::try_upnp(PortMapResult& result) {
+    if (!discover()) return false;
+    std::string response;
+    int status = 0;
+    if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) return false;
+    unsigned code = 0;
+    auto outcome = gcrouter::classify_add_reply(status, response, code);
+    if (outcome == gcrouter::AddOutcome::RetryPermanent) {
+        if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_, 0), response, status)) {
+            return false;
+        }
+        outcome = gcrouter::classify_add_reply(status, response, code);
+        if (outcome == gcrouter::AddOutcome::RetryPermanent) outcome = gcrouter::AddOutcome::Failed;
+    }
+    if (outcome == gcrouter::AddOutcome::CheckExisting) {
+        result.upnp_outcome = outcome;
+        result.upnp_error_code = code;
+        if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status)) {
+            result.port_taken = true;
+            return false;
+        }
+        upnp_ownership_ = gcrouter::ownership_after_lookup(status, response, local_, port_);
+        if (upnp_ownership_ == gcrouter::MappingOwnership::Reused) {
+            result.reused_upnp = true;
+            return true;
+        }
+        gcrouter::MappingEntry entry;
+        result.port_taken = true;
+        result.lookup_saw_other = !gcrouter::parse_soap_reply(status, response).fault &&
+                                  gcrouter::parse_mapping_entry(response, entry);
+        return false;
+    }
+    result.upnp_outcome = outcome;
+    result.upnp_error_code = code;
+    if (outcome != gcrouter::AddOutcome::Added) return false;
+    upnp_ownership_ = gcrouter::MappingOwnership::Created;
+    return true;
+}
+
+bool PortMap::pmp(bool remove, PortMapResult& result) {
+    Datagram socket;
+    const auto packet = gcrouter::mapping(port_, remove);
+    if (!socket.send(gateway_, 5351, packet.data(), packet.size())) return false;
+    if (remove) return true;
+    std::uint8_t reply[17];
+    int got = socket.receive(gateway_, 5351, reply, sizeof(reply), 750);
+    const auto outside = gcrouter::granted(reply, got, port_);
+    if (outside && outside != port_) {
+        // Guests check that the host's packets come from the port they were
+        // given, so another outside port can't be used: give it back
+        // (CodeRabbit on #798). A deletion is by the inside port.
+        result.offered_port = outside;
+        const auto deletion = gcrouter::mapping(port_, true);
+        socket.send(gateway_, 5351, deletion.data(), deletion.size());
+        return false;
+    }
+    if (outside != port_) return false;
+    pmp_ownership_ = gcrouter::MappingOwnership::Created;
+    const std::uint8_t query[2] = {};
+    if (socket.send(gateway_, 5351, query, sizeof(query))) {
+        got = socket.receive(gateway_, 5351, reply, sizeof(reply), 750);
+        std::uint32_t ext_ip = 0;
+        if (gcrouter::public_ipv4(reply, got, ext_ip) && ext_ip != 0) {
+            result.external_ip = gcrouter::address(ext_ip);
+            result.address_class = gcrouter::classify_address(ext_ip);
+            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+        }
+    }
+    return true;
+}
+
+PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uint16_t port) {
+    PortMapResult result;
+    if (!gateway || !local || !port) return result;
+    gateway_ = gateway;
+    local_ = local;
+    port_ = port;
+    upnp_ownership_ = gcrouter::MappingOwnership::None;
+    pmp_ownership_ = gcrouter::MappingOwnership::None;
+    const bool upnp = try_upnp(result);
+    if (upnp) {
+        std::string response;
+        int status = 0;
+        std::uint32_t ext_ip = 0;
+        if (http(gcrouter::request(endpoint_, gcrouter::Action::Address, local, port), response, status) &&
+            status == 200 && gcrouter::external_ip(response, ext_ip) && ext_ip != 0) {
+            result.external_ip = gcrouter::address(ext_ip);
+            result.address_class = gcrouter::classify_address(ext_ip);
+            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+        }
+    }
+    const bool pmp_ok = !upnp && pmp(false, result);
+    result.mapped = upnp || pmp_ok;
+    result.used_upnp = upnp;
+    return result;
+}
+
+void PortMap::close() {
+    std::string response;
+    int status = 0;
+    PortMapResult ignored;
+    if (gcrouter::should_delete_on_close(upnp_ownership_)) {
+        http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status);
+    }
+    if (gcrouter::should_delete_on_close(pmp_ownership_)) pmp(true, ignored);
+    upnp_ownership_ = gcrouter::MappingOwnership::None;
+    pmp_ownership_ = gcrouter::MappingOwnership::None;
+}
+
+void PortMap::detach() {
+    upnp_ownership_ = gcrouter::MappingOwnership::None;
+    pmp_ownership_ = gcrouter::MappingOwnership::None;
+}
+
+}  // namespace riftwii::wii

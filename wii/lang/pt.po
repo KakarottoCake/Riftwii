@@ -3,6 +3,21 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Give guests this address: {1}"
+msgstr "Passe este endereço aos convidados: {1}"
+
+msgid "Watching only. All controller ports are off."
+msgstr "Só assistindo. Todas as portas estão desligadas."
+
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "Só assistindo. Todos os Wii Remotes estão desligados."
+
+msgid "You are player {1}. Use controller port 1. The other ports are off."
+msgstr "Você é o jogador {1}. Use a porta de controle 1. As outras portas estão desligadas."
+
+msgid "You are players {1}. Use controller ports {2}. The other ports are off."
+msgstr "Vocês são os jogadores {1}. Usem as portas de controle {2}. As outras portas estão desligadas."
+
 msgid "Player numbers"
 msgstr "Números dos jogadores"
 
@@ -6197,3 +6212,90 @@ msgstr "Os sons do menu do Wii começam na próxima vez que o RiftWii for inicia
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "A música do menu do Wii começa na próxima vez que o RiftWii for iniciado."
+
+msgid "Checking your network..."
+msgstr "Verificando a rede..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "Conecte pela internet usando o endereço IP ou nome de host do seu amigo."
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "Não foi possível conectar à sua rede local. Verifique as configurações de internet do Wii e tente novamente."
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "Não foi possível encontrar \"{1}\". Verifique o endereço do anfitrião e a conexão com a internet."
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "Não foi possível abrir a porta UDP {1} para jogar em LAN. Tente novamente."
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "Não foi possível abrir o serviço de rede do Wii para jogar em LAN. Tente novamente."
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "Não foi possível abrir a conexão de rede para jogar em LAN. Tente novamente."
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "Não foi possível preparar a conexão de rede para jogar em LAN. Tente novamente."
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "Digite o endereço IP ou nome do anfitrião em Jogo em LAN antes de começar."
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "Digite o endereço IP ou nome do anfitrião em Opções > Jogo em LAN antes de começar."
+
+msgid "Enter the host's IP address or name."
+msgstr "Digite o endereço IP ou nome do anfitrião."
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "Encontre e jogue com outros Wiis na mesma rede local."
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "Encaminhe a porta UDP 53780 no seu roteador para {1}. Passe aos amigos seu endereço IP público (pesquise \"what is my IP\" no celular para vê-lo)."
+
+msgid "Host IP address or name"
+msgstr "Endereço IP ou nome do anfitrião"
+
+msgid "Host over the internet"
+msgstr "Hospedar pela internet"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "Endereço inválido. Use um endereço IP ou nome, com :porta opcional."
+
+msgid "Join over the internet"
+msgstr "Entrar pela internet"
+
+msgid "Join: {1}"
+msgstr "Entrar: {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "O jogo em LAN precisa de um cartão de memória no cartão SD. Mude Cartão de memória ou desligue o jogo em LAN."
+
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "Não foi possível preparar o jogo em LAN para este jogo. Desligue o jogo em LAN para jogar."
+
+msgid "LAN play"
+msgstr "Jogo em LAN"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "Jogue partidas LAN de GameCube: Desligado, na rede local, ou Hospede ou Entre com amigos pela internet."
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "Jogue sozinho ou com tela dividida sem o Adaptador de Banda Larga."
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "O Wii não conseguiu se conectar à rede. Verifique suas configurações de internet e tente novamente."
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "O Wii não recebeu um endereço IP. Verifique sua conexão de rede e tente novamente."
+
+msgid "The host address is too long."
+msgstr "O endereço do anfitrião é muito longo."
+
+msgid "The port number must be between 1 and 65535."
+msgstr "O número da porta deve ficar entre 1 e 65535."
+
+msgid "This network"
+msgstr "Esta rede"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "Aguarde amigos pela internet (encaminhe a porta UDP 53780 no seu roteador para este Wii)."

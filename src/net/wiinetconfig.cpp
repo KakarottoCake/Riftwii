@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/wiinetconfig.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+
+#include "rtwnet.h"
+
+namespace riftwii {
+namespace {
+
+bool parse_ipv4(const std::string& text, std::uint32_t& out_ip, std::uint16_t& out_port, bool has_default_port) {
+    std::string host = text;
+    const std::size_t colon = text.find(':');
+    if (colon != std::string::npos) {
+        host = text.substr(0, colon);
+        const char* ps = text.c_str() + colon + 1;
+        char* end = nullptr;
+        const unsigned long pv = std::strtoul(ps, &end, 10);
+        if (end == ps || *end != '\0' || pv == 0 || pv > 65535ul) return false;
+        out_port = static_cast<std::uint16_t>(pv);
+    } else if (!has_default_port) {
+        return false;
+    }
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    char extra = '\0';
+    if (std::sscanf(host.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 || a > 255 || b > 255 || c > 255 ||
+        d > 255) {
+        return false;
+    }
+    out_ip = (a << 24) | (b << 16) | (c << 8) | d;
+    return true;
+}
+
+std::string lower_ascii(std::string s) {
+    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+// The next word of `line` from `at` on (spaces and tabs between words);
+// empty at the end of the line.
+std::string next_word(const std::string& line, std::size_t& at) {
+    const char* const blanks = " \t\r";
+    const std::size_t start = line.find_first_not_of(blanks, at);
+    if (start == std::string::npos) {
+        at = line.size();
+        return std::string();
+    }
+    std::size_t end = line.find_first_of(blanks, start);
+    if (end == std::string::npos) end = line.size();
+    at = end;
+    return line.substr(start, end - start);
+}
+
+}  // namespace
+
+bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error) {
+    out = WiinetConfig{};
+    error.clear();
+    bool role_set = false;
+    bool players_set = false;
+    bool shared_seats = false;
+    bool port_set = false;
+    bool peer_port_set = false;
+    int line_no = 0;
+    std::size_t line_start = 0;
+    while (line_start < text.size()) {
+        std::size_t line_end = text.find('\n', line_start);
+        if (line_end == std::string::npos) line_end = text.size();
+        std::string line = text.substr(line_start, line_end - line_start);
+        line_start = line_end + 1;
+        ++line_no;
+        const std::size_t hash = line.find('#');
+        if (hash != std::string::npos) line.resize(hash);
+        for (char& ch : line) {
+            if (ch == '=') ch = ' ';
+        }
+        std::size_t word_at = 0;
+        std::string key = next_word(line, word_at);
+        if (key.empty()) continue;
+        key = lower_ascii(key);
+        const std::string val = next_word(line, word_at);
+        if (val.empty()) {
+            error = "sd:/riftwii/netplay.txt line " + std::to_string(line_no) + " is missing a value for " + key;
+            return false;
+        }
+        if (key == "role") {
+            const std::string v = lower_ascii(val);
+            if (v == "host") out.role = WNET_ROLE_HOST;
+            else if (v == "guest") out.role = WNET_ROLE_GUEST;
+            else if (v == "watch") out.role = WNET_ROLE_WATCH;
+            else {
+                error = "sd:/riftwii/netplay.txt: role must be host, guest, or watch";
+                return false;
+            }
+            role_set = true;
+            if (!port_set)
+                out.local_port = (out.role == WNET_ROLE_HOST) ? 53800 : (out.role == WNET_ROLE_WATCH ? 53802 : 53801);
+            if (!peer_port_set) out.peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
+        } else if (key == "port") {
+            out.local_port = static_cast<std::uint16_t>(std::strtoul(val.c_str(), nullptr, 10));
+            port_set = true;
+        } else if (key == "peer") {
+            std::uint16_t pp = out.peer_port;
+            if (!parse_ipv4(val, out.peer_ip, pp, true)) {
+                error = "sd:/riftwii/netplay.txt: invalid peer address " + val;
+                return false;
+            }
+            out.peer_port = pp;
+            peer_port_set = true;
+        } else if (key == "players" || key == "local" || key == "local_seats" || key == "seats" ||
+                   key == "delay" || key == "slack") {
+            const bool timing = key == "delay" || key == "slack";
+            const unsigned limit = timing ? WNET_MAX_DELAY : WNET_MAX_SEATS;
+            const unsigned long number = std::strtoul(val.c_str(), nullptr, 10);
+            if (val.find_first_not_of("0123456789") != std::string::npos || number > limit) {
+                error = "sd:/riftwii/netplay.txt: invalid value for " + key;
+                return false;
+            }
+            const auto value = static_cast<std::uint8_t>(number);
+            if (key == "players") {
+                out.total_players = value;
+                players_set = true;
+            } else if (key == "delay") {
+                out.delay = value;
+            } else if (key == "slack") {
+                out.slack = value;
+            } else {
+                out.local_count = value;
+                shared_seats = key == "seats";
+            }
+        } else if (key == "watcher") {
+            if (out.watcher_count >= WNET_MAX_WATCHERS) {
+                error = "sd:/riftwii/netplay.txt: at most 2 watcher addresses";
+                return false;
+            }
+            std::uint32_t wip = 0;
+            std::uint16_t unused_port = 0;
+            if (val.find(':') != std::string::npos || !parse_ipv4(val, wip, unused_port, true)) {
+                error = "sd:/riftwii/netplay.txt: invalid watcher address " + val;
+                return false;
+            }
+            out.watcher_ips[out.watcher_count++] = wip;
+        } else if (key == "batch") {
+            out.max_batch = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
+        } else if (key == "low_bw") {
+            out.low_bw = std::strtoul(val.c_str(), nullptr, 10) != 0;
+        } else if (key == "clock") {
+            out.clock_sync = std::strtoul(val.c_str(), nullptr, 10) != 0;
+        } else if (key == "di_hold") {
+            out.di_hold = std::strtoul(val.c_str(), nullptr, 10) != 0;
+        } else if (key == "loss") {
+            out.loss_mod = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+        } else if (key == "fault") {
+            out.fault_type = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+            const std::string frame = next_word(line, word_at);
+            if (!frame.empty()) out.fault_frame = static_cast<std::uint32_t>(std::strtoul(frame.c_str(), nullptr, 10));
+        } else if (key == "outage") {
+            out.outage_frame = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+            const std::string frames = next_word(line, word_at);
+            if (!frames.empty()) out.outage_frames = static_cast<std::uint32_t>(std::strtoul(frames.c_str(), nullptr, 10));
+        } else if (key == "rng") {
+            out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
+            for (int r = 1; r < 4; ++r) {
+                const std::string extra = next_word(line, word_at);
+                if (!extra.empty()) out.rng_addrs[r] = static_cast<std::uint32_t>(std::strtoul(extra.c_str(), nullptr, 16));
+            }
+        }
+    }
+
+    if (!role_set) {
+        error = "sd:/riftwii/netplay.txt: missing role (host, guest, or watch)";
+        return false;
+    }
+    if (out.role == WNET_ROLE_WATCH) {
+        out.local_count = 0;
+        out.total_players = 0;
+    }
+    if (out.role != WNET_ROLE_HOST) {
+        out.watcher_count = 0;
+        out.watcher_ips[0] = 0;
+        out.watcher_ips[1] = 0;
+    }
+    if (out.role != WNET_ROLE_WATCH) {
+        // The shared setup screen knows only this console's seat count.
+        const bool infer_total = shared_seats && !players_set;
+        if (out.local_count < 1 || out.local_count >= WNET_MAX_SEATS ||
+            (!infer_total && out.local_count >= out.total_players)) {
+            error = "sd:/riftwii/netplay.txt: players must be 2..4 and local 1..players-1";
+            return false;
+        }
+        if (infer_total) out.total_players = 0;
+    }
+    out.enabled = true;
+    return true;
+}
+
+bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total) {
+    const unsigned total = config.local_count + peer_count;
+    return peer_count > 0 && total <= WNET_MAX_SEATS &&
+           (!config.total_players || config.total_players == total) && (!peer_total || peer_total == total);
+}
+
+std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
+    const unsigned rtt_frames = rtt_ms / 16u + (rtt_ms % 16u != 0);
+    const unsigned base = config.delay ? config.delay : std::max(WNET_DEFAULT_DELAY, rtt_frames + 2u);
+    return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, base + config.slack));
+}
+
+namespace {
+
+bool is_outside_lan(std::uint32_t remote_ip, std::uint32_t local_ip, std::uint32_t netmask) {
+    if (remote_ip == 0u || (remote_ip >> 24) == 127u) return false;
+    if (netmask != 0u && ((remote_ip ^ local_ip) & netmask) == 0u) return false;
+    return true;
+}
+
+}  // namespace
+
+bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask) {
+    if (config.role != WNET_ROLE_HOST) return false;
+    if (is_outside_lan(config.peer_ip, local_ip, netmask)) return true;
+    for (std::uint8_t i = 0; i < config.watcher_count && i < WNET_MAX_WATCHERS; ++i) {
+        if (is_outside_lan(config.watcher_ips[i], local_ip, netmask)) return true;
+    }
+    return false;
+}
+
+int wiinet_match_watcher_slot(const WiinetConfig& config, WiinetWatcherSlot slots[2],
+                              std::uint32_t ip, std::uint16_t port) {
+    unsigned allowed = 0;
+    for (unsigned i = 0; i < config.watcher_count && i < WNET_MAX_WATCHERS; ++i) {
+        if (config.watcher_ips[i] == ip) ++allowed;
+    }
+    if (allowed == 0) return -1;
+
+    unsigned active_same_ip = 0;
+    for (unsigned i = 0; i < WNET_MAX_WATCHERS; ++i) {
+        if (!slots[i].active || slots[i].ip != ip) continue;
+        ++active_same_ip;
+        if (slots[i].port == port || slots[i].port == 0 || port == 0) {
+            if (slots[i].port == 0 && port != 0) slots[i].port = port;
+            return static_cast<int>(i);
+        }
+    }
+    if (active_same_ip >= allowed) return -1;
+
+    for (unsigned i = 0; i < WNET_MAX_WATCHERS; ++i) {
+        if (!slots[i].active) {
+            slots[i] = WiinetWatcherSlot{};
+            slots[i].active = true;
+            slots[i].ip = ip;
+            slots[i].port = port;
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void wiinet_free_watcher_slot(WiinetWatcherSlot& slot) { slot = WiinetWatcherSlot{}; }
+
+unsigned wiinet_count_watchers_ready(const WiinetWatcherSlot slots[2]) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < WNET_MAX_WATCHERS; ++i) {
+        if (slots[i].active && slots[i].packs_ok && slots[i].phase2 && slots[i].port != 0) ++n;
+    }
+    return n;
+}
+
+bool wiinet_host_ready_to_start(const WiinetConfig& config, const WiinetWatcherSlot slots[2],
+                                bool guest_ready, std::uint32_t now_tb,
+                                std::uint32_t guest_ready_tb, std::uint32_t ticks_per_sec) {
+    if (!guest_ready) return false;
+    if (wiinet_count_watchers_ready(slots) >= config.watcher_count) return true;
+    return static_cast<std::uint32_t>(now_tb - guest_ready_tb) >= 5u * ticks_per_sec;
+}
+
+unsigned wiinet_missing_watcher_ips(const WiinetConfig& config, const WiinetWatcherSlot slots[2],
+                                    std::uint32_t out_ips[2]) {
+    bool matched[WNET_MAX_WATCHERS] = {};
+    unsigned missing = 0;
+    for (unsigned i = 0; i < config.watcher_count && i < WNET_MAX_WATCHERS; ++i) {
+        bool found = false;
+        for (unsigned s = 0; s < WNET_MAX_WATCHERS; ++s) {
+            if (!matched[s] && slots[s].active && slots[s].packs_ok && slots[s].phase2 && slots[s].port != 0 &&
+                slots[s].ip == config.watcher_ips[i]) {
+                matched[s] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) out_ips[missing++] = config.watcher_ips[i];
+    }
+    return missing;
+}
+
+}  // namespace riftwii

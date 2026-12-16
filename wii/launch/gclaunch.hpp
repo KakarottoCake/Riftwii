@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "usbcatalog.hpp"
 
@@ -45,6 +46,8 @@ struct GcImage {
     bool screen_offset_set = false;  // the game is told the Wii's screen position
     int screen_offset = 0;           // that position, -32 to 32 (the Wii's IPL.DH)
     std::uint32_t volume_boost_db = 0;  // its Volume boost: 0, 3 or 6 dB louder
+    std::string lan_mode = "off";       // "off", "lan", "host" or "join" (the game's LAN play option)
+    std::string lan_host{};             // host IPv4 or host name (optional :port) for "join"
     // On the USB drive: the d2x slot picked for the game (0: RiftWii's
     // choice), and, once the launch has found them, the file's pieces in
     // the drive's sectors with its size (the request's usb_fragments).
@@ -73,6 +76,11 @@ struct GcImage {
     // The packs' <memory> patches, their valuefiles read (plan_gc_packs):
     // the plugin writes them into the game just before it starts.
     std::vector<MemoryPatch> pack_memory{};
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices this launch applies, each with its XML's fingerprint.
+    NetPackList netplay_packs{};
+    // And the patched files' paths and sizes (plan_gc_packs).
+    std::uint32_t netplay_files = 2166136261u;
     std::vector<Fragment> disc2_usb_fragments{};
     std::uint64_t disc2_usb_bytes = 0;
 };

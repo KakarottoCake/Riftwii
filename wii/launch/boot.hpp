@@ -16,6 +16,7 @@
 #include "riftwii/fst.hpp"
 #include "riftwii/gameconfig.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
@@ -187,6 +188,12 @@ struct BootOptions {
     // RiftWii's into the game (no runtime, packs, codes, online server,
     // in-game extras or Return to RiftWii): CTGP-R hooks the same places.
     std::shared_ptr<const CtgpLaunchPlan> ctgpr;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices compiled (net_pack_add) and the patched files' fingerprint
+    // (CompiledMod::files_print). boot_game adds the codes and the memory
+    // patches.
+    NetPackList netplay_packs;
+    std::uint32_t netplay_files = 2166136261u;
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged
@@ -209,6 +216,11 @@ struct LaunchExtras {
     // game's choices file as before.
     std::string gc_card;
     std::string gc_card_name;
+    // The page's LAN play choice and host, for the same reason as the card:
+    // a profile keeps its own, and the launch would read the game's file
+    // (CodeRabbit on #797). Empty: the launch reads the game's file.
+    std::string gc_lan;
+    std::string gc_lan_host;
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode

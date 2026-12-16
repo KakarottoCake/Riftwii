@@ -25,6 +25,7 @@
 #include "riftwii/fat32.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/source.hpp"
@@ -473,6 +474,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
             return false;
         }
     }
+    net_pack_add(mod.netplay_packs, selection, net_pack_hash(text));
     Package package;
     if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;
     mod.warnings.insert(mod.warnings.end(), package.warnings.begin(), package.warnings.end());
@@ -836,6 +838,8 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
             std::unique_ptr<ByteSource> external;
             std::string open_error;
             if (provider.open_external(patch.external, external, open_error) == OpenStatus::NotFound) {
+                // A file one console has and another lacks splits netplay.
+                mod.files_print = net_pack_hash(patch.disc, net_pack_hash_word(0xFFFFFFFFu, mod.files_print));
                 mod.notes.push_back(patch.disc + ": external '" + patch.external + "' " +
                                     not_on_device(patch.external) + ", skipped");
                 continue;
@@ -978,6 +982,8 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
         layout.file = file.get();
         layout.original_offset = entry.offset;
         const std::uint64_t size = file->size();
+        mod.files_print = net_pack_hash_word(static_cast<std::uint32_t>(size) | (create ? 0x80000000u : 0u),
+                                             net_pack_hash(disc_path, mod.files_print));
         if (!create && size == entry.size) {
             layout.virtual_offset = entry.offset;
             mod.notes.push_back(disc_path + ": " + std::to_string(size) + " bytes, in place");

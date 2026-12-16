@@ -8,11 +8,64 @@ were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
 `nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
 `nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
 
-Super Mario Galaxy 2 (USA, SB4E01) initially disagreed at update 6978:
-`gal_load_h.png` showed the title and `gal_load_g.png` asked for a Nunchuk.
-Both reported 116 matching checkpoints. No random seed was found, so the
-checks cover selected inputs and disc counts, not the game's screen or state.
-These are isolated Dolphin runs with empty game saves, not real Wii tests.
+Super Mario Galaxy 2 (USA, SB4E01) reached Sky Station Galaxy in Co-Star
+mode on two Dolphins starting with empty saves. The host moved Mario with
+the Nunchuk and the guest brought him coins. Both screens showed both
+pointers. **The game is not fully in step.** The two consoles sometimes
+showed different animation phases and enemy positions even though none of
+the 1,878 checkpoints reported a mismatch. This was not a real Wii test.
+
+### Galaxy 2 evidence (December 15, 2026)
+
+Each name below refers to the host and guest screenshots in `.local/shots/`
+(`_h.png` and `_g.png`). In the Sky Station run the bridge saved the last
+rendered image when each console reached the requested controller update.
+That is not necessarily the same rendered frame.
+
+- Earlier runs: `gal_files` shows both pointers at file select; `gal_run`
+  shows Mario leaning over the Luma in the opening book.
+- `gal_road27` (34115): different shots of Bowser. Both later reached the
+  Launch Star (`gal_fly26`, 89314) and chose the same mission (`gal_mission26`, 92830).
+- `gal_idle26` (98449): both show the Co-Star instructions. Only the guest
+  pressed A to dismiss them (`gal_costar26`, 99926). Its pointer swept over
+  Star Bits while Mario stood still. `gal_grab26` (101521) shows three on
+  the host versus two on the guest; both reached five in `gal_move26` (101639).
+- `gal_collect26` (106019), `gal_deliver26` (107743) and `gal_carry26`
+  (107880): the guest picked up coins while Mario slept. `gal_finish26`
+  (108092) shows Mario farther along the path with two coins on both screens.
+- `gal_finalSky` (112692): three coins, five Star Bits and matching pointers,
+  but the enemy near the sign is in different places. At update 112695 both
+  reported `ckpt=1878`, `ldig=2888428702`, `lrd=10100`, `stop=0`, `desync=0`.
+  The loader logged `rng 0x00000000`. The separately sampled word at
+  `0x80a55d8c` differed (`0x6acc4b69` vs `0x39f91703`); it is not a verified
+  game-state check.
+
+In a separate Sky Station run, both consoles waited before updates 92896,
+93016 and 93137 (`held_<update>_{h,g}.png`). The host showed one Star Bit
+and the guest two at all three stops, even though the current and previous
+controller inputs matched. This was not just a difference in picture timing.
+After the loader started clearing netplay memory, a trace still showed two
+full controller sweeps on the host versus one on the guest at update 10.
+Both had finished 11 reads per channel at update 9 and finished 13 versus
+12 at update 10. A network wait had left the next sweep in the same TV
+refresh. The gate now counts that sweep separately. A full Sky Station
+retest is still needed before calling the game synchronized.
+
+The loader logged `MEM1 16192 B, MEM2 9824 B`. At 60 updates per second,
+each console sent 8 packets and 254 payload bytes per second while idle
+(110790). During stick movement, pointer sweeps and guest A presses (110916),
+the host sent 20 packets / 666 bytes and the guest 18 packets / 596 bytes
+per second. These are individual 60-update samples, not averages. Pointer
+sampling stayed at every other update. Stills cannot establish smoothness.
+This run used the reconnect-test DOL and legacy configuration. The shared
+setup keys were checked by host tests, not through the new setup screen.
+
+Keep both remotes active. At update 21463 in a separate run, the guest's
+remote disconnected and the guest missed the host's confirmation click
+(`gal_ten_{h,g}.png`). Reconnecting restored both pointers but did not undo
+the missed click (`gal_eleven_{h,g}.png`, update 24274). All 404 checkpoints
+still matched. Without a detected random seed the checks cover selected
+inputs and disc counts, not the game's screen or state.
 
 ## Design overview
 
@@ -34,7 +87,9 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `peer <ip>:<port>`
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
-- `delay <frames>` (default at least 9 frames, adjusted for round-trip time)
+- `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
+- `delay <frames>` sets the host's base delay (default 9; 0 chooses at least 9 based on round-trip time).
+- `slack <frames>` adds extra frames to the host's base delay, up to 16 frames total. The guest uses the host's result.
 - `batch <frames>` (maximum idle frames held before sending, normally 8)
 - Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
 
@@ -47,7 +102,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
   - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
   - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
   - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
-- **Once-per-frame gate guard**: Games may poll multiple channels (`0..3`) per frame or re-read KPAD within the same VI frame (e.g., MKWii HOME watcher). Tracking both `chan_seen_mask` and `VI` `retraceCount` ensures the lockstep frame advances strictly once per game frame.
+- **Controller gate**: A repeated channel normally advances only after a TV refresh. After all four channels have been read, another channel-zero read from the caller that started the sweep also advances, even without a refresh. A separate HOME watcher does not trigger this exception.
 - **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
   - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
   - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`

@@ -7,10 +7,57 @@
 #include <vector>
 
 #include "riftwii/hook.hpp"
+#include "riftwii/wiinetconfig.hpp"
 #include "riftwii/wiinetsearch.hpp"
 #include "rtwnet.h"
+#include "wiinet/wnet_hook.h"
 
 namespace {
+
+void test_controller_sweep() {
+    rt_wnet_state state{};
+    constexpr uint32_t controller = 0x804cf884u;
+    constexpr uint32_t watcher = 0x8000781cu;
+    state.sweep_caller = controller;
+    state.chan_seen_mask = 1u;
+    assert(!wnet_starts_sweep(&state, 0, controller));
+    for (uint32_t channel = 1; channel < WNET_MAX_SEATS; ++channel) {
+        assert(!wnet_starts_sweep(&state, channel, controller));
+        state.chan_seen_mask |= 1u << channel;
+    }
+    assert(!wnet_starts_sweep(&state, 0, watcher));
+    assert(wnet_starts_sweep(&state, 0, controller));
+
+    assert(!wnet_starts_sweep(&state, 1, controller));
+}
+
+void test_setup_config() {
+    riftwii::WiinetConfig config;
+    std::string error;
+    auto parse = [&](const std::string& text) {
+        return riftwii::parse_wiinet_config(text, config, error);
+    };
+    assert(parse("role=host\nport=53800\npeer=127.0.0.1:53801\nseats=2\nslack=3\n"));
+    assert(config.enabled && config.local_count == 2 && config.peer_port == 53801);
+    assert(wiinet_seats_match(config, 1, 0));
+    assert(wiinet_seats_match(config, 2, 4));
+    assert(!wiinet_seats_match(config, 3, 0));
+    assert(!wiinet_seats_match(config, 0, 2));
+    assert(wiinet_delay(config, 10) == WNET_DEFAULT_DELAY + 3);
+    assert(parse("role host\nlocal 1\ndelay 5"));
+    assert(config.local_count == 1 && wiinet_delay(config, 150) == 5);
+    assert(!wiinet_seats_match(config, 2, 0));
+    assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
+    assert(config.local_count == 2 && wiinet_delay(config, 160) == 14);
+    assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    assert(!parse("role guest\nseats 257"));
+    assert(!parse("role guest\nseats 2\nplayers 2"));
+    assert(!parse("role host\nslack -1"));
+    // Written on Windows: CRLF endings, tabs, a comment, no final newline.
+    assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
+    assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
+    assert(!parse("role host\r\nseats\r\n"));  // a key with no value is refused, CR or not
+}
 
 uint32_t float_bits(float v) {
     uint32_t b = 0;
@@ -123,54 +170,48 @@ void test_kpad_roundtrip_symmetry() {
     assert(err_a == -1 && out_a[WNET_KPAD_DEV_TYPE] == WNET_DEV_NONE);
 }
 
-void test_2006_kpad_layout() {
-    /* 2006 KPADStatus (136 bytes, also Mario Party 8): device type is a word
-     * at 0x5C, pointer validity is at 0x84 and the error byte at 0x85, with
-     * no data format byte (runtime/pad/pad_hook.c). */
-    uint8_t raw[136];
+// The 2006 KPAD's 136-byte status (Excite Truck, Marvel: Ultimate Alliance):
+// the device type is a word at 0x5C, the pointer flag at 0x84 and the error
+// at 0x85; the 2007 places (0x5D-0x5F) must stay untouched on the way back.
+void test_kpad_2006_layout() {
+    uint8_t raw[WNET_KPAD_2006_BYTES];
     std::memset(raw, 0, sizeof(raw));
-    wnet_put_be32(raw + WNET_KPAD_HOLD, 0x0100u);
-    wnet_put_be32(raw + WNET_KPAD_DEV_TYPE, WNET_DEV_CORE);
-    raw[0x84] = 1;
-    raw[0x85] = 0;
+    wnet_put_be32(raw + WNET_KPAD_HOLD, 0x0800u);
+    wnet_put_be32(raw + WNET_KPAD_POS_X, float_bits(0.25f));
+    wnet_put_be32(raw + WNET_KPAD_ACC_Y, float_bits(-1.0f));
+    wnet_put_be32(raw + WNET_KPAD_DEV_TYPE, WNET_DEV_FREESTYLE);
+    raw[WNET_KPAD_2006_DPD_VALID] = 2;
+    raw[WNET_KPAD_2006_WPAD_ERR] = 0;
+    wnet_put_be32(raw + WNET_KPAD_FS_STICK_X, float_bits(0.5f));
+    wnet_put_be32(raw + WNET_KPAD_FS_STICK_Y, float_bits(-0.75f));
 
     wnet_seat_input in{};
-    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, &in);
-    assert(in.dev_type == WNET_DEV_CORE);
-    assert(in.hold == 0x0100u);
-    assert(in.wpad_err == 0);
-    assert(in.dpd_valid == 1);
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, &in);
+    assert(in.dev_type == WNET_DEV_FREESTYLE && in.wpad_err == 0);
+    assert(in.hold == 0x0800u && in.dpd_valid == 2);
+    assert(in.stick_x > 0 && in.stick_y < 0);
 
-    uint8_t out[136];
+    uint8_t out[WNET_KPAD_2006_BYTES];
     int32_t err = 99;
-    assert(wnet_input_to_kpad(&in, nullptr, out, sizeof(out), &err) == 1);
-    assert(err == 0);
-    assert(wnet_be32(out + WNET_KPAD_HOLD) == 0x0100u);
-    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_CORE);
-    assert(out[0x84] == 1);
-    assert(out[0x85] == 0);
-
+    assert(wnet_input_to_kpad(&in, nullptr, out, sizeof(out), &err) == 1 && err == 0);
+    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_FREESTYLE);
+    assert(out[WNET_KPAD_2006_DPD_VALID] == 2 && out[WNET_KPAD_2006_WPAD_ERR] == 0);
+    assert(wnet_be32(out + WNET_KPAD_HOLD) == 0x0800u);
     wnet_seat_input back{};
-    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_CORE, &back);
-    assert(back.dev_type == WNET_DEV_CORE);
-    assert(back.hold == 0x0100u);
-    assert(back.wpad_err == 0);
-    assert(back.dpd_valid == 1);
+    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_FREESTYLE, &back);
+    assert(std::memcmp(&back, &in, sizeof(in)) == 0);
 
-    /* A later-SDK status keeps its byte fields at 0x5C..0x5F. */
-    uint8_t later[132];
-    std::memset(later, 0, sizeof(later));
-    wnet_put_be32(later + WNET_KPAD_HOLD, 0x0100u);
-    later[WNET_KPAD_DEV_TYPE] = WNET_DEV_FREESTYLE;
-    later[WNET_KPAD_DPD_VALID] = 2;
-    wnet_seat_input later_in{};
-    wnet_kpad_to_input(later, sizeof(later), 1, 0, WNET_DEV_FREESTYLE, &later_in);
-    assert(later_in.dev_type == WNET_DEV_FREESTYLE);
-    assert(later_in.dpd_valid == 2);
-    uint8_t later_out[132];
-    assert(wnet_input_to_kpad(&later_in, nullptr, later_out, sizeof(later_out), &err) == 1);
-    assert(later_out[WNET_KPAD_DEV_TYPE] == WNET_DEV_FREESTYLE);
-    assert(later_out[WNET_KPAD_DATA_FORMAT] == 5u);
+    // A sample with an error: only the probe's device counts.
+    raw[WNET_KPAD_2006_WPAD_ERR] = 0xfe;
+    wnet_seat_input transient{};
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, &transient);
+    assert(transient.dev_type == WNET_DEV_CORE && transient.hold == 0 && transient.dpd_valid == 0);
+
+    // A Wii Remote that's gone: the error goes where a 2006 game looks.
+    wnet_seat_input none{};
+    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, &none);
+    assert(wnet_input_to_kpad(&none, nullptr, out, sizeof(out), &err) == 0 && err == -1);
+    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_NONE && out[WNET_KPAD_2006_WPAD_ERR] == 0xFFu);
 }
 
 void test_seat_map() {
@@ -323,6 +364,115 @@ void test_lockstep_exchange_and_loss() {
     }
 }
 
+// Two players a side with Classic Controllers, every button, stick and the
+// pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
+// don't fit in one 512-byte packet. The packet carries what fits, and the
+// rest follows once the peer acks it.
+void test_full_packets() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 2, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 4, 2, 2));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 8, 7, 0);
+    wnet_sync_init(&guest, &guest_map, 8, 7, 0);
+
+    // A hiccup: frames 8..40 recorded with nothing sent.
+    for (uint32_t f = 8; f <= 40; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        for (unsigned seat = 0; seat < 2; ++seat) {
+            wnet_seat_input& in = h_in[seat];
+            in.dev_type = WNET_DEV_CLASSIC;
+            in.hold = static_cast<uint16_t>(f * 7 + seat);
+            in.cl_hold = static_cast<uint16_t>(f * 13 + seat);
+            in.pos_x = static_cast<int16_t>(f * 3 - 100);
+            in.pos_y = static_cast<int16_t>(100 - f * 2);
+            in.acc_x = static_cast<int8_t>(f);
+            in.acc_y = static_cast<int8_t>(-static_cast<int>(f));
+            in.acc_z = static_cast<int8_t>(f / 2);
+            in.stick_x = static_cast<int8_t>(f + seat);
+            in.stick_y = static_cast<int8_t>(f - seat);
+            in.rstick_x = static_cast<int8_t>(f * 2);
+            in.rstick_y = static_cast<int8_t>(f * 3);
+            in.l_trig = static_cast<uint8_t>(f * 5);
+            in.r_trig = static_cast<uint8_t>(f * 6);
+            in.dpd_valid = 2;
+            g_in[seat].dev_type = WNET_DEV_CORE;
+            g_in[seat].acc_y = -32;
+        }
+        assert(wnet_sync_record_local(&host, f, h_in, f));
+        assert(wnet_sync_record_local(&guest, f, g_in, 0));
+    }
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    bool cut = false;
+    for (int round = 0; round < 8 && guest.remote_recv_frame != 40; ++round) {
+        const size_t n = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 16 && n <= sizeof(pkt));
+        if (pkt[15] < WNET_MAX_BATCH + 8u && wnet_be32(pkt + 8) + pkt[15] - 1u < 40u) cut = true;
+        assert(wnet_decode_packet(&guest, pkt, n, &rx));
+        // The guest's packets carry its ack.
+        const size_t back = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+        assert(back > 0);
+        assert(wnet_decode_packet(&host, pkt, back, &rx));
+    }
+    assert(cut);
+    assert(guest.remote_recv_frame == 40);
+    for (uint32_t f = 8; f <= 40; ++f) {
+        const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
+        const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
+        assert(hs != nullptr && gs != nullptr && gs->remote_ready && gs->remote_reads == f);
+        for (unsigned seat = 0; seat < 2; ++seat) {
+            assert(std::memcmp(&hs->seats[seat], &gs->seats[seat], sizeof(wnet_seat_input)) == 0);
+        }
+    }
+}
+
+// A packet that arrives over a second late, after 64 newer frames: its
+// frames' ring slots now hold newer frames, which it must leave alone.
+void test_late_packet() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 8, 7, 0);
+    wnet_sync_init(&guest, &guest_map, 8, 7, 0);
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES], late[WNET_MAX_PACKET_BYTES];
+    size_t late_bytes = 0;
+    wnet_rx_info rx{};
+    for (uint32_t f = 8; f <= 90; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        h_in[0].dev_type = WNET_DEV_CORE;
+        h_in[0].hold = static_cast<uint16_t>(f);
+        g_in[0].dev_type = WNET_DEV_CORE;
+        g_in[0].hold = static_cast<uint16_t>(f * 2);
+        assert(wnet_sync_record_local(&host, f, h_in, 0));
+        assert(wnet_sync_record_local(&guest, f, g_in, 0));
+        const size_t n = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 0);
+        if (f == 12) {
+            std::memcpy(late, pkt, n);
+            late_bytes = n;
+        }
+        assert(wnet_decode_packet(&guest, pkt, n, &rx));
+        const size_t back = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+        assert(back > 0);
+        assert(wnet_decode_packet(&host, pkt, back, &rx));
+    }
+    assert(late_bytes > 0 && wnet_be32(late + 8) + late[15] - 1u == 12u);
+
+    wnet_decode_packet(&guest, late, late_bytes, &rx);
+    // Frames 12 + 64 = 76 and around it: still the guest's own and the
+    // host's, as before the late packet.
+    for (uint32_t f = 70; f <= 90; ++f) {
+        const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
+        assert(gs != nullptr && gs->local_ready && gs->remote_ready);
+        assert(gs->seats[0].hold == f && gs->seats[1].hold == f * 2);
+    }
+    assert(guest.remote_recv_frame == 90);
+}
+
 void test_finder_patterns() {
     std::vector<uint8_t> code(0x1000, 0);
     auto put32 = [&](size_t off, uint32_t w) {
@@ -411,11 +561,15 @@ void test_finder_patterns() {
 }  // namespace
 
 int main() {
+    test_controller_sweep();
+    test_setup_config();
     test_quantization();
     test_kpad_roundtrip_symmetry();
-    test_2006_kpad_layout();
+    test_kpad_2006_layout();
     test_seat_map();
     test_lockstep_exchange_and_loss();
+    test_full_packets();
+    test_late_packet();
     test_finder_patterns();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
