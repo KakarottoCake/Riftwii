@@ -70,6 +70,7 @@ _gc_blob_start:
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
     .long front_hook_net_push - _gc_blob_start
+    .long front_hook_net_periodic_pad - _gc_blob_start
 #else
     .long 0, 0, 0
     .long 0
@@ -128,6 +129,7 @@ front_continue_\name:
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
     GC_FRONT net_push, gc_hook_net_push
+    GC_FRONT net_periodic_pad, gc_hook_net_periodic_pad
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -301,6 +303,18 @@ gc_hook_net_push:
     addi 5, 5, gc_context_data - 1b
     mtlr 0
     b gc_net_push
+
+/* OSSetPeriodicAlarm(alarm, start, period, handler) for a periodic-alarm
+ * controller reader: suppress the real-time alarm and arm play->callback =
+ * handler (r9) so controller polling runs at the shared update from now on. */
+gc_hook_net_periodic_pad:
+    mflr 0
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mr 4, 9
+    mtlr 0
+    b gc_net_periodic_pad
 
 gc_hook_net_poll:
     mflr 0

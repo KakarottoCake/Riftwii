@@ -261,8 +261,8 @@ std::uint32_t find_sampling_setter(const Words& code, std::uint32_t pad_sampling
     return found.size() == 1 ? *found.begin() : 0;
 }
 
-bool find_r3_constant_at_call(const Words& code, std::uint32_t call_site, std::uint32_t& value,
-                              std::uint32_t& patch_site) {
+bool find_reg_constant_at_call(const Words& code, std::uint32_t call_site, unsigned reg, std::uint32_t& value,
+                               std::uint32_t& patch_site) {
     std::uint32_t block_start = call_site;
     for (std::uint32_t a = call_site - 4; code.has(a) && call_site - a <= 48; a -= 4) {
         const std::uint32_t w = code.at(a);
@@ -276,9 +276,9 @@ bool find_r3_constant_at_call(const Words& code, std::uint32_t call_site, std::u
     std::uint32_t last_write[32]{};
     for (std::uint32_t a = block_start; a < call_site; a += 4)
         step_constants(a, code.at(a), val, known, last_write);
-    if (!known[3] || last_write[3] == 0) return false;
-    value = val[3];
-    patch_site = last_write[3];
+    if (reg >= 32 || !known[reg] || last_write[reg] == 0) return false;
+    value = val[reg];
+    patch_site = last_write[reg];
     return true;
 }
 
@@ -407,7 +407,7 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
         const std::uint32_t setter = bl_target(call_site, w);
         if (!setter || setters.find(setter) == setters.end()) return;
         std::uint32_t cb = 0, patch_site = 0;
-        if (!find_r3_constant_at_call(code, call_site, cb, patch_site) || !code.has(cb)) return;
+        if (!find_reg_constant_at_call(code, call_site, 3, cb, patch_site) || !code.has(cb)) return;
         std::vector<std::uint32_t> visited;
         if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
         callbacks.insert(cb);
@@ -418,6 +418,80 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
         }
     });
     if (callbacks.size() != 1) return {};
+    return match;
+}
+
+std::uint32_t find_gc_os_set_periodic_alarm(const std::vector<CodeRange>& text, std::uint32_t set_alarm,
+                                            std::uint32_t disable_irq, std::uint32_t restore_irq) {
+    const Words code(text);
+    if (!set_alarm || !disable_irq || !restore_irq || !code.has(set_alarm)) return 0;
+
+    // Extract InsertAlarm from OSSetAlarm (the call right before OSRestoreInterrupts).
+    const std::uint32_t set_end = function_end(code, set_alarm, 0x100);
+    if (!set_end) return 0;
+    std::vector<std::uint32_t> set_calls;
+    for (std::uint32_t a = set_alarm; a <= set_end; a += 4) {
+        if (const std::uint32_t callee = bl_target(a, code.at(a))) set_calls.push_back(callee);
+    }
+    if (set_calls.size() < 3 || set_calls.front() != disable_irq || set_calls.back() != restore_irq) return 0;
+    const std::uint32_t insert_alarm = set_calls[set_calls.size() - 2];
+
+    const std::uint32_t lo = set_alarm > 0x400u ? set_alarm - 0x400u : 0u;
+    const std::uint32_t hi = set_alarm + 0x400u;
+    std::set<std::uint32_t> found;
+
+    for (std::uint32_t fn = lo; fn < hi; fn += 4) {
+        if (fn == set_alarm || !code.has(fn)) continue;
+        if (code.has(fn - 4) && code.at(fn - 4) != 0x4E800020u) continue;
+        const std::uint32_t end = function_end(code, fn, 0x120);
+        if (!end) continue;
+
+        std::vector<std::uint32_t> calls;
+        unsigned stores[32]{};
+        for (std::uint32_t a = fn; a <= end; a += 4) {
+            const std::uint32_t w = code.at(a);
+            if (const std::uint32_t callee = bl_target(a, w)) calls.push_back(callee);
+            if (opcode(w) == 36) {  // stw rS, disp(rA)
+                const unsigned base = reg_a(w);
+                const std::uint32_t disp = w & 0xFFFFu;
+                if (base != 0 && base != 1 && base != 13) {
+                    if (disp == 0x18u) stores[base] |= 1u;
+                    else if (disp == 0x1Cu) stores[base] |= 2u;
+                    else if (disp == 0x20u) stores[base] |= 4u;
+                    else if (disp == 0x24u) stores[base] |= 8u;
+                }
+            }
+        }
+        if (calls.size() < 3 || calls.front() != disable_irq || calls.back() != restore_irq ||
+            calls[calls.size() - 2] != insert_alarm) {
+            continue;
+        }
+        bool stores_period_and_start = false;
+        for (unsigned r = 0; r < 32; ++r) {
+            if (stores[r] == 0xFu) stores_period_and_start = true;
+        }
+        if (stores_period_and_start) found.insert(fn);
+    }
+    return found.size() == 1 ? *found.begin() : 0;
+}
+
+GcNetCallbackMatch find_gc_periodic_pad_callback(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                                 std::uint32_t periodic_alarm) {
+    const Words code(text);
+    if (!pad_read || !periodic_alarm) return {};
+
+    GcNetCallbackMatch match;
+    code.each([&](std::uint32_t call_site, std::uint32_t w) {
+        if (bl_target(call_site, w) != periodic_alarm) return;
+        std::uint32_t cb = 0, write_site = 0;
+        if (!find_reg_constant_at_call(code, call_site, 9, cb, write_site) || !code.has(cb)) return;
+        std::vector<std::uint32_t> visited;
+        if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
+        match.callback = cb;
+        match.setter = periodic_alarm;
+        match.registrations.push_back(call_site);
+    });
+    if (match.registrations.size() != 1) return {};
     return match;
 }
 

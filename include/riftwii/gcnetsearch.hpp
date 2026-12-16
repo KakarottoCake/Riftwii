@@ -38,6 +38,18 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
                                         std::uint32_t disable_irq, std::uint32_t restore_irq,
                                         std::uint32_t pad_sampling);
 
+// Finds the Dolphin SDK's OSSetPeriodicAlarm near `set_alarm` (OSSetAlarm) by
+// its OSDisableInterrupts/InsertAlarm/OSRestoreInterrupts calls and stores to
+// OSAlarm::period (0x18/0x1c) and OSAlarm::start (0x20/0x24). 0 if not unique.
+std::uint32_t find_gc_os_set_periodic_alarm(const std::vector<CodeRange>& text, std::uint32_t set_alarm,
+                                            std::uint32_t disable_irq, std::uint32_t restore_irq);
+
+// Finds a unique `bl OSSetPeriodicAlarm` call site whose constant handler in
+// r9 reaches `pad_read`. `registrations` holds the `bl` call site to replace
+// with the runtime arming trampoline. Returns callback == 0 if not unique.
+GcNetCallbackMatch find_gc_periodic_pad_callback(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                                 std::uint32_t periodic_alarm);
+
 // Recognizes a Mersenne Twister's `mti` index and `mt` array start by its
 // constants (0x9908B0DF or 1812433253 / 0x6C078965).
 GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text);

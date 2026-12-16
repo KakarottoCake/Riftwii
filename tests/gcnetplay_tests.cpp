@@ -757,5 +757,114 @@ int main() {
         CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0x40000000u);
         CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0);
     }
+    {
+        // OSSetPeriodicAlarm finder and periodic-alarm controller reader matcher.
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
+            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+        };
+        constexpr uint32_t kBase = 0x803d3000u;
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+        const uint32_t fn_disable = emit(0x4E800020u);
+        const uint32_t fn_restore = emit(0x4E800020u);
+        const uint32_t fn_sys_time = emit(0x4E800020u);
+        const uint32_t fn_to_sys_time = emit(0x4E800020u);
+        const uint32_t fn_insert = emit(0x4E800020u);
+        const uint32_t fn_pad_read = emit(0x4E800020u);
+
+        // OSSetAlarm: OSDisableInterrupts, stores 0 to 0x18/0x1c, __OSGetSystemTime, InsertAlarm, OSRestoreInterrupts.
+        const uint32_t fn_set_alarm = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x901B001Cu);  // stw r0, 0x1c(r27)
+        emit(0x901B0018u);  // stw r0, 0x18(r27)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sys_time, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_insert, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x4E800020u);
+
+        // OSSetPeriodicAlarm: OSDisableInterrupts, stores period (0x18/0x1c), __OSTimeToSystemTime,
+        // stores start (0x20/0x24), InsertAlarm, OSRestoreInterrupts.
+        const uint32_t fn_periodic = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x93FA001Cu);  // stw r31, 0x1c(r26)
+        emit(0x93BA0018u);  // stw r29, 0x18(r26)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_to_sys_time, true));
+        emit(0x909A0024u);  // stw r4, 0x24(r26)
+        emit(0x907A0020u);  // stw r3, 0x20(r26)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_insert, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x4E800020u);
+
+        // OSCancelAlarm decoy: no InsertAlarm, no 0x18..0x24 stores.
+        emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x4E800020u);
+
+        // Helper called by the periodic handler -> PADRead.
+        const uint32_t fn_pad_helper = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
+        emit(0x4E800020u);
+
+        // Periodic controller handler -> fn_pad_helper -> PADRead.
+        const uint32_t fn_pad_handler = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
+        emit(0x4E800020u);
+
+        // Unrelated periodic alarm handler (does not reach PADRead).
+        const uint32_t fn_other_handler = emit(0x4E800020u);
+
+        // Caller registering the controller periodic alarm (r9 = fn_pad_handler).
+        const uint32_t hi_pad = (fn_pad_handler + 0x8000u) >> 16;
+        const uint32_t lo_pad = fn_pad_handler & 0xFFFFu;
+        emit(0x3C600000u | hi_pad);  // lis r3, fn_pad_handler@ha
+        emit(0x39230000u | lo_pad);  // addi r9, r3, fn_pad_handler@l
+        emit(0x7FA3EB78u);           // mr r3, r29
+        const uint32_t pad_call_site =
+            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
+        emit(0x4E800020u);
+
+        // Caller registering the unrelated periodic alarm (r9 = fn_other_handler).
+        const uint32_t hi_other = (fn_other_handler + 0x8000u) >> 16;
+        const uint32_t lo_other = fn_other_handler & 0xFFFFu;
+        emit(0x3D200000u | hi_other);  // lis r9, fn_other_handler@ha
+        emit(0x39290000u | lo_other);  // addi r9, r9, fn_other_handler@l
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
+        emit(0x4E800020u);
+
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const uint32_t found_periodic =
+            riftwii::find_gc_os_set_periodic_alarm(ranges, fn_set_alarm, fn_disable, fn_restore);
+        CHECK(found_periodic == fn_periodic);
+        CHECK(riftwii::find_gc_os_set_periodic_alarm(ranges, 0, fn_disable, fn_restore) == 0);
+
+        const riftwii::GcNetCallbackMatch match =
+            riftwii::find_gc_periodic_pad_callback(ranges, fn_pad_read, found_periodic);
+        CHECK(match.callback == fn_pad_handler);
+        CHECK(match.setter == fn_periodic);
+        CHECK(match.registrations.size() == 1);
+        CHECK(match.registrations[0] == pad_call_site);
+
+        // A second qualifying call site makes the match non-unique and returns empty.
+        emit(0x3C600000u | hi_pad);
+        emit(0x39230000u | lo_pad);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
+        emit(0x4E800020u);
+        const std::vector<riftwii::CodeRange> dup_ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const riftwii::GcNetCallbackMatch dup =
+            riftwii::find_gc_periodic_pad_callback(dup_ranges, fn_pad_read, found_periodic);
+        CHECK(dup.callback == 0);
+        CHECK(dup.registrations.empty());
+    }
     return 0;
 }

@@ -4533,6 +4533,11 @@ void gc_net_frame(struct gc_rt_context* ctx) {
     if (!play) return;
     gc_net_sdk_gate(ctx, play, 1);
 }
+
+void gc_net_periodic_pad(struct gc_rt_context* ctx, uint32_t handler) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (play && handler) play->callback = handler;
+}
 #endif /* GC_NETPLAY */
 
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {

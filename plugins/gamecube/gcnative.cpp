@@ -4567,6 +4567,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 return false;
             }
             std::uint32_t callback_setter = 0;
+            std::uint32_t periodic_handler = 0;
             bool mt_random = false;
             if (!update) {
                 const std::uint32_t pad_sampling = find_gc_pad_sampling(code.ranges());
@@ -4589,6 +4590,36 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     }
                 }
             }
+            if (!update && ctx->set_alarm && h.hook_net_periodic_pad) {
+                const std::uint32_t periodic_alarm =
+                    find_gc_os_set_periodic_alarm(code.ranges(), ctx->set_alarm, disable_irq, restore_irq);
+                if (periodic_alarm != 0) {
+                    net_sdk_anchors.push_back(periodic_alarm);
+                    const GcNetCallbackMatch cb =
+                        find_gc_periodic_pad_callback(code.ranges(), pad_read, periodic_alarm);
+                    if (cb.callback != 0 && !cb.registrations.empty()) {
+                        for (std::uint32_t site : cb.registrations) {
+                            code.put(site, branch(site, blob_addr + h.hook_net_periodic_pad) | 1);
+                        }
+                        play->retrace_gate = 1;
+                        update = play->retrace;
+                        callback_setter = cb.registrations.front();
+                        periodic_handler = cb.callback;
+                        const GcMersenneTwister mt = find_gc_mersenne_twister(code.ranges());
+                        if (mt.mti != 0) {
+                            play->random_word[0] = mt.mti;
+                            if (mt.mt != 0) play->random_word[1] = mt.mt;
+                            mt_random = true;
+                        } else if (mt.mt != 0) {
+                            play->random_word[0] = mt.mt;
+                            mt_random = true;
+                        }
+                    } else {
+                        logf("GameCube: Netplay found OSSetPeriodicAlarm at %08x, but no unique controller callback registered with it.\n",
+                             periodic_alarm);
+                    }
+                }
+            }
             if (!update) {
                 // A partial manager match is not evidence that any of its
                 // small-data words belong to this game's simulation.
@@ -4601,11 +4632,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 play->retrace = blob_addr + h.replay_net_frame;
                 logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",
                      pad_read, update);
-            } else if (play->callback) {
+            } else if (play->callback || periodic_handler) {
                 if (update == play->retrace) {
                     play->retrace = blob_addr + h.replay_net_frame;
-                    logf("GameCube: Netplay gates at video wait %08x and runs controller callback %08x on the game thread (turned off registration through %08x).\n",
-                         update, play->callback, callback_setter);
+                    if (periodic_handler) {
+                        logf("GameCube: Netplay gates at video wait %08x and arms periodic controller callback %08x when registered at %08x.\n",
+                             update, periodic_handler, callback_setter);
+                    } else {
+                        logf("GameCube: Netplay gates at video wait %08x and runs controller callback %08x on the game thread (turned off registration through %08x).\n",
+                             update, play->callback, callback_setter);
+                    }
                 } else {
                     logf("GameCube: Netplay uses the game's update at %08x and controller callback at %08x.\n",
                          update, play->callback);
