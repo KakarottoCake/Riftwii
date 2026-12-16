@@ -561,20 +561,23 @@ static void mem2_release(void* data) { SYS_SetArena2Lo(data); }
 // How long reading boot.dol took, and when it was done: done before the
 // intro's end (about 1050 ms in at 60 Hz) means the channel waited for
 // nothing.
-static void log_sd_read(u32 read_ms) {
+// Both times are taken when the read returned, so neither counts the log's
+// own write.
+static void log_sd_read(u64 read_begin, u64 read_end) {
     FILE* log = fopen("sd:/riftwii/channel.log", "a");
     if (!log) return;
     fprintf(log, "Channel: boot.dol (%u bytes) was read in %u ms, %u ms after the loader started.\n",
-            (unsigned)g_size, (unsigned)read_ms, (unsigned)diff_msec(g_loader_start, gettime()));
+            (unsigned)g_size, (unsigned)diff_msec(read_begin, read_end),
+            (unsigned)diff_msec(g_loader_start, read_end));
     fclose(log);
 }
 
 static void read_dol(int which) {
     const u64 read_begin = gettime();
     u8* dol = dolboot_read(kPaths[which], &g_size, mem2, mem2_release);
-    const u32 read_ms = diff_msec(read_begin, gettime());
+    const u64 read_end = gettime();
     device_begin();
-    if (dol && which == 0) log_sd_read(read_ms);
+    if (dol && which == 0) log_sd_read(read_begin, read_end);
     g_dol = dol;
     if (dol) g_path = kPaths[which];
     unmount(which);
