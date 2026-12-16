@@ -627,20 +627,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
 void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t local, std::uint16_t port) {
     if (!gateway || !local || !port) return;
     const PortMapResult res = mapping.open(gateway, local, port);
-    if (res.offered_port != 0) {
-        logf("GameCube: The router offered UDP port %u instead of %u, so RiftWii gave it back.\n",
-             res.offered_port, port);
-    }
-    if (!res.mapped) {
-        logf("GameCube: The router did not confirm a mapping. Forward UDP port %u manually.\n", port);
-        return;
-    }
+    log_port_map("GameCube", res, port);
+    if (!res.mapped || res.external_ip.empty()) return;
     const auto endpoint = res.external_ip + ":" + std::to_string(port);
     const auto english = "Give guests this address: " + endpoint;
     const auto message = tr("Give guests this address: {1}", {endpoint});
-    // The screen shows the address; the log, which goes into problem
-    // reports, only says it worked (CodeRabbit on #798).
-    logf("GameCube: The router opened UDP port %u for guests (%s).\n", port, res.used_upnp ? "UPnP" : "NAT-PMP");
     ProgressStage(message.c_str(), 90);
     ProgressNote(message.c_str(), english.c_str());
 }

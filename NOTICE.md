@@ -324,6 +324,19 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   (zlib-style), at the commits in the table row "GameCube Broadband
   Adapter". Both were read for behaviour only; no source code or tables
   were taken, and RiftWii's implementation is its own.
+- Router port forwarding (`include/riftwii/gcrouter.hpp`,
+  `src/net/gcrouter.cpp`, `wii/online/portmap.hpp`,
+  `wii/online/portmap.cpp`): the list of router quirks handled here
+  (trying `AddPortMapping` even when `GetExternalIPAddress` fails or
+  says `0.0.0.0`, reading SOAP `<errorCode>` values to retry 725 with a
+  zero lease, check ownership on 718 and refuse cleanly on 606/724/727,
+  deleting on close only mappings made or reused by this run, loose SSDP
+  reply parsing, and classifying private and carrier-shared
+  `100.64.0.0/10` external addresses) came from reading miniupnpc's code
+  and issues (miniupnpc 2.3.5, commit `75ac14e891221a6fa946dffc2f69f401d9ac3b08`,
+  https://github.com/miniupnp/miniupnpc, BSD-3-Clause, Copyright (c)
+  2005-2026 Thomas Bernard). Behaviour ideas only; no code was copied
+  and RiftWii's implementation is its own.
 
 ## Emulator artwork services
 

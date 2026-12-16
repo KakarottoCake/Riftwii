@@ -58,5 +58,123 @@ int main() {
     CHECK(granted(response, 16, 53790) == 0);
     const std::uint8_t address_reply[] = {0, 128, 0, 0, 0, 0, 0, 1, 203, 0, 113, 5};
     CHECK(public_ip(address_reply, 12, ip) && ip == "203.0.113.5");
+    const std::uint8_t zero_address_reply[] = {0, 128, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0};
+    std::uint32_t parsed_ip = 1;
+    CHECK(public_ipv4(zero_address_reply, 12, parsed_ip) && parsed_ip == 0);
+    CHECK(!public_ip(zero_address_reply, 12, ip));
+
+    // Item 1 & 7: 0.0.0.0 parsing, address classification, and first-two-octet masking.
+    CHECK(external_ip("<NewExternalIPAddress>0.0.0.0</NewExternalIPAddress>", parsed_ip) && parsed_ip == 0);
+    CHECK(!external("<NewExternalIPAddress>0.0.0.0</NewExternalIPAddress>", ip));
+    CHECK(classify_address(0u) == AddressClass::Zero);
+    CHECK(!is_behind_another_router(AddressClass::Zero));
+
+    auto ipv4 = [](unsigned a, unsigned b, unsigned c, unsigned d) -> std::uint32_t {
+        return (a << 24) | (b << 16) | (c << 8) | d;
+    };
+    CHECK(classify_address(ipv4(10, 0, 0, 1)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(10, 255, 255, 254)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(172, 16, 0, 1)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(172, 31, 255, 254)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(172, 15, 255, 255)) == AddressClass::Public);
+    CHECK(classify_address(ipv4(172, 32, 0, 1)) == AddressClass::Public);
+    CHECK(classify_address(ipv4(192, 168, 0, 1)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(192, 168, 255, 254)) == AddressClass::Private);
+    CHECK(classify_address(ipv4(192, 169, 0, 1)) == AddressClass::Public);
+    CHECK(classify_address(ipv4(100, 64, 0, 1)) == AddressClass::CarrierShared);
+    CHECK(classify_address(ipv4(100, 127, 255, 254)) == AddressClass::CarrierShared);
+    CHECK(classify_address(ipv4(100, 63, 255, 255)) == AddressClass::Public);
+    CHECK(classify_address(ipv4(100, 128, 0, 1)) == AddressClass::Public);
+    CHECK(classify_address(ipv4(127, 0, 0, 1)) == AddressClass::OtherReserved);
+    CHECK(classify_address(ipv4(169, 254, 1, 2)) == AddressClass::OtherReserved);
+    CHECK(classify_address(ipv4(224, 0, 0, 1)) == AddressClass::OtherReserved);
+    CHECK(classify_address(ipv4(203, 0, 113, 5)) == AddressClass::Public);
+
+    CHECK(is_behind_another_router(AddressClass::Private));
+    CHECK(is_behind_another_router(AddressClass::CarrierShared));
+    CHECK(!is_behind_another_router(AddressClass::Public));
+    CHECK(!is_behind_another_router(AddressClass::OtherReserved));
+    CHECK(masked_address(ipv4(10, 20, 30, 40)) == "10.20.x.x");
+    CHECK(masked_address(ipv4(100, 64, 12, 34)) == "100.64.x.x");
+    CHECK(masked_address(ipv4(192, 168, 1, 99)) == "192.168.x.x");
+
+    // Item 2: SOAP fault code parsing, lease-0 retry request, and 718/606/724/727 classification.
+    unsigned error_code = 999;
+    CHECK(classify_add_reply(200, "<u:AddPortMappingResponse/>", error_code) == AddOutcome::Added &&
+          error_code == 0);
+    CHECK(classify_add_reply(500, "<s:Fault><detail><UPnPError><errorCode>725</errorCode></UPnPError></detail></s:Fault>",
+                             error_code) == AddOutcome::RetryPermanent &&
+          error_code == 725);
+    const auto perm_add = request(endpoint, Action::Add, gateway + 1, 53790, 0);
+    CHECK(perm_add.find("<NewLeaseDuration>0</NewLeaseDuration>") != std::string::npos);
+
+    CHECK(classify_add_reply(200, "<s:Fault><detail><UPnPError><errorCode> 718 </errorCode></UPnPError></detail></s:Fault>",
+                             error_code) == AddOutcome::CheckExisting &&
+          error_code == 718);
+    CHECK(classify_add_reply(500, "<errorCode>606</errorCode>", error_code) == AddOutcome::Refused &&
+          error_code == 606);
+    CHECK(classify_add_reply(500, "<errorCode>724</errorCode>", error_code) == AddOutcome::Refused &&
+          error_code == 724);
+    CHECK(classify_add_reply(500, "<errorCode>727</errorCode>", error_code) == AddOutcome::Refused &&
+          error_code == 727);
+    CHECK(classify_add_reply(500, "<errorCode>501</errorCode>", error_code) == AddOutcome::Failed &&
+          error_code == 501);
+    CHECK(classify_add_reply(500, "Server error", error_code) == AddOutcome::Failed && error_code == 0);
+    CHECK(classify_add_reply(200, "<s:Fault/>", error_code) == AddOutcome::Failed && error_code == 0);
+
+    // Item 2 & 3: GetSpecificPortMappingEntry lookup and close-deletion ownership.
+    const auto lookup_req = request(endpoint, Action::Lookup, gateway + 1, 53790);
+    CHECK(lookup_req.find("#GetSpecificPortMappingEntry") != std::string::npos);
+    CHECK(lookup_req.find("<NewExternalPort>53790</NewExternalPort>") != std::string::npos);
+
+    const std::string our_entry =
+        "<u:GetSpecificPortMappingEntryResponse>"
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>"
+        "</u:GetSpecificPortMappingEntryResponse>";
+    CHECK(ownership_after_lookup(200, our_entry, gateway + 1, 53790) == MappingOwnership::Reused);
+    CHECK(should_delete_on_close(MappingOwnership::Created));
+    CHECK(should_delete_on_close(MappingOwnership::Reused));
+    CHECK(!should_delete_on_close(MappingOwnership::None));
+
+    const std::string other_host_entry =
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.50</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>";
+    CHECK(ownership_after_lookup(200, other_host_entry, gateway + 1, 53790) == MappingOwnership::None);
+
+    const std::string other_port_entry =
+        "<NewInternalPort>53791</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>";
+    CHECK(ownership_after_lookup(200, other_port_entry, gateway + 1, 53790) == MappingOwnership::None);
+
+    const std::string disabled_entry =
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>0</NewEnabled>";
+    CHECK(ownership_after_lookup(200, disabled_entry, gateway + 1, 53790) == MappingOwnership::None);
+    CHECK(ownership_after_lookup(500, "<errorCode>714</errorCode>", gateway + 1, 53790) == MappingOwnership::None);
+
+    // Item 5: loose SSDP parsing (HTTP/1.0, any header case, LF-only lines) and gateway selection.
+    Endpoint ssdp_ep;
+    CHECK(location("HTTP/1.0 200 OK\nLoCaTiOn:http://192.168.1.1:49000/igd.xml\n\n", gateway, ssdp_ep));
+    CHECK(ssdp_ep.port == 49000 && ssdp_ep.path == "/igd.xml");
+    CHECK(location("HTTP/1.1 200\nCACHE-CONTROL: max-age=60\nlOcAtIoN:   http://192.168.1.1:1901/desc.xml  \n",
+                   gateway, ssdp_ep));
+    CHECK(ssdp_ep.port == 1901 && ssdp_ep.path == "/desc.xml");
+    CHECK(!location("HTTP/1.1 2000 OK\r\nLOCATION: http://192.168.1.1:5000/a.xml\r\n", gateway, ssdp_ep));
+    CHECK(!location("HTTP/1.1 404 Not Found\r\nLOCATION: http://192.168.1.1:5000/a.xml\r\n", gateway, ssdp_ep));
+    CHECK(!location("HTTP/1.1 200 OK\n\nLOCATION: http://192.168.1.1:5000/a.xml\n", gateway, ssdp_ep));
+
+    const SsdpReply replies[] = {
+        {gateway + 1, "HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.2:5000/other.xml\r\n\r\n"},
+        {gateway, "HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\n\r\n"},
+        {gateway, "HTTP/1.0 200 OK\nlocation: http://192.168.1.1:5001/first.xml\n\n"},
+        {gateway, "HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:5002/second.xml\r\n\r\n"},
+    };
+    CHECK(pick_ssdp_reply(replies, 4, gateway, ssdp_ep));
+    CHECK(ssdp_ep.port == 5001 && ssdp_ep.path == "/first.xml");
     return 0;
 }
