@@ -816,7 +816,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         ctx->kpad_connect = connect.block + connect.offset;
         ctx->kpad_stride = connect.stride;
     }
-    const WpadConnect2006 extension = find_wpad_extension(text, find_wpad_connect_later(text));
+    const WpadConnect2006 old_connect = find_wpad_connect_2006(text);
+    const WpadConnect2006 wpad_connect = old_connect.table != 0 ? old_connect : find_wpad_connect_later(text);
+    const WpadConnect2006 extension = find_wpad_extension(text, wpad_connect);
     ctx->extension_table = extension.table;
     ctx->extension_offset = extension.offset;
     ctx->local_port = session.local_port;
