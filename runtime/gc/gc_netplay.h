@@ -139,6 +139,12 @@ struct gc_netplay {
      * EnabledBits after PADInit (games that only call PADReset when PADRead
      * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
     uint32_t pad_reset, pad_reset_done;
+    /* Set while the game thread is actually waiting inside gc_net_poll for
+     * the read it just checked on. Only then may a completion alarm run the
+     * callback early; two status checks in an update no longer let a later
+     * read's callback interrupt the game at an arbitrary point in the same
+     * update, which differed between consoles (Melee's title preload). */
+    uint32_t poll_waiting;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 

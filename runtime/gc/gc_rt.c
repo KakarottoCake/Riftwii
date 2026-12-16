@@ -1472,36 +1472,9 @@ typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
  * gc_net_take_music. */
 uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-    const uint32_t offset = *(volatile uint32_t*)(block + 16);
-    const uint32_t bytes = *(volatile uint32_t*)(block + 20);
-    int from_game = !play->thread || play->delivering || (play->thread == thread && thread == context);
-    if (play->delivering) {
-        const uint32_t slot = play->issued % 512;
-        if (bytes && offset == play->trace[slot].offset + play->trace[slot].bytes) from_game = 0;
-    } else if (play->delivering_music) {
-        from_game = !bytes || offset != play->music_offset + play->music_bytes;
-    }
-    if (!from_game) gc_net_note_music(play, offset, bytes);
     return ((gc_push_fn)play->push)(priority, block);
 }
 
-/* Some loaders poll a flag rather than DVD status. Recognize a file
- * callback whose entire body is a store of one to small data. */
-static int gc_flag_callback(const struct gc_netplay* play) {
-    uint32_t small_data, command, callback;
-    __asm__ volatile("mr %0,13" : "=r"(small_data));
-    uint32_t executing = small_data + play->executing_offset;
-    if (executing < 0x80004000 || executing > 0x817ffffc || (executing & 3)) return 0;
-    command = *(volatile uint32_t*)executing;
-    if (command < 0x80004000 || command > 0x817fffc4 || (command & 3)) return 0;
-    if (*(volatile uint32_t*)(command + 8) != 1) return 0;
-    callback = *(volatile uint32_t*)(command + 0x38);
-    if (callback < 0x80004000 || callback > 0x817ffff4 || (callback & 3)) return 0;
-    const uint32_t* code = (const uint32_t*)callback;
-    return code[0] == 0x38000001 && (code[1] >> 16) == 0x900d && code[2] == 0x4e800020;
-}
 #endif
 
 void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
@@ -1527,7 +1500,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         /* Skipping a movie can join a request after its drive alarm. */
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read && play->finished == play->issued && play->thread &&
-            (play->poll_count >= 2 || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
+            (play->poll_waiting || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
 #endif
         if (os_context != 0) {
             ctx->beat_pc = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_SRR0);
@@ -1616,7 +1589,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
             /* The first wait still has frame zero. Sunshine starts a chain
              * of reads during that wait, before the first input arrives. */
             if (play->thread && play->queues[play->issued % 512] != play->dvd_queue &&
-                play->poll_count < 2 && !gc_flag_callback(play)) return;
+                !play->poll_waiting) return;
         }
     }
 #endif
@@ -4421,11 +4394,17 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     if (!enabled || !play->thread || play->thread != *(volatile uint32_t*)0x800000e4u) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
-        const uint32_t generation = ctx->read_generation;
-        while (generation == ctx->read_generation && (ctx->read_state || play->pending_read)) {
+        play->poll_waiting = 1;
+        for (;;) {
+            if (play->pending_read && play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
+                gc_deliver(ctx);
+                continue;
+            }
+            if (ctx->read_state == GC_READ_NONE && !play->pending_read) break;
             gc_irq_restore(msr);
             gc_irq_off();
         }
+        play->poll_waiting = 0;
     }
     return enabled;
 }
@@ -4502,6 +4481,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
     play->thread = play->gates[gate].thread;
     play->poll_count = 0;
+    play->poll_waiting = 0;
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
