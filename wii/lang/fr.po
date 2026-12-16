@@ -6314,3 +6314,6 @@ msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l
 
 msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
 msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > {3} est sur Les chercher et Paramètres > Accueil > Jeux depuis est sur Tous les jeux."
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher."

@@ -578,6 +578,8 @@ std::string MenuMusicPickProblem() {
     const std::string& pick = Settings().music_file;
     if (pick.empty() || pick != g_pick) return "";
     if (g_waiting_for_usb) return "waiting";
+    // Skipped, not broken: the pick is fine once the USB drive is looked at.
+    if (g_pick_failed && OnUsb(pick) && Settings().usb_games == "off") return "usb_off";
     return g_pick_failed ? "failed" : "";
 }
 
