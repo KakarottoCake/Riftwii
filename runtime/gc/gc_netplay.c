@@ -134,7 +134,7 @@ int gc_net_sample_input(struct gc_netplay* play) {
     ++play->sampled;
     sample = &play->local[SLOT(play->sampled)];
     gc_net_copy_pad(&sample->pad, &play->live);
-    sample->reads = play->available;
+    sample->reads = gc_net_read_word(play->available, play->loads_seen);
     if (play->delay <= play->latency + 1) {
         const struct gc_net_sample* previous = &play->local[SLOT(play->sampled - 1)];
         unsigned index;
@@ -193,8 +193,17 @@ int gc_net_release_read(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
     if (play->stopped || !gc_net_ready(play) || play->held_frame == next) return 0;
     if (gc_net_stream_continues(play)) return play->pending_read != 0;
-    return play->completed < play->local[SLOT(next)].reads &&
-           play->completed < play->remote[SLOT(next)].reads;
+    return play->completed < gc_net_reads_of(play->local[SLOT(next)].reads) &&
+           play->completed < gc_net_reads_of(play->remote[SLOT(next)].reads);
+}
+
+/* Called once the update is admitted (play->frame is the new update):
+ * 1 when every console's sample for it shows the next load finished. */
+int gc_net_release_load(const struct gc_netplay* play) {
+    const uint32_t local = gc_net_loads_of(play->local[SLOT(play->frame)].reads);
+    const uint32_t remote = gc_net_loads_of(play->remote[SLOT(play->frame)].reads);
+    return play->load_word && gc_net_loads_behind(play->loads_released, local) &&
+           gc_net_loads_behind(play->loads_released, remote);
 }
 
 void gc_net_capture(struct gc_netplay* play, const uint8_t* status) {
@@ -280,7 +289,7 @@ static void gc_net_outgoing_sample(const struct gc_netplay* play, unsigned link,
     if (play->links <= 1) return;
     const struct gc_net_link* guest = &play->peers[link];
     const struct gc_net_sample* remote = &play->remote[slot];
-    if (remote->reads < result->reads) result->reads = remote->reads;
+    result->reads = gc_net_min_word(result->reads, remote->reads);
     unsigned dest = play->seats * 10;
     for (unsigned seat = play->seats; seat < play->total; ++seat) {
         if (seat >= guest->first && seat < guest->first + guest->seats) continue;
@@ -390,7 +399,7 @@ static void gc_net_collect(struct gc_netplay* play) {
         for (unsigned index = 0; index < links; ++index) {
             const struct gc_net_link* peer = &play->peers[index];
             const struct gc_net_sample* sample = &peer->samples[slot];
-            if (sample->reads < merged->reads) merged->reads = sample->reads;
+            merged->reads = gc_net_min_word(merged->reads, sample->reads);
             unsigned seats = play->links ? peer->seats : 1;
             for (unsigned byte = 0; byte < seats * 10; ++byte)
                 merged->pad.data[dest++] = sample->pad.data[byte];
@@ -451,7 +460,10 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
             }
         }
         if (changed & 16) {
-            if (size - offset < 4 || gc_net_word(packet + offset) < sample.reads) return 0;
+            if (size - offset < 4 ||
+                gc_net_reads_of(gc_net_word(packet + offset)) < gc_net_reads_of(sample.reads) ||
+                gc_net_loads_behind(gc_net_loads_of(gc_net_word(packet + offset)), gc_net_loads_of(sample.reads)))
+                return 0;
             sample.reads = gc_net_word(packet + offset);
             offset += 4;
         }

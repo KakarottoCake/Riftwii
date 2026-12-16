@@ -116,8 +116,48 @@ struct gc_netplay {
      * their reads skip the shared count and the disc check. */
     uint32_t push, delivering, music_read, music_reads, music_next;
     struct gc_net_music { uint32_t offset, bytes; } music[8];
+    /* Background loads (Hudson's Mario Party engine). The game runs a
+     * level's setup on the OS idle thread, which only gets time while the
+     * game thread sleeps, so each console finishes in its own real time
+     * while the game loop draws a loading wipe. The loader changes the
+     * idle thread's "finished" value from 2 to GC_NET_LOAD_HELD; load_word
+     * is that word. Each console counts the loads it has seen finish
+     * (loads_seen) in its samples, and an update whose samples show a
+     * load finished on every console writes 2 on all of them at once. */
+    uint32_t load_word, loads_seen, loads_released;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
+
+/* A sample's read word carries two counts: the completed disc reads in
+ * the low 24 bits and the finished background loads (mod 256) in the top
+ * byte. Each is compared and merged on its own. */
+#define GC_NET_READS_MASK 0x00ffffffu
+#define GC_NET_LOAD_HELD 3u
+
+static inline uint32_t gc_net_reads_of(uint32_t word) {
+    return word & GC_NET_READS_MASK;
+}
+
+static inline uint32_t gc_net_loads_of(uint32_t word) {
+    return word >> 24;
+}
+
+static inline uint32_t gc_net_read_word(uint32_t reads, uint32_t loads) {
+    return (reads & GC_NET_READS_MASK) | ((loads & 0xffu) << 24);
+}
+
+/* 1 when load count a is behind b, allowing for the byte wrapping. */
+static inline int gc_net_loads_behind(uint32_t a, uint32_t b) {
+    return ((a - b) & 0x80u) != 0;
+}
+
+/* The lower of each count: what every console in the merge has done. */
+static inline uint32_t gc_net_min_word(uint32_t a, uint32_t b) {
+    const uint32_t reads = gc_net_reads_of(a) < gc_net_reads_of(b) ? gc_net_reads_of(a) : gc_net_reads_of(b);
+    const uint32_t loads = gc_net_loads_behind(gc_net_loads_of(a), gc_net_loads_of(b)) ? gc_net_loads_of(a)
+                                                                                       : gc_net_loads_of(b);
+    return gc_net_read_word(reads, loads);
+}
 
 static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
     /* Half the fastest RTT plus the whole observed spread, rounded up. */
@@ -157,6 +197,7 @@ uint32_t gc_net_missing_player(const struct gc_netplay* play);
 int gc_net_sample_input(struct gc_netplay* play);
 int gc_net_ready(const struct gc_netplay* play);
 int gc_net_release_read(const struct gc_netplay* play);
+int gc_net_release_load(const struct gc_netplay* play);
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status);
 uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet);
 uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t* packet);

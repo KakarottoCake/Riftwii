@@ -4377,6 +4377,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     if (!play->thread) {
         play->dvd_queue = gc_net_small_word(play->dvd_queue);
         play->logic_word = gc_net_small_word(play->logic_word);
+        play->load_word = gc_net_small_word(play->load_word);
         for (unsigned index = 0; index < 3; ++index)
             play->random_word[index] = gc_net_small_word(play->random_word[index]);
         if (!play->dvd_queue || (!play->sdk_input && !play->random_word[0])) play->stopped = 1;
@@ -4396,6 +4397,11 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
         if (test_held) start = now;
         play->gates[gate].ticks = now - start;
         play->gates[gate].progress = play->issued - issued;
+        /* A load that finished since the last release is counted once;
+         * the word stays held until every console has counted it. */
+        if (!sampled && play->load_word && play->loads_seen == play->loads_released &&
+            *(volatile uint32_t*)(uintptr_t)play->load_word == GC_NET_LOAD_HELD)
+            ++play->loads_seen;
         if (!sampled) sampled = gc_net_sample_input(play);
         if (!ctx->io_job && !play->report.timeout && (gc_net_due(play, now - play->last_send) ||
             ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
@@ -4408,6 +4414,10 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
                 play->frame >= play->fault_frame) play->held_frame = play->frame;
             else if (release) gc_deliver(ctx);
+            if (gc_net_release_load(play)) {
+                ++play->loads_released;
+                *(volatile uint32_t*)(uintptr_t)play->load_word = 2;
+            }
             gc_net_measure(play);
         }
         if (!play->stopped && admitted && !play->mismatch && (play->frame != play->hash_frame ||

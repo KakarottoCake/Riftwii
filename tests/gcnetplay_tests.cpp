@@ -111,8 +111,47 @@ static int music_lane() {
     return 0;
 }
 
+// Mario Party 6: a background load finishes on each console in its own
+// time; it is released only on an update whose samples show it on both.
+static int load_lane() {
+    // The two counts in a read word are kept apart.
+    const uint32_t word = gc_net_read_word(0x123456u, 7);
+    CHECK(gc_net_reads_of(word) == 0x123456u && gc_net_loads_of(word) == 7);
+    CHECK(gc_net_reads_of(gc_net_min_word(gc_net_read_word(5, 1), gc_net_read_word(9, 0))) == 5);
+    CHECK(gc_net_loads_of(gc_net_min_word(gc_net_read_word(5, 1), gc_net_read_word(9, 0))) == 0);
+    // The load count wraps: 0 is one past 255.
+    CHECK(gc_net_loads_behind(255, 0) && !gc_net_loads_behind(0, 255));
+    CHECK(gc_net_loads_of(gc_net_min_word(gc_net_read_word(1, 255), gc_net_read_word(1, 0))) == 255);
+
+    auto& console = fresh();
+    console.delay = 2;
+    console.load_word = 0x80428888u;
+    // Nothing finished yet.
+    CHECK(gc_net_sample_input(&console));
+    console.frame = 1;
+    console.remote[1].reads = gc_net_read_word(0, 0);
+    CHECK(!gc_net_release_load(&console));
+    // This console finished; the other has not.
+    console.loads_seen = 1;
+    CHECK(gc_net_sample_input(&console));
+    console.frame = console.sampled;
+    console.remote[console.frame % GC_NET_WINDOW].reads = gc_net_read_word(0, 0);
+    CHECK(!gc_net_release_load(&console));
+    // Both finished at this update: release once.
+    console.remote[console.frame % GC_NET_WINDOW].reads = gc_net_read_word(0, 1);
+    CHECK(gc_net_release_load(&console));
+    console.loads_released = 1;
+    CHECK(!gc_net_release_load(&console));
+    // Without a load word nothing is released.
+    console.load_word = 0;
+    console.loads_released = 0;
+    CHECK(!gc_net_release_load(&console));
+    return 0;
+}
+
 int main() {
     CHECK(music_lane() == 0);
+    CHECK(load_lane() == 0);
     CHECK(session({1, 0}) == 0);
     CHECK(session({2, 2}) == 0);
     CHECK(session({1, 1, 1, 1}) == 0);
