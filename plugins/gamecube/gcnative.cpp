@@ -634,10 +634,11 @@ void hook_net_loads(Code& code, gc_netplay& play) {
 }
 
 bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header,
-                  std::uint32_t& disable_irq, std::uint32_t& restore_irq) {
+                  std::uint32_t& disable_irq, std::uint32_t& restore_irq,
+                  std::uint32_t& text_end, std::vector<std::uint32_t>& sdk_anchors) {
     std::uint32_t clock = 0, status = 0, drive = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
-        play.sdk_end = std::max(play.sdk_end, address + 4);
+        text_end = std::max(text_end, address + 4);
         // OSGetTime retries on an upper-word rollover. OSGetTick follows it.
         if (word == 0x7c6d42e6 && code.at(address + 4) == 0x7c8c42e6 &&
             code.at(address + 8) == 0x7cad42e6 && code.at(address + 12) == 0x7c032800 &&
@@ -697,6 +698,12 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
     code.put(clock, branch(clock, front + header.hook_net_clock));
     code.put(clock + 24, branch(clock + 24, front + header.hook_net_tick));
+    sdk_anchors.push_back(clock);
+    sdk_anchors.push_back(status);
+    sdk_anchors.push_back(drive);
+    sdk_anchors.push_back(disable_irq);
+    if (restore_irq) sdk_anchors.push_back(restore_irq);
+    sdk_anchors.push_back(play.retrace);
     logf("GameCube: Shared clock at %08x, disc status checks at %08x and %08x.\n", clock, status, drive);
     return true;
 }
@@ -4460,12 +4467,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // go in there.
         std::uint32_t pad_read = find_pad_read(code);
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
+        std::uint32_t net_text_end = 0;
+        std::vector<std::uint32_t> net_sdk_anchors;
         if (main_program && play_addr) {
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
             auto update = find_net_update(code, pad_read, *play);
             std::uint32_t disable_irq = 0, restore_irq = 0;
             if (!pad_read || !h.hook_net_frame ||
-                !hook_net_sdk(code, *play, blob_addr, h, disable_irq, restore_irq)) {
+                !hook_net_sdk(code, *play, blob_addr, h, disable_irq, restore_irq, net_text_end, net_sdk_anchors)) {
                 error = "No verified netplay frame hook for this disc.";
                 return false;
             }
@@ -4536,6 +4545,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // wait forever; the games seen ask once and wait for the TV
             // with VIWaitForRetrace, which is the update itself.
             if (const std::uint32_t next_field = find_vi_next_field(code)) {
+                net_sdk_anchors.push_back(next_field);
                 const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
                 code.put(next_field, 0x3C600000 | ((frame + 0x8000) >> 16));  // lis r3,frame@ha
                 code.put(next_field + 4, 0x80630000 | (frame & 0xFFFF));      // lwz r3,frame@l(r3)
@@ -4897,6 +4907,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: memory card in slot A (EXI blocks 0x%08x, EXIImm 0x%08x, EXIGetID 0x%08x)%s\n", ecb,
                      exi[GC_EXI_IMM], exi[GC_EXI_GET_ID],
                      image.real_card_b_as_a ? ": the real card in slot B, through EXI channel 1" : "");
+                if (main_program && play_addr) {
+                    net_sdk_anchors.push_back(exi[GC_EXI_IMM]);
+                    net_sdk_anchors.push_back(exi[GC_EXI_GET_ID]);
+                }
                 if (found_exi.probe_ex_absent && found_exi.old_sdk) {
                     logf("GameCube: memory card: no EXIProbeEx was found; the 0x38-byte layout is accepted without "
                          "one, so the other ten EXI functions are hooked\n");
@@ -5150,6 +5164,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         logf("GameCube: %u DI register access(es) sent to 0x%08x; AIInitDMA 0x%08x%s\n", di_patches, di_regs, ai_dma,
              ai_dma ? "" : " (not found: no disc audio streaming)");
         if (low.reset != 0) code.put(low.reset, 0x4E800020);  // blr: the drive is not there to reset
+        if (main_program && play_addr) {
+            net_sdk_anchors.push_back(low.read);
+            net_sdk_anchors.push_back(ai_dma);
+            net_sdk_anchors.push_back(ar_dma);
+            net_sdk_anchors.push_back(unhandled);
+            net_sdk_anchors.push_back(pad_read);
+            net_sdk_anchors.push_back(ctx->si_probe);
+            net_sdk_anchors.push_back(ctx->pad_sampling);
+            net_sdk_anchors.push_back(motor);
+            auto* play = static_cast<gc_netplay*>(staged(play_addr));
+            play->sdk_end = compute_gc_net_sdk_end(ctx->set_alarm, net_text_end, net_sdk_anchors);
+            logf("GameCube: Shared clock keeps real time for SDK callers in %08x-%08x.\n",
+                 ctx->set_alarm, play->sdk_end);
+        }
 
         return true;
     };

@@ -632,5 +632,34 @@ int main() {
         const riftwii::GcMersenneTwister mt = riftwii::find_gc_mersenne_twister(ranges);
         CHECK(mt.mti == static_cast<uint32_t>(-0x5fe0));
     }
+    {
+        // SDK linked before game code (Mario Kart: Double Dash!! layout):
+        // game callers after the SDK must see the shared clock, not local mftb.
+        const uint32_t set_alarm = 0x800e667cu;
+        const uint32_t text_end = 0x80315fb0u;
+        const std::vector<uint32_t> mkdd_anchors = {
+            0x800aac5cu,  // DVDLowRead (before set_alarm)
+            0x800ec33cu,  // OSGetTime
+            0x800ed930u,  // PADRead
+            0x800eff3cu,  // SIProbe
+        };
+        const uint32_t sdk_end = riftwii::compute_gc_net_sdk_end(set_alarm, text_end, mkdd_anchors);
+        CHECK(sdk_end == 0x800eff3cu + 0x2000u);
+        CHECK(sdk_end < 0x8013d484u);  // SceneTitle::demo
+        CHECK(sdk_end < 0x80151760u);  // SequenceInfo::setRandomSeed
+
+        // SDK linked near the end of .text (Mario Party 6 / Strikers layouts):
+        const uint32_t mp6_end = riftwii::compute_gc_net_sdk_end(
+            0x800984f0u, 0x80213974u, {0x800a065cu, 0x800aae60u, 0x800bf494u, 0x800c2b70u});
+        CHECK(mp6_end == 0x800c2b70u + 0x2000u);
+        CHECK(mp6_end < 0x800ca864u);
+
+        // Clamping to text_end and ignoring runtime/blob addresses above text_end:
+        const uint32_t clamped = riftwii::compute_gc_net_sdk_end(
+            0x800b4fa0u, 0x800d8000u, {0x800d7298u, 0x817fe1a0u});
+        CHECK(clamped == 0x800d8000u);
+        CHECK(riftwii::compute_gc_net_sdk_end(0, text_end, mkdd_anchors) == text_end);
+        CHECK(riftwii::compute_gc_net_sdk_end(set_alarm, set_alarm, mkdd_anchors) == set_alarm);
+    }
     return 0;
 }
