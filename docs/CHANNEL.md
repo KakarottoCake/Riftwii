@@ -155,15 +155,20 @@ Change that line in `channel/forwarder/main.c` and RiftWii no longer
 recognises an older forwarder that Priiloader holds (turning the setting
 off would leave it there).
 
-After the intro, the forwarder reads the SD card and the USB drive on a
-thread of its own and shows each step under the logo: starting the SD
-card, mounting it, reading `boot.dol`, trying the USB drive, starting
-RiftWii. A step that takes too long (10 seconds to start or mount the SD
+The forwarder reads the SD card and the USB drive on a thread of its own,
+started before the intro so the card is read while it plays: on a vWii,
+reading `boot.dol` takes a few tenths of a second and the intro about a
+second, so RiftWii usually starts as soon as the intro ends.
+`sd:/riftwii/channel.log` says how long the read took and how long after
+the start it was done. A step still running when the intro ends is shown
+under the logo: starting the SD card, mounting it, reading `boot.dol`,
+trying the USB drive, starting RiftWii. A step's time limit counts from
+when it began, intro included. A step that takes too long (10 seconds to start or mount the SD
 card, 20 for the USB drive, 60 to read `boot.dol`) ends on an error screen
 that names it, then back to the Wii Menu: on some vWii consoles the
 channel stopped for good after the intro with nothing on screen (issue
 #228). A call stuck in IOS cannot be cancelled, so that screen touches
-neither the card nor the drive. During the steps and on that screen, POWER
+neither the card nor the drive. During the intro, the steps and on that screen, POWER
 turns the Wii off and RESET goes back to the Wii Menu (before, libogc's
 default ignored a short POWER press). `make -f Makefile.channel
 CHANNEL_TEST_HANG=<step>` builds a forwarder that stops at that step
