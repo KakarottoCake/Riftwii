@@ -70,6 +70,17 @@ static uint32_t wnet_msr(void) {
     return msr;
 }
 
+/* Whether this call is inside an interrupt handler's callback. The SDK gives
+ * such a callback its own OSContext (0x800000D4), while code running on a
+ * thread keeps the thread's own context. Early-SDK games such as Mario Party 8
+ * run their main loop with interrupts off (MSR EE=0), so MSR alone cannot tell
+ * the two apart (runtime/rtleave.h). */
+static int wnet_in_interrupt_context(void) {
+    const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
+    const uint32_t running = os[0xE4u / 4u];
+    return running == 0u || os[0xD4u / 4u] != running;
+}
+
 static uint32_t wnet_irq_off(void) {
     const uint32_t msr = wnet_msr();
     __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
@@ -138,11 +149,22 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     wnet_flush(st->vec, sizeof(st->vec));
     q = fn(c->net_fd, ioctl, in_cnt, out_cnt, st->vec, c->complete_net, st);
     if (q < 0) return q;
-    start = wnet_tb();
-    while (!st->net_done) {
-        if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) return -1000;
+    /* Early-SDK games (Mario Party 8) call KPADRead with external interrupts
+     * disabled, so the IPC interrupt that invokes the old SDK's completion
+     * callback cannot run while we wait. Unmask interrupts for the wait and
+     * restore the caller's state afterwards. */
+    {
+        const uint32_t msr = wnet_msr();
+        int32_t result = -1000;
+        __asm__ volatile("mtmsr %0" : : "r"(msr | 0x8000u) : "memory");
+        start = wnet_tb();
+        while (!st->net_done) {
+            if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
+        }
+        if (st->net_done) result = st->net_res;
+        wnet_irq_restore(msr);
+        return result;
     }
-    return st->net_res;
 }
 
 static int wnet_in_outage(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
@@ -343,8 +365,19 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
         const uint8_t kind = (uint8_t)(device + 1u); /* zero means disconnected */
         uint32_t callback;
         if (st->announced[seat] == kind) continue;
-        if (seat >= c->local_count && c->kpad_connect && (!kind || !st->announced[seat])) {
-            callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
+        if (seat >= c->local_count && (!kind || !st->announced[seat]) &&
+            (c->kpad_connect || c->extension_table)) {
+            if (c->kpad_connect) {
+                callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
+            } else {
+                /* Early-SDK WPAD keeps per-channel control blocks in the table
+                 * (the extension slot is the connect slot just before it). */
+                const uint32_t block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
+                callback = 0u;
+                if (wnet_in_ram(block)) {
+                    callback = *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset + 4u);
+                }
+            }
             if (!wnet_in_ram(callback)) continue;
             ((notify_fn)(uintptr_t)callback)(seat, kind ? 0 : -1);
             st->announced[seat] = kind ? WNET_DEV_CORE + 1u : 0u;
@@ -555,8 +588,12 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
         return wnet_replay_probe(chan, type);
     }
     /* WPAD's interrupt handlers configure the physical remote, not the
-     * network seat that the game sees on this channel. */
-    if (!st->gate_started || !(wnet_msr() & 0x8000u)) return wnet_replay_probe(chan, type);
+     * network seat that the game sees on this channel. A main loop that keeps
+     * interrupts off still runs in its own context, not an interrupt's. */
+    if (!st->gate_started) return wnet_replay_probe(chan, type);
+    if ((wnet_msr() & 0x8000u) == 0u && wnet_in_interrupt_context()) {
+        return wnet_replay_probe(chan, type);
+    }
     if (chan < 0 || chan >= (int32_t)c->total_players) {
         return -1; /* WPAD_ERR_NO_CONTROLLER */
     }

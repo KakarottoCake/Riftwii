@@ -123,6 +123,56 @@ void test_kpad_roundtrip_symmetry() {
     assert(err_a == -1 && out_a[WNET_KPAD_DEV_TYPE] == WNET_DEV_NONE);
 }
 
+void test_2006_kpad_layout() {
+    /* 2006 KPADStatus (136 bytes, also Mario Party 8): device type is a word
+     * at 0x5C, pointer validity is at 0x84 and the error byte at 0x85, with
+     * no data format byte (runtime/pad/pad_hook.c). */
+    uint8_t raw[136];
+    std::memset(raw, 0, sizeof(raw));
+    wnet_put_be32(raw + WNET_KPAD_HOLD, 0x0100u);
+    wnet_put_be32(raw + WNET_KPAD_DEV_TYPE, WNET_DEV_CORE);
+    raw[0x84] = 1;
+    raw[0x85] = 0;
+
+    wnet_seat_input in{};
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, &in);
+    assert(in.dev_type == WNET_DEV_CORE);
+    assert(in.hold == 0x0100u);
+    assert(in.wpad_err == 0);
+    assert(in.dpd_valid == 1);
+
+    uint8_t out[136];
+    int32_t err = 99;
+    assert(wnet_input_to_kpad(&in, nullptr, out, sizeof(out), &err) == 1);
+    assert(err == 0);
+    assert(wnet_be32(out + WNET_KPAD_HOLD) == 0x0100u);
+    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_CORE);
+    assert(out[0x84] == 1);
+    assert(out[0x85] == 0);
+
+    wnet_seat_input back{};
+    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_CORE, &back);
+    assert(back.dev_type == WNET_DEV_CORE);
+    assert(back.hold == 0x0100u);
+    assert(back.wpad_err == 0);
+    assert(back.dpd_valid == 1);
+
+    /* A later-SDK status keeps its byte fields at 0x5C..0x5F. */
+    uint8_t later[132];
+    std::memset(later, 0, sizeof(later));
+    wnet_put_be32(later + WNET_KPAD_HOLD, 0x0100u);
+    later[WNET_KPAD_DEV_TYPE] = WNET_DEV_FREESTYLE;
+    later[WNET_KPAD_DPD_VALID] = 2;
+    wnet_seat_input later_in{};
+    wnet_kpad_to_input(later, sizeof(later), 1, 0, WNET_DEV_FREESTYLE, &later_in);
+    assert(later_in.dev_type == WNET_DEV_FREESTYLE);
+    assert(later_in.dpd_valid == 2);
+    uint8_t later_out[132];
+    assert(wnet_input_to_kpad(&later_in, nullptr, later_out, sizeof(later_out), &err) == 1);
+    assert(later_out[WNET_KPAD_DEV_TYPE] == WNET_DEV_FREESTYLE);
+    assert(later_out[WNET_KPAD_DATA_FORMAT] == 5u);
+}
+
 void test_seat_map() {
     wnet_seat_map host{}, guest{};
     assert(wnet_seat_map_init(&host, WNET_ROLE_HOST, 4, 2, 0));
@@ -363,6 +413,7 @@ void test_finder_patterns() {
 int main() {
     test_quantization();
     test_kpad_roundtrip_symmetry();
+    test_2006_kpad_layout();
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_finder_patterns();

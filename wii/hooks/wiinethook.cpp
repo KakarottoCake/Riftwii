@@ -568,6 +568,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.new_arena2_lo = placement.mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
+    // The in-game code sets its state up only while `initialized` reads 0.
+    // MEM2 there can still hold RiftWii's own start-up bytes (Excite Truck's
+    // state at 0x90000ba0 did), which left netplay off: each Wii played on
+    // its own Wii Remote (grantendo on #799).
+    std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
+    DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     std::memcpy(reinterpret_cast<void*>(out.code_base), riftwii_wnet_bin, h.size);
     rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_WNET_CONTEXT_MAGIC) {
@@ -610,7 +616,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         ctx->kpad_connect = connect.block + connect.offset;
         ctx->kpad_stride = connect.stride;
     }
-    const WpadConnect2006 extension = find_wpad_extension(text, find_wpad_connect_later(text));
+    const WpadConnect2006 old_connect = find_wpad_connect_2006(text);
+    const WpadConnect2006 wpad_connect = old_connect.table != 0 ? old_connect : find_wpad_connect_later(text);
+    const WpadConnect2006 extension = find_wpad_extension(text, wpad_connect);
     ctx->extension_table = extension.table;
     ctx->extension_offset = extension.offset;
 
