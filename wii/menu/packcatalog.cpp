@@ -69,12 +69,15 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     // the card or a USB drive. Listing them walks the card's top folders and
     // mounts each virtual SD card in turn: about 0.33 s on a vWii with four
     // (13 Dec 2026). With no USB drive mounted for this catalog or the
-    // earlier one, a new list would be the earlier one again.
+    // earlier one, a new list would be the earlier one again: the pages that
+    // pick a build or make a virtual SD card wait for the scan to end. (A
+    // card swapped mid-scan leaves this whole look out of date, the reused
+    // packs too; the menu scans again once it sees the card come back.)
     const bool usb_mounted = usb_volume_ready();
     const bool same_builds = earlier && earlier->ready && !earlier->found_with_usb && !usb_mounted;
     if (same_builds) {
         catalog.code_builds = earlier->found_code_builds;
-        logf("Code builds: %u found a moment ago on the SD card were used again (no USB drive is mounted)\n",
+        logf("Code builds: the list read for the SD card's part (%u build(s)) was used again: no USB drive is mounted\n",
              static_cast<unsigned>(catalog.code_builds.size()));
     } else {
         catalog.code_builds = ListCodeBuilds();
