@@ -1431,6 +1431,20 @@ void TestSettingsUsbGames() {
     EXPECT_EQ(s.usb_games, "off");
     s.parse("usb_games = on\n");
     EXPECT_EQ(s.usb_games, "on");
+    // Games from = USB with the drive off would list nothing: All, in
+    // either order. GameCube stays (network shares can hold those).
+    LoaderSettings usbFirst;
+    usbFirst.parse("usb_games = off\nhome_source = usb\n");
+    EXPECT_EQ(usbFirst.home_source, "all");
+    LoaderSettings sourceFirst;
+    sourceFirst.parse("home_source = usb\nusb_games = off\n");
+    EXPECT_EQ(sourceFirst.home_source, "all");
+    LoaderSettings gamecube;
+    gamecube.parse("home_source = gamecube\nusb_games = off\n");
+    EXPECT_EQ(gamecube.home_source, "gamecube");
+    LoaderSettings kept;
+    kept.parse("home_source = usb\n");
+    EXPECT_EQ(kept.home_source, "usb");
 }
 
 // The menu's music settings: menu_music and launch_music (Music while the

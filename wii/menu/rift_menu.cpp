@@ -1118,7 +1118,7 @@ static std::string HomeSourceNote(const std::string& v)
 			return tr("Show only GameCube games from USB because SD game search is off.");
 		// With the USB drive off, only the SD card's games/ folder is read.
 		if (riftwii::wii::Settings().usb_games == "off")
-			return tr("Show only GameCube games from the SD card because USB game search is off.");
+			return tr("Show only GameCube games from the SD card and network shares because USB game search is off.");
 		return tr("Show only GameCube games from SD and USB.");
 	}
 	return tr("Show all your games, or only the ones on one drive or on the Wii itself.");
@@ -5745,9 +5745,14 @@ static std::string UsbReadProblem(const std::string& error)
 	return error;
 }
 
+// The last drive problem said, so a rescan doesn't repeat it. Forgotten when
+// Games on a USB drive is turned off, so the same drive's problem is said
+// again once it's turned back on.
+static std::string g_driveProblemShown;
+
 static void WarnAboutDrives(const std::string& sdError, const std::string& usbError)
 {
-	static std::string shown;
+	std::string& shown = g_driveProblemShown;
 	std::string text;
 	const auto missing = [](const std::string& e) { return e.find("is inserted") != std::string::npos; };
 	const bool usbProblem = !usbError.empty() && !missing(usbError);
@@ -6497,7 +6502,11 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// Both scan consumers come here, after the drive is safe to read. A
 	// pick that had failed (a song on a USB drive not plugged in, say) is
 	// tried again; music that plays is left alone.
-	if (part.ok && riftwii::wii::MenuMusicRetryFailedPick()) {
+	// Games on a USB drive turned off: a song still playing from the drive
+	// stops, and the music starts again without it (the drive is gone now).
+	const bool musicOnDriveOff = riftwii::is_usb_path(riftwii::wii::Settings().music_file) &&
+		riftwii::wii::Settings().usb_games == "off";
+	if (part.ok && (riftwii::wii::MenuMusicRetryFailedPick() || musicOnDriveOff)) {
 		riftwii::wii::MenuMusicStop();
 		riftwii::wii::MenuMusicStart();
 	}
@@ -21380,6 +21389,9 @@ static bool CopyGameDisc()
 	std::string done;
 	if (parentalHides)
 		done = tr("{1} is copied to the {2}, and plays without the disc. Parental controls hide it on Home: its age rating is above the highest age allowed.", {name, drive});
+	// The drive's row off and Games from naming the other drive: both are needed.
+	else if ((!sdLooked || !usbLooked) && !sourceShows)
+		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games.", {name, drive, place.usb ? std::string(tr("Games on a USB drive")) : std::string(tr("Games on the SD card"))});
 	else if (!sdLooked)
 		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on the SD card is set to Look for them.", {name, drive});
 	else if (!usbLooked)
@@ -24420,6 +24432,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						if (settings.usb_games == "off") {
 							state.usb_catalog = riftwii::wii::ImageCatalog{};
 							state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
+							// A drive problem said before is said again if it's still there
+							// once the row is turned back on.
+							g_driveProblemShown.clear();
 						}
 						g_scanned = false;
 					}
