@@ -162,7 +162,34 @@ struct rt_wnet_state {
      * Zero lets it go on. Nothing on a console writes it. */
     volatile uint32_t test_hold;
     uint32_t sweep_caller;
+    /* Virtual game-thread clock: advances a small fixed step on every
+     * OSGetTime/OSGetTick call so a busy-wait ends between two controller
+     * gates, and never runs behind the agreed frame clock. Cleared at launch;
+     * the first live call starts it at the agreed seed. */
+    uint32_t virtual_time_lo;
+    uint32_t virtual_time_hi;
 };
+
+/* The game clock advances only when the game thread reads it, and the game
+ * calls OSGetTime/OSGetTick in the same order on both consoles, so one fixed
+ * step per call stays identical on both. A busy-wait on OSGetTick therefore
+ * finishes after a fixed number of reads instead of spinning on a frame
+ * counter that only moves at KPADRead. */
+static inline uint32_t wnet_clock_step(uint32_t ticks_per_frame) {
+    const uint32_t step = ticks_per_frame / 256u;
+    return step != 0u ? step : 1u;
+}
+
+static inline uint64_t wnet_clock_read(struct rt_wnet_state* state, uint64_t seed, uint32_t frame,
+                                       uint32_t ticks_per_frame) {
+    uint64_t virtual_time = ((uint64_t)state->virtual_time_hi << 32) | (uint64_t)state->virtual_time_lo;
+    const uint64_t frame_time = seed + (uint64_t)frame * (uint64_t)ticks_per_frame;
+    const uint64_t advanced = virtual_time + (uint64_t)wnet_clock_step(ticks_per_frame);
+    virtual_time = advanced > frame_time ? advanced : frame_time;
+    state->virtual_time_lo = (uint32_t)virtual_time;
+    state->virtual_time_hi = (uint32_t)(virtual_time >> 32);
+    return virtual_time;
+}
 
 /* Galaxy 2 can start another complete controller sweep before the next
  * retrace after a network wait. A separate HOME watcher (Mario Kart Wii)
