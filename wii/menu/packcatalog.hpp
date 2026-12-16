@@ -40,7 +40,7 @@ struct PackageCatalog {
 // among them). A pack it holds with the same name, path and text is
 // neither read nor parsed a second time: its summary is taken from there.
 // Its code builds are taken over too when no USB drive was mounted for
-// either catalog, since only a drive could add one.
+// either catalog: during a scan only a drive could add one.
 PackageCatalog ReadPackageCatalog(PackIndex* index = nullptr, const PackageCatalog* earlier = nullptr);
 
 // Matching packs still get their complete options and patches. Others keep
