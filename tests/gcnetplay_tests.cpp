@@ -658,8 +658,8 @@ int main() {
         const uint32_t clamped = riftwii::compute_gc_net_sdk_end(
             0x800b4fa0u, 0x800d8000u, {0x800d7298u, 0x817fe1a0u});
         CHECK(clamped == 0x800d8000u);
-        CHECK(riftwii::compute_gc_net_sdk_end(0, text_end, mkdd_anchors) == 0);
-        CHECK(riftwii::compute_gc_net_sdk_end(set_alarm, set_alarm, mkdd_anchors) == 0);
+        CHECK(riftwii::compute_gc_net_sdk_end(0, text_end, mkdd_anchors) == text_end);
+        CHECK(riftwii::compute_gc_net_sdk_end(set_alarm, set_alarm, mkdd_anchors) == set_alarm);
     }
     return 0;
 }

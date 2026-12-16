@@ -469,7 +469,10 @@ GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
 
 std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
                                      const std::vector<std::uint32_t>& anchors) {
-    if (!set_alarm || text_end <= set_alarm) return 0;
+    // Without OSSetAlarm the range can't be placed; the whole executable
+    // keeps real time, as before this bound existed, so the game's alarms
+    // never read the shared clock.
+    if (!set_alarm || text_end <= set_alarm) return text_end;
     std::uint32_t highest = set_alarm;
     for (std::uint32_t anchor : anchors) {
         if (anchor >= set_alarm && anchor < text_end && anchor > highest) highest = anchor;
