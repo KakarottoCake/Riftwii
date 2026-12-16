@@ -46,6 +46,11 @@ std::vector<MountedImageVolume> g_volumes;
 // The port the drive was last found on, tried first (it outlives Forget:
 // the drive stays where it is plugged in).
 std::uint32_t g_port = 0;
+// The port d2x drives now: 0 after every IOS reload, until a set-port
+// request switches it. A request for the port it is already on changes
+// nothing and is not sent: a tester's d2x answered -101 to "port 0" right
+// after the reload and then never answered the drive's first read.
+std::uint32_t g_d2x_port = 0;
 
 // Every call into d2x's USB module is sent asynchronously and waited for
 // with a time limit. A tester's Wii U froze inside the first one after the
@@ -158,7 +163,9 @@ struct Started {
 };
 
 // Select d2x's drive on `port`: false if the request fails locally or in d2x.
+// Nothing is sent when d2x already drives that port.
 bool set_port(std::uint32_t port) {
+    if (port == g_d2x_port) return true;
     g_args[0] = port;
     g_vec[0].data = &g_args[0];
     g_vec[0].len = 4;
@@ -168,6 +175,7 @@ bool set_port(std::uint32_t port) {
         logf("USB (d2x): Selecting port %u failed (error %d).\n",
              static_cast<unsigned>(port), static_cast<int>(reply));
     }
+    if (reply >= 0) g_d2x_port = port;
     return reply >= 0;
 }
 
@@ -361,7 +369,18 @@ bool Open(std::string& error) {
         if (chosen != matched && chosen != readable) s = any;
         // d2x drives the last port it was told: the chosen one again.
         if (static_cast<std::uint32_t>(chosen) != last) {
-            set_port(static_cast<std::uint32_t>(chosen));
+            const bool back = set_port(static_cast<std::uint32_t>(chosen));
+            if (g_stuck) return fail_stuck(error);
+            if (!back) {
+                // d2x still drives the last port: its drive is not the one
+                // chosen, so nothing is read from it.
+                error = "d2x could not switch back to USB port " + std::to_string(chosen);
+                IOS_Close(g_fd);
+                g_fd = -1;
+                g_failed = true;
+                g_failure = error;
+                return false;
+            }
             s = start_drive();
             if (g_stuck) return fail_stuck(error);
             logf("USB (d2x): back to port %d (init %d)\n", chosen, static_cast<int>(s.init));
@@ -426,6 +445,11 @@ void Forget() {
     g_failed = false;
     g_failure.clear();
     g_volumes.clear();
+}
+
+void IosGone() {
+    // The next IOS's d2x starts on port 0.
+    g_d2x_port = 0;
 }
 
 int Fd() { return g_fd; }
