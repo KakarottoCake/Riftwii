@@ -1704,6 +1704,15 @@ void TestPackFolders() {
     EXPECT_TRUE(pack_folders(settings, {"usb:/"}) == std::vector<std::string>({
         "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution"}));
     EXPECT_TRUE(settings_after_reset(settings).pack_folder == settings.pack_folder);
+    // Games on a USB drive set to Don't look: no folder on a drive, even a
+    // mounted one or the chosen one; a chosen SD folder stays.
+    LoaderSettings usbOff;
+    usbOff.parse("usb_games = off\npack_folder = usb:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/", "usb2:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    usbOff.parse("pack_folder = sd:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution", "sd:/mods/riivolution"}));
 
     const std::vector<std::string> bad = {
         "../mods", "/mods", "mods", "sd:mods", "sd:/", "usb:/", "ntfs:/mods", "usb0:/mods",
