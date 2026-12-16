@@ -6502,11 +6502,7 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// Both scan consumers come here, after the drive is safe to read. A
 	// pick that had failed (a song on a USB drive not plugged in, say) is
 	// tried again; music that plays is left alone.
-	// Games on a USB drive turned off: a song still playing from the drive
-	// stops, and the music starts again without it (the drive is gone now).
-	const bool musicOnDriveOff = riftwii::is_usb_path(riftwii::wii::Settings().music_file) &&
-		riftwii::wii::Settings().usb_games == "off";
-	if (part.ok && (riftwii::wii::MenuMusicRetryFailedPick() || musicOnDriveOff)) {
+	if (part.ok && riftwii::wii::MenuMusicRetryFailedPick()) {
 		riftwii::wii::MenuMusicStop();
 		riftwii::wii::MenuMusicStart();
 	}
@@ -24435,6 +24431,12 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							// A drive problem said before is said again if it's still there
 							// once the row is turned back on.
 							g_driveProblemShown.clear();
+							// A song playing from the drive stops now, not once Settings is
+							// left: RiftWii's own music instead (the pick is skipped while off).
+							if (riftwii::is_usb_path(settings.music_file)) {
+								riftwii::wii::MenuMusicStop();
+								riftwii::wii::MenuMusicStart();
+							}
 						}
 						g_scanned = false;
 					}
