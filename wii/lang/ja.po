@@ -6300,6 +6300,9 @@ msgstr "USBのゲーム検索がオフなので、SDカードのゲームキュ�
 msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
 msgstr "ゲームがまだありません。USBドライブは探しません（設定 > ドライブ > USBドライブのゲーム）。ゲーム（WBFS、ISO、RVZ）をSDカードのwbfsかgamesに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。"
 
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "SDとUSBのゲーム検索がオフなので、ネットワーク共有のゲームキューブ作品だけを表示します。"
+
 msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
 msgstr "ゲームキューブのゲームは専用のフォルダに、sd:/games/<ID>/game.isoとして入れます。"
 

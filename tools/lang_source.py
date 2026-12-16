@@ -13506,6 +13506,14 @@ _USB_GAMES_ROW = {
         "아직 게임이 없습니다. USB 드라이브는 찾지 않습니다(설정 > 드라이브 > USB 드라이브의 게임). SD 카드의 wbfs 또는 games에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
         "Aucun jeu trouvé. Aucun disque USB n'est recherché (Paramètres > Supports > Jeux sur un disque USB). Placez vos jeux (WBFS, ISO ou RVZ) dans wbfs ou games sur la carte SD, puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     ),
+    "Show only GameCube games on network shares because SD and USB game search are off.": (
+        "Muestra solo juegos de GameCube de las carpetas de red porque la búsqueda en SD y USB está desactivada.",
+        "SDとUSBのゲーム検索がオフなので、ネットワーク共有のゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube das pastas de rede porque a busca no SD e no USB está desligada.",
+        "Mostra solo i giochi GameCube nelle cartelle di rete perché la ricerca su SD e USB è spenta.",
+        "SD와 USB 게임 찾기가 꺼져 있어 네트워크 공유의 게임큐브 게임만 표시해요.",
+        "Affiche seulement les jeux GameCube des partages réseau, car la recherche sur SD et USB est désactivée.",
+    ),
     "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso.": (
         "Un juego de GameCube va en su propia carpeta, como sd:/games/<su ID>/game.iso.",
         "ゲームキューブのゲームは専用のフォルダに、sd:/games/<ID>/game.isoとして入れます。",

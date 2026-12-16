@@ -6300,6 +6300,9 @@ msgstr "Mostra só jogos de GameCube do SD porque a busca no USB está desligada
 msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
 msgstr "Nenhum jogo encontrado ainda. Nenhuma unidade USB é procurada (Configurações > Unidades > Jogos em uma unidade USB). Ponha os jogos (WBFS, ISO ou RVZ) em wbfs ou games no cartão SD e use Configurações > Unidades > Procurar jogos de novo."
 
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "Mostra só jogos de GameCube das pastas de rede porque a busca no SD e no USB está desligada."
+
 msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
 msgstr "Um jogo de GameCube vai numa pasta própria, como sd:/games/<seu ID>/game.iso."
 
