@@ -481,3 +481,30 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
     gc_net_collect(play);
     return 1;
 }
+
+uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base) {
+    uint32_t address;
+    if (!value) return 0;
+    if (value >= 0x80004000u && value <= 0x817ffffcu && (value & 3u) == 0u) return value;
+    address = small_data_base + value;
+    if (address < 0x80004000u || address > 0x817ffffcu || (address & 3u) != 0u) return 0;
+    return address;
+}
+
+int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait) {
+    if (!play) return 0;
+    if (play->sdk_input) {
+        if (!(msr & 0x8000u)) {
+            if (!video_wait) play->interrupt_sampler = 1;
+            return 0;
+        }
+        if (video_wait != play->interrupt_sampler) return 0;
+        if (!thread || (play->thread && play->thread != thread)) return 0;
+        return 1;
+    }
+    if (!video_wait) return 0;
+    if (play->retrace_gate) {
+        if (!(msr & 0x8000u) || !thread || (play->thread && play->thread != thread)) return 0;
+    }
+    return 1;
+}

@@ -100,8 +100,10 @@ struct gc_netplay {
     /* For a stall whose console can't be named (GC_NET_SOMEONE). */
     char waiting_all_text[32], timeout_all_text[32];
     /* SDK fallback: only a thread can wait. Interrupt samplers leave
-     * their input for the thread's next VIWaitForRetrace instead. */
-    uint32_t sdk_input, interrupt_sampler;
+     * their input for the thread's next VIWaitForRetrace instead.
+     * retrace_gate is set when a callback path gates on VIWaitForRetrace
+     * rather than a game-loop update, keeping secondary threads out. */
+    uint32_t sdk_input, interrupt_sampler, retrace_gate;
     /* Test harnesses only (written from outside through Dolphin): non-zero
      * holds the game at the gate before that update, past no time limit,
      * so every console can be compared at exactly the same point. Zero
@@ -166,6 +168,8 @@ void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
 uint32_t gc_net_send_limit(const struct gc_netplay* play);
 void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
+uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
+int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);
 
 #ifdef __cplusplus
 }
