@@ -208,7 +208,7 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
     // Real time, not the sleeps added up: each try's open and the lock
     // take time of their own.
     const u64 started = gettime();
-    for (;;) {
+    for (bool first_try = true;; first_try = false) {
         s32 opened = 0;
         bool open = false;
         {
@@ -216,6 +216,13 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
             // (Serial::startup): use_d2x_sd is already on, so another
             // thread could be starting the same device.
             Locked lock;
+            // No new try once the limit has passed, during the pause or
+            // while another thread held the card; the first try always
+            // runs, and one already under way may end a little after it.
+            if (!first_try) {
+                waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+                if (waited_ms >= timeout_ms) return false;
+            }
             open = open_device(error, opened);
         }
         waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
@@ -223,10 +230,6 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
         const bool not_there_yet = opened == kNoSuchDevice;
         if (!not_there_yet || waited_ms >= timeout_ms) return false;
         usleep(kStepMs * 1000);
-        // No new try once the limit has passed during the pause; a try
-        // already under way may still end a little after it.
-        waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
-        if (waited_ms >= timeout_ms) return false;
     }
 }
 
