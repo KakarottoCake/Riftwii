@@ -233,9 +233,6 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
     };
     for (const std::string& folder : pack_folders(Settings(), usb_volume_roots())) {
         const bool usb = is_usb_path(folder);
-        // Games on a USB drive set to Don't look: a drive still mounted from
-        // before the change isn't read (the scan's SD part comes first).
-        if (usb && Settings().usb_games == "off") continue;
         const std::string device = usb ? usb_path_device(folder) : "sd:";
         const std::string drive_folder = usb ? image_volume_path(folder) : folder.substr(3);
         const bool standard = strcasecmp(drive_folder.c_str(), "/riivolution") == 0 ||
