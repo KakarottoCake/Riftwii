@@ -558,6 +558,76 @@ void test_finder_patterns() {
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
+void test_virtual_clock() {
+    constexpr uint32_t ticks_per_frame = 1012500u; /* 60750000 / 60 */
+    constexpr uint32_t step = ticks_per_frame / 256u;
+    assert(wnet_clock_step(ticks_per_frame) == step);
+    assert(wnet_clock_step(0u) == 1u);
+    assert(wnet_clock_step(255u) == 1u);
+
+    rt_wnet_state host{};
+    const uint64_t seed = 0x0000000123456789ull;
+
+    /* First read at frame 0 starts at the agreed seed, and every further read
+     * at the same frame adds exactly one fixed step. */
+    uint64_t value = wnet_clock_read(&host, seed, 0u, ticks_per_frame);
+    assert(value == seed);
+    uint32_t low_word = (uint32_t)value;
+    for (uint32_t i = 1u; i < 8u; ++i) {
+        value = wnet_clock_read(&host, seed, 0u, ticks_per_frame);
+        assert(value == seed + (uint64_t)i * step);
+        assert(value > seed);
+        assert(host.virtual_time_hi == (uint32_t)(value >> 32));
+        assert(host.virtual_time_lo == (uint32_t)value);
+    }
+    assert(low_word == (uint32_t)seed);
+
+    /* Crossing to the next frame jumps to the agreed frame base when it is
+     * ahead, and never goes backwards when the busy-wait already ran past it. */
+    const uint64_t before_frame = value;
+    value = wnet_clock_read(&host, seed, 1u, ticks_per_frame);
+    assert(value == seed + ticks_per_frame);
+    assert(value > before_frame);
+    for (uint32_t i = 0; i < 300u; ++i) value = wnet_clock_read(&host, seed, 1u, ticks_per_frame);
+    const uint64_t past_next_frame = value;
+    assert(past_next_frame > seed + 2u * ticks_per_frame);
+    value = wnet_clock_read(&host, seed, 2u, ticks_per_frame);
+    assert(value == past_next_frame + step);
+    assert(value > past_next_frame);
+
+    /* A 64-bit clock carries into the high word and OSGetTick is its low word. */
+    rt_wnet_state carry{};
+    const uint64_t near_wrap = 0x00000007FFFFFFF0ull;
+    assert(wnet_clock_read(&carry, near_wrap, 0u, ticks_per_frame) == near_wrap);
+    const uint64_t wrapped = wnet_clock_read(&carry, near_wrap, 0u, ticks_per_frame);
+    assert(wrapped == near_wrap + step);
+    assert(carry.virtual_time_hi == 8u);
+    assert((uint32_t)wrapped == carry.virtual_time_lo);
+
+    /* A busy-wait on the tick counter like Mario Kart Wii's 50 ms loop ends
+     * after a bounded number of reads, and both consoles finish on the same
+     * read because the seed and call order match. */
+    rt_wnet_state first{};
+    rt_wnet_state second{};
+    const uint32_t target = 50u * (60750000u / 1000u);
+    uint32_t calls_first = 0u;
+    uint32_t calls_second = 0u;
+    const uint32_t start_first = (uint32_t)wnet_clock_read(&first, seed, 10u, ticks_per_frame);
+    const uint32_t start_second = (uint32_t)wnet_clock_read(&second, seed, 10u, ticks_per_frame);
+    assert(start_first == start_second);
+    while ((uint32_t)((uint32_t)wnet_clock_read(&first, seed, 10u, ticks_per_frame) - start_first) < target) {
+        ++calls_first;
+        assert(calls_first < 4096u);
+    }
+    while ((uint32_t)((uint32_t)wnet_clock_read(&second, seed, 10u, ticks_per_frame) - start_second) < target) {
+        ++calls_second;
+        assert(calls_second < 4096u);
+    }
+    assert(calls_first == calls_second);
+    assert((uint64_t)(calls_first + 1u) * step >= target);
+    assert((uint64_t)calls_first * step < target);
+}
+
 }  // namespace
 
 int main() {
@@ -571,6 +641,7 @@ int main() {
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_virtual_clock();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
 }

@@ -406,7 +406,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     peer_addr.sin_port = htons(cfg.peer_port);
     peer_addr.sin_addr.s_addr = htonl(cfg.peer_ip);
 
-    const std::uint64_t host_seed = cfg.role == WNET_ROLE_HOST ? gettime() : 0ull;
+    /* Wii games read OSGetTime as the timebase count since power-on, not the
+     * loader's calendar epoch: Mario Kart Wii's animation/timing code feeds
+     * it into a 64-bit float and overflows on epoch-sized values. Both
+     * consoles start the shared clock at the same small agreed seed. */
+    const std::uint64_t host_seed = 0ull;
     const std::uint8_t agreed_flags =
         (cfg.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) | (cfg.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) |
         (cfg.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
