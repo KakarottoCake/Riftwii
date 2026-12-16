@@ -521,25 +521,20 @@ std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uin
     const Words code(text);
     if (!vi_wait || !code.has(vi_wait)) return 0;
 
-    // VIWaitForRetrace loads the retrace word from the game's small data
-    // before and after OSSleepThread. Its displacement identifies the getter.
-    std::uint32_t displacement = 0;
-    bool found_load = false;
-    bool ambiguous = false;
+    // VIWaitForRetrace polls the retrace word in the game's small data
+    // before and after OSSleepThread. Each r13 word it loads is a candidate;
+    // the getter is the two-word `lwz r3,disp(r13); blr` for one of them.
+    std::set<std::uint32_t> displacements;
     for (std::uint32_t a = vi_wait; a < vi_wait + 0x100 && code.has(a); a += 4) {
         const std::uint32_t w = code.at(a);
         if (w == 0x4E800020u) break;
-        if ((w & 0xFC1F0000u) != 0x800D0000u) continue;  // lwz rX, disp(r13)
-        const std::uint32_t disp = w & 0xFFFFu;
-        if (found_load && disp != displacement) {
-            ambiguous = true;
-            break;
-        }
-        displacement = disp;
-        found_load = true;
+        if ((w & 0xFC1F0000u) == 0x800D0000u) displacements.insert(w & 0xFFFFu);  // lwz rX, disp(r13)
     }
-    if (!found_load || ambiguous) return 0;
+    if (displacements.empty()) return 0;
 
+    // blr, bctr, or a branch that leaves: a tail call or the jump ending
+    // the previous function, so a getter-shaped tail inside another
+    // function does not count.
     auto ends_function = [](std::uint32_t w) {
         if (w == 0x4E800020u || w == 0x4E800420u) return true;
         if ((w & 0xFC000003u) != 0x48000000u) return false;
@@ -547,15 +542,15 @@ std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uin
         return offset != 0;
     };
 
-    std::uint32_t found = 0;
-    unsigned count = 0;
+    std::set<std::uint32_t> found;
     code.each([&](std::uint32_t a, std::uint32_t w) {
-        if (w != (0x806D0000u | displacement) || code.at(a + 4) != 0x4E800020u) return;
+        if ((w & 0xFFFF0000u) != 0x806D0000u) return;  // lwz r3, disp(r13)
+        if (displacements.find(w & 0xFFFFu) == displacements.end()) return;
+        if (!code.has(a + 4) || code.at(a + 4) != 0x4E800020u) return;  // blr
         if (code.has(a - 4) && !ends_function(code.at(a - 4))) return;
-        found = a;
-        ++count;
+        found.insert(a);
     });
-    return count == 1 ? found : 0;
+    return found.size() == 1 ? *found.begin() : 0;
 }
 
 std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,

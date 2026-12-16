@@ -768,8 +768,9 @@ int main() {
             out.push_back(static_cast<uint8_t>(w));
         };
         constexpr uint32_t kBase = 0x80080000u;
-        constexpr uint16_t kRetraceDisp = 0x8b54u;  // -0x74b0(r13) as unsigned
+        constexpr uint16_t kRetraceDisp = 0x8b54u;  // -0x74ac(r13) as unsigned
         constexpr uint16_t kOtherDisp = 0x8b50u;
+        constexpr uint16_t kExtraDisp = 0x8b58u;
         std::vector<uint8_t> code;
         auto emit = [&](uint32_t w) {
             uint32_t addr = kBase + static_cast<uint32_t>(code.size());
@@ -781,6 +782,7 @@ int main() {
         emit(0x4E800020u);                                         // blr
         emit(0x4E800020u);                                         // previous function end
         const uint32_t fn_vi_wait = emit(0x7C0802A6u);              // mflr r0
+        emit(0x83CD0000u | kExtraDisp);                            // lwz r29, other word(r13)
         emit(0x83CD0000u | kRetraceDisp);                          // lwz r30, disp(r13)
         emit(0x800D0000u | kRetraceDisp);                          // lwz r0, disp(r13)
         emit(0x4E800020u);                                         // blr

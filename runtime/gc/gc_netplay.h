@@ -134,11 +134,13 @@ struct gc_netplay {
      * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
     uint32_t pad_reset, pad_reset_done;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
-    /* VIGetRetraceCount's small-data displacement and the return address
-     * of the game's frame-pacing call that gets the shared count. */
+    /* VIGetRetraceCount answered from play->frame: the real retrace word's
+     * small-data displacement and whether the hook is in place. field_reads
+     * counts game code's shared reads (the checkpoint when no logic word
+     * exists). paced_field is the real field at the last admitted update;
+     * the gate waits for the next one when the game skipped its own wait. */
     int32_t retrace_offset;
-    uint32_t retrace_caller;
-    uint32_t debug_r13, debug_ret;
+    uint32_t retrace_shared, field_reads, paced_field;
 };
 
 /* A sample's read word carries two counts: the completed disc reads in

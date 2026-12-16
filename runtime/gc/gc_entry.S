@@ -312,11 +312,12 @@ gc_hook_net_poll:
     mtlr 0
     b gc_net_poll
 
+/* u32 VIGetRetraceCount(): gc_net_retrace(ctx, the caller's return address).
+ * A getter has no arguments; r3 is the answer. */
 gc_hook_net_retrace:
-    stwu 1, -64(1)
+    stwu 1, -48(1)
     mflr 0
-    stw 0, 68(1)
-    stw 0, 48(1)
+    stw 0, 52(1)
     stw 4, 8(1)
     stw 5, 12(1)
     stw 6, 16(1)
@@ -328,12 +329,11 @@ gc_hook_net_retrace:
     stw 12, 40(1)
     mfcr 0
     stw 0, 44(1)
-    lwz 4, 68(1)
+    lwz 4, 52(1)
     bl 1f
 1:  mflr 3
     addi 3, 3, gc_context_data - 1b
     bl gc_net_retrace
-    lwz 0, 48(1)
     lwz 4, 8(1)
     lwz 5, 12(1)
     lwz 6, 16(1)
@@ -345,10 +345,9 @@ gc_hook_net_retrace:
     lwz 12, 40(1)
     lwz 0, 44(1)
     mtcr 0
-    lwz 0, 68(1)
+    lwz 0, 52(1)
     mtlr 0
-    lwz 0, 48(1)
-    addi 1, 1, 64
+    addi 1, 1, 48
     blr
 
 gc_hook_net_clock:

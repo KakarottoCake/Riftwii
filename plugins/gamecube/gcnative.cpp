@@ -4651,21 +4651,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             if (const std::uint32_t retrace_count = find_gc_retrace_count(code.ranges(), vi_wait)) {
                 play->retrace_offset =
                     static_cast<std::int32_t>(static_cast<std::int16_t>(code.at(retrace_count) & 0xFFFF));
-                unsigned pacing_calls = 0;
-                code.each([&](std::uint32_t site, std::uint32_t word) {
-                    if (bl_target(site, word) != retrace_count) return;
-                    for (std::uint32_t next = site + 4; next <= site + 0x40 && code.has(next); next += 4)
-                        if (bl_target(next, code.at(next)) == vi_wait) {
-                            play->retrace_caller = site + 4;
-                            ++pacing_calls;
-                            break;
-                        }
-                });
-                if (pacing_calls != 1) play->retrace_caller = 0;
+                play->retrace_shared = 1;
                 code.put(retrace_count, branch(retrace_count, blob_addr + h.hook_net_retrace));
                 net_sdk_anchors.push_back(retrace_count);
-                logf("GameCube: Netplay answers VIGetRetraceCount from the update count at %08x (frame caller %08x); other callers keep the real count.\n",
-                     retrace_count, play->retrace_caller);
+                logf("GameCube: Netplay answers VIGetRetraceCount from the update count at %08x; SDK callers keep the real count.\n",
+                     retrace_count);
             } else {
                 logf("GameCube: Netplay could not find VIGetRetraceCount, so the video field count is not shared.\n");
             }

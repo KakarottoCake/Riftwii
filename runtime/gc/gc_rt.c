@@ -4357,20 +4357,33 @@ uint32_t gc_net_tick(struct gc_rt_context* ctx, uint32_t caller) {
     return (uint32_t)gc_net_clock(ctx, caller);
 }
 
-/* VIGetRetraceCount: game code sees the shared field count, one step per
- * admitted update (the 0 base means a session starts at 0 and never goes
- * backwards). The SDK keeps the real hardware count for its own waits. */
+/* The real field counter the VI interrupt keeps in the game's small data.
+ * Its displacement was found from VIWaitForRetrace (find_gc_retrace_count). */
+static uint32_t gc_net_real_retrace(const struct gc_netplay* play) {
+    uint32_t base;
+    __asm__ volatile("mr %0,13" : "=r"(base));
+    return *(volatile uint32_t*)(uintptr_t)(base + (uint32_t)play->retrace_offset);
+}
+
+/* VIGetRetraceCount: game code sees the agreed update count (0 at the
+ * first gated update; the hook is in place before the game's first
+ * instruction, so nothing the game read earlier is greater and the shared
+ * count never goes backwards). SDK callers keep the real hardware count,
+ * the same range that keeps the real clock in gc_net_clock, so its waits
+ * still work. */
 uint32_t gc_net_retrace(struct gc_rt_context* ctx, uint32_t caller) {
     struct gc_netplay* play = gc_play(ctx);
-    uint32_t base;
     if (!play) return 0;
-    __asm__ volatile("mr %0,13" : "=r"(base));
-    const uint32_t value = play->retrace_caller && caller == play->retrace_caller
-        ? play->frame
-        : *(volatile uint32_t*)(uintptr_t)(base + (uint32_t)play->retrace_offset);
-    play->debug_r13 = base;
-    play->debug_ret = value;
-    return value;
+    if (caller >= ctx->set_alarm && caller <= play->sdk_end) return gc_net_real_retrace(play);
+    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+    if (!play->thread || thread == play->thread) ++play->field_reads;
+    return play->frame;
+}
+
+/* True when the gate itself admits updates at VIWaitForRetrace, where the
+ * original wait run right after it already paces the console. */
+static int gc_net_gate_at_wait(const struct gc_netplay* play) {
+    return play->sdk_input ? play->interrupt_sampler != 0u : play->retrace_gate != 0u;
 }
 
 /* A second query joins this read in the current update, even if its
@@ -4430,7 +4443,16 @@ static void gc_net_measure(struct gc_netplay* play) {
         digest->inputs = play->input_hash;
         digest->reads = play->read_hash;
         digest->count = play->completed;
-        digest->logic = play->logic_word ? *(volatile uint32_t*)(uintptr_t)play->logic_word : play->frame;
+        if (play->logic_word) {
+            digest->logic = *(volatile uint32_t*)(uintptr_t)play->logic_word;
+        } else if (play->sdk_input && play->retrace_shared) {
+            /* No game word to hash: carry how often game code asked for
+             * the shared retrace count, so a split in its wait loops shows
+             * as a mismatch instead of a quiet zero. */
+            digest->logic = play->field_reads;
+        } else {
+            digest->logic = play->frame;
+        }
         digest->history = play->history;
         gc_net_checkpoint(play, hash);
     }
@@ -4485,6 +4507,19 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
         if (!play->stopped && !admitted && sampled && !test_held && gc_net_ready(play)) {
+            /* Game code paced by asking VIGetRetraceCount may skip its
+             * own VIWaitForRetrace once the shared count changes every
+             * update. Keep the real 60 Hz pacing here: at most one update
+             * per field, and none sooner than the field after the last. */
+            if (play->retrace_shared && !gc_net_gate_at_wait(play)) {
+                const uint32_t field = gc_net_real_retrace(play);
+                if (field == play->paced_field) {
+                    gc_irq_restore(msr);
+                    ((void (*)(void))play->retrace)();
+                    continue;
+                }
+                play->paced_field = field;
+            }
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
