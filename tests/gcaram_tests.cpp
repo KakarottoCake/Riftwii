@@ -280,6 +280,53 @@ void test_finds_end_after_base() {
     (void)call;
 }
 
+void test_paged_heap() {
+    Text text;
+    const auto init = text.here();
+    text.add(kBlr);
+    const auto map = text.here();
+    text.add(kBlr);
+    const auto constructor = text.here();
+    text.add(kBlr);
+    text.add(0x3C600010);  // 1 MiB cache
+    text.add(0x980DFF10);  // mark initialized
+    const auto backing = text.here();
+    text.add(0x3C800070);  // backing starts at 7 MiB
+    text.add(0x3CA00090);  // 9 MiB
+    const auto init_call = text.here();
+    text.add(bl(init_call, init));
+    text.add(0x3C607E00);
+    text.add(0x3C800090);
+    const auto map_call = text.here();
+    text.add(bl(map_call, map));
+    text.add(kNop);
+    text.add(0x386DFF00);
+    text.add(bl(text.here(), constructor));
+    text.add(0x386DFF04);
+    const auto load = text.here();
+    text.add(0x3C807E00);
+    text.add(0x3CA00090);
+    text.add(bl(text.here(), constructor));
+
+    const auto match = riftwii::find_gc_aram_heap(text.ranges());
+    EXPECT_EQ(match.init_call, init_call);
+    EXPECT_EQ(match.map_call, map_call);
+    EXPECT_EQ(match.heap_load, load);
+    EXPECT_EQ(match.backing_offset, 0x700000u);
+
+    Text duplicate = text;
+    duplicate.words.insert(duplicate.words.end(), text.words.begin(), text.words.end());
+    EXPECT_EQ(riftwii::find_gc_aram_heap(duplicate.ranges()).init_call, 0u);
+    Text overflow = text;
+    overflow.words[(backing - kBase) / 4] = 0x3C800071;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(overflow.ranges()).init_call, 0u);
+    Text partial = text;
+    partial.words[(load - kBase) / 4 + 1] = 0x3CA00080;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(partial.ranges()).init_call, 0u);
+    text.words.back() = bl(load + 8, map);
+    EXPECT_EQ(riftwii::find_gc_aram_heap(text.ranges()).init_call, 0u);
+}
+
 void test_raised_end_word() {
     // lis r3,0x1100: addis r3,0,0x1100.
     EXPECT_EQ(riftwii::kGcAramRaisedEndWord, (15u << 26) | (3u << 21) | 0x1100u);
@@ -288,6 +335,7 @@ void test_raised_end_word() {
 }  // namespace
 
 int main() {
+    test_paged_heap();
     test_doshin_words();
     test_finds_clamps();
     test_leaves_other_code();

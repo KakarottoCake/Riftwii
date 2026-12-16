@@ -4975,6 +4975,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                  aram_raised, aram_limits, !on_wii ? "Dolphin"
                  : test_no_dsp_patch ? "a Wii, the program patch turned off by sd:/riftwii/gc/test/nodsppatch"
                  : "a Wii, the program not one Nintendont's list knows");
+        const auto heap = find_gc_aram_heap(code.ranges());
+        if (heap.init_call) {
+            // No page faults are needed: the Wii can address the backing
+            // bytes directly. Leave the game's normal heap setup intact.
+            const auto base = kGcAramBase + heap.backing_offset;
+            code.put(heap.init_call, 0x60000000);
+            code.put(heap.map_call, 0x60000000);
+            code.put(heap.heap_load, 0x3C800000 | (base >> 16));
+            logf("GameCube: The game uses its paged heap directly in MEM2 at %08x.\n", base);
+        }
         const bool aram_check_skipped = skip_aram_size_check(code);
         const unsigned ai_waits = skip_ai_stream_waits(code);
         logf("GameCube: %u wait(s) for the AI stream counter skipped\n", ai_waits);
