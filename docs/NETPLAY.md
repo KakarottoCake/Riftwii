@@ -92,7 +92,7 @@ with equal fingerprints and no report.
 | Luigi's Mansion | Controller read, spectator | In step through 4,980 |
 | The Wind Waker | Controller read, spectator | In step on three launches (4,020 to 5,100) after the field fix below; before it, one launch in two stopped at 60 |
 | Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix; one 150-second run stopped at 7,320 |
-| Mario Party 5 | Video wait | Past start-up on every launch after the field fix; stopped at 1,500, 2,100 or 4,200 on four of five runs |
+| Mario Party 5 | Video wait | With queue agreement, three runs stopped at 1,020, 1,020 and 2,160 on different sound offsets. One more timed out at start-up. |
 | Super Monkey Ball 2 | Controller read | Stops during the opening movie (240, 900 or 1,080) |
 
 An earlier table measured the same seven games on a saved 9:04 AM build
@@ -107,14 +107,24 @@ on the other). In netplay the loader now makes the function return the
 parity of the shared update count (`find_vi_next_field`), the same on
 every console and changing once per update.
 
-**Streamed sound and movies (open).** Mario Party 5 and Monkey Ball 2 read
-streamed sound from the disc in requests the sound hardware's interrupt
-starts on real time (18,304 and 37,824 bytes). Their deliveries are still
-agreed, but such a request can join the game's disc queue before or after
-a request of the game's own: in Monkey Ball 2's opening movie the host read
-two sound pieces before the next movie piece and the guest after it, and
-the disc histories split. Pacing those interrupts by the update count, not
-real time, is the likely fix; it is not done.
+**Streamed sound and movies (still open).** Netplay now checks the game's
+disc queue and its callers before launch. If it cannot identify them, it
+refuses to start. Once the game thread is known, requests from interrupts
+and other threads wait in a list of 16 entries. Each input reports how
+many requests that console has held so far. Before delivering a read, the
+game thread queues the requests all consoles have reported for that update,
+in disc offset then length order. The game thread's own requests and calls
+made by a callback at that update still go straight to the game. A thread
+making a blocking read waits for its usual callback.
+
+Agreeing on when to queue a request does not guarantee the game asks for
+the same bytes. In Mario Party 5, both consoles queued two sound reads at
+update 1,391. The interrupt had already asked for the second one at
+`0x358bbd98` on the host and `0x358b7570` on the guest. Both delivered it at
+1,410, and the unchanged disc check caught the difference at 1,440. In the
+four later launches in the table, 116 recorded 18,304-byte requests across
+both consoles waited 6 to 47 updates to enter the queue (median 6). That
+does not include time spent in the game's queue or reading the disc.
 
 ## Comparing two consoles at one update
 

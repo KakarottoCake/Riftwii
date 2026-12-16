@@ -829,12 +829,12 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
     gc_command_seen(ctx, disk_id);
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
+        gc_net_replace_read(play);
         unsigned slot = ++play->issued % 512;
         play->trace[slot].issue = play->frame;
         play->trace[slot].offset = offset;
         play->trace[slot].bytes = length;
         play->trace[slot].ready = play->trace[slot].delivery = 0xffffffffu;
-        play->pending_read = 0;
         play->poll_count = 0;
         play->destination = addr;
         play->staged = length <= sizeof(play->staging);
@@ -4337,6 +4337,50 @@ static uint32_t gc_net_small_word(uint32_t offset) {
     return address;
 }
 
+typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
+
+/* Callers already disabled interrupts and marked the command waiting.
+ * An interrupt can borrow the main thread but has its own OSContext. */
+uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
+    if (!play->thread || play->delivering || (play->thread == thread && thread == context))
+        return ((gc_push_fn)play->push)(priority, block);
+
+    if (play->held - play->pushed >= GC_NET_REQUESTS || play->held == 0xffffffffu) {
+        play->stopped = 2;
+        return 0;
+    }
+    struct gc_net_request* request = &play->requests[play->held % GC_NET_REQUESTS];
+    request->priority = priority;
+    request->block = block;
+    request->offset = *(uint32_t*)(block + 16);
+    request->bytes = *(uint32_t*)(block + 20);
+    request->frame = play->frame;
+    ++play->held;
+    return 1;
+}
+
+static void gc_net_admit(struct gc_netplay* play) {
+    struct gc_net_request request;
+    const uint32_t before = play->pushed;
+    while (gc_net_take_request(play, &request)) {
+        const unsigned slot = play->pushed % 128;
+        play->admissions[slot].frame = request.frame;
+        play->admissions[slot].offset = request.offset;
+        play->admissions[slot].bytes = request.bytes;
+        play->admissions[slot].pushed = play->frame;
+        ((gc_push_fn)play->push)(request.priority, request.block);
+    }
+    if (play->pushed == before) return;
+    const uint32_t executing = gc_net_small_word(play->executing_offset);
+    const uint32_t paused = gc_net_small_word(play->pause_offset);
+    if (!executing || !paused) play->stopped = 1;
+    else if (!*(volatile uint32_t*)executing && !*(volatile uint32_t*)paused)
+        ((void (*)(void))play->ready)();
+}
+
 /* Only the game thread waits here. Restore interrupts between checks so
  * IOS, disc callbacks, audio and the network worker keep making progress. */
 static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
@@ -4373,9 +4417,16 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
+            gc_net_admit(play);
             if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
                 play->frame >= play->fault_frame) play->held_frame = play->frame;
-            else if (release) gc_deliver(ctx);
+            else if (release) {
+                /* Only this callback chain runs at an agreed update. Alarm
+                 * deliveries for blocking callers can run between gates. */
+                play->delivering = 1;
+                gc_deliver(ctx);
+                play->delivering = 0;
+            }
             gc_net_measure(play);
         }
         if (!play->stopped && admitted && !play->mismatch && (play->frame != play->hash_frame ||
@@ -4395,9 +4446,10 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
         }
         if (play->stopped || (!play->mismatch && gc_net_wait(play, now - start)) ||
             (play->mismatch && (play->verdict == play->frame || now - start >= GC_NET_TIMEOUT))) {
-            play->stopped = 1;
+            if (!play->stopped) play->stopped = 1;
             play->report.frame = play->frame;
-            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
+            if (play->stopped == 2) gc_net_message(play, play->queue_error, 0);
+            else if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
             else if (play->report.timeout == GC_NET_SOMEONE) gc_net_message(play, play->timeout_all_text, 0);
             else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)

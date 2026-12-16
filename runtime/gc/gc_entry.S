@@ -52,6 +52,7 @@ _gc_blob_start:
     .long front_hook_net_clock - _gc_blob_start
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
+    .long front_hook_net_push - _gc_blob_start
 
 /* The assembler groups the front's header and tables (0), replay slots
  * (1) and veneers (2) before the body (3). Each veneer starts as four
@@ -96,6 +97,7 @@ front_continue_\name:
     GC_FRONT net_clock, gc_hook_net_clock
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
+    GC_FRONT net_push, gc_hook_net_push
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
  * and r12 in the crash report. Save both before the far jump, leaving
@@ -258,6 +260,14 @@ gc_hook_net_tick:
     addi 3, 3, gc_context_data - 1b
     mtlr 4
     b gc_net_tick
+
+gc_hook_net_push:
+    mflr 0
+    bl 1f
+1:  mflr 5
+    addi 5, 5, gc_context_data - 1b
+    mtlr 0
+    b gc_net_push
 
 gc_hook_net_poll:
     mflr 0

@@ -54,6 +54,8 @@ static int session(std::initializer_list<unsigned> allocation) {
                 pads[12 * port + 9] = frame;
             }
             gc_net_capture(&console, pads);
+            // Rotate the slowest console, including spectators, across ring wraps.
+            console.held = frame + (index != frame % count);
             CHECK(gc_net_sample_input(&console));
         }
         for (unsigned index = 1; index < count; ++index) {
@@ -71,6 +73,9 @@ static int session(std::initializer_list<unsigned> allocation) {
             auto& console = *consoles[index];
             CHECK(gc_net_ready(&console));
             console.frame = frame;
+            gc_net_request admitted{};
+            CHECK(gc_net_take_request(&console, &admitted) == (frame > console.delay));
+            CHECK(!gc_net_take_request(&console, &admitted));
             uint8_t pads[48];
             gc_net_pads(&console, pads);
             for (unsigned port = 0; port < 4; ++port) {
@@ -201,6 +206,20 @@ int main() {
     CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
     late.remote[18].reads = 1;
     CHECK(gc_net_release_read(&late));
+    auto& replaced = fresh();
+    replaced = late;
+    replaced.pending_read = 1;
+    replaced.available = 1;
+    gc_net_replace_read(&replaced);
+    CHECK(!replaced.pending_read && !gc_net_release_read(&replaced));
+    ++replaced.issued;
+    replaced.pending_read = 1;
+    gc_net_replace_read(&replaced);
+    CHECK(replaced.discarded == 1 && replaced.completed == 0);
+    replaced.local[18].reads = 2;
+    CHECK(!gc_net_release_read(&replaced));
+    replaced.remote[18].reads = 2;
+    CHECK(gc_net_release_read(&replaced));
     late.held_frame = 18;
     CHECK(!gc_net_release_read(&late) && gc_net_ready(&late));
     late.held_frame = 0;
@@ -327,6 +346,7 @@ int main() {
     for (unsigned index = 1; index < GC_NET_WINDOW - 1; ++index) {
         std::memset(full.live.data, index, 10);
         full.available = index;
+        full.held = index * 2;
         CHECK(gc_net_sample_input(&full));
     }
     CHECK(!gc_net_sample_input(&full));
@@ -338,8 +358,33 @@ int main() {
         CHECK(!gc_net_receive(&receiver, packet, length));
         CHECK(!receiver.received);
     }
+    // The last changed field is the cumulative queue count. A backwards
+    // step must reject the whole packet, including all earlier samples.
+    CHECK(gc_net_encode(&full, packet) == size);
+    std::memset(packet + size - 4, 0, 4);
+    CHECK(!gc_net_receive(&receiver, packet, size));
+    CHECK(!receiver.received);
     CHECK(gc_net_receive(&receiver, packet, gc_net_encode(&full, packet)));
     CHECK(receiver.received == GC_NET_BATCH);
     CHECK(receiver.remote[15].reads == 14 && receiver.remote[15].pad.data[9] == 14);
+    CHECK(receiver.remote[15].held == 28);
+    receiver.frame = 15;
+    // Sort across the ring boundary, leaving the lowest offset alone
+    // until the other console has also sampled that fourth request.
+    receiver.held = receiver.local[15].held = GC_NET_REQUESTS + 2;
+    receiver.remote[15].held = receiver.held - 1;
+    receiver.pushed = GC_NET_REQUESTS - 2;
+    receiver.requests[GC_NET_REQUESTS - 2] = {1, 1, 200, 10, 0};
+    receiver.requests[GC_NET_REQUESTS - 1] = {1, 2, 100, 20, 0};
+    receiver.requests[0] = {1, 3, 100, 10, 0};
+    receiver.requests[1] = {1, 4, 0, 10, 0};
+    gc_net_request request{};
+    CHECK(gc_net_take_request(&receiver, &request) && request.block == 3);
+    CHECK(gc_net_take_request(&receiver, &request) && request.block == 2);
+    CHECK(gc_net_take_request(&receiver, &request) && request.block == 1);
+    CHECK(!gc_net_take_request(&receiver, &request));
+    receiver.remote[15].held = receiver.held;
+    CHECK(gc_net_take_request(&receiver, &request) && request.block == 4);
+    CHECK(!gc_net_take_request(&receiver, &request));
     return 0;
 }

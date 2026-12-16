@@ -125,6 +125,28 @@ static void gc_net_copy_pad(struct gc_net_pad* dest, const struct gc_net_pad* so
 static void gc_net_copy_sample(struct gc_net_sample* dest, const struct gc_net_sample* source) {
     gc_net_copy_pad(&dest->pad, &source->pad);
     dest->reads = source->reads;
+    dest->held = source->held;
+}
+
+/* Sort only the agreed prefix, never a later request which happens to
+ * have a lower offset on one console. */
+int gc_net_take_request(struct gc_netplay* play, struct gc_net_request* result) {
+    const unsigned slot = SLOT(play->frame);
+    uint32_t limit = play->local[slot].held;
+    if (play->remote[slot].held < limit) limit = play->remote[slot].held;
+    if (play->pushed >= limit || limit > play->held) return 0;
+
+    struct gc_net_request* first = &play->requests[play->pushed % GC_NET_REQUESTS];
+    struct gc_net_request* best = first;
+    for (uint32_t index = play->pushed + 1; index < limit; ++index) {
+        struct gc_net_request* item = &play->requests[index % GC_NET_REQUESTS];
+        if (item->offset < best->offset || (item->offset == best->offset && item->bytes < best->bytes))
+            best = item;
+    }
+    *result = *best;
+    *best = *first;
+    ++play->pushed;
+    return 1;
 }
 
 int gc_net_sample_input(struct gc_netplay* play) {
@@ -135,6 +157,7 @@ int gc_net_sample_input(struct gc_netplay* play) {
     sample = &play->local[SLOT(play->sampled)];
     gc_net_copy_pad(&sample->pad, &play->live);
     sample->reads = play->available;
+    sample->held = play->held;
     if (play->delay <= play->latency + 1) {
         const struct gc_net_sample* previous = &play->local[SLOT(play->sampled - 1)];
         unsigned index;
@@ -171,8 +194,8 @@ int gc_net_release_read(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
     if (play->stopped || !gc_net_ready(play) || play->held_frame == next) return 0;
     if (gc_net_stream_continues(play)) return play->pending_read != 0;
-    return play->completed < play->local[SLOT(next)].reads &&
-           play->completed < play->remote[SLOT(next)].reads;
+    const uint32_t retired = play->completed + play->discarded;
+    return retired < play->local[SLOT(next)].reads && retired < play->remote[SLOT(next)].reads;
 }
 
 void gc_net_capture(struct gc_netplay* play, const uint8_t* status) {
@@ -259,6 +282,7 @@ static void gc_net_outgoing_sample(const struct gc_netplay* play, unsigned link,
     const struct gc_net_link* guest = &play->peers[link];
     const struct gc_net_sample* remote = &play->remote[slot];
     if (remote->reads < result->reads) result->reads = remote->reads;
+    if (remote->held < result->held) result->held = remote->held;
     unsigned dest = play->seats * 10;
     for (unsigned seat = play->seats; seat < play->total; ++seat) {
         if (seat >= guest->first && seat < guest->first + guest->seats) continue;
@@ -307,6 +331,7 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
         struct gc_net_sample sample;
         gc_net_outgoing_sample(play, link, SLOT(play->ack + 1 + index), &sample);
         unsigned changed = sample.reads != previous.reads ? 16 : 0;
+        if (sample.held != previous.held) changed |= 32;
         unsigned masks[4];
         for (unsigned port = 0; port < 4; ++port) {
             masks[port] = 0;
@@ -332,6 +357,10 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
         }
         if (changed & 16) {
             gc_net_put_word(packet + offset, sample.reads);
+            offset += 4;
+        }
+        if (changed & 32) {
+            gc_net_put_word(packet + offset, sample.held);
             offset += 4;
         }
         gc_net_copy_sample(&previous, &sample);
@@ -364,11 +393,13 @@ static void gc_net_collect(struct gc_netplay* play) {
         unsigned slot = SLOT(++play->received);
         struct gc_net_sample* merged = &play->remote[slot];
         merged->reads = play->peers[0].samples[slot].reads;
+        merged->held = play->peers[0].samples[slot].held;
         unsigned dest = 0;
         for (unsigned index = 0; index < links; ++index) {
             const struct gc_net_link* peer = &play->peers[index];
             const struct gc_net_sample* sample = &peer->samples[slot];
             if (sample->reads < merged->reads) merged->reads = sample->reads;
+            if (sample->held < merged->held) merged->held = sample->held;
             unsigned seats = play->links ? peer->seats : 1;
             for (unsigned byte = 0; byte < seats * 10; ++byte)
                 merged->pad.data[dest++] = sample->pad.data[byte];
@@ -415,7 +446,7 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
             continue;
         }
         const unsigned seats = play->links ? peer->seats : 1;
-        if (!changed || (changed & ~(16u | ((1u << seats) - 1)))) return 0;
+        if (!changed || (changed & ~(48u | ((1u << seats) - 1)))) return 0;
         for (unsigned port = 0; port < seats; ++port) {
             if (!(changed & (1u << port))) continue;
             if (size - offset < 2) return 0;
@@ -431,6 +462,11 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
         if (changed & 16) {
             if (size - offset < 4 || gc_net_word(packet + offset) < sample.reads) return 0;
             sample.reads = gc_net_word(packet + offset);
+            offset += 4;
+        }
+        if (changed & 32) {
+            if (size - offset < 4 || gc_net_word(packet + offset) < sample.held) return 0;
+            sample.held = gc_net_word(packet + offset);
             offset += 4;
         }
         gc_net_copy_sample(&decoded[index++], &sample);

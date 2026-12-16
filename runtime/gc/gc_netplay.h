@@ -9,7 +9,8 @@ extern "C" {
 
 #define GC_NET_WINDOW 32u
 #define GC_NET_BATCH 24u
-#define GC_NET_BYTES (64u + GC_NET_BATCH * 53u)
+#define GC_NET_BYTES (64u + GC_NET_BATCH * 57u)
+#define GC_NET_REQUESTS 16u
 #define GC_NET_HELLO 1u
 #define GC_NET_ETHERNET 2u
 #define GC_NET_INPUT 3u
@@ -35,7 +36,11 @@ struct gc_net_pad {
 
 struct gc_net_sample {
     struct gc_net_pad pad;
-    uint32_t reads;
+    uint32_t reads, held;
+};
+
+struct gc_net_request {
+    uint32_t priority, block, offset, bytes, frame;
 };
 
 struct gc_net_rate {
@@ -107,8 +112,23 @@ struct gc_netplay {
      * so every console can be compared at exactly the same point. Zero
      * lets it go on. Nothing on a console writes it. */
     volatile uint32_t test_hold;
+    uint32_t push, ready, pause_offset, delivering;
+    uint32_t held, pushed;
+    struct gc_net_request requests[GC_NET_REQUESTS];
+    struct { uint32_t frame, offset, bytes, pushed; } admissions[128];
+    uint32_t discarded;
+    char queue_error[32];
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
+
+int gc_net_take_request(struct gc_netplay* play, struct gc_net_request* result);
+
+static inline void gc_net_replace_read(struct gc_netplay* play) {
+    /* A finished read may already be in sent samples. Retire its place
+     * without counting a delivery or moving the advertised count back. */
+    if (play->pending_read && play->finished == play->issued) ++play->discarded;
+    play->pending_read = 0;
+}
 
 static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
     /* Half the fastest RTT plus the whole observed spread, rounded up. */
