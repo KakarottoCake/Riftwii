@@ -410,6 +410,19 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
         probe_res = wnet_replay_probe((int32_t)phys, &probe_dev);
         kpad_res = wnet_replay_kpad((int32_t)phys, scratch, 1u, &kpad_err, c->kpad_takes_error);
         wnet_kpad_to_input(scratch, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        /* The emulated remote can report "not ready" (-2) for the first few
+         * frames of a launch. Games treat a probe of -2 as no controller yet
+         * and some then stop calling KPADRead until it becomes ready; that
+         * would freeze this console's gate before the remote ever is. Agree
+         * the same connected rest pose the startup frames already use and
+         * let the real status take over once the remote is ready. */
+        if (out[phys].wpad_err == -2) {
+            uint32_t j;
+            for (j = 0u; j < sizeof(out[phys]); ++j) ((uint8_t*)&out[phys])[j] = 0u;
+            out[phys].dev_type = WNET_DEV_CORE;
+            out[phys].wpad_err = 0;
+            out[phys].acc_y = -32;
+        }
     }
     st->in_sampler = 0u;
 }
@@ -861,6 +874,10 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
     wnet_irq_restore(msr);
 }
 
+static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
+    return ((uint64_t)c->clock_seed_hi << 32) | (uint64_t)c->clock_seed_lo;
+}
+
 /* An update made by the game thread's clock reads (wnet_clock_read_updates):
  * after the next retrace, the same step a controller read takes. */
 static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st) {
@@ -891,11 +908,9 @@ static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state*
 
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
-    uint64_t seed;
     wnet_release_stale_di(c, st);
     if (!wnet_is_game_thread(c, st) || out == 0) return 0;
-    seed = ((uint64_t)c->clock_seed_hi << 32) | (uint64_t)c->clock_seed_lo;
-    *out = seed + wnet_game_clock(c, st);
+    *out = wnet_clock_seed(c) + wnet_game_clock(c, st);
     return 1;
 }
 

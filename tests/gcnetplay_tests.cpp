@@ -661,5 +661,101 @@ int main() {
         CHECK(riftwii::compute_gc_net_sdk_end(0, text_end, mkdd_anchors) == text_end);
         CHECK(riftwii::compute_gc_net_sdk_end(set_alarm, set_alarm, mkdd_anchors) == set_alarm);
     }
+    {
+        // PADReset signature finder: picks PADReset over PADRecalibrate and PADInit.
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
+            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+        };
+        constexpr uint32_t kBase = 0x8001c000u;
+        constexpr int32_t kEnabledDisp = -0x7a44;  // 0x85bc
+        const uint16_t disp = static_cast<uint16_t>(kEnabledDisp & 0xFFFF);
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+        const uint32_t fn_disable = emit(0x4E800020u);
+        const uint32_t fn_restore = emit(0x4E800020u);
+        const uint32_t fn_si_disable = emit(0x4E800020u);
+        const uint32_t fn_os_ver = emit(0x4E800020u);
+
+        // PADReset(u32 mask): OSDisableInterrupts, lwz/andc/stw EnabledBits, cmplwi r0,4,
+        // SIDisablePolling, cmpwi r0,32, OSRestoreInterrupts, li r3,1, blr.
+        const uint32_t fn_pad_reset = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x80AD0000u | disp);  // lwz r5, disp(r13)
+        emit(0x7CA4F078u);         // andc r4, r5, r30
+        emit(0x28000004u);         // cmplwi r0, 4
+        emit(0x908D0000u | disp);  // stw r4, disp(r13)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_si_disable, true));
+        emit(0x2C000020u);         // cmpwi r0, 32
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x38600001u);         // li r3, 1
+        emit(0x4E800020u);
+
+        // PADRecalibrate(u32 mask): same shape, except reads 0x800030E3 instead of Spec == 4.
+        emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x880430E3u);         // lbz r0, 0x30e3(r4)
+        emit(0x80AD0000u | disp);
+        emit(0x7CA4F078u);
+        emit(0x908D0000u | disp);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_si_disable, true));
+        emit(0x2C000020u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x38600001u);
+        emit(0x4E800020u);
+
+        // PADInit(): calls OSRegisterVersion before an inlined PADReset.
+        emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_os_ver, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x80AD0000u | disp);
+        emit(0x7CA4F078u);
+        emit(0x28000004u);
+        emit(0x908D0000u | disp);
+        emit(0x2C000020u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x38600001u);
+        emit(0x4E800020u);
+
+        const uint32_t fn_pad_read = emit(0x4E800020u);
+
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, kEnabledDisp, fn_disable, fn_restore) == fn_pad_reset);
+        CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, 0, fn_disable, fn_restore) == 0);
+        CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, kEnabledDisp, 0, fn_restore) == 0);
+    }
+    {
+        // One-shot local PADReset mask: waits while resetting, fires once on NO_CONTROLLER,
+        // and never fires for ports already enabled in EnabledBits.
+        auto& console = fresh();
+        console.seats = 1;
+        console.pad_reset = 0x8001cb64u;
+        uint8_t status[48]{};
+        status[10] = 0xfe;  // PAD_ERR_NOT_READY (PADInit reset in flight)
+        CHECK(gc_net_pad_reset_mask(&console, 0, status) == 0);
+        status[10] = 0xff;  // PAD_ERR_NO_CONTROLLER
+        CHECK(gc_net_pad_reset_mask(&console, 0, status) == 0x80000000u);
+        // Second call does not repeat the reset.
+        CHECK(gc_net_pad_reset_mask(&console, 0, status) == 0);
+
+        // Two local seats: port 0 already enabled, only port 1 needs a reset.
+        auto& two = fresh();
+        two.seats = 2;
+        two.pad_reset = 0x8001cb64u;
+        uint8_t status2[48]{};
+        status2[10] = 0;
+        status2[22] = 0xff;
+        CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0x40000000u);
+        CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0);
+    }
     return 0;
 }
