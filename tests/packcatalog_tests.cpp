@@ -15,6 +15,7 @@ std::vector<std::string> reads;
 unsigned enumerations = 0;
 unsigned build_listings = 0;
 bool usb_drive = false;
+bool images_listed = true;  // every virtual SD card could be mounted
 // The list an earlier catalog of the same look handed to the listing.
 const std::vector<riftwii::wii::PackFile>* earlier_files_given = nullptr;
 std::vector<riftwii::wii::CodeBuildFile> builds = {
@@ -44,8 +45,9 @@ std::string ReadPackText(const std::string& path) {
     return contents[path];
 }
 
-std::vector<CodeBuildFile> ListCodeBuilds() {
+std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     ++build_listings;
+    if (complete) *complete = images_listed;
     return builds;
 }
 
@@ -254,5 +256,20 @@ int main() {
     const PackageCatalog after_release = ReadPackageCatalog(nullptr, &released);
     expect(build_listings == 6 && after_release.code_builds.size() == 2,
            "a catalog that let go of its found builds is listed afresh, not taken as having none");
+    // A virtual SD card that would not mount for the card's part: its builds
+    // may be found once it does, so the USB drive's part looks again. A
+    // complete listing that found nothing is still taken over.
+    images_listed = false;
+    const PackageCatalog incomplete = ReadPackageCatalog();
+    expect(build_listings == 7 && !incomplete.builds_reusable, "a listing that missed a virtual SD card is not reusable");
+    images_listed = true;
+    ReadPackageCatalog(nullptr, &incomplete);
+    expect(build_listings == 8, "after a missed virtual SD card the USB drive's part lists again");
+    builds.clear();
+    const PackageCatalog none_found = ReadPackageCatalog();
+    expect(none_found.builds_reusable && none_found.found_code_builds.empty(),
+           "a complete listing that found no builds is reusable");
+    ReadPackageCatalog(nullptr, &none_found);
+    expect(build_listings == 9, "and the USB drive's part takes the empty list over");
     return failures == 0 ? 0 : 1;
 }
