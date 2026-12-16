@@ -13,10 +13,13 @@
 // it; it is linked at 0x80100000, above that program and below RiftWii
 // (0x80a00000 up).
 //
-// The SD card and the USB drive are read on a thread of their own, while
-// the main thread shows each step under the name and gives up on a step
-// that takes too long (issue #228: on some vWii consoles the channel
-// stopped for good after the intro, with nothing on screen to say where).
+// The SD card and the USB drive are read on a thread of their own, started
+// before the intro so the card is read while it plays (on a vWii reading
+// boot.dol takes a few tenths of a second, the intro about a second). The
+// main thread shows each step under the name once the intro is over and
+// gives up on a step that takes too long (issue #228: on some vWii consoles
+// the channel stopped for good after the intro, with nothing on screen to
+// say where).
 //
 // For a test build that stops at one step, as such a console does, define
 // CHANNEL_TEST_HANG as that step's number (the Step enum below):
@@ -348,8 +351,12 @@ static void video_init(void) {
     map_axis(g_rift_columns, kRiftWidth, kRiftWidth * g_squeeze / 256);
 }
 
+static bool loader_done(void);
+
 // About a second: the sky comes up, the rift tears open with a flash,
-// and "Rift" and "Wii" come out of it to their places.
+// and "Rift" and "Wii" come out of it to their places. The loader thread
+// reads the card meanwhile; each frame also checks on it (its steps are
+// shown only after the intro).
 static void intro(void) {
     for (int t = 0; t <= 62; ++t) {
         Frame f;
@@ -360,6 +367,7 @@ static void intro(void) {
         f.word = ease_out(t - 20, 18);
         f.apart = (256 - ease_out(t - 20, 26)) * 60;
         draw(&f);
+        (void)loader_done();
     }
 }
 
@@ -467,6 +475,8 @@ static volatile bool g_given_up;
 static u8* g_dol;
 static u32 g_size;
 static const char* g_path;
+// When main() started the loader thread, set before the thread starts.
+static u64 g_loader_start;
 
 // A thread that never goes on (it sleeps, so the main thread keeps running).
 static void stay_here(void) {
@@ -548,9 +558,23 @@ static void* mem2(u32 n) {
 // The last mem2 block, given back.
 static void mem2_release(void* data) { SYS_SetArena2Lo(data); }
 
+// How long reading boot.dol took, and when it was done: done before the
+// intro's end (about 1050 ms in at 60 Hz) means the channel waited for
+// nothing.
+static void log_sd_read(u32 read_ms) {
+    FILE* log = fopen("sd:/riftwii/channel.log", "a");
+    if (!log) return;
+    fprintf(log, "Channel: boot.dol (%u bytes) was read in %u ms, %u ms after the loader started.\n",
+            (unsigned)g_size, (unsigned)read_ms, (unsigned)diff_msec(g_loader_start, gettime()));
+    fclose(log);
+}
+
 static void read_dol(int which) {
+    const u64 read_begin = gettime();
     u8* dol = dolboot_read(kPaths[which], &g_size, mem2, mem2_release);
+    const u32 read_ms = diff_msec(read_begin, gettime());
     device_begin();
+    if (dol && which == 0) log_sd_read(read_ms);
     g_dol = dol;
     if (dol) g_path = kPaths[which];
     unmount(which);
@@ -604,49 +628,71 @@ static void* load_thread(void* unused) {
 
 // The loader thread's stack: static, as libogc's thread workspace is small.
 static u8 g_loader_stack[32 * 1024] ATTRIBUTE_ALIGN(32);
+static lwp_t g_loader;
 
-// Runs the loader thread, showing each step it is on, until it is done.
-// A step past its time ends in fail(): the thread is stuck in IOS and
-// cannot be stopped, but the console can still go back to the Wii Menu.
-static void load(void) {
+// The step the main thread last saw the loader thread on, and since when:
+// its time limit counts from there, during the intro too.
+static int g_seen_step = -1;
+static u64 g_seen_since;
+
+// Once a frame, from the intro on: POWER and RESET, and the loader thread's
+// time limit. A step past its time ends in fail(): the thread is stuck in
+// IOS and cannot be stopped, but the console can still go back to the Wii
+// Menu. True once the thread is done.
+static bool loader_done(void) {
+    check_buttons();
+    const int step = g_step;
+    if (step == STEP_COUNT) return true;
+    if (step >= 0 && step != g_seen_step) {
+        g_seen_step = step;
+        g_seen_since = gettime();
+    }
+    if (g_seen_step >= 0 && diff_msec(g_seen_since, gettime()) >= kSteps[g_seen_step].seconds * 1000u) {
+        give_up();
+        char why[128];
+        snprintf(why, sizeof(why), "%s did not answer (stopped at: %s).", kSteps[g_seen_step].device,
+                 kSteps[g_seen_step].stopped_at);
+        fail(why, kHangAdvice);
+    }
+    return false;
+}
+
+// Before the intro, so the card is read while it plays.
+static void start_loader(void) {
     // Below the main thread (64), so each frame's check gets the CPU back
-    // from it even while it computes.
-    lwp_t loader;
+    // from it even while it computes. The thread mostly waits on IOS for
+    // the card, which leaves the CPU to the intro's frames.
     LWP_MutexInit(&g_device_lock, false);
+    g_loader_start = gettime();
     // Without the thread no step would ever start, and the intro's last
     // frame would stay up for good.
-    if (LWP_CreateThread(&loader, load_thread, NULL, g_loader_stack, sizeof(g_loader_stack), 48) != 0) {
+    if (LWP_CreateThread(&g_loader, load_thread, NULL, g_loader_stack, sizeof(g_loader_stack), 48) != 0) {
         fail("The channel could not start its loader thread.", kRetryAdvice);
     }
+}
+
+// After the intro: shows each step the loader thread is still on, until it
+// is done. With a card that reads quickly it is done already, and no step
+// is shown.
+static void wait_for_loader(void) {
     int shown = -1;
-    u64 shown_since = 0;
-    for (;;) {
-        check_buttons();
-        const int step = g_step;
-        if (step == STEP_COUNT) break;
-        if (step >= 0 && step != shown) {
-            shown = step;
-            shown_since = gettime();
-            show_status(kSteps[step].status);
-        }
-        if (shown >= 0 && diff_msec(shown_since, gettime()) >= kSteps[shown].seconds * 1000u) {
-            give_up();
-            char why[128];
-            snprintf(why, sizeof(why), "%s did not answer (stopped at: %s).", kSteps[shown].device,
-                     kSteps[shown].stopped_at);
-            fail(why, kHangAdvice);
+    while (!loader_done()) {
+        if (g_seen_step >= 0 && g_seen_step != shown) {
+            shown = g_seen_step;
+            show_status(kSteps[shown].status);
         }
         VIDEO_WaitVSync();
     }
-    LWP_JoinThread(loader, NULL);
+    LWP_JoinThread(g_loader, NULL);
 }
 
 int main(void) {
     video_init();
     SYS_SetPowerCallback(on_power);
     SYS_SetResetCallback(on_reset);
+    start_loader();
     intro();
-    load();
+    wait_for_loader();
 
     if (!g_dol) fail("apps/riftwii/boot.dol is not on the SD card or the USB drive.", kCopyAdvice);
     if (!dolboot_valid(g_dol, g_size)) fail("apps/riftwii/boot.dol is damaged or is not a Wii program.", kCopyAdvice);
