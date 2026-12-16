@@ -6314,3 +6314,6 @@ msgstr "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início 
 
 msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
 msgstr "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > {3} estiver em Procurar e Configurações > Início > Jogos de estiver em Todos os jogos."
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "Sua música está na unidade USB, que não é verificada: deixe Configurações > Unidades > Jogos em uma unidade USB em Procurar."

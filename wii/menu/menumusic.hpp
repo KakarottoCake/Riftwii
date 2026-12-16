@@ -63,8 +63,9 @@ void MenuMusicFadeOut();
 // Whether a selected music source was found (the Settings row's note says so).
 bool MenuMusicFound();
 // What became of the player's pick: "" when it plays (or there is none),
-// "waiting" while the USB drive it is on is being read, "failed" when
-// nothing in it could be played and RiftWii's own music plays instead.
+// "waiting" while the USB drive it is on is being read, "usb_off" when it is
+// on a USB drive that Settings says not to look at, "failed" when nothing
+// in it could be played; RiftWii's own music plays instead of both.
 std::string MenuMusicPickProblem();
 // One folder for the picker ("sd:/", "usb:/Music"): its folders, then its
 // songs and playlists, sorted, hidden names left out. The USB drive only

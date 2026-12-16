@@ -1085,6 +1085,8 @@ static std::string MusicFileNote(const std::string& choice)
 	const std::string problem = riftwii::wii::MenuMusicPickProblem();
 	if (problem == "waiting")
 		return tr("Your music starts when the USB drive is ready.");
+	if (problem == "usb_off")
+		return tr("Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them.");
 	if (problem == "failed")
 		return tr("Nothing in {1} played. Press A to pick other music.",
 			{FlatCapped(choice, 60)});
