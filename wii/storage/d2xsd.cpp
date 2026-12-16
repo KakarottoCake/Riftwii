@@ -216,12 +216,13 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
             // (Serial::startup): use_d2x_sd is already on, so another
             // thread could be starting the same device.
             Locked lock;
-            // No new try once the limit passed while another thread held
+            // No new open once the limit passed while another thread held
             // the card; the first try always runs, and one already under
-            // way may end a little after the limit.
+            // way may end a little after the limit. A device that thread
+            // opened meanwhile is used all the same: that needs no open.
             if (!first_try) {
                 waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
-                if (waited_ms >= timeout_ms) return false;
+                if (waited_ms >= timeout_ms && g_fd < 0) return false;
             }
             open = open_device(error, opened);
         }

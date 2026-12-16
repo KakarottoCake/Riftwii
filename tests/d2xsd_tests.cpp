@@ -43,6 +43,8 @@ struct MockIos {
     u64 open_ms = 0;  // how long each IOS_Open takes on the test's clock
     unsigned sleeps = 0;  // pauses between tries (usleep, below, moves the same clock)
     u64 lock_ms = 0;  // how long taking the card's lock takes (another thread holding it)
+    unsigned locks = 0;
+    unsigned other_thread_opens_at_lock = 0;  // that lock waits for another thread that opens the device
     s32 init_result = 0;
     s32 live_fd = -1;
     unsigned live_generation = 0;
@@ -297,6 +299,19 @@ void test_wait_starts_no_try_after_a_slow_lock() {
     CHECK(ios.opens == 1 && ios.sleeps == 1);
     CHECK(waited_ms == 115);
 
+    // Past the limit, but the thread that held the lock opened the device
+    // meanwhile: it is used, with no open of the wait's own.
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.opens_before_ready = 1;
+    ios.lock_ms = 10;
+    ios.other_thread_opens_at_lock = ios.locks + 2;
+    // Lock to 10 (first open: -6), pause to 20, lock to 30: past 25.
+    CHECK(riftwii::wii::d2x_sd_open_waiting(error, 25, waited_ms));
+    CHECK(ios.opens == 2);  // the wait's first try and the other thread's
+    CHECK(ios.is_live(riftwii::wii::d2x_sd_fd()));
+    CHECK(waited_ms == 30);
+
     // A limit already past before the first try still gets that one try.
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -396,6 +411,11 @@ s32 LWP_MutexInit(mutex_t* mutex, bool) {
 
 s32 LWP_MutexLock(mutex_t) {
     ios.clock_ms += ios.lock_ms;
+    ++ios.locks;
+    if (ios.locks == ios.other_thread_opens_at_lock) {
+        std::string ignored;
+        riftwii::wii::d2x_sd_open(ignored);
+    }
     ++ios.lock_depth;
     if (ios.lock_depth > ios.deepest_lock) ios.deepest_lock = ios.lock_depth;
     return 0;
