@@ -101,29 +101,40 @@ constexpr u32 kIosCodeFrom = 0xD3400000, kIosCodeTo = 0xD4000000;
 // memory at 0x93400000). Through the uncached one every byte the search
 // reads is a trip to memory of its own: up to IOS58's check, about 6 MB in,
 // that took 0.59 s at every start on a vWii (13 Dec 2026). Cached, each
-// 32-byte line comes in one burst. The range is flushed from the cache
-// first, so no line cached earlier is read (one from while protection was
-// on would hold the fill pattern), and again afterwards, so no stale copy of
-// IOS's code stays behind for a later read. Flushed, not invalidated: under
-// an IOS that leaves the PowerPC MEM2 up to 0x935E0000, the range's start is
-// RiftWii's own memory, whose unwritten lines a flush writes out and an
-// invalidate would lose. The PowerPC never writes IOS's code through the
-// cache, so no line of it is dirty to be written back over it. It goes a
-// piece at a time, so only what it reads is flushed: the search stops at
-// the check, about halfway through. `at` is the offset from kIosCodeFrom,
-// the same in either mirror.
+// 32-byte line comes in one burst. Each piece's lines leave the cache
+// before it is read, so nothing cached earlier is read (a line from while
+// protection was on would hold the fill pattern), and again afterwards, so
+// no stale copy of IOS's code stays behind for a later read. How they
+// leave depends on whose memory it is (riftwii/nandcheck.hpp,
+// split_for_cache): IOS's lines are invalidated, never written back over
+// its code; under an IOS that leaves the PowerPC MEM2 up to 0x935E0000, the
+// range's start is RiftWii's own memory, whose lines are flushed so that
+// none of its writes is lost. It goes a piece at a time, so only what it
+// reads leaves the cache: the search stops at the check, about halfway
+// through. `at` is the offset from kIosCodeFrom, the same in either mirror.
 bool FindNandCheckCached(std::size_t& at) {
+    constexpr u32 kPiece = 64 * 1024;  // even, so the 2-byte steps stay on Thumb code
+    constexpr u32 size = kIosCodeTo - kIosCodeFrom;
 #if defined(GEKKO)
     constexpr u32 kUncachedToCached = 0x40000000;
+    constexpr u32 kIpcBufferEndField = 0x80003134;
+    const u32 ios_from = ios_memory_from(read32(kIpcBufferEndField));
+    const u32 cached_from = kIosCodeFrom - kUncachedToCached;
+    auto* code = reinterpret_cast<u8*>(cached_from);
+    const auto leave_cache = [cached_from, ios_from](std::size_t start, std::size_t length) {
+        const CacheSplit split = split_for_cache(cached_from + static_cast<u32>(start), static_cast<u32>(length), ios_from);
+        if (split.flush_length) DCFlushRange(reinterpret_cast<void*>(split.flush_from), split.flush_length);
+        if (split.invalidate_length) {
+            DCInvalidateRange(reinterpret_cast<void*>(split.invalidate_from), split.invalidate_length);
+        }
+    };
 #else
-    // The host tests map IOS's code once, at its uncached address.
-    constexpr u32 kUncachedToCached = 0;
+    // The host tests map IOS's code once, at its uncached address, with no
+    // cache to manage.
+    auto* code = reinterpret_cast<u8*>(kIosCodeFrom);
+    const auto leave_cache = [](std::size_t, std::size_t) {};
 #endif
-    constexpr u32 kPiece = 64 * 1024;  // even, so the 2-byte steps stay on Thumb code
-    auto* code = reinterpret_cast<u8*>(kIosCodeFrom - kUncachedToCached);
-    constexpr u32 size = kIosCodeTo - kIosCodeFrom;
-    const auto flush = [code](std::size_t start, std::size_t length) { DCFlushRange(code + start, length); };
-    return find_nand_check_in_pieces(code, size, kPiece, at, flush);
+    return find_nand_check_in_pieces(code, size, kPiece, at, leave_cache);
 }
 
 enum class CloseResult {

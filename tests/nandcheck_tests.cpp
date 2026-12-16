@@ -108,6 +108,39 @@ int main() {
         EXPECT_TRUE(!find_nand_check_in_pieces(mem.data(), mem.size(), kPiece + 1, ignored,
                                                [](std::size_t, std::size_t) {}));
     }
+    // Where IOS's memory starts: the IPC buffer's end as IOS wrote it, held
+    // to IOS's code range and rounded up to a whole cache line.
+    EXPECT_EQ(ios_memory_from(0x93400000u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0x935E0000u), 0x935E0000u);
+    EXPECT_EQ(ios_memory_from(0x935E0001u), 0x935E0020u);
+    EXPECT_EQ(ios_memory_from(0u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0x933E0000u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0xFFFFFFFFu), 0x94000000u);
+    // A piece split there: below it flushed, from it invalidated, every
+    // byte in exactly one part.
+    {
+        const std::uint32_t ios = 0x935E0000;
+        CacheSplit s = split_for_cache(0x93400000, 0x10005, ios);
+        EXPECT_EQ(s.flush_from, 0x93400000u);
+        EXPECT_EQ(s.flush_length, 0x10005u);
+        EXPECT_EQ(s.invalidate_length, 0u);
+        s = split_for_cache(0x935D0000, 0x10005, ios);
+        EXPECT_EQ(s.flush_from, 0x935D0000u);
+        EXPECT_EQ(s.flush_length, 0x10000u);
+        EXPECT_EQ(s.invalidate_from, 0x935E0000u);
+        EXPECT_EQ(s.invalidate_length, 5u);
+        s = split_for_cache(0x935E0000, 0x10005, ios);
+        EXPECT_EQ(s.flush_length, 0u);
+        EXPECT_EQ(s.invalidate_from, 0x935E0000u);
+        EXPECT_EQ(s.invalidate_length, 0x10005u);
+        s = split_for_cache(0x93400000, 0x10005, 0x93400000);
+        EXPECT_EQ(s.flush_length, 0u);
+        EXPECT_EQ(s.invalidate_from, 0x93400000u);
+        EXPECT_EQ(s.invalidate_length, 0x10005u);
+        s = split_for_cache(0x93FF0000, 0x10000, 0x94000000);
+        EXPECT_EQ(s.flush_length, 0x10000u);
+        EXPECT_EQ(s.invalidate_length, 0u);
+    }
     // The close puts back only the patched halfword, at either place in the
     // word, keeping a change IOS made to the other halfword; a halfword
     // that no longer holds the opening is left alone.

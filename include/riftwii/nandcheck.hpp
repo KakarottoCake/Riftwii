@@ -18,13 +18,35 @@ constexpr std::uint8_t kNandCheck[6] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66};
 // holds kNandCheck, or false.
 bool find_nand_check(const std::uint8_t* mem, std::size_t size, std::size_t& offset);
 
+// Where IOS's own part of MEM2 starts, as a cached address, from the end
+// of the PowerPC's IPC buffer that IOS writes to low memory (0x80003134):
+// 0x93400000 under most IOS, 0x935E0000 under those that leave the
+// PowerPC more. A value outside IOS's code range (0x93400000-0x94000000)
+// is held to it, and one between lines is rounded up to the next 32-byte
+// cache line, so a line that holds any of the PowerPC's memory counts as
+// the PowerPC's.
+std::uint32_t ios_memory_from(std::uint32_t ipc_buffer_end);
+
+// A piece of the search, [from, from + length) as cached addresses, split
+// where IOS's memory starts: the PowerPC's part below `ios_from` is flushed
+// from the cache (its unwritten lines go out, none lost), IOS's part is
+// invalidated (a line left from the PowerPC's use of that memory under
+// another IOS is dropped, never written over IOS's code). Either part may
+// be empty (length 0).
+struct CacheSplit {
+    std::uint32_t flush_from = 0, flush_length = 0;
+    std::uint32_t invalidate_from = 0, invalidate_length = 0;
+};
+CacheSplit split_for_cache(std::uint32_t from, std::uint32_t length, std::uint32_t ios_from);
+
 // The same search `piece` bytes at a time (an even number, so the 2-byte
 // steps stay the same), with `touch(start, length)` called on each piece's
-// bytes before and after they are read: the Wii flushes them from the
-// cache there (wii/launch/nandpermissions.cpp), so only what the search
-// reads is flushed. Each piece runs a few bytes past its end, so a match
-// that starts at its end is seen whole; a match starting past its end is
-// the next piece's. Finds the same first match as find_nand_check.
+// bytes before and after they are read: the Wii takes them out of the
+// cache there (wii/launch/nandpermissions.cpp, with split_for_cache), so
+// only what the search reads leaves the cache. Each piece runs a few
+// bytes past its end, so a match that starts at its end is seen whole; a
+// match starting past its end is the next piece's. Finds the same first
+// match as find_nand_check.
 template <typename Touch>
 bool find_nand_check_in_pieces(const std::uint8_t* mem, std::size_t size, std::size_t piece, std::size_t& offset,
                                Touch touch) {
