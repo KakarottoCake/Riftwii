@@ -74,4 +74,13 @@ int main() {
     assert(room.join(hello, remote + 1, 53833, 200) == Reason::Ok);
     assert(room.join(hello, remote + 2, 53834, 200) == Reason::Full);
     assert(config(host, 53830, 0, 0).other_lines[0] == "watcher 192.168.1.2");
+    // Wii: Normal keeps the tuned minimum delay, Smooth adds 4 frames.
+    host.slack = 4;
+    assert(config(host, 53830, 0, 0).slack == 0);
+    host.slack = 8;
+    assert(config(host, 53830, 0, 0).slack == 4);
+    // GameCube takes the room's slack as it is.
+    host.cube = 1;
+    host.slack = 2;
+    assert(config(host, 53830, 0, 0).slack == 2);
 }

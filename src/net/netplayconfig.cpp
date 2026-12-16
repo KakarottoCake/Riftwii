@@ -122,7 +122,7 @@ std::string FormatNetplayConfig(const NetplayConfig& config) {
     out += "\n";
     if (config.role == NetplayConfig::Role::Host) {
         out += "slack ";
-        out += std::to_string(std::min(std::max(config.slack, 1u), 9u));
+        out += std::to_string(std::min(config.slack, 9u));
         out += "\n";
     }
     for (const std::string& line : config.other_lines) {

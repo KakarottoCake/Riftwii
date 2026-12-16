@@ -27,7 +27,8 @@ struct NetplayConfig {
 NetplayConfig ParseNetplayConfig(const std::string& text);
 
 // Writes netplay.txt's text in the order role, port, peer..., seats, slack
-// (host only), then other_lines. Watch only (seats 0) also writes "role
+// (host only; 0 to 9, where 0 is only written for Wii netplay, which adds
+// it to its own minimum delay), then other_lines. Watch only (seats 0) also writes "role
 // watch" for Wii netplay after the host/guest role GameCube reads. Off
 // writes nothing (the caller removes it).
 std::string FormatNetplayConfig(const NetplayConfig& config);
