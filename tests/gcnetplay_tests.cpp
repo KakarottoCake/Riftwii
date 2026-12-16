@@ -757,5 +757,47 @@ int main() {
         CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0x40000000u);
         CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0);
     }
+    {
+        // VIGetRetraceCount: a two-word getter of the same r13 word that
+        // VIWaitForRetrace loads, distinguished from other small-data getters
+        // and from a getter-shaped tail inside another function.
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        constexpr uint32_t kBase = 0x80080000u;
+        constexpr uint16_t kRetraceDisp = 0x8b54u;  // -0x74b0(r13) as unsigned
+        constexpr uint16_t kOtherDisp = 0x8b50u;
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+        emit(0x4E800020u);  // previous function end
+        const uint32_t fn_no_load = emit(0x38600000u);              // li r3, 0
+        emit(0x4E800020u);                                         // blr
+        emit(0x4E800020u);                                         // previous function end
+        const uint32_t fn_vi_wait = emit(0x7C0802A6u);              // mflr r0
+        emit(0x83CD0000u | kRetraceDisp);                          // lwz r30, disp(r13)
+        emit(0x800D0000u | kRetraceDisp);                          // lwz r0, disp(r13)
+        emit(0x4E800020u);                                         // blr
+        emit(0x4E800020u);                                         // adjacent function end
+        emit(0x806D0000u | kOtherDisp);                      // lwz r3, other(r13)
+        emit(0x4E800020u);                                         // blr
+        emit(0x4E800020u);                                         // adjacent function end
+        const uint32_t fn_retrace = emit(0x806D0000u | kRetraceDisp);  // lwz r3, disp(r13)
+        emit(0x4E800020u);                                             // blr
+        // Not at a function start: must not count as the getter.
+        emit(0x38630000u);                                   // addi r3,r3,0
+        emit(0x806D0000u | kRetraceDisp);                    // lwz r3, disp(r13)
+        emit(0x4E800020u);                                   // blr
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        CHECK(riftwii::find_gc_retrace_count(ranges, fn_vi_wait) == fn_retrace);
+        CHECK(riftwii::find_gc_retrace_count(ranges, 0) == 0);
+        CHECK(riftwii::find_gc_retrace_count(ranges, fn_no_load) == 0);
+    }
     return 0;
 }

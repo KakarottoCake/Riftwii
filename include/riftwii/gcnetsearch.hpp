@@ -49,6 +49,12 @@ std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_
                                 std::int32_t pad_enabled_offset, std::uint32_t disable_irq,
                                 std::uint32_t restore_irq);
 
+// Finds the Dolphin SDK's VIGetRetraceCount, the two-word small-data getter
+// `lwz r3,disp(r13); blr` whose word is the retrace count that
+// VIWaitForRetrace (`vi_wait`) loads from the same r13 displacement.
+// Returns the getter's address, or 0 when it is not unique.
+std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uint32_t vi_wait);
+
 // Bounds the Dolphin SDK code range `[set_alarm, sdk_end]` that keeps the real
 // hardware clock in `gc_net_clock`. Using the end of the whole `.text` section
 // breaks games that link the Dolphin SDK before their own game code (such as

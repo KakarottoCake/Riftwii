@@ -4357,6 +4357,22 @@ uint32_t gc_net_tick(struct gc_rt_context* ctx, uint32_t caller) {
     return (uint32_t)gc_net_clock(ctx, caller);
 }
 
+/* VIGetRetraceCount: game code sees the shared field count, one step per
+ * admitted update (the 0 base means a session starts at 0 and never goes
+ * backwards). The SDK keeps the real hardware count for its own waits. */
+uint32_t gc_net_retrace(struct gc_rt_context* ctx, uint32_t caller) {
+    struct gc_netplay* play = gc_play(ctx);
+    uint32_t base;
+    if (!play) return 0;
+    __asm__ volatile("mr %0,13" : "=r"(base));
+    const uint32_t value = play->retrace_caller && caller == play->retrace_caller
+        ? play->frame
+        : *(volatile uint32_t*)(uintptr_t)(base + (uint32_t)play->retrace_offset);
+    play->debug_r13 = base;
+    play->debug_ret = value;
+    return value;
+}
+
 /* A second query joins this read in the current update, even if its
  * alarm hasn't fired yet. Otherwise one console can reach the next gate
  * while another has already run the callback. Keep the callback in alarm

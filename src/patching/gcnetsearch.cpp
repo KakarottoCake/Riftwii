@@ -517,6 +517,47 @@ std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_
     return found.size() == 1 ? *found.begin() : 0;
 }
 
+std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uint32_t vi_wait) {
+    const Words code(text);
+    if (!vi_wait || !code.has(vi_wait)) return 0;
+
+    // VIWaitForRetrace loads the retrace word from the game's small data
+    // before and after OSSleepThread. Its displacement identifies the getter.
+    std::uint32_t displacement = 0;
+    bool found_load = false;
+    bool ambiguous = false;
+    for (std::uint32_t a = vi_wait; a < vi_wait + 0x100 && code.has(a); a += 4) {
+        const std::uint32_t w = code.at(a);
+        if (w == 0x4E800020u) break;
+        if ((w & 0xFC1F0000u) != 0x800D0000u) continue;  // lwz rX, disp(r13)
+        const std::uint32_t disp = w & 0xFFFFu;
+        if (found_load && disp != displacement) {
+            ambiguous = true;
+            break;
+        }
+        displacement = disp;
+        found_load = true;
+    }
+    if (!found_load || ambiguous) return 0;
+
+    auto ends_function = [](std::uint32_t w) {
+        if (w == 0x4E800020u || w == 0x4E800420u) return true;
+        if ((w & 0xFC000003u) != 0x48000000u) return false;
+        const std::int32_t offset = (static_cast<std::int32_t>(w << 6) >> 6) & ~3;
+        return offset != 0;
+    };
+
+    std::uint32_t found = 0;
+    unsigned count = 0;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (w != (0x806D0000u | displacement) || code.at(a + 4) != 0x4E800020u) return;
+        if (code.has(a - 4) && !ends_function(code.at(a - 4))) return;
+        found = a;
+        ++count;
+    });
+    return count == 1 ? found : 0;
+}
+
 std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
                                      const std::vector<std::uint32_t>& anchors) {
     // Without OSSetAlarm the range can't be placed; the whole executable

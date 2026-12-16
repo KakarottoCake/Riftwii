@@ -70,6 +70,7 @@ _gc_blob_start:
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
     .long front_hook_net_push - _gc_blob_start
+    .long front_hook_net_retrace - _gc_blob_start
 #else
     .long 0, 0, 0
     .long 0
@@ -128,6 +129,7 @@ front_continue_\name:
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
     GC_FRONT net_push, gc_hook_net_push
+    GC_FRONT net_retrace, gc_hook_net_retrace
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -309,6 +311,45 @@ gc_hook_net_poll:
     addi 3, 3, gc_context_data - 1b
     mtlr 0
     b gc_net_poll
+
+gc_hook_net_retrace:
+    stwu 1, -64(1)
+    mflr 0
+    stw 0, 68(1)
+    stw 0, 48(1)
+    stw 4, 8(1)
+    stw 5, 12(1)
+    stw 6, 16(1)
+    stw 7, 20(1)
+    stw 8, 24(1)
+    stw 9, 28(1)
+    stw 10, 32(1)
+    stw 11, 36(1)
+    stw 12, 40(1)
+    mfcr 0
+    stw 0, 44(1)
+    lwz 4, 68(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    bl gc_net_retrace
+    lwz 0, 48(1)
+    lwz 4, 8(1)
+    lwz 5, 12(1)
+    lwz 6, 16(1)
+    lwz 7, 20(1)
+    lwz 8, 24(1)
+    lwz 9, 28(1)
+    lwz 10, 32(1)
+    lwz 11, 36(1)
+    lwz 12, 40(1)
+    lwz 0, 44(1)
+    mtcr 0
+    lwz 0, 68(1)
+    mtlr 0
+    lwz 0, 48(1)
+    addi 1, 1, 64
+    blr
 
 gc_hook_net_clock:
     mflr 4
