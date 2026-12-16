@@ -6294,8 +6294,8 @@ msgstr "USB 드라이브를 건너뛰어 더 빨리 시작해요. 드라이브�
 msgid "Show games from a USB drive on Home."
 msgstr "USB 드라이브의 게임을 홈에 보여 줘요."
 
-msgid "Show only GameCube games from the SD card because USB game search is off."
-msgstr "USB 게임 찾기가 꺼져 있어 SD 카드의 게임큐브 게임만 표시해요."
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "USB 게임 찾기가 꺼져 있어 SD 카드와 네트워크 공유의 게임큐브 게임만 표시해요."
 
 msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
 msgstr "아직 게임이 없습니다. USB 드라이브는 찾지 않습니다(설정 > 드라이브 > USB 드라이브의 게임). SD 카드의 wbfs 또는 games에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요."
@@ -6311,3 +6311,6 @@ msgstr "SD 카드와 USB 드라이브에서 게임을 찾지 않습니다. 설�
 
 msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
 msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하면 홈에 표시됩니다."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > {3}을(를) 찾기로, 설정 > 홈 > 게임 위치를 모든 게임으로 설정하면 홈에 표시됩니다."

@@ -13490,13 +13490,13 @@ _USB_GAMES_ROW = {
         "USB 드라이브의 게임을 홈에 보여 줘요.",
         "Affiche à l'accueil les jeux d'un disque USB.",
     ),
-    "Show only GameCube games from the SD card because USB game search is off.": (
-        "Muestra solo juegos de GameCube de la SD porque la búsqueda en USB está desactivada.",
-        "USBのゲーム検索がオフなので、SDカードのゲームキューブ作品だけを表示します。",
-        "Mostra só jogos de GameCube do SD porque a busca no USB está desligada.",
-        "Mostra solo i giochi GameCube sulla scheda SD perché la ricerca su USB è spenta.",
-        "USB 게임 찾기가 꺼져 있어 SD 카드의 게임큐브 게임만 표시해요.",
-        "Affiche seulement les jeux GameCube de la carte SD, car la recherche sur USB est désactivée.",
+    "Show only GameCube games from the SD card and network shares because USB game search is off.": (
+        "Muestra solo juegos de GameCube de la SD y de las carpetas de red porque la búsqueda en USB está desactivada.",
+        "USBのゲーム検索がオフなので、SDカードとネットワーク共有のゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube do SD e das pastas de rede porque a busca no USB está desligada.",
+        "Mostra solo i giochi GameCube sulla scheda SD e nelle cartelle di rete perché la ricerca su USB è spenta.",
+        "USB 게임 찾기가 꺼져 있어 SD 카드와 네트워크 공유의 게임큐브 게임만 표시해요.",
+        "Affiche seulement les jeux GameCube de la carte SD et des partages réseau, car la recherche sur USB est désactivée.",
     ),
     "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again.": (
         "Aún no se encontraron juegos. No se busca ninguna unidad USB (Ajustes > Unidades > Juegos en una unidad USB). Pon tus juegos (WBFS, ISO o RVZ) en wbfs o games en la tarjeta SD y usa Ajustes > Unidades > Buscar juegos de nuevo.",
@@ -13537,6 +13537,14 @@ _USB_GAMES_ROW = {
         "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Home quando Impostazioni > Unità > Giochi su un'unità USB è su Cercali.",
         "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하면 홈에 표시됩니다.",
         "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > Jeux sur un disque USB est sur Les chercher.",
+    ),
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games.": (
+        "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > {3} esté en Buscarlos y Ajustes > Inicio > Juegos de esté en Todos los juegos.",
+        "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > {3}を「探す」にして、設定 > ホーム > ゲームの場所を「すべてのゲーム」にすると、ホームに表示されます。",
+        "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > {3} estiver em Procurar e Configurações > Início > Jogos de estiver em Todos os jogos.",
+        "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Home quando Impostazioni > Unità > {3} è su Cercali e Impostazioni > Home > Giochi da è su Tutti i giochi.",
+        "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > {3}을(를) 찾기로, 설정 > 홈 > 게임 위치를 모든 게임으로 설정하면 홈에 표시됩니다.",
+        "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > {3} est sur Les chercher et Paramètres > Accueil > Jeux depuis est sur Tous les jeux.",
     ),
 }
 for _msgid, _vals in _USB_GAMES_ROW.items():

@@ -250,6 +250,10 @@ void LoaderSettings::parse(const std::string& text) {
             other[key] = value;
         }
     }
+    // Games from can't name a drive that isn't looked at (a file edited by
+    // hand, in either key order): Home would list nothing from anywhere.
+    // Settings resets it the same way when a drive row is turned off.
+    if (usb_games == "off" && home_source == "usb") home_source = "all";
 }
 
 std::string LoaderSettings::serialize() const {

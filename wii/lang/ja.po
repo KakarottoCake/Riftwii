@@ -6294,8 +6294,8 @@ msgstr "USBドライブを探さずに早く起動します。USBドライブの
 msgid "Show games from a USB drive on Home."
 msgstr "USBドライブのゲームをホームに表示します。"
 
-msgid "Show only GameCube games from the SD card because USB game search is off."
-msgstr "USBのゲーム検索がオフなので、SDカードのゲームキューブ作品だけを表示します。"
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "USBのゲーム検索がオフなので、SDカードとネットワーク共有のゲームキューブ作品だけを表示します。"
 
 msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
 msgstr "ゲームがまだありません。USBドライブは探しません（設定 > ドライブ > USBドライブのゲーム）。ゲーム（WBFS、ISO、RVZ）をSDカードのwbfsかgamesに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。"
@@ -6311,3 +6311,6 @@ msgstr "SDカードとUSBドライブのゲームを探していません。設�
 
 msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
 msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > USBドライブのゲームを「探す」にすると、ホームに表示されます。"
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > {3}を「探す」にして、設定 > ホーム > ゲームの場所を「すべてのゲーム」にすると、ホームに表示されます。"
