@@ -682,8 +682,11 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
                                                              (c->ticks_per_frame / 2u));
             /* A new sweep waits for the retrace (wnet_starts_sweep). Not with
              * interrupts off: the retrace count would never move. */
-            if (!vi_changed && wnet_starts_sweep(st, (uint32_t)chan, caller_lr) && (wnet_msr() & 0x8000u)) {
-                wnet_wait_retrace(c, st);
+            if (!vi_changed && wnet_starts_sweep(st, (uint32_t)chan, caller_lr)) {
+                /* The retrace only moves in an interrupt, so a main loop
+                 * that keeps interrupts off (Mario Party 8) counts the
+                 * sweep without waiting, as before. */
+                if (wnet_msr() & 0x8000u) wnet_wait_retrace(c, st);
                 vi_changed = 1;
             }
             if (vi_changed) {
@@ -874,9 +877,15 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->in_wnet = 0u;
 }
 
-/* The game's time past the seed: frame time. */
+/* The game's time past the seed: frame time. Only reads that could wait for
+ * the retrace count: interrupts on (the retrace moves in an interrupt; Mario
+ * Party 8's main loop keeps them off), not inside an interrupt's callback, and
+ * not while the gate itself is running (the network wait unmasks interrupts). */
 static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
+    if (!st->in_wnet && !st->in_sampler && (wnet_msr() & 0x8000u) && !wnet_in_interrupt_context() &&
+        wnet_clock_read_updates(&st->clock_reads)) {
+        wnet_spin_update(c, st);
+    }
     return wnet_frame_time(st->cur_frame, c->ticks_per_frame);
 }
 
