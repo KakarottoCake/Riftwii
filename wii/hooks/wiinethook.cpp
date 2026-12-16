@@ -199,8 +199,7 @@ bool handle_host_watcher_packet(s32 sock, const sockaddr_in& from, const std::ui
         if (result == NetPackCheck::Result::Differs) {
             send_to_addr(sock, from_ip, pkt_port, packs.datagram.data(), packs.datagram.size());
             wiinet_free_watcher_slot(slots[idx]);
-            logf("Wii netplay: refused watcher %u.%u.%u.%u: %s\n",
-                 (from_ip >> 24) & 255u, (from_ip >> 16) & 255u, (from_ip >> 8) & 255u, from_ip & 255u,
+            logf("Wii netplay: refused watcher %u.%u.x.x: %s\n", (from_ip >> 24) & 255u, (from_ip >> 16) & 255u,
                  watch_err.c_str());
             return true;
         }
@@ -421,11 +420,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         (cfg.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) | (cfg.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) |
         (cfg.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
 
-    logf("Wii netplay: %s on UDP %u waiting for peer %u.%u.%u.%u:%u...\n",
+    // Problem reports are posted publicly, so addresses keep only their
+    // first two numbers, as in netsock.cpp.
+    logf("Wii netplay: %s on UDP %u waiting for peer %u.%u.x.x:%u...\n",
          cfg.role == WNET_ROLE_HOST ? "host" : (cfg.role == WNET_ROLE_WATCH ? "watcher" : "guest"),
-         cfg.local_port,
-         (cfg.peer_ip >> 24) & 255u, (cfg.peer_ip >> 16) & 255u, (cfg.peer_ip >> 8) & 255u,
-         cfg.peer_ip & 255u, cfg.peer_port);
+         cfg.local_port, (cfg.peer_ip >> 24) & 255u, (cfg.peer_ip >> 16) & 255u, cfg.peer_port);
 
     if (cfg.role == WNET_ROLE_HOST) open_wiinet_port_map(cfg, out.port_map);
     if (cfg.role == WNET_ROLE_WATCH) {
@@ -571,8 +570,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             const unsigned missing_count = wiinet_missing_watcher_ips(cfg, watchers, missing_ips);
             for (unsigned mi = 0; mi < missing_count; ++mi) {
                 const std::uint32_t ip = missing_ips[mi];
-                logf("Wii netplay: watcher %u.%u.%u.%u did not answer; starting without it.\n",
-                     (ip >> 24) & 255u, (ip >> 16) & 255u, (ip >> 8) & 255u, ip & 255u);
+                logf("Wii netplay: watcher %u.%u.x.x did not answer; starting without it.\n", (ip >> 24) & 255u,
+                     (ip >> 16) & 255u);
             }
             agreed_delay = wiinet_delay(cfg, rtt_ms);
             if (agreed_delay >= 8u && agreed_batch > agreed_delay - 1u) {
