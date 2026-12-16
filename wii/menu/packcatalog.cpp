@@ -80,11 +80,14 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
         logf("Code builds: the list read for the SD card's part (%u build(s)) was used again: no USB drive is mounted\n",
              static_cast<unsigned>(catalog.code_builds.size()));
     } else {
-        catalog.code_builds = ListCodeBuilds();
-    }
-    if (!earlier) {
-        catalog.found_code_builds = catalog.code_builds;
-        catalog.builds_reusable = !usb_mounted;
+        bool listed_all = false;
+        catalog.code_builds = ListCodeBuilds(&listed_all);
+        if (!earlier) {
+            catalog.found_code_builds = catalog.code_builds;
+            // A virtual SD card that would not mount this time may later:
+            // the USB drive's part then looks again.
+            catalog.builds_reusable = !usb_mounted && listed_all;
+        }
     }
     if (index) {
         for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
