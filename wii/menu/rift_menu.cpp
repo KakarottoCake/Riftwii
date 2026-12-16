@@ -1113,6 +1113,9 @@ static std::string HomeSourceNote(const std::string& v)
 		// With the SD scan off, only the USB drive's games/ folder is read.
 		if (riftwii::wii::Settings().sd_games == "off")
 			return tr("Show only GameCube games from USB because SD game search is off.");
+		// With the USB drive off, only the SD card's games/ folder is read.
+		if (riftwii::wii::Settings().usb_games == "off")
+			return tr("Show only GameCube games from the SD card because USB game search is off.");
 		return tr("Show only GameCube games from SD and USB.");
 	}
 	return tr("Show all your games, or only the ones on one drive or on the Wii itself.");
@@ -1487,7 +1490,8 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 	// drive, the Wii's own WiiWare and Virtual Console games, or the
 	// GameCube games, on the SD card and the USB drive).
 	const std::string source = everySource ? "all" : riftwii::wii::Settings().home_source;
-	if (source == "all" || source == "usb" || source == "gamecube")
+	// Not while the USB drive is off, for the same reason as the SD card's below.
+	if ((source == "all" || source == "usb" || source == "gamecube") && riftwii::wii::Settings().usb_games != "off")
 		for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {
 			if (source == "gamecube" && !state.usb_catalog.games[i].gamecube) continue;
 			add(GameName(state.usb_catalog.games[i]), HomeEntry::Kind::Usb, i, state.usb_catalog.games[i].id,
@@ -2927,7 +2931,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 	const std::string source = g_search.empty() ? riftwii::wii::Settings().home_source : "all";
 	// With Settings > Drives > Games on the SD card off, its folders are not searched, so none is named.
 	const bool sdListed = (source == "all" || source == "sd" || source == "gamecube") && riftwii::wii::Settings().sd_games != "off";
-	const bool usbListed = source == "all" || source == "usb" || source == "gamecube";
+	const bool usbListed = (source == "all" || source == "usb" || source == "gamecube") && riftwii::wii::Settings().usb_games != "off";
 	const std::string sdProblem = sdListed ? ShortSourceProblem("SD", state.sd_catalog) : "";
 	const std::string usbProblem = usbListed ? ShortSourceProblem("USB", state.usb_catalog) : "";
 	for (const std::string& p : {sdProblem, usbProblem}) {
@@ -3103,10 +3107,7 @@ class EmptyHomeNote : public GuiElement {
 public:
 	static constexpr int kW = 520, kH = 184, kTop = 112;
 	EmptyHomeNote()
-		: words(riftwii::wii::Settings().sd_games == "off"
-			? std::string(tr("No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.")
-			: std::string(tr("No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.")) +
-				" " + tr("A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.")),
+		: words(Words()),
 		  text(words.c_str(), 16, skin::kInk) {
 		// Without a parent, x is where the centre goes on the screen.
 		text.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
@@ -3124,6 +3125,20 @@ public:
 	}
 
 private:
+	// Where to put games, naming only the drives Settings > Drives looks on.
+	static std::string Words() {
+		const bool sdOff = riftwii::wii::Settings().sd_games == "off";
+		const bool usbOff = riftwii::wii::Settings().usb_games == "off";
+		if (sdOff && usbOff)
+			return tr("No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.");
+		if (sdOff)
+			return std::string(tr("No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.");
+		if (usbOff)
+			return std::string(tr("No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso.");
+		return std::string(tr("No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.")) +
+			" " + tr("A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.");
+	}
+
 	std::string words;  // first: the text is made from it
 	GuiText text;
 };
@@ -22194,7 +22209,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
 		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
@@ -22272,6 +22287,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kIos: return tr("The system software the menu runs under.");
 			case kNone: return tr("No d2x cIOS was found.");
 			case kSdGames: return tr("Whether games are looked for on the SD card.");
+			case kUsbGames: return tr("Whether a USB drive is looked for.");
 			case kGameFolders: return tr("More folders to look for games in.");
 			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
 			case kNetworkShares: return tr("Network shares");
@@ -22352,7 +22368,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
-			case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
+			case kSdGames: case kUsbGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
 			case kDiscCopy: return "rip dump disc copy";
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
@@ -22418,12 +22434,18 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		const auto it = settings.other.find("settings_advanced");
 		return it != settings.other.end() && it->second == "on";
 	};
-	// The values Games from offers (SD only while the SD card is searched)
-	// and the GameCube memory cards this console has: the picker lists these
-	// and the handlers step through or take them, so the two always agree.
+	// The values Games from offers (SD only while the SD card is searched,
+	// USB only while a USB drive is, GameCube while either is) and the
+	// GameCube memory cards this console has: the picker lists these and
+	// the handlers step through or take them, so the two always agree.
 	const auto homeSourceChoices = [&]() {
-		std::vector<std::string> sources{"all", "sd", "usb", "wii", "gamecube"};
-		if (settings.sd_games == "off") sources.erase(sources.begin() + 1);
+		const bool sdOff = settings.sd_games == "off";
+		const bool usbOff = settings.usb_games == "off";
+		std::vector<std::string> sources{"all"};
+		if (!sdOff) sources.push_back("sd");
+		if (!usbOff) sources.push_back("usb");
+		sources.push_back("wii");
+		if (!sdOff || !usbOff) sources.push_back("gamecube");
 		return sources;
 	};
 	const auto gcCardChoices = []() {
@@ -22502,6 +22524,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				return two(settings.menu_font == "wii", "RiftWii", tr("Wii Menu"));
 			case kSdGames:
 				return two(settings.sd_games == "off", tr("Look for them"), tr("Don't look"));
+			case kUsbGames:
+				return two(settings.usb_games == "off", tr("Look for them"), tr("Don't look"));
 			case kHomeSource: {
 				const std::vector<std::string> sources = homeSourceChoices();
 				int set = 0;
@@ -22782,6 +22806,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		}
 		option(tr("Games on the SD card"), settings.sd_games == "off" ? tr("Don't look") : tr("Look for them"),
 			settings.sd_games == "off", kSdGames);
+		option(tr("Games on a USB drive"), settings.usb_games == "off" ? tr("Don't look") : tr("Look for them"),
+			settings.usb_games == "off", kUsbGames);
 		FlowRow gameFolders;
 		gameFolders.kind = FlowRow::Kind::Action;
 		gameFolders.label = tr("Game folders");
@@ -22921,7 +22947,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					return SettingsSection::Look;
 				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
+				case kSdGames: case kUsbGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
 				case kHeading:
 				case kExit:  // the hub's Leave RiftWii tile
@@ -23234,6 +23260,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kDiscCopy: return tr("Copy a Wii disc to SD or USB so you can play without the disc.");
 			case kEmuNandManager: return tr("Add channels or copy saves and Miis between your Wii and its backup.");
 			case kSdGames: return tr("Skip SD games but keep using mods, themes and saves from the card.");
+			case kUsbGames: return tr("Skip the USB drive for a faster start: nothing on it is used.");
 			case kGameFolders: return tr("Add more folders where RiftWii looks for games.");
 			case kPackFolder: return tr("Add a folder where RiftWii looks for mod packs.");
 			case kNetworkShares: return tr("Add, edit, remove or test the network shares that hold your games.");
@@ -24351,8 +24378,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// this setting (a std::string): wait for it before writing.
 					WaitForDriveScan(noteTxt);
 					settings.sd_games = settings.sd_games == "off" ? "on" : "off";
-					// Games from: SD would list nothing now (GameCube still lists USB games).
-					if (settings.sd_games == "off" && (settings.home_source == "sd"))
+					// Games from: SD would list nothing now (GameCube still lists USB games,
+					// unless the USB drive is off too).
+					if (settings.sd_games == "off" && (settings.home_source == "sd" ||
+						(settings.home_source == "gamecube" && settings.usb_games == "off")))
 						settings.home_source = "all";
 					// The note follows the value the row just changed to.
 					if (saveAndNote(settings.sd_games == "off"
@@ -24364,6 +24393,27 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						if (settings.sd_games == "off") {
 							state.sd_catalog = riftwii::wii::ImageCatalog{};
 							state.sd_catalog.device = riftwii::wii::ImageDevice::Sd;
+						}
+						g_scanned = false;
+					}
+					rebuild();
+					break;
+				case kUsbGames:
+					// As for the SD card's row: the scan reads this setting on its thread.
+					WaitForDriveScan(noteTxt);
+					settings.usb_games = settings.usb_games == "off" ? "on" : "off";
+					// Games from: USB would list nothing now, nor GameCube with the SD card off too.
+					if (settings.usb_games == "off" && (settings.home_source == "usb" ||
+						(settings.home_source == "gamecube" && settings.sd_games == "off")))
+						settings.home_source = "all";
+					if (saveAndNote(settings.usb_games == "off"
+						? tr("Skip the USB drive for a faster start: nothing on it is used.")
+						: tr("Show games from a USB drive on Home."))) {
+						// As for the SD card: the drive's last games go at once, and Home
+						// reads the drives again (letting go of the drive) when you leave Settings.
+						if (settings.usb_games == "off") {
+							state.usb_catalog = riftwii::wii::ImageCatalog{};
+							state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
 						}
 						g_scanned = false;
 					}

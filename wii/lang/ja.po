@@ -6281,3 +6281,27 @@ msgstr "このネットワーク"
 
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"
+
+msgid "Games on a USB drive"
+msgstr "USBドライブのゲーム"
+
+msgid "Whether a USB drive is looked for."
+msgstr "USBドライブを探すかどうか。"
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "USBドライブを探さずに早く起動します。USBドライブの中身は使いません。"
+
+msgid "Show games from a USB drive on Home."
+msgstr "USBドライブのゲームをホームに表示します。"
+
+msgid "Show only GameCube games from the SD card because USB game search is off."
+msgstr "USBのゲーム検索がオフなので、SDカードのゲームキューブ作品だけを表示します。"
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "ゲームがまだありません。USBドライブは探しません（設定 > ドライブ > USBドライブのゲーム）。ゲーム（WBFS、ISO、RVZ）をSDカードのwbfsかgamesに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。"
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "ゲームキューブのゲームは専用のフォルダに、sd:/games/<ID>/game.isoとして入れます。"
+
+msgid "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "ゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。"
