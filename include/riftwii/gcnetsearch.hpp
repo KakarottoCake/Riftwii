@@ -42,4 +42,12 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
 // constants (0x9908B0DF or 1812433253 / 0x6C078965).
 GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text);
 
+// Bounds the Dolphin SDK code range `[set_alarm, sdk_end]` that keeps the real
+// hardware clock in `gc_net_clock`. Using the end of the whole `.text` section
+// breaks games that link the Dolphin SDK before their own game code (such as
+// Mario Kart: Double Dash!!), where every game call to OSGetTime/OSGetTick
+// would fall inside `[set_alarm, text_end]` and read the local timebase.
+std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
+                                     const std::vector<std::uint32_t>& anchors);
+
 }  // namespace riftwii

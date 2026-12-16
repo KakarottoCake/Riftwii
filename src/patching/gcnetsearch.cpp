@@ -467,4 +467,19 @@ GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
     return {};
 }
 
+std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
+                                     const std::vector<std::uint32_t>& anchors) {
+    if (!set_alarm || text_end <= set_alarm) return 0;
+    std::uint32_t highest = set_alarm;
+    for (std::uint32_t anchor : anchors) {
+        if (anchor >= set_alarm && anchor < text_end && anchor > highest) highest = anchor;
+    }
+    // Leave room for the tail of the highest discovered SDK object (SIBios,
+    // Pad, vi, EXIBios, or OSTime) without reaching into game code linked after
+    // the SDK.
+    constexpr std::uint32_t kSdkTailBytes = 0x2000u;
+    if (text_end - highest <= kSdkTailBytes) return text_end;
+    return highest + kSdkTailBytes;
+}
+
 }  // namespace riftwii
