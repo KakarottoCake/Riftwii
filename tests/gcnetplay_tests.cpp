@@ -184,8 +184,30 @@ static int interleaved_music() {
     return 0;
 }
 
+static int stream_headers() {
+    auto& console = fresh();
+    const std::uint8_t mthp[4] = {'M', 'T', 'H', 'P'};
+    const std::uint8_t halpst[8] = {0x20, 'H', 'A', 'L', 'P', 'S', 'T', 0};
+    const std::uint8_t other[8] = {'M', 'T', 'H', 'X', 0x20, 'H', 'A', 'L'};
+    CHECK(gc_net_stream_kind(mthp, sizeof(mthp)));
+    CHECK(!gc_net_stream_kind(mthp, 3));
+    CHECK(gc_net_stream_kind(halpst, sizeof(halpst)));
+    CHECK(!gc_net_stream_kind(halpst, 7));
+    CHECK(!gc_net_stream_kind(other, sizeof(other)));
+    gc_net_stream_span(&console, 0x2000, 0x10000);
+    CHECK(gc_net_take_music(&console, 0x2040, 64));
+    CHECK(gc_net_take_music(&console, 0x11fc0, 32));
+    CHECK(!gc_net_take_music(&console, 0x12000, 32));
+    /* A second span replaces the same start, and its end is exact too. */
+    gc_net_stream_span(&console, 0x2000, 0x800);
+    CHECK(gc_net_take_music(&console, 0x2400, 32));
+    CHECK(!gc_net_take_music(&console, 0x2800, 32));
+    return 0;
+}
+
 int main() {
     CHECK(interleaved_music() == 0);
+    CHECK(stream_headers() == 0);
     CHECK(music_lane() == 0);
     CHECK(load_lane() == 0);
     CHECK(session({1, 0}) == 0);
