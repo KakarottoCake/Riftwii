@@ -118,6 +118,8 @@ struct gc_netplay {
      * their reads skip the shared count and the disc check. */
     uint32_t push, delivering, music_read, music_reads, music_next;
     struct gc_net_music { uint32_t offset, bytes; } music[8];
+    struct gc_net_idsp { uint32_t start, size, chunk; } streams[8];
+    uint32_t next_stream;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
@@ -151,6 +153,7 @@ int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes);
 int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_missing_player(const struct gc_netplay* play);

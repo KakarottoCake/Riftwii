@@ -1360,6 +1360,7 @@ static void gc_deliver(struct gc_rt_context* ctx) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
         if (type == GC_DI_TC && play->staged) {
+            gc_net_idsp_header(play, play->trace[slot].offset, play->staging, bytes);
             gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
             gc_flush(play->destination, bytes);
         }

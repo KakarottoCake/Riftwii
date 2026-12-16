@@ -112,7 +112,42 @@ static int music_lane() {
     return 0;
 }
 
+static int interleaved_music() {
+    auto& console = fresh();
+    const std::uint8_t header[24] = {
+        'I', 'D', 'S', 'P', 0, 0, 4, 0, 0, 0, 12, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 125, 0,
+    };
+    constexpr unsigned start = 0x1000 + 204;
+    gc_net_idsp_header(&console, 0x1000, header, 23);
+    gc_net_idsp_header(&console, 0xfffffff0u, header, sizeof(header));
+    CHECK(console.next_stream == 0);
+    gc_net_idsp_header(&console, 0x1000, header, sizeof(header));
+    CHECK(console.next_stream == 1);
+    CHECK(!gc_net_take_music(&console, 0x1000, 1024));
+    CHECK(!gc_net_take_music(&console, start, 1024 + 32));
+    CHECK(!gc_net_take_music(&console, start, 512 + 16));
+    CHECK(gc_net_take_music(&console, start, 1024));
+    /* Ring-buffer wrap can split a chunk into aligned pieces up to chunk size. */
+    CHECK(gc_net_take_music(&console, start + 1024, 640));
+    CHECK(gc_net_take_music(&console, start + 1024 + 640, 384));
+    CHECK(gc_net_take_music(&console, start + 5 * 1024, 1024));
+    CHECK(!gc_net_take_music(&console, start + 6 * 1024, 1024));
+    /* Re-registering the same stream updates in place and rounds a partial
+     * trailing channel chunk up to a full left/right pair. */
+    std::uint8_t partial[24];
+    std::memcpy(partial, header, sizeof(partial));
+    partial[11] = 0x40; /* channel = 3072 + 64 -> 4 chunks per channel */
+    gc_net_idsp_header(&console, 0x1000, partial, sizeof(partial));
+    CHECK(console.next_stream == 1);
+    CHECK(gc_net_take_music(&console, start + 6 * 1024, 1024));
+    CHECK(gc_net_take_music(&console, start + 7 * 1024, 1024));
+    CHECK(!gc_net_take_music(&console, start + 8 * 1024, 1024));
+    return 0;
+}
+
 int main() {
+    CHECK(interleaved_music() == 0);
     CHECK(music_lane() == 0);
     CHECK(session({1, 0}) == 0);
     CHECK(session({2, 2}) == 0);
