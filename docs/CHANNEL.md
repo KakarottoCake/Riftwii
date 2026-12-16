@@ -156,9 +156,9 @@ recognises an older forwarder that Priiloader holds (turning the setting
 off would leave it there).
 
 The forwarder reads the SD card and the USB drive on a thread of its own,
-started before the intro so the card is read while it plays: on a vWii,
-reading `boot.dol` takes a few tenths of a second and the intro about a
-second, so RiftWii usually starts as soon as the intro ends.
+started before the intro so the card is read while it plays: the intro
+takes about a second, and a card that reads `boot.dol` in less lets
+RiftWii start as soon as the intro ends.
 `sd:/riftwii/channel.log` says how long the read took and how long after
 the start it was done. A step still running when the intro ends is shown
 under the logo: starting the SD card, mounting it, reading `boot.dol`,
