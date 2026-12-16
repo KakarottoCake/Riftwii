@@ -586,6 +586,48 @@ void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
     logf("GameCube: Netplay sorts music reads at the disc queue %08x (%u callers).\n", play.push, callers);
 }
 
+// Hudson's Mario Party engine runs a level's setup on the OS idle thread
+// and draws a loading wipe until that thread stores 2 ("finished") in a
+// small-data word; the game loop then frees the setup's stack and goes on.
+// The idle thread only runs while the game thread sleeps, so each console
+// finishes on its own update (Mario Party 6 split on its spinning-book
+// screen). The store becomes GC_NET_LOAD_HELD, and the runtime writes the 2
+// itself at an update every console agrees on (gc_netplay.h, load_word).
+// The idle function's tail, found by shape:
+//   mtctr r12; bctrl            call the setup
+//   li r0,2; stw r0,d(r13)      finished
+//   lis r3; addi r3; crclr 6; bl   OSReport("Init All Finished")
+//   lwz r3,thread(r13); bl      OSCancelThread
+// and the game loop must compare the same word with 2.
+void hook_net_loads(Code& code, gc_netplay& play) {
+    std::uint32_t store = 0;
+    unsigned matches = 0;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x7d8903a6 || code.at(address + 4) != 0x4e800421 || code.at(address + 8) != 0x38000002 ||
+            code.at(address + 12) >> 16 != 0x900d || code.at(address + 16) >> 16 != 0x3c60 ||
+            code.at(address + 20) >> 16 != 0x3863 || code.at(address + 24) != 0x4cc63182 ||
+            !bl_target(address + 28, code.at(address + 28)) || code.at(address + 32) >> 16 != 0x806d ||
+            !bl_target(address + 36, code.at(address + 36)))
+            return;
+        store = address + 8;
+        ++matches;
+    });
+    if (matches != 1) return;
+    const std::uint32_t offset = code.at(store + 4) & 0xffff;
+    bool checked = false;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        // lwz rX,offset(r13) then cmpwi rX,2
+        if ((word >> 26) == 32 && ((word >> 16) & 31) == 13 && (word & 0xffff) == offset &&
+            (code.at(address + 4) & 0xfc1fffff) == 0x2c000002 &&
+            ((code.at(address + 4) >> 16) & 31) == ((word >> 21) & 31))
+            checked = true;
+    });
+    if (!checked) return;
+    code.put(store, 0x38000000 | GC_NET_LOAD_HELD);
+    play.load_word = static_cast<std::int16_t>(offset);
+    logf("GameCube: Netplay finishes background loads together (idle-thread store at %08x).\n", store);
+}
+
 bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header) {
     std::uint32_t clock = 0, status = 0, drive = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
@@ -633,6 +675,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
     });
     if (!play.retrace || !play.dvd_queue) return false;
     hook_net_music(code, play, front + header.hook_net_push);
+    hook_net_loads(code, play);
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
     code.put(clock, branch(clock, front + header.hook_net_clock));
