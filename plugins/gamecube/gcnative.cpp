@@ -636,7 +636,7 @@ void hook_net_loads(Code& code, gc_netplay& play) {
 bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header,
                   std::uint32_t& disable_irq, std::uint32_t& restore_irq,
                   std::uint32_t& text_end, std::vector<std::uint32_t>& sdk_anchors) {
-    std::uint32_t clock = 0, status = 0, drive = 0;
+    std::uint32_t clock = 0, status = 0, drive = 0, status_disable = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
         text_end = std::max(text_end, address + 4);
         // OSGetTime retries on an upper-word rollover. OSGetTick follows it.
@@ -650,8 +650,32 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
             code.at(address + 8) == 0x4082000c && code.at(address + 12) == 0x3be00001 &&
             code.at(address - 8) == 0x7c7f1b78) status = address - 4;
     });
+    // An older Dolphin SDK (Melee) inlines that state test inside
+    // DVDGetDriveStatus after a second OSDisableInterrupts call, with
+    // the same register for the command and the result:
+    //   bl OSDisableInterrupts; lwz rD,0xc(rD); cmpwi rD,3; bne +8; li rD,1
+    if (!status) {
+        unsigned matches = 0;
+        code.each([&](std::uint32_t site, std::uint32_t word) {
+            const std::uint32_t target = bl_target(site, word);
+            if (!target || code.at(target) != 0x7c6000a6 || code.at(target + 4) != 0x5464045e ||
+                code.at(target + 8) != 0x7c800124 || code.at(target + 12) != 0x54638ffe) return;
+            const std::uint32_t load = code.at(site + 4);
+            if ((load >> 26) != 32 || (load & 0xffff) != 12) return;
+            const unsigned reg = (load >> 21) & 31;
+            if (((load >> 16) & 31) != reg) return;
+            if (code.at(site + 8) != (0x2c000003u | (reg << 16)) || code.at(site + 12) != 0x40820008u ||
+                code.at(site + 16) != (0x38000001u | (reg << 21))) return;
+            ++matches;
+            if (matches == 1) {
+                status = site;
+                status_disable = target;
+            }
+        });
+        if (matches != 1) status = 0;
+    }
     if (!clock || !status) return false;
-    const auto disable = bl_target(status, code.at(status));
+    const auto disable = status_disable ? status_disable : bl_target(status, code.at(status));
     if (code.at(disable) != 0x7c6000a6 || code.at(disable + 4) != 0x5464045e ||
         code.at(disable + 8) != 0x7c800124 || code.at(disable + 12) != 0x54638ffe) return false;
     disable_irq = disable;
@@ -661,6 +685,22 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
         drive = site;
         play.executing_offset = static_cast<std::int16_t>(code.at(site + 48));
         break;
+    }
+    if (!drive) {
+        // In that older layout the executing-command check follows the
+        // first OSDisableInterrupts call in the same function, before
+        // the inline state test, so look anywhere for the one site.
+        unsigned matches = 0;
+        code.each([&](std::uint32_t site, std::uint32_t word) {
+            if (bl_target(site, word) != disable || code.at(site + 4) >> 16 != 0x800d ||
+                code.at(site + 48) >> 16 != 0x83ed || code.at(site + 52) != 0x281f0000) return;
+            ++matches;
+            if (matches == 1) {
+                drive = site;
+                play.executing_offset = static_cast<std::int16_t>(code.at(site + 48));
+            }
+        });
+        if (matches != 1) drive = 0;
     }
     if (!drive) return false;
     // VIWaitForRetrace sleeps until the counter changes. Find the same
@@ -1790,9 +1830,11 @@ std::uint32_t find_dvd_queue_push(const Code& code) {
             return;
         const std::uint32_t enable = bl_target(a + 0x48, word(18));
         if (!enable || enable == disable) return;
+        // Older Dolphin SDKs restore the stack before returning the link register.
+        const bool restore_then_lr = word(23) == 0x38210018 && word(24) == 0x7C0803A6;
+        const bool lr_then_restore = word(23) == 0x7C0803A6 && word(24) == 0x38210018;
         if (word(19) != 0x8001001C || word(20) != 0x38600001 || word(21) != 0x83E10014 ||
-            word(22) != 0x83C10010 || word(23) != 0x38210018 || word(24) != 0x7C0803A6 ||
-            word(25) != 0x4E800020)
+            word(22) != 0x83C10010 || !(restore_then_lr || lr_then_restore) || word(25) != 0x4E800020)
             return;
         found = a;
         ++count;
