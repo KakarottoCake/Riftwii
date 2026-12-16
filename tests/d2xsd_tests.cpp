@@ -42,6 +42,7 @@ struct MockIos {
     u64 clock_ms = 0;
     u64 open_ms = 0;  // how long each IOS_Open takes on the test's clock
     unsigned sleeps = 0;  // pauses between tries (usleep, below, moves the same clock)
+    u64 lock_ms = 0;  // how long taking the card's lock takes (another thread holding it)
     s32 init_result = 0;
     s32 live_fd = -1;
     unsigned live_generation = 0;
@@ -267,6 +268,33 @@ void test_wait_starts_no_try_after_the_limit() {
     CHECK(error.find("(-6)") != std::string::npos);
 }
 
+// The limit passes while another thread holds the card's lock: the retry
+// that then gets the lock starts no open. The first try always runs.
+void test_wait_starts_no_try_after_a_slow_lock() {
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.has_sdhc = false;
+    ios.open_ms = 5;
+    ios.lock_ms = 10;
+    std::string error;
+    int waited_ms = -1;
+    // Lock 10 ms, open to 15, pause to 25 (inside the 30 ms limit), then the
+    // lock is held until 35: past the limit, so no second open.
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 30, waited_ms));
+    CHECK(ios.opens == 1 && ios.sleeps == 1);
+    CHECK(waited_ms == 35);
+    CHECK(error.find("(-6)") != std::string::npos);
+    CHECK(ios.lock_depth == 0);  // the lock is let go on the way out
+
+    // A limit already past before the first try still gets that one try.
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.has_sdhc = false;
+    ios.lock_ms = 10;
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 5, waited_ms));
+    CHECK(ios.opens == 1 && ios.sleeps == 0);
+}
+
 // Any other answer is not "not there yet": no second try.
 void test_wait_does_not_retry_other_failures() {
     start_over();
@@ -356,6 +384,7 @@ s32 LWP_MutexInit(mutex_t* mutex, bool) {
 }
 
 s32 LWP_MutexLock(mutex_t) {
+    ios.clock_ms += ios.lock_ms;
     ++ios.lock_depth;
     if (ios.lock_depth > ios.deepest_lock) ios.deepest_lock = ios.lock_depth;
     return 0;
@@ -376,6 +405,7 @@ int main() {
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();
+    test_wait_starts_no_try_after_a_slow_lock();
     test_wait_does_not_retry_other_failures();
     if (failures == 0) std::cout << "d2x SD handle is opened and started again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
