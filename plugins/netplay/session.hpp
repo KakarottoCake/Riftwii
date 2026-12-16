@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "riftwii/netlobby.hpp"
+#include "riftwii/plugin_netplay.h"
+#include "rwpruntime.hpp"
+
+namespace riftwii::lobby {
+
+using plugin::host;
+inline const char* tr(const char* text) { return host().translate(text); }
+
+struct Endpoint {
+    uint32_t ip = 0;
+    uint16_t port = 0;
+};
+
+struct RoomCodeService {
+    bool publish(Endpoint, std::string&) { return false; }
+    bool resolve(const char*, Endpoint&) { return false; }
+};
+
+struct Nearby {
+    Endpoint endpoint;
+    std::string label;
+    uint32_t seen = 0;
+};
+
+enum class Page { Hub, Join, Connecting, Room, Starting, Ready };
+
+struct Session {
+    Page page = Page::Hub;
+    Room room;
+    Packet identity;
+    RoomCodeService codes;
+    std::string published;
+    Nearby nearby[3];
+    Endpoint server;
+    uint16_t port = 0;
+    int socket = -1, discovery = -1;
+    bool hosting = false, mapped = false, online = false;
+    char external[32]{};
+    uint32_t last_send = 0, last_host = 0, started = 0;
+    const char* error = nullptr;
+
+    void init(const rwp_netplay_request& request);
+    bool open(bool create, bool watch);
+    void connect(Endpoint endpoint);
+    void pump(uint32_t now);
+    void start(uint32_t now);
+    void leave(bool launch);
+    bool save();
+    void send(Packet packet, Type type, Endpoint target);
+    void receive(Packet& packet, Endpoint sender, uint32_t now);
+    void wait();
+};
+
+int run(rwp_netplay_request& request);
+
+}  // namespace riftwii::lobby

@@ -6309,15 +6309,6 @@ msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。
 msgid "Host"
 msgstr "ホスト"
 
-msgid "Join"
-msgstr "参加"
-
-msgid "Mode"
-msgstr "モード"
-
-msgid "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first."
-msgstr "ゲームを始めるWiiではホストを、ほかのWiiでは参加を選びます。すべてのWiiに同じゲームが必要です。先にホストでゲームを始めてください。"
-
 msgid "This Wii's address"
 msgstr "このWiiのアドレス"
 
@@ -6327,38 +6318,11 @@ msgstr "ネットワークを確認しています..."
 msgid "Not connected to the network. Check the Wii's Internet settings."
 msgstr "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。"
 
-msgid "Give this address and the port to the other player."
-msgstr "このアドレスとポートをもう一方のプレイヤーに伝えてください。"
-
 msgid "Port"
 msgstr "ポート"
 
-msgid "Enter a port from 1 to 65535."
-msgstr "1から65535までのポートを入力してください。"
-
-msgid "Guest {1}"
-msgstr "ゲスト{1}"
-
-msgid "Not set"
-msgstr "未設定"
-
 msgid "Host address"
 msgstr "ホストのアドレス"
-
-msgid "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address."
-msgstr "もう一方のWiiのアドレスとポートを入力します（例: 192.168.1.21:53791）。アドレスだけでも入力できます。"
-
-msgid "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address."
-msgstr "ホストのWiiのアドレスとポートを入力します（例: 192.168.1.20:53790）。アドレスだけでも入力できます。"
-
-msgid "A host needs at least one guest address."
-msgstr "ホストには少なくとも1つのゲストのアドレスが必要です。"
-
-msgid "A guest needs the host's address."
-msgstr "ゲストにはホストのアドレスが必要です。"
-
-msgid "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535."
-msgstr "アドレスまたはポートが正しくありません。IPアドレスか名前と、1から65535までのポートを使ってください。"
 
 msgid "Controllers on this Wii"
 msgstr "このWiiのコントローラー"
@@ -6366,20 +6330,116 @@ msgstr "このWiiのコントローラー"
 msgid "Watch only"
 msgstr "見るだけ"
 
-msgid "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only."
-msgstr "このWiiで何個のコントローラーを使うか（ポート1以降）。ほかのポートはオフになります。0は見るだけです。"
-
-msgid "Extra delay"
-msgstr "追加の遅延"
-
-msgid "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal."
-msgstr "ホストのみ。多くすると遅いWi-Fiでも動きが滑らかになり、少なくすると操作が速くなります。通常は4です。"
-
-msgid "Save these settings to netplay.txt. B goes back without saving."
-msgstr "これらの設定をnetplay.txtに保存します。Bで保存せずに戻ります。"
-
 msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
 msgstr "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。"
 
 msgid "Could not remove netplay.txt. Check the SD card."
 msgstr "netplay.txtを削除できませんでした。SDカードを確認してください。"
+
+msgid "Allow watchers"
+msgstr "観戦を許可"
+
+msgid "Coming soon"
+msgstr "近日公開"
+
+msgid "Connect"
+msgstr "接続"
+
+msgid "Connecting..."
+msgstr "接続中..."
+
+msgid "Controller"
+msgstr "コントローラー"
+
+msgid "Could not reach the host."
+msgstr "ホストに接続できませんでした。"
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "IPアドレスと1から65535までのポートを入力してください。"
+
+msgid "Everyone's ready"
+msgstr "準備完了"
+
+msgid "Rooms on your home network"
+msgstr "ホームネットワークの部屋"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "このWiiで部屋を作ります。友だちが参加します。"
+
+msgid "Play in a friend's room."
+msgstr "友だちの部屋で遊びます。"
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "友だちのゲームを観戦します。コントローラーはオフのままです。"
+
+msgid "This Wii"
+msgstr "このWii"
+
+msgid "Type the host's address"
+msgstr "ホストのアドレスを入力"
+
+msgid "Home network only"
+msgstr "ホームネットワークのみ"
+
+msgid "Host a room"
+msgstr "部屋を作る"
+
+msgid "Join a room"
+msgstr "部屋に入る"
+
+msgid "Leave room"
+msgstr "部屋を出る"
+
+msgid "Leave the other controllers off."
+msgstr "ほかのコントローラーはオフにしてください。"
+
+msgid "Netplay room"
+msgstr "ネットプレイの部屋"
+
+msgid "Quick"
+msgstr "速い"
+
+msgid "Room code"
+msgstr "部屋コード"
+
+msgid "Room codes need RiftWii's meeting service; use the host address for now."
+msgstr "部屋コードにはRiftWiiのマッチングサービスが必要です。今はホストのアドレスを使ってください。"
+
+msgid "Same game / Same mods"
+msgstr "同じゲームとMOD"
+
+msgid "Smooth"
+msgstr "なめらか"
+
+msgid "Start game"
+msgstr "ゲーム開始"
+
+msgid "The host turned off watching."
+msgstr "ホストが観戦をオフにしました。"
+
+msgid "The room is full."
+msgstr "部屋がいっぱいです。"
+
+msgid "Turn off all controllers."
+msgstr "すべてのコントローラーをオフにしてください。"
+
+msgid "Use the same game and revision as the host."
+msgstr "ホストと同じゲームとバージョンを使ってください。"
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "ホストと同じバージョンのRiftWiiを使ってください。"
+
+msgid "Waiting for players"
+msgstr "プレイヤー待ち"
+
+msgid "Waiting for the host to start"
+msgstr "ホストの開始待ち"
+
+msgid "Watch"
+msgstr "観戦する"
+
+msgid "Watchers"
+msgstr "観戦者"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "ホストとMODまたはチートが違います。"

@@ -4,6 +4,10 @@
 
 #include <dirent.h>
 #include <fat.h>
+#include <fcntl.h>
+#include <network.h>
+#include "netsock.hpp"
+#include "portmap.hpp"
 #include <gccore.h>
 #include <malloc.h>
 #include <ogc/lwp_watchdog.h>
@@ -340,6 +344,57 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
+static int32_t UdpOpen(uint16_t port) {
+    const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (socket < 0) return -1;
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_len = sizeof(local);
+    local.sin_port = htons(port);
+    const int flags = net_fcntl(socket, F_GETFL, 0);
+    if (flags < 0 || net_fcntl(socket, F_SETFL, flags | 4) < 0 ||
+        net_bind(socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) < 0) {
+        net_close(socket);
+        return -1;
+    }
+    int on = 1;
+    net_setsockopt(socket, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+    return socket;
+}
+
+static int32_t UdpSend(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes) {
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_len = sizeof(target);
+    target.sin_port = htons(port);
+    target.sin_addr.s_addr = htonl(ip);
+    return net_sendto(socket, data, bytes, 0, reinterpret_cast<sockaddr*>(&target), sizeof(target));
+}
+
+static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) {
+    sockaddr_in from{};
+    socklen_t length = sizeof(from);
+    const int received = net_recvfrom(socket, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
+    *ip = ntohl(from.sin_addr.s_addr);
+    *port = ntohs(from.sin_port);
+    return received;
+}
+
+static PortMap lobby_mapping;
+
+static void OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) return;
+    const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
+    if (result.mapped && result.address_class == gcrouter::AddressClass::Public)
+        std::snprintf(external, capacity, "%s", result.external_ip.c_str());
+}
+
+static void CloseMapping(uint32_t handoff) {
+    if (handoff) lobby_mapping.detach();
+    else lobby_mapping.close();
+}
+
 int32_t HostIosClose(int32_t fd) { return IOS_Close(fd); }
 
 void HostReadSram(rwp_sram* out) {
@@ -538,10 +593,21 @@ const rwp_host kHost = {
     pluginscreen::AskRisky,
     HostZstdDecompressDict,
     HostIosClose,
+    UdpOpen,
+    [](int32_t socket) { net_close(socket); },
+    UdpSend,
+    UdpReceive,
+    [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
+        return UdpSend(socket, 0xffffffffu, port, data, bytes);
+    },
+    NetLocalIp,
+    OpenMapping,
+    CloseMapping,
+    []() { return static_cast<uint32_t>(ticks_to_millisecs(gettime())); },
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 67 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 76 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 

@@ -34,7 +34,7 @@ PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
 LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore mp3
+PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore netplay mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -87,6 +87,9 @@ ctgpupd_CXX := yes
 # header for the inflater, which is the loader's (rwp_host's zlib_*).
 appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
 appstore_CXX := yes
+
+netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp
+netplay_CXX := yes
 appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 
 # The MP3 decoder (docs/PLUGINS.md): libmad's decoder objects extracted from

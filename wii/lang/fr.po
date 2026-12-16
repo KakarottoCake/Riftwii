@@ -6309,15 +6309,6 @@ msgstr "Jouez avec d'autres Wii sur votre réseau."
 msgid "Host"
 msgstr "Hôte"
 
-msgid "Join"
-msgstr "Rejoindre"
-
-msgid "Mode"
-msgstr "Mode"
-
-msgid "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first."
-msgstr "Choisissez Hôte sur la Wii où le jeu démarre et Rejoindre sur les autres. Chaque Wii doit avoir le même jeu. Lancez le jeu d'abord sur l'hôte."
-
 msgid "This Wii's address"
 msgstr "Adresse de cette Wii"
 
@@ -6327,38 +6318,11 @@ msgstr "Vérification du réseau..."
 msgid "Not connected to the network. Check the Wii's Internet settings."
 msgstr "Non connecté au réseau. Vérifiez les paramètres Internet de la Wii."
 
-msgid "Give this address and the port to the other player."
-msgstr "Donnez cette adresse et le port à l'autre joueur."
-
 msgid "Port"
 msgstr "Port"
 
-msgid "Enter a port from 1 to 65535."
-msgstr "Saisissez un port entre 1 et 65535."
-
-msgid "Guest {1}"
-msgstr "Invité {1}"
-
-msgid "Not set"
-msgstr "Non défini"
-
 msgid "Host address"
 msgstr "Adresse de l'hôte"
-
-msgid "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address."
-msgstr "Saisissez l'adresse et le port de l'autre Wii, par exemple 192.168.1.21:53791. Vous pouvez ne saisir que l'adresse."
-
-msgid "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address."
-msgstr "Saisissez l'adresse et le port de la Wii hôte, par exemple 192.168.1.20:53790. Vous pouvez ne saisir que l'adresse."
-
-msgid "A host needs at least one guest address."
-msgstr "L'hôte a besoin d'au moins une adresse d'invité."
-
-msgid "A guest needs the host's address."
-msgstr "L'invité a besoin de l'adresse de l'hôte."
-
-msgid "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535."
-msgstr "L'adresse ou le port n'est pas valide. Utilisez une adresse IP ou un nom, puis un port entre 1 et 65535."
 
 msgid "Controllers on this Wii"
 msgstr "Manettes sur cette Wii"
@@ -6366,20 +6330,116 @@ msgstr "Manettes sur cette Wii"
 msgid "Watch only"
 msgstr "Regarder seulement"
 
-msgid "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only."
-msgstr "Combien de manettes jouent sur cette Wii, sur les ports 1 et suivants. Les autres ports sont coupés. 0 signifie regarder seulement."
-
-msgid "Extra delay"
-msgstr "Délai supplémentaire"
-
-msgid "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal."
-msgstr "Hôte seulement. Plus rend le jeu plus fluide sur un Wi-Fi lent, moins rend les commandes plus réactives. 4 est normal."
-
-msgid "Save these settings to netplay.txt. B goes back without saving."
-msgstr "Enregistre ces réglages dans netplay.txt. B revient sans enregistrer."
-
 msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
 msgstr "Impossible d'enregistrer netplay.txt. Vérifiez que la carte SD a de l'espace et peut être écrite."
 
 msgid "Could not remove netplay.txt. Check the SD card."
 msgstr "Impossible de supprimer netplay.txt. Vérifiez la carte SD."
+
+msgid "Allow watchers"
+msgstr "Autoriser les spectateurs"
+
+msgid "Coming soon"
+msgstr "Bientôt"
+
+msgid "Connect"
+msgstr "Connexion"
+
+msgid "Connecting..."
+msgstr "Connexion..."
+
+msgid "Controller"
+msgstr "Manette"
+
+msgid "Could not reach the host."
+msgstr "Impossible de joindre l’hôte."
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "Entrez une adresse IP et un port de 1 à 65535."
+
+msgid "Everyone's ready"
+msgstr "Tout le monde est prêt"
+
+msgid "Rooms on your home network"
+msgstr "Salons sur votre réseau local"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "Ouvrez un salon sur cette Wii. Vos amis vous rejoignent."
+
+msgid "Play in a friend's room."
+msgstr "Jouez dans le salon d’un ami."
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "Regardez la partie d’un ami. Vos manettes restent éteintes."
+
+msgid "This Wii"
+msgstr "Cette Wii"
+
+msgid "Type the host's address"
+msgstr "Saisissez l’adresse de l’hôte"
+
+msgid "Home network only"
+msgstr "Réseau local uniquement"
+
+msgid "Host a room"
+msgstr "Créer un salon"
+
+msgid "Join a room"
+msgstr "Rejoindre un salon"
+
+msgid "Leave room"
+msgstr "Quitter le salon"
+
+msgid "Leave the other controllers off."
+msgstr "Laissez les autres manettes éteintes."
+
+msgid "Netplay room"
+msgstr "Salon de jeu"
+
+msgid "Quick"
+msgstr "Rapide"
+
+msgid "Room code"
+msgstr "Code du salon"
+
+msgid "Room codes need RiftWii's meeting service; use the host address for now."
+msgstr "Les codes nécessitent le service de rencontre de RiftWii ; utilisez l’adresse de l’hôte pour le moment."
+
+msgid "Same game / Same mods"
+msgstr "Même jeu et mêmes mods"
+
+msgid "Smooth"
+msgstr "Fluide"
+
+msgid "Start game"
+msgstr "Lancer le jeu"
+
+msgid "The host turned off watching."
+msgstr "L’hôte refuse les spectateurs."
+
+msgid "The room is full."
+msgstr "Le salon est complet."
+
+msgid "Turn off all controllers."
+msgstr "Éteignez toutes les manettes."
+
+msgid "Use the same game and revision as the host."
+msgstr "Utilisez le même jeu et la même révision que l’hôte."
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "Utilisez la même version de RiftWii que l’hôte."
+
+msgid "Waiting for players"
+msgstr "En attente de joueurs"
+
+msgid "Waiting for the host to start"
+msgstr "En attente de l’hôte"
+
+msgid "Watch"
+msgstr "Regarder"
+
+msgid "Watchers"
+msgstr "Spectateurs"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "Vos mods ou codes diffèrent de ceux de l’hôte."

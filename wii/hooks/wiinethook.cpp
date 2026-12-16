@@ -16,6 +16,7 @@
 
 #include "i18n.hpp"
 #include "log.hpp"
+#include "netplayarm.hpp"
 #include "netsock.hpp"
 #include "progress.hpp"
 #include "riftwii/hbmsearch.hpp"
@@ -342,6 +343,7 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     error.clear();
     // Plain C file reads: C++ streams would cost the menu about 400 KB
     // of MEM1 (include/riftwii/wiinetconfig.hpp).
+    if (!NetplayFileUsable("sd:/riftwii/netplay.txt")) return true;  // netplay not set up for this launch
     FILE* file = std::fopen("sd:/riftwii/netplay.txt", "rb");
     if (!file) return true;  // netplay not configured
     // A settings file is a few lines; anything this big is not one.

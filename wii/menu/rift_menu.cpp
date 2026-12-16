@@ -48,6 +48,7 @@
 
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "netplayarm.hpp"
 #include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
@@ -175,7 +176,10 @@
 #include "riftwii/settingsfile.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/gamepage.hpp"
-#include "riftwii/netplayconfig.hpp"
+#include "riftwii/plugin_netplay.h"
+#include "riftwii/netplaypacks.hpp"
+#include "textfile.hpp"
+#include "umsdev.hpp"
 #include "gamefiles.hpp"
 #include "riftwii/textlines.hpp"
 #include <network.h>
@@ -7133,80 +7137,6 @@ static void MenuNetworkShares()
 
 static const char* const kNetplayPath = "sd:/riftwii/netplay.txt";
 
-static std::string NetplayAddressText(std::uint32_t ip)
-{
-	char buffer[20];
-	std::snprintf(buffer, sizeof buffer, "%u.%u.%u.%u",
-		static_cast<unsigned>((ip >> 24) & 0xFFu), static_cast<unsigned>((ip >> 16) & 0xFFu),
-		static_cast<unsigned>((ip >> 8) & 0xFFu), static_cast<unsigned>(ip & 0xFFu));
-	return buffer;
-}
-
-static std::string NetplayRoleValue()
-{
-	using riftwii::NetplayConfig;
-	std::string text;
-	if (!riftwii::wii::ReadReplacedFile(kNetplayPath, text)) return tr("Off");
-	const NetplayConfig config = riftwii::ParseNetplayConfig(text);
-	if (config.role == NetplayConfig::Role::Host) return tr("Host");
-	if (config.role == NetplayConfig::Role::Guest) return tr("Join");
-	return tr("Off");
-}
-
-static void NetplayStartNetworkJob()
-{
-	std::string error;
-	riftwii::wii::NetStart(error, true);
-}
-
-static bool NetplayTextBlank(const std::string& text)
-{
-	for (char c : text) {
-		if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return false;
-	}
-	return true;
-}
-
-static bool AskNetplayPort(std::uint16_t& port)
-{
-	std::string typed = std::to_string(static_cast<unsigned>(port));
-	if (!AskShareField(typed, tr("Port"), 5)) return false;
-	unsigned value = 0;
-	bool valid = !typed.empty() && typed.size() <= 5;
-	for (char c : typed) {
-		if (c < '0' || c > '9') {
-			valid = false;
-			break;
-		}
-		value = value * 10 + static_cast<unsigned>(c - '0');
-	}
-	if (valid && (value < 1 || value > 65535)) valid = false;
-	if (!valid) {
-		ShowPopup(tr("Netplay"), tr("Enter a port from 1 to 65535."), tr("OK"));
-		return false;
-	}
-	port = static_cast<std::uint16_t>(value);
-	return true;
-}
-
-static bool AskNetplayPeer(const std::string& title, std::string& value)
-{
-	std::string typed = value;
-	if (!AskShareField(typed, title, 69)) return false;
-	if (NetplayTextBlank(typed)) {
-		value.clear();
-		return true;
-	}
-	std::string normalized, error;
-	if (!riftwii::NormalizePeer(typed, 53790, normalized, error)) {
-		ShowPopup(tr("Netplay"),
-			tr("The address or port is not valid. Use an IP address or name, then a port from 1 to 65535."), tr("OK"));
-		return false;
-	}
-	value = normalized;
-	return true;
-}
-
 static bool RemoveNetplayFiles()
 {
 	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
@@ -7214,240 +7144,6 @@ static bool RemoveNetplayFiles()
 		if (std::remove(path.c_str()) != 0 && errno != ENOENT) return false;
 	}
 	return true;
-}
-
-static bool SaveNetplayDraft(const riftwii::NetplayConfig& draft,
-	const std::array<std::string, 3>& guestPeers, const std::string& hostPeer)
-{
-	using riftwii::NetplayConfig;
-	const std::string invalidPeer =
-		tr("The address or port is not valid. Use an IP address or name, then a port from 1 to 65535.");
-	if (draft.role == NetplayConfig::Role::Off) {
-		if (!RemoveNetplayFiles()) {
-			logf("Netplay: could not remove netplay.txt. Check the SD card.\n");
-			ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
-			return false;
-		}
-		logf("Netplay turned off\n");
-		return true;
-	}
-	NetplayConfig config = draft;
-	config.peers.clear();
-	if (draft.role == NetplayConfig::Role::Host) {
-		for (const std::string& guest : guestPeers) {
-			if (guest.empty()) continue;
-			std::string normalized, error;
-			if (!riftwii::NormalizePeer(guest, 53790, normalized, error)) {
-				ShowPopup(tr("Netplay"), invalidPeer, tr("OK"));
-				return false;
-			}
-			config.peers.push_back(normalized);
-		}
-		if (config.peers.empty()) {
-			ShowPopup(tr("Netplay"), tr("A host needs at least one guest address."), tr("OK"));
-			return false;
-		}
-	} else {
-		if (hostPeer.empty()) {
-			ShowPopup(tr("Netplay"), tr("A guest needs the host's address."), tr("OK"));
-			return false;
-		}
-		std::string normalized, error;
-		if (!riftwii::NormalizePeer(hostPeer, 53790, normalized, error)) {
-			ShowPopup(tr("Netplay"), invalidPeer, tr("OK"));
-			return false;
-		}
-		config.peers.push_back(normalized);
-	}
-	const std::string text = riftwii::FormatNetplayConfig(config);
-	mkdir("sd:/riftwii", 0777);
-	if (!riftwii::wii::ReplaceWholeFile(kNetplayPath, text.data(), text.size())) {
-		logf("Netplay: could not save netplay.txt. Check that the SD card has room and can be written.\n");
-		ShowPopup(tr("Netplay"),
-			tr("Could not save netplay.txt. Check that the SD card has room and can be written."), tr("OK"));
-		return false;
-	}
-	if (config.role == NetplayConfig::Role::Host) {
-		const unsigned guests = static_cast<unsigned>(config.peers.size());
-		if (guests == 1) logf("Netplay set up as host for 1 guest\n");
-		else logf("Netplay set up as host for %u guests\n", guests);
-	} else {
-		logf("Netplay set up to join the host\n");
-	}
-	return true;
-}
-
-static void MenuNetplay()
-{
-	using riftwii::NetplayConfig;
-	std::string loadedText;
-	NetplayConfig loaded;
-	if (riftwii::wii::ReadReplacedFile(kNetplayPath, loadedText)) loaded = riftwii::ParseNetplayConfig(loadedText);
-	NetplayConfig draft = loaded;
-	std::array<std::string, 3> guestPeers{};
-	for (std::size_t i = 0; i < guestPeers.size() && i < draft.peers.size(); ++i) guestPeers[i] = draft.peers[i];
-	std::string hostPeer;
-	if (draft.role == NetplayConfig::Role::Guest && !draft.peers.empty()) hostPeer = draft.peers[0];
-
-	std::uint32_t localIp = riftwii::wii::NetLocalIp();
-	// 0: start the lookup, 1: wait for it, 2: it failed, 3: address known.
-	int lookupPhase = localIp != 0 ? 3 : 0;
-
-	std::vector<FlowRow> rows;
-	std::vector<std::string> help;
-	std::vector<int> rowIds;
-	enum RowId { kRowMode, kRowAddress, kRowPort, kRowGuest1, kRowGuest2, kRowGuest3, kRowHost, kRowSeats, kRowSlack, kRowSave };
-	const auto roleName = [](NetplayConfig::Role role) -> std::string {
-		if (role == NetplayConfig::Role::Host) return tr("Host");
-		if (role == NetplayConfig::Role::Guest) return tr("Join");
-		return tr("Off");
-	};
-	const auto build = [&]() {
-		rows.clear();
-		help.clear();
-		rowIds.clear();
-		const auto add = [&](int id, FlowRow::Kind kind, const std::string& label, const std::string& value,
-				bool on, bool dim, bool opens, const std::string& note) {
-			FlowRow row;
-			row.kind = kind;
-			row.label = label;
-			row.value = value;
-			row.on = on;
-			row.dim = dim;
-			row.opens = opens;
-			rows.push_back(row);
-			rowIds.push_back(id);
-			help.push_back(note);
-		};
-		add(kRowMode, FlowRow::Kind::Option, tr("Mode"), roleName(draft.role), draft.role != NetplayConfig::Role::Off,
-			false, false,
-			tr("Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first."));
-		const bool hasAddress = localIp != 0;
-		const bool failed = lookupPhase == 2;
-		const std::string address = hasAddress ? NetplayAddressText(localIp)
-			: failed ? tr("Not connected") : tr("Checking the network...");
-		const std::string addressNote = failed && !hasAddress
-			? tr("Not connected to the network. Check the Wii's Internet settings.")
-			: tr("Give this address and the port to the other player.");
-		add(kRowAddress, FlowRow::Kind::Info, tr("This Wii's address"), address, hasAddress, false, false, addressNote);
-		add(kRowPort, FlowRow::Kind::Action, tr("Port"), std::to_string(static_cast<unsigned>(draft.port)),
-			false, false, true, tr("Enter a port from 1 to 65535."));
-		if (draft.role == NetplayConfig::Role::Host) {
-			const std::string note = tr("Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address.");
-			for (int i = 0; i < 3; ++i) {
-				const std::size_t index = static_cast<std::size_t>(i);
-				add(kRowGuest1 + i, FlowRow::Kind::Action, tr("Guest {1}", {std::to_string(i + 1)}),
-					guestPeers[index].empty() ? tr("Not set") : guestPeers[index],
-					!guestPeers[index].empty(), false, true, note);
-			}
-		} else if (draft.role == NetplayConfig::Role::Guest) {
-			add(kRowHost, FlowRow::Kind::Action, tr("Host address"), hostPeer.empty() ? tr("Not set") : hostPeer,
-				!hostPeer.empty(), false, true,
-				tr("Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address."));
-		}
-		add(kRowSeats, FlowRow::Kind::Option, tr("Controllers on this Wii"),
-			draft.seats == 0 ? tr("Watch only") : std::to_string(draft.seats), draft.seats != 1, false, false,
-			tr("How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only."));
-		add(kRowSlack, FlowRow::Kind::Option, tr("Extra delay"), std::to_string(draft.slack), draft.slack != 4,
-			draft.role != NetplayConfig::Role::Host, false,
-			tr("Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal."));
-		add(kRowSave, FlowRow::Kind::Action, tr("Save"), "", false, false, true,
-			tr("Save these settings to netplay.txt. B goes back without saving."));
-	};
-	build();
-
-	const auto tick = [&]() -> bool {
-		if (lookupPhase == 3) return false;
-		const std::uint32_t ip = riftwii::wii::NetLocalIp();
-		if (ip != 0) {
-			localIp = ip;
-			lookupPhase = 3;
-			build();
-			return true;
-		}
-		if (lookupPhase == 0) {
-			if (!riftwii::wii::NetBackgroundBusy()) {
-				riftwii::wii::NetStopMenuRetry();
-				if (riftwii::wii::NetRunInBackground(NetplayStartNetworkJob, false, false)) {
-					lookupPhase = 1;
-				} else {
-					lookupPhase = 2;
-					build();
-					return true;
-				}
-			}
-			return false;
-		}
-		if (lookupPhase == 1) {
-			if (!riftwii::wii::NetBackgroundBusy()) {
-				lookupPhase = 2;
-				build();
-				return true;
-			}
-			return false;
-		}
-		if (lookupPhase == 2 && riftwii::wii::NetRetryDue() && !riftwii::wii::NetBackgroundBusy()) {
-			if (riftwii::wii::NetRetryInBackground()) {
-				lookupPhase = 1;
-				build();
-				return true;
-			}
-		}
-		return false;
-	};
-
-	EmulatorRowsPage(tr("Netplay"), rows, help, [&](int clicked, int direction) {
-		if (clicked < 0 || static_cast<std::size_t>(clicked) >= rowIds.size()) return false;
-		switch (rowIds[static_cast<std::size_t>(clicked)]) {
-			case kRowMode: {
-				const std::array<NetplayConfig::Role, 3> order = {
-					NetplayConfig::Role::Off, NetplayConfig::Role::Host, NetplayConfig::Role::Guest};
-				int at = 0;
-				while (at < 3 && order[static_cast<std::size_t>(at)] != draft.role) ++at;
-				at = (at + (direction >= 0 ? 1 : 2)) % 3;
-				draft.role = order[static_cast<std::size_t>(at)];
-				build();
-				return false;
-			}
-			case kRowPort:
-				AskNetplayPort(draft.port);
-				build();
-				return false;
-			case kRowGuest1:
-			case kRowGuest2:
-			case kRowGuest3: {
-				const int index = rowIds[static_cast<std::size_t>(clicked)] - kRowGuest1;
-				AskNetplayPeer(tr("Guest {1}", {std::to_string(index + 1)}), guestPeers[static_cast<std::size_t>(index)]);
-				build();
-				return false;
-			}
-			case kRowHost:
-				AskNetplayPeer(tr("Host address"), hostPeer);
-				build();
-				return false;
-			case kRowSeats: {
-				int at = static_cast<int>(draft.seats);
-				at = (at + (direction >= 0 ? 1 : 4)) % 5;
-				draft.seats = static_cast<unsigned>(at);
-				build();
-				return false;
-			}
-			case kRowSlack: {
-				if (draft.role != NetplayConfig::Role::Host) return false;
-				int at = static_cast<int>(draft.slack) - 1;
-				at = (at + (direction >= 0 ? 1 : 8)) % 9;
-				draft.slack = static_cast<unsigned>(at + 1);
-				build();
-				return false;
-			}
-			case kRowSave:
-				if (SaveNetplayDraft(draft, guestPeers, hostPeer)) return true;
-				build();
-				return false;
-			default:
-				return false;
-		}
-	}, false, 0, tick);
 }
 
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
@@ -18337,7 +18033,58 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	return changed;
 }
 
-enum class GameTile { Play, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
+static bool OpenNetplay(const FrontendState& state)
+{
+	using namespace riftwii;
+	rwp_netplay_request request{};
+	request.size = sizeof(request);
+	request.cube = SelectedGcGame(state) != nullptr;
+	request.revision = state.game_revision;
+	std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
+	std::snprintf(request.title, sizeof(request.title), "%s", GameOwnTitle(state).c_str());
+	std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+	// IPL.NIK is ten big-endian UTF-16 characters and a length. The lobby
+	// accepts printable ASCII names only, never half a character.
+	u16 nickname[11]{};
+	if (CONF_GetLength("IPL.NIK") == sizeof(nickname) && CONF_Get("IPL.NIK", nickname, sizeof(nickname)) >= 0) {
+		for (unsigned index = 0; index < 10 && nickname[index]; ++index) {
+			if (nickname[index] < 32 || nickname[index] > 126) break;
+			request.nickname[index] = static_cast<char>(nickname[index]);
+		}
+	}
+	if (!request.nickname[0]) std::strcpy(request.nickname, "Wii");
+
+	// File layout and the assembled code bytes are only known after the
+	// launch planner runs. Its full pack check still runs before play.
+	NetPackList packs;
+	for (const auto& selection : state.model.selections()) {
+		std::string xml, error;
+		const auto& path = selection.xml_sd_path;
+		if (path.rfind("usb:", 0) == 0) wii::ums::ReadText(path, xml, error);
+		else wii::ReadWholeFile(path, xml);
+		net_pack_add(packs, selection, net_pack_hash(xml));
+	}
+	for (const auto& pack : state.model.packages) {
+		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
+	}
+	if (state.model.game.cheats) {
+		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	}
+	request.mods = net_pack_list_print(packs);
+	std::string message;
+	const int result = wii::plugin::Launch("netplay", &request, sizeof(request), message);
+	wii::plugin::ShutdownAll("the netplay menu closed");
+	if (result != RWP_LAUNCH_DONE && !message.empty()) {
+		HaltGui();
+		ShowPopup(tr("Netplay"), message, tr("OK"));
+		ResumeGui();
+	}
+	const bool start = result == RWP_LAUNCH_DONE && request.start;
+	if (start) wii::ArmNetplay();
+	return start;
+}
+
+enum class GameTile { Play, Netplay, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
 
 // The game page's tiles: Play first and largest, the mods beside it, then
 // what is changed most (cheats, saves), then the rest; the favourite
@@ -18366,7 +18113,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		t.icon = icon;
 		t.on = on;
 		t.primary = kind == GameTile::Play;
-		t.opensPage = kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
+		t.opensPage = kind == GameTile::Netplay || kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
 			kind == GameTile::Options || kind == GameTile::About;
 		tiles.push_back(t);
 		what.push_back(kind);
@@ -18435,11 +18182,17 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		addCover();
 		return;
 	}
-	const int playWidth = 252 + (tilesWidth - kTilesW) / 2;
+	const bool netplay = !toBuild && !state.use_share && !cheatsLocked && state.game_id.size() == 6;
+	const int playWidth = netplay ? (tilesWidth - 20) * 38 / 100 : 252 + (tilesWidth - kTilesW) / 2;
+	const int modsX = netplay ? tilesX + (tilesWidth - 20) * 72 / 100 + 20 : tilesX + playWidth + 12;
+	if (netplay) playValue.clear();
 	add(GameTile::Play, tilesX, kTilesTop, playWidth, 84, play, playValue, &skin::iconPlay, false);
+	if (netplay)
+		add(GameTile::Netplay, tilesX + playWidth + 10, kTilesTop, modsX - tilesX - playWidth - 20, 84,
+			tr("Netplay"), "", nullptr, false);
 	// "On" alone: the tile is narrow ("1 switched on" was cut to "1 switc..."),
 	// and Play beside it says how many.
-	add(GameTile::Mods, tilesX + playWidth + 12, kTilesTop, tilesWidth - playWidth - 12, 84, tr("Mods"),
+	add(GameTile::Mods, modsX, kTilesTop, page.right - modsX, 84, tr("Mods"),
 		shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("On"),
 		&skin::iconMods, enabled != 0);
 	add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
@@ -19890,6 +19643,7 @@ static int MenuHome(FrontendState& state)
 	// banner, which plays on: it only shows if a check keeps the player on
 	// it (the status says why); a launch goes from the banner to its own
 	// screen.
+	bool openRoom = false;
 	bool bannerHeld = false;
 	if (g_startOnOpen) {
 		g_startOnOpen = false;
@@ -20256,6 +20010,7 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
+				case GameTile::Netplay: say(tr("Play a game with other Wiis on your network.")); break;
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -20289,7 +20044,8 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play) {
+			if (tile == GameTile::Play || tile == GameTile::Netplay) {
+				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
 				if (hero.HasArt()) MenuCoverCloseup(state.game_id, PageCoverName(state));
@@ -20527,6 +20283,17 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
+			} else if (!RemoveNetplayFiles()) {
+				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
+			} else if (openRoom && ![&]() {
+				mainWindow->Remove(&w);
+				ResumeGui();
+				const bool start = OpenNetplay(state);
+				HaltGui();
+				mainWindow->Append(&w);
+				return start;
+			}()) {
+				RemoveNetplayFiles();
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
@@ -20569,6 +20336,7 @@ static int MenuHome(FrontendState& state)
 		} else if (dumpBtn.GetState() == STATE::CLICKED) {
 			menu = MENU_DUMP;
 		}
+		if (startHandled && startBtn.button.GetState() != STATE::CLICKED) openRoom = false;
 		if (bannerHeld && startHandled) {
 			// Start handled: staying on the page, it comes in now (the
 			// launch screen takes the banner's place itself; Play on the
@@ -22516,7 +22284,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNetplay, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
 		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
@@ -22610,7 +22378,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kAppStore: return tr("Download homebrew apps.");
 			case kNames: return tr("Downloads the newest game names.");
 			case kNetTest: return tr("Checks that the Wii is online.");
-			case kNetplay: return tr("Play a game with other Wiis on your network.");
 			case kMissingCovers: return tr("Downloads covers Home doesn't have yet.");
 			case kAll3dCovers: return tr("Downloads a 3D cover for every game.");
 			case kRiiTag: return tr("Shows your RiiTag.");
@@ -22673,7 +22440,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kShots: return "screenshot picture";
 			case kParental: return "pin lock age kids children";
 			case kOnline: case kNetTest: return "internet network wifi download";
-			case kNetplay: return "netplay online multiplayer host join lan wifi";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
 			case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
@@ -22926,7 +22692,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	std::vector<FlowRow> rows;
 	std::vector<RowAction> actions;
 	std::string steamGridSuffixCached;
-	std::string netplayRoleValue = NetplayRoleValue();
 	bool steamGridStale = true;
 	const auto build = [&]() {
 		rows.clear();
@@ -23156,13 +22921,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		command(tr("Rift Store"), tr("Browse"), kAppStore, !settings.online);
 		command(tr("Update game names"), tr("Update"), kNames, !settings.online);
 		command(tr("Test network"), tr("Test"), kNetTest);
-		FlowRow netplay;
-		netplay.kind = FlowRow::Kind::Action;
-		netplay.label = tr("Netplay");
-		netplay.value = netplayRoleValue;
-		netplay.on = netplayRoleValue != tr("Off");
-		rows.push_back(netplay);
-		actions.push_back(kNetplay);
 		command(tr("Download missing covers"), tr("Download"), kMissingCovers, !settings.online);
 		command(tr("Download all 3D covers"), tr("Download"), kAll3dCovers, !settings.online);
 		command(tr("My RiiTag"), tr("Show"), kRiiTag, !settings.online || settings.riitag_id.empty());
@@ -23251,7 +23009,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kPageBannerSound: case kDiscArt:
 				case kIos: case kNone:
 					return SettingsSection::Look;
-				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNetplay: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
+				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
 				case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
@@ -23536,7 +23294,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kSteamGridClear: return tr("Remove the key without deleting your covers.");
 			case kNames: return tr("Gets up-to-date names for your games.");
 			case kNetTest: return tr("Checks your Wii's internet connection.");
-			case kNetplay: return tr("Play a game with other Wiis on your network.");
 			case kRiiTag: return RiiTagNote(settings);
 			case kAppStore: return settings.online ? tr("Browse and download homebrew apps.")
 				: tr("Turn on Downloads in Settings > Online first.");
@@ -23746,7 +23503,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			else if (row.kind == FlowRow::Kind::Action) {
 				const RowAction action = actions[static_cast<std::size_t>(focused)];
 				if (action == kMusicFile || action == kWiiChannel || action == kPartitionFailures ||
-				    action == kGameFolders || action == kPackFolder || action == kNetplay)
+				    action == kGameFolders || action == kPackFolder)
 					verb = tr("Open");
 				else
 					verb = tr(row.value.c_str());
@@ -24766,16 +24523,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					MenuNetworkShares();
 					transition::Hold(transition::Kind::SlideBack);
 					mainWindow->Append(&w);
-					break;
-				case kNetplay:
-					WaitForDriveScan(noteTxt);
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					MenuNetplay();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
-					netplayRoleValue = NetplayRoleValue();
-					rebuild();
 					break;
 				case kRescan:
 					WaitForDriveScan(noteTxt);
