@@ -134,6 +134,19 @@ struct gc_netplay {
      * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
     uint32_t pad_reset, pad_reset_done;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
+    /* Periodic-alarm controller reader (gc_net_periodic_pad): the game's
+     * real-time alarm keeps running its handler for loading and the other
+     * per-tick work, while the handler's pad read admits one shared update
+     * only when that update's agreed input is ready. On a tick that admits
+     * nothing the handler's raw-queue push is skipped, so the queue holds
+     * exactly one sample per agreed update. */
+    uint32_t periodic, periodic_combined, periodic_ok, periodic_resolved;
+    uint32_t periodic_active, periodic_paced, periodic_pushed;
+    uint32_t periodic_sampled_for, periodic_sample_ok, periodic_start, periodic_handler;
+    /* Netplay's own short alarm keeps the network job moving while the
+     * game's handler or a storage job keeps the periodic tick from running. */
+    uint32_t poll_queued;
+    uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
 };
 
 /* A sample's read word carries two counts: the completed disc reads in

@@ -758,7 +758,8 @@ int main() {
         CHECK(gc_net_pad_reset_mask(&two, 0x80000000u, status2) == 0);
     }
     {
-        // OSSetPeriodicAlarm finder and periodic-alarm controller reader matcher.
+        // OSSetPeriodicAlarm finder and the periodic-alarm controller gate:
+        // the handler's pad-read call and the raw-queue push it skips.
         auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
             out.push_back(static_cast<uint8_t>(w >> 24));
             out.push_back(static_cast<uint8_t>(w >> 16));
@@ -768,6 +769,10 @@ int main() {
         auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
             return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
         };
+        auto stb_insn = [](unsigned reg, uint32_t disp, unsigned base) -> uint32_t {
+            return 0x98000000u | (reg << 21) | (base << 16) | (disp & 0xFFFFu);
+        };
+        const uint32_t divw_insn = 0x7C000000u | (7u << 21) | (8u << 16) | (9u << 11) | (491u << 1);
         constexpr uint32_t kBase = 0x803d3000u;
         std::vector<uint8_t> code;
         auto emit = [&](uint32_t w) {
@@ -811,14 +816,35 @@ int main() {
         emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
         emit(0x4E800020u);
 
+        // Raw pad queue writer: qread/qwrite/qcount stores and the index divide.
+        const uint32_t fn_push_core = emit(0x7C0802A6u);
+        emit(stb_insn(5, 1, 4));
+        emit(stb_insn(5, 2, 4));
+        emit(stb_insn(5, 3, 4));
+        emit(divw_insn);
+        emit(0x4E800020u);
+        // Wrapper the handler calls that pushes through fn_push_core.
+        const uint32_t fn_push_wrapper = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_push_core, true));
+        emit(0x4E800020u);
         // Helper called by the periodic handler -> PADRead.
         const uint32_t fn_pad_helper = emit(0x7C0802A6u);
         emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
         emit(0x4E800020u);
+        // A handler-side call that stores bytes 1..3 without the index divide is not a push.
+        const uint32_t fn_not_push = emit(0x7C0802A6u);
+        emit(stb_insn(5, 1, 4));
+        emit(stb_insn(5, 2, 4));
+        emit(stb_insn(5, 3, 4));
+        emit(0x4E800020u);
 
-        // Periodic controller handler -> fn_pad_helper -> PADRead.
+        // Split controller handler: PADRead helper, then a separate queue push.
         const uint32_t fn_pad_handler = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
+        const uint32_t read_site =
+            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_not_push, true));
+        const uint32_t push_site =
+            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_push_wrapper, true));
         emit(0x4E800020u);
 
         // Unrelated periodic alarm handler (does not reach PADRead).
@@ -848,12 +874,102 @@ int main() {
         CHECK(found_periodic == fn_periodic);
         CHECK(riftwii::find_gc_os_set_periodic_alarm(ranges, 0, fn_disable, fn_restore) == 0);
 
-        const riftwii::GcNetCallbackMatch match =
-            riftwii::find_gc_periodic_pad_callback(ranges, fn_pad_read, found_periodic);
-        CHECK(match.callback == fn_pad_handler);
-        CHECK(match.setter == fn_periodic);
-        CHECK(match.registrations.size() == 1);
-        CHECK(match.registrations[0] == pad_call_site);
+        const riftwii::GcPeriodicPadMatch split =
+            riftwii::find_gc_periodic_pad(ranges, fn_pad_read, found_periodic);
+        CHECK(split.callback == fn_pad_handler);
+        CHECK(split.registration == pad_call_site);
+        CHECK(!split.combined);
+        CHECK(split.read_fn == fn_pad_helper);
+        CHECK(split.read_site == read_site);
+        CHECK(split.push_fn == fn_push_wrapper);
+        CHECK(split.push_site == push_site);
+
+        // HSD_PadGetRawQueueCount shape: disable, one lbz from offset 3, restore, return it.
+        std::vector<uint8_t> queue_code;
+        auto emit_queue = [&](uint32_t w) {
+            const uint32_t addr = kBase + static_cast<uint32_t>(queue_code.size());
+            push_be32(queue_code, w);
+            return addr;
+        };
+        const uint32_t q_get = emit_queue(0x7C0802A6u);
+        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_disable, true));
+        emit_queue(0x8BE40003u);  // lbz r31, 3(r4)
+        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_restore, true));
+        emit_queue(0x7FE3FB78u);  // mr r3, r31
+        emit_queue(0x4E800020u);
+        const uint32_t q_other = emit_queue(0x7C0802A6u);
+        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_disable, true));
+        emit_queue(0x8BE4000Bu);  // lbz r31, 0xb(r4)
+        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_restore, true));
+        emit_queue(0x7FE3FB78u);
+        emit_queue(0x4E800020u);
+        (void)q_other;
+        const std::vector<riftwii::CodeRange> queue_ranges{
+            riftwii::CodeRange{kBase, queue_code.data(), queue_code.size()}};
+        CHECK(riftwii::find_gc_pad_queue_count(queue_ranges, fn_disable, fn_restore) == q_get);
+
+        // Combined shape (one function reads the pads and pushes the queue).
+        std::vector<uint8_t> combined_code;
+        auto emit_combined = [&](uint32_t w) {
+            const uint32_t addr = kBase + static_cast<uint32_t>(combined_code.size());
+            push_be32(combined_code, w);
+            return addr;
+        };
+        const uint32_t c_disable = emit_combined(0x4E800020u);
+        const uint32_t c_restore = emit_combined(0x4E800020u);
+        const uint32_t c_sys_time = emit_combined(0x4E800020u);
+        const uint32_t c_to_sys_time = emit_combined(0x4E800020u);
+        const uint32_t c_insert = emit_combined(0x4E800020u);
+        const uint32_t c_pad_read = emit_combined(0x4E800020u);
+        const uint32_t c_set_alarm = emit_combined(0x7C0802A6u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_disable, true));
+        emit_combined(0x901B001Cu);
+        emit_combined(0x901B0018u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_sys_time, true));
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_insert, true));
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_restore, true));
+        emit_combined(0x4E800020u);
+        const uint32_t c_periodic = emit_combined(0x7C0802A6u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_disable, true));
+        emit_combined(0x93FA001Cu);
+        emit_combined(0x93BA0018u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_to_sys_time, true));
+        emit_combined(0x909A0024u);
+        emit_combined(0x907A0020u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_insert, true));
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_restore, true));
+        emit_combined(0x4E800020u);
+        const uint32_t c_combined = emit_combined(0x7C0802A6u);
+        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_pad_read, true));
+        emit_combined(divw_insn);
+        emit_combined(stb_insn(5, 1, 4));
+        emit_combined(stb_insn(5, 2, 4));
+        emit_combined(stb_insn(5, 3, 4));
+        emit_combined(0x4E800020u);
+        const uint32_t c_handler = emit_combined(0x7C0802A6u);
+        const uint32_t c_read_site =
+            emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_combined, true));
+        emit_combined(0x4E800020u);
+        const uint32_t c_hi = (c_handler + 0x8000u) >> 16;
+        const uint32_t c_lo = c_handler & 0xFFFFu;
+        emit_combined(0x3C600000u | c_hi);
+        emit_combined(0x39230000u | c_lo);
+        const uint32_t c_call_site =
+            emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_periodic, true));
+        emit_combined(0x4E800020u);
+        const std::vector<riftwii::CodeRange> combined_ranges{
+            riftwii::CodeRange{kBase, combined_code.data(), combined_code.size()}};
+        const uint32_t c_found_periodic =
+            riftwii::find_gc_os_set_periodic_alarm(combined_ranges, c_set_alarm, c_disable, c_restore);
+        CHECK(c_found_periodic == c_periodic);
+        const riftwii::GcPeriodicPadMatch combined =
+            riftwii::find_gc_periodic_pad(combined_ranges, c_pad_read, c_found_periodic);
+        CHECK(combined.callback == c_handler);
+        CHECK(combined.registration == c_call_site);
+        CHECK(combined.combined);
+        CHECK(combined.read_fn == c_combined);
+        CHECK(combined.read_site == c_read_site);
+        CHECK(combined.push_site == 0);
 
         // A second qualifying call site makes the match non-unique and returns empty.
         emit(0x3C600000u | hi_pad);
@@ -861,10 +977,10 @@ int main() {
         emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
         emit(0x4E800020u);
         const std::vector<riftwii::CodeRange> dup_ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
-        const riftwii::GcNetCallbackMatch dup =
-            riftwii::find_gc_periodic_pad_callback(dup_ranges, fn_pad_read, found_periodic);
+        const riftwii::GcPeriodicPadMatch dup =
+            riftwii::find_gc_periodic_pad(dup_ranges, fn_pad_read, found_periodic);
         CHECK(dup.callback == 0);
-        CHECK(dup.registrations.empty());
+        CHECK(dup.registration == 0);
     }
     return 0;
 }
