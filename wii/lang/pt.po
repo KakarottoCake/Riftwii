@@ -6281,3 +6281,27 @@ msgstr "Esta rede"
 
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "Aguarde amigos pela internet (encaminhe a porta UDP 53780 no seu roteador para este Wii)."
+
+msgid "Games on a USB drive"
+msgstr "Jogos em uma unidade USB"
+
+msgid "Whether a USB drive is looked for."
+msgstr "Se uma unidade USB é procurada."
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "Pula a unidade USB para iniciar mais rápido: nada nela é usado."
+
+msgid "Show games from a USB drive on Home."
+msgstr "Mostra os jogos de uma unidade USB na tela inicial."
+
+msgid "Show only GameCube games from the SD card because USB game search is off."
+msgstr "Mostra só jogos de GameCube do SD porque a busca no USB está desligada."
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "Nenhum jogo encontrado ainda. Nenhuma unidade USB é procurada (Configurações > Unidades > Jogos em uma unidade USB). Ponha os jogos (WBFS, ISO ou RVZ) em wbfs ou games no cartão SD e use Configurações > Unidades > Procurar jogos de novo."
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "Um jogo de GameCube vai numa pasta própria, como sd:/games/<seu ID>/game.iso."
+
+msgid "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "Nenhum jogo é procurado: em Configurações > Unidades, Jogos no cartão SD e Jogos em uma unidade USB estão em Não procurar."

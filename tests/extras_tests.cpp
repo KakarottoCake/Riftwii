@@ -1418,6 +1418,21 @@ void TestSettingsSdGames() {
     EXPECT_EQ(s.sd_games, "on");
 }
 
+// Settings > Games on a USB drive: usb_games = on|off, on its own line,
+// apart from the SD card's.
+void TestSettingsUsbGames() {
+    LoaderSettings s;
+    EXPECT_EQ(s.usb_games, "on");
+    s.parse("usb_games = off\n");
+    EXPECT_EQ(s.usb_games, "off");
+    EXPECT_EQ(s.sd_games, "on");
+    EXPECT_TRUE(s.serialize().find("usb_games = off\n") != std::string::npos);
+    s.parse("usb_games = maybe\n");
+    EXPECT_EQ(s.usb_games, "off");
+    s.parse("usb_games = on\n");
+    EXPECT_EQ(s.usb_games, "on");
+}
+
 // The menu's music settings: menu_music and launch_music (Music while the
 // menu is open, and whether it plays on under a launch or fades out).
 void TestSettingsMusic() {
@@ -4407,6 +4422,7 @@ int main() {
     TestSettings();
     TestPackFolders();
     TestSettingsSdGames();
+    TestSettingsUsbGames();
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();

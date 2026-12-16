@@ -62,7 +62,11 @@ An already-open picked handle is not descriptor-probed.
 `UsbScanLimit` gives discovery, readiness and their retries a shared
 ten-second deadline, including the default reader's `isInserted()` calls.
 An empty or non-storage-only device list is retried within that same budget;
-a drive appearing later gets only the time remaining. Picked-reader buffer
+a drive appearing later gets only the time remaining. A Wii with no drive
+waits the whole budget at every start; Settings > Drives > Games on a USB
+drive set to *Don't look* (`usb_games = off`) skips the search, and the
+GameCube adapter and USB controllers that wait for Home's scan with it.
+Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,
 instead of being retried and relabeled as a drive failure.
 It ends as soon as the drive is ready: mounting its partitions is not

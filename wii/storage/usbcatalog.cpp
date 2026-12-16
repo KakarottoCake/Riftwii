@@ -3205,6 +3205,17 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // from the drives plugged in now rather than retrying only that one.
     if (g_picked.open) picked_shutdown();
     g_picked.known = false;
+    // For setups that keep everything on the SD card: no USB drive is
+    // looked for at all. The search waits up to 10 s for a drive to be
+    // listed, and the GameCube adapter and USB controllers start only once
+    // Home's scan is over. No status either, so Home shows no "no USB
+    // drive" problem for a drive that was never meant to be there.
+    if (Settings().usb_games == "off") {
+        release_usb_driver();
+        logf("USB: not looking for a drive (Settings: Games on a USB drive is off)\n");
+        error.clear();
+        return true;
+    }
     const bool mounted = ensure_usb(error);
     // Kept even when nothing mounted: then every partition failed, and
     // Home and USB scan details still name them.
