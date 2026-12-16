@@ -117,11 +117,15 @@ struct gc_netplay {
     struct gc_net_request requests[GC_NET_REQUESTS];
     struct { uint32_t frame, offset, bytes, pushed; } admissions[128];
     uint32_t discarded;
+    /* Reads an interrupt asked for (streamed music): their offsets follow
+     * each console's own sound clock, so they stay out of the check. */
+    uint32_t stream_hash, stream_reads;
     char queue_error[32];
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
 int gc_net_take_request(struct gc_netplay* play, struct gc_net_request* result);
+int gc_net_was_held(const struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 
 static inline void gc_net_replace_read(struct gc_netplay* play) {
     /* A finished read may already be in sent samples. Retire its place

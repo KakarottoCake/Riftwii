@@ -66,7 +66,23 @@ static uint32_t gc_net_history_mix(uint32_t hash, uint32_t value) {
     return ((hash << 13) | (hash >> 19)) * 0x85ebca6bu;
 }
 
+/* Whether a read was one of the requests held back from an interrupt or
+ * another thread. gc_net_admit files admission n at slot n % 128, and only
+ * the last GC_NET_REQUESTS can still be waiting for their delivery. */
+int gc_net_was_held(const struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
+    for (uint32_t back = 0; back < GC_NET_REQUESTS && back < play->pushed; ++back) {
+        const unsigned slot = (play->pushed - back) % 128;
+        if (play->admissions[slot].offset == offset && play->admissions[slot].bytes == bytes) return 1;
+    }
+    return 0;
+}
+
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result) {
+    if (gc_net_was_held(play, offset, bytes)) {
+        play->stream_hash = gc_net_mix(gc_net_mix(play->stream_hash, offset), bytes);
+        ++play->stream_reads;
+        return;
+    }
     uint32_t slot = play->completed % 32;
     play->report.disc[slot].frame = play->frame;
     play->report.disc[slot].offset = offset;
