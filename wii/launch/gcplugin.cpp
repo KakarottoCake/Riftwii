@@ -439,9 +439,6 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         // one that already answered, until the whole barrier completes so
         // an acknowledged guest cannot time out while another is retried.
         const bool all_started = started_count == settings.links;
-        // Once all start echoes arrived the decision is final. Repeat the release
-        // for up to three seconds if a guest's last reply was lost on its way out.
-        if (host && all_started && diff_msec(progress, gettime()) >= 3000) break;
         if (host && confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
             for (unsigned guest = 0; guest < joined; ++guest) {
                 if (!partners[guest].released) send_settings(partners[guest], all_started ? release : start);
@@ -475,6 +472,22 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         sockaddr_in from{};
         socklen_t length = kIosAddressSize;
         const int got = net_recvfrom(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        // A guest whose release reply was lost is already in the game. Its
+        // repeated input proves delivery too. Do not acknowledge that input:
+        // the game needs the retransmission once it takes over this socket.
+        if (host && all_started && got >= 32 && raw[5] == GC_NET_INPUT) {
+            for (unsigned guest = 0; guest < joined; ++guest) {
+                auto& peer = partners[guest];
+                if (peer.released || peer.address.sin_addr.s_addr != from.sin_addr.s_addr ||
+                    (from.sin_port && peer.address.sin_port != from.sin_port)) continue;
+                if (!gc_net_input_header(raw, got, peer.session, GC_NET_GUEST, gc_net_delay(travel, slack))) continue;
+                peer.released = true;
+                ++released_count;
+                break;
+            }
+            if (released_count == settings.links) break;
+            continue;
+        }
         // A pack list (riftwii/netplaypacks.hpp) or a setup packet; both
         // carry the sender's port.
         const bool pack_list = got > 0 && is_net_packs(raw, static_cast<std::size_t>(got));
@@ -684,7 +697,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
     }
     if (!confirmed || (!host && !release_received)) return 0;
-    if (host && started_count != settings.links) return 0;
+    if (host && (started_count != settings.links || released_count != settings.links)) return 0;
     options[GC_NET_SEATS] = settings.seats;
     options[GC_NET_TOTAL] = total;
     options[GC_NET_LINKS] = settings.links;

@@ -23,6 +23,20 @@ extern "C" {
 #define GC_NET_HOST 1u
 #define GC_NET_GUEST 2u
 
+static inline uint32_t gc_net_word(const uint8_t* src) {
+    return (uint32_t)src[0] << 24 | (uint32_t)src[1] << 16 | (uint32_t)src[2] << 8 | src[3];
+}
+
+/* Setup can recognize a peer that has entered the game without consuming
+ * any controller data. The game still decodes and checks the full payload. */
+static inline int gc_net_input_header(const uint8_t* packet, uint32_t size, uint32_t session,
+                                      uint32_t sender, uint32_t delay) {
+    return size >= 32u && size <= GC_NET_BYTES && gc_net_word(packet) == 0x52574241u &&
+           packet[4] == 2 && packet[5] == GC_NET_INPUT && (uint32_t)packet[6] * 256 + packet[7] == size - 8 &&
+           gc_net_word(packet + 8) == session && (packet[28] & 3u) == sender && (packet[29] & 15u) == delay &&
+           (packet[31] & 3u) <= (sender == GC_NET_HOST ? 2u : 1u);
+}
+
 enum gc_net_option {
     GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG,
     GC_NET_FIRST, GC_NET_SEATS, GC_NET_TOTAL, GC_NET_LINKS, GC_NET_SLACK, GC_NET_PEERS,

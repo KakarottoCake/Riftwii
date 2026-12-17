@@ -13,10 +13,6 @@ static void gc_net_put_word(uint8_t* dest, uint32_t value) {
     dest[3] = value;
 }
 
-static uint32_t gc_net_word(const uint8_t* src) {
-    return (uint32_t)src[0] << 24 | (uint32_t)src[1] << 16 | (uint32_t)src[2] << 8 | src[3];
-}
-
 uint32_t gc_net_period(uint32_t delay, uint32_t latency) {
     if (latency >= delay) return 1;
     return delay - latency + 1;
@@ -482,11 +478,8 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
     struct gc_net_sample* decoded = play->decoded;
     struct gc_net_sample sample;
     uint32_t first, ack, count, checkpoint, index = 0, offset = HEADER;
-    if (size < HEADER || size > GC_NET_BYTES || gc_net_word(packet) != 0x52574241u ||
-        packet[4] != 2 || packet[5] != GC_NET_INPUT || (uint32_t)packet[6] * 256 + packet[7] != size - 8 ||
-        gc_net_word(packet + 8) != (play->links ? peer->session : play->session) ||
-        (packet[28] & 3u) != 3 - play->role || (packet[29] & 15u) != play->delay || (packet[31] & 3u) > 2 ||
-        ((packet[31] & 3u) == 2 && play->role != GC_NET_GUEST)) return 0;
+    const uint32_t session = play->links ? peer->session : play->session;
+    if (!gc_net_input_header(packet, size, session, 3 - play->role, play->delay)) return 0;
     const unsigned packet_status = packet[31] & 3u;
     const uint32_t packet_frame = ((packet[28] >> 2) & 0x3Fu) | (((packet[29] >> 4) & 15u) << 6) |
                                   (((packet[30] >> 5) & 7u) << 10) | (((packet[31] >> 2) & 0x3Fu) << 13);

@@ -59,6 +59,14 @@ static int session(std::initializer_list<unsigned> allocation) {
         }
         for (unsigned index = 1; index < count; ++index) {
             unsigned size = gc_net_encode(consoles[index], packet);
+            if (frame == 1) {
+                const auto session_id = hub.peers[index - 1].session;
+                CHECK(gc_net_input_header(packet, size, session_id, GC_NET_GUEST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id + 1, GC_NET_GUEST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id, GC_NET_HOST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id, GC_NET_GUEST, hub.delay + 1));
+                CHECK(!gc_net_input_header(packet, size - 1, session_id, GC_NET_GUEST, hub.delay));
+            }
             CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
             CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
             if (index + 1 < count) CHECK(hub.received < hub.sampled);
