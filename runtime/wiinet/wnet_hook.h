@@ -36,6 +36,7 @@ struct rt_wnet_header {
     uint32_t hook_ostime, replay_ostime, continue_ostime;
     uint32_t hook_ostick, replay_ostick, continue_ostick;
     uint32_t hook_ossystime, replay_ossystime, continue_ossystime;
+    uint32_t hook_scfind, replay_scfind, continue_scfind;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -283,6 +284,13 @@ static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t st
         if (start_word - span->start_word <= (span->bytes - bytes) / 4u) return 1;
     }
     return 0;
+}
+
+static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) {
+    uint32_t i;
+    if (id != 12u || dst == 0 || len != 22u) return 0;
+    for (i = 0u; i < len; ++i) dst[i] = 0u;
+    return 1;
 }
 
 /* The scheduler can change floating-point ownership while IOS runs. Restore

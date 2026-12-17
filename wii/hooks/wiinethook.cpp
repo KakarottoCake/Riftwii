@@ -911,6 +911,11 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
     out.os_get_system_time = session.clock_sync ? wsyms.os_get_system_time : 0u;
     out.retrace_count_addr = wsyms.retrace_count_addr;
+    out.sc_find = wsyms.sc_find_byte_array;
+    if (out.sc_find == 0) {
+        logf("Wii netplay: the game's console nickname lookup was not found, so a game that reads the owner "
+             "nickname may still split.\n");
+    }
 
     out.code_bytes = align_up(h.size);
     out.state_bytes = align_up(sizeof(rt_wnet_state));
@@ -1016,10 +1021,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
     logf("Wii netplay: blob %u bytes at 0x%08x, state %u bytes at 0x%08x (MEM1 %u B, MEM2 %u B); "
          "KPADRead 0x%08x/%u, WPADProbe 0x%08x, retrace 0x%08x, OSGetTime 0x%08x, OSGetTick 0x%08x, "
-         "OSGetSysTime 0x%08x, rng 0x%08x\n",
+         "OSGetSysTime 0x%08x, rng 0x%08x, SCFind 0x%08x\n",
          h.size, out.code_base, out.state_bytes, out.state_base, mem1_bytes, mem2_bytes,
          out.kpad_read, out.kpad_status_bytes, out.wpad_probe, out.retrace_count_addr,
-         out.os_get_time, out.os_get_tick, out.os_get_system_time, ctx->rng_addrs[0]);
+         out.os_get_time, out.os_get_tick, out.os_get_system_time, ctx->rng_addrs[0], out.sc_find);
     return true;
 }
 
@@ -1035,7 +1040,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
-    } sites[7] = {
+    } sites[8] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
@@ -1044,6 +1049,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, 0, 1},
         {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime",
          false, true, false, 0, 1},
+        {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false, 0,
+         1},
         {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, 0, 1},
     };
 
