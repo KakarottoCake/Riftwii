@@ -2118,7 +2118,9 @@ static int32_t bbanet_sendto_buf(struct gc_rt_context* ctx, struct gc_bbanet_sta
     net->tx_params[0] = (uint32_t)net->socket;
     net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
     net->tx_params[2] = 1u;
-    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (uint32_t)port;
+    /* 8-byte address (length, family, port, IPv4): a real Wii refuses a
+     * send labelled 16 bytes; Dolphin doesn't check. */
+    net->tx_params[3] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16) | (uint32_t)port;
     net->tx_params[4] = ip;
     for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
     net->vec[0] = gc_physical((uint32_t)(uintptr_t)buf);
@@ -2468,14 +2470,14 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_params[0] = (uint32_t)net->socket;
         net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
         for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-        net->rx_from[0] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16);
+        net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
         for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
         net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
         net->vec[1] = 8u;
         net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
         net->vec[3] = GC_BBA_NET_BUF_BYTES;
         net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-        net->vec[5] = 16u;
+        net->vec[5] = 8u;
         gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
         gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
         gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
