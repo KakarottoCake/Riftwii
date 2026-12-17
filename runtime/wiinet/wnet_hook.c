@@ -957,9 +957,10 @@ static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state*
  * Sports on its first thread, New Super Mario Bros. Wii on the game thread
  * main() starts): every thread gets one fixed step (1/256 of a frame) per
  * read of its own, the same sequence on every console. After it, a thread
- * that read then stays on the shared clock: its start-up steps plus frame
- * time, and only the game thread's reads count toward an update. Interrupts
- * and other threads keep the real clock. */
+ * that read then stays on the shared clock, so nothing jumps: the game
+ * thread's start-up steps plus frame time (its reads count toward an
+ * update), another thread's steps (still one per read) plus frame time.
+ * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t th, *reads;
@@ -980,7 +981,9 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
         return 1;
     }
     if (reads == 0 || !st->initialized) return 0;
-    *out = wnet_pre_gate_time(*reads, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+    /* Still a step per read, so a thread that waits on the clock while the
+     * game thread waits on it gets there. */
+    *out = wnet_pre_gate_time(++*reads, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
     return 1;
 }
 
