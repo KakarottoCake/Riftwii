@@ -37,6 +37,11 @@ std::string VsdImageLocation(const std::string& name);
 // for an image on the USB drive, or when its files cannot be read.
 bool VsdImageStamp(const VsdImageFile& image, std::string& stamp);
 
+// How many reads of a mounted image have failed since RiftWii started. A
+// folder whose read failed lists as empty, as a missing one does: a look
+// inside an image counts as whole only if this did not change meanwhile.
+unsigned VsdFailedReads();
+
 // The image a code build's key is inside: "pm.raw" for
 // "pm.raw/codes/RSBE01.gct", "" for a build on the SD card itself.
 std::string VsdImageOfKey(const std::string& key);
