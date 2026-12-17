@@ -662,14 +662,21 @@ static bool loader_done(void) {
 
 // Before the intro, so the card is read while it plays.
 static void start_loader(void) {
-    // Below the main thread (64), so each frame's check gets the CPU back
-    // from it even while it computes. The thread mostly waits on IOS for
-    // the card, which leaves the CPU to the intro's frames.
+    // Above the main thread (64): the intro draws each frame on the CPU, and
+    // a loader below it ran only between frames (on a vWii the card then
+    // took 0.8 s to start and 67 ms to mount, against 0.1-0.6 s and 7 ms
+    // with no intro; 16 Dec 2026). The thread mostly waits on IOS for the
+    // card, which leaves the CPU to the intro's frames and its checks; a
+    // step that never comes back waits in IOS too, so the time limit still
+    // runs. Not covered: a step that loops on the CPU without waiting (a
+    // damaged FAT whose cluster chain links back on itself, read from the
+    // cache) keeps the main thread out, so its time limit and POWER/RESET
+    // checks stop; holding POWER still turns the console off.
     LWP_MutexInit(&g_device_lock, false);
     g_loader_start = gettime();
     // Without the thread no step would ever start, and the intro's last
     // frame would stay up for good.
-    if (LWP_CreateThread(&g_loader, load_thread, NULL, g_loader_stack, sizeof(g_loader_stack), 48) != 0) {
+    if (LWP_CreateThread(&g_loader, load_thread, NULL, g_loader_stack, sizeof(g_loader_stack), 80) != 0) {
         fail("The channel could not start its loader thread.", kRetryAdvice);
     }
 }
