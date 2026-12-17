@@ -200,7 +200,12 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->tx_params[0] = (uint32_t)c->socket;
     st->tx_params[1] = WNET_IOS_NONBLOCK;
     st->tx_params[2] = 1u;
-    st->tx_params[3] = (16u << 24) | (WNET_IOS_AF_INET << 16) | (dst_port & 0xFFFFu);
+    /* A real Wii's IOS refuses a send whose address says 16 bytes (Dolphin
+     * doesn't check): it takes its own 8-byte form, as libogc's bind and
+     * connect pass it. With 16, every in-game packet was refused, so two
+     * Wiis connected in the menu and then waited for each other's input
+     * on a dark screen. */
+    st->tx_params[3] = (8u << 24) | (WNET_IOS_AF_INET << 16) | (dst_port & 0xFFFFu);
     st->tx_params[4] = dst_ip;
 
     st->vec[0] = (uint32_t)(uintptr_t)st->tx_buf;
@@ -262,14 +267,15 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
         int32_t res;
         st->rx_params[0] = (uint32_t)c->socket;
         st->rx_params[1] = WNET_IOS_NONBLOCK;
-        st->rx_from[0] = 0u;
+        /* The sender's address comes back in the same 8-byte form. */
+        st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
         st->rx_from[1] = 0u;
         st->vec[0] = (uint32_t)(uintptr_t)st->rx_params;
         st->vec[1] = 8u;
         st->vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
         st->vec[3] = WNET_MAX_PACKET_BYTES;
         st->vec[4] = (uint32_t)(uintptr_t)st->rx_from;
-        st->vec[5] = 32u;
+        st->vec[5] = 8u;
 
         wnet_flush(st->rx_params, 8u);
         wnet_invalidate(st->rx_buf, WNET_MAX_PACKET_BYTES);
