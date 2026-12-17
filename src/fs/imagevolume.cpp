@@ -31,8 +31,12 @@ public:
         std::vector<Fat32Entry> entries;
         if (!volume_.list(path, entries, error)) return false;
         out.clear();
+        // The message's room is set aside first, so that saying the
+        // listing did not fit needs no memory of its own.
+        static constexpr char kNoMemory[] = "there is not enough memory to list the folder";
+        if (!try_reserve(error, sizeof(kNoMemory) - 1)) return false;
         if (!try_reserve(out, entries.size())) {
-            error = "there is not enough memory to list the folder";
+            error = kNoMemory;
             return false;
         }
         for (const Fat32Entry& e : entries) out.push_back(volume_entry_from_fat(e));
