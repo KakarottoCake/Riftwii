@@ -153,10 +153,13 @@ std::string read_text(const std::string& path) {
 }
 
 // The .xml files directly in `dir`, sorted, hidden ones (macOS "._x.xml")
-// and folders left out.
-std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bool& limited) {
+// and folders left out. `opened`: whether the folder could be opened (a
+// missing one cannot either).
+std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bool& limited,
+                                   bool* opened = nullptr) {
     std::vector<std::string> names;
     DIR* d = opendir(dir.c_str());
+    if (opened) *opened = d != nullptr;
     if (!d) return names;
     while (const dirent* e = readdir(d)) {
         if (e->d_name[0] == '.' || e->d_type == DT_DIR) continue;
@@ -240,13 +243,16 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         // A chosen folder's packs are kept by their whole path, so one named
         // like a pack in a usual folder does not take that pack's choices.
         const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
+        bool opened = false;
         const auto names = usb ? usb_xml_names(folder)
-                               : xml_names(folder, limit - std::min(limit, out.size()), limited);
+                               : xml_names(folder, limit - std::min(limit, out.size()), limited, &opened);
         NetworkXmlFolder servers;
         servers.folder = folder;
-        // An XML that read as nothing may have failed to read: the network
-        // packs refresh then reads this folder itself.
-        bool read_whole = true;
+        // Kept for the network packs refresh only when this folder on the
+        // card was read whole; otherwise the refresh reads it itself: a
+        // folder that could not be opened (or is missing), or an XML that
+        // read as nothing (it may have failed to read).
+        bool read_whole = !usb && opened;
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
