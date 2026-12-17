@@ -999,8 +999,18 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolum
     // a second read of each (some 3.5 ms a folder on a Wii's SD card).
     std::uint64_t card_start = 0, own_start = 0;
     std::string error;
-    if (card && !(card->fat32_start(card_start) && sd_volume_start(own_start, error) && card_start == own_start))
+    if (card && !card->fat32_start(card_start)) {
+        logf("SD scan: the card is %s, so the GameCube scan lists its folders again\n", card->kind());
         card = nullptr;
+    } else if (card && !sd_volume_start(own_start, error)) {
+        logf("SD scan: the GameCube scan lists the card's folders again: %s\n", error.c_str());
+        card = nullptr;
+    } else if (card && card_start != own_start) {
+        logf("SD scan: the games' partition (block %llu) is not the one GameCube images are read from (block %llu), "
+             "so the GameCube scan lists its folders again\n",
+             static_cast<unsigned long long>(card_start), static_cast<unsigned long long>(own_start));
+        card = nullptr;
+    }
     GcScanCounts counts;
     scan_gc_images("sd", out, ciso, counts, nullptr, card);
     finish_gc_scan(ImageDevice::Sd, out, counts, started);
