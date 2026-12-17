@@ -864,6 +864,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         why = "KPADRead or WPADProbe was not found in this game";
         return false;
     }
+    if (kpad.status_bytes < WNET_KPAD_EX_END) {
+        why = "the game's KPAD status is shorter than the 132 bytes netplay fills";
+        return false;
+    }
 
     std::uint32_t ioctl_async = known_ioctl_async;
     std::uint32_t ioctlv_async = known_ioctlv_async;

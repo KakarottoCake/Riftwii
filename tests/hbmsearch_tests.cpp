@@ -141,13 +141,6 @@ void TestKpadRead() {
         EXPECT_TRUE(!found.takes_error);
     }
     {
-        // A 128-byte status is shorter than the 132 bytes netplay can fill:
-        // the detector refuses it so the hook is never installed on it.
-        Section t{0x80010000, {}};
-        put_ring_walker(t, 128, true, true);
-        EXPECT_EQ(riftwii::find_kpad_read({t.range()}).address, 0u);
-    }
-    {
         // Two candidates: unsure, none.
         Section t{0x80010000, {}};
         put_ring_walker(t, 176, true, true);
