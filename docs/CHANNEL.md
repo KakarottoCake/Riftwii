@@ -157,9 +157,10 @@ off would leave it there).
 
 The forwarder reads the SD card and the USB drive on a thread of its own.
 Since version 16 that thread starts before the intro, so the card is read
-while it plays: the intro takes about a second, and a card that reads
-`boot.dol` in less lets RiftWii start as soon as the intro ends (on a vWii,
-about 0.9 s sooner than reading after the intro).
+while it plays: the intro takes about a second, and a card that starts,
+mounts and reads `boot.dol` in less, all together, lets RiftWii start as
+soon as the intro ends (on a vWii, about 0.9 s sooner than reading after
+the intro).
 `sd:/riftwii/channel.log` says how long the read took and how long after
 the start it was done. A step still running when the intro ends is shown
 under the logo: starting the SD card, mounting it, reading `boot.dol`,
@@ -171,7 +172,11 @@ channel stopped for good after the intro with nothing on screen (issue
 #228). A call stuck in IOS cannot be cancelled, so that screen touches
 neither the card nor the drive. During the intro, the steps and on that screen, POWER
 turns the Wii off and RESET goes back to the Wii Menu (before, libogc's
-default ignored a short POWER press). `make -f Makefile.channel
+default ignored a short POWER press). Not covered: a step that loops on
+the CPU without waiting (a damaged FAT whose cluster chain links back on
+itself) keeps the time limit and those checks from running, since the
+loader runs above them; holding POWER still turns the Wii off.
+`make -f Makefile.channel
 CHANNEL_TEST_HANG=<step>` builds a forwarder that stops at that step
 (`StepId` in `main.c`; 1 is mounting the SD card), to see that screen in
 Dolphin; never for a release. The forwarder is rebuilt whenever the flag
