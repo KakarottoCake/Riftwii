@@ -221,10 +221,24 @@ private:
         for (const LocalEntry& e : held) {
             if (present.count(folded(e.name))) continue;
             if (e.is_directory ? !recursive : !ends_with(e.name, suffix)) continue;
+            const std::string child = join_path(path == "/" ? std::string() : path, e.name);
             // A subfolder the PC no longer has, under a suffix filter, may
-            // hold what the filter doesn't name: it stays (CodeRabbit CLI).
-            if (e.is_directory && !suffix.empty()) continue;
-            if (!drop(join_path(path == "/" ? std::string() : path, e.name))) return false;
+            // hold what the filter doesn't name: only its matching files go,
+            // within the copy's own limits, and a kept save stays whole
+            // (CodeRabbit CLI).
+            if (e.is_directory && !suffix.empty()) {
+                if (kept(child)) continue;
+                if (child.size() > kMaxPath || depth_ >= kMaxDepth || ++folders_ > kMaxFolders) {
+                    error_ = "RiiFS: folders nested too deep, or too many, at " + (root_ + child).substr(0, 80);
+                    return false;
+                }
+                ++depth_;
+                const bool ok = prune(child, std::set<std::string>(), recursive, suffix);
+                --depth_;
+                if (!ok) return false;
+                continue;
+            }
+            if (!drop(child)) return false;
         }
         return true;
     }

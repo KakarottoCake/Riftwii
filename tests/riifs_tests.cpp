@@ -579,14 +579,20 @@ static void TestSync() {
     card.list_fails = root + "/riivolution/pad/gestures";
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
     card.list_fails.clear();
-    // With subfolders too, a stale subfolder under the filter stays whole
-    // (CodeRabbit CLI).
+    // With subfolders too, a stale subfolder under the filter loses only its
+    // matching files, and a kept save's folder nothing (CodeRabbit CLI).
     card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");
     card.end_file(true);
+    card.make_dirs(root + "/riivolution/pad/gestures/kept");
+    card.begin_file(root + "/riivolution/pad/gestures/kept/slot.txt");
+    card.end_file(true);
     gestures[0].recursive = true;
+    riftwii::riifs::SyncOptions keep_slot = options;
+    keep_slot.keep.push_back("/riivolution/pad/gestures/kept");
     stats = {};
-    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
-    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/save/old.txt"));
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, keep_slot, stats, error));
+    EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/save/old.txt"));
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/kept/slot.txt"));
     EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
 
