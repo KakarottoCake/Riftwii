@@ -253,13 +253,15 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `sd:/riftwii/gc/test/bba` (no menu setting yet).
   - After `NetStopForLaunch`, the loader brings Wi-Fi back up, opens a
     nonblocking UDP socket bound on any address to RiftWii's unassigned
-    LAN port `53780` (above 49152) with `SO_BROADCAST` enabled, computes
+    LAN port `53780` (above 49152), computes
     the subnet broadcast address from the Wii's IP and netmask (falling
     back to `255.255.255.255` with a log line if the netmask cannot be
     read), opens an in-game `/dev/net/ip/top` handle, and derives the
     adapter MAC as `00:09:BF` plus the low 3 bytes of `ES_GetDeviceID()`
     (falling back to `00:09:BF:52:57:01` with a log line if the device ID
-    cannot be read). If any network step fails, the loader logs one plain
+    cannot be read). It doesn't ask for `SO_BROADCAST`: a real Wii has no
+    such option and refuses it (Dolphin accepts it), and its UDP sockets
+    reach broadcast addresses anyway. If any network step fails, the loader logs one plain
     line and falls back to stage 2's drop-only mode so the game still
     boots.
   - Each UDP datagram carries an 8-byte header (`RWBA`, version `1`,
@@ -365,7 +367,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `GC_BBA_NET_STATE_DOWN`, and retries every 2s (up to 30 tries). If
     `SO_GETHOSTID` (`ioctl 16`) returns `0` or a small error, it kicks KD
     cleanup/startup and `SOStartup`; once an IP returns, it opens a fresh
-    UDP socket (`ioctl 15`), enables `SO_BROADCAST` and `SO_RCVBUF`
+    UDP socket (`ioctl 15`), sets `SO_RCVBUF`
     (`ioctl 9`), binds `local_port` (`ioctl 2`), sets nonblocking (`ioctl 5`
     flag `4`), sets `link_state` back to `UP`, increments `reconnects`,
     and triggers an immediate Joiner Hello. While down, `gc_card.c`'s

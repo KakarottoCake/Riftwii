@@ -6742,8 +6742,9 @@ static void LendPluginScreenHelpers()
 	hooks.popup_safe_first = [](const std::string& title, const std::string& body, const std::string& safe,
 		const std::string& risky) { return ShowPopupSafeFirst(title, body, safe, risky); };
 	hooks.search = [](std::string& text,
-		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed) {
-		return AskSearch(text, typed, tr("Search apps"));
+		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed,
+		const std::string& title) {
+		return AskSearch(text, typed, title);
 	};
 	riftwii::wii::pluginscreen::SetHooks(hooks);
 }
@@ -20308,9 +20309,11 @@ static int MenuHome(FrontendState& state)
 				// The room starts the game on every Wii at once, so a note
 				// before playing (an RVZ image, low memory) is read here, once,
 				// and the room opens on the same press.
+				// Titled Netplay, not "Before you play": a tester took the
+				// same popup Play shows for a press of Play.
 				if (!LaunchNote(state).empty() && !state.warning_shown) {
 					state.warning_shown = true;
-					ShowPopup(tr("Before you play"), LaunchNote(state), tr("OK"));
+					ShowPopup(tr("Netplay"), LaunchNote(state), tr("OK"));
 				}
 				mainWindow->Remove(&w);
 				ResumeGui();

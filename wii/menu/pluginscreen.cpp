@@ -612,8 +612,17 @@ int32_t AskSearch(char* text, uint32_t bytes,
                   void* arg) {
     if (text == nullptr || bytes == 0 || !H().search) return 0;
     std::string entry(text, strnlen(text, bytes - 1));
+    // Without `typed` (a plain entry such as the netplay host's address),
+    // every key works: the keyboard dims whatever is missing from `next`,
+    // so an empty list would leave nothing to press. These are all of its
+    // keys, as it compares them (lower case).
+    static const char kEveryKey[] = "abcdefghijklmnopqrstuvwxyz0123456789-_'. ";
     const auto filter = [&](const std::string& now, std::string& matches, std::string& next) -> std::string {
-        if (typed == nullptr) return "";
+        if (typed == nullptr) {
+            matches.clear();
+            next = kEveryKey;
+            return "";
+        }
         char line[96] = "";
         char names[1024] = "";
         char keys[128] = "";
@@ -624,7 +633,7 @@ int32_t AskSearch(char* text, uint32_t bytes,
     };
     H().halt();
     if (g_canvas) g_canvas->SetState(STATE::DISABLED);
-    const bool confirmed = H().search(entry, filter);
+    const bool confirmed = H().search(entry, filter, typed != nullptr ? tr("Search apps") : tr("Type here"));
     if (g_canvas) {
         g_canvas->SetState(STATE::DEFAULT);
         g_canvas->ForgetInput();
