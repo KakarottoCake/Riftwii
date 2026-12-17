@@ -214,7 +214,8 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Wo
         }
         if (op == 19) {  // bclr/bcctr family
             const unsigned xo = (w >> 1) & 0x3FFu;
-            if (xo == 16 || xo == 528) {
+            const unsigned bo = (w >> 21) & 31u;
+            if ((xo == 16 || xo == 528) && bo == 20) {
                 if ((w & 1u) != 0) todo.push_back(a + 4);  // linked: returns here
                 continue;
             }
