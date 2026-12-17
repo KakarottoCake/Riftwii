@@ -119,6 +119,7 @@ public:
         UsbLocked locked;
         return inner_->read(file, offset, out, length);
     }
+    bool fat32_start(std::uint64_t& lba) const override { return inner_->fat32_start(lba); }
 
 private:
     std::unique_ptr<ImageVolume> inner_;
