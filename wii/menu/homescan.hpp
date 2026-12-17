@@ -44,8 +44,8 @@ struct DriveScanPart {
 void RequestDriveScan();
 // Something a requested scan waits for before its thread starts, as it
 // waits for the network's background job (null: nothing). The menu sets
-// it when the controllers may start before the scan: their start then
-// never meets its first card reads. Menu thread only.
+// it when the GameCube adapter may start before the scan: its start then
+// never meets the scan's first card reads. Menu thread only.
 void SetDriveScanWait(bool (*ready)());
 // Starts the requested scan once the network's background job is done
 // and the wait above is over; otherwise returns at once. Called from Home's loop and scan waits, on
