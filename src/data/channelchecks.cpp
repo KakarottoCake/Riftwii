@@ -4,7 +4,9 @@
 
 #include "riftwii/checkedalloc.hpp"
 
+#include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace riftwii {
 namespace {
@@ -22,10 +24,9 @@ void put_be(Sha1& hash, std::uint64_t value, int bytes) {
     hash.update(out, static_cast<std::size_t>(bytes));
 }
 
-std::string hex(std::uint64_t value, int digits) {
-    std::string text(static_cast<std::size_t>(digits), '0');
-    for (int i = digits - 1; i >= 0; --i, value >>= 4) text[static_cast<std::size_t>(i)] = kHex[value & 0xF];
-    return text;
+// Into text whose room is already reserved, so nothing is allocated.
+void append_hex(std::string& text, std::uint64_t value, int digits) {
+    for (int i = digits - 1; i >= 0; --i) text += kHex[(value >> (4 * i)) & 0xF];
 }
 
 int hex_digit(char c) {
@@ -34,7 +35,7 @@ int hex_digit(char c) {
     return -1;  // the file is written in lower case only
 }
 
-bool parse_hex(const std::string& text, std::uint8_t* out, std::size_t bytes) {
+bool parse_hex(std::string_view text, std::uint8_t* out, std::size_t bytes) {
     if (text.size() != bytes * 2) return false;
     for (std::size_t i = 0; i < bytes; ++i) {
         const int high = hex_digit(text[2 * i]);
@@ -45,7 +46,7 @@ bool parse_hex(const std::string& text, std::uint8_t* out, std::size_t bytes) {
     return true;
 }
 
-bool valid_reason(const std::string& reason) {
+bool valid_reason(std::string_view reason) {
     if (reason.size() > kMaxReason) return false;
     for (const char c : reason) {
         const unsigned char byte = static_cast<unsigned char>(c);
@@ -65,7 +66,9 @@ std::size_t line_bytes(const ChannelCheckEntry& entry) {
     return 16 + 1 + 40 + 1 + 1 + (entry.verdict.left_out ? 1 + entry.verdict.reason.size() : 0) + 1;
 }
 
-bool parse_entry_line(const std::string& line, ChannelCheckEntry& entry) {
+// The text is read through slices of it; only the reason is copied, after
+// its room is checked.
+bool parse_entry_line(std::string_view line, ChannelCheckEntry& entry) {
     entry = ChannelCheckEntry{};
     // <16 hex>\t<40 hex>\t<rule>[\t<reason>]
     if (line.size() < 16 + 1 + 40 + 1 + 1 || line[16] != '\t' || line[57] != '\t') return false;
@@ -79,14 +82,24 @@ bool parse_entry_line(const std::string& line, ChannelCheckEntry& entry) {
     entry.verdict.left_out = entry.verdict.rule != 0;
     if (line.size() > 59) {
         if (line[59] != '\t') return false;
-        entry.verdict.reason = line.substr(60);
-        if (entry.verdict.reason.find('\t') != std::string::npos) return false;
+        const std::string_view reason = line.substr(60);
+        if (reason.find('\t') != std::string_view::npos || !valid_reason(reason)) return false;
+        if (!try_reserve(entry.verdict.reason, reason.size())) return false;
+        entry.verdict.reason.assign(reason.data(), reason.size());
     }
     return valid_entry(entry);
 }
 
-bool valid_count(const std::string& text, std::size_t count) {
-    return !text.empty() && text.size() <= 20 && text == std::to_string(count);
+bool valid_count(std::string_view text, std::size_t count) {
+    // At most kChannelChecksMaxEntries (four digits), written without
+    // leading zeros, so a longer number never adds up past std::size_t.
+    if (text.empty() || text.size() > 5 || (text.size() > 1 && text[0] == '0')) return false;
+    std::size_t value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + static_cast<std::size_t>(c - '0');
+    }
+    return value == count;
 }
 
 }  // namespace
@@ -137,9 +150,9 @@ std::string serialize_channel_checks(const std::vector<ChannelCheckEntry>& entri
         if (written == kept) break;
         if (!valid_entry(entry)) continue;
         ++written;
-        text += hex(entry.title_id, 16);
+        append_hex(text, entry.title_id, 16);
         text += '\t';
-        for (const std::uint8_t byte : entry.stamp) text += hex(byte, 2);
+        for (const std::uint8_t byte : entry.stamp) append_hex(text, byte, 2);
         text += '\t';
         text += static_cast<char>('0' + entry.verdict.rule);
         if (entry.verdict.left_out) {
@@ -148,7 +161,10 @@ std::string serialize_channel_checks(const std::vector<ChannelCheckEntry>& entri
         }
         text += '\n';
     }
-    text += kLastLineStart + std::to_string(written) + "\n";
+    text += kLastLineStart;
+    char count[24];
+    std::snprintf(count, sizeof count, "%zu\n", written);
+    text += count;
     return text;
 }
 
@@ -163,7 +179,7 @@ bool parse_channel_checks(const std::string& text, std::vector<ChannelCheckEntry
         const std::size_t newline = text.find('\n', start);
         if (newline == std::string::npos) return false;  // cut short mid-line
         if (newline - start > kMaxLine) return false;    // longer than any valid line
-        const std::string line = text.substr(start, newline - start);
+        const std::string_view line = std::string_view(text).substr(start, newline - start);
         start = newline + 1;
         if (ended) return false;  // nothing follows the last line
         if (first) {
@@ -171,7 +187,7 @@ bool parse_channel_checks(const std::string& text, std::vector<ChannelCheckEntry
             first = false;
             continue;
         }
-        if (line.compare(0, std::strlen(kLastLineStart), kLastLineStart) == 0) {
+        if (line.substr(0, std::strlen(kLastLineStart)) == kLastLineStart) {
             if (!valid_count(line.substr(std::strlen(kLastLineStart)), entries.size())) return false;
             ended = true;
             continue;
