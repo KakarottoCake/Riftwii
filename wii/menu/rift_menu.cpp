@@ -6363,15 +6363,14 @@ static bool g_askAfterScan = false;
 // them.
 static bool g_renameAfterScan = false;
 
-// The scan's wait (SetDriveScanWait) when the controllers are allowed
-// before it: their first look is over, or a second has gone by (the GUI
-// thread held, say), after which the scan starts anyway; a card read that
-// fails as they start is tried again (sd_read).
-static u64 g_controllersAllowedAt = 0;
-static bool ControllersLooked()
+// The scan's wait (SetDriveScanWait) when the GameCube adapter is allowed
+// before it: the adapter's first look is over, or a second has gone by
+// (the GUI thread held, say), after which the scan starts anyway; a card
+// read that fails as it starts is tried again (sd_read).
+static u64 g_adapterAllowedAt = 0;
+static bool AdapterLooked()
 {
-	if (riftwii::wii::GcAdapterMenuLooked() && riftwii::wii::UsbInputMenuLooked()) return true;
-	return diff_msec(g_controllersAllowedAt, gettime()) >= 1000;
+	return riftwii::wii::GcAdapterMenuLooked() || diff_msec(g_adapterAllowedAt, gettime()) >= 1000;
 }
 
 static void StartScan()
@@ -6388,19 +6387,21 @@ static void StartScan()
 	// Home starts its worker once any background download has finished.
 	riftwii::wii::RequestDriveScan();
 	// With Games on a USB drive set to Don't look, the scan never uses
-	// libogc's USB: the GameCube adapter and the USB keyboard, mouse and
-	// pen tablet may start as Home opens, not after the scan (on a vWii
-	// with only the SD card, about 4 s sooner; 16 Dec 2026). The scan waits
-	// for their first look, so their start still meets none of its reads.
-	// Otherwise they wait for the scan (TakeUsbScanPart), whose USB drive
-	// reads they would meet.
+	// libogc's USB: the GameCube adapter may start as Home opens, not after
+	// the scan (on a vWii with only the SD card, about 4 s sooner; 16 Dec
+	// 2026). The scan waits for its first look, so its start still meets
+	// none of the scan's reads. Otherwise it waits for the scan
+	// (TakeUsbScanPart), whose USB drive reads it would meet. The USB
+	// keyboard, mouse and pen tablet wait for the scan either way: their
+	// own threads go on opening devices after they start, so no first look
+	// says they are done.
 	if (riftwii::wii::Settings().usb_games == "off") {
-		const bool first = !riftwii::wii::GcAdapterMenuLooked() || !riftwii::wii::UsbInputMenuLooked();
+		static bool said = false;
 		riftwii::wii::GcAdapterMenuAllowStart();
-		riftwii::wii::UsbInputMenuAllowStart();
-		g_controllersAllowedAt = gettime();
-		riftwii::wii::SetDriveScanWait(ControllersLooked);
-		if (first) logf("Home: the GameCube adapter and USB controllers may start now (no USB drive to read); the scan starts after their first look\n");
+		g_adapterAllowedAt = gettime();
+		riftwii::wii::SetDriveScanWait(AdapterLooked);
+		if (!said) logf("Home: the GameCube adapter may start now (no USB drive to read); the scan starts after its first look\n");
+		said = true;
 	} else {
 		riftwii::wii::SetDriveScanWait(nullptr);
 	}

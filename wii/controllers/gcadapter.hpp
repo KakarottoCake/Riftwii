@@ -68,7 +68,9 @@ bool GcAdapterMenuLastView(GcAdapterView& out);
 // never meets the first drive scan's card reads (a card read failed as the
 // adapter started): the menu allows it once that scan is over, or before
 // the scan starts when there is no USB drive to read (Games on a USB
-// drive: Don't look), and the scan then waits for GcAdapterMenuLooked.
+// drive: Don't look), and the scan then waits for GcAdapterMenuLooked. An
+// adapter plugged in during the scan, after a first look found none,
+// starts at the next look (every 2 s), as on any later rescan.
 void GcAdapterMenuAllowStart();
 // The menu's first look for the adapter since it was allowed is over
 // (started, not plugged in, turned off or failed), or the menu is over.

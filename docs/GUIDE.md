@@ -946,10 +946,10 @@ changes at once.
 - **Games on a USB drive** (Settings > Drives > Games on a USB drive):
   *Don't look* doesn't look for a USB drive at all, for a Wii that keeps
   everything on the SD card. RiftWii starts sooner: it no longer waits up
-  to 10 seconds for a drive that isn't there, and the GameCube adapter and
-  USB controllers answer as Home opens, not once the games are read.
-  Nothing on a USB drive is used (games, packs or music) until it is set
-  back to *Look for them*.
+  to 10 seconds for a drive that isn't there, the GameCube adapter answers
+  as Home opens, not once the games are read, and USB controllers answer
+  sooner too. Nothing on a USB drive is used (games, packs or music) until
+  it is set back to *Look for them*.
 - **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).

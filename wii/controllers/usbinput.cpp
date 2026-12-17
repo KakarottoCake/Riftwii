@@ -7,7 +7,6 @@
 #include <ogc/usbmouse.h>
 #include <wiiuse/wpad.h>
 
-#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -31,7 +30,6 @@ constexpr float kRemoteMove = 40.0f;
 constexpr float kPenMove = 4.0f;
 
 bool g_allowed = false;  // UsbInputMenuAllowStart
-std::atomic<bool> g_looked{false};  // UsbInputMenuLooked
 bool g_enabled = true;   // UsbInputSetEnabled
 bool g_ended = false;    // UsbInputMenuEnd
 bool g_started = false;
@@ -378,8 +376,6 @@ void UDraws() {
 
 void UsbInputMenuAllowStart() { g_allowed = true; }
 
-bool UsbInputMenuLooked() { return g_looked || !g_enabled || g_ended; }
-
 void UsbInputSetEnabled(bool on) {
     if (on != g_enabled) logf("USB keyboard, mouse and pen tablet: turned %s in Settings\n", on ? "on" : "off");
     g_enabled = on;
@@ -439,7 +435,6 @@ void UsbInputBeforePointers() {
     // setting changed.
     if (g_started && !g_enabled) Stop(false);
     if (!g_started && g_allowed && !g_ended && g_enabled) Start();
-    if (g_allowed) g_looked = true;
     g_pad_pressed = 0;
     g_pages = 0;  // a page asked for while Home was not shown is not turned later
     if (!g_started) return;
