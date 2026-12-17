@@ -33,6 +33,17 @@ extern "C" {
 
 #define WNET_FLAG_LOW_BW 0x01u /* enable every-2nd-frame pointer/acc + RLE + batching */
 
+/* Each update's input carries one word for loads: the disc reads this
+ * console has finished (low 24 bits) and which of the game's background
+ * jobs it has seen done (top 8 bits, one per slot; wnet_async_answer). The
+ * agreed word is the lower read count and the jobs every console has seen
+ * done. */
+#define WNET_READS_MASK 0x00FFFFFFu
+static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
+    const uint32_t ra = a & WNET_READS_MASK, rb = b & WNET_READS_MASK;
+    return (ra < rb ? ra : rb) | (a & b & ~WNET_READS_MASK);
+}
+
 #define WNET_PKT_CKPT 0x01u
 #define WNET_PKT_STOP 0x02u
 #define WNET_PKT_WATCH_ACK 0x04u

@@ -34,6 +34,32 @@ void test_controller_sweep() {
     assert(!wnet_starts_sweep(&state, 1, controller));
 }
 
+// The load word: the lower read count, and the jobs both consoles have seen
+// done.
+void test_agreed_reads() {
+    assert(wnet_agreed_reads(5u, 9u) == 5u);
+    assert(wnet_agreed_reads(0x03000009u, 0x01000005u) == 0x01000005u);
+    assert(wnet_agreed_reads(0x02000003u, 0x01000007u) == 3u);
+}
+
+// A background job is done only at the update both consoles' marks agree on;
+// a freed slot isn't taken again while the agreed marks still show it.
+void test_async_answer() {
+    uint32_t names[WNET_ASYNC_SLOTS] = {};
+    uint32_t local = 0;
+    const uint32_t a = 0x80700000u, b = 0x80700010u;
+    assert(!wnet_async_answer(names, &local, a, 0, 0u) && names[0] == a && local == 0u);
+    assert(!wnet_async_answer(names, &local, a, 1, 0u) && local == 1u);   /* done here, not agreed yet */
+    assert(!wnet_async_answer(names, &local, b, 1, 0u) && names[1] == b && local == 3u);
+    assert(wnet_async_answer(names, &local, a, 1, 1u) && names[0] == 0u && local == 2u);
+    assert(!wnet_async_answer(names, &local, a, 1, 1u) && names[0] == 0u && names[2] == a);  /* slot 0 still agreed */
+    assert(wnet_async_answer(names, &local, b, 1, 3u) && names[1] == 0u);
+    assert(!wnet_async_answer(names, &local, b, 0, 0u) && names[0] == b);  /* clear again: slot 0 reused */
+    assert(wnet_async_answer(names, &local, 0u, 1, 0u) && !wnet_async_answer(names, &local, 0u, 0, 0u));
+    for (uint32_t i = 0; i < WNET_ASYNC_SLOTS; ++i) names[i] = 0x80800000u + i * 4u;
+    assert(!wnet_async_answer(names, &local, 0x80900000u, 1, 0xFFu));  /* no free slot: wait */
+}
+
 // With interrupts off, the clock wrapper (the alarm code's read) and the plain
 // read it makes next stay real; other reads with interrupts off are the
 // game's own and stay shared.
@@ -877,6 +903,8 @@ void test_peer_endpoints() {
 
 int main() {
     test_controller_sweep();
+    test_agreed_reads();
+    test_async_answer();
     test_clock_alarm_read();
     test_clock_spin_and_frame_time();
     test_setup_config();

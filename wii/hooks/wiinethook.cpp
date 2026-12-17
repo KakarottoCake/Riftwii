@@ -806,6 +806,32 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
     logf("Wii netplay: %u music files can play without waiting for the other console.\n", state->music_count);
 }
 
+// The game's "is this background job done" check, where a game loads on
+// another thread and polls it from the game thread every frame; netplay
+// answers it at the same update on every console (wnet_async_answer). Only
+// Super Mario Galaxy 2 (USA, first release) for now: its
+// FunctionAsyncExecutor::isEnd, checked to start with a stack frame.
+static std::uint32_t find_async_end() {
+    struct Known {
+        char id[7];
+        std::uint8_t revision;
+        std::uint32_t address;
+    };
+    static const Known kKnown[] = {{"SB4E01", 0, 0x804B2C70u}};
+    const char* disc = reinterpret_cast<const char*>(0x80000000u);
+    for (const Known& k : kKnown) {
+        if (std::memcmp(disc, k.id, 6) != 0 || static_cast<std::uint8_t>(disc[7]) != k.revision) continue;
+        if ((*reinterpret_cast<const std::uint32_t*>(k.address) & 0xFFFF0000u) != 0x94210000u) {
+            logf("Wii netplay: the background-load check was not where expected; loads may finish at different "
+                 "updates.\n");
+            return 0;
+        }
+        logf("Wii netplay: background-load check at 0x%08x.\n", k.address);
+        return k.address;
+    }
+    return 0;
+}
+
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
@@ -888,6 +914,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         logf("Wii netplay: the game's console nickname lookup was not found, so a game that reads the owner "
              "nickname may still split.\n");
     }
+
+    out.async_end = find_async_end();
 
     out.code_bytes = align_up(h.size);
     out.state_bytes = align_up(sizeof(rt_wnet_state));
@@ -1012,7 +1040,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
-    } sites[8] = {
+    } sites[9] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
@@ -1024,6 +1052,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false, 0,
          1},
         {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, 0, 1},
+        {hook.async_end, h.hook_asyncend, h.replay_asyncend, h.continue_asyncend, "FunctionAsyncExecutor::isEnd", false,
+         false, false, 0, 1},
     };
 
     for (Site& s : sites) {

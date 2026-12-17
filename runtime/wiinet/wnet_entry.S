@@ -13,6 +13,7 @@ _wnet_blob_start:
     .long wnet_hook_ostick - _wnet_blob_start, wnet_replay_ostick - _wnet_blob_start, wnet_continue_ostick - _wnet_blob_start
     .long wnet_hook_ossystime - _wnet_blob_start, wnet_replay_ossystime - _wnet_blob_start, wnet_continue_ossystime - _wnet_blob_start
     .long wnet_hook_scfind - _wnet_blob_start, wnet_replay_scfind - _wnet_blob_start, wnet_continue_scfind - _wnet_blob_start
+    .long wnet_hook_asyncend - _wnet_blob_start, wnet_replay_asyncend - _wnet_blob_start, wnet_continue_asyncend - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -226,6 +227,26 @@ wnet_hook_scfind:
     addi 1, 1, 0x20
     b wnet_replay_scfind
 
+/* bool FunctionAsyncExecutor::isEnd(this, name): runs the game's own check,
+ * then returns wnet_on_async_end(ctx, its answer, name). */
+    .globl wnet_hook_asyncend
+wnet_hook_asyncend:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 4, 0x08(1)
+    bl wnet_replay_asyncend
+    clrlwi 4, 3, 24
+    lwz 5, 0x08(1)
+    bl 12f
+12: mflr 3
+    addi 3, 3, wnet_context_data - 12b
+    bl wnet_on_async_end
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
 /* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
     .globl wnet_complete_net
 wnet_complete_net:
@@ -273,6 +294,7 @@ wnet_continue_\name:
     WNET_REPLAY ostick
     WNET_REPLAY ossystime
     WNET_REPLAY scfind
+    WNET_REPLAY asyncend
 
     .balign 32
     .globl wnet_context_data

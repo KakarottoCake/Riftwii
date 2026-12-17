@@ -721,8 +721,7 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
         const struct wnet_frame_slot* ref = wnet_sync_get_slot(s, base - 1u);
         const int ref_ok = ref != 0 && ref->local_ready != 0u && (!is_watch || ref->remote_ready != 0u);
         if (ref_ok) {
-            prev_reads = is_watch ? (ref->local_reads < ref->remote_reads ? ref->local_reads : ref->remote_reads)
-                                  : ref->local_reads;
+            prev_reads = is_watch ? wnet_agreed_reads(ref->local_reads, ref->remote_reads) : ref->local_reads;
             for (i = 0u; i < seat_count; ++i) prev_seats[i] = ref->seats[seat_start + i];
         } else {
             if (is_watch) return 0u;
@@ -748,8 +747,7 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
             if (is_watch) break;
             return 0u;
         }
-        cur_reads = is_watch ? (sl->local_reads < sl->remote_reads ? sl->local_reads : sl->remote_reads)
-                             : sl->local_reads;
+        cur_reads = is_watch ? wnet_agreed_reads(sl->local_reads, sl->remote_reads) : sl->local_reads;
         reads_changed = cur_reads != prev_reads;
         for (i = 0u; i < seat_count; ++i) {
             if (!wnet_seat_equal(&sl->seats[seat_start + i], &prev_seats[i])) changed_seats |= 1u << i;

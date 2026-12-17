@@ -37,6 +37,7 @@ struct rt_wnet_header {
     uint32_t hook_ostick, replay_ostick, continue_ostick;
     uint32_t hook_ossystime, replay_ossystime, continue_ossystime;
     uint32_t hook_scfind, replay_scfind, continue_scfind;
+    uint32_t hook_asyncend, replay_asyncend, continue_asyncend;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -101,6 +102,39 @@ struct rt_wnet_di_slot {
  * retraces, picks the read, so both consoles make that update at the same
  * point in the game's code, and the time stays frame time. */
 #define WNET_CLOCK_SPIN_READS 1000u
+
+/* The game thread asking whether a background job is done (Super Mario
+ * Galaxy 2's FunctionAsyncExecutor::isEnd, polled every frame while its
+ * start-up archives load on another thread). How many updates the job takes
+ * depends on each console's spare time, so the real answer can turn true at
+ * different updates. Each job the game asks about gets a slot in the order it
+ * first asks, the same on every console as long as the answers match; this
+ * console marks the slot once it has seen the job done, the mark travels in
+ * the input (wnet_agreed_reads), and the answer is yes only at the update
+ * every console's mark has reached. A yes frees the slot; it is taken again
+ * only once the agreed marks show it clear, so an old mark can't answer for
+ * a new job. More jobs than slots wait for one to free. */
+#define WNET_ASYNC_SLOTS 8u
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                    int local_done, uint32_t agreed_mask) {
+    uint32_t i, slot = WNET_ASYNC_SLOTS, bit;
+    if (name == 0u) return local_done;
+    for (i = 0u; i < WNET_ASYNC_SLOTS; ++i) {
+        if (names[i] == name) {
+            slot = i;
+            break;
+        }
+        if (slot == WNET_ASYNC_SLOTS && names[i] == 0u && (agreed_mask & (1u << i)) == 0u) slot = i;
+    }
+    if (slot == WNET_ASYNC_SLOTS) return 0;
+    bit = 1u << slot;
+    names[slot] = name;
+    if (local_done) *local_mask |= bit;
+    if ((agreed_mask & bit) == 0u) return 0;
+    names[slot] = 0u;
+    *local_mask &= ~bit;
+    return 1;
+}
 
 /* A clock read with interrupts off that must stay real: the clock wrapper
  * (outer, the SDK's __OSGetSystemTime, which the alarm code calls), and the
@@ -218,6 +252,10 @@ struct rt_wnet_state {
      * interrupts off, which is the alarm code: the plain read it makes next
      * stays real too, as the alarm interrupt checks against the real clock. */
     uint32_t sys_inner;
+    /* The game's background jobs it asks about (wnet_async_answer), and
+     * which of them this console has seen done. */
+    uint32_t async_names[WNET_ASYNC_SLOTS];
+    uint32_t async_local;
     struct wnet_ckpt previous_local_ckpt;
     struct wnet_ckpt next_peer_ckpt;
     /* Filled by the loader from the final disc file table. Keep this last. */

@@ -38,6 +38,7 @@ int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
+uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t name);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
@@ -352,8 +353,7 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
      * watch-only console is sent that agreed count, never the players'
      * own counts, so anything else differs there while a load is in
      * flight and reports a false mismatch. */
-    const uint32_t agreed_reads = sl == 0 ? 0u
-                                : (sl->local_reads < sl->remote_reads ? sl->local_reads : sl->remote_reads);
+    const uint32_t agreed_reads = sl == 0 ? 0u : wnet_agreed_reads(sl->local_reads, sl->remote_reads);
     out->frame = frame;
     for (i = 0u; i < WNET_CKPT_WORDS; ++i) out->words[i] = 0u;
     for (i = 0u; i < 4u; ++i) {
@@ -611,7 +611,8 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
 
         wnet_sample_local(c, st, local_in);
-        (void)wnet_sync_record_local(&st->sync, target, local_in, st->local_reads_completed);
+        (void)wnet_sync_record_local(&st->sync, target, local_in,
+                                     (st->local_reads_completed & WNET_READS_MASK) | (st->async_local << 24));
 
         if (need_ckpt && !st->has_pending_local_ckpt && wnet_sync_frame_ready(&st->sync, frame)) {
             wnet_capture_checkpoint(c, st, frame);
@@ -694,8 +695,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             uint32_t min_reads;
             st->cur_slot = *ready_slot;
             wnet_notify_seats(c, st);
-            min_reads = st->cur_slot.local_reads < st->cur_slot.remote_reads ? st->cur_slot.local_reads
-                                                                             : st->cur_slot.remote_reads;
+            min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(st, min_reads);
         }
     }
@@ -1007,6 +1007,18 @@ int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer)
     if (out == 0 || !wnet_clock_value(c, &t, outer)) return 0;
     *out = wnet_clock_seed(c) + t;
     return 1;
+}
+
+/* The game thread asking whether a background job is done: the agreed
+ * answer (wnet_async_answer). Other threads, and netplay's own wait, get the
+ * game's answer. */
+uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t name) {
+    struct rt_wnet_state* st = wnet_st(c);
+    if (st == 0 || !st->initialized || st->in_wnet ||
+        *(const volatile uint32_t*)(uintptr_t)0x800000E4u != st->main_thread)
+        return done;
+    return (uint32_t)wnet_async_answer(st->async_names, &st->async_local, name, (int)done,
+                                       (st->cur_slot.local_reads & st->cur_slot.remote_reads) >> 24);
 }
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
