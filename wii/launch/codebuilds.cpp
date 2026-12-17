@@ -249,7 +249,17 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     // in it at an earlier start still holds (riftwii/vsdbuildcache.hpp).
     std::vector<VsdBuildCacheEntry> remembered;
     std::string remembered_text;
-    if (!g_relist_images.exchange(false)) ReadTextFile(kImageBuildsPath, remembered_text, kVsdBuildCacheMaxBytes);
+    if (g_relist_images.exchange(false)) {
+        // The old list goes first, so neither a failed look below nor a
+        // failed write leaves it to be used again (this look's USB part
+        // included).
+        struct stat st;
+        if (std::remove(kImageBuildsPath) != 0 && stat(kImageBuildsPath, &st) == 0)
+            logf("Code builds: %s could not be deleted, so it may be used again until the next look that writes it\n",
+                 kImageBuildsPath);
+    } else {
+        ReadTextFile(kImageBuildsPath, remembered_text, kVsdBuildCacheMaxBytes);
+    }
     if (!remembered_text.empty() && !parse_vsd_build_cache(remembered_text, remembered))
         logf("Code builds: %s could not be read, so every virtual SD card is looked in\n", kImageBuildsPath);
     std::vector<VsdBuildCacheEntry> now;
