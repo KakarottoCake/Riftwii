@@ -1046,7 +1046,8 @@ Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
 Home. For a channel GameTDB's title list does not name, RiftWii reads its
 program to tell, and keeps the answer in `sd:/riftwii/channelchecks.txt`
 so the next start does not read it again while the channel is the same.
-**Settings > Drives > Look for games again** checks every channel afresh.
+**Settings > Drives > Look for games again** checks every unlisted
+channel afresh.
 
 A channel game has a page like any game: **Play**, **Cheats**,
 **Options** (the picture, language and the other game settings),
