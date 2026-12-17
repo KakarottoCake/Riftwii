@@ -446,7 +446,13 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     // last, so a layout on the card means its set is whole. A copy that stops
     // partway leaves gestures without a layout, which no launch reads.
     if (!remove_set()) {
-        error = "RiiFS: can't remove the old controls from the card under " + root + "; they stay in use";
+        // Said only when the old layout is still there: once it's gone, so
+        // is the set (CodeRabbit CLI).
+        std::uint64_t size = 0;
+        bool still = false;
+        const bool known = local.file_size(set_layout, size, still);
+        error = "RiiFS: can't remove the old controls from the card under " + root +
+                (known && still ? "; they stay in use" : "; the game starts without them");
         return false;
     }
     bool ok = true;
