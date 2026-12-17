@@ -16,12 +16,13 @@ constexpr const char* kFirstLine = "vsdbuilds 1";
 constexpr const char* kLastLineStart = "end ";
 constexpr const char* kFolder = "sd:/riftwii/";
 constexpr std::size_t kMaxImageName = 64;  // as the menu lists them (wii/hooks/vsdimage.cpp)
-constexpr std::size_t kMaxGctPath = 512;
+// A top folder's long name (255 characters, up to three bytes each in
+// UTF-8), "codes" and the code file's own name.
+constexpr std::size_t kMaxGctPath = 1024;
 // "<20 digits>:<20 digits>" for each part, and the commas between them.
 constexpr std::size_t kMaxStamp = kMaxVsdParts * 42;
 constexpr std::size_t kMaxLine =
     std::char_traits<char>::length(kFolder) + kMaxImageName + 1 + kMaxStamp + kVsdBuildCacheMaxBuilds * (1 + kMaxGctPath);
-constexpr std::size_t kMaxText = 2 * 1024 * 1024;
 
 bool has_control_character(const std::string& text) {
     for (const char c : text) {
@@ -163,10 +164,13 @@ std::string serialize_vsd_build_cache(const std::vector<VsdBuildCacheEntry>& ent
     std::size_t kept = 0;
     std::size_t bytes = std::strlen(kFirstLine) + 1 + std::strlen(kLastLineStart) + 3;
     for (const VsdBuildCacheEntry& entry : entries) {
-        if (kept == kVsdBuildCacheMaxImages || !valid_entry(entry)) continue;
+        if (kept == kVsdBuildCacheMaxImages) break;
+        if (!valid_entry(entry)) continue;
+        std::size_t line = entry.location.size() + 1 + entry.stamp.size() + 1;
+        for (const std::string& gct : entry.gcts) line += 1 + gct.size();
+        if (bytes + line > kVsdBuildCacheMaxBytes) break;
+        bytes += line;
         ++kept;
-        bytes += entry.location.size() + 1 + entry.stamp.size() + 1;
-        for (const std::string& gct : entry.gcts) bytes += 1 + gct.size();
     }
     std::string text;
     if (!try_reserve(text, bytes)) return std::string();
@@ -192,7 +196,7 @@ std::string serialize_vsd_build_cache(const std::vector<VsdBuildCacheEntry>& ent
 
 bool parse_vsd_build_cache(const std::string& text, std::vector<VsdBuildCacheEntry>& out) {
     out.clear();
-    if (text.size() > kMaxText) return false;
+    if (text.size() > kVsdBuildCacheMaxBytes) return false;
     std::vector<VsdBuildCacheEntry> entries;
     std::size_t start = 0;
     bool first = true;

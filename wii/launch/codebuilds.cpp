@@ -249,7 +249,7 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     // in it at an earlier start still holds (riftwii/vsdbuildcache.hpp).
     std::vector<VsdBuildCacheEntry> remembered;
     std::string remembered_text;
-    if (!g_relist_images.exchange(false)) ReadTextFile(kImageBuildsPath, remembered_text);
+    if (!g_relist_images.exchange(false)) ReadTextFile(kImageBuildsPath, remembered_text, kVsdBuildCacheMaxBytes);
     if (!remembered_text.empty() && !parse_vsd_build_cache(remembered_text, remembered))
         logf("Code builds: %s could not be read, so every virtual SD card is looked in\n", kImageBuildsPath);
     std::vector<VsdBuildCacheEntry> now;

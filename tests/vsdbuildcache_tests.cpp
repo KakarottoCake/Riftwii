@@ -130,6 +130,34 @@ static void UnsafeEntriesLeftOut() {
     CHECK(read.size() == riftwii::kVsdBuildCacheMaxImages);
 }
 
+static void ByteLimitHonored() {
+    // 32 images, each with 32 builds in a long folder: far past the limit.
+    std::vector<VsdBuildCacheEntry> big;
+    const std::string folder(250, 'x');
+    for (std::size_t i = 0; i < riftwii::kVsdBuildCacheMaxImages; ++i) {
+        VsdBuildCacheEntry e;
+        e.location = "sd:/riftwii/image" + std::to_string(i) + ".raw";
+        e.stamp = riftwii::vsd_build_cache_file_stamp(1, 1);
+        e.gcts.assign(riftwii::kVsdBuildCacheMaxBuilds, folder + "/codes/RSBE01.gct");
+        big.push_back(e);
+    }
+    const std::string text = riftwii::serialize_vsd_build_cache(big);
+    CHECK(!text.empty() && text.size() <= riftwii::kVsdBuildCacheMaxBytes);
+    std::vector<VsdBuildCacheEntry> read;
+    CHECK(riftwii::parse_vsd_build_cache(text, read));
+    CHECK(!read.empty() && read.size() < big.size());
+    CHECK(read.front().location == big.front().location);  // the first ones are kept
+
+    // A long folder name in UTF-8 (255 characters of three bytes) still fits.
+    VsdBuildCacheEntry wide = Sample()[0];
+    std::string name;
+    for (int i = 0; i < 255; ++i) name += "\xE3\x81\x82";
+    wide.gcts = {name + "/codes/RSBE01.gct"};
+    std::vector<VsdBuildCacheEntry> one = {wide};
+    CHECK(riftwii::parse_vsd_build_cache(riftwii::serialize_vsd_build_cache(one), read));
+    CHECK(read.size() == 1 && read[0].gcts == wide.gcts);
+}
+
 static void DamagedFilesGiveNothing() {
     const std::string good = riftwii::serialize_vsd_build_cache(Sample());
     std::vector<VsdBuildCacheEntry> read;
@@ -153,6 +181,7 @@ int main() {
     RoundTrip();
     OnlyAnUnchangedImageMatches();
     UnsafeEntriesLeftOut();
+    ByteLimitHonored();
     DamagedFilesGiveNothing();
     if (failures == 0) std::cout << "vsdbuildcache tests passed\n";
     return failures == 0 ? 0 : 1;
