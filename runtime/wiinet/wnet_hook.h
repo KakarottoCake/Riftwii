@@ -104,7 +104,7 @@ struct rt_wnet_di_slot {
 #define WNET_CLOCK_SPIN_READS 1000u
 
 /* The game thread asking whether a background job is done (Super Mario
- * Galaxy 2's FunctionAsyncExecutor::isEnd, polled every frame while its
+ * Galaxy 1 and 2's FunctionAsyncExecutor::isEnd, polled every frame while its
  * start-up archives load on another thread). How many updates the job takes
  * depends on each console's spare time, so the real answer can turn true at
  * different updates. Each job the game asks about gets a slot in the order it

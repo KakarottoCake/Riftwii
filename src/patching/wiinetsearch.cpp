@@ -369,6 +369,38 @@ std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
     return 0;
 }
 
+std::uint32_t find_async_exec_is_end(const std::vector<CodeRange>& text) {
+    // FunctionAsyncExecutor::isEnd(const char* name) in Super Mario Galaxy
+    // and Super Mario Galaxy 2 (the same code in both, apart from call
+    // targets and one global's address): lock the executor's mutex, walk its
+    // job list (count at this+0x40C, entries from this+0xC) comparing each
+    // job's name, unlock, and return the job's done byte (+0xC). Every word
+    // must match except the calls and the mutex address, which must be the
+    // same global both times it is loaded.
+    static const std::uint32_t kWords[] = {
+        0x9421FFE0u, 0x7C0802A6u, 0x90010024u, 0x39610020u, 0x48000001u, 0x3CA00000u, 0x7C7E1B78u, 0x7C9D2378u,
+        0x38650000u, 0x48000001u, 0x801E040Cu, 0x3BFE000Cu, 0x5400103Au, 0x7C7E0214u, 0x3BC3000Cu, 0x48000008u,
+        0x3BFF0004u, 0x7C1FF040u, 0x41820020u, 0x807F0000u, 0x7FA4EB78u, 0x80630008u, 0x48000001u, 0x7C600034u,
+        0x5400D97Fu, 0x4182FFDCu, 0x3C600000u, 0x83DF0000u, 0x38630000u, 0x48000001u, 0x887E000Cu, 0x39610020u,
+        0x48000001u, 0x80010024u, 0x7C0803A6u, 0x38210020u, 0x4E800020u};
+    constexpr std::size_t kCount = sizeof(kWords) / sizeof(kWords[0]);
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + kCount * 4u <= r.size; off += 4) {
+            std::uint32_t w[kCount];
+            bool same = true;
+            for (std::size_t i = 0; i < kCount && same; ++i) {
+                read_u32(r, off + i * 4u, w[i]);
+                const bool address = i == 5 || i == 8 || i == 26 || i == 28;  // lis/addi of the mutex
+                const std::uint32_t mask = is_bl(kWords[i]) ? 0xFC000003u : address ? 0xFFFF0000u : 0xFFFFFFFFu;
+                same = (w[i] & mask) == kWords[i];
+            }
+            if (same && (w[5] & 0xFFFFu) == (w[26] & 0xFFFFu) && (w[8] & 0xFFFFu) == (w[28] & 0xFFFFu))
+                return r.address + static_cast<std::uint32_t>(off);
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
@@ -383,6 +415,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13);
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
+    out.async_exec_is_end = find_async_exec_is_end(text);
     return out;
 }
 

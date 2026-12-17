@@ -44,6 +44,31 @@ void test_agreed_reads() {
 
 // A background job is done only at the update both consoles' marks agree on;
 // a freed slot isn't taken again while the agreed marks still show it.
+// Super Mario Galaxy's (USA) FunctionAsyncExecutor::isEnd, as loaded at
+// 0x80399280: found by its pattern; a different mutex address on the unlock,
+// or a changed word, is not it.
+void test_async_exec_is_end_search() {
+    static const uint32_t kG1[] = {
+        0x9421ffe0u, 0x7c0802a6u, 0x90010024u, 0x39610020u, 0x4817e2a9u, 0x3ca0805fu, 0x7c7e1b78u, 0x7c9d2378u,
+        0x38656998u, 0x481101c9u, 0x801e040cu, 0x3bfe000cu, 0x5400103au, 0x7c7e0214u, 0x3bc3000cu, 0x48000008u,
+        0x3bff0004u, 0x7c1ff040u, 0x41820020u, 0x807f0000u, 0x7fa4eb78u, 0x80630008u, 0x480641c5u, 0x7c600034u,
+        0x5400d97fu, 0x4182ffdcu, 0x3c60805fu, 0x83df0000u, 0x38636998u, 0x48110255u, 0x887e000cu, 0x39610020u,
+        0x4817e285u, 0x80010024u, 0x7c0803a6u, 0x38210020u, 0x4e800020u};
+    const uint32_t base = 0x80399200u;
+    std::vector<uint8_t> code(0x200, 0);
+    auto put = [&](uint32_t off, uint32_t w) {
+        code[off] = uint8_t(w >> 24); code[off + 1] = uint8_t(w >> 16); code[off + 2] = uint8_t(w >> 8); code[off + 3] = uint8_t(w);
+    };
+    for (uint32_t i = 0; i < sizeof(kG1) / 4u; ++i) put(0x80u + i * 4u, kG1[i]);
+    std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
+    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0x80399280u);
+    put(0x80u + 28u * 4u, 0x38636990u); /* unlock loads another global */
+    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0u);
+    put(0x80u + 28u * 4u, 0x38636998u);
+    put(0x80u + 10u * 4u, 0x801e0410u); /* another count offset */
+    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0u);
+}
+
 void test_async_answer() {
     uint32_t names[WNET_ASYNC_SLOTS] = {};
     uint32_t local = 0;
@@ -907,6 +932,7 @@ int main() {
     test_controller_sweep();
     test_agreed_reads();
     test_async_answer();
+    test_async_exec_is_end_search();
     test_clock_alarm_read();
     test_clock_spin_and_frame_time();
     test_setup_config();
