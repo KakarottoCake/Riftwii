@@ -448,15 +448,20 @@ struct NetControls {
     std::string gestures;
 };
 
-// The gestures a layout of `text` names for any Wii controller form, the
-// player's own layout over it, as the launch reads them (the form may not be
-// settled when the copy runs: a launch from the disc page copies first).
+// The gestures a layout of `text` names for any Wii controller form (the
+// form may not be settled when the copy runs: a launch from the disc page
+// copies first): the pack's own, and those with the player's own layout over
+// it, as the launch reads them. The pack's own are kept whatever the
+// player's layout does, so changing or dropping it offline still finds them
+// (CodeRabbit on GitHub, 17 Dec).
 std::vector<std::string> controls_gesture_names(const std::string& game_id, const std::string& text) {
     std::vector<std::string> names;
     std::set<std::string> seen;
-    for (const GcShape shape : {GcShape::Classic, GcShape::Nunchuk, GcShape::Sideways, GcShape::Pointing}) {
-        for (const std::string& name : PadLayoutGestureNames(game_id, shape, text))
-            if (seen.insert(name).second) names.push_back(name);
+    for (const std::string& id : {std::string(), game_id}) {  // no ID: no player's layout
+        for (const GcShape shape : {GcShape::Classic, GcShape::Nunchuk, GcShape::Sideways, GcShape::Pointing}) {
+            for (const std::string& name : PadLayoutGestureNames(id, shape, text))
+                if (seen.insert(name).second) names.push_back(name);
+        }
     }
     return names;
 }
@@ -472,7 +477,7 @@ bool copy_network_controls(riifs::Client& client, riifs::LocalStore& card, const
     request.gestures = controls.gestures;
     request.layout_cap = kPadLayoutCap;
     request.gesture_cap = kGestureFileCap;
-    request.max_gestures = 4 * kGcLayoutGestures;  // each Wii form's, at most
+    request.max_gestures = 8 * kGcLayoutGestures;  // each Wii form's, the pack's and the player's, at most
     request.names = [&](const std::string& text) { return controls_gesture_names(game_id, text); };
     riifs::ControlsResult result;
     std::string error;

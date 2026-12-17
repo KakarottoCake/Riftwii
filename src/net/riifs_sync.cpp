@@ -394,11 +394,22 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     // layouts beside one gestures folder on the PC never share a card copy
     // (CodeRabbit on GitHub, 17 Dec).
     const std::string set = root + layout;
+    const std::string set_layout = set + "/" + kControlsLayoutName;
+    // A set goes layout first: if that can't be removed, the rest stays as
+    // it was, whole; once it's gone, no launch reads what's left (CodeRabbit
+    // on GitHub, 17 Dec). A file where the set's folder goes (an earlier
+    // copy's layout) goes as well.
+    const auto remove_set = [&]() {
+        std::uint64_t size = 0;
+        bool exists = false;
+        if (!local.file_size(set_layout, size, exists)) return false;
+        return (!exists || local.remove(set_layout)) && local.remove(set);
+    };
     if (missing) {
         // Withdrawn on the PC: the folder is the controls', so the card's
         // set goes too, and the launch uses the built-in mapping.
         result.layout_missing = true;
-        if (local.remove(set)) return true;
+        if (remove_set()) return true;
         error = "RiiFS: can't remove the layout the PC no longer has from " + root;
         return false;
     }
@@ -434,12 +445,16 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     // PC no longer has, doesn't stay behind; then the gestures; the layout
     // last, so a layout on the card means its set is whole. A copy that stops
     // partway leaves gestures without a layout, which no launch reads.
-    bool ok = local.remove(set);
+    if (!remove_set()) {
+        error = "RiiFS: can't remove the old controls from the card under " + root + "; they stay in use";
+        return false;
+    }
+    bool ok = true;
     for (std::size_t i = 0; ok && i < got.size(); ++i) {
         ok = write_whole(local, set + "/gestures/" + got[i].first + ".txt", got[i].second);
         if (ok) ++result.gestures;
     }
-    ok = ok && write_whole(local, set + "/" + kControlsLayoutName, text);
+    ok = ok && write_whole(local, set_layout, text);
     if (!ok) {
         local.remove(set);
         result.gestures = 0;

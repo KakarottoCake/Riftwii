@@ -315,6 +315,7 @@ public:
         return true;
     }
     bool remove(const std::string& path) override {
+        if (!remove_fails.empty() && fold(path) == fold(remove_fails)) return false;
         const std::string p = fold(path);
         const std::string prefix = p + "/";
         files.erase(p);
@@ -333,6 +334,7 @@ public:
     bool has(const std::string& path) { return files.count(fold(path)) != 0; }
     std::string list_fails;   // a folder whose listing fails
     std::string begin_fails;  // a file that can't be created
+    std::string remove_fails; // a path that can't be removed
 
 private:
     std::string open_;
@@ -749,6 +751,15 @@ static void TestControls() {
     EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
     EXPECT_FALSE(card.has(root + "/pad/other.txt/gestures/lob.txt"));
     card.begin_fails.clear();
+    // An old layout the card can't remove fails the copy and leaves its set
+    // whole, still in use (CodeRabbit on GitHub, 17 Dec).
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    server.files["/pad/other.txt"] = bytes("swing forehand\n");
+    card.remove_fails = root + "/pad/other.txt/layout.txt";
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    EXPECT_EQ(card.text(root + "/pad/other.txt/layout.txt"), "lob lob\n");
+    EXPECT_TRUE(card.has(root + "/pad/other.txt/gestures/lob.txt"));
+    card.remove_fails.clear();
     // A file where the set's folder goes (an earlier copy's layout) is
     // replaced by the set.
     card.remove(root + "/pad/layout.txt");
