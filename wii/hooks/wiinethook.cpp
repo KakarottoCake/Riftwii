@@ -148,13 +148,19 @@ void open_wiinet_port_map(const WiinetConfig& cfg, PortMap& mapping) {
     ProgressNote(message.c_str(), english.c_str());
 }
 
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size given here straight through (only net_bind fixes
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
 void send_to_addr(s32 sock, std::uint32_t ip, std::uint16_t port, const void* data, std::size_t size) {
     if (ip == 0 || port == 0) return;
     sockaddr_in dst{};
     dst.sin_family = AF_INET;
     dst.sin_port = htons(port);
     dst.sin_addr.s_addr = htonl(ip);
-    net_sendto(sock, data, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
+    net_sendto(sock, data, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&dst), kIosAddressSize);
 }
 
 void send_to_watcher(s32 sock, const WiinetWatcherSlot& w, const void* data, std::size_t size) {
@@ -243,16 +249,16 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         const std::uint32_t now_tb = read_tb32();
         if (static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 4u) {
             net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
-                       reinterpret_cast<sockaddr*>(&host_addr), sizeof(host_addr));
+                       reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
             SetupPacket hello{};
             hello.role = WNET_ROLE_WATCH;
             hello.phase = 1;
             encode_setup(hello, tx);
-            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), sizeof(host_addr));
+            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
             last_send_tb = now_tb;
         }
         sockaddr_in from{};
-        socklen_t flen = sizeof(from);
+        socklen_t flen = kIosAddressSize;
         const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (got > 0 && from.sin_addr.s_addr == host_addr.sin_addr.s_addr) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error);
@@ -260,7 +266,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
                 net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
-                           reinterpret_cast<sockaddr*>(&host_addr), sizeof(host_addr));
+                           reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 IOS_Close(net_fd);
                 net_close(sock);
                 logf("Wii netplay: refused: %s\n", error.c_str());
@@ -279,7 +285,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
                     ack.phase = 2;
                     ack.echo_ts = rp.echo_ts;
                     encode_setup(ack, tx);
-                    net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), sizeof(host_addr));
+                    net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 } else if (rp.phase == 3) {
                     total_players = rp.total_players;
                     agreed_delay = rp.delay;
@@ -451,7 +457,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     std::uint32_t last_packs_tb = start_tb - kTicksPerSec;
     auto send_packs = [&]() {
         net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
-                   reinterpret_cast<sockaddr*>(&peer_addr), sizeof(peer_addr));
+                   reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
     };
 
     for (;;) {
@@ -473,11 +479,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             last_packs_tb = now_tb;
         }
         sockaddr_in from{};
-        socklen_t flen = sizeof(from);
+        socklen_t flen = kIosAddressSize;
         if (cfg.role == WNET_ROLE_HOST &&
             static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 40u) {
             encode_setup(host_sp, tx);
-            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), sizeof(peer_addr));
+            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
             send_watchers_setup(sock, watchers, packs, host_sp);
             last_send_tb = now_tb;
         }
@@ -561,7 +567,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         ack.phase = 2;
                         ack.echo_ts = rp.echo_ts;
                         encode_setup(ack, tx);
-                        net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), sizeof(peer_addr));
+                        net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                     } else if (rp.phase == 3) {
                         handshaked = true;
                         break;
@@ -599,7 +605,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 go.seed_hi = static_cast<std::uint32_t>(agreed_seed >> 32);
                 go.seed_lo = static_cast<std::uint32_t>(agreed_seed);
                 encode_setup(go, tx);
-                net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), sizeof(peer_addr));
+                net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                 for (unsigned wi = 0; wi < WNET_MAX_WATCHERS; ++wi) {
                     if (watchers[wi].active && watchers[wi].packs_ok && watchers[wi].phase2) {
                         send_to_watcher(sock, watchers[wi], tx, sizeof(tx));

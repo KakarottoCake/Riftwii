@@ -16,6 +16,12 @@
 namespace riftwii::wii {
 namespace {
 
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size given here straight through (only net_bind fixes
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
 class Datagram {
 public:
     Datagram() {
@@ -34,17 +40,17 @@ public:
         if (socket_ < 0) return false;
         sockaddr_in dest{};
         dest.sin_family = AF_INET;
-        dest.sin_len = sizeof(dest);
+        dest.sin_len = kIosAddressSize;
         dest.sin_addr.s_addr = htonl(ip);
         dest.sin_port = htons(port);
-        return net_sendto(socket_, data, size, 0, reinterpret_cast<sockaddr*>(&dest), sizeof(dest)) ==
+        return net_sendto(socket_, data, size, 0, reinterpret_cast<sockaddr*>(&dest), kIosAddressSize) ==
                static_cast<int>(size);
     }
     int receive(std::uint32_t gateway, unsigned port, void* data, unsigned capacity, unsigned timeout) {
         const auto start = gettime();
         for (unsigned attempts = 0; attempts < 300 && diff_msec(start, gettime()) < timeout; ++attempts) {
             sockaddr_in from{};
-            socklen_t length = sizeof(from);
+            socklen_t length = kIosAddressSize;
             const int got = net_recvfrom(socket_, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
             if (got > 0 && static_cast<unsigned>(got) < capacity && ntohl(from.sin_addr.s_addr) == gateway &&
                 (!port || ntohs(from.sin_port) == port)) return got;
@@ -59,7 +65,7 @@ public:
         char reply[2049];
         while (diff_msec(start, gettime()) < window_ms) {
             sockaddr_in from{};
-            socklen_t length = sizeof(from);
+            socklen_t length = kIosAddressSize;
             const int got = net_recvfrom(socket_, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &length);
             if (got > 0) {
                 if (!found && static_cast<unsigned>(got) < sizeof(reply) &&

@@ -307,6 +307,12 @@ void show_seats(unsigned first, unsigned count) {
 // A request names the first missing byte. Send a small burst so a full
 // card doesn't need one round trip per chunk. After loss or reordering
 // the guest retries from the first gap, without buffering later chunks.
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size given here straight through (only net_bind fixes
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     if (!active_launch || !active_packs) return 0;
     const auto& launch = *active_launch;
@@ -328,12 +334,12 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     for (unsigned index = 0; index < settings.links; ++index) {
         auto& address = partners[index].address;
         address.sin_family = AF_INET;
-        address.sin_len = sizeof(address);
+        address.sin_len = kIosAddressSize;
         address.sin_port = htons(settings.peers[index].port);
         address.sin_addr.s_addr = htonl(settings.peers[index].ip);
     }
     auto send = [&](const auto& packet, unsigned size, sockaddr_in& address) {
-        net_sendto(launch.bba_socket, &packet, size, 0, reinterpret_cast<sockaddr*>(&address), sizeof(address));
+        net_sendto(launch.bba_socket, &packet, size, 0, reinterpret_cast<sockaddr*>(&address), kIosAddressSize);
     };
     struct Packet {
         uint32_t magic = 0x52574241;
@@ -390,7 +396,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     unsigned packs_matched = 0;
     auto send_packs = [&](sockaddr_in& address) {
         net_sendto(launch.bba_socket, packs.datagram.data(), packs.datagram.size(), 0,
-                   reinterpret_cast<sockaddr*>(&address), sizeof(address));
+                   reinterpret_cast<sockaddr*>(&address), kIosAddressSize);
     };
     uint8_t raw[kNetPackBytes];
     static_assert(sizeof(raw) >= sizeof(incoming));
@@ -417,7 +423,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             sent = gettime();
         }
         sockaddr_in from{};
-        socklen_t length = sizeof(from);
+        socklen_t length = kIosAddressSize;
         const int got = net_recvfrom(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from), &length);
         // A pack list (riftwii/netplaypacks.hpp) or a setup packet; both
         // carry the sender's port.
@@ -726,7 +732,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
     // for one fails on a real Wii (Dolphin accepts it).
 
     sockaddr_in bind_addr{};
-    bind_addr.sin_len = sizeof(bind_addr);
+    bind_addr.sin_len = kIosAddressSize;
     bind_addr.sin_family = AF_INET;
     bind_addr.sin_port = htons(static_cast<u16>(test_settings.port));
     bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -957,7 +963,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     (void)net_setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
     sockaddr_in bind_addr{};
-    bind_addr.sin_len = sizeof(bind_addr);
+    bind_addr.sin_len = kIosAddressSize;
     bind_addr.sin_family = AF_INET;
     bind_addr.sin_port = htons(static_cast<u16>(bind_port));
     bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
