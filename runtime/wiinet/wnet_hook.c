@@ -950,25 +950,28 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
-    uint32_t th, *reads, n = 0u, steps = 0u, msr;
+    uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
     uint64_t t = 0u;
     wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
-    /* Only the thread inside netplay's own code gets the real clock for
-     * that: another thread that runs while it waits on the network stays on
-     * the shared clock, so its clock never steps back. */
-    if ((st->in_wnet && th == st->wnet_thread) || st->in_sampler || (wnet_msr() & RT_WNET_MSR_EE) == 0u ||
+    /* Only the thread inside netplay's own code (the controller sampler
+     * runs there too) gets the real clock for that: another thread that runs
+     * while it waits on the network stays on the shared clock, so its clock
+     * never steps back. */
+    if ((st->in_wnet && th == st->wnet_thread) || (wnet_msr() & RT_WNET_MSR_EE) == 0u ||
         wnet_in_interrupt_context()) {
         return 0;
     }
     /* Interrupts off, so no thread switch splits taking a slot from
-     * counting the read. */
+     * counting the read, and the game thread is read once for both choices
+     * below (another thread's update could change it in between). */
     msr = wnet_irq_off();
+    game = st->main_thread;
     reads = wnet_pre_clock_reads(st->pre_clock, th, !st->gate_started);
     if (reads != 0) {
         steps = *reads;
-        if (!st->gate_started || th != st->main_thread) n = steps = ++*reads;
+        if (!st->gate_started || th != game) n = steps = ++*reads;
     }
     wnet_irq_restore(msr);
     if (st->gate_started) {
@@ -977,7 +980,7 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
          * above already keep out reads that couldn't wait for the retrace:
          * interrupts off (the retrace moves in an interrupt; Mario Party 8's
          * main loop keeps them off) and an interrupt's callback. */
-        if (st->initialized && !st->in_wnet && th == st->main_thread) {
+        if (st->initialized && !st->in_wnet && th == game) {
             if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
         } else if (n == 0u || !st->initialized) {
             return 0;
