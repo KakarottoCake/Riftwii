@@ -46,6 +46,12 @@ bool sd_volume_end_bytes(std::uint64_t& out, std::string& error) {
     return true;
 }
 
+bool sd_volume_start(std::uint64_t& lba, std::string& error) {
+    if (!ensure_mounted(error)) return false;
+    lba = g_volume.geometry().volume_lba;
+    return true;
+}
+
 bool read_sd_boot_sector(std::uint64_t& volume_lba, std::vector<std::uint8_t>& sector, std::string& error) {
     if (!ensure_mounted(error)) return false;
     volume_lba = g_volume.geometry().volume_lba;
