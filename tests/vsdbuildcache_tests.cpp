@@ -175,6 +175,10 @@ static void DamagedFilesGiveNothing() {
     CHECK(nothing("vsdbuilds 1\nsd:/riftwii/pm.raw\nend 1\n"));  // no stamp
     CHECK(nothing("vsdbuilds 1\nsd:/riftwii/pm.raw\t1:1\t\nend 1\n"));  // an empty code file path
     CHECK(nothing("vsdbuilds 1\nsd:/riftwii/pm.raw\t1:1\tcodes/RSBE01.gct\r\nend 1\n"));  // a carriage return
+    // A two-build entry cut inside its second build, with and without the
+    // rest of the file: nothing of the entry is kept, not even its first.
+    CHECK(nothing("vsdbuilds 1\nsd:/riftwii/pm.raw\t1:1\tcodes/RSBE01.gct\tcodes/RMG"));
+    CHECK(nothing("vsdbuilds 1\nsd:/riftwii/pm.raw\t1:1\tcodes/RSBE01.gct\tcodes/RMG\nend 1\n"));
 }
 
 int main() {

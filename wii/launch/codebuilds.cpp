@@ -60,9 +60,24 @@ std::string read_text(const std::string& path, std::size_t limit) {
     return std::string(bytes.begin(), bytes.end());
 }
 
+// Folder opens, listings and file checks that failed for a reason other
+// than the thing not being there (errno other than ENOENT or ENOTDIR): a
+// look inside an image with one is not remembered, as one with a failed
+// read is not.
+std::atomic<unsigned> g_look_failures{0};
+
+void note_look_failure() {
+    if (errno != 0 && errno != ENOENT && errno != ENOTDIR) ++g_look_failures;
+}
+
 bool is_dir(const std::string& path) {
     struct stat st;
-    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    errno = 0;
+    if (stat(path.c_str(), &st) != 0) {
+        note_look_failure();
+        return false;
+    }
+    return S_ISDIR(st.st_mode);
 }
 
 std::string lower(std::string s) {
@@ -81,14 +96,14 @@ std::string gct_game(const std::string& name) {
     return id;
 }
 
-// Listings that stopped on an error (readdir's errno other than ENOENT):
-// one inside an image is not remembered, as a failed read is not.
-std::atomic<unsigned> g_listings_cut_short{0};
-
 std::vector<std::string> entries(const std::string& dir) {
     std::vector<std::string> out;
+    errno = 0;
     DIR* d = opendir(dir.c_str());
-    if (!d) return out;
+    if (!d) {
+        note_look_failure();
+        return out;
+    }
     // readdir returns null at the end and on a read error alike; only errno
     // tells them apart. Cleared before each call, so a value left by an
     // earlier one counts for nothing.
@@ -100,7 +115,7 @@ std::vector<std::string> entries(const std::string& dir) {
         if (name.empty() || name[0] == '.') continue;  // also macOS's "._" copies
         out.push_back(name);
     }
-    if (errno != 0 && errno != ENOENT) ++g_listings_cut_short;
+    note_look_failure();
     closedir(d);
     std::sort(out.begin(), out.end());
     return out;
@@ -302,13 +317,13 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
             }
             ++mounted;
             const unsigned failed_before = VsdFailedReads();
-            const unsigned cut_before = g_listings_cut_short;
+            const unsigned look_failures_before = g_look_failures;
             std::vector<CodeBuildFile> found;
             scan(kVsdDrive, f.name, found);
             for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
             // A folder that could not be read lists as empty: what was found
             // is shown, but not remembered, and the next look tries again.
-            if (VsdFailedReads() != failed_before || g_listings_cut_short != cut_before) {
+            if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
                 logf("Code builds: some of %s could not be read, so its list is not kept for the next start\n",
                      f.location.c_str());
                 if (complete) *complete = false;
