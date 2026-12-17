@@ -474,6 +474,8 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     std::map<std::string, std::vector<riifs::SyncItem>> items;
     std::map<std::string, std::vector<std::string>> keep;
     std::map<std::string, std::vector<NetLayout>> layouts;
+    // Set for this launch before any copy (PrepareLaunchExtras runs first
+    // from the menu, headless launches and autorun alike).
     const LaunchExtras& extras = CurrentLaunchExtras();
     const bool standin_reads_layout = extras.gc_standin && !extras.gc_standin_gamecube;
     const DiscIdentity disc = PackIdentity(probe);
