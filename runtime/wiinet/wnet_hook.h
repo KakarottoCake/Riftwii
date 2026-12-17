@@ -113,7 +113,10 @@ struct rt_wnet_di_slot {
  * the input (wnet_agreed_reads), and the answer is yes only at the update
  * every console's mark has reached. A yes frees the slot; it is taken again
  * only once the agreed marks show it clear, so an old mark can't answer for
- * a new job. More jobs than slots wait for one to free. */
+ * a new job. More jobs than slots wait for one to free. Asking again about
+ * a job after its yes takes a slot again and waits one more agreement (one
+ * netplay delay). The answer also waits for this console's own job, which a
+ * watching console needs: its agreed marks are the players'. */
 #define WNET_ASYNC_SLOTS 8u
 static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
                                     int local_done, uint32_t agreed_mask) {
@@ -130,7 +133,7 @@ static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* 
     bit = 1u << slot;
     names[slot] = name;
     if (local_done) *local_mask |= bit;
-    if ((agreed_mask & bit) == 0u) return 0;
+    if ((agreed_mask & bit) == 0u || !local_done) return 0;
     names[slot] = 0u;
     *local_mask &= ~bit;
     return 1;
