@@ -1197,6 +1197,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
 | `sd:/riftwii/homelist.txt` | The games Home found the last time it read the drives, one a line (`src/data/homelist.cpp`). Home shows them at once at the next start and replaces each drive's as that drive is read again; rewritten only when the games changed. Safe to delete |
 | `sd:/riftwii/imagecache.txt` | The headers of Wii images without an ID in their name and GameCube images, matched by path, size and last-written time (`src/data/imagecache.cpp`). GameCube RVZ files are checked for playability every scan. Plain GameCube images are checked before hiding duplicates, choosing a game or starting it. Only changes to the list cause a write. Safe to delete |
+| `sd:/riftwii/channelchecks.txt` | For each channel on the Wii that GameTDB's title list does not name: whether it stays off Home and why, matched by its title ID and a digest of its TMD (`src/data/channelchecks.cpp`). Look for games again ignores it; only changes cause a write. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |
