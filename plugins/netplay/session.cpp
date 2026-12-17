@@ -177,6 +177,9 @@ void Session::start(uint32_t now) {
     // the host's Go, sent only once all of them did, so no console starts
     // the game alone.
     for (bool& answered : room.acknowledged) answered = false;
+    // Each start attempt has its own number, so a delayed packet from an
+    // earlier one cannot acknowledge, cancel or begin this one.
+    if (hosting) ++attempt;
     started = now;
     last_send = now - 1000;
     page = Page::Starting;
@@ -193,7 +196,17 @@ void Session::call_off(uint32_t now, const char* why) {
 
 void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     if (hosting) {
-        if (packet.type == Type::Hello && page == Page::Room) {
+        if (packet.type == Type::Hello && (page == Page::Room || page == Page::Starting)) {
+            if (page == Page::Starting) {
+                // An admitted member whose Welcome was lost can ask again;
+                // new members wait until startup ends.
+                const int admitted = room.find(sender.ip, sender.port);
+                if (admitted < 0) return;
+                Packet welcome = room.roster;
+                welcome.recipient = admitted;
+                send(welcome, Type::Welcome, sender);
+                return;
+            }
             const Reason reason = room.join(packet, sender.ip, sender.port, now);
             if (reason != Reason::Ok) {
                 packet.reason = reason;
@@ -214,7 +227,10 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
             // room that is still playable starts over from the room.
             if (page == Page::Starting) call_off(now, tr("A player left, so the game did not start."));
         }
-        if (packet.type == Type::Ack && page == Page::Starting) room.acknowledged[index] = true;
+        if (packet.type == Type::Ack && page == Page::Starting) {
+            room.seen[index] = now;
+            if (packet.echo.get() == attempt) room.acknowledged[index] = true;
+        }
         if (packet.type == Type::Pong && now - packet.echo.get() <= timeout_ms) {
             room.seen[index] = now;
             room.roster.members[index].ping.set(now - packet.echo.get());
@@ -241,7 +257,9 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     if (packet.type == Type::Leave) error = refusal(Reason::Ok);
     if (packet.type == Type::Ping) send(packet, Type::Pong, server);
     if (packet.type == Type::Roster) {
-        // A roster while waiting on Go: the host called the start off.
+        // A roster from this start attempt or a later one while waiting on
+        // Go means the host called the start off; an older one is stale.
+        if (packet.echo.get() < attempt) return;
         if (page == Page::Starting) {
             host().remove_path(path);
             page = Page::Room;
@@ -249,13 +267,15 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         if (page == Page::Room) room.roster = packet;
     }
     if (packet.type == Type::Start && playable(packet)) {
-        if (page == Page::Room) {
+        const uint32_t start_attempt = packet.echo.get();
+        if (page == Page::Room && start_attempt > attempt) {
+            attempt = start_attempt;
             room.roster = packet;
             start(now);
         }
-        if (page == Page::Starting) send(room.roster, Type::Ack, server);
+        if (page == Page::Starting && start_attempt == attempt) send(room.roster, Type::Ack, server);
     }
-    if (packet.type == Type::Go && page == Page::Starting) {
+    if (packet.type == Type::Go && page == Page::Starting && packet.echo.get() == attempt) {
         page = Page::Ready;
         started = now;
     }
@@ -296,6 +316,7 @@ void Session::pump(uint32_t now) {
         if (hosting && now - last_send >= 120) {
             last_send = now;
             Packet message = room.roster;
+            message.echo.set(attempt);
             for (unsigned index = 1; index < message.count; ++index) {
                 const auto& member = message.members[index];
                 message.recipient = index;
@@ -327,13 +348,16 @@ void Session::pump(uint32_t now) {
     if (now - last_send < (starting ? 120u : 650u)) return;
     last_send = now;
     Packet message = room.roster;
-    message.echo.set(now);
     for (unsigned index = 1; index < message.count; ++index) {
         const auto& member = message.members[index];
         Endpoint target{member.ip.get(), static_cast<uint16_t>(member.port.get())};
         message.recipient = index;
+        message.echo.set(attempt);
         send(message, starting ? Type::Start : Type::Roster, target);
-        if (!starting) send(message, Type::Ping, target);
+        if (!starting) {
+            message.echo.set(now);
+            send(message, Type::Ping, target);
+        }
     }
     if (!starting) {
         Packet notice = identity;

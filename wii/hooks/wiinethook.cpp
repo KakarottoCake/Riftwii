@@ -22,6 +22,7 @@
 #include "progress.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/mempatch.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wiinetsearch.hpp"
@@ -66,7 +67,9 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
 
 bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
     if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
+    // The uncached alias is the same memory: compare where the write lands.
+    const std::uint64_t at = memory_patch_target(p);
+    return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
 }
 
 bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target) {
@@ -161,6 +164,41 @@ void open_wiinet_port_map(const WiinetConfig& cfg, PortMap& mapping) {
 // it), and Dolphin doesn't check, so this only failed on real consoles.
 constexpr socklen_t kIosAddressSize = 8;
 
+bool same_endpoint(const sockaddr_in& from, const sockaddr_in& peer) {
+    return from.sin_addr.s_addr == peer.sin_addr.s_addr && from.sin_port == peer.sin_port;
+}
+
+// The host repeats the final settings until the guest echoes them. Keep
+// the guest available briefly to answer retries if its first reply is lost.
+bool confirm_setup(s32 sock, sockaddr_in& peer, SetupPacket final, bool hosting) {
+    const std::uint32_t start = read_tb32();
+    const std::uint32_t timeout = hosting ? 3u * kTicksPerSec : kTicksPerSec / 2u;
+    std::uint32_t last_send = start - kTicksPerSec;
+    std::uint8_t tx[24], rx[kNetPackBytes];
+    if (!hosting) {
+        final.role = WNET_ROLE_GUEST;
+        final.phase = 4;
+    }
+    encode_setup(final, tx);
+    while (static_cast<std::uint32_t>(read_tb32() - start) < timeout) {
+        const auto now = read_tb32();
+        if (static_cast<std::uint32_t>(now - last_send) >= kTicksPerSec / 20u) {
+            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer), kIosAddressSize);
+            last_send = now;
+        }
+        sockaddr_in from{};
+        socklen_t size = kIosAddressSize;
+        const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &size);
+        if (hosting && got == 24 && same_endpoint(from, peer) && rx[5] == WNET_ROLE_GUEST && rx[11] == 4) {
+            rx[5] = WNET_ROLE_HOST;
+            rx[11] = 3;
+            if (std::memcmp(rx, tx, sizeof(tx)) == 0) return true;
+        }
+        if (got <= 0) usleep(5000);
+    }
+    return !hosting;
+}
+
 void send_to_addr(s32 sock, std::uint32_t ip, std::uint16_t port, const void* data, std::size_t size) {
     if (ip == 0 || port == 0) return;
     sockaddr_in dst{};
@@ -252,7 +290,8 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
     const std::uint32_t start_tb = read_tb32();
     std::uint32_t last_send_tb = start_tb - kTicksPerSec;
 
-    for (int iter = 0; iter < 3000; ++iter) {
+    // Allow the player's full wait plus the host's five seconds for watchers.
+    while (static_cast<std::uint32_t>(read_tb32() - start_tb) < (kPeerWaitSeconds + 6u) * kTicksPerSec) {
         const std::uint32_t now_tb = read_tb32();
         if (static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 4u) {
             net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
@@ -267,7 +306,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         sockaddr_in from{};
         socklen_t flen = kIosAddressSize;
         const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
-        if (got > 0 && from.sin_addr.s_addr == host_addr.sin_addr.s_addr) {
+        if (got > 0 && same_endpoint(from, host_addr)) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error);
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
@@ -366,7 +405,12 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     std::size_t got = 0;
     while ((got = std::fread(chunk, 1, sizeof(chunk), file)) > 0 && text.size() <= kMaxSettingsBytes)
         text.append(chunk, got);
+    const bool failed = std::ferror(file) != 0;
     std::fclose(file);
+    if (failed) {
+        error = "Could not read all of sd:/riftwii/netplay.txt.";
+        return false;
+    }
     if (text.size() > kMaxSettingsBytes) {
         error = "sd:/riftwii/netplay.txt is too big to be a netplay settings file";
         return false;
@@ -435,7 +479,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
      * game that seeds its random numbers from the clock doesn't replay the
      * same ones every time. The guest takes the host's value. */
     const std::uint64_t host_seed = gettime() & 0x7FFFFFFFull;
-    const std::uint8_t agreed_flags =
+    std::uint8_t agreed_flags =
         (cfg.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) | (cfg.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) |
         (cfg.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
 
@@ -508,8 +552,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             usleep(10000);
             continue;
         }
-        if (got > 0 && from.sin_addr.s_addr == peer_addr.sin_addr.s_addr &&
-            ((cfg.peer_ip >> 24) != 127u || from.sin_port == 0 || from.sin_port == peer_addr.sin_port)) {
+        const bool from_peer = got > 0 && same_endpoint(from, peer_addr);
+        if (from_peer) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), who, error);
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
@@ -529,7 +573,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             }
         }
         SetupPacket rp{};
-        if (got >= 24 && decode_setup(rx, static_cast<std::size_t>(got), rp)) {
+        if (from_peer && got == 24 && decode_setup(rx, static_cast<std::size_t>(got), rp)) {
             if (cfg.role == WNET_ROLE_HOST) {
                 if (rp.role == WNET_ROLE_GUEST && rp.phase == 2) {
                     if (!wiinet_seats_match(cfg, rp.local_count, rp.total_players)) {
@@ -564,8 +608,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                     error = "Wii netplay: player counts do not match between consoles";
                     return false;
                 }
-                // Answered only once the host's list matched this one: the
-                // host agrees on the answer and sends phase 3 only a few times.
+                // Answer only after the host's list matched this one.
                 if (packs_ok) {
                     peer_local = rp.local_count;
                     agreed_seed = (static_cast<std::uint64_t>(rp.seed_hi) << 32) | rp.seed_lo;
@@ -584,7 +627,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         encode_setup(ack, tx);
                         net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                     } else if (rp.phase == 3) {
-                        handshaked = true;
+                        agreed_flags = rp.flags;
+                        handshaked = confirm_setup(sock, peer_addr, rp, false);
                         break;
                     }
                 }
@@ -604,11 +648,12 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             agreed_delay = wiinet_delay(cfg, rtt_ms);
             if (agreed_delay >= 8u && agreed_batch > agreed_delay - 1u) {
                 agreed_batch = agreed_delay - 1u;
-            } else if (agreed_delay < 8u && agreed_batch > 1u) {
-                agreed_batch = agreed_delay > 2u ? agreed_delay - 2u : 1u;
+            } else if (agreed_delay < 8u) {
+                const unsigned limit = agreed_delay > 2u ? agreed_delay - 2u : 1u;
+                if (agreed_batch > limit) agreed_batch = limit;
             }
+            SetupPacket go{};
             for (int g = 0; g < 6; ++g) {
-                SetupPacket go{};
                 go.role = WNET_ROLE_HOST;
                 go.local_count = cfg.local_count;
                 go.total_players = cfg.local_count + peer_local;
@@ -628,7 +673,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 }
                 usleep(5000);
             }
-            handshaked = true;
+            handshaked = confirm_setup(sock, peer_addr, go, true);
             break;
         }
         // Rest only when nothing is waiting, so a backlog drains at once
@@ -657,9 +702,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     out.local_start = (cfg.role == WNET_ROLE_HOST) ? 0u : peer_local;
     out.delay = agreed_delay;
     out.max_batch = agreed_batch;
-    out.low_bw = cfg.low_bw;
-    out.clock_sync = cfg.clock_sync;
-    out.di_hold = cfg.di_hold;
+    out.low_bw = (agreed_flags & RT_WNET_FLAG_LOW_BW) != 0;
+    out.clock_sync = (agreed_flags & RT_WNET_FLAG_CLOCK) != 0;
+    out.di_hold = (agreed_flags & RT_WNET_FLAG_DI_HOLD) != 0;
     out.peer_ip = cfg.peer_ip;
     out.peer_port = cfg.peer_port;
     out.local_port = cfg.local_port;
@@ -781,8 +826,19 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.kpad_status_bytes = kpad.status_bytes;
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
-    out.kpad_unified = unified.address;
-    out.ioctl_async = session.di_hold ? ioctl_async : 0u;
+    out.kpad_unified = unified.status_bytes >= 56 ? unified.address : 0;
+    // A synchronous load may never reach the next controller read. Only
+    // hold callbacks when the clock hooks can release stale reads.
+    const bool hold_reads = session.di_hold && session.clock_sync && wsyms.retrace_count_addr &&
+                            (wsyms.os_get_time || wsyms.os_get_tick || wsyms.os_get_system_time) && ioctl_async;
+    if (session.di_hold && !hold_reads) {
+        logf(session.clock_sync
+                 ? "Wii netplay: disc read holding is off because the game's clock or retrace counter was not found "
+                   "to release a held read.\n"
+                 : "Wii netplay: disc read holding is off because clock sync is off, so a held read could not be "
+                   "released.\n");
+    }
+    out.ioctl_async = hold_reads ? ioctl_async : 0u;
     out.ioctlv_async = ioctlv_async;
     out.os_get_time = session.clock_sync ? wsyms.os_get_time : 0u;
     out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
@@ -842,7 +898,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
 
     ctx->state = out.state_base;
     ctx->flags = RT_WNET_FLAG_ACTIVE | (session.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) |
-                 (session.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) | (session.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
+                 (session.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) | (hold_reads ? RT_WNET_FLAG_DI_HOLD : 0u);
+    ctx->unified_bytes = unified.status_bytes;
     ctx->role = session.role;
     ctx->total_players = session.total_players;
     ctx->local_count = session.local_count;
@@ -908,6 +965,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         bool required;
         std::uint32_t chained_word;
         std::uint8_t chained_words;
+        std::uint32_t branch = 0;
     } sites[7] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, 0, 1},
@@ -959,7 +1017,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
 
     sync_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
-    for (const Site& s : sites) {
+    const unsigned initial_hooks = ledger.hook_count;
+    for (Site& s : sites) {
         if (s.function == 0) continue;
         std::uint32_t target = hook.code_base + s.hook;
         if (hook.veneer != 0) {
@@ -973,6 +1032,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         if (!encode_branch(s.function, target, branch)) {
             if (s.required) {
                 why = std::string(s.name) + " is out of branch reach";
+                ledger.hook_count = initial_hooks;
                 hook.active = false;
                 return false;
             }
@@ -984,12 +1044,20 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
                             chained ? hook.code_base + s.replay : 0, s.chained_word, s.chained_words) < 0) {
             if (s.required) {
                 why = "no CodeLedger room for " + std::string(s.name);
+                ledger.hook_count = initial_hooks;
                 hook.active = false;
                 return false;
             }
             continue;
         }
-        store_words(s.function, &branch, 1);
+        s.branch = branch;
+    }
+    // Publish only after both required branches and ledger entries fit.
+    ledger.require(initial_hooks, initial_hooks + 1);
+    ledger.require(initial_hooks + 1, initial_hooks);
+    for (const Site& s : sites) {
+        if (!s.branch) continue;
+        store_words(s.function, &s.branch, 1);
         sync_code(s.function & ~31u, 32);
     }
     return true;

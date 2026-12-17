@@ -18097,10 +18097,16 @@ static bool OpenNetplay(const FrontendState& state)
 	// launch planner runs. Its full pack check still runs before play.
 	NetPackList packs;
 	for (const auto& selection : state.model.selections()) {
-		std::string xml, error;
+		std::string xml;
 		const auto& path = selection.xml_sd_path;
-		if (path.rfind("usb:", 0) == 0) wii::ums::ReadText(path, xml, error);
-		else wii::ReadWholeFile(path, xml);
+		const bool read = is_usb_path(path) ? wii::read_usb_text(path, xml) : wii::ReadWholeFile(path, xml);
+		if (!read) {
+			logf("Netplay: could not read the pack XML %s\n", path.c_str());
+			HaltGui();
+			ShowPopup(tr("Netplay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
+			ResumeGui();
+			return false;
+		}
 		net_pack_add(packs, selection, net_pack_hash(xml));
 	}
 	for (const auto& pack : state.model.packages) {
