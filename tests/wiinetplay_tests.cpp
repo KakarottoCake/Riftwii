@@ -617,6 +617,12 @@ void test_finder_patterns() {
     put32(0x240, 0x386D0020u); /* addi r3, r13, 0x20 -> 0x80300020 */
     put32(0x244, 0x4BFFFFBDu); /* bl 0x80100200 */
 
+    /* A short framed leaf must not borrow the next function's argument saves. */
+    put32(0x2E0, 0x9421FFF0u);
+    put32(0x2E4, 0x38600000u);
+    put32(0x2E8, 0x38210010u);
+    put32(0x2EC, 0x4E800020u);
+
     /* SCFindByteArrayItem at 0x80100300: saves (dst, len, id), looks the
      * item id up in the SYSCONF table, parses it, checks the length, then
      * copies the item through r4 into r3 and returns 1. */
@@ -672,6 +678,15 @@ void test_finder_patterns() {
     assert(syms.os_get_time == 0x80100130u);
     assert(syms.rng_seed == 0x80300020u);
     assert(syms.sc_find_byte_array == 0x80100300u);
+
+    /* A branch around an early return keeps the copy in this function. */
+    put32(0x37C, 0x41820008u);
+    put32(0x380, 0x4E800020u);
+    put32(0x384, 0x88010011u);
+    assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0x80100300u);
+    put32(0x32C, 0x60000000u);
+    put32(0x37C, 0x60000000u);
+    assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0u);
 
     /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
      * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */

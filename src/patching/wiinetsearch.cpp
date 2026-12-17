@@ -164,12 +164,30 @@ std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
             // Function prologue: stwu r1, -frame(r1)
             if ((first & 0xFFFF0000u) != 0x94210000u) continue;
             if (static_cast<std::int16_t>(first & 0xFFFFu) >= 0) continue;
-            const std::size_t words = std::min<std::size_t>(kMaxWords, (r.size - off) / 4u);
+            const std::size_t limit = std::min<std::size_t>(kMaxWords, (r.size - off) / 4u);
             auto word = [&](std::size_t index) {
                 std::uint32_t w = 0;
                 read_u32(r, off + index * 4u, w);
                 return w;
             };
+
+            // Bound every phase, including its lookahead. A forward branch
+            // can skip an early return, but a call cannot extend this body.
+            std::size_t words = 1;
+            std::size_t last_target = 0;
+            for (; words < limit; ++words) {
+                const std::uint32_t insn = word(words);
+                if ((insn & 0xFFFF8000u) == 0x94218000u) break;
+                if (insn == 0x4E800020u && words >= last_target) break;
+                std::size_t distance = 0;
+                if ((insn & 0xFC008003u) == 0x40000000u) {
+                    distance = (insn & 0x7FFCu) / 4u;
+                } else if ((insn & 0xFE000003u) == 0x48000000u) {
+                    distance = (insn & 0x01FFFFFCu) / 4u;
+                }
+                if (distance && words + distance < limit)
+                    last_target = std::max(last_target, words + distance);
+            }
 
             unsigned dst_reg = 0, len_reg = 0, id_reg = 0;
             std::size_t dst_at = 0, len_at = 0, id_at = 0;
