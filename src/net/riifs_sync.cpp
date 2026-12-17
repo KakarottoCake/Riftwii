@@ -175,7 +175,12 @@ public:
             if (!missing) return false;
             if (seeding_) return true;  // no save on the PC: the game starts one
             ++stats_.missing;
-            return drop(path);
+            // A whole folder goes with it. One named for some of what it
+            // holds (top level only, or by suffix) loses only that, as when
+            // the server lists it: the rest may be another pack's, or a save
+            // (CodeRabbit on GitHub, 16 Dec: a pack's gestures folder).
+            if (recursive && suffix.empty()) return drop(path);
+            return prune(path, std::set<std::string>(), recursive, suffix);
         }
         std::set<std::string> present;
         for (const DirEntry& e : remote) {
@@ -198,7 +203,14 @@ public:
                 if (!file(child, &e.stat)) return false;
             }
         }
-        // What the card holds here that the server no longer has.
+        return prune(path, present, recursive, suffix);
+    }
+
+private:
+    // What the card holds in `path` that the server no longer has (not in
+    // `present`, folded names), of the kinds the folder was named for.
+    bool prune(const std::string& path, const std::set<std::string>& present, bool recursive,
+               const std::string& suffix) {
         std::vector<LocalEntry> held;
         bool exists = false;
         if (!local_.list(root_ + path, held, exists) || !exists) return true;
@@ -210,7 +222,6 @@ public:
         return true;
     }
 
-private:
     bool kept(const std::string& path) const {
         const std::string f = folded(path);
         for (const std::string& k : keep_) {

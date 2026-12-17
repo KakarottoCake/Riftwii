@@ -551,6 +551,29 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/Old.xml"));  // gone from the server
     EXPECT_TRUE(card.dirs.count(FakeCard::fold(root + "/riivolution/Pack")) != 0);  // not a listed kind: kept
 
+    // A filtered folder the server does not have loses only what it was
+    // named for (CodeRabbit on GitHub, 16 Dec): a pack's gestures folder
+    // missing on the PC leaves another pack's save inside it alone.
+    card.make_dirs(root + "/riivolution/pad/gestures/save");
+    card.begin_file(root + "/riivolution/pad/gestures/old.txt");
+    card.end_file(true);
+    card.begin_file(root + "/riivolution/pad/gestures/save/data.bin");
+    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
+    card.end_file(true);
+    card.begin_file(root + "/riivolution/pad/gestures/notes.bin");
+    card.end_file(true);
+    std::vector<riftwii::riifs::SyncItem> gestures(1);
+    gestures[0].path = "/riivolution/pad/gestures";
+    gestures[0].folder = true;
+    gestures[0].recursive = false;
+    gestures[0].suffix = ".txt";
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    EXPECT_EQ(stats.missing, 1u);
+    EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/old.txt"));
+    EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+
     // A folder the server does not have is removed from the cache.
     server.files.erase("/riivolution/Pack/Stage/A.arc");
     stats = {};
