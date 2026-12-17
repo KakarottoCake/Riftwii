@@ -455,12 +455,14 @@ void ResetShared() {
     g_config_changes = 0;
 }
 
-// Why the menu leaves the adapter alone, or nullptr.
-// The start's USB work is over: a device list has come back, and the
-// adapter and each mapped USB pad have their reports flowing, or have
-// given up for now. Until then the driver is still opening devices (v5
-// settles a newly listed adapter first, GCAD_SETTLE_MS), and the menu's
-// first drive scan waits (GcAdapterMenuLooked).
+// The start's USB work is over: a device list has come back (and
+// /dev/usb/ven's too, when wired Xbox 360 pads are looked for), and the
+// adapter and each mapped USB pad, Xbox ones included, have their reports
+// flowing, or have given up for now. Until then the driver is still
+// opening devices (v5 settles a newly listed adapter first,
+// GCAD_SETTLE_MS), and the menu's first drive scan waits
+// (GcAdapterMenuLooked). A list that never comes back leaves it to the
+// menu's time limit.
 bool StartSettled() {
     if (g_state == nullptr) return true;
     const auto done = [](const gcad& g) {
@@ -468,7 +470,7 @@ bool StartSettled() {
     };
     u32 level;
     _CPU_ISR_Disable(level);
-    bool settled = g_state->listed != 0 &&
+    bool settled = g_state->changes != 0 && (g_state->ven_list == nullptr || g_state->ven_list->changes != 0) &&
                    (g_state->dev_id == GCAD_NO_DEVICE ? g_state->link == GCAD_LINK_NONE : done(*g_state));
     for (unsigned i = 0; settled && g_state->peers != nullptr && i < GCAD_HID_PADS; ++i) {
         const gcad& pad = g_state->peers[i];
@@ -478,6 +480,7 @@ bool StartSettled() {
     return settled;
 }
 
+// Why the menu leaves the adapter alone, or nullptr.
 const char* MenuOff() {
     if (Settings().gc_adapter == "off" && Settings().usb_input != "on") return "USB controllers are off";
     // A Wii U's d2x cIOS never answered /dev/usb/hid with an adapter in
