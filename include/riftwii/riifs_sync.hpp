@@ -69,6 +69,8 @@ struct SyncOptions {
     std::function<bool(const SyncStats&, const std::string& current)> progress;
 };
 
+// Copies `items` from the server to `local_root`. `stats` is added to, never
+// reset, so calls in a row add up.
 bool sync(Client& client, LocalStore& local, const std::string& local_root, const std::vector<SyncItem>& items,
           const SyncOptions& options, SyncStats& stats, std::string& error);
 

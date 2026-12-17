@@ -29,6 +29,7 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
 // used, so a withdrawn gesture gives way to the shared one. Set by each
 // launch's network copy (SyncNetworkPackages).
 void SetWithdrawnPackFiles(std::vector<std::string> paths);
+const std::vector<std::string>& WithdrawnPackFiles();
 // The gestures LoadPadLayout would look for with the same files, by name,
 // read quietly: what a network pack's copy brings from its gestures folder.
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,

@@ -589,6 +589,10 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             logf("%s\n", note.c_str());
             error.clear();
             ++unreached;
+            // What the PC was last known to lack stays so (CodeRabbit CLI).
+            const std::string prefix = "sd:" + entry.first + "/";
+            for (const std::string& path : WithdrawnPackFiles())
+                if (path.compare(0, prefix.size(), prefix) == 0) withdrawn.push_back(path);
             continue;
         }
         logf("RiiFS: %s: checking %u item(s)%s\n", server.label().c_str(), static_cast<unsigned>(entry.second.size()),

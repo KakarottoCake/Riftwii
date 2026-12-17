@@ -197,6 +197,7 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
 }
 
 void SetWithdrawnPackFiles(std::vector<std::string> paths) { g_withdrawn = std::move(paths); }
+const std::vector<std::string>& WithdrawnPackFiles() { return g_withdrawn; }
 
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,
                                                const std::string& pack_file) {
