@@ -75,6 +75,22 @@ int32_t wnet_float_bits_to_fixed(uint32_t bits, int32_t scale, int32_t min_q, in
     return mag;
 }
 
+/* n / d by shift and subtract: the same quotient as a 64-bit division,
+ * without libgcc's __udivdi3 (about 1 KB of the in-game blob). */
+static uint64_t wnet_div64_32(uint64_t n, uint32_t d) {
+    uint64_t q = 0u, r = 0u;
+    int i;
+    for (i = 63; i >= 0; --i) {
+        r = (r << 1) | ((n >> i) & 1u);
+        q <<= 1;
+        if (r >= d) {
+            r -= d;
+            q |= 1u;
+        }
+    }
+    return q;
+}
+
 uint32_t wnet_fixed_to_float_bits(int32_t q, uint32_t scale) {
     uint32_t sign = 0u;
     uint32_t u;
@@ -91,7 +107,7 @@ uint32_t wnet_fixed_to_float_bits(int32_t q, uint32_t scale) {
     }
     if (u == scale) return sign | WNET_FLOAT_ONE;
     /* val * 2^40 fits in 50 bits for u <= 1024; 24+ bits precision for mantissa. */
-    q64 = (((uint64_t)u << 40) + (scale >> 1)) / scale;
+    q64 = wnet_div64_32(((uint64_t)u << 40) + (scale >> 1), scale);
     if (q64 == 0ULL) return 0u;
     b = 55;
     while (b > 0 && ((q64 >> b) & 1ULL) == 0ULL) --b;

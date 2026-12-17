@@ -87,6 +87,7 @@ struct rt_wnet_di_slot {
     uint32_t cb;
     uint32_t arg;
     uint32_t done_frame;
+    uint32_t seq; /* start order: reads go back oldest first */
 };
 
 /* A busy wait on the clock with clock sync on: the game's clock is frame
@@ -138,6 +139,7 @@ struct rt_wnet_state {
     /* /dev/di completion tracking (count-in-the-input rule). */
     uint32_t local_reads_completed;
     uint32_t reads_released;
+    uint32_t reads_started;
     struct rt_wnet_di_slot di_slots[RT_WNET_DI_SLOTS];
 
     /* Checkpoints and diagnostics (readable live from Dolphin memory). */
@@ -202,7 +204,17 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
  * frame that comes short, then waits on the clock without reading the
  * controllers). */
 static inline uint64_t wnet_frame_time(uint32_t frame, uint32_t ticks_per_frame) {
-    return (uint64_t)frame * ticks_per_frame * 1001u / 1000u;
+    /* x / 1000 in 32-bit steps (a 64-bit division would bring in libgcc's
+     * __udivdi3, about 1 KB of the blob): the high word, then the rest 16
+     * bits at a time, each step's dividend under 1000 << 16. */
+    const uint64_t x = (uint64_t)frame * ticks_per_frame * 1001u;
+    const uint32_t hi = (uint32_t)(x >> 32), lo = (uint32_t)x;
+    uint32_t rem = hi % 1000u, t, q1, q0;
+    t = (rem << 16) | (lo >> 16);
+    q1 = t / 1000u;
+    t = ((t % 1000u) << 16) | (lo & 0xFFFFu);
+    q0 = t / 1000u;
+    return ((uint64_t)(hi / 1000u) << 32) | (q1 << 16) | q0;
 }
 
 #ifdef __cplusplus

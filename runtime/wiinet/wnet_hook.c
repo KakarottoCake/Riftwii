@@ -370,28 +370,48 @@ static void wnet_check_checkpoint(struct rt_wnet_context* c, struct rt_wnet_stat
     st->has_pending_peer_ckpt = 0u;
 }
 
-static void wnet_release_di_reads(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t min_completed) {
-    (void)c;
+/* A thread's priority (OSThread.priority; lower runs first). */
+static uint32_t wnet_thread_prio(uint32_t t) {
+    return wnet_in_ram(t) ? *(const volatile uint32_t*)(uintptr_t)(t + 0x2D0u) : 32u;
+}
+
+/* The main thread asleep (OS_THREAD_STATE_WAITING): parked at a fixed point
+ * of its own code, a read it waits for, or something that waits for one. */
+static int wnet_main_asleep(const struct rt_wnet_state* st) {
+    const uint32_t t = st->main_thread;
+    return wnet_in_ram(t) && *(const volatile uint16_t*)(uintptr_t)(t + 0x2C8u) == 4u;
+}
+
+/* Give one finished read back to the game (interrupts off). */
+static void wnet_hand_over(struct rt_wnet_state* st, struct rt_wnet_di_slot* ds) {
+    const int32_t res = ds->result;
+    const uint32_t cb = ds->cb;
+    const uint32_t arg = ds->arg;
+    ds->state = 0u;
+    ++st->reads_released;
+    if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, arg);
+}
+
+/* Hand back, oldest first, the reads every console has finished (the count
+ * in the inputs), so a load ends at the same update everywhere. The last
+ * resort after 2 seconds keeps a game going if the counts ever stop
+ * matching; with the sound threads' reads left out (wnet_on_ioctl) they
+ * should not. */
+static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_completed) {
     for (;;) {
+        struct rt_wnet_di_slot* pick = 0;
         uint32_t i;
-        int released_one = 0;
         const uint32_t msr = wnet_irq_off();
         for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
             struct rt_wnet_di_slot* ds = &st->di_slots[i];
-            if (ds->state == 2u &&
-                (st->reads_released < min_completed || (uint32_t)(st->cur_frame - ds->done_frame) >= 24u)) {
-                const int32_t res = ds->result;
-                const uint32_t cb = ds->cb;
-                const uint32_t arg = ds->arg;
-                ds->state = 0u;
-                ++st->reads_released;
-                released_one = 1;
-                if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, arg);
-                break;
-            }
+            if (ds->state == 2u && (pick == 0 || (int32_t)(ds->seq - pick->seq) < 0)) pick = ds;
         }
+        if (pick == 0 || (st->reads_released >= min_completed && (uint32_t)(st->cur_frame - pick->done_frame) < 120u)) {
+            wnet_irq_restore(msr);
+            return;
+        }
+        wnet_hand_over(st, pick);
         wnet_irq_restore(msr);
-        if (!released_one) break;
     }
 }
 
@@ -623,7 +643,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             wnet_notify_seats(c, st);
             min_reads = st->cur_slot.local_reads < st->cur_slot.remote_reads ? st->cur_slot.local_reads
                                                                              : st->cur_slot.remote_reads;
-            if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(c, st, min_reads);
+            if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(st, min_reads);
         }
     }
     if (is_watch) {
@@ -796,6 +816,21 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (args[1] != WNET_DI_READ_CMD || args[3] != 0x20u || args[4] == 0u || args[5] == 0u || args[6] == 0u) {
         return -1;
     }
+    /* A thread well above the game's own (the sound threads, priority 3 or 4
+     * against a main thread's 16; loaders sit next to it) reads when the
+     * audio hardware asks, at moments of real time: a music stream's refill.
+     * Holding those would put reads in the count that the other console
+     * makes at other updates, so they go straight through, uncounted. Only
+     * a read a thread starts itself: one started inside an interrupt or a
+     * read's callback (the next piece of a load) shows whatever thread was
+     * interrupted, so it is held like the rest. */
+    {
+        const uint32_t th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+        if (th == *(const volatile uint32_t*)(uintptr_t)0x800000D4u &&
+            wnet_thread_prio(th) + 4u < wnet_thread_prio(st->main_thread)) {
+            return -1;
+        }
+    }
     msr = wnet_irq_off();
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         if (st->di_slots[i].state == 0u) {
@@ -803,6 +838,7 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
             st->di_slots[i].cb = args[6];
             st->di_slots[i].arg = args[7];
             st->di_slots[i].result = 0;
+            st->di_slots[i].seq = st->reads_started++;
             args[6] = c->complete_di;
             args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
             wnet_irq_restore(msr);
@@ -821,27 +857,21 @@ int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result
     return result;
 }
 
+static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st);
+
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     struct rt_wnet_state* st = wnet_st(c);
     struct rt_wnet_di_slot* ds = (struct rt_wnet_di_slot*)arg;
-    uint32_t vi;
     if (st == 0 || ds == 0) return;
-    vi = wnet_read_vi_retrace(c);
-    /* If KPADRead stopped advancing (>= 4 VI frames since last gate), main thread may be
-     * sleeping inside a synchronous load read; deliver immediately instead of deadlocking. */
-    if (!st->gate_started || (!st->in_wnet && c->retrace_count_ptr != 0u && (uint32_t)(vi - st->gate_vi) >= 4u)) {
-        const uint32_t cb = ds->cb;
-        const uint32_t orig_arg = ds->arg;
-        ds->state = 0u;
-        ++st->local_reads_completed;
-        ++st->reads_released;
-        if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(result, orig_arg);
-        return;
-    }
     ds->result = result;
     ds->done_frame = st->cur_frame;
     ds->state = 2u;
     ++st->local_reads_completed;
+    if (!st->gate_started) {
+        wnet_hand_over(st, ds);
+        return;
+    }
+    wnet_release_stale_di(c, st);
 }
 
 static int wnet_is_game_thread(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
@@ -853,25 +883,21 @@ static int wnet_is_game_thread(const struct rt_wnet_context* c, const struct rt_
     return cur_thread != 0u && cur_thread == st->main_thread && cur_ctx == cur_thread;
 }
 
+/* No gate for 4 retraces and the main thread asleep: it waits inside a load
+ * (a synchronous read, or a loader thread that waits for one), at the same
+ * point of its code on every console, and no update comes until the read
+ * does: hand everything finished over now. A main thread that is only busy
+ * (a level being built) gets its reads at its next gate, unless 2 seconds
+ * pass without one: then it may be polling for the read itself, and a
+ * mismatch the checkpoints report beats a game that never goes on. */
 static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    uint32_t vi, msr, i;
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return;
     if (st->in_wnet || st->in_sampler || c->retrace_count_ptr == 0u) return;
-    vi = wnet_read_vi_retrace(c);
-    if ((uint32_t)(vi - st->gate_vi) < 4u) return;
-    msr = wnet_irq_off();
-    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        struct rt_wnet_di_slot* ds = &st->di_slots[i];
-        if (ds->state == 2u) {
-            const int32_t res = ds->result;
-            const uint32_t cb = ds->cb;
-            const uint32_t orig_arg = ds->arg;
-            ds->state = 0u;
-            ++st->reads_released;
-            if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, orig_arg);
-        }
+    {
+        const uint32_t quiet = wnet_read_vi_retrace(c) - st->gate_vi;
+        if (quiet < 4u || (quiet < 120u && !wnet_main_asleep(st))) return;
     }
-    wnet_irq_restore(msr);
+    wnet_release_di_reads(st, 0xFFFFFFFFu); /* all of them, oldest first */
 }
 
 static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
