@@ -165,7 +165,9 @@ void open_wiinet_port_map(const WiinetConfig& cfg, PortMap& mapping) {
 constexpr socklen_t kIosAddressSize = 8;
 
 bool same_endpoint(const sockaddr_in& from, const sockaddr_in& peer) {
-    return from.sin_addr.s_addr == peer.sin_addr.s_addr && from.sin_port == peer.sin_port;
+    // IOS can report no source port (0); the address still identifies the peer.
+    return wnet_peer_endpoint_matches(ntohl(peer.sin_addr.s_addr), ntohs(peer.sin_port),
+                                      ntohl(from.sin_addr.s_addr), ntohs(from.sin_port)) != 0;
 }
 
 // The host repeats the final settings until the guest echoes them. Keep

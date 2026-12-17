@@ -274,6 +274,19 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
     return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
 }
 
+/* IOS can report no source port (0) in a received address; the address
+ * still identifies the peer. */
+static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_port, uint32_t from_ip,
+                                             uint16_t from_port) {
+    return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
+}
+
+/* A watcher acknowledgement with source port 0 names its port inside the
+ * packet instead. */
+static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
+    return src_port != 0u ? src_port : ack_port;
+}
+
 #ifdef __cplusplus
 }
 #endif

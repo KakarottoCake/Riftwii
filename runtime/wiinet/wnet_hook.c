@@ -240,12 +240,13 @@ static void wnet_udp_send(struct rt_wnet_context* c, struct rt_wnet_state* st, s
 static void wnet_handle_watch_ack(struct rt_wnet_state* st, uint32_t ack_frame, uint16_t ack_port) {
     const uint32_t src_ip = st->rx_from[1];
     const uint16_t src_port = (uint16_t)(st->rx_from[0] & 0xFFFFu);
-    if (src_port == 0u || src_port != ack_port) return;
+    /* IOS can report no source port (0); use the port in the ack then. */
+    const uint16_t port = wnet_watch_ack_port(src_port, ack_port);
     uint32_t i;
     for (i = 0u; i < WNET_MAX_WATCHERS; ++i) {
         struct wnet_watch_peer* w = &st->watchers[i];
         if (!w->active || w->dropped || w->ip != src_ip) continue;
-        if (w->port != src_port) continue;
+        if (port != 0u && w->port != port) continue;
         w->last_rx_tb = wnet_tb();
         if (ack_frame != WNET_NO_FRAME && ack_frame <= st->cur_frame &&
             (w->ack_frame == WNET_NO_FRAME || ack_frame > w->ack_frame)) {
@@ -263,7 +264,9 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
         wnet_handle_watch_ack(st, ack_frame, ack_port);
         return;
     }
-    if (st->rx_from[1] != c->peer_ip || (st->rx_from[0] & 0xFFFFu) != c->peer_port) return;
+    if (!wnet_peer_endpoint_matches(c->peer_ip, (uint16_t)c->peer_port, st->rx_from[1],
+                                    (uint16_t)(st->rx_from[0] & 0xFFFFu)))
+        return;
     if (c->role == WNET_ROLE_WATCH &&
         (len < 16u || st->rx_buf[13] != 0u || st->rx_buf[14] != st->sync.map.total_players)) {
         return;

@@ -735,6 +735,22 @@ void test_virtual_clock() {
     assert((uint64_t)calls_first * step < target);
 }
 
+void test_peer_endpoints() {
+    constexpr uint32_t kPeerIp = 0x0A000002u;
+    constexpr uint32_t kOtherIp = 0x0A000003u;
+    assert(wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 53801u));
+    // IOS can report no source port (0): the address still names the peer.
+    assert(wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 0u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 53802u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 53801u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 0u));
+
+    // A watcher ack with source port 0 uses the port carried in the packet.
+    assert(wnet_watch_ack_port(0u, 53802u) == 53802u);
+    assert(wnet_watch_ack_port(53803u, 53802u) == 53803u);
+    assert(wnet_watch_ack_port(0u, 0u) == 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -754,6 +770,7 @@ int main() {
     test_music_reads();
     test_interrupt_restore();
     test_virtual_clock();
+    test_peer_endpoints();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
 }
