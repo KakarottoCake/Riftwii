@@ -42,6 +42,8 @@ struct ChannelCheckEntry {
 constexpr std::size_t kChannelChecksMaxEntries = 1024;
 // The whole file: entries past it are left out, and judged at every start.
 constexpr std::size_t kChannelChecksMaxBytes = 256u << 10;
+// A reason's bytes, at most (no tab, line break or other control byte).
+constexpr std::size_t kChannelCheckMaxReason = 512;
 
 // A digest of everything in the TMD judge_unlisted_channel looks at: the
 // title ID, its type, IOS, maker, boot index and every content record
