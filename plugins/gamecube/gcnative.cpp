@@ -4631,7 +4631,74 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     }
                 }
             }
-            if (!update) {
+            bool periodic_found = false;
+            if (!update && ctx->set_alarm && h.hook_net_periodic_pad && h.hook_net_periodic_read &&
+                h.hook_net_periodic_push) {
+                const std::uint32_t periodic_alarm =
+                    find_gc_os_set_periodic_alarm(code.ranges(), ctx->set_alarm, disable_irq, restore_irq);
+                if (periodic_alarm != 0) {
+                    net_sdk_anchors.push_back(periodic_alarm);
+                    const GcPeriodicPadMatch pad =
+                        find_gc_periodic_pad(code.ranges(), pad_read, periodic_alarm);
+                    if (pad.callback != 0 && pad.registration != 0 && pad.read_site != 0) {
+                        // The real alarm keeps running its handler; note the
+                        // registration (its thread) when the original runs.
+                        code.put(pad.registration, branch(pad.registration, blob_addr + h.hook_net_periodic_pad) | 1);
+                        // Gate the handler's pad read; a separate raw-queue
+                        // push runs only on ticks that admitted an update.
+                        code.put(pad.read_site, branch(pad.read_site, blob_addr + h.hook_net_periodic_read) | 1);
+                        if (!pad.combined && pad.push_site != 0) {
+                            code.put(pad.push_site, branch(pad.push_site, blob_addr + h.hook_net_periodic_push) | 1);
+                        }
+                        play->periodic = 1;
+                        play->periodic_combined = pad.combined ? 1 : 0;
+                        play->periodic_handler = pad.callback;
+                        play->periodic_sampled_for = 0xFFFFFFFFu;
+                        play->retrace_gate = 1;
+                        update = play->retrace;
+                        play->retrace = blob_addr + h.replay_net_frame;
+                        callback_setter = pad.registration;
+                        const std::uint32_t queue_count =
+                            find_gc_pad_queue_count(code.ranges(), disable_irq, restore_irq);
+                        if (queue_count != 0 && h.hook_net_periodic_queue != 0) {
+                            replay_hook(queue_count, h.hook_net_periodic_queue, h.replay_net_periodic_queue,
+                                        h.continue_net_periodic_queue);
+                            play->periodic_paced = 1;
+                        } else if (queue_count == 0) {
+                            logf("GameCube: Netplay did not find HSD_PadGetRawQueueCount, so the periodic handler's updates are not paced by the game consuming its queued pad sample.\n");
+                        }
+                        gc_far_jump(static_cast<std::uint32_t*>(staged(mem2.body + h.replay_net_periodic_registration)),
+                                    periodic_alarm);
+                        gc_far_jump(static_cast<std::uint32_t*>(staged(mem2.body + h.replay_net_periodic_read)),
+                                    pad.read_fn);
+                        if (!pad.combined && pad.push_fn != 0) {
+                            gc_far_jump(static_cast<std::uint32_t*>(staged(mem2.body + h.replay_net_periodic_push)),
+                                        pad.push_fn);
+                        }
+                        periodic_found = true;
+                        const GcMersenneTwister mt = find_gc_mersenne_twister(code.ranges());
+                        if (mt.mti != 0) {
+                            play->random_word[0] = mt.mti;
+                            if (mt.mt != 0) play->random_word[1] = mt.mt;
+                            mt_random = true;
+                        } else if (mt.mt != 0) {
+                            play->random_word[0] = mt.mt;
+                            mt_random = true;
+                        }
+                        if (pad.combined) {
+                            logf("GameCube: Netplay gates the periodic controller handler %08x: its pad read and queue push at %08x admit one update when the agreed input is ready.\n",
+                                 pad.callback, pad.read_site);
+                        } else {
+                            logf("GameCube: Netplay gates the periodic controller handler %08x: its pad read at %08x admits one update when the agreed input is ready, and its queue push at %08x is skipped otherwise.\n",
+                                 pad.callback, pad.read_site, pad.push_site);
+                        }
+                    } else {
+                        logf("GameCube: Netplay found OSSetPeriodicAlarm at %08x, but not a unique controller pad read and queue push in its handler.\n",
+                             periodic_alarm);
+                    }
+                }
+            }
+            if (!periodic_found && !update) {
                 // A partial manager match is not evidence that any of its
                 // small-data words belong to this game's simulation.
                 for (auto& word : play->random_word) word = 0;
@@ -4643,6 +4710,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 play->retrace = blob_addr + h.replay_net_frame;
                 logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",
                      pad_read, update);
+            } else if (periodic_found) {
+                if (mt_random) {
+                    logf("GameCube: Netplay checks the Mersenne Twister random state (%08x%s).\n",
+                         play->random_word[0], play->random_word[1] ? " and table start" : "");
+                } else if (!play->random_word[0] && !play->random_word[1] && !play->random_word[2]) {
+                    logf("GameCube: Netplay did not find a random generator, so random values are not checked between consoles.\n");
+                }
             } else if (play->callback) {
                 if (update == play->retrace) {
                     play->retrace = blob_addr + h.replay_net_frame;

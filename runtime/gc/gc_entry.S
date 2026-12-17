@@ -70,6 +70,15 @@ _gc_blob_start:
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
     .long front_hook_net_push - _gc_blob_start
+    .long front_hook_net_periodic_pad - _gc_blob_start
+    .long front_hook_net_periodic_read - _gc_blob_start
+    .long front_hook_net_periodic_push - _gc_blob_start
+    .long gc_replay_net_periodic_read - _gc_blob_start
+    .long gc_replay_net_periodic_push - _gc_blob_start
+    .long gc_replay_net_periodic_registration - _gc_blob_start
+    .long front_hook_net_periodic_queue - _gc_blob_start
+    .long front_replay_net_periodic_queue - _gc_blob_start
+    .long front_continue_net_periodic_queue - _gc_blob_start
 #else
     .long 0, 0, 0
     .long 0
@@ -128,6 +137,10 @@ front_continue_\name:
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
     GC_FRONT net_push, gc_hook_net_push
+    GC_FRONT net_periodic_pad, gc_hook_net_periodic_pad
+    GC_FRONT net_periodic_read, gc_hook_net_periodic_read
+    GC_FRONT net_periodic_push, gc_hook_net_periodic_push
+    GC_FRONT net_periodic_queue, gc_hook_net_periodic_queue, gc_replay_net_periodic_queue
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -301,6 +314,159 @@ gc_hook_net_push:
     addi 5, 5, gc_context_data - 1b
     mtlr 0
     b gc_net_push
+
+/* OSSetPeriodicAlarm(alarm, start, period, handler): the real alarm keeps
+ * running the game's handler in real time. Note the registration (its
+ * thread and the times to resolve), then make the original call through a
+ * loader-written far jump with the arguments unchanged. r3..r10 are saved
+ * across the C call because the start and period are 64-bit pairs. */
+gc_hook_net_periodic_pad:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mr 4, 9
+    bl gc_net_periodic_pad
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    b gc_replay_net_periodic_registration
+
+/* Replaces the game's `bl` to the function its periodic pad handler uses
+ * to read the controllers (Melee's HSD_PadRenewRawStatus, or a split
+ * read helper such as Kirby Air Ride's). gc_net_periodic_read_begin
+ * admits the next shared update if its agreed input is ready and says
+ * whether the original call should run: always for a split read helper,
+ * only after an admission when that one function also pushes the queue. */
+gc_hook_net_periodic_read:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 2f
+2:  mflr 3
+    addi 3, 3, gc_context_data - 2b
+    bl gc_net_periodic_read_begin
+    cmpwi 3, 0
+    beq 3f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    bl gc_replay_net_periodic_read
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+3:  li 3, 0
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+
+/* Replaces the handler's `bl` to a separate raw-queue push function when
+ * the pad read is another call: run the push only after an admission. */
+gc_hook_net_periodic_push:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 4f
+4:  mflr 3
+    addi 3, 3, gc_context_data - 4b
+    bl gc_net_periodic_push_allowed
+    cmpwi 3, 0
+    beq 5f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    bl gc_replay_net_periodic_push
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+5:  li 3, 0
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+
+    .balign 16
+    .globl gc_replay_net_periodic_read
+gc_replay_net_periodic_read:
+    .space 16
+    .balign 16
+    .globl gc_replay_net_periodic_push
+gc_replay_net_periodic_push:
+    .space 16
+    .balign 16
+    .globl gc_replay_net_periodic_registration
+gc_replay_net_periodic_registration:
+    .space 16
+
+/* HSD_PadGetRawQueueCount: notes when the handler's queued pad sample has
+ * been consumed (count 0), so the next shared update waits for the game's
+ * own step instead of racing ahead of it. Returns the count unchanged. */
+gc_hook_net_periodic_queue:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    bl gc_replay_net_periodic_queue
+    mr 4, 3
+    bl 6f
+6:  mflr 3
+    addi 3, 3, gc_context_data - 6b
+    bl gc_net_periodic_queue_result
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+    .balign 16
+    .globl gc_replay_net_periodic_queue
+gc_replay_net_periodic_queue:
+    .space 16
 
 gc_hook_net_poll:
     mflr 0

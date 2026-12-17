@@ -60,8 +60,9 @@ struct gc_net_report {
     char message[32];
 };
 
-struct gc_net_link {
+    struct gc_net_link {
     uint32_t ip, port, first, seats, session;
+    uint32_t frame_mod;
     uint32_t received, ack, checkpoint, hash, verdict;
     struct gc_net_digest digest;
     struct gc_net_sample samples[GC_NET_WINDOW];
@@ -146,6 +147,20 @@ struct gc_netplay {
      * update, which differed between consoles (Melee's title preload). */
     uint32_t poll_waiting;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
+    /* Periodic-alarm controller reader (gc_net_periodic_pad): the game's
+     * real-time alarm keeps running its handler for loading and the other
+     * per-tick work, while the handler's pad read admits one shared update
+     * only when that update's agreed input is ready. On a tick that admits
+     * nothing the handler's raw-queue push is skipped, so the queue holds
+     * exactly one sample per agreed update. */
+    uint32_t periodic, periodic_combined, periodic_ok, periodic_resolved;
+    uint32_t periodic_active, periodic_paced, periodic_pushed;
+    uint32_t periodic_sampled_for, periodic_sample_ok, periodic_start, periodic_handler;
+    uint32_t periodic_lead;
+    /* Netplay's own short alarm keeps the network job moving while the
+     * game's handler or a storage job keeps the periodic tick from running. */
+    uint32_t poll_queued;
+    uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
 };
 
 /* A sample's read word carries two counts: the completed disc reads in
