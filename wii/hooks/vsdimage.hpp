@@ -31,6 +31,12 @@ std::vector<VsdImageFile> ListVsdImages();
 // Where the image `name` is, the SD card's first; "" when it is nowhere.
 std::string VsdImageLocation(const std::string& name);
 
+// The size and last-written time of each file of `image` (the image
+// itself, or its numbered parts in order), as one text for
+// riftwii/vsdbuildcache.hpp: whatever rewrites the image changes it. False
+// for an image on the USB drive, or when its files cannot be read.
+bool VsdImageStamp(const VsdImageFile& image, std::string& stamp);
+
 // The image a code build's key is inside: "pm.raw" for
 // "pm.raw/codes/RSBE01.gct", "" for a build on the SD card itself.
 std::string VsdImageOfKey(const std::string& key);

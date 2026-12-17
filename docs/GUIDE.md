@@ -1714,6 +1714,13 @@ with big clusters), or when you'd rather keep the build on the USB drive.
    Start. The game gets one SD card, so turning on a build in one image
    turns off the builds in the others (and the ones on the SD card).
 
+RiftWii remembers which builds are in each image on the SD card
+(`riftwii/vsdbuilds.txt`), so it only opens an image again at start-up
+once the image's file has changed. Copying a new image over the old one
+counts as a change. If you change what's inside an image some other way
+and a build doesn't show up, use **Settings > Drives > Look for games
+again**, which opens every image.
+
 RiftWii can make the image for you, from a build already on the SD card,
 with no PC: on the game's **Mods** page, pick **Make an SD image...**
 under the build. It copies the build's folder, the other folders its

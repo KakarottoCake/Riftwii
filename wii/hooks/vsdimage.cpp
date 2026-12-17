@@ -13,6 +13,7 @@
 #include <cstdio>
 
 #include "log.hpp"
+#include "riftwii/vsdbuildcache.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "usbcatalog.hpp"
 
@@ -171,6 +172,22 @@ std::string VsdImageLocation(const std::string& name) {
         if (!parts_in(folder, name).empty()) return folder + name;
     }
     return "";
+}
+
+bool VsdImageStamp(const VsdImageFile& image, std::string& stamp) {
+    stamp.clear();
+    const std::size_t slash = image.location.rfind('/');
+    if (image.location.compare(0, 4, "sd:/") != 0 || slash == std::string::npos) return false;
+    const std::vector<Part> parts = parts_in(image.location.substr(0, slash + 1), image.name);
+    if (parts.empty()) return false;
+    for (const Part& part : parts) {
+        struct stat st;
+        if (stat(part.path.c_str(), &st) != 0) return false;
+        if (!stamp.empty()) stamp += ',';
+        stamp += vsd_build_cache_file_stamp(static_cast<unsigned long long>(st.st_size),
+                                            static_cast<unsigned long long>(st.st_mtime));
+    }
+    return true;
 }
 
 std::string VsdImageOfKey(const std::string& key) {
