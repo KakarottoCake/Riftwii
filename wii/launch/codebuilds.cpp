@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -249,14 +250,23 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     // in it at an earlier start still holds (riftwii/vsdbuildcache.hpp).
     std::vector<VsdBuildCacheEntry> remembered;
     std::string remembered_text;
+    bool old_file_left = false;  // looked in afresh, but the old list could not be deleted
     if (g_relist_images.exchange(false)) {
         // The old list goes first, so neither a failed look below nor a
         // failed write leaves it to be used again (this look's USB part
         // included).
-        struct stat st;
-        if (std::remove(kImageBuildsPath) != 0 && stat(kImageBuildsPath, &st) == 0)
-            logf("Code builds: %s could not be deleted, so it may be used again until the next look that writes it\n",
-                 kImageBuildsPath);
+        if (std::remove(kImageBuildsPath) != 0) {
+            struct stat st;
+            errno = 0;
+            if (stat(kImageBuildsPath, &st) == 0) {
+                old_file_left = true;
+                logf("Code builds: %s could not be deleted, so it is written over below\n", kImageBuildsPath);
+            } else if (errno != ENOENT) {
+                // Whether it is still there can't be told: treated as there.
+                old_file_left = true;
+                logf("Code builds: %s could not be deleted or looked at (error %d)\n", kImageBuildsPath, errno);
+            }
+        }
     } else {
         ReadTextFile(kImageBuildsPath, remembered_text, kVsdBuildCacheMaxBytes);
     }
@@ -306,15 +316,36 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     // Written only when an image was added, changed or removed, so a start
     // with nothing new writes nothing to the card.
     const std::string now_text = serialize_vsd_build_cache(now);
-    if (!now_text.empty() && now_text != remembered_text && !(now.empty() && remembered_text.empty())) {
+    bool tried = false, written = false;
+    if (!now_text.empty() && now_text != remembered_text &&
+        (!now.empty() || !remembered_text.empty() || old_file_left)) {
         mkdir("sd:/riftwii", 0777);
-        if (WriteWholeFile(kImageBuildsPath, now_text.data(), now_text.size()))
+        tried = true;
+        written = WriteWholeFile(kImageBuildsPath, now_text.data(), now_text.size());
+        if (written)
             logf("Code builds: looked in %u virtual SD card(s), %u unchanged since the last look\n", mounted, reused);
-        else
-            logf("Code builds: %s could not be written, so the next start looks in every virtual SD card again\n",
-                 kImageBuildsPath);
     } else if (reused != 0) {
         logf("Code builds: %u virtual SD card(s) unchanged since the last look, not looked in again\n", reused);
+    }
+    if (old_file_left && !written) {
+        // The old list is still on the card: the rest of this run (this
+        // look's USB part, and later looks) does not use it either.
+        g_relist_images = true;
+        logf("Code builds: %s could be neither deleted nor written over, so the next start may use its old list; "
+             "delete it on a computer to have every virtual SD card looked in again\n",
+             kImageBuildsPath);
+    } else if (tried && !written) {
+        // What the next start finds: no file, or the one left as it was
+        // (or one that can't be looked at, which may be there too).
+        struct stat st;
+        errno = 0;
+        if (stat(kImageBuildsPath, &st) != 0 && errno == ENOENT)
+            logf("Code builds: %s could not be written, so the next start looks in every virtual SD card again\n",
+                 kImageBuildsPath);
+        else
+            logf("Code builds: %s could not be written over, so the next start may use the list still in it and "
+                 "looks in the other virtual SD cards again\n",
+                 kImageBuildsPath);
     }
     for (const auto& pick : read_picks()) {
         if (out.size() >= kMaxBuilds || listed(out, pick.second) || !exists(pick.second)) continue;
