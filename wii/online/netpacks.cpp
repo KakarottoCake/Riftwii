@@ -488,11 +488,6 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     }
     // One at a time, to know which the PC lacks.
     for (const riifs::SyncItem& item : items) {
-        // One the copy before already found on the PC is on the card as the
-        // PC has it; copying it again under another spelling could replace an
-        // ordinary patch's file that shares its card name.
-        const auto seen = answers.find(folded_path(item.path));
-        if (seen != answers.end() && seen->second.present) continue;
         const std::uint32_t missing = stats.missing;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
         if (stats.missing != missing) answers[folded_path(item.path)] = {false, item.path};
