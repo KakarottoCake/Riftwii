@@ -11,7 +11,7 @@ namespace {
 
 constexpr const char* kFirstLine = "channelchecks 1";
 constexpr const char* kLastLineStart = "end ";
-constexpr std::size_t kMaxReason = 512;
+constexpr std::size_t kMaxReason = kChannelCheckMaxReason;
 // Title ID, stamp, rule and reason, with the tabs between them.
 constexpr std::size_t kMaxLine = 16 + 1 + 40 + 1 + 1 + 1 + kMaxReason;
 constexpr char kHex[] = "0123456789abcdef";

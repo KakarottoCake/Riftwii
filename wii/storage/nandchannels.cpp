@@ -268,6 +268,12 @@ bool leave_out_unlisted(const NandChannel& channel, const HeadReader& read, cons
                 entry.title_id = channel.title_id;
                 entry.stamp = stamp;
                 entry.verdict = verdict;
+                // A forwarder's reason quotes a path from its own bytes: kept
+                // as the file can hold it (riftwii/channelchecks.hpp).
+                std::string& reason = entry.verdict.reason;
+                for (char& c : reason)
+                    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = '?';
+                if (reason.size() > kChannelCheckMaxReason) reason.resize(kChannelCheckMaxReason);
                 (void)try_push_back(checks->now, std::move(entry));
             }
         }
