@@ -13,7 +13,7 @@ extern "C" {
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 164u
+#define RT_WNET_CONTEXT_BYTES 168u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -78,6 +78,7 @@ struct rt_wnet_context {
     uint32_t watcher_count;
     uint32_t watcher_ips[WNET_MAX_WATCHERS];
     uint32_t watcher_ports[WNET_MAX_WATCHERS];
+    uint32_t unified_bytes;
 };
 
 struct rt_wnet_di_slot {
@@ -175,10 +176,54 @@ struct rt_wnet_state {
      * the first live call starts it at the agreed seed. */
     uint32_t virtual_time_lo;
     uint32_t virtual_time_hi;
+    struct wnet_ckpt previous_local_ckpt;
+    struct wnet_ckpt next_peer_ckpt;
     /* Filled by the loader from the final disc file table. Keep this last. */
     uint32_t music_count;
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
 };
+
+/* Two checkpoints can fall in the 64-frame input history. A retry for
+ * the earlier one must neither evict the later one nor replace it. */
+static inline void wnet_receive_checkpoint(struct rt_wnet_state* state, const struct wnet_ckpt* checkpoint) {
+    const uint32_t next = state->last_ckpt_frame + RT_WNET_CKPT_INTERVAL;
+    if (checkpoint->frame == next) {
+        state->pending_peer_ckpt = *checkpoint;
+        state->has_pending_peer_ckpt = 1u;
+    } else if (checkpoint->frame == next + RT_WNET_CKPT_INTERVAL) {
+        state->next_peer_ckpt = *checkpoint;
+    }
+}
+
+static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {
+    if (ack == WNET_NO_FRAME) ack = 0u;
+    if (state->previous_local_ckpt.frame > ack) return &state->previous_local_ckpt;
+    if (state->has_last_local_ckpt && state->last_local_ckpt.frame > ack) return &state->last_local_ckpt;
+    return 0;
+}
+
+/* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
+ * 104 counts per g and different axes (rtdeliver_put_acc). */
+static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
+    wnet_put_be16(status, seat->hold);
+    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * 104 / 32));
+    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * 104 / 32));
+    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * 104 / 32));
+    status[40] = seat->dev_type;
+    if (seat->dev_type == WNET_DEV_CLASSIC) {
+        wnet_put_be16(status + 42, seat->cl_hold);
+        wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
+        wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
+        wnet_put_be16(status + 48, (uint16_t)(int16_t)seat->rstick_x);
+        wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
+        status[52] = seat->l_trig;
+        status[53] = seat->r_trig;
+        status[bytes - 2] = 7;
+    } else {
+        status[bytes - 2] = seat->dev_type == WNET_DEV_FREESTYLE ? 4 : 1;
+    }
+}
 
 /* Music follows the sound hardware, not the controller gate. One extra
  * refill must not count as the other console finishing a scene load. Wii
