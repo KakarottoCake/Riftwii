@@ -1484,7 +1484,7 @@ uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ct
      * gates the game thread, so anything pushed outside a game read's
      * callback is the sound interrupt refilling music. Combined pad/queue
      * handlers keep the header-and-span rule instead. */
-    if (play->periodic && !play->periodic_combined) {
+    if (play->periodic) {
         const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
         const uint32_t context = *(volatile uint32_t*)0x800000d4u;
         const int from_game =
