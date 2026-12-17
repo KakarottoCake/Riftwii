@@ -31,7 +31,10 @@ public:
         std::vector<Fat32Entry> entries;
         if (!volume_.list(path, entries, error)) return false;
         out.clear();
-        out.reserve(entries.size());
+        if (!try_reserve(out, entries.size())) {
+            error = "there is not enough memory to list the folder";
+            return false;
+        }
         for (const Fat32Entry& e : entries) out.push_back(volume_entry_from_fat(e));
         return true;
     }
