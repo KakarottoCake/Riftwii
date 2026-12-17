@@ -3,6 +3,7 @@
 #include "session.hpp"
 
 #include <cstring>
+#include <new>
 #include <vector>
 
 namespace riftwii::lobby {
@@ -18,15 +19,20 @@ struct Target {
 
 class Screen {
 public:
-    Screen(const rwp_screen_info& info, rwp_netplay_request& request)
-        : view(info), left(info.safe_x + 6), width(info.safe_w - 12), title(request.title) {
+    explicit Screen(const rwp_screen_info& info) : view(info), left(info.safe_x + 6), width(info.safe_w - 12) {}
+
+    void init(rwp_netplay_request& request) {
         session.init(request);
+        title.assign(request.title);
         commands.reserve(96);
         labels.reserve(96);
         targets.reserve(12);
     }
 
     bool loop();
+    // After an allocation failure the launch leaves without unwinding:
+    // close the room and its sockets now, before the tracked blocks go back.
+    void abandon() { session.leave(false); }
 
 private:
     Session session;
@@ -389,12 +395,35 @@ bool Screen::loop() {
 
 }  // namespace
 
+struct LaunchCleanup {
+    bool screen_open = false;
+    Screen* screen = nullptr;
+    void* screen_raw = nullptr;
+};
+
+static LaunchCleanup g_launch;
+
 int run(rwp_netplay_request& request) {
     rwp_screen_info info{};
     if (host().screen_open(&info) != 0) return RWP_LAUNCH_FAILED;
-    Screen screen(info, request);
-    request.start = screen.loop();
+    g_launch.screen_open = true;
+    // The screen is placed in raw memory so the escape path can still
+    // reach its session to close sockets, the port mapping and the file.
+    void* const raw = host().mem1_alloc(sizeof(Screen));
+    if (raw == nullptr) {
+        host().screen_close();
+        g_launch.screen_open = false;
+        return RWP_LAUNCH_NO_MEMORY;
+    }
+    g_launch.screen_raw = raw;
+    Screen* const screen = new (raw) Screen(info);
+    g_launch.screen = screen;
+    screen->init(request);
+    request.start = screen->loop();
+    screen->~Screen();
     host().screen_close();
+    host().mem1_free(raw);
+    g_launch = LaunchCleanup{};
     return RWP_LAUNCH_DONE;
 }
 
@@ -410,7 +439,32 @@ static int32_t launch(const void* raw, uint32_t bytes) {
     if (!raw || bytes < sizeof(rwp_netplay_request)) return RWP_LAUNCH_FAILED;
     auto& request = *static_cast<rwp_netplay_request*>(const_cast<void*>(raw));
     if (request.size < sizeof(request)) return RWP_LAUNCH_FAILED;
-    return riftwii::lobby::run(request);
+    constexpr std::uint32_t kTrackSlots = 4096;
+    void** const track = static_cast<void**>(riftwii::plugin::host().mem1_alloc(kTrackSlots * sizeof(void*)));
+    if (track == nullptr) return RWP_LAUNCH_NO_MEMORY;
+    if (__builtin_setjmp(riftwii::plugin::escape_buffer()) != 0) {
+        // Back from escape(): close the screen's session and screen, then
+        // give back every heap block and stream the launch still held.
+        if (riftwii::lobby::g_launch.screen != nullptr) riftwii::lobby::g_launch.screen->abandon();
+        if (riftwii::lobby::g_launch.screen_open) riftwii::plugin::host().screen_close();
+        (void)riftwii::plugin::close_open_streams();
+        (void)riftwii::plugin::free_tracked_blocks();
+        if (riftwii::lobby::g_launch.screen_raw != nullptr)
+            riftwii::plugin::host().mem1_free(riftwii::lobby::g_launch.screen_raw);
+        riftwii::plugin::host().mem1_free(track);
+        riftwii::lobby::g_launch = riftwii::lobby::LaunchCleanup{};
+        const riftwii::plugin::Escape taken = riftwii::plugin::escape_taken();
+        riftwii::plugin::host().log("the netplay launch stopped: %s",
+                                    taken.why ? taken.why : "no reason given");
+        return taken.result;
+    }
+    riftwii::plugin::track_blocks(track, kTrackSlots);
+    riftwii::plugin::arm_escape();
+    const int32_t result = riftwii::lobby::run(request);
+    riftwii::plugin::disarm_escape();
+    riftwii::plugin::untrack_blocks();
+    riftwii::plugin::host().mem1_free(track);
+    return result;
 }
 
 extern const rwp_plugin rwp_exports = {

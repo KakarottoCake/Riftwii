@@ -7170,7 +7170,10 @@ static bool RemoveNetplayFiles()
 	riftwii::wii::DisarmNetplay();
 	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
 		const std::string path = std::string(kNetplayPath) + suffix;
-		if (std::remove(path.c_str()) != 0 && errno != ENOENT) return false;
+		if (std::remove(path.c_str()) != 0 && errno != ENOENT) {
+			logf("Netplay: could not remove %s.\n", path.c_str());
+			return false;
+		}
 	}
 	return true;
 }
@@ -20336,7 +20339,7 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
-			} else if (!RemoveNetplayFiles()) {
+			} else if (!RemoveNetplayFiles() && openRoom) {
 				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
 			} else if (openRoom && ![&]() {
 				// The room starts the game on every Wii at once, so a note
