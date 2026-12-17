@@ -452,7 +452,8 @@ struct NetLayout {
 // the gestures folder beside it: only those, so a pack's other files stay on
 // the PC. One the PC no longer has stays on the card (its path could be
 // another pack's save) but goes in `withdrawn`, so the shared set's is used
-// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec).
+// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec); one the PC
+// has comes out of it. What isn't checked keeps its mark.
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
                           const std::vector<NetLayout>& layouts, const std::string& game_id,
                           const riifs::SyncOptions& options, riifs::SyncStats& stats,
@@ -473,7 +474,9 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     for (const riifs::SyncItem& item : items) {
         const std::uint32_t missing = stats.missing;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
-        if (stats.missing != missing) withdrawn.push_back("sd:" + root + item.path);
+        const std::string path = "sd:" + root + item.path;
+        withdrawn.erase(std::remove(withdrawn.begin(), withdrawn.end(), path), withdrawn.end());
+        if (stats.missing != missing) withdrawn.push_back(path);
     }
     return true;
 }
@@ -575,7 +578,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     CardStore card;
     bool ok = true;
     unsigned unreached = 0;
-    std::vector<std::string> withdrawn;
+    std::vector<std::string> withdrawn = WithdrawnPackFiles();  // what's known; this copy's checks update it
     for (const auto& entry : items) {
         NetServer server;
         const std::string folder = entry.first.substr(entry.first.find_last_of('/') + 1);
@@ -589,10 +592,6 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             logf("%s\n", note.c_str());
             error.clear();
             ++unreached;
-            // What the PC was last known to lack stays so (CodeRabbit CLI).
-            const std::string prefix = "sd:" + entry.first + "/";
-            for (const std::string& path : WithdrawnPackFiles())
-                if (path.compare(0, prefix.size(), prefix) == 0) withdrawn.push_back(path);
             continue;
         }
         logf("RiiFS: %s: checking %u item(s)%s\n", server.label().c_str(), static_cast<unsigned>(entry.second.size()),
@@ -622,11 +621,11 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
              stats.missing);
     }
     NetStop();
+    SetWithdrawnPackFiles(std::move(withdrawn));
     if (!remount_card() && ok) {
         error = "cannot mount the SD card again after the RiiFS copy";
         return false;
     }
-    SetWithdrawnPackFiles(std::move(withdrawn));
     // A PC that wasn't reached copied nothing: the next launch tries again.
     if (ok && unreached == 0) g_synced = signature;
     return ok;
