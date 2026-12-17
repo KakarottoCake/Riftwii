@@ -73,7 +73,11 @@ bool sync(Client& client, LocalStore& local, const std::string& local_root, cons
 
 // A network pack's controls: its layout file and the gestures it names, from
 // the `gestures` folder beside it (docs/CONTROLLER_OVERRIDE.md). They're kept
-// in a folder of their own, apart from the packs' patches and saves.
+// in a folder of their own, apart from the packs' patches and saves, each
+// layout's set in a folder named for its path on the PC: the layout as
+// <local_root><layout>/<kControlsLayoutName>, its gestures in the `gestures`
+// folder beside that.
+constexpr const char* kControlsLayoutName = "layout.txt";
 struct ControlsRequest {
     std::string layout;    // server path: "/layouts/x/layout.txt"
     std::string gestures;  // server path of the folder beside it: "/layouts/x/gestures"
@@ -90,11 +94,11 @@ struct ControlsResult {
     std::uint64_t bytes = 0;           // bytes written, the layout's included
 };
 // Fetches the layout and the gestures it names into memory, then replaces
-// the card's copy under `local_root` (a folder only controls are kept in) in
-// one go: the layout file and the whole gestures folder beside it. A PC that
-// can't be read, a layout past its cap or a card without room changes
-// nothing on the card; one that fails while writing leaves neither file nor
-// folder, so a later launch never pairs a new layout with old gestures.
+// that layout's set under `local_root` (a folder only controls are kept in)
+// in one go, the layout written last. A PC that can't be read, a layout past
+// its cap, no memory or a card without room changes nothing on the card; one
+// that fails while writing leaves no layout, so a later launch never pairs a
+// layout with part of its gestures.
 bool copy_controls(Client& client, LocalStore& local, const std::string& local_root, const ControlsRequest& request,
                    ControlsResult& result, std::string& error);
 

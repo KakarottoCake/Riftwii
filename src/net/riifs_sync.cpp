@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/riifs_sync.hpp"
 
+#include "riftwii/checkedalloc.hpp"
+
 #include <set>
 
 namespace riftwii::riifs {
@@ -343,14 +345,22 @@ bool fetch_small(Client& client, const std::string& path, std::uint32_t cap, std
         return true;
     }
     out.clear();
-    out.reserve(static_cast<std::size_t>(st.size));
-    return client.fetch(
+    // The menu's memory can be short: no room is a failed copy, not a crash
+    // (CodeRabbit on GitHub, 17 Dec).
+    if (!try_reserve(out, static_cast<std::size_t>(st.size))) {
+        error = "RiiFS: no memory for " + path.substr(0, 80);
+        return false;
+    }
+    bool room = true;
+    const bool ok = client.fetch(
         path, st.size,
         [&](const std::uint8_t* data, std::size_t n) {
-            out.append(reinterpret_cast<const char*>(data), n);
-            return true;
+            room = try_append(out, reinterpret_cast<const char*>(data), n);
+            return room;
         },
         error);
+    if (!room) error = "RiiFS: no memory for " + path.substr(0, 80);
+    return ok && room;
 }
 
 bool write_whole(LocalStore& local, const std::string& path, const std::string& bytes) {
@@ -379,15 +389,20 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
                 std::to_string(request.layout_cap) + " bytes)";
         return false;
     }
+    // Each layout's set has a folder of its own, named for the layout's path
+    // on the PC (<root><layout>/layout.txt, <root><layout>/gestures/), so two
+    // layouts beside one gestures folder on the PC never share a card copy
+    // (CodeRabbit on GitHub, 17 Dec).
+    const std::string set = root + layout;
     if (missing) {
         // Withdrawn on the PC: the folder is the controls', so the card's
-        // copy goes too, and the launch uses the built-in mapping.
+        // set goes too, and the launch uses the built-in mapping.
         result.layout_missing = true;
-        if (local.remove(root + layout) && local.remove(root + gestures)) return true;
+        if (local.remove(set)) return true;
         error = "RiiFS: can't remove the layout the PC no longer has from " + root;
         return false;
     }
-    std::vector<std::pair<std::string, std::string>> got;  // server path, bytes
+    std::vector<std::pair<std::string, std::string>> got;  // name, bytes
     std::set<std::string> named;
     std::uint64_t total = text.size();
     const std::vector<std::string> names = request.names ? request.names(text) : std::vector<std::string>();
@@ -409,22 +424,24 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
             continue;
         }
         total += bytes.size();
-        got.emplace_back(path, std::move(bytes));
+        got.emplace_back(name, std::move(bytes));
     }
     if (total > local.free_bytes()) {
         error = "RiiFS: the SD card has no room for the controls (" + std::to_string(total) + " bytes)";
         return false;
     }
-    // The old gestures go first, so one the layout no longer names, or the
-    // PC no longer has, doesn't stay behind.
-    bool ok = local.remove(root + gestures) && write_whole(local, root + layout, text);
+    // The old set goes first, so a gesture the layout no longer names, or the
+    // PC no longer has, doesn't stay behind; then the gestures; the layout
+    // last, so a layout on the card means its set is whole. A copy that stops
+    // partway leaves gestures without a layout, which no launch reads.
+    bool ok = local.remove(set);
     for (std::size_t i = 0; ok && i < got.size(); ++i) {
-        ok = write_whole(local, root + got[i].first, got[i].second);
+        ok = write_whole(local, set + "/gestures/" + got[i].first + ".txt", got[i].second);
         if (ok) ++result.gestures;
     }
+    ok = ok && write_whole(local, set + "/" + kControlsLayoutName, text);
     if (!ok) {
-        local.remove(root + layout);
-        local.remove(root + gestures);
+        local.remove(set);
         result.gestures = 0;
         error = "RiiFS: can't write the controls to the card under " + root;
         return false;

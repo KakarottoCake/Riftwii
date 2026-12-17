@@ -376,9 +376,10 @@ public:
     // choice, which has no layout). A pack whose path climbs above its
     // card's root is skipped for the next one, and said in `skipped` (the
     // pack, its path), for the log. A network pack's root is its server's
-    // folder in kNetworkControlsCache, where its copy puts the layout:
-    // "/x.txt" from one is "sd:/riftwii/riifs-controls/<server>/x.txt", and
-    // a path climbing out of that folder is skipped.
+    // folder in kNetworkControlsCache, where its copy puts the layout in a
+    // folder of its own: "/x.txt" from one is
+    // "sd:/riftwii/riifs-controls/<server>/x.txt/layout.txt", and a path
+    // climbing out of that folder is skipped.
     std::string pack_gc_layout(std::vector<std::string>* skipped = nullptr) const;
     // The form this launch uses: the game's own choice of a form, or with
     // it at Default ("off"), the one a pack asks for ("off" for none).

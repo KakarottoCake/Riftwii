@@ -1152,9 +1152,9 @@ static void test_pack_gc_layout() {
     // where its copy puts the layout (CodeRabbit on GitHub, 16-17 Dec): from
     // the root, beside the XML, and never climbing out of that folder.
     model.packages[2].path = "sd:/riftwii/riifs/pc_1137/riivolution/t.xml";
-    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs-controls/pc_1137/packs/t/layout.txt"));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs-controls/pc_1137/packs/t/layout.txt/layout.txt"));
     model.packages[2].package.gc_layout = "pad/layout.txt";
-    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs-controls/pc_1137/riivolution/pad/layout.txt"));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs-controls/pc_1137/riivolution/pad/layout.txt/layout.txt"));
     model.packages[2].package.gc_layout = "../../other_1137/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));
     model.packages[2].path = "sd:/riivolution/truck/t.xml";

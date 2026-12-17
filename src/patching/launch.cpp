@@ -7,6 +7,7 @@
 #include "riftwii/checkedalloc.hpp"
 
 #include "riftwii/gccard.hpp"
+#include "riftwii/riifs_sync.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
@@ -438,10 +439,12 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         std::string device = has_device ? p.path.substr(0, colon + 1) : std::string();
         std::string rest = has_device ? p.path.substr(colon + 1) : p.path;
         const std::string cache = std::string(kNetworkPackCache) + "/";
+        bool network = false;
         if (p.path.compare(0, cache.size(), cache) == 0) {
             const std::size_t server_end = p.path.find('/', cache.size());
             if (server_end != std::string::npos && server_end > cache.size()) {
                 device = std::string(kNetworkControlsCache) + p.path.substr(cache.size() - 1, server_end - cache.size() + 1);
+                network = true;
                 rest = p.path.substr(server_end);
             }
         }
@@ -466,7 +469,9 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
                                    "\" names the card's root, not a file");
             continue;
         }
-        return device + resolved;
+        // A network layout's set has a folder of its own, named for its path
+        // on the PC (riifs::copy_controls).
+        return network ? device + resolved + "/" + riifs::kControlsLayoutName : device + resolved;
     }
     return "";
 }
