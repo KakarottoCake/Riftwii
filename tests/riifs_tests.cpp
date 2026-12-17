@@ -273,8 +273,9 @@ public:
     }
     bool list(const std::string& dir, std::vector<riftwii::riifs::LocalEntry>& out, bool& exists) override {
         const std::string d = fold(dir);
-        exists = dirs.count(d) != 0;
         out.clear();
+        if (!list_fails.empty() && d == fold(list_fails)) return false;
+        exists = dirs.count(d) != 0;
         if (!exists) return true;
         const std::string prefix = d + "/";
         std::set<std::string> seen;
@@ -329,6 +330,7 @@ public:
         return std::string(v.begin(), v.end());
     }
     bool has(const std::string& path) { return files.count(fold(path)) != 0; }
+    std::string list_fails;  // a folder whose listing fails
 
 private:
     std::string open_;
@@ -573,6 +575,10 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/old.txt"));
     EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+    // The card failing to list the folder fails the copy (CodeRabbit CLI).
+    card.list_fails = root + "/riivolution/pad/gestures";
+    EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    card.list_fails.clear();
     // With subfolders too, a stale subfolder loses only its matching files
     // (CodeRabbit CLI).
     card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");

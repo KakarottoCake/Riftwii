@@ -213,7 +213,11 @@ private:
                const std::string& suffix) {
         std::vector<LocalEntry> held;
         bool exists = false;
-        if (!local_.list(root_ + path, held, exists) || !exists) return true;
+        if (!local_.list(root_ + path, held, exists)) {
+            error_ = "RiiFS: cannot list " + root_ + path;
+            return false;
+        }
+        if (!exists) return true;
         for (const LocalEntry& e : held) {
             if (present.count(folded(e.name))) continue;
             if (e.is_directory ? !recursive : !ends_with(e.name, suffix)) continue;
