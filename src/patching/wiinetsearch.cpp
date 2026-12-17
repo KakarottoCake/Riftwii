@@ -113,8 +113,17 @@ std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32
             const std::int16_t d1 = static_cast<std::int16_t>(w_load1 & 0xFFFFu);
             const std::int16_t d1_again = static_cast<std::int16_t>(w_load2 & 0xFFFFu);
             if (d1 != d1_again || w_beq != 0x4182FFF0u) continue;
-            // cmplw rA, rB (opcode 31, xo 32)
-            if ((w_cmp & 0xFC0007FFu) != 0x7C000040u) continue;
+            // cmplw rA, rB (opcode 31, xo 32) comparing the two loaded
+            // values, in either order, and writing the condition field
+            // that beq tests (CR0, BF 0).
+            if ((w_cmp >> 26) != 31u || (w_cmp & 1u) != 0u || ((w_cmp >> 21) & 31u) != 0u ||
+                ((w_cmp >> 1) & 0x3FFu) != 32u)
+                continue;
+            const unsigned loaded1 = (w_load1 >> 21) & 31u;
+            const unsigned loaded2 = (w_load2 >> 21) & 31u;
+            const unsigned cmp_a = (w_cmp >> 16) & 31u;
+            const unsigned cmp_b = (w_cmp >> 11) & 31u;
+            if (!((cmp_a == loaded1 && cmp_b == loaded2) || (cmp_a == loaded2 && cmp_b == loaded1))) continue;
             return r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(d1));
         }
     }

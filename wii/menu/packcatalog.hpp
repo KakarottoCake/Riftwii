@@ -24,6 +24,13 @@ struct PackageCatalog {
     std::vector<PackFile> files;
     std::vector<CatalogPackage> packages;  // one summary per file, in the same order
     std::vector<CodeBuildFile> code_builds;
+    // Kept only by a look's first catalog (the SD card's part), for the USB
+    // drive's part: the code builds as ListCodeBuilds gave them, before packs
+    // left any out. `builds_reusable`: they are kept, every virtual SD card
+    // could be looked in and no USB drive was mounted then, so the USB
+    // drive's part may take them over.
+    std::vector<CodeBuildFile> found_code_builds;
+    bool builds_reusable = false;
     bool limited = false;
     bool ready = false;
 };
@@ -34,6 +41,8 @@ struct PackageCatalog {
 // SD card's part; the USB drive's part lists every pack again, the card's
 // among them). A pack it holds with the same name, path and text is
 // neither read nor parsed a second time: its summary is taken from there.
+// Its code builds are taken over too when no USB drive was mounted for
+// either catalog: during a scan only a drive could add one.
 PackageCatalog ReadPackageCatalog(PackIndex* index = nullptr, const PackageCatalog* earlier = nullptr);
 
 // Matching packs still get their complete options and patches. Others keep

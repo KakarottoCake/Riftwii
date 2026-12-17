@@ -9,7 +9,7 @@
 
 #include "riftwii/launch.hpp"
 
-// The mod pack check before netplay starts (docs/NETPLAY-DESIGN.md, rule
+// The mod pack check before netplay starts (docs/NETPLAY.md design rule
 // 7). Every console runs the same game from the same inputs, so a pack,
 // option or code that is on for one console and not another splits the
 // session. Before the setup finishes, each console sends the others a

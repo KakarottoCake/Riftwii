@@ -1,5 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -73,6 +76,10 @@ void test_setup_config() {
     assert(!parse("role guest\nseats 257"));
     assert(!parse("role guest\nseats 2\nplayers 2"));
     assert(!parse("role host\nslack -1"));
+    assert(!parse("role host\nport 65536"));
+    assert(!parse("role host\nport 0"));
+    assert(!parse("role guest\nport 12x"));
+    assert(parse("role guest\nport 65535"));
     // Written on Windows: CRLF endings, tabs, a comment, no final newline.
     assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
     assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
@@ -289,6 +296,7 @@ void test_lockstep_exchange_and_loss() {
     uint8_t pkt[WNET_MAX_PACKET_BYTES];
     wnet_rx_info rx{};
     uint32_t idle_pkts = 0, idle_bytes = 0;
+    bool dropped = false;
 
     /* Run 120 idle frames (2 seconds at 60 fps): batching keeps idle < 10 pkt/s & < 1 KB/s. */
     for (uint32_t tick = 0; tick < 120; ++tick) {
@@ -310,7 +318,9 @@ void test_lockstep_exchange_and_loss() {
                 idle_bytes += static_cast<uint32_t>(n);
             }
             /* Intentionally drop 1 packet around tick 40 to test recovery. */
-            if (tick != 40) {
+            if (!dropped && tick >= 40) {
+                dropped = true;
+            } else {
                 assert(wnet_decode_packet(&guest, pkt, n, &rx));
             }
         }
@@ -320,6 +330,7 @@ void test_lockstep_exchange_and_loss() {
             assert(wnet_decode_packet(&host, pkt, n, &rx));
         }
         if (tick == 55) {
+            assert(dropped);
             for (uint32_t f = 8; f <= 55; ++f) {
                 const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
                 const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
@@ -388,6 +399,66 @@ void test_lockstep_exchange_and_loss() {
 // pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
 // don't fit in one 512-byte packet. The packet carries what fits, and the
 // rest follows once the peer acks it.
+void test_checkpoint_order() {
+    rt_wnet_state state{};
+    wnet_ckpt current{}, future{}, stale{};
+    current.frame = 60;
+    future.frame = 120;
+    wnet_receive_checkpoint(&state, &current);
+    wnet_receive_checkpoint(&state, &future);
+    wnet_receive_checkpoint(&state, &stale);
+    assert(state.pending_peer_ckpt.frame == 60 && state.next_peer_ckpt.frame == 120);
+    state.previous_local_ckpt = current;
+    state.last_local_ckpt = future;
+    state.has_last_local_ckpt = 1;
+    assert(wnet_watch_checkpoint(&state, 59)->frame == 60);
+    assert(wnet_watch_checkpoint(&state, 60)->frame == 120);
+    assert(!wnet_watch_checkpoint(&state, 120));
+}
+
+void test_unified_samples() {
+    wnet_seat_input seat{};
+    seat.acc_x = 16;
+    seat.acc_y = -32;
+    seat.acc_z = 64;
+    for (unsigned bytes : {56u, 66u}) {
+        uint8_t sample[67];
+        std::memset(sample, 0xff, sizeof(sample));
+        wnet_unified_sample(sample, bytes, &seat);
+        assert(sample[bytes] == 0xff && sample[bytes - 1] == 0 && sample[bytes - 2] == 1);
+        assert(static_cast<int16_t>(wnet_be16(sample + 2)) == -52);
+        assert(wnet_be16(sample + 4) == 208 && wnet_be16(sample + 6) == 104);
+        if (bytes == 66) assert(sample[54] == 0);
+    }
+}
+
+void test_extension_change() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 1, 1, 0);
+    wnet_sync_init(&guest, &guest_map, 1, 1, 0);
+    wnet_seat_input seats[WNET_MAX_SEATS]{};
+    seats[0].dev_type = WNET_DEV_CLASSIC;
+    seats[0].cl_hold = 7;
+    seats[0].rstick_y = 12;
+    assert(wnet_sync_record_local(&host, 1, seats, 0));
+    seats[0] = {};
+    seats[0].dev_type = WNET_DEV_CORE;
+    assert(wnet_sync_record_local(&host, 2, seats, 0));
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    const size_t length = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+    assert(length > 16 && packet[15] == 2);
+    wnet_rx_info info{};
+    const auto before = guest;
+    assert(!wnet_decode_packet(&guest, packet, length - 1, &info));
+    assert(std::memcmp(&guest, &before, sizeof(guest)) == 0);
+    assert(wnet_decode_packet(&guest, packet, length, &info));
+    const auto* slot = wnet_sync_get_slot(&guest, 2);
+    assert(slot && slot->seats[0].cl_hold == 0 && slot->seats[0].rstick_y == 0);
+}
+
 void test_full_packets() {
     wnet_seat_map host_map{}, guest_map{};
     assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 2, 0));
@@ -578,6 +649,58 @@ void test_finder_patterns() {
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
+void test_music_reads() {
+    rt_wnet_state state{};
+    constexpr uint32_t title = 0x3ea70000u;
+    constexpr uint32_t opening = 0x3cf71000u;
+    assert(!wnet_music_read(&state, title, 64u));
+    state.music[0] = {title, 0x30000u};
+    state.music[1] = {opening, 0x8000u};
+    state.music_count = 2u;
+
+    // A refill from the previous song may overlap the next song's first read.
+    assert(wnet_music_read(&state, opening, 64u));
+    assert(wnet_music_read(&state, title + 0x1000u, 0x4000u));
+    assert(wnet_music_read(&state, opening + 0x1000u, 0x4000u));
+    assert(!wnet_music_read(&state, opening + 0x1001u, 0x4000u));
+    assert(!wnet_music_read(&state, opening + 0x2000u, 32u));
+    assert(!wnet_music_read(&state, title - 1u, 32u));
+    assert(!wnet_music_read(&state, title, 0u));
+    assert(!wnet_music_read(&state, title, UINT32_MAX));
+    assert(!wnet_music_read(&state, UINT32_MAX, 32u));
+}
+
+void test_interrupt_restore() {
+    constexpr uint32_t floating_point = 0x2000u;
+    constexpr uint32_t interrupts = 0x8000u;
+    constexpr uint32_t other_bits = 0x1032u;
+
+    // The game lost its floating-point registers to another thread during the wait.
+    const uint32_t before = other_bits | interrupts | floating_point;
+    const uint32_t after = other_bits | interrupts;
+    assert(wnet_restore_interrupt_bit(after, before) == after);
+    assert(wnet_restore_interrupt_bit(after, before & ~interrupts) == other_bits);
+
+    // A callback acquired the registers with interrupts masked. Keep that change too.
+    assert(wnet_restore_interrupt_bit(other_bits | floating_point, interrupts) == before);
+}
+
+void test_peer_endpoints() {
+    constexpr uint32_t kPeerIp = 0x0A000002u;
+    constexpr uint32_t kOtherIp = 0x0A000003u;
+    assert(wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 53801u));
+    // IOS can report no source port (0): the address still names the peer.
+    assert(wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 0u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kPeerIp, 53802u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 53801u));
+    assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 0u));
+
+    // A watcher ack with source port 0 uses the port carried in the packet.
+    assert(wnet_watch_ack_port(0u, 53802u) == 53802u);
+    assert(wnet_watch_ack_port(53803u, 53802u) == 53803u);
+    assert(wnet_watch_ack_port(0u, 0u) == 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -589,9 +712,15 @@ int main() {
     test_kpad_2006_layout();
     test_seat_map();
     test_lockstep_exchange_and_loss();
+    test_extension_change();
+    test_checkpoint_order();
+    test_unified_samples();
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_music_reads();
+    test_interrupt_restore();
+    test_peer_endpoints();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
 }

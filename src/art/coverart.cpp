@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/coverart.hpp"
+#include "riftwii/artmath.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -94,7 +95,7 @@ float corner_coverage(int x, int y, int w, int h) {
     const float px = x + 0.5f, py = y + 0.5f;
     const float cx = px < kCornerRadius ? kCornerRadius : px > w - kCornerRadius ? w - kCornerRadius : px;
     const float cy = py < kCornerRadius ? kCornerRadius : py > h - kCornerRadius ? h - kCornerRadius : py;
-    const float d = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+    const float d = art_sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
     return std::clamp(kCornerRadius - d + 0.5f, 0.0f, 1.0f);
 }
 
@@ -438,7 +439,7 @@ bool round_corners(const std::uint8_t* tiles, int w, int h, int x0, int x1, floa
             const float dx = px < r ? r - px : px > ow - r ? px - (ow - r) : 0.0f;
             const float dy = py < r ? r - py : py > h - r ? py - (h - r) : 0.0f;
             if (dx <= 0.0f || dy <= 0.0f) continue;
-            const float keep = std::clamp(r - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f);
+            const float keep = std::clamp(r - art_sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f);
             if (keep >= 1.0f) continue;
             std::uint8_t p[4];
             from_rgb5a3(static_cast<std::uint16_t>((tiles[from] << 8) | tiles[from + 1]), p);

@@ -640,6 +640,8 @@ void hook_net_loads(Code& code, gc_netplay& play) {
     });
     if (matches != 1) return;
     const std::uint32_t offset = code.at(store + 4) & 0xffff;
+    // load_word == 0 means "no held load", so displacement 0 cannot be counted.
+    if (offset == 0) return;
     bool checked = false;
     code.each([&](std::uint32_t address, std::uint32_t word) {
         // lwz rX,offset(r13) then cmpwi rX,2
@@ -3372,7 +3374,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         static const char kTrace[] = "sd:/riftwii/gc/trace.bin";
         const auto* hid = static_cast<const rthid_catalog*>(extras.hid_catalog);
         const bool usb_pads = (hid != nullptr && hid->count != 0 && extras.adapter_fd >= 0) || extras.ven_fd >= 0;
-        const std::uint32_t requested_records = test_trace ? 256 : usb_pads ? 96 : 1;
+        // LAN play writes the Broadband Adapter's counts every 10 s that
+        // they change (GC_TRACE_BBA): 16 records keep how the game started
+        // and how it went on, for a problem report.
+        const bool lan_play = extras.bba_mode != RWP_GC_LAN_OFF;
+        const std::uint32_t requested_records = test_trace ? 256 : usb_pads ? 96 : lan_play ? 16 : 1;
         std::vector<std::uint8_t> zeros(requested_records * 512);
         std::FILE* t = std::fopen(kTrace, "wb");
         const bool written = t && std::fwrite(zeros.data(), 1, zeros.size(), t) == zeros.size();
@@ -3387,7 +3393,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         }
         logf("GameCube: SD trace capture is %s (sector %u, %u records)%s%s.\n",
              !trace_count ? "unavailable" : test_trace ? "on for gameplay diagnostics" :
-             usb_pads ? "reserved for USB controller setup and a crash" : "reserved for a crash only",
+             usb_pads ? "reserved for USB controller setup and a crash" :
+             lan_play ? "reserved for LAN play's counts and a crash" : "reserved for a crash only",
              trace_sector, trace_count, why.empty() ? "" : ": ", why.c_str());
         if (test_trace && trace_count != 0)
             logf("GameCube: After a disc music request, trace.bin records the track, bytes read and played, "
@@ -3539,9 +3546,37 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 if (f) std::fclose(f);
                 forget_sd_layout();
             }
+            Fat32File cf;
+            if (ready && resolve_sd_file(path, cf, why, GC_CARD_MAX_RUNS)) {
+                if (!try_reserve(card_runs, cf.fragments.size())) {
+                    error = "There is not enough memory to map the memory card.";
+                    if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
+                    return false;
+                }
+                const std::uint32_t sectors = GC_CARD_BYTES / 512u;
+                std::uint32_t at = 0;
+                for (const auto& fr : cf.fragments) {
+                    if (at == sectors) break;
+                    const auto count = static_cast<std::uint32_t>(
+                        std::min<std::uint64_t>(fr.sector_count, sectors - at));
+                    if (count == 0 || fr.sector > UINT32_MAX || fr.sector + count - 1 > UINT32_MAX) {
+                        why = "the file has an unusable disk extent";
+                        break;
+                    }
+                    card_runs.push_back({at, static_cast<std::uint32_t>(fr.sector), count});
+                    at += count;
+                }
+                if (at < sectors) {
+                    if (why.empty()) why = "the file's sector list is too short";
+                    card_runs.clear();
+                }
+            }
 #if GC_NETPLAY
             if (extras.netplay_role) {
-                if (!ready || other_size || !extras.sync_card || !extras.netplay_delay || extras.netplay_delay > 12 ||
+                // A console whose card cannot be mapped must not confirm the
+                // shared setup and leave its peer waiting.
+                if (!ready || other_size || card_runs.empty() || !extras.sync_card || !extras.netplay_delay ||
+                    extras.netplay_delay > 12 ||
                     !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options))) {
                     error = "The two copies could not agree on the disc, delay and memory card.";
                     return false;
@@ -3583,31 +3618,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                              "SRAM now holds the card's ID as on a GameCube mount so the game can verify it, "
                              "and the card itself is unchanged\n", path.c_str());
                     }
-                }
-            }
-            Fat32File cf;
-            if (ready && resolve_sd_file(path, cf, why, GC_CARD_MAX_RUNS)) {
-                if (!try_reserve(card_runs, cf.fragments.size())) {
-                    error = "There is not enough memory to map the memory card.";
-                    if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
-                    return false;
-                }
-                const std::uint32_t sectors = GC_CARD_BYTES / 512u;
-                std::uint32_t at = 0;
-                for (const auto& fr : cf.fragments) {
-                    if (at == sectors) break;
-                    const auto count = static_cast<std::uint32_t>(
-                        std::min<std::uint64_t>(fr.sector_count, sectors - at));
-                    if (count == 0 || fr.sector > UINT32_MAX || fr.sector + count - 1 > UINT32_MAX) {
-                        why = "the file has an unusable disk extent";
-                        break;
-                    }
-                    card_runs.push_back({at, static_cast<std::uint32_t>(fr.sector), count});
-                    at += count;
-                }
-                if (at < sectors) {
-                    if (why.empty()) why = "the file's sector list is too short";
-                    card_runs.clear();
                 }
             }
             if (card_runs.empty()) {
@@ -4611,6 +4621,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             std::uint32_t callback_setter = 0;
             bool mt_random = false;
             if (!update) {
+                // A rejected manager can leave its metadata behind; only a
+                // fallback that finds its own seed may set it again.
+                for (auto& word : play->random_word) word = 0;
+                play->direct_stream = 0;
                 const std::uint32_t pad_sampling = find_gc_pad_sampling(code.ranges());
                 const GcNetCallbackMatch cb =
                     find_gc_pad_callback(code.ranges(), pad_read, disable_irq, restore_irq, pad_sampling);
@@ -5419,6 +5433,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     if (!patch_program(dol, code, low, ogc, ogc_di_handler, ogc_create_alarm, di_starts, true, error)) return false;
 
     const bool main_card_hooked = ctx->card != 0;
+#if GC_NETPLAY
+    if (play_addr && !main_card_hooked) {
+        error = "GameCube netplay could not connect the shared memory card to this game.";
+        return false;
+    }
+#endif
     bool card_hooked = main_card_hooked;
 #if GC_PROGRAMS
     gc_progress("Getting the game's other programs ready", 75);

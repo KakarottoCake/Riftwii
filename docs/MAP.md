@@ -76,7 +76,7 @@ headers, generated data and assets with the code that uses them.
 | The Wii Remote log, the Bluetooth trace and the Wii U Pro Controller translator | `runtime/wlog/`, `runtime/rtwlog.h`, `runtime/rtpro.c`, `wii/hooks/wpadhook.cpp`, `src/patching/wpadlog.cpp`, `docs/BLUETOOTH.md` |
 | RiftWii's own crash screen | `wii/core/crash.cpp` |
 | Online play (Wiimmfi, WiiLink WFC) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `vendor-wwfc/` |
-| Netplay: one game on several Wiis, only the players' input sent (test builds; [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md)) | GameCube: the `gcnet` plugin (built from `plugins/gamecube/` with `-DGC_NETPLAY=1`), `runtime/gc/gc_netplay.c`, `gc_net_advance` in `runtime/gc/gc_rt.c`, `src/patching/gcnetsearch.cpp`, the netplay hooks in `plugins/gamecube/gcnative.cpp`, [NETPLAY.md](NETPLAY.md); Wii: `runtime/rtwnet.c`, `runtime/wiinet/`, `wii/hooks/wiinethook.cpp`, `src/net/wiinetconfig.cpp`, `src/patching/wiinetsearch.cpp`, `tests/wiinetplay_tests.cpp`, [WIINETPLAY.md](WIINETPLAY.md); both: the mod pack check before the setup finishes, `src/net/netplaypacks.cpp` (`tests/netplaypacks_tests.cpp`) and `wii/launch/netplaylist.cpp`; the rooms (a game's Netplay button): the `netplay` plugin in `plugins/netplay/`, `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp`, `wii/launch/netplayarm.cpp`, [PLUGINS.md](PLUGINS.md) |
+| Netplay: one game on several Wiis, only the players' input sent (test builds; [NETPLAY.md, "Design rules"](NETPLAY.md#design-rules-gamecube-and-wii)) | GameCube: the `gcnet` plugin (built from `plugins/gamecube/` with `-DGC_NETPLAY=1`), `runtime/gc/gc_netplay.c`, `gc_net_advance` in `runtime/gc/gc_rt.c`, `src/patching/gcnetsearch.cpp`, the netplay hooks in `plugins/gamecube/gcnative.cpp`, [NETPLAY.md](NETPLAY.md); Wii: `runtime/rtwnet.c`, `runtime/wiinet/`, `wii/hooks/wiinethook.cpp`, `src/net/wiinetconfig.cpp`, `src/patching/wiinetsearch.cpp`, `tests/wiinetplay_tests.cpp`, [WIINETPLAY.md](WIINETPLAY.md); both: the mod pack check before the setup finishes, `src/net/netplaypacks.cpp` (`tests/netplaypacks_tests.cpp`) and `wii/launch/netplaylist.cpp`; the rooms (a game's Netplay button): the `netplay` plugin in `plugins/netplay/`, `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp`, `wii/launch/netplayarm.cpp`, [PLUGINS.md](PLUGINS.md) |
 | Video mode, borders, deflicker | `src/patching/videopatch.cpp` |
 | Game language | `src/patching/gamelang.cpp` |
 | Fixes for particular games, automatic cIOS choice (from USB Loader GX) | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc` (`tools/gx_kirby_table.py`), the GX lines in `wii/launch/boot.cpp`, `image_cios_order` in `wii/storage/usbcatalog.cpp` |
@@ -493,7 +493,8 @@ between drive probes; `homeinput.hpp` handles Home's controller paging;
 `homechord.hpp` handles Home's held-back buttons (a tap against a hold, one
 button against a pair, the search button's hold, what each screen change
 leaves behind);
-`startupnote.hpp` records start-up progress. `plugin_api.h` and
+`startupnote.hpp` records start-up progress; `artmath.hpp` is the painted
+art's square root (the CPU's estimate, refined, on the Wii). `plugin_api.h` and
 `plugin_gamecube.h` define the loader/plugin boundary and GameCube request.
 
 ## `runtime/`: code that runs inside the game

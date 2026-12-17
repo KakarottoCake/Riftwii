@@ -447,17 +447,31 @@ gc_replay_net_periodic_registration:
 
 /* HSD_PadGetRawQueueCount: notes when the handler's queued pad sample has
  * been consumed (count 0), so the next shared update waits for the game's
- * own step instead of racing ahead of it. Returns the count unchanged. */
+ * own step instead of racing ahead of it. Returns the count unchanged.
+ * The scanner matches the function's shape, not its signature: the first
+ * argument registers are kept across gc_irq_off for a game whose queue
+ * count function takes a pointer. */
 gc_hook_net_periodic_queue:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
+    stw 3, 0x18(1)
+    stw 4, 0x1c(1)
+    /* Keep the alarm from adding a sample between the count and pacing. */
+    bl gc_irq_off
+    stw 3, 0x10(1)
+    lwz 3, 0x18(1)
+    lwz 4, 0x1c(1)
     bl gc_replay_net_periodic_queue
     mr 4, 3
     bl 6f
 6:  mflr 3
     addi 3, 3, gc_context_data - 6b
     bl gc_net_periodic_queue_result
+    stw 3, 0x14(1)
+    lwz 3, 0x10(1)
+    bl gc_irq_restore
+    lwz 3, 0x14(1)
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20

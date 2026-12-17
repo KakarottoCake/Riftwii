@@ -83,11 +83,17 @@ static int wnet_in_interrupt_context(void) {
 
 static uint32_t wnet_irq_off(void) {
     const uint32_t msr = wnet_msr();
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
+    __asm__ volatile("mtmsr %0" : : "r"(msr & ~RT_WNET_MSR_EE) : "memory");
     return msr;
 }
 
-static void wnet_irq_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
+static void wnet_irq_restore(uint32_t saved) {
+    const uint32_t current = wnet_msr();
+    const uint32_t restored = wnet_restore_interrupt_bit(current, saved);
+    if (restored != current) {
+        __asm__ volatile("mtmsr %0" : : "r"(restored) : "memory");
+    }
+}
 
 static void wnet_flush(const void* p, uint32_t len) {
     uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
@@ -114,10 +120,13 @@ static struct rt_wnet_state* wnet_st(const struct rt_wnet_context* c) {
 
 static void wnet_init_state(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     uint32_t* p = (uint32_t*)(void*)st;
-    const uint32_t words = (uint32_t)(sizeof(*st) / 4u);
+    const uint32_t words = (uint32_t)(offsetof(struct rt_wnet_state, music_count) / 4u);
     uint32_t i;
     struct wnet_seat_map map;
-    for (i = 0u; i < words; ++i) p[i] = 0u;
+    for (i = 0u; i < words; ++i) {
+        if (i != offsetof(struct rt_wnet_state, in_wnet) / 4u) p[i] = 0u;
+    }
+    st->net_done = 1u;
     (void)wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start);
     wnet_sync_init(&st->sync, &map, c->delay, c->max_batch, (c->flags & RT_WNET_FLAG_LOW_BW) ? WNET_FLAG_LOW_BW : 0u);
     for (i = 0u; i < WNET_MAX_SEATS; ++i) {
@@ -159,7 +168,10 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     st->net_res = -1;
     wnet_flush(st->vec, sizeof(st->vec));
     q = fn(c->net_fd, ioctl, in_cnt, out_cnt, st->vec, c->complete_net, st);
-    if (q < 0) return q;
+    if (q < 0) {
+        st->net_done = 1u;
+        return q;
+    }
     /* Early-SDK games (Mario Party 8) call KPADRead with external interrupts
      * disabled, so the IPC interrupt that invokes the old SDK's completion
      * callback cannot run while we wait. Unmask interrupts for the wait and
@@ -167,7 +179,7 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     {
         const uint32_t msr = wnet_msr();
         int32_t result = -1000;
-        __asm__ volatile("mtmsr %0" : : "r"(msr | 0x8000u) : "memory");
+        if ((msr & RT_WNET_MSR_EE) == 0u) wnet_irq_restore(RT_WNET_MSR_EE);
         start = wnet_tb();
         while (!st->net_done) {
             if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
@@ -200,7 +212,12 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->tx_params[0] = (uint32_t)c->socket;
     st->tx_params[1] = WNET_IOS_NONBLOCK;
     st->tx_params[2] = 1u;
-    st->tx_params[3] = (16u << 24) | (WNET_IOS_AF_INET << 16) | (dst_port & 0xFFFFu);
+    /* A real Wii's IOS refuses a send whose address says 16 bytes (Dolphin
+     * doesn't check): it takes its own 8-byte form, as libogc's bind and
+     * connect pass it. With 16, every in-game packet was refused, so two
+     * Wiis connected in the menu and then waited for each other's input
+     * on a dark screen. */
+    st->tx_params[3] = (8u << 24) | (WNET_IOS_AF_INET << 16) | (dst_port & 0xFFFFu);
     st->tx_params[4] = dst_ip;
 
     st->vec[0] = (uint32_t)(uintptr_t)st->tx_buf;
@@ -210,7 +227,10 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
 
     wnet_flush(st->tx_buf, (uint32_t)len);
     wnet_flush(st->tx_params, 40u);
-    (void)wnet_net_ioctlv(c, st, WNET_IOS_SENDTO, 2u, 0u);
+    if (wnet_net_ioctlv(c, st, WNET_IOS_SENDTO, 2u, 0u) == (int32_t)len) {
+        ++st->sync.tx_packets;
+        st->sync.tx_bytes += (uint32_t)len;
+    }
 }
 
 static void wnet_udp_send(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len, uint32_t frame) {
@@ -220,7 +240,8 @@ static void wnet_udp_send(struct rt_wnet_context* c, struct rt_wnet_state* st, s
 static void wnet_handle_watch_ack(struct rt_wnet_state* st, uint32_t ack_frame, uint16_t ack_port) {
     const uint32_t src_ip = st->rx_from[1];
     const uint16_t src_port = (uint16_t)(st->rx_from[0] & 0xFFFFu);
-    const uint16_t port = src_port != 0u ? src_port : ack_port;
+    /* IOS can report no source port (0); use the port in the ack then. */
+    const uint16_t port = wnet_watch_ack_port(src_port, ack_port);
     uint32_t i;
     for (i = 0u; i < WNET_MAX_WATCHERS; ++i) {
         struct wnet_watch_peer* w = &st->watchers[i];
@@ -243,16 +264,16 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
         wnet_handle_watch_ack(st, ack_frame, ack_port);
         return;
     }
+    if (!wnet_peer_endpoint_matches(c->peer_ip, (uint16_t)c->peer_port, st->rx_from[1],
+                                    (uint16_t)(st->rx_from[0] & 0xFFFFu)))
+        return;
     if (c->role == WNET_ROLE_WATCH &&
         (len < 16u || st->rx_buf[13] != 0u || st->rx_buf[14] != st->sync.map.total_players)) {
         return;
     }
     if (!wnet_decode_packet(&st->sync, st->rx_buf, len, &rx)) return;
     if (rx.stop_requested) st->stopped = 1u;
-    if (rx.ckpt_valid) {
-        st->pending_peer_ckpt = rx.ckpt;
-        st->has_pending_peer_ckpt = 1u;
-    }
+    if (rx.ckpt_valid) wnet_receive_checkpoint(st, &rx.ckpt);
 }
 
 static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
@@ -260,16 +281,20 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
     if (wnet_in_outage(c, st, frame)) return;
     for (n = 0u; n < 8u; ++n) {
         int32_t res;
+        /* A timeout ends our wait, not IOS's ownership of the vectors
+         * and buffers. No sender or receiver may reuse them until done. */
+        if (!st->net_done) return;
         st->rx_params[0] = (uint32_t)c->socket;
         st->rx_params[1] = WNET_IOS_NONBLOCK;
-        st->rx_from[0] = 0u;
+        /* The sender's address comes back in the same 8-byte form. */
+        st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
         st->rx_from[1] = 0u;
         st->vec[0] = (uint32_t)(uintptr_t)st->rx_params;
         st->vec[1] = 8u;
         st->vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
         st->vec[3] = WNET_MAX_PACKET_BYTES;
         st->vec[4] = (uint32_t)(uintptr_t)st->rx_from;
-        st->vec[5] = 32u;
+        st->vec[5] = 8u;
 
         wnet_flush(st->rx_params, 8u);
         wnet_invalidate(st->rx_buf, WNET_MAX_PACKET_BYTES);
@@ -335,12 +360,14 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
     const struct wnet_frame_slot* sl = wnet_sync_get_slot(&st->sync, frame);
     wnet_build_checkpoint(c, st, frame, sl, &st->pending_local_ckpt);
     st->has_pending_local_ckpt = 1u;
+    st->previous_local_ckpt = st->last_local_ckpt;
     st->last_local_ckpt = st->pending_local_ckpt;
     st->has_last_local_ckpt = 1u;
 }
 
 static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame,
                                     const struct wnet_ckpt* ckpt, int stop_flag) {
+    if (!st->net_done) return;
     const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), ckpt, stop_flag);
     if (n > 0u) wnet_udp_send(c, st, n, frame);
 }
@@ -368,6 +395,7 @@ static void wnet_check_checkpoint(struct rt_wnet_context* c, struct rt_wnet_stat
     }
     st->has_pending_local_ckpt = 0u;
     st->has_pending_peer_ckpt = 0u;
+    wnet_receive_checkpoint(st, &st->next_peer_ckpt);
 }
 
 /* A thread's priority (OSThread.priority; lower runs first). */
@@ -518,10 +546,8 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
             }
             if (!wnet_watch_should_send(&st->sync, w, agreed_frame, now_tb, c->ticks_per_frame)) continue;
         }
-        ck = (st->has_last_local_ckpt &&
-              (w->ack_frame == WNET_NO_FRAME || w->ack_frame < st->last_local_ckpt.frame))
-                 ? &st->last_local_ckpt
-                 : 0;
+        if (!st->net_done) return;
+        ck = wnet_watch_checkpoint(st, w->ack_frame);
         n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, sizeof(st->tx_buf), ck, stop_flag);
         if (n > 0u) {
             wnet_udp_send_to(c, st, n, agreed_frame, w->ip, w->port);
@@ -532,10 +558,13 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, uint32_t now_tb) {
     size_t n;
-    if (st->sync.remote_recv_frame == WNET_NO_FRAME) return;
+    if (!st->net_done || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
     if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
     n = wnet_encode_watch_ack(&st->sync, (uint16_t)c->local_port, st->tx_buf, sizeof(st->tx_buf));
     if (n > 0u) {
+        /* Do not acknowledge past a checkpoint still needed for replay. */
+        const uint32_t next = st->last_ckpt_frame + RT_WNET_CKPT_INTERVAL;
+        if (st->sync.remote_recv_frame >= next) wnet_put_be32(st->tx_buf + 4, next - 1u);
         wnet_udp_send(c, st, n, frame);
         st->watch_last_ack_tb = now_tb;
     }
@@ -783,24 +812,8 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
     if (chan < 0 || chan >= (int32_t)c->total_players || status == 0 || count == 0u) return -1;
     {
         const struct wnet_seat_input* seat = &st->cur_slot.seats[chan];
-        uint32_t i;
         if (seat->dev_type == WNET_DEV_NONE || seat->wpad_err != 0) return -1;
-        for (i = 0u; i < 56u; ++i) status[i] = 0u;
-        wnet_put_be16(status + 0u, seat->hold);
-        status[40] = seat->dev_type;
-        status[41] = 0u;
-        if (seat->dev_type == WNET_DEV_CLASSIC) {
-            wnet_put_be16(status + 42u, seat->cl_hold);
-            wnet_put_be16(status + 44u, (uint16_t)(int16_t)seat->stick_x);
-            wnet_put_be16(status + 46u, (uint16_t)(int16_t)seat->stick_y);
-            wnet_put_be16(status + 48u, (uint16_t)(int16_t)seat->rstick_x);
-            wnet_put_be16(status + 50u, (uint16_t)(int16_t)seat->rstick_y);
-            status[52] = seat->l_trig;
-            status[53] = seat->r_trig;
-            status[54] = 7u;
-        } else {
-            status[54] = seat->dev_type == WNET_DEV_FREESTYLE ? 4u : 1u;
-        }
+        wnet_unified_sample(status, c->unified_bytes, seat);
     }
     return 1;
 }
@@ -816,9 +829,13 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (args[1] != WNET_DI_READ_CMD || args[3] != 0x20u || args[4] == 0u || args[5] == 0u || args[6] == 0u) {
         return -1;
     }
-    /* A thread well above the game's own (the sound threads, priority 3 or 4
-     * against a main thread's 16; loaders sit next to it) reads when the
-     * audio hardware asks, at moments of real time: a music stream's refill.
+    if (!args[2] || (args[2] & 3u)) return -1;
+    const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
+    if (wnet_music_read(st, start_word, args[5])) return -1;
+    /* Streams the file list doesn't name as music: a thread well above the
+     * game's own (the sound threads, priority 3 or 4 against a main thread's
+     * 16; loaders sit next to it) reads when the audio hardware asks, at
+     * moments of real time: a music stream's refill.
      * Holding those would put reads in the count that the other console
      * makes at other updates, so they go straight through, uncounted. Only
      * a read a thread starts itself: one started inside an interrupt or a

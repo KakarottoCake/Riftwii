@@ -4,7 +4,9 @@
 // The few float functions the canvas (src/art/canvas.cpp) and the store's
 // icons (src/art/storeicons.cpp) call. A plugin links no C library, and
 // these only shape icons a few dozen pixels across, so they are short and
-// accurate to well under a pixel rather than to the last bit.
+// accurate to well under a pixel rather than to the last bit. The canvas's
+// per-pixel distances use include/riftwii/artmath.hpp's square root instead;
+// sqrtf is left for its few per-shape ones.
 
 #include <cstdint>
 
@@ -33,8 +35,6 @@ float sqrtf(float x) {
     for (int i = 0; i < 4; ++i) r = 0.5f * (r + x / r);
     return r;
 }
-
-float hypotf(float x, float y) { return sqrtf(x * x + y * y); }
 
 float sinf(float x) {
     constexpr float kPi = 3.14159265f, kTwoPi = 6.28318531f;

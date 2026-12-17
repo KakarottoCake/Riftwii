@@ -6,8 +6,10 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 #include <ogc/ipc.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 #include <sdcard/wiisd_io.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +24,8 @@ constexpr u32 kRead = 0x02;
 constexpr u32 kWrite = 0x03;
 constexpr u32 kIsInserted = 0x04;
 constexpr u32 kSectorBytes = 512;
+// IOS_Open's answer while no module has registered the device yet.
+constexpr s32 kNoSuchDevice = -6;
 constexpr u32 kBounceSectors = 64;
 
 char g_path[] ATTRIBUTE_ALIGN(32) = "/dev/sdio/sdhc";
@@ -162,11 +166,11 @@ const DISC_INTERFACE g_refused = {
     refused_clear,      refused_shutdown,
 };
 
-}  // namespace
-
-bool d2x_sd_open(std::string& error) {
+// One try: opened is IOS_Open's answer (the handle, or a negative error).
+bool open_device(std::string& error, s32& opened) {
     if (g_fd >= 0) return true;
     const s32 fd = IOS_Open(g_path, 1);
+    opened = fd;
     if (fd < 0) {
         error = "cannot open d2x's SD device " + std::string(g_path) + " (" + std::to_string(fd) + ")";
         g_last_error = error;
@@ -182,6 +186,56 @@ bool d2x_sd_open(std::string& error) {
     g_fd = fd;
     g_last_error.clear();
     return true;
+}
+
+}  // namespace
+
+bool d2x_sd_open(std::string& error) {
+    s32 opened = 0;
+    return open_device(error, opened);
+}
+
+bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
+    // d2x registers its SD device a little after the new IOS starts
+    // answering requests. Where IOS acknowledges RiftWii's first request
+    // early (about 150 ms after the reload in the Gecko emulator; a vWii
+    // never raises that bit, so RiftWii waits its full 400 ms there), the
+    // open came too soon: -6, the card was not remounted, d2x turned down
+    // the disc map (-4) or the launch failed a step later, and none of it
+    // reached the log, which is on that card. Seen on every SD launch in
+    // Gecko: IOS249 lost, the game started on IOS250.
+    constexpr int kStepMs = 10;
+    // Real time, not the sleeps added up: each try's open and the lock
+    // take time of their own.
+    const u64 started = gettime();
+    for (bool first_try = true;; first_try = false) {
+        s32 opened = 0;
+        bool open = false;
+        {
+            // Each try under the card's lock, as libfat's start-up is
+            // (Serial::startup): use_d2x_sd is already on, so another
+            // thread could be starting the same device.
+            Locked lock;
+            // No new open once the limit passed while another thread held
+            // the card; the first try always runs, and one already under
+            // way may end a little after the limit. A device that thread
+            // opened meanwhile is used all the same: that needs no open.
+            if (!first_try) {
+                waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+                if (waited_ms >= timeout_ms && g_fd < 0) return false;
+            }
+            open = open_device(error, opened);
+        }
+        waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+        if (open) return true;
+        const bool not_there_yet = opened == kNoSuchDevice;
+        if (!not_there_yet || waited_ms >= timeout_ms) return false;
+        usleep(kStepMs * 1000);
+        // The limit passed during the pause: no waiting for the lock for a
+        // try that could not start anyway.
+        waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+        if (waited_ms >= timeout_ms) return false;
+    }
 }
 
 void d2x_sd_forget() {

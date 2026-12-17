@@ -150,6 +150,9 @@ void step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], 
     }
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Words& code, std::uint32_t fn,
+                                                                        std::uint32_t limit);
+
 bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t target, unsigned depth,
                            std::vector<std::uint32_t>& visited) {
     if (!code.has(fn) || std::find(visited.begin(), visited.end(), fn) != visited.end()) return false;
@@ -157,29 +160,15 @@ bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t ta
     visited.push_back(fn);
 
     constexpr std::uint32_t kScanBytes = 0x1000;
-    std::uint32_t furthest = fn;
-    for (std::uint32_t a = fn; a - fn < kScanBytes && code.has(a); a += 4) {
-        const std::uint32_t w = code.at(a);
-        if (const std::uint32_t callee = bl_target(a, w)) {
+    for (const auto& [address, word] : reachable_function(code, fn, kScanBytes - 4)) {
+        if (const std::uint32_t callee = bl_target(address, word)) {
             if (callee == target) return true;
             if (depth > 0 && code.has(callee) && callback_calls_target(code, callee, target, depth - 1, visited))
                 return true;
         }
-        const unsigned op = opcode(w);
-        if (op == 16 && (w & 3u) == 0) {
-            const std::int32_t off = static_cast<std::int16_t>(w & 0xFFFCu);
-            const std::uint32_t dest = a + static_cast<std::uint32_t>(off);
-            if (dest >= fn && dest - fn < kScanBytes && dest > furthest) furthest = dest;
-        }
         std::uint32_t dest = 0;
-        if (is_uncond_branch(a, w, dest)) {
-            if (dest >= fn && dest - fn < kScanBytes) {
-                if (dest > furthest) furthest = dest;
-            } else if (depth > 0 && code.has(dest) && callback_calls_target(code, dest, target, depth - 1, visited)) {
-                return true;
-            }
-        }
-        if (w == 0x4E800020u && a >= furthest) break;
+        if (is_uncond_branch(address, word, dest) && (dest < fn || dest - fn >= kScanBytes) && depth > 0 &&
+            callback_calls_target(code, dest, target, depth - 1, visited)) return true;
     }
     return false;
 }
@@ -225,7 +214,8 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Wo
         }
         if (op == 19) {  // bclr/bcctr family
             const unsigned xo = (w >> 1) & 0x3FFu;
-            if (xo == 16 || xo == 528) {
+            const unsigned bo = (w >> 21) & 31u;
+            if ((xo == 16 || xo == 528) && bo == 20) {
                 if ((w & 1u) != 0) todo.push_back(a + 4);  // linked: returns here
                 continue;
             }
@@ -630,7 +620,8 @@ GcPeriodicPadMatch find_gc_periodic_pad(const std::vector<CodeRange>& text, std:
         const std::uint32_t callee = bl_target(insn.first, insn.second);
         if (callee == 0 || !code.has(callee)) continue;
         std::vector<std::uint32_t> visited;
-        if (callback_calls_target(code, callee, pad_read, 2, visited)) read_calls.emplace_back(insn.first, callee);
+        if (callee == pad_read || callback_calls_target(code, callee, pad_read, 2, visited))
+            read_calls.emplace_back(insn.first, callee);
         if (raw_queue_writer(code, callee)) push_calls.emplace_back(insn.first, callee);
     }
     if (read_calls.size() != 1 || push_calls.size() != 1) return {};

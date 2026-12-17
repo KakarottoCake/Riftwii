@@ -222,8 +222,9 @@ std::string kb(std::size_t bytes) {
 
 }  // namespace
 
-std::vector<CodeBuildFile> ListCodeBuilds() {
+std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     std::vector<CodeBuildFile> out;
+    if (complete) *complete = true;
     const auto scan = [&](const std::string& drive, const std::string& image) {
         for (const std::string& name : entries(drive)) {
             const std::string folder = drive + name;
@@ -238,6 +239,7 @@ std::vector<CodeBuildFile> ListCodeBuilds() {
         if (out.size() >= kMaxBuilds) break;
         VsdMount image(f.name);
         if (image.ok()) scan(kVsdDrive, f.name);
+        else if (complete) *complete = false;
     }
     for (const auto& pick : read_picks()) {
         if (out.size() >= kMaxBuilds || listed(out, pick.second) || !exists(pick.second)) continue;

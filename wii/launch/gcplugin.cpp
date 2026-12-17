@@ -326,6 +326,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         uint32_t acknowledged = 0;
         bool ready = false;
         bool accepted = false;
+        bool started = false;
         // Its pack list matched this console's.
         bool packs_ok = false;
     } partners[3];
@@ -369,9 +370,9 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     const auto host_checksum = host ? checksum() : 0;
     if (host) show_seats(0, settings.seats);
     constexpr unsigned window = 8;
-    constexpr uint8_t offer = 1, accept = 2;
-    unsigned accepted = 0;
-    auto send_settings = [&](Partner& partner) {
+    constexpr uint8_t offer = 1, accept = 2, start = 3, started = 4;
+    unsigned accepted = 0, started_count = 0;
+    auto send_settings = [&](Partner& partner, uint8_t finish) {
         outgoing.delay = travel;
         outgoing.total = total;
         outgoing.slack = slack;
@@ -380,7 +381,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         outgoing.length = header - 8;
         outgoing.first = partner.first;
         outgoing.session = partner.session;
-        outgoing.finish = offer;
+        outgoing.finish = finish;
         outgoing.more = 0;
         send(outgoing, header, partner.address);
     };
@@ -388,6 +389,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     u64 sent = 0;
     uint32_t cursor = 0;
     bool confirmed = false;
+    bool start_received = false;
+    u64 started_sent = 0;
+    // When the host's start was last heard: the guest stays for retries
+    // 1.5 s past that, not 1.5 s past its own last answer.
+    u64 started_heard = 0;
     // Every console sends its pack list to the others until its setup ends.
     // The host offers the final settings, and a guest accepts them, only
     // after the other side's list matched its own.
@@ -407,14 +413,30 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         // Repeat the offer until every console echoes its own settings.
         // Guests linger to answer retries if their acknowledgment was lost.
-        if (host && ready == settings.links && packs_matched == settings.links &&
+        if (host && !confirmed && ready == settings.links && packs_matched == settings.links &&
             (!sent || diff_msec(sent, gettime()) >= 80)) {
             for (unsigned guest = 0; guest < joined; ++guest) {
-                if (!partners[guest].accepted) send_settings(partners[guest]);
+                if (!partners[guest].accepted) send_settings(partners[guest], offer);
             }
             sent = gettime();
         }
-        if (!host && confirmed && diff_msec(sent, gettime()) >= 1500) break;
+        // Once every guest accepted, tell them all to start and wait for
+        // each to echo the start back. Retries cover a lost packet.
+        if (host && confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
+            for (unsigned guest = 0; guest < joined; ++guest) {
+                if (!partners[guest].started) send_settings(partners[guest], start);
+            }
+            sent = gettime();
+        }
+        if (!host && confirmed && !start_received && (!sent || diff_msec(sent, gettime()) >= 80)) {
+            send(outgoing, header, partners[0].address);
+            sent = gettime();
+        }
+        if (!host && start_received && diff_msec(started_sent, gettime()) >= 100) {
+            send(outgoing, header, partners[0].address);
+            started_sent = gettime();
+        }
+        if (!host && start_received && diff_msec(started_heard, gettime()) >= 1500) break;
         if (!host && !confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             // Until the last check the guest's requests carry its card's size.
@@ -506,7 +528,17 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 // check (an older build) would accept without it.
                 if (!partner.packs_ok) continue;
                 if (!incoming.finish) {
-                    send_settings(partner);
+                    send_settings(partner, offer);
+                    continue;
+                }
+                if (incoming.finish == started) {
+                    if (partner.accepted && !partner.started && incoming.delay == travel &&
+                        incoming.slack == slack && incoming.total == total && incoming.first == partner.first) {
+                        partner.started = true;
+                        ++started_count;
+                        progress = gettime();
+                        if (started_count == settings.links) break;
+                    }
                     continue;
                 }
                 if (incoming.finish != accept || incoming.delay != travel || incoming.slack != slack ||
@@ -515,7 +547,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 progress = gettime();
                 if (++accepted != settings.links) continue;
                 confirmed = true;
-                break;
+                sent = 0;
+                continue;
             }
             if (incoming.finish) continue;
             if (incoming.offset < bytes && !gc_session_card_fits(incoming.span, bytes)) {
@@ -578,6 +611,19 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 confirmed = true;
                 continue;
             }
+            if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span &&
+                incoming.finish == start && partner.packs_ok && confirmed &&
+                incoming.first == outgoing.first && incoming.total == total && incoming.delay == outgoing.delay &&
+                incoming.slack == slack) {
+                if (!start_received) {
+                    start_received = true;
+                    outgoing.finish = started;
+                }
+                started_heard = gettime();
+                started_sent = gettime();
+                send(outgoing, header, partner.address);
+                continue;
+            }
             if (incoming.offset != cursor || !incoming.span || incoming.span > bytes - cursor) continue;
             if (got == header) std::memset(card + cursor, 0xff, incoming.span);
             else if (incoming.span == static_cast<uint32_t>(got) - header)
@@ -592,7 +638,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             }
         }
     }
-    if (!confirmed) return 0;
+    if (!confirmed || (!host && !start_received)) return 0;
     options[GC_NET_SEATS] = settings.seats;
     options[GC_NET_TOTAL] = total;
     options[GC_NET_LINKS] = settings.links;

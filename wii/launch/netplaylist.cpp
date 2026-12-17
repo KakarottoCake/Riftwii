@@ -28,10 +28,14 @@ NetPackList LaunchNetPacks(NetPackList packs, std::uint32_t files, const LaunchE
         if (end > start) net_pack_add(packs, NetPackKind::CodeBuild, names.substr(start, end - start), 0);
         start = end + 2;
     }
-    if (!extras.cheat_gct.empty() || !extras.pokes.empty()) {
-        // The builds' codes and the cheats, then the words the builds write
-        // before the game starts.
+    const bool code_config = extras.code_hooktype != 0 || extras.code_list_start != 0 || extras.code_list_end != 0;
+    if (!extras.cheat_gct.empty() || !extras.pokes.empty() || code_config) {
+        // The builds' codes and the cheats, how they run (hook type and
+        // code-list bounds), then the words the builds write before the game starts.
         std::uint32_t codes = net_pack_hash(extras.cheat_gct.data(), extras.cheat_gct.size());
+        codes = net_pack_hash_word(static_cast<std::uint32_t>(extras.code_hooktype), codes);
+        codes = net_pack_hash_word(extras.code_list_start, codes);
+        codes = net_pack_hash_word(extras.code_list_end, codes);
         for (const GamePoke& poke : extras.pokes) {
             codes = net_pack_hash_word(poke.address, codes);
             codes = net_pack_hash_word(poke.value, codes);

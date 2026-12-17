@@ -101,7 +101,12 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 out.local_port = (out.role == WNET_ROLE_HOST) ? 53800 : (out.role == WNET_ROLE_WATCH ? 53802 : 53801);
             if (!peer_port_set) out.peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
         } else if (key == "port") {
-            out.local_port = static_cast<std::uint16_t>(std::strtoul(val.c_str(), nullptr, 10));
+            const unsigned long port = std::strtoul(val.c_str(), nullptr, 10);
+            if (!port || port > 65535 || val.find_first_not_of("0123456789") != std::string::npos) {
+                error = "sd:/riftwii/netplay.txt: invalid local port";
+                return false;
+            }
+            out.local_port = static_cast<std::uint16_t>(port);
             port_set = true;
         } else if (key == "peer") {
             std::uint16_t pp = out.peer_port;

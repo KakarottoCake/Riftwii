@@ -3205,6 +3205,24 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // from the drives plugged in now rather than retrying only that one.
     if (g_picked.open) picked_shutdown();
     g_picked.known = false;
+    // For setups that keep everything on the SD card: no USB drive is
+    // looked for at all. The search waits up to 10 s for a drive to be
+    // listed, and the GameCube adapter and USB controllers start only once
+    // Home's scan is over. No status either, so Home shows no "no USB
+    // drive" problem for a drive that was never meant to be there.
+    if (Settings().usb_games == "off") {
+        release_usb_driver();
+        // What an earlier look found out about a drive (a Wii U's own, an
+        // unreadable one) no longer applies, so Home names none of it.
+        g_usb_partition_failures.clear();
+        g_usb_preferred_known = false;
+        g_usb_wiiu_drive = false;
+        g_usb_unreadable_devices.clear();
+        ForgetWfsDrive();
+        logf("USB: not looking for a drive (Settings: Games on a USB drive is off)\n");
+        error.clear();
+        return true;
+    }
     const bool mounted = ensure_usb(error);
     // Kept even when nothing mounted: then every partition failed, and
     // Home and USB scan details still name them.
@@ -3450,6 +3468,11 @@ namespace {
 // whose d2x saw only one rear port). Now the launch stops with the reason,
 // and the next cIOS slot is tried (another d2x base can reach that port).
 constexpr int kD2xDriveWaitSeconds = 20;
+// How long a launch from the SD card waits for d2x's SD device to appear
+// after the reload into the cIOS (d2x_sd_open_waiting). On a vWii it should
+// be there before the reload's own 400 ms wait ends (not yet seen in a
+// console log); 2 s leaves a slow console room.
+constexpr int kD2xSdWaitMs = 2000;
 
 // Set by the activations below when d2x could not read the game's drive.
 bool g_d2x_usb_drive_failed = false;
@@ -3759,12 +3782,26 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
     // the card's only driver: the loader uses it too (d2xsd.hpp).
     // An RVZ game's disc is its stub, on the card (prepare_rvz_launch).
     const ImageDevice disc_device = rvz ? ImageDevice::Sd : game.device;
-    if (disc_device == ImageDevice::Sd) use_d2x_sd(true);
+    int d2x_sd_wait_ms = 0;
+    bool d2x_sd_appeared = false;
+    if (disc_device == ImageDevice::Sd) {
+        use_d2x_sd(true);
+        // d2x's SD device can still be starting: wait for it here, so the
+        // card (and the log on it) comes back and d2x has started the card
+        // before the disc map is sent. A device that never appears fails
+        // the remount below as before, with d2x's answer in the error.
+        std::string ignored;
+        d2x_sd_appeared = d2x_sd_open_waiting(ignored, kD2xSdWaitMs, d2x_sd_wait_ms);
+    }
     g_sd_back = fatMountSimple("sd", sd_interface());
     if (g_sd_back && log_path) LogOpen(log_path, true);
     log_release_heap(released);
     logf("%s: reloaded IOS%d rev %d for slot %d (%s)\n", device_name(game.device), running, revision, cios_slot,
          last_reload_detail().c_str());
+    if (d2x_sd_appeared) {
+        logf("%s: d2x's SD device was ready %d ms after the reload had finished\n", device_name(game.device),
+             d2x_sd_wait_ms);
+    }
     {
         // fakemote writes its pairings when its IOS starts; entries that
         // appear across this reload prove it is in this slot.

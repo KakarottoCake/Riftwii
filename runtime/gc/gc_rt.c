@@ -512,7 +512,7 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     if (ctx->trace_sector == 0 || ctx->trace_count == 0 || w == 0) return GC_TRACE_SKIPPED;
     if (!ctx->io_running && (where == GC_TRACE_READ || where == GC_TRACE_PAD || where == GC_TRACE_AI ||
         where == GC_TRACE_AR || where == GC_TRACE_BEAT || where == GC_TRACE_COMMAND ||
-        where == GC_TRACE_PAD_SI || where == GC_TRACE_DISC || where == GC_TRACE_HID)) {
+        where == GC_TRACE_PAD_SI || where == GC_TRACE_DISC || where == GC_TRACE_HID || where == GC_TRACE_BBA)) {
         ctx->io_trace_where = where;
         gc_io_start(ctx, GC_IO_TRACE);
         return 0;
@@ -710,6 +710,19 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
         struct gc_gcad* ad = (struct gc_gcad*)(uintptr_t)ctx->gcad;
         diagnostic = gc_gcad_trace_record(ad, w);
     }
+#if GC_BBA
+    if (where == GC_TRACE_BBA && cold->bba_net != 0u) {
+        const struct gc_bbanet_state* net = (const struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
+        w[GC_TR_WHERE] = GC_TRACE_BBA;
+        w[GC_TR_BBA_TX] = net->tx_frames;
+        w[GC_TR_BBA_TX_DROPPED] = net->tx_dropped;
+        w[GC_TR_BBA_RX] = net->rx_frames;
+        w[GC_TR_BBA_RX_REFUSED] = net->rx_refused;
+        w[GC_TR_BBA_LAST_ERROR] = (uint32_t)net->last_error;
+        w[GC_TR_BBA_STATE] = (cold->bba_ready ? 1u : 0u) | (net->socket >= 0 ? 2u : 0u);
+        w[GC_TR_BBA_DOWN_DROPS] = net->down_drops;
+    }
+#endif
     sector = gc_trace_slot(ctx, ctx->trace_seq);
     result = gc_sd_write_locked(ctx, sector, 1, ctx->trace_buf);
     if (result >= 0 && diagnostic) {
@@ -1880,6 +1893,30 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 }
 
 /* ---- Broadband Adapter LAN transport (gc_bbanet.h) ------------------ */
+
+#if GC_BBA
+/* Every 10 s of LAN play (20 heartbeats), the adapter's counts go to the
+ * trace when they changed, and once even if they didn't, so a problem
+ * report after a LAN game that found nobody shows whether frames left,
+ * were refused or never came back. One 512-byte card write each time. */
+#define GC_BBA_TRACE_BEATS 20u
+static void gc_bba_trace_beat(struct gc_rt_context* ctx) {
+    struct gc_rt_cold* const cold = gc_cold(ctx);
+    const struct gc_bbanet_state* net = (const struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
+    uint32_t sum;
+    if (net == 0) return;
+    if (++cold->bba_trace_beats < GC_BBA_TRACE_BEATS) return;
+    /* +1 so a record of all-zero counts still differs from "none yet". */
+    sum = net->tx_frames + net->tx_dropped + net->rx_frames + net->rx_refused + (uint32_t)net->last_error + 1u;
+    if (sum == cold->bba_traced_sum) {
+        cold->bba_trace_beats = 0;
+        return;
+    }
+    if (gc_trace(ctx, GC_TRACE_BBA) == GC_TRACE_SKIPPED) return;  /* the card was busy: the next beat tries */
+    cold->bba_traced_sum = sum;
+    cold->bba_trace_beats = 0;
+}
+#endif
 
 #define GC_BBA_IOS_BIND 2u
 #define GC_BBA_IOS_CLOSE 3u
@@ -3108,6 +3145,9 @@ void gc_io_worker(struct gc_rt_context* ctx) {
             gc_usb_keep_alive(ctx);
             if ((ctx->flags & GC_FLAG_PAD_TRACE_PENDING) && gc_trace(ctx, GC_TRACE_PAD_SI) != GC_TRACE_SKIPPED)
                 ctx->flags &= ~GC_FLAG_PAD_TRACE_PENDING;
+#if GC_BBA
+            gc_bba_trace_beat(ctx);
+#endif
             gc_trace(ctx, GC_TRACE_BEAT);
         } else if (ctx->io_job == GC_IO_TRACE) {
             const uint32_t where = ctx->io_trace_where;
@@ -4435,8 +4475,9 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     if (play->periodic && play->periodic_combined && play->periodic_active) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
+        const uint32_t issued = play->issued;
         play->poll_waiting = 1;
-        for (;;) {
+        while (play->issued == issued) {
             if (!(play->periodic && play->periodic_combined && play->periodic_active) && play->pending_read &&
                 play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
                 gc_deliver(ctx);
@@ -4709,10 +4750,12 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)
                 play->saved = gc_sd_write(ctx, play->sector, 8, (uint32_t)(uintptr_t)&play->report) >= 0;
-            if (now - start >= GC_NET_TIMEOUT && !ctx->io_job && ctx->leave_buf && ctx->leave_fd != 0xffffffffu) {
+            if (now - start >= GC_NET_TIMEOUT && !ctx->io_job) {
                 gc_irq_restore(msr);
-                gc_leave(ctx);
-                continue;
+                if (ctx->leave_buf && ctx->leave_fd != 0xffffffffu) gc_leave(ctx);
+                // A missing or refused return title must not spin here.
+                // Keep the session stopped and skip its update callback.
+                return;
             }
         }
         gc_irq_restore(msr);
@@ -4853,6 +4896,8 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
                 if (mask) ((void (*)(uint32_t))(uintptr_t)play->pad_reset)(mask);
             }
         }
+        /* Only controllers on this console may ask it to leave. */
+        gc_leave_check(ctx, pads);
         gc_net_capture(play, pads);
         if (play->sdk_input) gc_net_sdk_gate(ctx, play, 0);
         gc_net_pads(play, pads);
@@ -4894,7 +4939,12 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         p[1] |= (uint8_t)GC_LEAVE_PAD;
         p[10] = 0;
     }
-    if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
+#if GC_NETPLAY
+    if (!gc_play(ctx))
+#endif
+    {
+        if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
+    }
     gc_reset_check(ctx, n);
     /* The test of a disc change, with no game that asks for one: the
      * motor stopped as DVDLowStopMotor would stop it, disc 2 going in two

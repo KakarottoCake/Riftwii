@@ -6300,6 +6300,42 @@ msgstr "Esta red"
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu router a esta Wii)."
 
+msgid "Games on a USB drive"
+msgstr "Juegos en una unidad USB"
+
+msgid "Whether a USB drive is looked for."
+msgstr "Si se busca una unidad USB."
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "Omite la unidad USB para arrancar antes: no se usa nada de ella."
+
+msgid "Show games from a USB drive on Home."
+msgstr "Muestra los juegos de una unidad USB en Inicio."
+
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "Muestra solo juegos de GameCube de la SD y de las carpetas de red porque la búsqueda en USB está desactivada."
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "Aún no se encontraron juegos. No se busca ninguna unidad USB (Ajustes > Unidades > Juegos en una unidad USB). Pon tus juegos (WBFS, ISO o RVZ) en wbfs o games en la tarjeta SD y usa Ajustes > Unidades > Buscar juegos de nuevo."
+
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "Muestra solo juegos de GameCube de las carpetas de red porque la búsqueda en SD y USB está desactivada."
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "Un juego de GameCube va en su propia carpeta, como sd:/games/<su ID>/game.iso."
+
+msgid "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "No se buscan juegos en la tarjeta SD ni en una unidad USB: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > Juegos en una unidad USB esté en Buscarlos."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > {3} esté en Buscarlos y Ajustes > Inicio > Juegos de esté en Todos los juegos."
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "Tu música está en la unidad USB, que no se revisa: pon Ajustes > Unidades > Juegos en una unidad USB en Buscarlos."
+
 msgid "Netplay"
 msgstr "Partida en red"
 

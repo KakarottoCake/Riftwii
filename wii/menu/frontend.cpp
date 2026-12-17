@@ -418,7 +418,13 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
     state.ctgpr_cache.valid = false;
     state.model.packages.clear();
     state.model.forget_game_choices();
-    if (!reuse_catalog || !state.package_catalog.ready) state.package_catalog = ReadPackageCatalog();
+    if (!reuse_catalog || !state.package_catalog.ready) {
+        state.package_catalog = ReadPackageCatalog();
+        // Its copy of the code builds as found is only for a drive scan's
+        // USB part; the menu keeps this catalog until the next scan.
+        std::vector<CodeBuildFile>().swap(state.package_catalog.found_code_builds);
+        state.package_catalog.builds_reusable = false;
+    }
     if (step) step("reading the pack snapshot");
     const PackageCatalog& catalog = state.package_catalog;
     const bool limited = catalog.limited || catalog.files.size() > kMaxGamePackages;

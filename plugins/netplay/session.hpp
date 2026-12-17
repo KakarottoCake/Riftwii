@@ -44,7 +44,7 @@ struct Session {
     // the first announcement heard while looking for rooms.
     bool announce_failed = false, heard_room = false;
     char external[32]{};
-    uint32_t last_send = 0, last_host = 0, started = 0;
+    uint32_t last_send = 0, last_host = 0, started = 0, attempt = 0;
     const char* error = nullptr;   // shown, then the room closes
     const char* notice = nullptr;  // shown, and the room stays
 

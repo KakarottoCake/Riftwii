@@ -345,6 +345,14 @@ bool StartPick(bool& waiting) {
     }
     if (pick.empty()) return false;
     if (g_pick_failed) return false;
+    // Settings > Drives > Games on a USB drive set to Don't look: nothing on
+    // the drive is used, even while it is still mounted (Settings open).
+    // Failed like a missing drive, so Home's next look retries it.
+    if (OnUsb(pick) && Settings().usb_games == "off") {
+        logf("Menu music: %s is on the USB drive, which is not looked at (Settings); RiftWii's own music instead\n", pick.c_str());
+        g_pick_failed = true;
+        return false;
+    }
     if (OnUsb(pick) && (!DriveScanDone() || !usb_volume_ready())) {
         // Before Home's first look at the drives (the menu starts its
         // music first) or while one runs, the drive is not the menu's to
@@ -570,6 +578,8 @@ std::string MenuMusicPickProblem() {
     const std::string& pick = Settings().music_file;
     if (pick.empty() || pick != g_pick) return "";
     if (g_waiting_for_usb) return "waiting";
+    // Skipped, not broken: the pick is fine once the USB drive is looked at.
+    if (g_pick_failed && OnUsb(pick) && Settings().usb_games == "off") return "usb_off";
     return g_pick_failed ? "failed" : "";
 }
 

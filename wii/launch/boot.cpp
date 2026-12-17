@@ -2190,6 +2190,11 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     reserve_top(out.wlog.active, out.wlog.new_arena2_hi);
     if (ctx.wiinet != nullptr && ctx.wiinet->active) {
+        // No low-memory jump slots are reserved for netplay on these games.
+        if (ctx.clears_mem1_top) {
+            logf("Wii netplay: this game clears the memory needed for controller sync.\n");
+            return;
+        }
         std::string why;
         const std::uint32_t known_ioctl =
             resident != nullptr ? resident->originals[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
@@ -3028,6 +3033,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  static_cast<unsigned long long>(header.fst_max_size));
         }
         overrides.push_back(std::move(fst_override));
+        if (wiinet.active) layout.fst = std::move(fst);
         logf("Virtual window: %u file(s) at 0x%llx-0x%llx, FST rewritten\n",
              static_cast<unsigned>(options.virtual_files.size() + options.relocations.size()),
              static_cast<unsigned long long>(kVirtualWindowStart), static_cast<unsigned long long>(window_cursor));
@@ -3969,6 +3975,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         logf("CTGP-R: none of RiftWii's in-game extras (GameCube adapter, screenshots, crash recorder)\n");
     } else {
         plan_game_extras(dol, extras_context, extras);
+        if (extras.wiinet.active) set_wiinet_music(extras.wiinet, layout.fst);
+    }
+    if (wiinet.active && !extras.wiinet.active) {
+        error = "This game can't be played online.";
+        return false;
     }
     if (pad_reset && (!extras.pad.active || extras.pad.restart_os == 0)) {
         logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the adapter's "
@@ -4308,6 +4319,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         extras.pad.mem2_code_done = true;
     }
     install_game_extras(extras);
+    if (wiinet.active && !extras.wiinet.active) {
+        error = "This game can't be played online.";
+        return false;
+    }
     if (!options.ctgpr) {
         apply_debug_crash(dol);
         // OSRestart as the runtime or, with none, the adapter's hook took it: its first word is a branch now, which
@@ -5534,23 +5549,6 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         WiinetSession& session;
         ~WiinetSessionGuard() { close_wiinet_session(session); }
     } wiinet_guard{wiinet};
-    if (wiinet_cfg.enabled) {
-        // What every console must apply alike: the packs and choices, the
-        // patched files with the packs' memory patches and executable, and
-        // the codes (riftwii/netplaypacks.hpp).
-        std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
-        files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
-        const NetPackCheck packs(LaunchNetPacks(effective.netplay_packs, files, g_extras), wiinet_cfg.local_port);
-        if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
-        if (!effective.preserve_current_ios) {
-            effective.preserve_current_ios = true;
-            logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
-        }
-        if (!wiinet.seat_note.empty()) {
-            const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
-            ProgressNote(note_tr, wiinet.seat_note.c_str());
-        }
-    }
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an
         // IOS reload would take away, and the game's from the runtime.
@@ -5588,6 +5586,29 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     }
     DlcOptions dlc;
     if (!prepare_dlc(effective, dlc, error)) return false;
+    if (wiinet_cfg.enabled) {
+        // What every console must apply alike: the packs and choices, the
+        // patched files with the packs' memory patches and executable, the
+        // codes (riftwii/netplaypacks.hpp), and the served DLC layout.
+        std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
+        files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
+        if (dlc.enabled) {
+            files = net_pack_hash_word(0x444C4300u, files);
+            files = net_pack_hash(dlc.root.data(), dlc.root.size(), files);
+            files = net_pack_hash_word(static_cast<std::uint32_t>(dlc.tmd_bytes.size()), files);
+            files = net_pack_hash(dlc.tmd_bytes.data(), dlc.tmd_bytes.size(), files);
+        }
+        const NetPackCheck packs(LaunchNetPacks(effective.netplay_packs, files, g_extras), wiinet_cfg.local_port);
+        if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        if (!effective.preserve_current_ios) {
+            effective.preserve_current_ios = true;
+            logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
+        }
+        if (!wiinet.seat_note.empty()) {
+            const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
+            ProgressNote(note_tr, wiinet.seat_note.c_str());
+        }
+    }
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
