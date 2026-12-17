@@ -439,6 +439,13 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
 }
 
 namespace {
+// A server path with ASCII letters in lower case, as RiiFS compares them.
+std::string folded_path(std::string path) {
+    for (char& c : path)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return path;
+}
+
 // A network pack's chosen layout and the gestures folder beside it, as the
 // server names them.
 struct NetLayout {
@@ -457,7 +464,8 @@ struct NetLayout {
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
                           const std::vector<NetLayout>& layouts, const std::string& game_id,
                           const riifs::SyncOptions& options, riifs::SyncStats& stats,
-                          std::vector<std::string>& withdrawn, std::string& error) {
+                          const std::set<std::string>& checked, std::vector<std::string>& withdrawn,
+                          std::string& error) {
     std::vector<riifs::SyncItem> items;
     std::set<std::string> named;
     for (const NetLayout& l : layouts) {
@@ -472,14 +480,16 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     }
     // One at a time, to know which the PC lacks.
     for (const riifs::SyncItem& item : items) {
-        const std::uint32_t missing = stats.missing, checked = stats.checked;
+        const std::uint32_t missing = stats.missing;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
         // Only a check with the PC changes the mark: one inside a kept save
-        // folder isn't checked at all (CodeRabbit on GitHub, 17 Dec).
+        // folder isn't checked here, though the copy before may have checked
+        // it while seeding that save (`checked`: every file the progress
+        // callback saw, this pass's included) (CodeRabbit on GitHub, 17 Dec).
         const std::string path = "sd:" + root + item.path;
         if (stats.missing != missing) {
             if (std::find(withdrawn.begin(), withdrawn.end(), path) == withdrawn.end()) withdrawn.push_back(path);
-        } else if (stats.checked != checked) {
+        } else if (checked.count(folded_path(item.path)) != 0) {
             withdrawn.erase(std::remove(withdrawn.begin(), withdrawn.end(), path), withdrawn.end());
         }
     }
@@ -605,7 +615,9 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         options.force = force;
         options.keep = keep[entry.first];
         u64 last = gettime();
-        options.progress = [&](const riifs::SyncStats& s, const std::string&) {
+        std::set<std::string> checked;  // every server file this copy checked, folded
+        options.progress = [&](const riifs::SyncStats& s, const std::string& current) {
+            checked.insert(folded_path(current));
             const u64 now = gettime();
             if (ticks_to_millisecs(diff_ticks(last, now)) >= 2000) {
                 last = now;
@@ -615,7 +627,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         };
         riifs::SyncStats stats;
         if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
-            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, withdrawn,
+            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, checked, withdrawn,
                                   error)) {
             ok = false;
             break;
