@@ -24,6 +24,11 @@ namespace riftwii::wii {
 // the gestures' memory) is left with no moments, its buttons playing none.
 GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
                        std::vector<GcLaunchContext>& contexts, std::vector<GcGesture>& gestures);
+// Pack files a network pack's PC no longer has (full card paths): their
+// copies on the card stay (a path could be another pack's save) but aren't
+// used, so a withdrawn gesture gives way to the shared one. Set by each
+// launch's network copy (SyncNetworkPackages).
+void SetWithdrawnPackFiles(std::vector<std::string> paths);
 // The gestures LoadPadLayout would look for with the same files, by name,
 // read quietly: what a network pack's copy brings from its gestures folder.
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,

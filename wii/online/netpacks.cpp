@@ -450,11 +450,13 @@ struct NetLayout {
 // (PadLayoutGestureNames, with the player's own layout over it, as the launch
 // reads them; the form may not be settled yet when the copy runs), each from
 // the gestures folder beside it: only those, so a pack's other files stay on
-// the PC. One the PC no longer has is removed from the card (a file only,
-// never a save), so the shared set's takes over (CodeRabbit on GitHub, 17 Dec).
+// the PC. One the PC no longer has stays on the card (its path could be
+// another pack's save) but goes in `withdrawn`, so the shared set's is used
+// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec).
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
                           const std::vector<NetLayout>& layouts, const std::string& game_id,
-                          const riifs::SyncOptions& options, riifs::SyncStats& stats, std::string& error) {
+                          const riifs::SyncOptions& options, riifs::SyncStats& stats,
+                          std::vector<std::string>& withdrawn, std::string& error) {
     std::vector<riifs::SyncItem> items;
     std::set<std::string> named;
     for (const NetLayout& l : layouts) {
@@ -462,12 +464,18 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
             for (const std::string& name : PadLayoutGestureNames(game_id, shape, "sd:" + root + l.file)) {
                 riifs::SyncItem item;
                 item.path = l.gestures + "/" + name + ".txt";
+                item.keep_missing = true;
                 if (named.insert(item.path).second) items.push_back(item);
             }
         }
     }
-    if (items.empty()) return true;
-    return riifs::sync(client, card, "sd:" + root, items, options, stats, error);
+    // One at a time, to know which the PC lacks.
+    for (const riifs::SyncItem& item : items) {
+        const std::uint32_t missing = stats.missing;
+        if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
+        if (stats.missing != missing) withdrawn.push_back("sd:" + root + item.path);
+    }
+    return true;
 }
 }  // namespace
 
@@ -567,6 +575,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     CardStore card;
     bool ok = true;
     unsigned unreached = 0;
+    std::vector<std::string> withdrawn;
     for (const auto& entry : items) {
         NetServer server;
         const std::string folder = entry.first.substr(entry.first.find_last_of('/') + 1);
@@ -598,7 +607,8 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         };
         riifs::SyncStats stats;
         if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
-            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, error)) {
+            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, withdrawn,
+                                  error)) {
             ok = false;
             break;
         }
@@ -612,6 +622,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         error = "cannot mount the SD card again after the RiiFS copy";
         return false;
     }
+    SetWithdrawnPackFiles(std::move(withdrawn));
     // A PC that wasn't reached copied nothing: the next launch tries again.
     if (ok && unreached == 0) g_synced = signature;
     return ok;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "padlayoutstore.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -18,6 +19,8 @@ constexpr std::size_t kGestureFileCap = 32 * 1024;   // 400 moments of six value
 // All of a launch's gestures' samples in the stand-in's memory (MEM2 the
 // game goes without): about 1 KB a gesture, at most kGcLayoutGestures.
 constexpr std::size_t kGestureSampleBytes = 16 * 1024;
+
+std::vector<std::string> g_withdrawn;  // SetWithdrawnPackFiles
 
 // A pack's file (its layout or one of its gestures), read where the pack
 // is: a pack on a USB drive through the menu's own reader, which knows every
@@ -102,7 +105,11 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
         bool read = false;
         if (!pack_dir.empty()) {
             path = pack_dir + "gestures/" + name + ".txt";
-            read = read_pack_file(path, text, kGestureFileCap);
+            if (std::find(g_withdrawn.begin(), g_withdrawn.end(), path) != g_withdrawn.end())
+                logf("GameCube controller layout: gesture \"%s\": the PC no longer has %s; the shared one is used\n",
+                     name.c_str(), path.c_str());
+            else
+                read = read_pack_file(path, text, kGestureFileCap);
         }
         if (!read) {
             path = "sd:/riftwii/gestures/" + name + ".txt";
@@ -188,6 +195,8 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
     }
     return layout;
 }
+
+void SetWithdrawnPackFiles(std::vector<std::string> paths) { g_withdrawn = std::move(paths); }
 
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,
                                                const std::string& pack_file) {
