@@ -967,7 +967,7 @@ static int decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, str
             s->remote_recv_frame = next;
         }
     }
-    if (cur_reads > s->peer_reads_completed) s->peer_reads_completed = cur_reads;
+    if ((cur_reads & WNET_READS_MASK) > s->peer_reads_completed) s->peer_reads_completed = cur_reads & WNET_READS_MASK;
     info->remote_reads = cur_reads;
     ++s->rx_packets;
     s->rx_bytes += (uint32_t)len;
