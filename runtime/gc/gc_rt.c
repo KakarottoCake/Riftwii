@@ -1681,7 +1681,6 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 #define GC_BBA_IOS_F_GETFL 3u
 #define GC_BBA_IOS_F_SETFL 4u
 #define GC_BBA_IOS_SOL_SOCKET 0xFFFFu
-#define GC_BBA_IOS_SO_BROADCAST 0x0020u
 #define GC_BBA_IOS_SO_RCVBUF 0x1002u
 #define GC_BBA_IOS_SOCK_DGRAM 2u
 #define GC_BBA_IOS_NONBLOCK 4u
@@ -2046,18 +2045,10 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
         net->last_error = sock;
         goto fail;
     }
-    /* Required, as at launch: broadcast for finding consoles on the LAN,
-     * nonblocking so a receive never stalls the game. A refusal is a
-     * failed try, not a working link (CodeRabbit on #797). */
-    res = bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
-    BBA_RECOVER_WAIT();
-    /* Late, not refused: it may have worked. Try again later, uncounted
-     * (DeepSeek on #797). The same below. */
-    if (res == GC_BBA_IOS_BUSY) goto later;
-    if (res < 0) {
-        net->last_error = res;
-        goto close_fail;
-    }
+    /* No broadcast request, as at launch: a real Wii has no such socket
+     * option and refuses it (Dolphin accepts it), while its UDP sockets
+     * reach broadcast addresses anyway. Nonblocking (below) is required,
+     * so a receive never stalls the game. */
     bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_RCVBUF, 32768u);  /* tuning: best effort */
     BBA_RECOVER_WAIT();
     for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
