@@ -573,6 +573,16 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/old.txt"));
     EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+    // With subfolders too, a stale subfolder loses only its matching files
+    // (CodeRabbit CLI).
+    card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");
+    card.end_file(true);
+    gestures[0].recursive = true;
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/save/old.txt"));
+    EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
 
     // A folder the server does not have is removed from the cache.
     server.files.erase("/riivolution/Pack/Stage/A.arc");

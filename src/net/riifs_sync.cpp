@@ -217,7 +217,14 @@ private:
         for (const LocalEntry& e : held) {
             if (present.count(folded(e.name))) continue;
             if (e.is_directory ? !recursive : !ends_with(e.name, suffix)) continue;
-            if (!drop(join_path(path == "/" ? std::string() : path, e.name))) return false;
+            const std::string child = join_path(path == "/" ? std::string() : path, e.name);
+            // A subfolder under a suffix filter keeps what doesn't match it
+            // (CodeRabbit CLI): only its matching files go.
+            if (e.is_directory && !suffix.empty()) {
+                if (!prune(child, std::set<std::string>(), recursive, suffix)) return false;
+                continue;
+            }
+            if (!drop(child)) return false;
         }
         return true;
     }
