@@ -375,9 +375,6 @@ bool find_reg_constant_at_call(const Words& code, std::uint32_t call_site, unsig
     for (std::uint32_t a = block_start; a < call_site; a += 4)
         step_constants(a, code.at(a), val, known, last_write);
     if (reg >= 32 || !known[reg] || last_write[reg] == 0) return false;
-    for (std::uint32_t a = last_write[reg] + 4; a < call_site; a += 4) {
-        if (reads_register(code.at(a), reg)) return false;
-    }
     value = val[reg];
     patch_site = last_write[reg];
     return true;
@@ -509,6 +506,10 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
         if (!setter || setters.find(setter) == setters.end()) return;
         std::uint32_t cb = 0, patch_site = 0;
         if (!find_reg_constant_at_call(code, call_site, 3, cb, patch_site) || !code.has(cb)) return;
+        // Only this hook replaces the load. No earlier user of r3 may see the replacement.
+        for (std::uint32_t address = patch_site + 4; address < call_site; address += 4) {
+            if (reads_register(code.at(address), 3)) return;
+        }
         std::vector<std::uint32_t> visited;
         if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
         callbacks.insert(cb);

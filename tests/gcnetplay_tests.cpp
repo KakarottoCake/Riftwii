@@ -928,6 +928,7 @@ int main() {
         const uint32_t lo_pad = fn_pad_handler & 0xFFFFu;
         emit(0x3C600000u | hi_pad);  // lis r3, fn_pad_handler@ha
         emit(0x39230000u | lo_pad);  // addi r9, r3, fn_pad_handler@l
+        emit(0x91210008u);           // stw r9, 8(r1): the hook changes the call, not this value
         emit(0x7FA3EB78u);           // mr r3, r29
         const uint32_t pad_call_site =
             emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));

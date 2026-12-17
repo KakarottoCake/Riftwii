@@ -6375,6 +6375,9 @@ msgstr "Manettes sur cette Wii"
 msgid "Watch only"
 msgstr "Regarder seulement"
 
+msgid "The other console's pack list was cut short."
+msgstr "La liste des packs de l’autre console est incomplète."
+
 msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
 msgstr "Impossible d'enregistrer netplay.txt. Vérifiez que la carte SD a de l'espace et peut être écrite."
 

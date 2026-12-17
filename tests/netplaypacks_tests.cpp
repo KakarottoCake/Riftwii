@@ -216,6 +216,16 @@ void test_cut_lists() {
     assert(net_pack_differences(coded, net_pack_list_print(coded), back, print, "The host") ==
            "The host has different pack files.");
 
+    // The game is last on both lists, beyond the part the peer can send.
+    net_pack_add(big, NetPackKind::Game, "SMNE01", 2);
+    net_pack_add(changed, NetPackKind::Game, "SMNE01", 2);
+    const NetPackCheck local(big), peer(changed);
+    std::string refusal;
+    assert(local.check(peer.datagram.data(), peer.datagram.size(), "The host", refusal) ==
+           NetPackCheck::Result::Differs);
+    assert(refusal.find("disc revision") == std::string::npos);
+    assert(refusal.find("cut short") != std::string::npos);
+
     // A long UTF-8 name is never cut inside a character.
     std::string name(47, 'a');
     name += "\xc3\xa9";  // é straddles byte 48

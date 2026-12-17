@@ -138,7 +138,8 @@ struct NetPackCheck {
         Differs,  // `refusal` says what differs and what to do
     };
     // `refusal` is emptied on a match and left alone for anything else.
-    Result check(const void* bytes, std::size_t size, const char* who, std::string& refusal) const;
+    Result check(const void* bytes, std::size_t size, const char* who, std::string& refusal,
+                 const char* cut_notice = "The other console's pack list was cut short.") const;
 };
 
 }  // namespace riftwii
