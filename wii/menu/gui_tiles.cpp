@@ -61,6 +61,8 @@ GuiTiles::~GuiTiles() {
 
 void GuiTiles::SetTiles(const std::vector<TileSpec>* t) {
     tiles = t;
+    // A new list: an index lit before may name another tile now.
+    ForgetLit();
     Refresh();
 }
 
@@ -87,6 +89,13 @@ void GuiTiles::Refresh() {
 
 void GuiTiles::Select(int index) {
     if (index >= 0 && index < Count()) focus = index;
+    ForgetLit();
+}
+
+void GuiTiles::ForgetLit() {
+    litShown = -1;
+    litSeen = -1;
+    focusFromKeys = false;
 }
 
 int GuiTiles::GetClicked() {
@@ -251,6 +260,7 @@ void GuiTiles::Draw() {
     const int lit = hover >= 0 ? hover : (AnyPointer() || !keysActive ? -1 : focus);
     litSeen = litShown;
     litShown = lit;
+    if (lit != focus) focusFromKeys = false;
     for (int i = 0; i < Count(); ++i) {
         const TileSpec& s = (*tiles)[i];
         float& l = lift[i];
@@ -326,7 +336,10 @@ void GuiTiles::Update(GuiTrigger* t) {
         const int at = TileAt(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
         if (at != hover && at >= 0) soundOver->Play();
         hover = at;
-        if (at >= 0) focus = at;
+        if (at >= 0) {
+            focus = at;
+            focusFromKeys = false;
+        }
         if (a && at >= 0) {
             clicked = at;
             pressedTile = at;
@@ -346,7 +359,8 @@ void GuiTiles::Update(GuiTrigger* t) {
     // then, and its A pressed that unseen tile (a tester's Netplay press
     // went to Play). A is handled before a direction in the same sample,
     // so it presses the tile that was lit, not the one the focus moves to.
-    if (a && litSeen == focus) {
+    const bool seenLit = litSeen == focus || (focusFromKeys && litShown == focus);
+    if (a && seenLit) {
         clicked = focus;
         pressedTile = focus;
         pressElapsed = 0;
@@ -364,6 +378,7 @@ void GuiTiles::Update(GuiTrigger* t) {
         const int next = Neighbour(focus, dx, dy);
         if (next >= 0) {
             focus = next;
+            focusFromKeys = true;
             soundOver->Play();
         }
     }
