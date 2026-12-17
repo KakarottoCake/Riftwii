@@ -748,9 +748,14 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         return wnet_replay_kpad(chan, status, count, err, c->kpad_takes_error);
     }
 
-    st->in_wnet = 1u;
-    if (!st->initialized) wnet_init_state(c, st);
+    /* The thread first, so no clock read between the two sees the flag
+     * with the last reader's thread; again after the setup, which clears it. */
     st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+    st->in_wnet = 1u;
+    if (!st->initialized) {
+        wnet_init_state(c, st);
+        st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+    }
 
     if (chan >= 0 && chan < (int32_t)WNET_MAX_SEATS) {
         const uint32_t bit = 1u << (uint32_t)chan;
