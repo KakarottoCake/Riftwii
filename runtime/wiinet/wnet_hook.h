@@ -198,6 +198,38 @@ struct rt_wnet_state {
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
 };
 
+/* The virtual seats before the first controller sweep: every seat the
+ * session owns starts connected in the neutral rest pose, the same frame
+ * 0 the first KPADRead would show. A game that polls WPADProbe before
+ * KPADRead would otherwise see the physical controller result (none on a
+ * watch-only console) and stop before the gate ever starts. */
+static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
+    for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
+        struct wnet_seat_input* in = &slot->seats[seat];
+        for (uint32_t i = 0; i < sizeof(*in); ++i) ((uint8_t*)in)[i] = 0;
+        if (seat < total_players) {
+            in->dev_type = WNET_DEV_CORE;
+            in->wpad_err = 0;
+            in->acc_y = -32;
+        } else {
+            in->dev_type = WNET_DEV_NONE;
+            in->wpad_err = -1;
+        }
+    }
+}
+
+static inline int32_t wnet_probe_seat(const struct wnet_frame_slot* slot, uint32_t total_players, int32_t chan,
+                                      uint32_t* type) {
+    const struct wnet_seat_input* seat;
+    if (chan < 0 || chan >= (int32_t)total_players) return -1; /* WPAD_ERR_NO_CONTROLLER */
+    seat = &slot->seats[chan];
+    if (seat->dev_type == WNET_DEV_NONE || seat->wpad_err != 0) {
+        return (int32_t)seat->wpad_err != 0 ? (int32_t)seat->wpad_err : -1;
+    }
+    if (type != 0) *type = (uint32_t)seat->dev_type;
+    return 0;
+}
+
 /* Two checkpoints can fall in the 64-frame input history. A retry for
  * the earlier one must neither evict the later one nor replace it. */
 static inline void wnet_receive_checkpoint(struct rt_wnet_state* state, const struct wnet_ckpt* checkpoint) {

@@ -685,6 +685,65 @@ void test_interrupt_restore() {
     assert(wnet_restore_interrupt_bit(other_bits | floating_point, interrupts) == before);
 }
 
+void test_probe_before_kpad() {
+    // A game that polls WPADProbe before any KPADRead sees the seeded
+    // connected seats, so a watch-only console does not stop at a
+    // disconnected physical probe before the gate can start.
+    rt_wnet_state state{};
+    wnet_seed_startup_slot(&state.cur_slot, 3u);
+    for (int32_t chan = 0; chan < 3; ++chan) {
+        uint32_t type = 99;
+        assert(wnet_probe_seat(&state.cur_slot, 3u, chan, &type) == 0);
+        assert(type == WNET_DEV_CORE);
+    }
+    assert(wnet_probe_seat(&state.cur_slot, 3u, 3, nullptr) == -1);
+    assert(wnet_probe_seat(&state.cur_slot, 3u, -1, nullptr) == -1);
+}
+
+void test_packet_peer_range() {
+    // In a three-player session each player console owns one range and
+    // must send every seat of the other console in a packet. A packet
+    // with only one of the two remote seats used to pass the bounds and
+    // overlap checks and mark the frame ready without the omitted seat.
+    wnet_seat_map receiver_map{}, sender_map{};
+    assert(wnet_seat_map_init(&receiver_map, WNET_ROLE_HOST, 3u, 1u, 0u));
+    assert(wnet_seat_map_init(&sender_map, WNET_ROLE_GUEST, 3u, 1u, 1u));
+    wnet_sync receiver{}, sender{};
+    wnet_sync_init(&receiver, &receiver_map, 0u, 1u, 0u);
+    wnet_sync_init(&sender, &sender_map, 0u, 1u, 0u);
+    wnet_seat_input input[WNET_MAX_SEATS]{};
+    input[0].dev_type = WNET_DEV_CORE;
+    input[0].acc_y = -32;
+    input[0].hold = 0x0100u;
+    assert(wnet_sync_record_local(&sender, 0u, input, 0u));
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    const size_t n = wnet_encode_packet(&sender, packet, sizeof(packet), nullptr, 0);
+    assert(n > 16u && packet[13] == 1u && packet[14] == 1u);
+    wnet_rx_info rx{};
+    const wnet_sync before = receiver;
+    assert(!wnet_decode_packet(&receiver, packet, n, &rx));
+    assert(receiver.rx_packets == before.rx_packets && receiver.remote_recv_frame == before.remote_recv_frame);
+    assert(std::memcmp(&receiver, &before, sizeof(receiver)) == 0);
+
+    // A second seat makes the sender own the rest of the remote range.
+    wnet_seat_map complete_map{};
+    assert(wnet_seat_map_init(&complete_map, WNET_ROLE_GUEST, 3u, 2u, 1u));
+    wnet_sync complete{};
+    wnet_sync_init(&complete, &complete_map, 0u, 1u, 0u);
+    wnet_seat_input both[WNET_MAX_SEATS]{};
+    both[0].dev_type = WNET_DEV_CORE;
+    both[0].acc_y = -32;
+    both[0].hold = 0x0100u;
+    both[1] = both[0];
+    both[1].hold = 0x0200u;
+    assert(wnet_sync_record_local(&complete, 0u, both, 0u));
+    const size_t full = wnet_encode_packet(&complete, packet, sizeof(packet), nullptr, 0);
+    assert(full > 16u && packet[13] == 1u && packet[14] == 2u);
+    assert(wnet_decode_packet(&receiver, packet, full, &rx));
+    const wnet_frame_slot* slot = wnet_sync_get_slot(&receiver, 0u);
+    assert(slot != nullptr && slot->remote_ready && slot->seats[1].hold == 0x0100u);
+}
+
 void test_peer_endpoints() {
     constexpr uint32_t kPeerIp = 0x0A000002u;
     constexpr uint32_t kOtherIp = 0x0A000003u;
@@ -721,6 +780,8 @@ int main() {
     test_music_reads();
     test_interrupt_restore();
     test_peer_endpoints();
+    test_packet_peer_range();
+    test_probe_before_kpad();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
 }
