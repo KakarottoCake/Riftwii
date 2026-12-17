@@ -155,10 +155,11 @@ Change that line in `channel/forwarder/main.c` and RiftWii no longer
 recognises an older forwarder that Priiloader holds (turning the setting
 off would leave it there).
 
-The forwarder reads the SD card and the USB drive on a thread of its own,
-started before the intro so the card is read while it plays: the intro
-takes about a second, and a card that reads `boot.dol` in less lets
-RiftWii start as soon as the intro ends.
+The forwarder reads the SD card and the USB drive on a thread of its own.
+Since version 16 that thread starts before the intro, so the card is read
+while it plays: the intro takes about a second, and a card that reads
+`boot.dol` in less lets RiftWii start as soon as the intro ends (on a vWii,
+about 0.9 s sooner than reading after the intro).
 `sd:/riftwii/channel.log` says how long the read took and how long after
 the start it was done. A step still running when the intro ends is shown
 under the logo: starting the SD card, mounting it, reading `boot.dol`,
@@ -216,7 +217,7 @@ The vWii loader (`channel/loader/start.S`) has no such clear: channels 11
 and 12 had it and never started on a vWii (12 skipped it by the CPU's PVR,
 which did not help). Since 13 the vWii loader is the one of 10 again, byte
 for byte, and `tools/make_channel.py` refuses a vWii loader with the clear
-(`L2_CLEAR`). A vWii needs channel 14 (`ChannelVersionNeeded`), a Wii 11.
+(`L2_CLEAR`). A vWii needs channel 16 (`ChannelVersionNeeded`), a Wii 11.
 
 ## The banner
 
