@@ -4885,6 +4885,16 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
             gc_bt_fill(bt, (uint8_t*)(uintptr_t)status, native, ctx->pad_idle);
         }
     }
+    /* Apply the test gesture to the local input before netplay checks
+     * only the local controllers for the way back; otherwise the early
+     * check would run before this injection and a neutral physical
+     * controller would never leave. */
+    if (GC_TEST_FLAG(ctx, GC_FLAG_LEAVE) && status != 0 && n >= 1800) {
+        uint8_t* p = (uint8_t*)(uintptr_t)status;
+        p[0] |= (uint8_t)(GC_LEAVE_PAD >> 8);
+        p[1] |= (uint8_t)GC_LEAVE_PAD;
+        p[10] = 0;
+    }
 #if GC_NETPLAY
     if (status && gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
@@ -4931,12 +4941,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         const uint32_t now = ((uint32_t)p[0] << 8) | p[1];
         p[0] = (uint8_t)((now | bit) >> 8);
         p[1] = (uint8_t)(now | bit);
-        p[10] = 0;
-    }
-    if (GC_TEST_FLAG(ctx, GC_FLAG_LEAVE) && status != 0 && n >= 1800) {
-        uint8_t* p = (uint8_t*)(uintptr_t)status;
-        p[0] |= (uint8_t)(GC_LEAVE_PAD >> 8);
-        p[1] |= (uint8_t)GC_LEAVE_PAD;
         p[10] = 0;
     }
 #if GC_NETPLAY
