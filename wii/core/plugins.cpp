@@ -344,12 +344,18 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size given here straight through (only net_bind fixes
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
 static int32_t UdpOpen(uint16_t port) {
     const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (socket < 0) return -1;
     sockaddr_in local{};
     local.sin_family = AF_INET;
-    local.sin_len = sizeof(local);
+    local.sin_len = kIosAddressSize;
     local.sin_port = htons(port);
     const int flags = net_fcntl(socket, F_GETFL, 0);
     if (flags < 0 || net_fcntl(socket, F_SETFL, flags | 4) < 0 ||
@@ -357,23 +363,34 @@ static int32_t UdpOpen(uint16_t port) {
         net_close(socket);
         return -1;
     }
-    int on = 1;
-    net_setsockopt(socket, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS has no such option (asking fails on a real Wii).
     return socket;
+}
+
+// The home network's broadcast address (10.0.0.255 for 10.0.0.x with a
+// 255.255.255.0 mask). A real Wii doesn't pass 255.255.255.255 on to the
+// network the way Dolphin does, so rooms announced there were never seen.
+static uint32_t SubnetBroadcast() {
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !local.s_addr) return 0xffffffffu;
+    const uint32_t netmask = ntohl(mask.s_addr);
+    if (netmask == 0 || netmask == 0xffffffffu) return 0xffffffffu;
+    return (ntohl(local.s_addr) & netmask) | ~netmask;
 }
 
 static int32_t UdpSend(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes) {
     sockaddr_in target{};
     target.sin_family = AF_INET;
-    target.sin_len = sizeof(target);
+    target.sin_len = kIosAddressSize;
     target.sin_port = htons(port);
     target.sin_addr.s_addr = htonl(ip);
-    return net_sendto(socket, data, bytes, 0, reinterpret_cast<sockaddr*>(&target), sizeof(target));
+    return net_sendto(socket, data, bytes, 0, reinterpret_cast<sockaddr*>(&target), kIosAddressSize);
 }
 
 static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) {
     sockaddr_in from{};
-    socklen_t length = sizeof(from);
+    socklen_t length = kIosAddressSize;
     const int received = net_recvfrom(socket, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
     *ip = ntohl(from.sin_addr.s_addr);
     *port = ntohs(from.sin_port);
@@ -598,7 +615,11 @@ const rwp_host kHost = {
     UdpSend,
     UdpReceive,
     [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
-        return UdpSend(socket, 0xffffffffu, port, data, bytes);
+        // Asked once a room opens: if_configex is an IOS call, and the
+        // host announces its room every few hundred milliseconds.
+        static uint32_t broadcast = 0;
+        if (broadcast == 0 || broadcast == 0xffffffffu) broadcast = SubnetBroadcast();
+        return UdpSend(socket, broadcast, port, data, bytes);
     },
     NetLocalIp,
     OpenMapping,

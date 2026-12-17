@@ -94,6 +94,7 @@ bool Session::open(bool create, bool watch) {
         return false;
     }
     hosting = create;
+    announce_failed = heard_room = false;
     // The host takes the room port and guests the ones after it. When a
     // port is taken (another room, another program on the same network
     // stack), the next one is used: the room shows its address with the
@@ -105,6 +106,7 @@ bool Session::open(bool create, bool watch) {
         if (socket >= 0) break;
     }
     if (socket < 0) {
+        host().log("No UDP port from 53790 to 53798 could be opened, so no room can open.");
         error = tr("Every netplay port (53790 to 53798) is in use. Close the other room and try again.");
         return false;
     }
@@ -128,10 +130,17 @@ bool Session::open(bool create, bool watch) {
         discovery = host().udp_open(discovery_port);
         page = Page::Join;
     }
+    // Only the first two numbers of an address go in the log.
+    const uint32_t ip = self.ip.get();
+    host().log("%s on UDP port %u, this Wii is %u.%u.x.x%s.", create ? "Hosting a room" : watch ? "Watching" : "Joining",
+               static_cast<unsigned>(port), static_cast<unsigned>(ip >> 24), static_cast<unsigned>((ip >> 16) & 0xffu),
+               create ? "" : discovery >= 0 ? ", looking for rooms on port 53799" : ", can't look for rooms (port 53799 is taken)");
     return true;
 }
 
 void Session::connect(Endpoint endpoint) {
+    host().log("Connecting to a room at %u.%u.x.x port %u.", static_cast<unsigned>(endpoint.ip >> 24),
+               static_cast<unsigned>((endpoint.ip >> 16) & 0xffu), static_cast<unsigned>(endpoint.port));
     server = endpoint;
     page = Page::Connecting;
     last_host = host().milliseconds();
@@ -268,6 +277,11 @@ void Session::pump(uint32_t now) {
         if (!browse) {
             receive(packet, sender, now);
         } else if (packet.type == Type::Announce && packet.count == 1) {
+            if (!heard_room) {
+                heard_room = true;
+                host().log("Heard a room's announcement from %u.%u.x.x.", static_cast<unsigned>(sender.ip >> 24),
+                           static_cast<unsigned>((sender.ip >> 16) & 0xffu));
+            }
             for (auto& item : nearby) {
                 if (item.endpoint.ip != sender.ip && item.endpoint.ip && now - item.seen < timeout_ms) continue;
                 item = {sender, std::string(packet.members[0].name) + "  -  " + packet.title, now};
@@ -325,7 +339,13 @@ void Session::pump(uint32_t now) {
         Packet notice = identity;
         notice.type = Type::Announce;
         notice.free = 4 - players(message);
-        host().udp_broadcast(socket, discovery_port, &notice, sizeof(notice));
+        const int sent = host().udp_broadcast(socket, discovery_port, &notice, sizeof(notice));
+        // Once per room: an announcement the network refuses means nobody
+        // on the home network sees this room in their list.
+        if (sent < 0 && !announce_failed) {
+            announce_failed = true;
+            host().log("The room's announcement to the home network failed (%d); others can still type this Wii's address.", sent);
+        }
     }
 }
 

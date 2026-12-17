@@ -70,6 +70,9 @@ static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
 #define GC_IO_TRACE 4u
 #define GC_IO_NET 5u
 #define GC_IO_POLL_TICKS 6075u  /* 100 us; IOS runs while the alarm is out */
+#if GC_NETPLAY
+#define GC_NET_POLL_TICKS 303750u  /* 5 ms: netplay's own receive/send pace */
+#endif
 #define GC_IO_SLICE_TICKS 24300u  /* 400 us of CPU work between checkpoints */
 #define GC_IO_TIMEOUT_TICKS 303750000u  /* five seconds, independent of polling frequency */
 
@@ -77,6 +80,10 @@ GC_FLAG_CHECK(gc_bbanet_alarm_fits, sizeof(((struct gc_bbanet_state*)0)->poll_al
               "gc_bbanet_state.poll_alarm must match GC_ALARM_BYTES");
 GC_FLAG_CHECK(gc_bbanet_tx_alarm_fits, sizeof(((struct gc_bbanet_state*)0)->tx_alarm) == GC_ALARM_BYTES,
               "gc_bbanet_state.tx_alarm must match GC_ALARM_BYTES");
+#if GC_NETPLAY
+GC_FLAG_CHECK(gc_netplay_poll_alarm_fits, sizeof(((struct gc_netplay*)0)->poll_alarm) == GC_ALARM_BYTES,
+              "gc_netplay.poll_alarm must match GC_ALARM_BYTES");
+#endif
 
 static void gc_io_resume(struct gc_rt_context* ctx);
 static void gc_ar_release(struct gc_rt_context* ctx);
@@ -838,14 +845,23 @@ static void gc_stream_fetch(struct gc_rt_context* ctx);
 static void gc_on_tgc_read(struct gc_rt_context* ctx, uint32_t offset, uint32_t length);
 static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args);
 #endif
+#if GC_NETPLAY
+static uint32_t gc_fst_file_size(uint32_t offset);
+#endif
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
                               uint32_t cb, int disk_id) {
     gc_command_seen(ctx, disk_id);
 #if GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
+        play->pending_music = 0;
         play->music_read = gc_net_take_music(play, offset, length);
-        if (play->music_read) ++play->music_reads;
+        if (play->music_read) {
+            ++play->music_reads;
+            play->music_dest = addr;
+            play->music_offset = offset;
+            play->music_bytes = length;
+        }
     }
     if (gc_play(ctx) && !gc_play(ctx)->music_read) {
         struct gc_netplay* play = gc_play(ctx);
@@ -977,10 +993,19 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
 #if GC_NETPLAY
     /* A music read is delivered when it finishes, as without netplay. */
-    if (gc_play(ctx) && !gc_play(ctx)->music_read) {
+    if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
-        play->pending_read = 1;
-        wait += (now % (play->jitter + 1)) * 60750u;
+        if (play->music_read) {
+            play->pending_music = 1;
+            if (!ctx->read_failed && play->music_bytes <= 128u &&
+                gc_net_stream_kind((const uint8_t*)(uintptr_t)play->music_dest, play->music_bytes)) {
+                const uint32_t file_size = gc_fst_file_size(play->music_offset);
+                if (file_size) gc_net_stream_span(play, play->music_offset, file_size);
+            }
+        } else {
+            play->pending_read = 1;
+            wait += (now % (play->jitter + 1)) * 60750u;
+        }
     }
 #endif
     gc_complete_after(ctx, ctx->read_cb, ctx->read_failed ? GC_DI_DE : GC_DI_TC, wait);
@@ -1375,19 +1400,43 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx);
 static void gc_bbanet_on_tx_alarm(struct gc_rt_context* ctx);
 #endif
 
+#if GC_NETPLAY
+/* The FST entry for the file at `offset`: its length, 0 if none. The
+ * loader puts the FST's address where a GameCube's boot has it. */
+static uint32_t gc_fst_file_size(uint32_t offset) {
+    const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
+    if (fst < 0x80004000u || fst > 0x817ff000u || (fst & 3u)) return 0;
+    const uint32_t count = *(volatile uint32_t*)(uintptr_t)(fst + 8u);
+    if (!count || count > 0x100000u || count > (0x81800000u - fst) / 12u) return 0;
+    for (uint32_t index = 1; index < count; ++index) {
+        const volatile uint32_t* entry = (const volatile uint32_t*)(uintptr_t)(fst + 12u * index);
+        if ((entry[0] & 0xff000000u) == 0 && entry[1] == offset) return entry[2];
+    }
+    return 0;
+}
+#endif
+
 static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
 #if GC_NETPLAY
     struct gc_netplay* play = gc_play(ctx);
     /* A game read's callback runs at an agreed point, so what it queues
-     * next belongs to the game, even from an interrupt. */
+     * next belongs to the game, even from an interrupt. A music read's
+     * callback stays in the music lane instead. */
     const int game_read = play && play->pending_read;
+    const int music_read = play && play->pending_music;
+    if (play && play->pending_music) play->pending_music = 0;
     if (play && play->pending_read) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
         if (type == GC_DI_TC && play->staged) {
-            gc_net_idsp_header(play, play->trace[slot].offset, play->staging, bytes);
+            const uint32_t offset = play->trace[slot].offset;
+            gc_net_idsp_header(play, offset, play->staging, bytes);
+            if (gc_net_stream_kind(play->staging, bytes)) {
+                const uint32_t file_size = gc_fst_file_size(offset);
+                if (file_size) gc_net_stream_span(play, offset, file_size);
+            }
             gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
             gc_flush(play->destination, bytes);
         }
@@ -1404,11 +1453,13 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
 #if GC_NETPLAY
     if (game_read) ++play->delivering;
+    if (music_read) ++play->delivering_music;
 #endif
     if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
     else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
 #if GC_NETPLAY
     if (game_read) --play->delivering;
+    if (music_read) --play->delivering_music;
 #endif
 }
 
@@ -1420,35 +1471,33 @@ typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
  * game read's callback queues stay in the shared count. Anything else
  * (the sound interrupt refilling a music stream) is noted as music. An
  * interrupt that lands on the game thread still has its own OSContext:
- * 0x800000e4 is the current thread, 0x800000d4 the current context. */
+ * 0x800000e4 is the current thread, 0x800000d4 the current context.
+ * A read's callback may belong to a shared HSD queue that also hands out
+ * game reads, so only a contiguous next piece of the same transfer (its
+ * next chunk or the music stream's next piece) stays in the music lane;
+ * a known stream file's other pieces are matched by their span in
+ * gc_net_take_music. */
 uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-    const int from_game = !play->thread || play->delivering || (play->thread == thread && thread == context);
-    if (!from_game) {
-        const uint32_t offset = *(volatile uint32_t*)(block + 16);
-        const uint32_t bytes = *(volatile uint32_t*)(block + 20);
-        gc_net_note_music(play, offset, bytes);
+    /* A periodic-alarm game keeps its sound driver's streamed music in the
+     * music lane by the context that queues it: the handler's pad read
+     * gates the game thread, so anything pushed outside a game read's
+     * callback is the sound interrupt refilling music. Combined pad/queue
+     * handlers keep the header-and-span rule instead. */
+    if (play->periodic) {
+        const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+        const uint32_t context = *(volatile uint32_t*)0x800000d4u;
+        const int from_game =
+            !play->thread || play->delivering || (play->thread == thread && thread == context);
+        if (!from_game) {
+            const uint32_t offset = *(volatile uint32_t*)(uintptr_t)(block + 16);
+            const uint32_t bytes = *(volatile uint32_t*)(uintptr_t)(block + 20);
+            gc_net_note_music(play, offset, bytes);
+        }
     }
     return ((gc_push_fn)play->push)(priority, block);
 }
 
-/* Some loaders poll a flag rather than DVD status. Recognize a file
- * callback whose entire body is a store of one to small data. */
-static int gc_flag_callback(const struct gc_netplay* play) {
-    uint32_t small_data, command, callback;
-    __asm__ volatile("mr %0,13" : "=r"(small_data));
-    uint32_t executing = small_data + play->executing_offset;
-    if (executing < 0x80004000 || executing > 0x817ffffc || (executing & 3)) return 0;
-    command = *(volatile uint32_t*)executing;
-    if (command < 0x80004000 || command > 0x817fffc4 || (command & 3)) return 0;
-    if (*(volatile uint32_t*)(command + 8) != 1) return 0;
-    callback = *(volatile uint32_t*)(command + 0x38);
-    if (callback < 0x80004000 || callback > 0x817ffff4 || (callback & 3)) return 0;
-    const uint32_t* code = (const uint32_t*)callback;
-    return code[0] == 0x38000001 && (code[1] >> 16) == 0x900d && code[2] == 0x4e800020;
-}
 #endif
 
 void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
@@ -1468,13 +1517,30 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         gc_sample_tick(ctx, os_context);
         return;
     }
+#if GC_NETPLAY
+    {
+        struct gc_netplay* play = gc_play(ctx);
+        if (play && play->periodic && alarm == (uint32_t)(uintptr_t)play->poll_alarm) {
+            play->poll_queued = 0;
+            if (!play->stopped && !play->report.timeout) {
+                if (!ctx->io_job) gc_io_start(ctx, GC_IO_NET);
+                if (!play->poll_queued) {
+                    play->poll_queued = 1;
+                    if (!gc_set_alarm(ctx, play->poll_alarm, GC_NET_POLL_TICKS)) play->poll_queued = 0;
+                }
+            }
+            return;
+        }
+    }
+#endif
     if (alarm == (uint32_t)(uintptr_t)ctx->beat_alarm) {
         ctx->beats++;
 #if GC_NETPLAY
         /* Skipping a movie can join a request after its drive alarm. */
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read && play->finished == play->issued && play->thread &&
-            (play->poll_count >= 2 || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
+            !(play->periodic && play->periodic_combined && play->periodic_active) &&
+            (play->poll_waiting || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
 #endif
         if (os_context != 0) {
             ctx->beat_pc = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_SRR0);
@@ -1563,7 +1629,11 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
             /* The first wait still has frame zero. Sunshine starts a chain
              * of reads during that wait, before the first input arrives. */
             if (play->thread && play->queues[play->issued % 512] != play->dvd_queue &&
-                play->poll_count < 2 && !gc_flag_callback(play)) return;
+                !play->poll_waiting) return;
+            /* A combined pad/queue periodic handler releases its disc
+             * reads at the shared update (gc_net_periodic_tick), not at
+             * the drive alarm. */
+            if (play->periodic && play->periodic_combined && play->periodic_active) return;
         }
     }
 #endif
@@ -1825,7 +1895,6 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 #define GC_BBA_IOS_F_GETFL 3u
 #define GC_BBA_IOS_F_SETFL 4u
 #define GC_BBA_IOS_SOL_SOCKET 0xFFFFu
-#define GC_BBA_IOS_SO_BROADCAST 0x0020u
 #define GC_BBA_IOS_SO_RCVBUF 0x1002u
 #define GC_BBA_IOS_SOCK_DGRAM 2u
 #define GC_BBA_IOS_NONBLOCK 4u
@@ -2193,18 +2262,10 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
         net->last_error = sock;
         goto fail;
     }
-    /* Required, as at launch: broadcast for finding consoles on the LAN,
-     * nonblocking so a receive never stalls the game. A refusal is a
-     * failed try, not a working link (CodeRabbit on #797). */
-    res = bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
-    BBA_RECOVER_WAIT();
-    /* Late, not refused: it may have worked. Try again later, uncounted
-     * (DeepSeek on #797). The same below. */
-    if (res == GC_BBA_IOS_BUSY) goto later;
-    if (res < 0) {
-        net->last_error = res;
-        goto close_fail;
-    }
+    /* No broadcast request, as at launch: a real Wii has no such socket
+     * option and refuses it (Dolphin accepts it), while its UDP sockets
+     * reach broadcast addresses anyway. Nonblocking (below) is required,
+     * so a receive never stalls the game. */
     bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_RCVBUF, 32768u);  /* tuning: best effort */
     BBA_RECOVER_WAIT();
     for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
@@ -2275,7 +2336,9 @@ static int32_t bbanet_sendto_buf(struct gc_rt_context* ctx, struct gc_bbanet_sta
     net->tx_params[0] = (uint32_t)net->socket;
     net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
     net->tx_params[2] = 1u;
-    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (uint32_t)port;
+    /* 8-byte address (length, family, port, IPv4): a real Wii refuses a
+     * send labelled 16 bytes; Dolphin doesn't check. */
+    net->tx_params[3] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16) | (uint32_t)port;
     net->tx_params[4] = ip;
     for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
     net->vec[0] = gc_physical((uint32_t)(uintptr_t)buf);
@@ -2626,14 +2689,14 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_params[0] = (uint32_t)net->socket;
         net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
         for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-        net->rx_from[0] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16);
+        net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
         for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
         net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
         net->vec[1] = 8u;
         net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
         net->vec[3] = GC_BBA_NET_BUF_BYTES;
         net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-        net->vec[5] = 16u;
+        net->vec[5] = 8u;
         gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
         gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
         gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
@@ -2817,14 +2880,14 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
     net->rx_params[0] = (uint32_t)net->socket;
     net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
     for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-    net->rx_from[0] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16);
+    net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
     for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
     net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
     net->vec[1] = 8u;
     net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
     net->vec[3] = GC_BBA_NET_BUF_BYTES;
     net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-    net->vec[5] = 16u;
+    net->vec[5] = 8u;
     gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
     gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
     gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
@@ -4366,13 +4429,24 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     const uint32_t enabled = (msr >> 15) & 1;
     struct gc_netplay* play = gc_play(ctx);
     if (!enabled || !play->thread || play->thread != *(volatile uint32_t*)0x800000e4u) return enabled;
+    /* A combined pad/queue periodic handler releases its disc reads at
+     * the shared update; waiting here would keep the game thread from
+     * polling the raw pad queue and delay the alarm that releases it. */
+    if (play->periodic && play->periodic_combined && play->periodic_active) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
-        const uint32_t generation = ctx->read_generation;
-        while (generation == ctx->read_generation && (ctx->read_state || play->pending_read)) {
+        play->poll_waiting = 1;
+        for (;;) {
+            if (!(play->periodic && play->periodic_combined && play->periodic_active) && play->pending_read &&
+                play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
+                gc_deliver(ctx);
+                continue;
+            }
+            if (ctx->read_state == GC_READ_NONE && !play->pending_read) break;
             gc_irq_restore(msr);
             gc_irq_off();
         }
+        play->poll_waiting = 0;
     }
     return enabled;
 }
@@ -4430,6 +4504,135 @@ static uint32_t gc_net_small_word(uint32_t offset) {
     return gc_net_resolve_word(offset, base);
 }
 
+/* Resolve the small-data words once, while the game thread that registered
+ * the periodic alarm still has its own r13. */
+static void gc_net_periodic_resolve(struct gc_netplay* play) {
+    if (play->periodic_resolved) return;
+    play->dvd_queue = gc_net_small_word(play->dvd_queue);
+    play->logic_word = gc_net_small_word(play->logic_word);
+    play->load_word = gc_net_small_word(play->load_word);
+    for (unsigned index = 0; index < 3; ++index)
+        play->random_word[index] = gc_net_small_word(play->random_word[index]);
+    if (!play->dvd_queue) play->stopped = 1;
+    play->periodic_resolved = 1;
+}
+
+/* One tick of the game's periodic pad alarm handler, in alarm context:
+ * never waits and does no blocking I/O. It samples this console's input
+ * once for the next shared update, keeps the network job moving, and if
+ * the agreed input is ready admits that update (disc releases, the load
+ * release and the checkpoint measurement hang off this same update). 1
+ * when an update was admitted; 0 when the handler's queue push must be
+ * skipped this tick. */
+static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* play) {
+    const uint32_t msr = gc_irq_off();
+    const uint32_t now = gc_timebase();
+    const unsigned gate = (play->frame + 1) % 512;
+    const uint32_t issued = play->issued;
+    int admitted = 0;
+    int sample_ok;
+    int awaiting_verdict;
+    const int push_now = !play->periodic_paced || !play->periodic_pushed;
+
+    if (!play->periodic_resolved) {
+        if (!play->thread) play->thread = *(volatile uint32_t*)0x800000e4u;
+        gc_net_periodic_resolve(play);
+    }
+    if (!play->periodic_start) play->periodic_start = now;
+    const int test_held = play->test_hold && play->frame + 1 >= play->test_hold;
+    if (test_held) play->periodic_start = now;
+
+    play->gates[gate].frame = play->frame + 1;
+    play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
+    play->gates[gate].ticks = now - play->periodic_start;
+    play->gates[gate].progress = play->issued - issued;
+
+    awaiting_verdict = play->hash_frame && play->frame == play->hash_frame &&
+                       !(play->verdict == play->frame && play->peer_verdict == play->frame);
+    int peer_frame = -1;
+    if (play->periodic_combined && play->links <= 1) {
+        const uint32_t mask = 0x7FFFFu;
+        const uint32_t delta = (play->peers[0].frame_mod - (play->frame & mask)) & mask;
+        const int32_t signed_delta = delta >= (mask + 1u) / 2u ? (int32_t)delta - (int32_t)(mask + 1u) : (int32_t)delta;
+        peer_frame = (int32_t)play->frame + signed_delta;
+    }
+    const int lead_ok = peer_frame < 0 || peer_frame >= (int32_t)play->frame;
+    if (!play->stopped && !play->mismatch && !awaiting_verdict && lead_ok &&
+        (push_now || (play->periodic_combined && play->pending_read)) &&
+        play->periodic_sampled_for != play->frame) {
+        if (play->load_word && play->loads_seen == play->loads_released &&
+            *(volatile uint32_t*)(uintptr_t)play->load_word == GC_NET_LOAD_HELD)
+            ++play->loads_seen;
+        play->periodic_sampled_for = play->frame;
+        play->periodic_sample_ok = (uint32_t)gc_net_sample_input(play);
+    }
+    sample_ok = (int)play->periodic_sample_ok;
+
+    if (!ctx->io_job && !play->report.timeout &&
+        (gc_net_due(play, now - play->last_send) ||
+         ((awaiting_verdict || !sample_ok || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
+        if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
+    }
+    if (!play->stopped && !play->mismatch && !awaiting_verdict && sample_ok && !test_held &&
+        (push_now || (play->periodic_combined && play->pending_read)) && lead_ok && gc_net_ready(play)) {
+        int release = gc_net_release_read(play);
+        ++play->frame;
+        admitted = 1;
+        if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
+            play->frame >= play->fault_frame) play->held_frame = play->frame;
+        else if (release) gc_deliver(ctx);
+        if (gc_net_release_load(play)) {
+            ++play->loads_released;
+            *(volatile uint32_t*)(uintptr_t)play->load_word = 2;
+        }
+        gc_net_measure(play);
+        play->poll_count = 0;
+        play->periodic_start = now;
+        play->periodic_sample_ok = 0;
+        play->periodic_ok = push_now ? 1u : 0u;
+        if (push_now && play->periodic_combined && play->periodic_paced) play->periodic_pushed = 1;
+        if (play->periodic_combined) {
+            play->urgent = 1;
+            if (!ctx->io_job && !play->report.timeout) gc_io_start(ctx, GC_IO_NET);
+        }
+    } else {
+        play->periodic_ok = 0;
+    }
+
+    const int awaiting_after = play->hash_frame && play->frame == play->hash_frame &&
+                               !(play->verdict == play->frame && play->peer_verdict == play->frame);
+    if (!play->stopped && !play->mismatch && !awaiting_after && play->report.waiting) {
+        play->resumed_frame = play->frame;
+        play->report.waiting = 0;
+        play->report.message[0] = 0;
+    }
+    if (!admitted) {
+        const uint32_t elapsed = now - play->periodic_start;
+        if (!play->mismatch && !play->report.waiting && elapsed >= GC_NET_SECOND / 4) {
+            const uint32_t missing = gc_net_missing_player(play);
+            if (missing == GC_NET_SOMEONE) gc_net_message(play, play->waiting_all_text, 0);
+            else gc_net_message(play, play->waiting_text, missing);
+        }
+        if (play->stopped || (!play->mismatch && gc_net_wait(play, elapsed)) ||
+            (play->mismatch && (play->verdict == play->frame || elapsed >= GC_NET_TIMEOUT))) {
+            play->stopped = 1;
+            play->report.frame = play->frame;
+            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
+            else if (play->report.timeout == GC_NET_SOMEONE) gc_net_message(play, play->timeout_all_text, 0);
+            else gc_net_message(play, play->timeout_text, play->report.timeout);
+            if (!play->saved && !ctx->io_job && play->sector)
+                play->saved = gc_sd_write(ctx, play->sector, 8, (uint32_t)(uintptr_t)&play->report) >= 0;
+            if (elapsed >= GC_NET_TIMEOUT && !ctx->io_job && ctx->leave_buf && ctx->leave_fd != 0xffffffffu) {
+                gc_irq_restore(msr);
+                gc_leave(ctx);
+                return 0;
+            }
+        }
+    }
+    gc_irq_restore(msr);
+    return admitted;
+}
+
 /* Only the game thread waits here. Restore interrupts between checks so
  * IOS, disc callbacks, audio and the network worker keep making progress. */
 static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
@@ -4449,6 +4652,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
     play->thread = play->gates[gate].thread;
     play->poll_count = 0;
+    play->poll_waiting = 0;
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
@@ -4531,7 +4735,60 @@ static void gc_net_sdk_gate(struct gc_rt_context* ctx, struct gc_netplay* play, 
 void gc_net_frame(struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
     if (!play) return;
+    /* A periodic-alarm game gates at its controller read from the moment its
+     * alarm is registered; before that the video wait keeps boot in step. */
+    if (play->periodic && play->periodic_active) return;
     gc_net_sdk_gate(ctx, play, 1);
+}
+
+/* The game registers its periodic pad alarm (OSSetPeriodicAlarm) on the
+ * thread that owns controller polling; the real alarm is still made by the
+ * original function right after this. */
+void gc_net_periodic_pad(struct gc_rt_context* ctx, uint32_t handler) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (!play) return;
+    play->periodic = 1;
+    play->periodic_active = 1;
+    play->periodic_handler = handler;
+    if (!play->thread) play->thread = *(volatile uint32_t*)0x800000e4u;
+    gc_net_periodic_resolve(play);
+    play->periodic_sampled_for = 0xffffffffu;
+    play->periodic_sample_ok = 0;
+    play->periodic_start = gc_timebase();
+    play->periodic_ok = 0;
+    play->periodic_pushed = 0;
+    play->periodic_lead = play->sampled > play->frame && play->sampled - play->frame <= 64u
+                              ? play->sampled - play->frame
+                              : play->delay;
+    if (!play->poll_queued) {
+        play->poll_queued = 1;
+        if (!gc_set_alarm(ctx, play->poll_alarm, GC_NET_POLL_TICKS)) play->poll_queued = 0;
+    }
+}
+
+uint32_t gc_net_periodic_queue_result(struct gc_rt_context* ctx, uint32_t count) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (play && play->periodic && play->periodic_active && play->periodic_paced && count == 0)
+        play->periodic_pushed = 0;
+    return count;
+}
+
+/* Called in place of the handler's pad-read call. A split read helper
+ * still runs on a tick that admitted nothing (its status buffer feeds the
+ * handler's reset check); the later push hook then drops the queue entry. */
+int gc_net_periodic_read_begin(struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (!play || !play->periodic) return 1;
+    (void)gc_net_periodic_tick(ctx, play);
+    return play->periodic_combined ? (int)play->periodic_ok : 1;
+}
+
+int gc_net_periodic_push_allowed(struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (!play || !play->periodic) return 1;
+    if (!play->periodic_ok) return 0;
+    if (play->periodic_paced) play->periodic_pushed = 1;
+    return 1;
 }
 #endif /* GC_NETPLAY */
 

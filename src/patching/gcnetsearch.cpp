@@ -184,6 +184,94 @@ bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t ta
     return false;
 }
 
+// Every instruction reachable from `fn` without following calls (a call
+// returns to the next instruction) or crossing a return. An early `blr` in
+// one switch arm does not hide the rest of the function.
+std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Words& code, std::uint32_t fn,
+                                                                        std::uint32_t limit) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
+    if (!code.has(fn)) return out;
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint32_t> todo{fn};
+    while (!todo.empty()) {
+        const std::uint32_t a = todo.back();
+        todo.pop_back();
+        if (a < fn || a - fn > limit || seen.count(a) != 0 || !code.has(a)) continue;
+        seen.insert(a);
+        const std::uint32_t w = code.at(a);
+        out.emplace_back(a, w);
+        const unsigned op = opcode(w);
+        if (op == 18) {  // b / bl
+            if ((w & 1u) != 0) {
+                todo.push_back(a + 4);
+            } else if ((w & 2u) == 0) {  // relative b; AA set is not a code offset
+                std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFCu);
+                if (d & 0x02000000) d -= 0x04000000;
+                const std::uint32_t target = a + static_cast<std::uint32_t>(d);
+                if (target >= fn && target - fn <= limit) todo.push_back(target);
+            }
+            continue;
+        }
+        if (op == 16) {  // bc (conditional branch)
+            std::uint32_t target = a + 4;
+            if ((w & 2u) == 0) {
+                std::int32_t d = static_cast<std::int32_t>(w & 0xFFFCu);
+                if (d & 0x8000) d -= 0x10000;
+                target = a + static_cast<std::uint32_t>(d);
+            }
+            if (target >= fn && target - fn <= limit) todo.push_back(target);
+            todo.push_back(a + 4);
+            continue;
+        }
+        if (op == 19) {  // bclr/bcctr family
+            const unsigned xo = (w >> 1) & 0x3FFu;
+            if (xo == 16 || xo == 528) {
+                if ((w & 1u) != 0) todo.push_back(a + 4);  // linked: returns here
+                continue;
+            }
+        }
+        todo.push_back(a + 4);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// HSD's raw pad queue push keeps qread, qwrite and qcount as bytes 1..3 of
+// its control block and wraps the write index modulo the queue capacity, so
+// the function stores to all three with one base register and divides.
+bool raw_queue_writer_body(const Words& code, std::uint32_t fn) {
+    const auto insns = reachable_function(code, fn, 0x1000);
+    if (insns.empty()) return false;
+    std::set<unsigned> stores[4];
+    bool has_divide = false;
+    for (const auto& insn : insns) {
+        const unsigned op = opcode(insn.second);
+        if (op == 38) {  // stb rS, d(rA)
+            const unsigned base = reg_a(insn.second);
+            const unsigned disp = insn.second & 0xFFFFu;
+            if (disp >= 1 && disp <= 3) stores[disp].insert(base);
+        } else if (op == 31) {
+            const unsigned xo = (insn.second >> 1) & 0x3FFu;
+            if (xo == 459 || xo == 491) has_divide = true;  // divwu / divw
+        }
+    }
+    if (!has_divide) return false;
+    for (unsigned base = 0; base < 32; ++base) {
+        if (stores[1].count(base) != 0 && stores[2].count(base) != 0 && stores[3].count(base) != 0) return true;
+    }
+    return false;
+}
+
+bool raw_queue_writer(const Words& code, std::uint32_t fn) {
+    if (raw_queue_writer_body(code, fn)) return true;
+    const auto insns = reachable_function(code, fn, 0x800);
+    for (const auto& insn : insns) {
+        const std::uint32_t callee = bl_target(insn.first, insn.second);
+        if (callee != 0 && raw_queue_writer_body(code, callee)) return true;
+    }
+    return false;
+}
+
 bool is_r13_swap_setter(const Words& code, std::uint32_t fn, std::uint32_t end, std::uint32_t disable_irq,
                         std::uint32_t restore_irq) {
     unsigned calls = 0;
@@ -261,8 +349,8 @@ std::uint32_t find_sampling_setter(const Words& code, std::uint32_t pad_sampling
     return found.size() == 1 ? *found.begin() : 0;
 }
 
-bool find_r3_constant_at_call(const Words& code, std::uint32_t call_site, std::uint32_t& value,
-                              std::uint32_t& patch_site) {
+bool find_reg_constant_at_call(const Words& code, std::uint32_t call_site, unsigned reg, std::uint32_t& value,
+                               std::uint32_t& patch_site) {
     std::uint32_t block_start = call_site;
     for (std::uint32_t a = call_site - 4; code.has(a) && call_site - a <= 48; a -= 4) {
         const std::uint32_t w = code.at(a);
@@ -276,9 +364,9 @@ bool find_r3_constant_at_call(const Words& code, std::uint32_t call_site, std::u
     std::uint32_t last_write[32]{};
     for (std::uint32_t a = block_start; a < call_site; a += 4)
         step_constants(a, code.at(a), val, known, last_write);
-    if (!known[3] || last_write[3] == 0) return false;
-    value = val[3];
-    patch_site = last_write[3];
+    if (reg >= 32 || !known[reg] || last_write[reg] == 0) return false;
+    value = val[reg];
+    patch_site = last_write[reg];
     return true;
 }
 
@@ -407,7 +495,7 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
         const std::uint32_t setter = bl_target(call_site, w);
         if (!setter || setters.find(setter) == setters.end()) return;
         std::uint32_t cb = 0, patch_site = 0;
-        if (!find_r3_constant_at_call(code, call_site, cb, patch_site) || !code.has(cb)) return;
+        if (!find_reg_constant_at_call(code, call_site, 3, cb, patch_site) || !code.has(cb)) return;
         std::vector<std::uint32_t> visited;
         if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
         callbacks.insert(cb);
@@ -418,6 +506,143 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
         }
     });
     if (callbacks.size() != 1) return {};
+    return match;
+}
+
+std::uint32_t find_gc_os_set_periodic_alarm(const std::vector<CodeRange>& text, std::uint32_t set_alarm,
+                                            std::uint32_t disable_irq, std::uint32_t restore_irq) {
+    const Words code(text);
+    if (!set_alarm || !disable_irq || !restore_irq || !code.has(set_alarm)) return 0;
+
+    // Extract InsertAlarm from OSSetAlarm (the call right before OSRestoreInterrupts).
+    const std::uint32_t set_end = function_end(code, set_alarm, 0x100);
+    if (!set_end) return 0;
+    std::vector<std::uint32_t> set_calls;
+    for (std::uint32_t a = set_alarm; a <= set_end; a += 4) {
+        if (const std::uint32_t callee = bl_target(a, code.at(a))) set_calls.push_back(callee);
+    }
+    if (set_calls.size() < 3 || set_calls.front() != disable_irq || set_calls.back() != restore_irq) return 0;
+    const std::uint32_t insert_alarm = set_calls[set_calls.size() - 2];
+
+    const std::uint32_t lo = set_alarm > 0x400u ? set_alarm - 0x400u : 0u;
+    const std::uint32_t hi = set_alarm + 0x400u;
+    std::set<std::uint32_t> found;
+
+    for (std::uint32_t fn = lo; fn < hi; fn += 4) {
+        if (fn == set_alarm || !code.has(fn)) continue;
+        if (code.has(fn - 4) && code.at(fn - 4) != 0x4E800020u) continue;
+        const std::uint32_t end = function_end(code, fn, 0x120);
+        if (!end) continue;
+
+        std::vector<std::uint32_t> calls;
+        unsigned stores[32]{};
+        for (std::uint32_t a = fn; a <= end; a += 4) {
+            const std::uint32_t w = code.at(a);
+            if (const std::uint32_t callee = bl_target(a, w)) calls.push_back(callee);
+            if (opcode(w) == 36) {  // stw rS, disp(rA)
+                const unsigned base = reg_a(w);
+                const std::uint32_t disp = w & 0xFFFFu;
+                if (base != 0 && base != 1 && base != 13) {
+                    if (disp == 0x18u) stores[base] |= 1u;
+                    else if (disp == 0x1Cu) stores[base] |= 2u;
+                    else if (disp == 0x20u) stores[base] |= 4u;
+                    else if (disp == 0x24u) stores[base] |= 8u;
+                }
+            }
+        }
+        if (calls.size() < 3 || calls.front() != disable_irq || calls.back() != restore_irq ||
+            calls[calls.size() - 2] != insert_alarm) {
+            continue;
+        }
+        bool stores_period_and_start = false;
+        for (unsigned r = 0; r < 32; ++r) {
+            if (stores[r] == 0xFu) stores_period_and_start = true;
+        }
+        if (stores_period_and_start) found.insert(fn);
+    }
+    return found.size() == 1 ? *found.begin() : 0;
+}
+
+std::uint32_t find_gc_pad_queue_count(const std::vector<CodeRange>& text, std::uint32_t disable_irq,
+                                      std::uint32_t restore_irq) {
+    const Words code(text);
+    if (!disable_irq || !restore_irq) return 0;
+    std::set<std::uint32_t> found;
+    code.each([&](std::uint32_t call_site, std::uint32_t w) {
+        if (bl_target(call_site, w) != disable_irq) return;
+        const std::uint32_t start = function_start(code, call_site, 0x80);
+        if (!start) return;
+        const std::uint32_t end = function_end(code, start, 0x120);
+        if (!end) return;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> calls;
+        unsigned qcount_loads = 0;
+        unsigned loaded = 32;
+        std::uint32_t restore_at = 0;
+        for (std::uint32_t a = start; a <= end; a += 4) {
+            const std::uint32_t word = code.at(a);
+            if (const std::uint32_t callee = bl_target(a, word)) {
+                calls.emplace_back(a, callee);
+                if (callee == restore_irq) restore_at = a;
+            }
+            if (opcode(word) == 34 && (word & 0xFFFFu) == 3) {  // lbz rD, 3(rA)
+                ++qcount_loads;
+                loaded = reg_d(word);
+            }
+        }
+        if (calls.size() != 2 || calls[0].second != disable_irq || calls[1].second != restore_irq ||
+            qcount_loads != 1 || loaded >= 32 || !restore_at)
+            return;
+        bool returns = loaded == 3;
+        for (std::uint32_t a = restore_at + 4; a <= end; a += 4) {
+            unsigned dst = 0, src = 0;
+            if (is_mr(code.at(a), dst, src) && dst == 3 && src == loaded) returns = true;
+        }
+        if (returns) found.insert(start);
+    });
+    return found.size() == 1 ? *found.begin() : 0;
+}
+
+GcPeriodicPadMatch find_gc_periodic_pad(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                        std::uint32_t periodic_alarm) {
+    const Words code(text);
+    if (!pad_read || !periodic_alarm) return {};
+
+    std::vector<std::uint32_t> registrations;
+    std::uint32_t callback = 0;
+    code.each([&](std::uint32_t call_site, std::uint32_t w) {
+        if (bl_target(call_site, w) != periodic_alarm) return;
+        std::uint32_t cb = 0, write_site = 0;
+        if (!find_reg_constant_at_call(code, call_site, 9, cb, write_site) || !code.has(cb)) return;
+        std::vector<std::uint32_t> visited;
+        if (!callback_calls_target(code, cb, pad_read, 2, visited)) return;
+        callback = cb;
+        registrations.push_back(call_site);
+    });
+    if (registrations.size() != 1) return {};
+
+    GcPeriodicPadMatch match;
+    match.callback = callback;
+    match.registration = registrations.front();
+
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> read_calls;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> push_calls;
+    for (const auto& insn : reachable_function(code, callback, 0x1000)) {
+        const std::uint32_t callee = bl_target(insn.first, insn.second);
+        if (callee == 0 || !code.has(callee)) continue;
+        std::vector<std::uint32_t> visited;
+        if (callback_calls_target(code, callee, pad_read, 2, visited)) read_calls.emplace_back(insn.first, callee);
+        if (raw_queue_writer(code, callee)) push_calls.emplace_back(insn.first, callee);
+    }
+    if (read_calls.size() != 1 || push_calls.size() != 1) return {};
+
+    match.read_site = read_calls.front().first;
+    match.read_fn = read_calls.front().second;
+    if (push_calls.front().first == match.read_site) {
+        match.combined = true;
+        return match;
+    }
+    match.push_site = push_calls.front().first;
+    match.push_fn = push_calls.front().second;
     return match;
 }
 

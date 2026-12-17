@@ -6742,8 +6742,9 @@ static void LendPluginScreenHelpers()
 	hooks.popup_safe_first = [](const std::string& title, const std::string& body, const std::string& safe,
 		const std::string& risky) { return ShowPopupSafeFirst(title, body, safe, risky); };
 	hooks.search = [](std::string& text,
-		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed) {
-		return AskSearch(text, typed, tr("Search apps"));
+		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed,
+		const std::string& title) {
+		return AskSearch(text, typed, title);
 	};
 	riftwii::wii::pluginscreen::SetHooks(hooks);
 }
@@ -18034,6 +18035,16 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	return changed;
 }
 
+// Games whose players already have a better way to play online, so
+// the Netplay tile points there instead of opening a room. Super Smash
+// Bros. Melee (GAL*): its players use Melee Unlocked, and RiftWii's
+// netplay doesn't keep its matches in step (it reads the controllers
+// from a timer of its own).
+static bool NetplayElsewhere(const FrontendState& state)
+{
+	return SelectedGcGame(state) != nullptr && state.game_id.rfind("GAL", 0) == 0;
+}
+
 static bool OpenNetplay(const FrontendState& state)
 {
 	using namespace riftwii;
@@ -20011,7 +20022,10 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
-				case GameTile::Netplay: say(tr("Play a game with other Wiis on your network.")); break;
+				case GameTile::Netplay:
+					say(NetplayElsewhere(state) ? tr("To play Melee online, use Melee Unlocked.")
+					                              : tr("Play a game with other Wiis on your network."));
+					break;
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -20045,7 +20059,12 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play || tile == GameTile::Netplay) {
+			if (tile == GameTile::Netplay && NetplayElsewhere(state)) {
+				ShowPopup(tr("Netplay"),
+					std::string(tr("RiftWii's netplay doesn't support Melee.")) + " " +
+						tr("To play Melee online, use Melee Unlocked."),
+					tr("OK"));
+			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
 				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
@@ -20290,9 +20309,11 @@ static int MenuHome(FrontendState& state)
 				// The room starts the game on every Wii at once, so a note
 				// before playing (an RVZ image, low memory) is read here, once,
 				// and the room opens on the same press.
+				// Titled Netplay, not "Before you play": a tester took the
+				// same popup Play shows for a press of Play.
 				if (!LaunchNote(state).empty() && !state.warning_shown) {
 					state.warning_shown = true;
-					ShowPopup(tr("Before you play"), LaunchNote(state), tr("OK"));
+					ShowPopup(tr("Netplay"), LaunchNote(state), tr("OK"));
 				}
 				mainWindow->Remove(&w);
 				ResumeGui();

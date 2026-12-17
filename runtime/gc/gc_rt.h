@@ -139,6 +139,12 @@ struct gc_rt_header {
     uint32_t fatal_report;
     uint32_t hook_net_frame, replay_net_frame, continue_net_frame, hook_net_clock, hook_net_tick;
     uint32_t hook_net_poll, hook_net_push;
+#if GC_NETPLAY
+    uint32_t hook_net_periodic_pad;
+    uint32_t hook_net_periodic_read, hook_net_periodic_push;
+    uint32_t replay_net_periodic_read, replay_net_periodic_push, replay_net_periodic_registration;
+    uint32_t hook_net_periodic_queue, replay_net_periodic_queue, continue_net_periodic_queue;
+#endif
 };
 
 /* libogc. A game built on libogc (Sonic Riders Tournament Edition, a

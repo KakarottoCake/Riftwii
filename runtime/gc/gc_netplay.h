@@ -60,8 +60,9 @@ struct gc_net_report {
     char message[32];
 };
 
-struct gc_net_link {
+    struct gc_net_link {
     uint32_t ip, port, first, seats, session;
+    uint32_t frame_mod;
     uint32_t received, ack, checkpoint, hash, verdict;
     struct gc_net_digest digest;
     struct gc_net_sample samples[GC_NET_WINDOW];
@@ -129,11 +130,37 @@ struct gc_netplay {
     uint32_t load_word, loads_seen, loads_released;
     struct gc_net_idsp { uint32_t start, size, chunk; } streams[8];
     uint32_t next_stream;
+    /* A read's completion callback stays in the lane its read used. A
+     * stream's piece may be asked for from the render callback as well as
+     * from the disc callback, and both consoles must count the same reads
+     * whichever thread asked. */
+    uint32_t pending_music, delivering_music;
+    uint32_t music_dest, music_offset, music_bytes;
     /* One-shot PADReset for local seats whose physical port stayed disabled in
      * EnabledBits after PADInit (games that only call PADReset when PADRead
      * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
     uint32_t pad_reset, pad_reset_done;
+    /* Set while the game thread is actually waiting inside gc_net_poll for
+     * the read it just checked on. Only then may a completion alarm run the
+     * callback early; two status checks in an update no longer let a later
+     * read's callback interrupt the game at an arbitrary point in the same
+     * update, which differed between consoles (Melee's title preload). */
+    uint32_t poll_waiting;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
+    /* Periodic-alarm controller reader (gc_net_periodic_pad): the game's
+     * real-time alarm keeps running its handler for loading and the other
+     * per-tick work, while the handler's pad read admits one shared update
+     * only when that update's agreed input is ready. On a tick that admits
+     * nothing the handler's raw-queue push is skipped, so the queue holds
+     * exactly one sample per agreed update. */
+    uint32_t periodic, periodic_combined, periodic_ok, periodic_resolved;
+    uint32_t periodic_active, periodic_paced, periodic_pushed;
+    uint32_t periodic_sampled_for, periodic_sample_ok, periodic_start, periodic_handler;
+    uint32_t periodic_lead;
+    /* Netplay's own short alarm keeps the network job moving while the
+     * game's handler or a storage job keeps the periodic tick from running. */
+    uint32_t poll_queued;
+    uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
 };
 
 /* A sample's read word carries two counts: the completed disc reads in
@@ -197,6 +224,8 @@ int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+int gc_net_stream_kind(const uint8_t* data, uint32_t bytes);
+void gc_net_stream_span(struct gc_netplay* play, uint32_t start, uint32_t size);
 void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes);
 int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);

@@ -22,6 +22,20 @@ struct GcMersenneTwister {
     std::uint32_t mt = 0;   // start of mt[624] in RAM, or 0
 };
 
+// A game that reads the pads from a periodic OS alarm handler (HSD's pad
+// management): the alarm keeps running in real time, and netplay gates the
+// handler's pad-read call site and, when the queue push is a separate call,
+// skips that push while no shared update is ready.
+struct GcPeriodicPadMatch {
+    std::uint32_t callback = 0;      // the periodic alarm handler
+    std::uint32_t registration = 0;  // its `bl OSSetPeriodicAlarm` call site
+    std::uint32_t read_fn = 0;       // function the handler calls that reaches PADRead
+    std::uint32_t read_site = 0;     // that `bl` call site in the handler
+    std::uint32_t push_fn = 0;       // function that pushes the raw pad queue, when separate
+    std::uint32_t push_site = 0;     // its `bl` call site in the handler, when separate
+    bool combined = false;           // read_fn also pushes the queue (read_site does both)
+};
+
 // Finds OSRestoreInterrupts from VIWaitForRetrace (its third call, after
 // OSDisableInterrupts and OSSleepThread). 0 if not found.
 std::uint32_t find_gc_os_restore_interrupts(const std::vector<CodeRange>& text, std::uint32_t vi_wait);
@@ -37,6 +51,25 @@ std::uint32_t find_gc_dvd_queue_fallback(const std::vector<CodeRange>& text, std
 GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std::uint32_t pad_read,
                                         std::uint32_t disable_irq, std::uint32_t restore_irq,
                                         std::uint32_t pad_sampling);
+
+// Finds the Dolphin SDK's OSSetPeriodicAlarm near `set_alarm` (OSSetAlarm) by
+// its OSDisableInterrupts/InsertAlarm/OSRestoreInterrupts calls and stores to
+// OSAlarm::period (0x18/0x1c) and OSAlarm::start (0x20/0x24). 0 if not unique.
+std::uint32_t find_gc_os_set_periodic_alarm(const std::vector<CodeRange>& text, std::uint32_t set_alarm,
+                                            std::uint32_t disable_irq, std::uint32_t restore_irq);
+
+// Finds a unique `bl OSSetPeriodicAlarm` call site whose constant handler in
+// r9 reaches `pad_read`, then the handler's pad-read call and the call that
+// writes HSD's raw pad queue (the same call when one function reads the pads
+// and pushes the queue). Returns callback == 0 if any part is not unique.
+GcPeriodicPadMatch find_gc_periodic_pad(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                        std::uint32_t periodic_alarm);
+
+// Finds HSD's HSD_PadGetRawQueueCount: a small function that disables and
+// restores interrupts around one byte load from offset 3 (PadLibData::qcount)
+// and returns that byte. 0 if not unique.
+std::uint32_t find_gc_pad_queue_count(const std::vector<CodeRange>& text, std::uint32_t disable_irq,
+                                      std::uint32_t restore_irq);
 
 // Recognizes a Mersenne Twister's `mti` index and `mt` array start by its
 // constants (0x9908B0DF or 1812433253 / 0x6C078965).
