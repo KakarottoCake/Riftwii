@@ -242,10 +242,13 @@ bool leave_out_unlisted(const NandChannel& channel, const HeadReader& read, cons
                 start.size = content.size;
                 const std::size_t bytes = static_cast<std::size_t>(std::min<std::uint64_t>(most, content.size));
                 if (bytes == 0) continue;
-                if (read(nand_content_path(channel.title_id, content.id), bytes, start.head))
+                // A short read is judged from what came, but not kept.
+                if (read(nand_content_path(channel.title_id, content.id), bytes, start.head)) {
+                    if (start.head.size() != bytes) all_read = false;
                     starts.push_back(std::move(start));
-                else
+                } else {
                     all_read = false;
+                }
             }
             // A forwarder in two stages names its app in the second: that one is read
             // whole when it is small enough to be one (forwarder_second_stage).
