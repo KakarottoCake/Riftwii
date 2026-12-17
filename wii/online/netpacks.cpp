@@ -244,6 +244,9 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
                                : xml_names(folder, limit - std::min(limit, out.size()), limited);
         NetworkXmlFolder servers;
         servers.folder = folder;
+        // An XML that read as nothing may have failed to read: the network
+        // packs refresh then reads this folder itself.
+        bool read_whole = true;
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
@@ -265,6 +268,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             // An XML that only names a server (Riivolution's way of pointing
             // at one) is not a pack; with no <id> it would show for every game.
             std::string text = read_before ? read_before->text : read_text(path);
+            if (text.empty()) read_whole = false;
             const bool names_server = text.find("<network") != std::string::npos;
             if (network && names_server) servers.names.push_back(name);
             if (!read_before && names_server) {
@@ -281,7 +285,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         }
         // Once the limit is reached, this folder and those after it were
         // not read whole.
-        if (network && !limited) network->push_back(std::move(servers));
+        if (network && !limited && read_whole) network->push_back(std::move(servers));
     }
     for (const NetServer& server : cached_servers()) {
         for (const char* sub : {"/riivolution", "/apps/riivolution"}) {
