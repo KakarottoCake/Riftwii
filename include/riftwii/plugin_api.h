@@ -363,8 +363,9 @@ typedef struct rwp_host {
      * changes, `typed(text, ...)` fills `line` (shown beside the entry:
      * "12 apps"), `matches` (names shown above the keys, one a line) and
      * `next` (the characters that still lead somewhere, the other keys
-     * dimmed; empty for all). 1 when the player confirmed, 0 when they
-     * backed out. */
+     * dimmed; empty when none does). With no `typed`, every key works (a
+     * plain entry, such as an address). 1 when the player confirmed, 0
+     * when they backed out. */
     int32_t (*ask_search)(char* text, uint32_t bytes,
                           void (*typed)(const char* text, char* line, uint32_t line_bytes, char* matches,
                                         uint32_t matches_bytes, char* next, uint32_t next_bytes, void* arg),

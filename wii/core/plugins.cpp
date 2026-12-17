@@ -357,9 +357,20 @@ static int32_t UdpOpen(uint16_t port) {
         net_close(socket);
         return -1;
     }
-    int on = 1;
-    net_setsockopt(socket, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS has no such option (asking fails on a real Wii).
     return socket;
+}
+
+// The home network's broadcast address (10.0.0.255 for 10.0.0.x with a
+// 255.255.255.0 mask). A real Wii doesn't pass 255.255.255.255 on to the
+// network the way Dolphin does, so rooms announced there were never seen.
+static uint32_t SubnetBroadcast() {
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !local.s_addr) return 0xffffffffu;
+    const uint32_t netmask = ntohl(mask.s_addr);
+    if (netmask == 0 || netmask == 0xffffffffu) return 0xffffffffu;
+    return (ntohl(local.s_addr) & netmask) | ~netmask;
 }
 
 static int32_t UdpSend(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes) {
@@ -598,7 +609,11 @@ const rwp_host kHost = {
     UdpSend,
     UdpReceive,
     [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
-        return UdpSend(socket, 0xffffffffu, port, data, bytes);
+        // Asked once a room opens: if_configex is an IOS call, and the
+        // host announces its room every few hundred milliseconds.
+        static uint32_t broadcast = 0;
+        if (broadcast == 0 || broadcast == 0xffffffffu) broadcast = SubnetBroadcast();
+        return UdpSend(socket, broadcast, port, data, bytes);
     },
     NetLocalIp,
     OpenMapping,

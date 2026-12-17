@@ -6309,6 +6309,9 @@ msgstr "Meleeをオンラインで遊ぶには、Melee Unlockedを使ってく�
 msgid "RiftWii's netplay doesn't support Melee."
 msgstr "RiftWiiのネットプレイはMeleeに対応していません。"
 
+msgid "Type here"
+msgstr "ここに入力"
+
 msgid "Play a game with other Wiis on your network."
 msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。"
 
