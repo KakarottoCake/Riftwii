@@ -75,7 +75,9 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy);
 // `packages` need, before the compile reads the card. A server that is
 // not reachable leaves the last copy in use, with a warning. The same
 // selection twice in a row (the menu's check, then the launch) copies
-// once.
+// once. When the launch's layout is a network pack's (the first pack that
+// applies and names one), it and its gestures go to kNetworkControlsCache,
+// apart from the patches; a failure there is only a warning.
 bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const DiscProbe& probe,
                          std::vector<std::string>& warnings, std::string& error);
 

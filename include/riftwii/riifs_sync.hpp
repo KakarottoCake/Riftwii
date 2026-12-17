@@ -49,9 +49,6 @@ struct SyncItem {
     bool folder = false;
     bool recursive = true;     // folders: subfolders too
     std::string suffix;        // folders: only names ending in this (ASCII case-insensitive); empty = all
-    // Files: the PC not having it leaves the card's copy (or whatever the
-    // card has by that name) alone, where it would otherwise be removed.
-    bool keep_missing = false;
 };
 
 struct SyncStats {
@@ -73,5 +70,31 @@ struct SyncOptions {
 // reset, so calls in a row add up.
 bool sync(Client& client, LocalStore& local, const std::string& local_root, const std::vector<SyncItem>& items,
           const SyncOptions& options, SyncStats& stats, std::string& error);
+
+// A network pack's controls: its layout file and the gestures it names, from
+// the `gestures` folder beside it (docs/CONTROLLER_OVERRIDE.md). They're kept
+// in a folder of their own, apart from the packs' patches and saves.
+struct ControlsRequest {
+    std::string layout;    // server path: "/layouts/x/layout.txt"
+    std::string gestures;  // server path of the folder beside it: "/layouts/x/gestures"
+    std::uint32_t layout_cap = 0;   // bytes the loader takes; the PC's bigger file is refused
+    std::uint32_t gesture_cap = 0;  // the same for each gesture
+    // The gesture names (without ".txt") the layout's text gives.
+    std::function<std::vector<std::string>(const std::string& layout_text)> names;
+};
+struct ControlsResult {
+    bool layout_missing = false;       // the PC no longer has the layout: nor does the card now
+    std::vector<std::string> skipped;  // gestures named but not copied: not on the PC, too big, or a bad name
+    std::uint32_t gestures = 0;        // gestures written
+    std::uint64_t bytes = 0;           // bytes written, the layout's included
+};
+// Fetches the layout and the gestures it names into memory, then replaces
+// the card's copy under `local_root` (a folder only controls are kept in) in
+// one go: the layout file and the whole gestures folder beside it. A PC that
+// can't be read, a layout past its cap or a card without room changes
+// nothing on the card; one that fails while writing leaves neither file nor
+// folder, so a later launch never pairs a new layout with old gestures.
+bool copy_controls(Client& client, LocalStore& local, const std::string& local_root, const ControlsRequest& request,
+                   ControlsResult& result, std::string& error);
 
 }  // namespace riftwii::riifs

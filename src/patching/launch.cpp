@@ -429,8 +429,9 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         if (named.empty()) continue;
         // From the folder the pack's XML was read from, on its device
         // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck). A
-        // network pack's device is its server's folder in the cache, as its
-        // copy lays the server out there (wii/online/netpacks.cpp).
+        // network pack's device is its server's folder in the controls
+        // cache, where its copy puts the layout and its gestures, laid out as
+        // on the PC (wii/online/netpacks.cpp).
         const std::size_t colon = p.path.find(':');
         const std::size_t slash = p.path.find('/');
         const bool has_device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
@@ -440,7 +441,7 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         if (p.path.compare(0, cache.size(), cache) == 0) {
             const std::size_t server_end = p.path.find('/', cache.size());
             if (server_end != std::string::npos && server_end > cache.size()) {
-                device = p.path.substr(0, server_end);
+                device = std::string(kNetworkControlsCache) + p.path.substr(cache.size() - 1, server_end - cache.size() + 1);
                 rest = p.path.substr(server_end);
             }
         }

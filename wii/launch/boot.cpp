@@ -5038,8 +5038,9 @@ const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
 
 void ReloadNetworkPadLayout() {
-    if (!g_extras.gc_standin || g_extras.gc_standin_gamecube || g_extras.gc_layout_pack.empty() ||
-        NetworkRootOf(g_extras.gc_layout_pack).empty())
+    const std::string cache = std::string(kNetworkControlsCache) + "/";
+    if (!g_extras.gc_standin || g_extras.gc_standin_gamecube ||
+        g_extras.gc_layout_pack.compare(0, cache.size(), cache) != 0)
         return;
     logf("GameCube controller layout: reading it again after the network copy\n");
     g_extras.gc_layout = LoadPadLayout(g_extras.game_id, g_extras.gc_standin_shape(), g_extras.gc_layout_pack,

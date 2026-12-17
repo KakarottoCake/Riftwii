@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "padlayoutstore.hpp"
 
-#include <algorithm>
 #include <cstdio>
-#include <strings.h>
 #include <vector>
 
 #include "log.hpp"
@@ -15,13 +13,9 @@
 namespace riftwii::wii {
 namespace {
 
-constexpr std::size_t kPadLayoutCap = 16 * 1024;  // a few dozen lines: far more than any layout needs
-constexpr std::size_t kGestureFileCap = 32 * 1024;   // 400 moments of six values
 // All of a launch's gestures' samples in the stand-in's memory (MEM2 the
 // game goes without): about 1 KB a gesture, at most kGcLayoutGestures.
 constexpr std::size_t kGestureSampleBytes = 16 * 1024;
-
-std::vector<std::string> g_withdrawn;  // SetWithdrawnPackFiles
 
 // A pack's file (its layout or one of its gestures), read where the pack
 // is: a pack on a USB drive through the menu's own reader, which knows every
@@ -106,13 +100,7 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
         bool read = false;
         if (!pack_dir.empty()) {
             path = pack_dir + "gestures/" + name + ".txt";
-            // The card ignores case, and the mark keeps the first pack's spelling.
-            if (std::any_of(g_withdrawn.begin(), g_withdrawn.end(),
-                            [&](const std::string& w) { return strcasecmp(w.c_str(), path.c_str()) == 0; }))
-                logf("GameCube controller layout: gesture \"%s\": the PC no longer has %s; the shared one is used\n",
-                     name.c_str(), path.c_str());
-            else
-                read = read_pack_file(path, text, kGestureFileCap);
+            read = read_pack_file(path, text, kGestureFileCap);
         }
         if (!read) {
             path = "sd:/riftwii/gestures/" + name + ".txt";
@@ -199,17 +187,13 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
     return layout;
 }
 
-void SetWithdrawnPackFiles(std::vector<std::string> paths) { g_withdrawn = std::move(paths); }
-const std::vector<std::string>& WithdrawnPackFiles() { return g_withdrawn; }
-
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,
-                                               const std::string& pack_file) {
-    std::string pack_text, player_text, player_path;
-    const bool have_pack = !pack_file.empty() && read_pack_file(pack_file, pack_text, kPadLayoutCap);
+                                               const std::string& pack_text) {
+    std::string player_text, player_path;
     const bool have_player = read_player_layout(game_id, player_text, player_path);
     GcLayoutFileResult pack, player;
-    const GcLayout layout = gc_layout_from_files(shape, have_pack ? &pack_text : nullptr,
-                                                 have_player ? &player_text : nullptr, pack, player);
+    const GcLayout layout =
+        gc_layout_from_files(shape, &pack_text, have_player ? &player_text : nullptr, pack, player);
     return layout.present ? layout.gestures : std::vector<std::string>();
 }
 

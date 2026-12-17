@@ -82,7 +82,7 @@ public:
         for (const std::string& k : options.keep) keep_.push_back(folded(normal(k)));
     }
 
-    bool file(const std::string& path, const Stat* known, bool keep_missing = false) {
+    bool file(const std::string& path, const Stat* known) {
         if (path.size() > kMaxPath) {
             error_ = "RiiFS: the path is too long: " + path.substr(0, 80) + "...";
             return false;
@@ -96,7 +96,6 @@ public:
             if (!client_.stat(path, st, missing, error_)) {
                 if (!missing) return false;
                 ++stats_.missing;
-                if (keep_missing) return true;
                 return drop(path, true);
             }
         }
@@ -322,6 +321,115 @@ private:
 
 }  // namespace
 
+namespace {
+// One small file from the PC into `out`. True when it was read, or when the
+// PC lacks it (`missing`; a folder by that name counts) or it is past `cap`
+// (`too_big`); false only when the PC couldn't be read.
+bool fetch_small(Client& client, const std::string& path, std::uint32_t cap, std::string& out, bool& missing,
+                 bool& too_big, std::string& error) {
+    Stat st;
+    missing = too_big = false;
+    if (!client.stat(path, st, missing, error)) {
+        if (!missing) return false;
+        error.clear();
+        return true;
+    }
+    if (st.is_directory()) {
+        missing = true;
+        return true;
+    }
+    if (st.size > cap) {
+        too_big = true;
+        return true;
+    }
+    out.clear();
+    out.reserve(static_cast<std::size_t>(st.size));
+    return client.fetch(
+        path, st.size,
+        [&](const std::uint8_t* data, std::size_t n) {
+            out.append(reinterpret_cast<const char*>(data), n);
+            return true;
+        },
+        error);
+}
+
+bool write_whole(LocalStore& local, const std::string& path, const std::string& bytes) {
+    if (!local.make_dirs(parent_of(path)) || !local.begin_file(path)) return false;
+    const bool ok = bytes.empty() || local.write(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+    return local.end_file(ok) && ok;
+}
+}  // namespace
+
+bool copy_controls(Client& client, LocalStore& local, const std::string& local_root, const ControlsRequest& request,
+                   ControlsResult& result, std::string& error) {
+    result = ControlsResult();
+    std::string root = local_root;
+    while (!root.empty() && root.back() == '/') root.pop_back();
+    std::string layout, gestures;
+    if (!clean_path(request.layout, layout) || !clean_path(request.gestures, gestures) || layout == "/" ||
+        gestures == "/") {
+        error = "RiiFS: a pack names a layout outside the PC's shared folder: " + request.layout.substr(0, 80);
+        return false;
+    }
+    std::string text;
+    bool missing = false, too_big = false;
+    if (!fetch_small(client, layout, request.layout_cap, text, missing, too_big, error)) return false;
+    if (too_big) {
+        error = "RiiFS: the PC's " + layout.substr(0, 80) + " is bigger than a layout can be (" +
+                std::to_string(request.layout_cap) + " bytes)";
+        return false;
+    }
+    if (missing) {
+        // Withdrawn on the PC: the folder is the controls', so the card's
+        // copy goes too, and the launch uses the built-in mapping.
+        result.layout_missing = true;
+        if (local.remove(root + layout) && local.remove(root + gestures)) return true;
+        error = "RiiFS: can't remove the layout the PC no longer has from " + root;
+        return false;
+    }
+    std::vector<std::pair<std::string, std::string>> got;  // server path, bytes
+    std::set<std::string> named;
+    std::uint64_t total = text.size();
+    const std::vector<std::string> names = request.names ? request.names(text) : std::vector<std::string>();
+    for (const std::string& name : names) {
+        // The card ignores case: two spellings are one file.
+        if (!named.insert(folded(name)).second) continue;
+        const std::string path = gestures + "/" + name + ".txt";
+        std::string bytes;
+        if (!name_ok(name + ".txt") || path.size() > kMaxPath) {
+            result.skipped.push_back(name);
+            continue;
+        }
+        if (!fetch_small(client, path, request.gesture_cap, bytes, missing, too_big, error)) return false;
+        if (missing || too_big) {
+            result.skipped.push_back(name);
+            continue;
+        }
+        total += bytes.size();
+        got.emplace_back(path, std::move(bytes));
+    }
+    if (total > local.free_bytes()) {
+        error = "RiiFS: the SD card has no room for the controls (" + std::to_string(total) + " bytes)";
+        return false;
+    }
+    // The old gestures go first, so one the layout no longer names, or the
+    // PC no longer has, doesn't stay behind.
+    bool ok = local.remove(root + gestures) && write_whole(local, root + layout, text);
+    for (std::size_t i = 0; ok && i < got.size(); ++i) {
+        ok = write_whole(local, root + got[i].first, got[i].second);
+        if (ok) ++result.gestures;
+    }
+    if (!ok) {
+        local.remove(root + layout);
+        local.remove(root + gestures);
+        result.gestures = 0;
+        error = "RiiFS: can't write the controls to the card under " + root;
+        return false;
+    }
+    result.bytes = total;
+    return true;
+}
+
 bool sync(Client& client, LocalStore& local, const std::string& local_root, const std::vector<SyncItem>& items,
           const SyncOptions& options, SyncStats& stats, std::string& error) {
     std::string root = local_root;
@@ -334,7 +442,7 @@ bool sync(Client& client, LocalStore& local, const std::string& local_root, cons
             return false;
         }
         const bool ok = item.folder ? syncer.folder(path, item.recursive, item.suffix)
-                                    : syncer.file(path, nullptr, item.keep_missing);
+                                    : syncer.file(path, nullptr);
         if (!ok) return false;
     }
     return true;

@@ -17,6 +17,9 @@ namespace riftwii {
 // ("sd:/riftwii/riifs/192.168.1.20_1137/riivolution/x.xml"), laid out as on
 // the server (wii/online/netpacks.hpp).
 constexpr const char* kNetworkPackCache = "sd:/riftwii/riifs";
+// A network pack's controls (its layout and gestures), kept apart from its
+// patches and saves: <this>/<server folder>/<path on the PC>.
+constexpr const char* kNetworkControlsCache = "sd:/riftwii/riifs-controls";
 
 // What a frontend hands the compiler for one package: its path and the
 // choices to apply over the package's defaults (option as "Section/Option",
@@ -373,9 +376,9 @@ public:
     // choice, which has no layout). A pack whose path climbs above its
     // card's root is skipped for the next one, and said in `skipped` (the
     // pack, its path), for the log. A network pack's root is its server's
-    // folder in kNetworkPackCache, where its copy puts the layout: "/x.txt"
-    // from one is "sd:/riftwii/riifs/<server>/x.txt", and a path climbing
-    // out of that folder is skipped.
+    // folder in kNetworkControlsCache, where its copy puts the layout:
+    // "/x.txt" from one is "sd:/riftwii/riifs-controls/<server>/x.txt", and
+    // a path climbing out of that folder is skipped.
     std::string pack_gc_layout(std::vector<std::string>* skipped = nullptr) const;
     // The form this launch uses: the game's own choice of a form, or with
     // it at Default ("off"), the one a pack asks for ("off" for none).

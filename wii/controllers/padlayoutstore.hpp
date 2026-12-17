@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -24,15 +25,14 @@ namespace riftwii::wii {
 // the gestures' memory) is left with no moments, its buttons playing none.
 GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
                        std::vector<GcLaunchContext>& contexts, std::vector<GcGesture>& gestures);
-// Pack files a network pack's PC no longer has (full card paths): their
-// copies on the card stay (a path could be another pack's save) but aren't
-// used, so a withdrawn gesture gives way to the shared one. Set by each
-// launch's network copy (SyncNetworkPackages).
-void SetWithdrawnPackFiles(std::vector<std::string> paths);
-const std::vector<std::string>& WithdrawnPackFiles();
-// The gestures LoadPadLayout would look for with the same files, by name,
-// read quietly: what a network pack's copy brings from its gestures folder.
+// The most a layout file and a gesture file may hold: LoadPadLayout reads
+// no more, and a network pack's copy takes no bigger one from the PC.
+constexpr std::size_t kPadLayoutCap = 16 * 1024;     // a few dozen lines: far more than any layout needs
+constexpr std::size_t kGestureFileCap = 32 * 1024;   // 400 moments of six values
+// The gestures LoadPadLayout would look for with a pack layout of
+// `pack_text` (the player's own over it), by name, read quietly: what a
+// network pack's copy brings from its gestures folder.
 std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,
-                                               const std::string& pack_file);
+                                               const std::string& pack_text);
 
 }  // namespace riftwii::wii
