@@ -589,6 +589,12 @@ int main() {
         CHECK(cb_match.callback == fn_pad_cb);
         CHECK(cb_match.setter == fn_set_post);
         CHECK(cb_match.registrations.size() == 1 && cb_match.registrations[0] == reg_site);
+        // Branch straight to the return, skipping the helper call.
+        code[fn_pad_cb - kBase] = 0x48;
+        code[fn_pad_cb - kBase + 1] = 0;
+        code[fn_pad_cb - kBase + 2] = 0;
+        code[fn_pad_cb - kBase + 3] = 8;
+        CHECK(!riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0).callback);
         const riftwii::GcMersenneTwister mt = riftwii::find_gc_mersenne_twister(ranges);
         CHECK(mt.mti == static_cast<uint32_t>(-0x5fe8));
         CHECK(mt.mt == 0x8032F700u);
@@ -905,6 +911,13 @@ int main() {
         CHECK(split.read_site == read_site);
         CHECK(split.push_fn == fn_push_wrapper);
         CHECK(split.push_site == push_site);
+        auto direct_code = code;
+        const uint32_t direct_call = branch_insn(read_site, fn_pad_read, true);
+        for (unsigned byte = 0; byte < 4; ++byte)
+            direct_code[read_site - kBase + byte] = static_cast<uint8_t>(direct_call >> (24 - 8 * byte));
+        const auto direct = riftwii::find_gc_periodic_pad({{kBase, direct_code.data(), direct_code.size()}},
+                                                          fn_pad_read, found_periodic);
+        CHECK(direct.read_site == read_site && direct.read_fn == fn_pad_read && direct.push_site == push_site);
 
         // HSD_PadGetRawQueueCount shape: disable, one lbz from offset 3, restore, return it.
         std::vector<uint8_t> queue_code;

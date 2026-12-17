@@ -452,12 +452,19 @@ gc_hook_net_periodic_queue:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
+    /* Keep the alarm from adding a sample between the count and pacing. */
+    bl gc_irq_off
+    stw 3, 0x10(1)
     bl gc_replay_net_periodic_queue
     mr 4, 3
     bl 6f
 6:  mflr 3
     addi 3, 3, gc_context_data - 6b
     bl gc_net_periodic_queue_result
+    stw 3, 0x14(1)
+    lwz 3, 0x10(1)
+    bl gc_irq_restore
+    lwz 3, 0x14(1)
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20

@@ -4475,8 +4475,9 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     if (play->periodic && play->periodic_combined && play->periodic_active) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
+        const uint32_t issued = play->issued;
         play->poll_waiting = 1;
-        for (;;) {
+        while (play->issued == issued) {
             if (!(play->periodic && play->periodic_combined && play->periodic_active) && play->pending_read &&
                 play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
                 gc_deliver(ctx);
@@ -4749,10 +4750,12 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)
                 play->saved = gc_sd_write(ctx, play->sector, 8, (uint32_t)(uintptr_t)&play->report) >= 0;
-            if (now - start >= GC_NET_TIMEOUT && !ctx->io_job && ctx->leave_buf && ctx->leave_fd != 0xffffffffu) {
+            if (now - start >= GC_NET_TIMEOUT && !ctx->io_job) {
                 gc_irq_restore(msr);
-                gc_leave(ctx);
-                continue;
+                if (ctx->leave_buf && ctx->leave_fd != 0xffffffffu) gc_leave(ctx);
+                // A missing or refused return title must not spin here.
+                // Keep the session stopped and skip its update callback.
+                return;
             }
         }
         gc_irq_restore(msr);
@@ -4893,6 +4896,8 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
                 if (mask) ((void (*)(uint32_t))(uintptr_t)play->pad_reset)(mask);
             }
         }
+        /* Only controllers on this console may ask it to leave. */
+        gc_leave_check(ctx, pads);
         gc_net_capture(play, pads);
         if (play->sdk_input) gc_net_sdk_gate(ctx, play, 0);
         gc_net_pads(play, pads);
@@ -4934,7 +4939,12 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         p[1] |= (uint8_t)GC_LEAVE_PAD;
         p[10] = 0;
     }
-    if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
+#if GC_NETPLAY
+    if (!gc_play(ctx))
+#endif
+    {
+        if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
+    }
     gc_reset_check(ctx, n);
     /* The test of a disc change, with no game that asks for one: the
      * motor stopped as DVDLowStopMotor would stop it, disc 2 going in two
