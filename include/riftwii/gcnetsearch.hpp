@@ -55,6 +55,22 @@ std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_
 // Returns the getter's address, or 0 when it is not unique.
 std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uint32_t vi_wait);
 
+// A callback call in the Dolphin SDK's VI retrace handler: where it loads
+// the retrace count into r3 and calls the registered callback, and the
+// small-data displacement of that callback pointer (`lwz r12, disp(r13)`
+// just before it; 0 when not found).
+struct GcRetraceCallback {
+    std::uint32_t site = 0;
+    std::int32_t pointer_offset = 0;
+};
+
+// Finds the SDK VI retrace handler's calls to the pre- and post-retrace
+// callbacks: `lwz r3, disp(r13); mtlr r12; blrl`, with the same small-data
+// word as `retrace_count`. Returns every site found (usually two), sorted
+// by address, with the callback pointer's small-data displacement.
+std::vector<GcRetraceCallback> find_gc_retrace_callbacks(const std::vector<CodeRange>& text,
+                                                         std::uint32_t retrace_count);
+
 // Bounds the Dolphin SDK code range `[set_alarm, sdk_end]` that keeps the real
 // hardware clock in `gc_net_clock`. Using the end of the whole `.text` section
 // breaks games that link the Dolphin SDK before their own game code (such as

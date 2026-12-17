@@ -553,6 +553,35 @@ std::uint32_t find_gc_retrace_count(const std::vector<CodeRange>& text, std::uin
     return found.size() == 1 ? *found.begin() : 0;
 }
 
+std::vector<GcRetraceCallback> find_gc_retrace_callbacks(const std::vector<CodeRange>& text,
+                                                         std::uint32_t retrace_count) {
+    const Words code(text);
+    if (!retrace_count || !code.has(retrace_count)) return {};
+    const std::uint32_t getter = code.at(retrace_count);
+    if ((getter & 0xFFFF0000u) != 0x806D0000u) return {};  // lwz r3, disp(r13)
+
+    // The VI retrace handler loads the same word into r3, then calls the
+    // registered callback through LR (mtlr r12; blrl). Both the pre- and
+    // the post-retrace callback are dispatched this way, and the pointer
+    // came from `lwz r12, disp(r13)` a few instructions before.
+    std::vector<GcRetraceCallback> sites;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (w != getter || !code.has(a + 8)) return;
+        if (code.at(a + 4) != 0x7D8803A6u || code.at(a + 8) != 0x4E800021u) return;  // mtlr r12; blrl
+        GcRetraceCallback found;
+        found.site = a;
+        for (std::uint32_t back = 4; back <= 0x40 && a > back && code.has(a - back); back += 4) {
+            const std::uint32_t load = code.at(a - back);
+            if ((load & 0xFFFF0000u) == 0x818D0000u) {  // lwz r12, disp(r13)
+                found.pointer_offset = static_cast<std::int32_t>(static_cast<std::int16_t>(load & 0xFFFF));
+                break;
+            }
+        }
+        sites.push_back(found);
+    });
+    return sites;
+}
+
 std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
                                      const std::vector<std::uint32_t>& anchors) {
     // Without OSSetAlarm the range can't be placed; the whole executable

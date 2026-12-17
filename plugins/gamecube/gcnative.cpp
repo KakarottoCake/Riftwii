@@ -4648,16 +4648,47 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 code.put(next_field + 12, 0x4E800020);                         // blr
                 logf("GameCube: Netplay answers the TV field from the update count at %08x.\n", next_field);
             }
-            if (const std::uint32_t retrace_count = find_gc_retrace_count(code.ranges(), vi_wait)) {
-                play->retrace_offset =
-                    static_cast<std::int32_t>(static_cast<std::int16_t>(code.at(retrace_count) & 0xFFFF));
-                play->retrace_shared = 1;
-                code.put(retrace_count, branch(retrace_count, blob_addr + h.hook_net_retrace));
-                net_sdk_anchors.push_back(retrace_count);
-                logf("GameCube: Netplay answers VIGetRetraceCount from the update count at %08x; SDK callers keep the real count.\n",
-                     retrace_count);
-            } else {
-                logf("GameCube: Netplay could not find VIGetRetraceCount, so the video field count is not shared.\n");
+            // The SDK controller fallback leaves pacing to the game's own
+            // update function, which asks VIGetRetraceCount to decide when
+            // to wait. Games with their own update or controller callback
+            // gate on the video wait themselves and keep the real count.
+            if (play->sdk_input) {
+                if (const std::uint32_t retrace_count = find_gc_retrace_count(code.ranges(), vi_wait)) {
+                    play->retrace_offset =
+                        static_cast<std::int32_t>(static_cast<std::int16_t>(code.at(retrace_count) & 0xFFFF));
+                    play->retrace_shared = 1;
+                    // A game that schedules display or waits on the field
+                    // count also passes it to its VI retrace callbacks.
+                    // Run those callbacks once per update from the gate so
+                    // the argument is the shared count and their timing
+                    // does not depend on where the real VI interrupt lands.
+                    const std::vector<GcRetraceCallback> callbacks =
+                        find_gc_retrace_callbacks(code.ranges(), retrace_count);
+                    code.put(retrace_count, branch(retrace_count, blob_addr + h.hook_net_retrace));
+                    net_sdk_anchors.push_back(retrace_count);
+                    logf("GameCube: Netplay answers VIGetRetraceCount from the update count at %08x; SDK callers keep the real count.\n",
+                         retrace_count);
+                    bool callbacks_found = !callbacks.empty() && callbacks.size() <= 2;
+                    for (const GcRetraceCallback& callback : callbacks) {
+                        if (callback.pointer_offset == 0) callbacks_found = false;
+                    }
+                    if (callbacks_found) {
+                        play->retrace_callbacks = static_cast<std::uint32_t>(callbacks.size());
+                        for (std::uint32_t index = 0; index < callbacks.size(); ++index) {
+                            const GcRetraceCallback& callback = callbacks[index];
+                            play->retrace_callback_offset[index] = callback.pointer_offset;
+                            code.put(callback.site, 0x60000000);
+                            code.put(callback.site + 4, 0x60000000);
+                            code.put(callback.site + 8, 0x60000000);
+                            net_sdk_anchors.push_back(callback.site);
+                        }
+                        logf("GameCube: Netplay runs the VI retrace callbacks once per update with the shared count.\n");
+                    } else {
+                        logf("GameCube: Netplay could not find the VI retrace callbacks, so they keep the real retrace count.\n");
+                    }
+                } else {
+                    logf("GameCube: Netplay could not find VIGetRetraceCount, so the video field count is not shared.\n");
+                }
             }
         }
 #endif

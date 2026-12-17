@@ -800,6 +800,41 @@ int main() {
         CHECK(riftwii::find_gc_retrace_count(ranges, fn_vi_wait) == fn_retrace);
         CHECK(riftwii::find_gc_retrace_count(ranges, 0) == 0);
         CHECK(riftwii::find_gc_retrace_count(ranges, fn_no_load) == 0);
+
+        // The VI retrace handler passes the same word to the pre- and
+        // post-retrace callbacks through `lwz r3, disp(r13); mtlr r12; blrl`.
+        // Other getters and call patterns do not count; the callback pointer
+        // is the r13 word loaded into r12 before the call.
+        constexpr uint16_t kPrePointerDisp = 0x8764u;
+        constexpr uint16_t kPostPointerDisp = 0x8768u;
+        emit(0x4E800020u);                                             // function end
+        emit(0x818D0000u | kPrePointerDisp);                           // lwz r12, pre(r13)
+        emit(0x2C0C0000u);                                             // cmpwi r12, 0
+        emit(0x4182000Cu);                                             // beq +12
+        const uint32_t callback_a = emit(0x806D0000u | kRetraceDisp);  // lwz r3, disp(r13)
+        emit(0x7D8803A6u);                                             // mtlr r12
+        emit(0x4E800021u);                                             // blrl
+        emit(0x806D0000u | kOtherDisp);                                // lwz r3, other(r13)
+        emit(0x7D8803A6u);                                             // mtlr r12
+        emit(0x4E800021u);                                             // blrl
+        emit(0x818D0000u | kPostPointerDisp);                          // lwz r12, post(r13)
+        const uint32_t callback_b = emit(0x806D0000u | kRetraceDisp);  // lwz r3, disp(r13)
+        emit(0x7D8803A6u);                                             // mtlr r12
+        emit(0x4E800021u);                                             // blrl
+        emit(0x806D0000u | kRetraceDisp);                              // lwz r3, disp(r13)
+        emit(0x7D8903A6u);                                             // mtctr r12
+        emit(0x4E800421u);                                             // bctrl
+        const std::vector<riftwii::CodeRange> all{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const auto callbacks = riftwii::find_gc_retrace_callbacks(all, fn_retrace);
+        CHECK(callbacks.size() == 2);
+        if (callbacks.size() == 2) {
+            CHECK(callbacks[0].site == callback_a);
+            CHECK(callbacks[0].pointer_offset == static_cast<std::int32_t>(static_cast<std::int16_t>(kPrePointerDisp)));
+            CHECK(callbacks[1].site == callback_b);
+            CHECK(callbacks[1].pointer_offset == static_cast<std::int32_t>(static_cast<std::int16_t>(kPostPointerDisp)));
+        }
+        CHECK(riftwii::find_gc_retrace_callbacks(all, fn_no_load).empty());
+        CHECK(riftwii::find_gc_retrace_callbacks(all, 0).empty());
     }
     return 0;
 }

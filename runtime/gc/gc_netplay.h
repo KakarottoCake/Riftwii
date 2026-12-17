@@ -135,12 +135,14 @@ struct gc_netplay {
     uint32_t pad_reset, pad_reset_done;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
     /* VIGetRetraceCount answered from play->frame: the real retrace word's
-     * small-data displacement and whether the hook is in place. field_reads
-     * counts game code's shared reads (the checkpoint when no logic word
-     * exists). paced_field is the real field at the last admitted update;
-     * the gate waits for the next one when the game skipped its own wait. */
+     * small-data displacement and whether the hook is in place. paced_field
+     * is the real field at the last admitted update; the gate waits for the
+     * next one when the game skipped its own wait. The VI retrace callbacks
+     * are run from the gate with the shared count, once per update, using
+     * their small-data pointers. */
     int32_t retrace_offset;
-    uint32_t retrace_shared, field_reads, paced_field;
+    int32_t retrace_callback_offset[2];
+    uint32_t retrace_shared, retrace_callbacks, paced_field;
 };
 
 /* A sample's read word carries two counts: the completed disc reads in

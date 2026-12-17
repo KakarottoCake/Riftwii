@@ -4375,9 +4375,22 @@ uint32_t gc_net_retrace(struct gc_rt_context* ctx, uint32_t caller) {
     struct gc_netplay* play = gc_play(ctx);
     if (!play) return 0;
     if (caller >= ctx->set_alarm && caller <= play->sdk_end) return gc_net_real_retrace(play);
-    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-    if (!play->thread || thread == play->thread) ++play->field_reads;
     return play->frame;
+}
+
+/* The game's pre- and post-retrace callbacks run on real VI interrupts,
+ * which land at different points of an update on two consoles and can run
+ * zero or two times per update. Run them from the gate instead, once per
+ * admitted update, with the shared field count the game schedules against. */
+static void gc_net_run_callbacks(struct gc_netplay* play) {
+    const uint32_t count = play->retrace_callbacks;
+    if (!count) return;
+    uint32_t base;
+    __asm__ volatile("mr %0,13" : "=r"(base));
+    for (uint32_t index = 0; index < count; ++index) {
+        const uint32_t pointer = *(volatile uint32_t*)(uintptr_t)(base + (uint32_t)play->retrace_callback_offset[index]);
+        if (pointer) ((void (*)(uint32_t))(uintptr_t)pointer)(play->frame);
+    }
 }
 
 /* True when the gate itself admits updates at VIWaitForRetrace, where the
@@ -4443,16 +4456,7 @@ static void gc_net_measure(struct gc_netplay* play) {
         digest->inputs = play->input_hash;
         digest->reads = play->read_hash;
         digest->count = play->completed;
-        if (play->logic_word) {
-            digest->logic = *(volatile uint32_t*)(uintptr_t)play->logic_word;
-        } else if (play->sdk_input && play->retrace_shared) {
-            /* No game word to hash: carry how often game code asked for
-             * the shared retrace count, so a split in its wait loops shows
-             * as a mismatch instead of a quiet zero. */
-            digest->logic = play->field_reads;
-        } else {
-            digest->logic = play->frame;
-        }
+        digest->logic = play->logic_word ? *(volatile uint32_t*)(uintptr_t)play->logic_word : play->frame;
         digest->history = play->history;
         gc_net_checkpoint(play, hash);
     }
@@ -4523,6 +4527,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
+            gc_net_run_callbacks(play);
             if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
                 play->frame >= play->fault_frame) play->held_frame = play->frame;
             else if (release) gc_deliver(ctx);
