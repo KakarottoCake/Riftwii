@@ -117,14 +117,16 @@ wnet_hook_ioctl:
     addi 1, 1, 0x40
     blr
 
-/* s64 OSGetTime(void): if wnet_on_ostime(ctx, &out64) returns non-zero,
- * returns out64 in r3:r4; else restores LR and tail-calls wnet_replay_ostime. */
+/* s64 OSGetTime(void): if wnet_on_ostime(ctx, &out64, 1) returns non-zero,
+ * returns out64 in r3:r4; else restores LR and tail-calls wnet_replay_ostime.
+ * (The SDK's own name for this wrapper is __OSGetSystemTime.) */
     .globl wnet_hook_ostime
 wnet_hook_ostime:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
     addi 4, 1, 0x08
+    li 5, 1
     bl 6f
 6:  mflr 3
     addi 3, 3, wnet_context_data - 6b
@@ -150,6 +152,7 @@ wnet_hook_ossystime:
     mflr 0
     stw 0, 0x24(1)
     addi 4, 1, 0x08
+    li 5, 0
     bl 12f
 12: mflr 3
     addi 3, 3, wnet_context_data - 12b

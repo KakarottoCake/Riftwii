@@ -34,6 +34,18 @@ void test_controller_sweep() {
     assert(!wnet_starts_sweep(&state, 1, controller));
 }
 
+// With interrupts off, the clock wrapper (the alarm code's read) and the plain
+// read it makes next stay real; other reads with interrupts off are the
+// game's own and stay shared.
+void test_clock_alarm_read() {
+    uint32_t inner = 0;
+    assert(!wnet_clock_alarm_read(&inner, 0u));
+    assert(wnet_clock_alarm_read(&inner, 1u) && inner == 1u);
+    assert(wnet_clock_alarm_read(&inner, 0u) && inner == 0u);
+    assert(!wnet_clock_alarm_read(&inner, 0u));
+    assert(wnet_clock_alarm_read(&inner, 1u) && wnet_clock_alarm_read(&inner, 1u) && inner == 1u);
+}
+
 // A busy wait on the clock makes an update after a fixed number of reads
 // (the same read on both consoles); a normal frame's few reads don't.
 void test_clock_spin_and_frame_time() {
@@ -865,6 +877,7 @@ void test_peer_endpoints() {
 
 int main() {
     test_controller_sweep();
+    test_clock_alarm_read();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

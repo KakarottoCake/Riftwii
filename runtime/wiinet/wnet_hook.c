@@ -35,7 +35,7 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type);
 int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out);
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
@@ -922,9 +922,12 @@ static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
 }
 
 /* An update made by the game thread's clock reads (wnet_clock_read_updates):
- * after the next retrace, the same step a controller read takes. */
+ * after the next retrace, the same step a controller read takes. With
+ * interrupts off the retrace count never moves (Mario Party 8's main loop
+ * keeps them off), so it's an update without the wait, as a repeat
+ * controller sweep is there. */
 static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    wnet_wait_retrace(c, st);
+    if (wnet_msr() & RT_WNET_MSR_EE) wnet_wait_retrace(c, st);
     st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->in_wnet = 1u;
     ++st->cur_frame;
@@ -948,7 +951,7 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
  * thread's start-up steps plus frame time (its reads count toward an
  * update), another thread's steps (still one per read) plus frame time.
  * Interrupts and threads that didn't read then keep the real clock. */
-static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
+static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
     uint64_t t = 0u;
@@ -959,10 +962,15 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
      * runs there too) gets the real clock for that: another thread that runs
      * while it waits on the network stays on the shared clock, so its clock
      * never steps back. */
-    if ((st->in_wnet && th == st->wnet_thread) || (wnet_msr() & RT_WNET_MSR_EE) == 0u ||
-        wnet_in_interrupt_context()) {
-        return 0;
-    }
+    if ((st->in_wnet && th == st->wnet_thread) || wnet_in_interrupt_context()) return 0;
+    /* The SDK's alarm code calls the clock wrapper with interrupts off, and
+     * the alarm interrupt checks against the real clock, so the wrapper and
+     * the plain read it makes next stay real (interrupts stay off between
+     * them, so no other read takes the mark). Any other read with interrupts
+     * off is the game's own and stays shared: Super Mario Galaxy 2 times its
+     * music beat, and the title animations that follow it, from a read with
+     * interrupts off on the game thread. */
+    if ((wnet_msr() & RT_WNET_MSR_EE) == 0u && wnet_clock_alarm_read(&st->sys_inner, outer)) return 0;
     /* Interrupts off, so no thread switch splits taking a slot from
      * counting the read, and the game thread is read once for both choices
      * below (another thread's update could change it in between). */
@@ -976,10 +984,9 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     wnet_irq_restore(msr);
     if (st->gate_started) {
         /* The game thread, outside the gate itself (the network wait
-         * unmasks interrupts): its reads count toward an update. The checks
-         * above already keep out reads that couldn't wait for the retrace:
-         * interrupts off (the retrace moves in an interrupt; Mario Party 8's
-         * main loop keeps them off) and an interrupt's callback. */
+         * unmasks interrupts): its reads count toward an update. An
+         * interrupt's callback is already kept out above; with interrupts off
+         * the update doesn't wait for the retrace (see wnet_spin_update). */
         if (st->initialized && !st->in_wnet && th == game) {
             if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
         } else if (n == 0u || !st->initialized) {
@@ -995,16 +1002,16 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     return 1;
 }
 
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
     uint64_t t;
-    if (out == 0 || !wnet_clock_value(c, &t)) return 0;
+    if (out == 0 || !wnet_clock_value(c, &t, outer)) return 0;
     *out = wnet_clock_seed(c) + t;
     return 1;
 }
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
     uint64_t t;
-    if (out == 0 || !wnet_clock_value(c, &t)) return 0;
+    if (out == 0 || !wnet_clock_value(c, &t, 0u)) return 0;
     *out = c->clock_seed_lo + (uint32_t)t;
     return 1;
 }

@@ -102,6 +102,15 @@ struct rt_wnet_di_slot {
  * point in the game's code, and the time stays frame time. */
 #define WNET_CLOCK_SPIN_READS 1000u
 
+/* A clock read with interrupts off that must stay real: the clock wrapper
+ * (outer, the SDK's __OSGetSystemTime, which the alarm code calls), and the
+ * plain read the wrapper makes next, which *inner marks. */
+static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
+    if (!outer && !*inner) return 0;
+    *inner = outer;
+    return 1;
+}
+
 static inline int wnet_clock_read_updates(uint32_t* reads) {
     if (++*reads < WNET_CLOCK_SPIN_READS) return 0;
     *reads = 0u;
@@ -205,6 +214,10 @@ struct rt_wnet_state {
      * sees. After the first update a thread listed here keeps the shared
      * clock, from where its count left it. */
     struct wnet_pre_clock pre_clock[WNET_PRE_CLOCK_SLOTS];
+    /* Set by the clock wrapper (the SDK's __OSGetSystemTime) called with
+     * interrupts off, which is the alarm code: the plain read it makes next
+     * stays real too, as the alarm interrupt checks against the real clock. */
+    uint32_t sys_inner;
     struct wnet_ckpt previous_local_ckpt;
     struct wnet_ckpt next_peer_ckpt;
     /* Filled by the loader from the final disc file table. Keep this last. */
