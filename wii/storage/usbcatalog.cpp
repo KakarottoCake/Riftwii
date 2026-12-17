@@ -3331,7 +3331,7 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     walked_image_volume("sd:/");
     std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
     scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
-    ScanGcImages(out.games, &out.ciso);
+    ScanGcImages(out.games, &out.ciso, g_sd_volume.get());
     finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";

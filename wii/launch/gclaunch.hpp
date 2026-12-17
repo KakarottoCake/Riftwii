@@ -95,7 +95,9 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
 // check_rvz's verdict (refused ones are listed, and say why at Start).
 // The .ciso files beside them, which RiftWii does not play, are noted in
 // `ciso` when given (the same walk, so the card is not read twice).
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr);
+// `card`: the SD scan's view of the card (scan_sd_games), whose folder
+// listings it reuses when it is the same volume.
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, const ImageVolume* card = nullptr);
 
 // The same on the USB drive, through the menu's
 // view of the drive (usbcatalog.hpp): listed beside its Wii games.

@@ -42,6 +42,10 @@ public:
         f.fragments = file.fragments;
         return volume_.read(f, offset, out, length);
     }
+    bool fat32_start(std::uint64_t& lba) const override {
+        lba = volume_.geometry().volume_lba;
+        return true;
+    }
 
 private:
     Fat32Volume volume_;
