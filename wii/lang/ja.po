@@ -6375,6 +6375,9 @@ msgstr "このWiiのコントローラー"
 msgid "Watch only"
 msgstr "見るだけ"
 
+msgid "The other console's pack list was cut short."
+msgstr "相手の本体のパック一覧は途中までしか届きませんでした。"
+
 msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
 msgstr "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。"
 

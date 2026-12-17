@@ -499,7 +499,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 std::snprintf(who, sizeof who, "The guest at %u.%u.%u.%u", static_cast<unsigned>(ip >> 24),
                               static_cast<unsigned>((ip >> 16) & 255), static_cast<unsigned>((ip >> 8) & 255),
                               static_cast<unsigned>(ip & 255));
-            const auto result = packs.check(raw, got, who, pack_refusal);
+            const auto result = packs.check(raw, got, who, pack_refusal,
+                                            tr("The other console's pack list was cut short."));
             if (result == NetPackCheck::Result::Differs) {
                 // The other side learns it too, should its own check not
                 // have run yet.

@@ -6375,6 +6375,9 @@ msgstr "이 Wii의 컨트롤러"
 msgid "Watch only"
 msgstr "보기만"
 
+msgid "The other console's pack list was cut short."
+msgstr "상대방 본체의 팩 목록이 일부만 전송되었습니다."
+
 msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
 msgstr "netplay.txt를 저장할 수 없습니다. SD 카드에 공간이 있고 쓸 수 있는지 확인하세요."
 

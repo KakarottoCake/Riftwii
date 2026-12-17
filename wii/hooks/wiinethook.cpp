@@ -291,7 +291,8 @@ bool handle_host_watcher_packet(s32 sock, const sockaddr_in& from, const std::ui
         const int idx = wiinet_match_watcher_slot(cfg, slots, from_ip, pkt_port);
         if (idx < 0) return false;
         std::string watch_err;
-        const auto result = packs.check(rx, static_cast<std::size_t>(got), "A watcher", watch_err);
+        const auto result = packs.check(rx, static_cast<std::size_t>(got), "A watcher", watch_err,
+                                        tr("The other console's pack list was cut short."));
         if (result == NetPackCheck::Result::Differs) {
             send_to_addr(sock, from_ip, pkt_port, packs.datagram.data(), packs.datagram.size());
             wiinet_free_watcher_slot(slots[idx]);
@@ -362,7 +363,8 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         socklen_t flen = kIosAddressSize;
         const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (got > 0 && same_endpoint(from, host_addr)) {
-            const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error);
+            const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error,
+                                            tr("The other console's pack list was cut short."));
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
@@ -617,7 +619,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         }
         const bool from_peer = got > 0 && same_endpoint(from, peer_addr);
         if (from_peer) {
-            const auto result = packs.check(rx, static_cast<std::size_t>(got), who, error);
+            const auto result = packs.check(rx, static_cast<std::size_t>(got), who, error,
+                                            tr("The other console's pack list was cut short."));
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
