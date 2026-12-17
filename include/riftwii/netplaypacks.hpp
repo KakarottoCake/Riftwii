@@ -35,6 +35,7 @@ enum class NetPackKind : std::uint8_t {
     CodeBuild = 2,  // a code build (a Project+ build, say): name = its name
     Codes = 3,      // the launch's Gecko codes (code builds' and cheats'): print = the code list's bytes
     Files = 4,      // the packs' patched files: print = paths, sizes, memory patches, main.dol
+    Game = 5,       // the booted disc: name = its six-character disc ID, print = its revision
 };
 
 // One console's list: its entries one after another. An entry is its

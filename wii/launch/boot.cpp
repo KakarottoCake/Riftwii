@@ -5587,9 +5587,15 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     DlcOptions dlc;
     if (!prepare_dlc(effective, dlc, error)) return false;
     if (wiinet_cfg.enabled) {
+        if (options.ctgpr) {
+            logf("Wii netplay: off: the native CTGP-R launch takes none of RiftWii's extras.\n");
+            error = "This game can't be played online.";
+            return false;
+        }
         // What every console must apply alike: the packs and choices, the
         // patched files with the packs' memory patches and executable, the
-        // codes (riftwii/netplaypacks.hpp), and the served DLC layout.
+        // codes (riftwii/netplaypacks.hpp), the served DLC layout, and the
+        // game itself (disc ID and revision).
         std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
         files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
         if (dlc.enabled) {
@@ -5598,7 +5604,9 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             files = net_pack_hash_word(static_cast<std::uint32_t>(dlc.tmd_bytes.size()), files);
             files = net_pack_hash(dlc.tmd_bytes.data(), dlc.tmd_bytes.size(), files);
         }
-        const NetPackCheck packs(LaunchNetPacks(effective.netplay_packs, files, g_extras), wiinet_cfg.local_port);
+        NetPackList pack_list = LaunchNetPacks(effective.netplay_packs, files, g_extras);
+        net_pack_add(pack_list, NetPackKind::Game, probe.header.game_id, probe.header.version);
+        const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
         if (!effective.preserve_current_ios) {
             effective.preserve_current_ios = true;
