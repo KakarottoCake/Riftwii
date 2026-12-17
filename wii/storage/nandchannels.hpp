@@ -58,8 +58,9 @@ struct NandChannel {
 // (riftwii/channelchecks.hpp).
 bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false);
 
-// Look for games again: the next list_nand_channels judges every unlisted
-// channel afresh, whatever sd:/riftwii/channelchecks.txt says.
+// Look for games again: deletes sd:/riftwii/channelchecks.txt, and the
+// next list_nand_channels judges every unlisted channel afresh even if
+// the file could not be deleted.
 void RejudgeUnlistedChannels();
 
 // The WiiWare and Virtual Console games installed in the emulated NAND
