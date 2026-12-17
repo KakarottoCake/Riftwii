@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -153,14 +154,17 @@ std::string read_text(const std::string& path) {
 }
 
 // The .xml files directly in `dir`, sorted, hidden ones (macOS "._x.xml")
-// and folders left out. `opened`: whether the folder could be opened (a
-// missing one cannot either).
+// and folders left out. `read_all`: whether the folder was opened and
+// read to its end (a missing one is not, nor one whose read failed).
 std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bool& limited,
-                                   bool* opened = nullptr) {
+                                   bool* read_all = nullptr) {
     std::vector<std::string> names;
+    if (read_all) *read_all = false;
     DIR* d = opendir(dir.c_str());
-    if (opened) *opened = d != nullptr;
     if (!d) return names;
+    // readdir returns null at the end and on a read error alike; only errno
+    // tells them apart. libfat leaves ENOENT (or nothing) at a normal end.
+    errno = 0;
     while (const dirent* e = readdir(d)) {
         if (e->d_name[0] == '.' || e->d_type == DT_DIR) continue;
         const char* dot = std::strrchr(e->d_name, '.');
@@ -170,7 +174,9 @@ std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bo
             break;
         }
         names.push_back(e->d_name);
+        errno = 0;
     }
+    if (read_all) *read_all = errno == 0 || errno == ENOENT;
     closedir(d);
     std::sort(names.begin(), names.end());
     return names;
@@ -243,16 +249,16 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         // A chosen folder's packs are kept by their whole path, so one named
         // like a pack in a usual folder does not take that pack's choices.
         const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
-        bool opened = false;
+        bool read_all = false;
         const auto names = usb ? usb_xml_names(folder)
-                               : xml_names(folder, limit - std::min(limit, out.size()), limited, &opened);
+                               : xml_names(folder, limit - std::min(limit, out.size()), limited, &read_all);
         NetworkXmlFolder servers;
         servers.folder = folder;
         // Kept for the network packs refresh only when this folder on the
         // card was read whole; otherwise the refresh reads it itself: a
-        // folder that could not be opened (or is missing), or an XML that
-        // read as nothing (it may have failed to read).
-        bool read_whole = !usb && opened;
+        // folder that could not be opened (or is missing) or read to its
+        // end, or an XML that read as nothing (it may have failed to read).
+        bool read_whole = !usb && read_all;
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
