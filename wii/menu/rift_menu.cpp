@@ -10428,6 +10428,7 @@ static int MenuSource(FrontendState& state)
 				// both are in.
 				g_forgetPicturesAfterScan = true;
 				riftwii::wii::RelistVsdCodeBuilds();
+				riftwii::wii::RejudgeUnlistedChannels();
 				StartScan();
 				riftwii::wii::ForgetAppIcons();
 				riftwii::wii::RescanHomebrewApps();
@@ -24546,6 +24547,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kRescan:
 					WaitForDriveScan(noteTxt);
 					riftwii::wii::RelistVsdCodeBuilds();
+					riftwii::wii::RejudgeUnlistedChannels();
 					// Halted GUI: no tile can retain an icon that this frees.
 					riftwii::wii::ForgetAppIcons();
 					riftwii::wii::RescanHomebrewApps();
