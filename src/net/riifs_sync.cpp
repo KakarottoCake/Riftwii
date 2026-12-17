@@ -150,7 +150,10 @@ public:
             // A save folder: the card's copy wins once it exists.
             std::vector<LocalEntry> held;
             bool exists = false;
-            if (!local_.list(root_ + path, held, exists)) return false;
+            if (!local_.list(root_ + path, held, exists)) {
+                error_ = "RiiFS: cannot list " + root_ + path;
+                return false;
+            }
             if (exists) return true;
             seeding_ = true;
             const bool ok = folder(path, true, std::string());
@@ -261,8 +264,18 @@ private:
         bool exists = false;
         std::vector<LocalEntry> entries;
         bool dir_exists = false;
-        const bool file_there = local_.file_size(target, size, exists) && exists;
-        const bool dir_there = !file_there && local_.list(target, entries, dir_exists) && dir_exists;
+        // A card that can't say what's there fails the copy: the stale copy
+        // would stay, and the copy count as done (CodeRabbit CLI).
+        if (!local_.file_size(target, size, exists)) {
+            error_ = "RiiFS: cannot read " + target;
+            return false;
+        }
+        const bool file_there = exists;
+        if (!file_there && !local_.list(target, entries, dir_exists)) {
+            error_ = "RiiFS: cannot list " + target;
+            return false;
+        }
+        const bool dir_there = !file_there && dir_exists;
         if (!file_there && !dir_there) return true;
         if (dir_there && file_only) return true;
         if (dir_there) {

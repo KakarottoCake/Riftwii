@@ -586,9 +586,14 @@ static void TestSync() {
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, layout, options, stats, error));
     EXPECT_EQ(stats.missing, 1u);
     EXPECT_TRUE(card.has(root + "/riivolution/pad/layout.txt/save/data.bin"));
-    // The card failing to list the folder fails the copy (CodeRabbit CLI).
+    // The card failing to list the folder fails the copy (CodeRabbit CLI),
+    // and so does it failing to list a whole folder the PC no longer has.
     card.list_fails = root + "/riivolution/pad/gestures";
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    std::vector<riftwii::riifs::SyncItem> whole_gone(1);
+    whole_gone[0].path = "/riivolution/pad/gestures";
+    whole_gone[0].folder = true;
+    EXPECT_FALSE(riftwii::riifs::sync(client, card, root, whole_gone, options, stats, error));
     card.list_fails.clear();
     // With subfolders too, a stale subfolder under the filter loses only its
     // matching files, and a kept save's folder nothing (CodeRabbit CLI).
