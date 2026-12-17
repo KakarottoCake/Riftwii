@@ -197,6 +197,7 @@ struct rt_wnet_state {
     uint32_t clock_reads;      /* game-thread clock reads since the last update */
     uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
     uint32_t spin_last_frame;  /* the frame of the latest one */
+    uint32_t wnet_thread;      /* the thread in_wnet belongs to (its clock reads are netplay's own) */
     /* Clock reads before the first update, one count per thread (kept
      * through wnet_init_state): each read moves that thread's clock one fixed
      * step, so how the threads take turns can't change what any of them

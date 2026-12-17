@@ -750,6 +750,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
 
     st->in_wnet = 1u;
     if (!st->initialized) wnet_init_state(c, st);
+    st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
 
     if (chan >= 0 && chan < (int32_t)WNET_MAX_SEATS) {
         const uint32_t bit = 1u << (uint32_t)chan;
@@ -927,6 +928,7 @@ static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
  * after the next retrace, the same step a controller read takes. */
 static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     wnet_wait_retrace(c, st);
+    st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->in_wnet = 1u;
     ++st->cur_frame;
     st->chan_seen_mask = (1u << WNET_MAX_SEATS) - 1u; /* the next read after a retrace is a new update */
@@ -963,27 +965,36 @@ static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state*
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
-    uint32_t th, *reads;
+    uint32_t th, *reads, n = 0u, msr;
     wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
-    if (st->in_wnet || st->in_sampler || (wnet_msr() & RT_WNET_MSR_EE) == 0u || wnet_in_interrupt_context()) {
+    /* Only the thread inside netplay's own code gets the real clock for
+     * that: another thread that runs while it waits on the network stays on
+     * the shared clock, so its clock never steps back. */
+    if ((st->in_wnet && th == st->wnet_thread) || st->in_sampler || (wnet_msr() & RT_WNET_MSR_EE) == 0u ||
+        wnet_in_interrupt_context()) {
         return 0;
     }
+    /* Interrupts off, so no thread switch splits taking a slot from
+     * counting the read. */
+    msr = wnet_irq_off();
     reads = wnet_pre_clock_reads(st->pre_clock, th, !st->gate_started);
+    if (reads != 0 && (!st->gate_started || th != st->main_thread)) n = ++*reads;
+    wnet_irq_restore(msr);
     if (!st->gate_started) {
         if (reads == 0) return 0;
-        *out = wnet_pre_gate_time(++*reads, c->ticks_per_frame);
+        *out = wnet_pre_gate_time(n, c->ticks_per_frame);
         return 1;
     }
     if (wnet_is_game_thread(c, st)) {
         *out = (reads != 0 ? wnet_pre_gate_time(*reads, c->ticks_per_frame) : 0u) + wnet_game_clock(c, st);
         return 1;
     }
-    if (reads == 0 || !st->initialized) return 0;
+    if (n == 0u || !st->initialized) return 0;
     /* Still a step per read, so a thread that waits on the clock while the
      * game thread waits on it gets there. */
-    *out = wnet_pre_gate_time(++*reads, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+    *out = wnet_pre_gate_time(n, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
     return 1;
 }
 
