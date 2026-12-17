@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include "d2xsd.hpp"
 #include "frontend.hpp"
@@ -445,21 +446,24 @@ struct NetLayout {
     std::string gestures;
 };
 
-// The gestures each copied layout names (PadLayoutGestureNames, with the
-// player's own layout over it, as the launch reads them), each from the
-// gestures folder beside it: only those, so a pack's other files stay on the
-// PC. A gesture the PC doesn't have comes from the shared set instead.
+// The gestures each copied layout names for any Wii controller form
+// (PadLayoutGestureNames, with the player's own layout over it, as the launch
+// reads them; the form may not be settled yet when the copy runs), each from
+// the gestures folder beside it: only those, so a pack's other files stay on
+// the PC. One the PC no longer has is removed from the card (a file only,
+// never a save), so the shared set's takes over (CodeRabbit on GitHub, 17 Dec).
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
-                          const std::vector<NetLayout>& layouts, const LaunchExtras& extras,
+                          const std::vector<NetLayout>& layouts, const std::string& game_id,
                           const riifs::SyncOptions& options, riifs::SyncStats& stats, std::string& error) {
     std::vector<riifs::SyncItem> items;
+    std::set<std::string> named;
     for (const NetLayout& l : layouts) {
-        for (const std::string& name :
-             PadLayoutGestureNames(extras.game_id, extras.gc_standin_shape(), "sd:" + root + l.file)) {
-            riifs::SyncItem item;
-            item.path = l.gestures + "/" + name + ".txt";
-            item.keep_missing = true;
-            items.push_back(item);
+        for (const GcShape shape : {GcShape::Classic, GcShape::Nunchuk, GcShape::Sideways, GcShape::Pointing}) {
+            for (const std::string& name : PadLayoutGestureNames(game_id, shape, "sd:" + root + l.file)) {
+                riifs::SyncItem item;
+                item.path = l.gestures + "/" + name + ".txt";
+                if (named.insert(item.path).second) items.push_back(item);
+            }
         }
     }
     if (items.empty()) return true;
@@ -474,10 +478,6 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     std::map<std::string, std::vector<riifs::SyncItem>> items;
     std::map<std::string, std::vector<std::string>> keep;
     std::map<std::string, std::vector<NetLayout>> layouts;
-    // Set for this launch before any copy (PrepareLaunchExtras runs first
-    // from the menu, headless launches and autorun alike).
-    const LaunchExtras& extras = CurrentLaunchExtras();
-    const bool standin_reads_layout = extras.gc_standin && !extras.gc_standin_gamecube;
     const DiscIdentity disc = PackIdentity(probe);
     std::string signature = disc.id;
     for (const PackageChoices& selection : packages) {
@@ -524,14 +524,16 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             item.path = m.valuefile;
             list.push_back(item);
         }
-        // A controls pack's chosen layout, when the launch's stand-in reads
-        // one (ReloadNetworkPadLayout reads it from this copy before the game
-        // starts): no patch names it. Then the gestures it names, from the
-        // gestures folder beside it, once it's here (sync_layout_gestures).
-        // Neither removes anything from the card when the PC lacks it
-        // (CodeRabbit on GitHub, 17 Dec).
+        // A controls pack's chosen layout (ReloadNetworkPadLayout reads it
+        // from this copy before the game starts): no patch names it. Then the
+        // gestures it names, from the gestures folder beside it, once it's
+        // here (sync_layout_gestures). Copied whatever the controller form:
+        // a launch from the disc page copies before its form is settled
+        // (CodeRabbit on GitHub, 17 Dec). The PC lacking the layout leaves
+        // the card alone: its path is the pack's to name, and could be
+        // another pack's save.
         std::string layout, gestures;
-        if (standin_reads_layout && chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
+        if (chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
             riifs::SyncItem file;
             file.path = layout;
             file.keep_missing = true;
@@ -564,6 +566,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     }
     CardStore card;
     bool ok = true;
+    unsigned unreached = 0;
     for (const auto& entry : items) {
         NetServer server;
         const std::string folder = entry.first.substr(entry.first.find_last_of('/') + 1);
@@ -576,6 +579,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             warnings.push_back(note);
             logf("%s\n", note.c_str());
             error.clear();
+            ++unreached;
             continue;
         }
         logf("RiiFS: %s: checking %u item(s)%s\n", server.label().c_str(), static_cast<unsigned>(entry.second.size()),
@@ -594,7 +598,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         };
         riifs::SyncStats stats;
         if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
-            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], extras, options, stats, error)) {
+            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, error)) {
             ok = false;
             break;
         }
@@ -608,7 +612,8 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         error = "cannot mount the SD card again after the RiiFS copy";
         return false;
     }
-    if (ok) g_synced = signature;
+    // A PC that wasn't reached copied nothing: the next launch tries again.
+    if (ok && unreached == 0) g_synced = signature;
     return ok;
 }
 

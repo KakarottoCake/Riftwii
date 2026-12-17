@@ -141,7 +141,7 @@ A controls pack gives one game better GameCube controls on top of the override: 
 Two attributes on the pack's `<wiidisc>` line:
 
 - `riftwii-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
-- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way; a network pack's layout, and the gestures it names from the `gestures` folder beside it, are copied down when the game starts (only when a Wii controller form will read them).
+- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way; a network pack's layout, and the gestures it names from the `gestures` folder beside it, are copied down when the game starts. A gesture the PC no longer has is removed from the card, so the shared one is used; a layout the PC no longer has stays on the card until you delete it from `sd:/riftwii/riifs/`.
 
 Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`; those still work.
 
@@ -196,7 +196,7 @@ a = 2
 
 In the Wii Remote sections, `shake` on a button shakes the Wii Remote while it's held, as the override's own shake button does. Three options tune it for the whole layout:
 
-- `burst <frames>` (1 to 120): each press plays that much shake, even a quick tap; held, it comes again after a short rest. For games that want one clean shake per move.
+- `burst <frames>` (1 to 120): each press plays that much shake, even a quick tap; held, it comes again after a short rest. A press during a burst plays one more burst after it; further presses during the same burst are dropped. For games that want one clean shake per move.
 - `speed <shakes a second>` (2 to 30).
 - `strength <g>` (1.0 to 5.0, one decimal; the override's own is 3.4).
 
