@@ -459,13 +459,12 @@ struct NetLayout {
 // the gestures folder beside it: only those, so a pack's other files stay on
 // the PC. One the PC no longer has stays on the card (its path could be
 // another pack's save) but goes in `withdrawn`, so the shared set's is used
-// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec); one the PC
-// has comes out of it. What isn't checked keeps its mark.
+// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec). The caller
+// clears the mark of every file the PC turns out to have.
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
                           const std::vector<NetLayout>& layouts, const std::string& game_id,
                           const riifs::SyncOptions& options, riifs::SyncStats& stats,
-                          const std::set<std::string>& checked, std::vector<std::string>& withdrawn,
-                          std::string& error) {
+                          std::vector<std::string>& withdrawn, std::string& error) {
     std::vector<riifs::SyncItem> items;
     std::set<std::string> named;
     for (const NetLayout& l : layouts) {
@@ -474,7 +473,8 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
                 riifs::SyncItem item;
                 item.path = l.gestures + "/" + name + ".txt";
                 item.keep_missing = true;
-                if (named.insert(item.path).second) items.push_back(item);
+                // The card's folders ignore case: two spellings are one file.
+                if (named.insert(folded_path(item.path)).second) items.push_back(item);
             }
         }
     }
@@ -482,16 +482,10 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     for (const riifs::SyncItem& item : items) {
         const std::uint32_t missing = stats.missing;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
-        // Only a check with the PC changes the mark: one inside a kept save
-        // folder isn't checked here, though the copy before may have checked
-        // it while seeding that save (`checked`: every file the progress
-        // callback saw, this pass's included) (CodeRabbit on GitHub, 17 Dec).
         const std::string path = "sd:" + root + item.path;
-        if (stats.missing != missing) {
-            if (std::find(withdrawn.begin(), withdrawn.end(), path) == withdrawn.end()) withdrawn.push_back(path);
-        } else if (checked.count(folded_path(item.path)) != 0) {
-            withdrawn.erase(std::remove(withdrawn.begin(), withdrawn.end(), path), withdrawn.end());
-        }
+        if (stats.missing != missing &&
+            std::find(withdrawn.begin(), withdrawn.end(), path) == withdrawn.end())
+            withdrawn.push_back(path);
     }
     return true;
 }
@@ -627,11 +621,23 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         };
         riifs::SyncStats stats;
         if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
-            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, checked, withdrawn,
+            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, withdrawn,
                                   error)) {
             ok = false;
             break;
         }
+        // A file this copy found on the PC isn't withdrawn, whichever pass
+        // checked it: a gesture inside a kept save folder is checked only
+        // while seeding that save, and an ordinary patch can bring a gesture
+        // back (CodeRabbit on GitHub, 17 Dec). A gesture the PC lacks never
+        // reaches the progress callback, so its new mark stays.
+        const std::string prefix = "sd:" + entry.first;
+        withdrawn.erase(std::remove_if(withdrawn.begin(), withdrawn.end(),
+                                       [&](const std::string& w) {
+                                           return w.compare(0, prefix.size(), prefix) == 0 &&
+                                                  checked.count(folded_path(w.substr(prefix.size()))) != 0;
+                                       }),
+                        withdrawn.end());
         client.goodbye();
         logf("RiiFS: %s: %u file(s) checked, %u copied (%s), %u removed, %u missing on the PC\n",
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,
