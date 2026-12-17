@@ -655,6 +655,7 @@ static void TestControls() {
     request.gestures = "/pad/gestures";
     request.layout_cap = 64;
     request.gesture_cap = 32;
+    request.max_gestures = 3;
     // Each line's second word, as the layout's parser would give its names.
     request.names = [](const std::string& text) {
         std::vector<std::string> names;
@@ -692,6 +693,18 @@ static void TestControls() {
     EXPECT_FALSE(card.has(root + "/pad/gestures/lob.txt"));
     EXPECT_FALSE(card.has(root + "/pad/gestures/huge.txt"));
     EXPECT_TRUE(card.has(root + "/pad/gestures/forehand.txt"));
+    // Names past max_gestures aren't asked for (CodeRabbit CLI).
+    server.files["/pad/gestures/lob.txt"] = bytes("LOB");
+    server.files["/pad/layout.txt"] = bytes("a forehand\nb lob\nc unused\nd huge\n");
+    request.gesture_cap = 64;
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_EQ(result.gestures, 3u);
+    EXPECT_EQ(result.skipped.size(), 1u);
+    EXPECT_FALSE(card.has(root + "/pad/gestures/huge.txt"));
+    request.gesture_cap = 32;
+    server.files.erase("/pad/gestures/lob.txt");
+    server.files["/pad/layout.txt"] = bytes("swing forehand\nlob lob\nbig huge\nbad a:b\n");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
     // A layout past its cap fails and leaves the card's set as it was.
     server.files["/pad/layout.txt"] = bytes(std::string(65, 'x'));
     EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));

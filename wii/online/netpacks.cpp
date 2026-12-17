@@ -472,6 +472,7 @@ bool copy_network_controls(riifs::Client& client, riifs::LocalStore& card, const
     request.gestures = controls.gestures;
     request.layout_cap = kPadLayoutCap;
     request.gesture_cap = kGestureFileCap;
+    request.max_gestures = 4 * kGcLayoutGestures;  // each Wii form's, at most
     request.names = [&](const std::string& text) { return controls_gesture_names(game_id, text); };
     riifs::ControlsResult result;
     std::string error;

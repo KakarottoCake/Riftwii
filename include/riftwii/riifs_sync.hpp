@@ -39,7 +39,7 @@ public:
     virtual bool begin_file(const std::string& path) = 0;     // create or truncate
     virtual bool write(const std::uint8_t* data, std::size_t length) = 0;
     virtual bool end_file(bool keep) = 0;                     // close; delete when !keep
-    virtual bool remove(const std::string& path) = 0;         // a file, or a folder and all it holds
+    virtual bool remove(const std::string& path) = 0;         // a file, or a folder and all it holds; true when absent
     // Bytes the card has room for; UINT64_MAX when it cannot say.
     virtual std::uint64_t free_bytes() { return UINT64_MAX; }
 };
@@ -79,6 +79,7 @@ struct ControlsRequest {
     std::string gestures;  // server path of the folder beside it: "/layouts/x/gestures"
     std::uint32_t layout_cap = 0;   // bytes the loader takes; the PC's bigger file is refused
     std::uint32_t gesture_cap = 0;  // the same for each gesture
+    std::uint32_t max_gestures = 0; // names past this many (different ones) are skipped, not asked for
     // The gesture names (without ".txt") the layout's text gives.
     std::function<std::vector<std::string>(const std::string& layout_text)> names;
 };

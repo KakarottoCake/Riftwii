@@ -393,13 +393,16 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     const std::vector<std::string> names = request.names ? request.names(text) : std::vector<std::string>();
     for (const std::string& name : names) {
         // The card ignores case: two spellings are one file.
-        if (!named.insert(folded(name)).second) continue;
+        if (named.count(folded(name)) != 0) continue;
         const std::string path = gestures + "/" + name + ".txt";
         std::string bytes;
-        if (!name_ok(name + ".txt") || path.size() > kMaxPath) {
+        // The PC's layout names them: no more than the request allows are
+        // asked for or held (CodeRabbit CLI).
+        if (named.size() >= request.max_gestures || !name_ok(name + ".txt") || path.size() > kMaxPath) {
             result.skipped.push_back(name);
             continue;
         }
+        named.insert(folded(name));
         if (!fetch_small(client, path, request.gesture_cap, bytes, missing, too_big, error)) return false;
         if (missing || too_big) {
             result.skipped.push_back(name);
