@@ -398,11 +398,6 @@ static void wnet_check_checkpoint(struct rt_wnet_context* c, struct rt_wnet_stat
     wnet_receive_checkpoint(st, &st->next_peer_ckpt);
 }
 
-/* A thread's priority (OSThread.priority; lower runs first). */
-static uint32_t wnet_thread_prio(uint32_t t) {
-    return wnet_in_ram(t) ? *(const volatile uint32_t*)(uintptr_t)(t + 0x2D0u) : 32u;
-}
-
 /* The main thread asleep (OS_THREAD_STATE_WAITING): parked at a fixed point
  * of its own code, a read it waits for, or something that waits for one. */
 static int wnet_main_asleep(const struct rt_wnet_state* st) {
@@ -423,8 +418,8 @@ static void wnet_hand_over(struct rt_wnet_state* st, struct rt_wnet_di_slot* ds)
 /* Hand back, oldest first, the reads every console has finished (the count
  * in the inputs), so a load ends at the same update everywhere. The last
  * resort after 2 seconds keeps a game going if the counts ever stop
- * matching; with the sound threads' reads left out (wnet_on_ioctl) they
- * should not. */
+ * matching; with the music reads left out (wnet_on_ioctl) they should
+ * not. */
 static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_completed) {
     for (;;) {
         struct rt_wnet_di_slot* pick = 0;
@@ -832,22 +827,6 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (!args[2] || (args[2] & 3u)) return -1;
     const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
     if (wnet_music_read(st, start_word, args[5])) return -1;
-    /* Streams the file list doesn't name as music: a thread well above the
-     * game's own (the sound threads, priority 3 or 4 against a main thread's
-     * 16; loaders sit next to it) reads when the audio hardware asks, at
-     * moments of real time: a music stream's refill.
-     * Holding those would put reads in the count that the other console
-     * makes at other updates, so they go straight through, uncounted. Only
-     * a read a thread starts itself: one started inside an interrupt or a
-     * read's callback (the next piece of a load) shows whatever thread was
-     * interrupted, so it is held like the rest. */
-    {
-        const uint32_t th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
-        if (th == *(const volatile uint32_t*)(uintptr_t)0x800000D4u &&
-            wnet_thread_prio(th) + 4u < wnet_thread_prio(st->main_thread)) {
-            return -1;
-        }
-    }
     msr = wnet_irq_off();
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         if (st->di_slots[i].state == 0u) {
