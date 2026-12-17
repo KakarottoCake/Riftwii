@@ -369,14 +369,14 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0;
     ChannelChecks checks;
     std::string checks_text;
+    bool old_file_left = false;  // judged afresh, but the old file could not be deleted
     if (g_rejudge_channels.exchange(false)) {
         // The old decisions go first, so a failed write below does not
         // leave them to be used again.
         struct stat st;
-        if (std::remove(kChannelChecksPath) != 0 && stat(kChannelChecksPath, &st) == 0)
-            logf("Wii channels: %s could not be deleted, so it may be used again until the next listing that writes "
-                 "it\n",
-                 kChannelChecksPath);
+        old_file_left = std::remove(kChannelChecksPath) != 0 && stat(kChannelChecksPath, &st) == 0;
+        if (old_file_left)
+            logf("Wii channels: %s could not be deleted, so it is written over below\n", kChannelChecksPath);
     } else {
         ReadTextFile(kChannelChecksPath, checks_text, kChannelChecksMaxBytes);
     }
@@ -482,10 +482,13 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         if (channel.playable && !channel.content_bin.empty()) ++on_card;
         out.push_back(std::move(channel));
     }
-    // Written only when a decision was added, changed or dropped, so a start
-    // with nothing new writes nothing to the card.
+    // Written only when a decision was added, changed or dropped (a list
+    // with none left is a file too, "end 0"), so a start with nothing new
+    // writes nothing to the card; with no file and nothing to keep, none
+    // is made.
     const std::string now_text = serialize_channel_checks(checks.now);
-    if (!now_text.empty() && now_text != checks_text && !(checks.now.empty() && checks_text.empty())) {
+    if (!now_text.empty() && now_text != checks_text &&
+        (!checks.now.empty() || !checks_text.empty() || old_file_left)) {
         mkdir("sd:/riftwii", 0777);
         if (!WriteWholeFile(kChannelChecksPath, now_text.data(), now_text.size()))
             logf("Wii channels: %s could not be written, so the next start judges every unlisted channel again\n",
