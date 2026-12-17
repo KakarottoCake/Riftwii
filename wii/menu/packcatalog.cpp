@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "log.hpp"
+#include "usbcatalog.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -64,7 +65,30 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     // Home's index admits 256 files; the game's option browser uses the
     // first 150. Preserve that difference when handing the snapshot over.
     catalog.files = ListPackFiles(256, catalog.limited, true, earlier ? &earlier->files : nullptr);
-    catalog.code_builds = ListCodeBuilds();
+    // Code builds are on the SD card and in virtual SD cards, which can be on
+    // the card or a USB drive. Listing them walks the card's top folders and
+    // mounts each virtual SD card in turn: about 0.33 s on a vWii with four
+    // (13 Dec 2026). With no USB drive mounted for this catalog or the
+    // earlier one, a new list would be the earlier one again: the pages that
+    // pick a build or make a virtual SD card wait for the scan to end. (A
+    // card swapped mid-scan leaves this whole look out of date, the reused
+    // packs too; the menu scans again once it sees the card come back.)
+    const bool usb_mounted = usb_volume_ready();
+    const bool same_builds = earlier && earlier->ready && earlier->builds_reusable && !usb_mounted;
+    if (same_builds) {
+        catalog.code_builds = earlier->found_code_builds;
+        logf("Code builds: the list read for the SD card's part (%u build(s)) was used again: no USB drive is mounted\n",
+             static_cast<unsigned>(catalog.code_builds.size()));
+    } else {
+        bool listed_all = false;
+        catalog.code_builds = ListCodeBuilds(&listed_all);
+        if (!earlier) {
+            catalog.found_code_builds = catalog.code_builds;
+            // A virtual SD card that would not mount this time may later:
+            // the USB drive's part then looks again.
+            catalog.builds_reusable = !usb_mounted && listed_all;
+        }
+    }
     if (index) {
         for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
     }

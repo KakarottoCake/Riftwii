@@ -155,17 +155,28 @@ Change that line in `channel/forwarder/main.c` and RiftWii no longer
 recognises an older forwarder that Priiloader holds (turning the setting
 off would leave it there).
 
-After the intro, the forwarder reads the SD card and the USB drive on a
-thread of its own and shows each step under the logo: starting the SD
-card, mounting it, reading `boot.dol`, trying the USB drive, starting
-RiftWii. A step that takes too long (10 seconds to start or mount the SD
+The forwarder reads the SD card and the USB drive on a thread of its own.
+Since version 16 that thread starts before the intro, so the card is read
+while it plays: the intro takes about a second, and a card that starts,
+mounts and reads `boot.dol` in less, all together, lets RiftWii start as
+soon as the intro ends (on a vWii, about 0.9 s sooner than reading after
+the intro).
+`sd:/riftwii/channel.log` says how long the read took and how long after
+the start it was done. A step still running when the intro ends is shown
+under the logo: starting the SD card, mounting it, reading `boot.dol`,
+trying the USB drive, starting RiftWii. A step's time limit counts from
+when it began, intro included. A step that takes too long (10 seconds to start or mount the SD
 card, 20 for the USB drive, 60 to read `boot.dol`) ends on an error screen
 that names it, then back to the Wii Menu: on some vWii consoles the
 channel stopped for good after the intro with nothing on screen (issue
 #228). A call stuck in IOS cannot be cancelled, so that screen touches
-neither the card nor the drive. During the steps and on that screen, POWER
+neither the card nor the drive. During the intro, the steps and on that screen, POWER
 turns the Wii off and RESET goes back to the Wii Menu (before, libogc's
-default ignored a short POWER press). `make -f Makefile.channel
+default ignored a short POWER press). Not covered: a step that loops on
+the CPU without waiting (a damaged FAT whose cluster chain links back on
+itself) keeps the time limit and those checks from running, since the
+loader runs above them; holding POWER still turns the Wii off.
+`make -f Makefile.channel
 CHANNEL_TEST_HANG=<step>` builds a forwarder that stops at that step
 (`StepId` in `main.c`; 1 is mounting the SD card), to see that screen in
 Dolphin; never for a release. The forwarder is rebuilt whenever the flag
@@ -211,7 +222,7 @@ The vWii loader (`channel/loader/start.S`) has no such clear: channels 11
 and 12 had it and never started on a vWii (12 skipped it by the CPU's PVR,
 which did not help). Since 13 the vWii loader is the one of 10 again, byte
 for byte, and `tools/make_channel.py` refuses a vWii loader with the clear
-(`L2_CLEAR`). A vWii needs channel 14 (`ChannelVersionNeeded`), a Wii 11.
+(`L2_CLEAR`). A vWii needs channel 16 (`ChannelVersionNeeded`), a Wii 11.
 
 ## The banner
 

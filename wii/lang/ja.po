@@ -6300,6 +6300,42 @@ msgstr "このネットワーク"
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"
 
+msgid "Games on a USB drive"
+msgstr "USBドライブのゲーム"
+
+msgid "Whether a USB drive is looked for."
+msgstr "USBドライブを探すかどうか。"
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "USBドライブを探さずに早く起動します。USBドライブの中身は使いません。"
+
+msgid "Show games from a USB drive on Home."
+msgstr "USBドライブのゲームをホームに表示します。"
+
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "USBのゲーム検索がオフなので、SDカードとネットワーク共有のゲームキューブ作品だけを表示します。"
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "ゲームがまだありません。USBドライブは探しません（設定 > ドライブ > USBドライブのゲーム）。ゲーム（WBFS、ISO、RVZ）をSDカードのwbfsかgamesに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。"
+
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "SDとUSBのゲーム検索がオフなので、ネットワーク共有のゲームキューブ作品だけを表示します。"
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "ゲームキューブのゲームは専用のフォルダに、sd:/games/<ID>/game.isoとして入れます。"
+
+msgid "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "SDカードとUSBドライブのゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。"
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > USBドライブのゲームを「探す」にすると、ホームに表示されます。"
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > {3}を「探す」にして、設定 > ホーム > ゲームの場所を「すべてのゲーム」にすると、ホームに表示されます。"
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
+
 msgid "Netplay"
 msgstr "ネットプレイ"
 

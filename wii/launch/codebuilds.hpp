@@ -36,7 +36,9 @@ struct CodeBuildFile {
     bool picked = false;  // from the Mods page, not found by its name
 };
 
-std::vector<CodeBuildFile> ListCodeBuilds();
+// `complete`, when given: false when a virtual SD card could not be mounted
+// and looked in, so a later look may find more.
+std::vector<CodeBuildFile> ListCodeBuilds(bool* complete = nullptr);
 
 // The picks: `gct` (a full sd:/ path) for `game_id`, and the key it shows
 // under; forgetting takes a picked build's key.

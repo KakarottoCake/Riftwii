@@ -330,15 +330,37 @@ static uint32_t mapped_remote(uint32_t b) {
     return r;
 }
 
-/* The pointer's move for one sample of a stick at `tilt` (over
- * RTHOME_AXIS_FULL): full tilt goes half of RTHOME_POINTER_FULL every
- * 16 samples (PADRead runs about once a frame), so edge to edge in about
- * 64 frames. Kept on the screen. */
-static int32_t pointer_step(int32_t at, int32_t tilt) {
-    at += tilt * (RTHOME_POINTER_FULL / 32) / RTHOME_AXIS_FULL;
-    if (at > RTHOME_POINTER_FULL) return RTHOME_POINTER_FULL;
-    if (at < -RTHOME_POINTER_FULL) return -RTHOME_POINTER_FULL;
-    return at;
+/* The pointer's move for the time since its last one (struct rthome's
+ * `frame`), the sticks at `axes[0]` and `axes[1]` (over RTHOME_AXIS_FULL):
+ * full tilt goes RTHOME_POINTER_FULL / 32 a frame, so half the screen in
+ * 16 frames and edge to edge in about 64, as when it moved a frame's step a
+ * sample, so a read a frame moves it just as that did. Kept in
+ * RTHOME_POINTER_FINE's finer units, so close reads and a slight push lose
+ * nothing. A gap counts for at most RTHOME_POINTER_GAP_FRAMES frames: a
+ * game that stopped reading for a while, or the time before this stand-in
+ * (its first reads, while it presses HOME, have the sticks at rest anyway).
+ * Kept on the screen; the stick's up is the screen's up (y grows down). */
+static void pointer_move(struct rthome* h, uint32_t now, const int32_t axes[6]) {
+    const int32_t edge = RTHOME_POINTER_FULL * RTHOME_POINTER_FINE;
+    const uint32_t slice = h->slice;
+    uint32_t dt = now - h->pointer_at;  /* no low bit to strip: the gap's cap covers a stale time */
+    int32_t part = 256, k;              /* no slice given: a frame's move each read */
+    if (dt > RTHOME_POINTER_GAP_FRAMES * 256u * slice) dt = RTHOME_POINTER_GAP_FRAMES * 256u * slice;
+    if (slice != 0) {
+        /* The time in 256ths of a frame, so tilt * part is the move in
+         * RTHOME_POINTER_FINE's units; the ticks short of the next 256th
+         * count at the next read, to the tick. */
+        part = (int32_t)(dt / slice);
+        dt -= (uint32_t)part * slice;
+    }
+    h->pointer_at = now - dt;
+    for (k = 0; k < 2; ++k) {
+        const int32_t tilt = k == 0 ? axes[0] : -axes[1];
+        int32_t p = h->pointer[k] + tilt * part;
+        if (p > edge) p = edge;
+        if (p < -edge) p = -edge;
+        h->pointer[k] = p;
+    }
 }
 
 void rthome_classic(struct rthome* h, uint32_t now, uint32_t* hold, uint32_t* trig, uint32_t* release,
@@ -375,9 +397,11 @@ void rthome_classic(struct rthome* h, uint32_t now, uint32_t* hold, uint32_t* tr
         h->remote_trig = remote & ~h->remote_last;
         h->remote_release = h->remote_last & ~remote;
         h->remote_last = remote;
-        h->pointer[0] = pointer_step(h->pointer[0], axes[0]);
-        h->pointer[1] = pointer_step(h->pointer[1], -axes[1]);  /* the stick's up is the screen's up, y grows down */
     }
+    /* By time, at every read, from the latest sample: samples come one or
+     * two a frame in some games, at random, and a game may read twice a
+     * frame (struct rthome's `frame`). */
+    pointer_move(h, now, axes);
     *hold = h->hold_now;
     *trig = h->trig_now;
     *release = h->release_now;
@@ -387,8 +411,8 @@ void rthome_remote(const struct rthome* h, uint32_t* hold, uint32_t* trig, uint3
     *hold = h->remote_hold;
     *trig = h->remote_trig;
     *release = h->remote_release;
-    pointer[0] = h->pointer[0];
-    pointer[1] = h->pointer[1];
+    pointer[0] = h->pointer[0] / RTHOME_POINTER_FINE;
+    pointer[1] = h->pointer[1] / RTHOME_POINTER_FINE;
 }
 
 int rthome_keep(struct rthome* h, int read_by_game) {

@@ -6300,6 +6300,42 @@ msgstr "이 네트워크"
 msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
 msgstr "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요)."
 
+msgid "Games on a USB drive"
+msgstr "USB 드라이브의 게임"
+
+msgid "Whether a USB drive is looked for."
+msgstr "USB 드라이브를 찾을지 여부."
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "USB 드라이브를 건너뛰어 더 빨리 시작해요. 드라이브의 내용은 쓰지 않아요."
+
+msgid "Show games from a USB drive on Home."
+msgstr "USB 드라이브의 게임을 홈에 보여 줘요."
+
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "USB 게임 찾기가 꺼져 있어 SD 카드와 네트워크 공유의 게임큐브 게임만 표시해요."
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "아직 게임이 없습니다. USB 드라이브는 찾지 않습니다(설정 > 드라이브 > USB 드라이브의 게임). SD 카드의 wbfs 또는 games에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요."
+
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "SD와 USB 게임 찾기가 꺼져 있어 네트워크 공유의 게임큐브 게임만 표시해요."
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "게임큐브 게임은 전용 폴더에 sd:/games/<ID>/game.iso로 넣습니다."
+
+msgid "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "SD 카드와 USB 드라이브에서 게임을 찾지 않습니다. 설정 > 드라이브에서 SD 카드의 게임과 USB 드라이브의 게임이 모두 찾지 않기로 되어 있습니다."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하면 홈에 표시됩니다."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > {3}을(를) 찾기로, 설정 > 홈 > 게임 위치를 모든 게임으로 설정하면 홈에 표시됩니다."
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요."
+
 msgid "Netplay"
 msgstr "넷플레이"
 
