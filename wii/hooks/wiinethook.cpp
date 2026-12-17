@@ -38,6 +38,12 @@ static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_stat
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr std::uint32_t kBusClock = 0x0E7BE2C0;
 constexpr std::uint32_t kTicksPerSec = kBusClock / 4u;
+// How long each console waits for the other before giving up. The other
+// one may still be getting its Wi-Fi back after the IOS reload, which took
+// over 30 s on a tester's Wii, and it may need a second try. The wait is
+// measured on the 32-bit time base, which wraps after about 70 s, so 60 s
+// is as long as this count can go.
+constexpr std::uint32_t kPeerWaitSeconds = 60u;
 constexpr std::uint32_t kTicksPerFrame = kTicksPerSec / 60u;
 constexpr unsigned kScratchRegister = 12;
 constexpr std::uint32_t kNop = 0x60000000;
@@ -371,10 +377,18 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     out = WiinetSession{};
     if (!cfg.enabled) return true;
 
+    // The network was closed for the launch's IOS reload and has to come
+    // back here. On Wi-Fi that rejoin can take half a minute or fail once
+    // (a tester's Wii gave up after 32 s while the other console, on a
+    // cable, was up in 4 s), so one failure gets a second try.
     std::string net_err;
     if (!NetStart(net_err, true)) {
-        error = "Wii netplay: could not start network: " + net_err;
-        return false;
+        logf("Wii netplay: the network did not come back for the game (%s); trying once more.\n", net_err.c_str());
+        net_err.clear();
+        if (!NetStart(net_err, true)) {
+            error = "Wii netplay: could not start network: " + net_err;
+            return false;
+        }
     }
 
     const s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
@@ -462,7 +476,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
 
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
-        if (!guest_ready && static_cast<std::uint32_t>(now_tb - start_tb) >= 30u * kTicksPerSec) break;
+        if (!guest_ready && static_cast<std::uint32_t>(now_tb - start_tb) >= kPeerWaitSeconds * kTicksPerSec) break;
         SetupPacket host_sp{};
         host_sp.role = WNET_ROLE_HOST;
         host_sp.local_count = cfg.local_count;
