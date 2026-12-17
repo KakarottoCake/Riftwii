@@ -490,19 +490,28 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     // writes nothing to the card; with no file and nothing to keep, none
     // is made.
     const std::string now_text = serialize_channel_checks(checks.now);
-    bool written = false;
+    bool tried = false, written = false;
     if (!now_text.empty() && now_text != checks_text &&
         (!checks.now.empty() || !checks_text.empty() || old_file_left)) {
         mkdir("sd:/riftwii", 0777);
+        tried = true;
         written = WriteWholeFile(kChannelChecksPath, now_text.data(), now_text.size());
-        if (!written && !old_file_left)
+    }
+    // What the next start finds: no file, or the one left as it was.
+    if (!written && (tried || old_file_left)) {
+        struct stat st;
+        if (stat(kChannelChecksPath, &st) != 0)
             logf("Wii channels: %s could not be written, so the next start judges every unlisted channel again\n",
                  kChannelChecksPath);
+        else if (old_file_left)
+            logf("Wii channels: %s could be neither deleted nor written over, so the next start may use its old "
+                 "decisions; delete it on a computer to have every unlisted channel judged again\n",
+                 kChannelChecksPath);
+        else
+            logf("Wii channels: %s could not be written over, so the next start may use the decisions still in it "
+                 "and judges the other unlisted channels again\n",
+                 kChannelChecksPath);
     }
-    if (old_file_left && !written)
-        logf("Wii channels: %s could be neither deleted nor written over, so the next start may use its old "
-             "decisions; delete it on a computer to have every unlisted channel judged again\n",
-             kChannelChecksPath);
     if (checks.reused != 0)
         logf("Wii channels: %u unlisted channel(s) judged as at the last start (their TMDs are the same), not read "
              "again\n",
