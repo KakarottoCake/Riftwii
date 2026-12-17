@@ -180,10 +180,13 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, bool (*stop)()) 
 }
 std::string wad_nand_folder(const SharedNandLookup&) { return "sd:/nands/01"; }
 
-std::string RefreshNetworkPacks(const std::function<void(const char*)>&) {
+std::string RefreshNetworkPacks(const std::function<void(const char*)>&,
+                                const std::vector<NetworkXmlFolder>* known) {
     // The SD part is published while the USB part is still being read.
     EXPECT(!DriveScanDone());
     EXPECT(!DriveScanFinished());
+    // The card's pack folders, read whole for its part, are not read again.
+    EXPECT(known != nullptr);
     // A server's XML may live in the custom USB pack folder. The drive
     // must already be mounted when its network settings are read.
     EXPECT(usb_reads == sd_reads);

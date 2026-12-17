@@ -215,7 +215,7 @@ bool connect_server(SocketTransport& transport, riifs::Client& client, const Net
 std::string ReadPackText(const std::string& path) { return read_text(path); }
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
-                                    const std::vector<PackFile>* earlier) {
+                                    const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
     limited = false;
     std::vector<PackFile> out;
     std::size_t cached_bytes = 0;
@@ -242,6 +242,8 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
         const auto names = usb ? usb_xml_names(folder)
                                : xml_names(folder, limit - std::min(limit, out.size()), limited);
+        NetworkXmlFolder servers;
+        servers.folder = folder;
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
@@ -263,7 +265,9 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             // An XML that only names a server (Riivolution's way of pointing
             // at one) is not a pack; with no <id> it would show for every game.
             std::string text = read_before ? read_before->text : read_text(path);
-            if (!read_before && text.find("<network") != std::string::npos) {
+            const bool names_server = text.find("<network") != std::string::npos;
+            if (network && names_server) servers.names.push_back(name);
+            if (!read_before && names_server) {
                 Package package;
                 std::string ignored;
                 if (parse_package(text, package, ignored) && !package.networks.empty() && package.options.empty()) continue;
@@ -275,6 +279,9 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
                 out.back().text_cached = true;
             }
         }
+        // Once the limit is reached, this folder and those after it were
+        // not read whole.
+        if (network && !limited) network->push_back(std::move(servers));
     }
     for (const NetServer& server : cached_servers()) {
         for (const char* sub : {"/riivolution", "/apps/riivolution"}) {
@@ -342,7 +349,8 @@ void ForceNextSync() {
     g_synced.clear();
 }
 
-std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
+std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
+                                const std::vector<NetworkXmlFolder>* known) {
     g_synced.clear();
     // Which servers: those the card's XMLs name, and any on the network
     // when the setting is on or an XML leaves the address out.
@@ -350,7 +358,18 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
     std::vector<std::pair<std::string, std::uint16_t>> named;
     bool limited = false;
     for (const std::string& folder : pack_folders(Settings(), usb_volume_roots())) {
-        const auto names = is_usb_path(folder) ? usb_xml_names(folder) : xml_names(folder, 256, limited);
+        // A folder the pack list read whole a moment ago: only its XMLs that
+        // named a server (on a vWii with 27 packs, reading them all again
+        // took about a quarter of a second of every start).
+        const NetworkXmlFolder* listed = nullptr;
+        if (known) {
+            for (const NetworkXmlFolder& f : *known) {
+                if (f.folder == folder) listed = &f;
+            }
+        }
+        const auto names = listed                ? listed->names
+                           : is_usb_path(folder) ? usb_xml_names(folder)
+                                                 : xml_names(folder, 256, limited);
         for (const std::string& name : names) {
             const std::string text = read_text(folder + "/" + name);
             if (text.find("<network") == std::string::npos) continue;

@@ -104,8 +104,10 @@ void ReadUsbDrive(DriveScanPart& part, const PackageCatalog& card_packs) {
 #endif
     part.ok = scan_usb_games(part.catalog, part.error, DeferLibraryListing);
     // A custom pack folder may be on USB, including XMLs naming a network
-    // server. Mount the drive before reading those server settings.
-    part.network_note = RefreshNetworkPacks([](const char* line) { SetStatus(line); });
+    // server. Mount the drive before reading those server settings. The
+    // card's folders were read whole for its part a moment ago: only their
+    // XMLs that named a server are read again.
+    part.network_note = RefreshNetworkPacks([](const char* line) { SetStatus(line); }, &card_packs.network_xmls);
     if (!part.network_note.empty()) logf("%s\n", part.network_note.c_str());
     if (!DeferLibraryListing()) part.unreadable_wads = list_wad_channels(true, part.channels, DeferLibraryListing);
     // Both drives are now available, including ROM folders on the other
