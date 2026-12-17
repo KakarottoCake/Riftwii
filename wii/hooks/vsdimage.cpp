@@ -35,13 +35,19 @@ std::string g_name;
 std::vector<Part> g_parts;
 std::uint64_t g_size = 0;
 int g_mounts = 0;
+// Reads of a mounted image that failed, ever: a folder whose read failed
+// lists as empty, so a look with failures must not be remembered.
+unsigned g_failed_reads = 0;
 
 bool io_startup() { return true; }
 bool io_inserted() { return !g_parts.empty(); }
 bool io_read(sec_t sector, sec_t count, void* buffer) {
     std::uint64_t offset = static_cast<std::uint64_t>(sector) * kSectorBytes;
     std::size_t bytes = static_cast<std::size_t>(count) * kSectorBytes;
-    if (offset > g_size || bytes > g_size - offset) return false;
+    if (offset > g_size || bytes > g_size - offset) {
+        ++g_failed_reads;
+        return false;
+    }
     auto* out = static_cast<std::uint8_t*>(buffer);
     // A read may run from one part into the next.
     for (const Part& part : g_parts) {
@@ -55,11 +61,15 @@ bool io_read(sec_t sector, sec_t count, void* buffer) {
         const bool ok = part.file ? fseeko(part.file, static_cast<off_t>(offset), SEEK_SET) == 0 &&
                                         std::fread(out, 1, here, part.file) == here
                                   : read_usb_range(part.path, offset, out, here, size);
-        if (!ok) return false;
+        if (!ok) {
+            ++g_failed_reads;
+            return false;
+        }
         out += here;
         bytes -= here;
         offset = 0;
     }
+    if (bytes != 0) ++g_failed_reads;
     return bytes == 0;
 }
 bool io_write(sec_t, sec_t, const void*) { return false; }  // read only
@@ -189,6 +199,8 @@ bool VsdImageStamp(const VsdImageFile& image, std::string& stamp) {
     }
     return true;
 }
+
+unsigned VsdFailedReads() { return g_failed_reads; }
 
 std::string VsdImageOfKey(const std::string& key) {
     const std::size_t slash = key.find('/');

@@ -257,7 +257,7 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     unsigned reused = 0;
     for (const VsdImageFile& f : ListVsdImages()) {
         std::string stamp;
-        const bool on_card = VsdImageStamp(f, stamp);
+        bool on_card = VsdImageStamp(f, stamp);
         const VsdBuildCacheEntry* before = on_card ? find_vsd_build_cache(remembered, f.location, stamp) : nullptr;
         VsdBuildCacheEntry entry{f.location, stamp, {}};
         if (before) {
@@ -270,9 +270,18 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
                 continue;
             }
             ++mounted;
+            const unsigned failed_before = VsdFailedReads();
             std::vector<CodeBuildFile> found;
             scan(kVsdDrive, f.name, found);
             for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
+            // A folder that could not be read lists as empty: what was found
+            // is shown, but not remembered, and the next look tries again.
+            if (VsdFailedReads() != failed_before) {
+                logf("Code builds: some of %s could not be read, so its list is not kept for the next start\n",
+                     f.location.c_str());
+                if (complete) *complete = false;
+                on_card = false;
+            }
         } else {
             continue;  // no room for its builds: neither looked in nor remembered
         }
