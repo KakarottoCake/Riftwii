@@ -7,7 +7,9 @@
 
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace riftwii {
 namespace {
@@ -24,7 +26,7 @@ constexpr std::size_t kMaxStamp = kMaxVsdParts * 42;
 constexpr std::size_t kMaxLine =
     std::char_traits<char>::length(kFolder) + kMaxImageName + 1 + kMaxStamp + kVsdBuildCacheMaxBuilds * (1 + kMaxGctPath);
 
-bool has_control_character(const std::string& text) {
+bool has_control_character(std::string_view text) {
     for (const char c : text) {
         const unsigned char byte = static_cast<unsigned char>(c);
         if (byte < 0x20 || byte == 0x7F) return true;
@@ -32,7 +34,7 @@ bool has_control_character(const std::string& text) {
     return false;
 }
 
-bool ends_with_no_case(const std::string& text, const char* end) {
+bool ends_with_no_case(std::string_view text, const char* end) {
     const std::size_t length = std::strlen(end);
     if (text.size() < length) return false;
     for (std::size_t i = 0; i < length; ++i) {
@@ -52,18 +54,18 @@ bool same_no_case(const std::string& a, const std::string& b) {
 
 // "sd:/riftwii/pm.raw": an image in the SD card's riftwii folder, as
 // ListVsdImages names one.
-bool valid_location(const std::string& location) {
+bool valid_location(std::string_view location) {
     const std::size_t folder = std::strlen(kFolder);
-    if (location.compare(0, folder, kFolder) != 0) return false;
-    const std::string name = location.substr(folder);
+    if (location.substr(0, folder) != kFolder) return false;
+    const std::string_view name = location.substr(folder);
     return name.size() > 4 && name.size() <= kMaxImageName && name[0] != '.' &&
-           name.find_first_of("/\\:") == std::string::npos && !has_control_character(name) &&
+           name.find_first_of("/\\:") == std::string_view::npos && !has_control_character(name) &&
            ends_with_no_case(name, ".raw");
 }
 
 // The decimal number `text` is (no leading zeros, as the file never writes
 // them, and no more than 64 bits).
-bool valid_number(const std::string& text) {
+bool valid_number(std::string_view text) {
     if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) return false;
     std::uint64_t value = 0;
     for (const char c : text) {
@@ -76,18 +78,20 @@ bool valid_number(const std::string& text) {
 }
 
 // "<size>:<time>" pairs joined by ",", one for each of the image's files.
-bool valid_stamp(const std::string& stamp) {
+bool valid_stamp(std::string_view stamp) {
     if (stamp.empty() || stamp.size() > kMaxStamp) return false;
     std::size_t files = 0;
     std::size_t start = 0;
     for (;;) {
         const std::size_t comma = stamp.find(',', start);
-        const std::string file = stamp.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        const std::string_view file =
+            stamp.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start);
         const std::size_t colon = file.find(':');
-        if (colon == std::string::npos || !valid_number(file.substr(0, colon)) || !valid_number(file.substr(colon + 1)))
+        if (colon == std::string_view::npos || !valid_number(file.substr(0, colon)) ||
+            !valid_number(file.substr(colon + 1)))
             return false;
         if (++files > kMaxVsdParts) return false;
-        if (comma == std::string::npos) return true;
+        if (comma == std::string_view::npos) return true;
         start = comma + 1;
     }
 }
@@ -95,16 +99,16 @@ bool valid_stamp(const std::string& stamp) {
 // "Project+/codes/RSBE01.gct": a path on the image's card, no folder named
 // "." or "..", ending in a code file named after a game (six letters or
 // digits, then .gct), as codebuilds.cpp finds them.
-bool valid_gct(const std::string& path) {
+bool valid_gct(std::string_view path) {
     if (path.empty() || path.size() > kMaxGctPath || has_control_character(path)) return false;
-    if (path.find_first_of("\\:") != std::string::npos) return false;
+    if (path.find_first_of("\\:") != std::string_view::npos) return false;
     std::size_t start = 0;
     for (;;) {
         const std::size_t slash = path.find('/', start);
-        const std::size_t end = slash == std::string::npos ? path.size() : slash;
-        const std::string part = path.substr(start, end - start);
+        const std::size_t end = slash == std::string_view::npos ? path.size() : slash;
+        const std::string_view part = path.substr(start, end - start);
         if (part.empty() || part == "." || part == "..") return false;
-        if (slash == std::string::npos) {
+        if (slash == std::string_view::npos) {
             if (part.size() != 10 || !ends_with_no_case(part, ".gct")) return false;
             for (std::size_t i = 0; i < 6; ++i) {
                 if (!std::isalnum(static_cast<unsigned char>(part[i]))) return false;
@@ -124,26 +128,51 @@ bool valid_entry(const VsdBuildCacheEntry& entry) {
     return true;
 }
 
-bool parse_entry_line(const std::string& line, VsdBuildCacheEntry& entry) {
+// A copy of `text` whose memory was checked first.
+bool checked_copy(std::string_view text, std::string& out) {
+    if (!try_reserve(out, text.size())) return false;
+    out.assign(text.data(), text.size());
+    return true;
+}
+
+// The line is checked through slices of it; its fields are copied only
+// after that, each into memory checked first.
+bool parse_entry_line(std::string_view line, VsdBuildCacheEntry& entry) {
     entry = VsdBuildCacheEntry{};
+    std::string_view location, stamp;
+    std::size_t gcts = 0;
     std::size_t field = 0;
-    std::size_t start = 0;
-    for (;;) {
+    for (std::size_t start = 0;;) {
         const std::size_t tab = line.find('\t', start);
-        std::string value = line.substr(start, tab == std::string::npos ? std::string::npos : tab - start);
+        const std::string_view value =
+            line.substr(start, tab == std::string_view::npos ? std::string_view::npos : tab - start);
         if (field == 0) {
-            entry.location = std::move(value);
+            if (!valid_location(value)) return false;
+            location = value;
         } else if (field == 1) {
-            entry.stamp = std::move(value);
+            if (!valid_stamp(value)) return false;
+            stamp = value;
         } else {
-            if (entry.gcts.size() == kVsdBuildCacheMaxBuilds) return false;
-            if (!try_push_back(entry.gcts, std::move(value))) return false;
+            if (gcts == kVsdBuildCacheMaxBuilds || !valid_gct(value)) return false;
+            ++gcts;
         }
         ++field;
-        if (tab == std::string::npos) break;
+        if (tab == std::string_view::npos) break;
         start = tab + 1;
     }
-    return field >= 2 && valid_entry(entry);
+    if (field < 2) return false;
+    if (!checked_copy(location, entry.location) || !checked_copy(stamp, entry.stamp)) return false;
+    if (!try_reserve(entry.gcts, gcts)) return false;
+    std::size_t start = location.size() + 1 + stamp.size() + 1;
+    for (std::size_t i = 0; i < gcts; ++i) {
+        const std::size_t tab = line.find('\t', start);
+        const std::string_view value =
+            line.substr(start, tab == std::string_view::npos ? std::string_view::npos : tab - start);
+        entry.gcts.emplace_back();
+        if (!checked_copy(value, entry.gcts.back())) return false;
+        start = tab + 1;
+    }
+    return valid_entry(entry);
 }
 
 }  // namespace
@@ -190,7 +219,10 @@ std::string serialize_vsd_build_cache(const std::vector<VsdBuildCacheEntry>& ent
         }
         text += '\n';
     }
-    text += kLastLineStart + std::to_string(written) + "\n";
+    text += kLastLineStart;
+    char count[24];
+    std::snprintf(count, sizeof count, "%zu\n", written);
+    text += count;
     return text;
 }
 
@@ -205,7 +237,7 @@ bool parse_vsd_build_cache(const std::string& text, std::vector<VsdBuildCacheEnt
         const std::size_t newline = text.find('\n', start);
         if (newline == std::string::npos) return false;  // cut short mid-line
         if (newline - start > kMaxLine) return false;    // longer than any valid line
-        const std::string line = text.substr(start, newline - start);
+        const std::string_view line = std::string_view(text).substr(start, newline - start);
         start = newline + 1;
         if (ended) return false;  // nothing follows the last line
         if (first) {
@@ -213,9 +245,11 @@ bool parse_vsd_build_cache(const std::string& text, std::vector<VsdBuildCacheEnt
             first = false;
             continue;
         }
-        if (line.compare(0, std::strlen(kLastLineStart), kLastLineStart) == 0) {
-            const std::string count = line.substr(std::strlen(kLastLineStart));
-            if (!valid_number(count) || count != std::to_string(entries.size())) return false;
+        if (line.substr(0, std::strlen(kLastLineStart)) == kLastLineStart) {
+            const std::string_view count = line.substr(std::strlen(kLastLineStart));
+            char expected[24];
+            std::snprintf(expected, sizeof expected, "%zu", entries.size());
+            if (!valid_number(count) || count != expected) return false;
             ended = true;
             continue;
         }
