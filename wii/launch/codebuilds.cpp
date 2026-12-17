@@ -6,15 +6,19 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 
 #include "i18n.hpp"
 #include "log.hpp"
+#include "textfile.hpp"
 #include "vsdimage.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/vsdbuildcache.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -22,6 +26,13 @@ namespace {
 constexpr std::size_t kMaxGctBytes = 1024 * 1024;   // far more than any build's code list has room for
 constexpr std::size_t kMaxBuilds = 32;
 constexpr const char* kPicksPath = "sd:/riftwii/codebuilds.txt";
+// The code builds found in each virtual SD card on the SD card, for the
+// next start (riftwii/vsdbuildcache.hpp).
+constexpr const char* kImageBuildsPath = "sd:/riftwii/vsdbuilds.txt";
+// Settings > Drives > Look for games again: the next list looks in every
+// virtual SD card, whatever the file says (set on the menu's thread, read
+// on the scan's).
+std::atomic<bool> g_relist_images{false};
 
 bool read_file(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& out) {
     out.clear();
@@ -225,21 +236,66 @@ std::string kb(std::size_t bytes) {
 std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     std::vector<CodeBuildFile> out;
     if (complete) *complete = true;
-    const auto scan = [&](const std::string& drive, const std::string& image) {
+    const auto scan = [&](const std::string& drive, const std::string& image, std::vector<CodeBuildFile>& found) {
         for (const std::string& name : entries(drive)) {
             const std::string folder = drive + name;
             if (lower(name) == "riftwii" || !is_dir(folder)) continue;
-            add_codes(folder, out, image);
-            if (lower(name) != "codes") add_codes(folder + "/codes", out, image);
+            add_codes(folder, found, image);
+            if (lower(name) != "codes") add_codes(folder + "/codes", found, image);
         }
     };
-    scan("sd:/", "");
-    // Every virtual SD card, one mounted at a time.
+    scan("sd:/", "", out);
+    // Every virtual SD card, one mounted at a time, unless the list found
+    // in it at an earlier start still holds (riftwii/vsdbuildcache.hpp).
+    std::vector<VsdBuildCacheEntry> remembered;
+    std::string remembered_text;
+    if (!g_relist_images.exchange(false)) ReadTextFile(kImageBuildsPath, remembered_text);
+    if (!remembered_text.empty() && !parse_vsd_build_cache(remembered_text, remembered))
+        logf("Code builds: %s could not be read, so every virtual SD card is looked in\n", kImageBuildsPath);
+    std::vector<VsdBuildCacheEntry> now;
+    unsigned mounted = 0;
+    unsigned reused = 0;
     for (const VsdImageFile& f : ListVsdImages()) {
-        if (out.size() >= kMaxBuilds) break;
-        VsdMount image(f.name);
-        if (image.ok()) scan(kVsdDrive, f.name);
-        else if (complete) *complete = false;
+        std::string stamp;
+        const bool on_card = VsdImageStamp(f, stamp);
+        const VsdBuildCacheEntry* before = on_card ? find_vsd_build_cache(remembered, f.location, stamp) : nullptr;
+        VsdBuildCacheEntry entry{f.location, stamp, {}};
+        if (before) {
+            entry.gcts = before->gcts;
+            ++reused;
+        } else if (out.size() < kMaxBuilds) {
+            VsdMount image(f.name);
+            if (!image.ok()) {
+                if (complete) *complete = false;
+                continue;
+            }
+            ++mounted;
+            std::vector<CodeBuildFile> found;
+            scan(kVsdDrive, f.name, found);
+            for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
+        } else {
+            continue;  // no room for its builds: neither looked in nor remembered
+        }
+        for (const std::string& gct : entry.gcts) {
+            if (out.size() >= kMaxBuilds) break;
+            const std::string path = kVsdDrive + gct;
+            const std::string key = key_of(path, f.name);
+            out.push_back({key, top_of(key), dir_of(path), path, gct_game(path.substr(path.rfind('/') + 1))});
+        }
+        if (on_card) now.push_back(std::move(entry));
+    }
+    // Written only when an image was added, changed or removed, so a start
+    // with nothing new writes nothing to the card.
+    const std::string now_text = serialize_vsd_build_cache(now);
+    if (!now_text.empty() && now_text != remembered_text && !(now.empty() && remembered_text.empty())) {
+        mkdir("sd:/riftwii", 0777);
+        if (WriteWholeFile(kImageBuildsPath, now_text.data(), now_text.size()))
+            logf("Code builds: looked in %u virtual SD card(s), %u unchanged since the last look\n", mounted, reused);
+        else
+            logf("Code builds: %s could not be written, so the next start looks in every virtual SD card again\n",
+                 kImageBuildsPath);
+    } else if (reused != 0) {
+        logf("Code builds: %u virtual SD card(s) unchanged since the last look, not looked in again\n", reused);
     }
     for (const auto& pick : read_picks()) {
         if (out.size() >= kMaxBuilds || listed(out, pick.second) || !exists(pick.second)) continue;
@@ -250,6 +306,8 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     }
     return out;
 }
+
+void RelistVsdCodeBuilds() { g_relist_images = true; }
 
 bool PickCodeBuild(const std::string& game_id, const std::string& gct, std::string& key, std::string& error) {
     key = key_of(gct);
