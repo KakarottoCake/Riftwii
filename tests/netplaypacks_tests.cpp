@@ -226,6 +226,23 @@ void test_cut_lists() {
     assert(entries(utf_back)[0].name == std::string(47, 'a'));
 }
 
+void test_game_identity() {
+    NetPackList a, b;
+    net_pack_add(a, NetPackKind::Game, "SMNE01", 0);
+    net_pack_add(b, NetPackKind::Game, "SMNE01", 1);
+    assert(compare(a, a, "The host").empty());
+    assert(compare(a, b, "The host") == "The host has a different game or disc revision.");
+    NetPackList c;
+    net_pack_add(c, NetPackKind::Game, "RMCX01", 0);
+    assert(compare(a, c, "The guest at 192.168.1.21") ==
+           "The guest at 192.168.1.21 has a different game or disc revision.");
+    assert(compare(NetPackList{}, a, "The host") == "The host has a different game or disc revision.");
+    std::uint32_t print = 0;
+    const NetPackList back = sent(a, print);
+    assert(print == net_pack_list_print(a));
+    assert(compare(a, back, "The host").empty());
+}
+
 void test_check() {
     const NetPackCheck host(newer("Hard")), same(newer("Hard")), other(newer("Normal"));
     std::string refusal;
@@ -234,7 +251,7 @@ void test_check() {
     assert(other.check(host.datagram.data(), host.datagram.size(), "The host", refusal) ==
            NetPackCheck::Result::Differs);
     assert(refusal.find("The host has \"Difficulty\" set to \"Hard\" in the NewerSMBW pack; you have \"Normal\".") == 0);
-    assert(refusal.find("\". Every console needs the same packs, options and codes.") != std::string::npos);
+    assert(refusal.find("\". Every console needs the same game, packs, options and codes.") != std::string::npos);
     // Other setup packets pass through.
     const std::uint8_t setup[] = {'R', 'W', 'B', 'A', 3, 1, 0, 32};
     assert(same.check(setup, sizeof setup, "The host", refusal) == NetPackCheck::Result::Other);
@@ -257,6 +274,7 @@ int main() {
     test_codes_and_files();
     test_order_and_limits();
     test_cut_lists();
+    test_game_identity();
     test_check();
     std::puts("netplaypacks tests passed");
     return 0;

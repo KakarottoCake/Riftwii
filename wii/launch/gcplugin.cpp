@@ -357,6 +357,21 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     uint32_t probes = 0, minimum = UINT32_MAX, maximum = 0;
     constexpr uint32_t probe_base = 0x80000000u;
     constexpr uint32_t probe_count = 9;
+    // Every probe send gets its own echoed ID and its own send time, so a
+    // retry cannot overwrite the time the echo is measured from. One
+    // sample is counted per probe round, whichever retry answers first.
+    constexpr uint32_t probe_id_limit = 0x40000000u;
+    constexpr unsigned probe_pending_count = 64;
+    struct ProbeSend {
+        uint32_t id = 0;
+        u64 sent = 0;
+        uint8_t sample = 0;
+    } probe_pending[probe_pending_count]{};
+    unsigned probe_pending_next = 0;
+    uint32_t next_probe_id = 0;
+    const auto is_probe_offset = [](uint32_t offset) {
+        return offset >= probe_base && offset - probe_base < probe_id_limit;
+    };
     auto checksum = [&]() {
         uint32_t hash = 2166136261u;
         for (uint32_t index = 0; index < bytes; ++index) hash = (hash ^ card[index]) * 16777619u;
@@ -421,11 +436,12 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             sent = gettime();
         }
         // Once every guest accepted, tell them all to start and wait for
-        // each to echo the start back. Retries cover a lost packet.
-        if (host && confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
-            for (unsigned guest = 0; guest < joined; ++guest) {
-                if (!partners[guest].started) send_settings(partners[guest], start);
-            }
+        // each to echo the start back. Keep sending to every guest, even
+        // one that already answered, until the whole barrier completes so
+        // an acknowledged guest cannot time out while another is retried.
+        if (host && confirmed && started_count < settings.links &&
+            (!sent || diff_msec(sent, gettime()) >= 80)) {
+            for (unsigned guest = 0; guest < joined; ++guest) send_settings(partners[guest], start);
             sent = gettime();
         }
         if (!host && confirmed && !start_received && (!sent || diff_msec(sent, gettime()) >= 80)) {
@@ -438,7 +454,16 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         if (!host && start_received && diff_msec(started_heard, gettime()) >= 1500) break;
         if (!host && !confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
-            outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
+            if (probes < probe_count) {
+                const uint32_t id = probe_base + next_probe_id++;
+                ProbeSend& pending = probe_pending[probe_pending_next++ % probe_pending_count];
+                pending.id = id;
+                pending.sent = gettime();
+                pending.sample = static_cast<uint8_t>(probes);
+                outgoing.offset = id;
+            } else {
+                outgoing.offset = cursor;
+            }
             // Until the last check the guest's requests carry its card's size.
             if (cursor < bytes) outgoing.span = bytes;
             send(outgoing, header, partners[0].address);
@@ -489,7 +514,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             continue;
         }
         if (host && index >= joined) {
-            if (incoming.offset != probe_base || incoming.delay || got != header) continue;
+            if (!is_probe_offset(incoming.offset) || incoming.delay || got != header) continue;
             if (total + incoming.seats > 4) {
                 logf("GameCube: The requested seats exceed four players.\n");
                 return 0;
@@ -503,19 +528,25 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         auto& partner = partners[index];
         if (host && (partner.session != incoming.session || partner.seats != incoming.seats)) continue;
-        if (incoming.offset - probe_base < probe_count && got == header && !incoming.delay) {
+        if (is_probe_offset(incoming.offset) && got == header && !incoming.delay) {
             if (host) {
                 incoming.port = settings.port;
                 send(incoming, header, partner.address);
-            } else if (incoming.offset == probe_base + probes && sent) {
-                const auto ticks = static_cast<uint32_t>(gettime() - sent);
-                // The first echo includes waiting for the host to boot.
-                if (probes) {
-                    minimum = std::min(minimum, ticks);
-                    maximum = std::max(maximum, ticks);
+            } else if (probes < probe_count) {
+                for (unsigned slot = 0; slot < probe_pending_count; ++slot) {
+                    ProbeSend& pending = probe_pending[slot];
+                    if (pending.id != incoming.offset || pending.sample != probes) continue;
+                    const auto ticks = static_cast<uint32_t>(gettime() - pending.sent);
+                    pending.id = 0;
+                    // The first echo includes waiting for the host to boot.
+                    if (probes) {
+                        minimum = std::min(minimum, ticks);
+                        maximum = std::max(maximum, ticks);
+                    }
+                    sent = 0;
+                    if (++probes == probe_count) outgoing.delay = gc_net_latency(minimum, maximum);
+                    break;
                 }
-                sent = 0;
-                if (++probes == probe_count) outgoing.delay = gc_net_latency(minimum, maximum);
             }
             continue;
         }
@@ -590,7 +621,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             }
         } else {
             if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span &&
-                incoming.finish == offer && partner.packs_ok) {
+                incoming.finish == offer && partner.packs_ok && !start_received) {
                 if (!incoming.total || incoming.total > 4 || incoming.first + settings.seats > incoming.total ||
                     incoming.delay < outgoing.delay || incoming.slack != gc_net_slack(incoming.slack)) return 0;
                 if (confirmed && (incoming.first != outgoing.first || incoming.total != total ||
@@ -615,10 +646,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 incoming.finish == start && partner.packs_ok && confirmed &&
                 incoming.first == outgoing.first && incoming.total == total && incoming.delay == outgoing.delay &&
                 incoming.slack == slack) {
-                if (!start_received) {
-                    start_received = true;
-                    outgoing.finish = started;
-                }
+                start_received = true;
+                outgoing.finish = started;
                 started_heard = gettime();
                 started_sent = gettime();
                 send(outgoing, header, partner.address);
@@ -639,6 +668,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
     }
     if (!confirmed || (!host && !start_received)) return 0;
+    if (host && started_count != settings.links) return 0;
     options[GC_NET_SEATS] = settings.seats;
     options[GC_NET_TOTAL] = total;
     options[GC_NET_LINKS] = settings.links;
@@ -1097,7 +1127,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     bool guest = false;
     bool shared = image.shared_card;
     std::string card = card_file(image);
-    const bool playing = NetplayFileUsable(netplay_path);
+    const NetplayFileStatus netplay_file = NetplayFileUsable(netplay_path);
+    if (netplay_file == NetplayFileStatus::Unavailable) {
+        error = "Netplay settings (sd:/riftwii/netplay.txt) could not be read for this launch.";
+        return false;
+    }
+    const bool playing = netplay_file == NetplayFileStatus::Usable;
     if (playing) {
         if (image.real_card || image.real_card_b || image.real_card_b_as_a || !image.external_card.empty()) {
             error = "Netplay needs an emulated card.";

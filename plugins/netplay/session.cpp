@@ -95,6 +95,7 @@ bool Session::open(bool create, bool watch) {
     }
     hosting = create;
     announce_failed = heard_room = false;
+    attempt = 0;
     // The host takes the room port and guests the ones after it. When a
     // port is taken (another room, another program on the same network
     // stack), the next one is used: the room shows its address with the
@@ -142,6 +143,7 @@ void Session::connect(Endpoint endpoint) {
     host().log("Connecting to a room at %u.%u.x.x port %u.", static_cast<unsigned>(endpoint.ip >> 24),
                static_cast<unsigned>((endpoint.ip >> 16) & 0xffu), static_cast<unsigned>(endpoint.port));
     server = endpoint;
+    attempt = 0;
     page = Page::Connecting;
     last_host = host().milliseconds();
     last_send = last_host - 1000;
@@ -396,6 +398,7 @@ void Session::leave(bool launch) {
         else if (host().background_start(unmap_port, nullptr) == 0) wait();
         mapped = false;
     }
+    attempt = 0;
     page = Page::Hub;
 }
 

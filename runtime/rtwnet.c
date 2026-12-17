@@ -867,6 +867,17 @@ static int decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, str
     if (peer_count == 0u || (uint32_t)peer_start + peer_count > s->map.total_players) return 0;
     if (count > WNET_MAX_BATCH + 8u || base > WNET_NO_FRAME - count) return 0;
     if (count == 0u && (s->map.role != WNET_ROLE_WATCH || (pkt_flags & WNET_PKT_STOP) == 0u)) return 0;
+    /* A player packet must carry every seat the other console owns, not
+     * just part of them: a missing seat would be marked ready with neutral
+     * input and could not be repaired once the frame is consumed. A
+     * watcher instead receives all seats in one packet. */
+    if (s->map.role == WNET_ROLE_WATCH) {
+        if (peer_start != 0u || peer_count != s->map.total_players) return 0;
+    } else {
+        const uint32_t remote_count = (uint32_t)s->map.total_players - s->map.local_count;
+        const uint32_t remote_start = s->map.local_start == 0u ? (uint32_t)s->map.local_count : 0u;
+        if (peer_start != remote_start || peer_count != remote_count) return 0;
+    }
     /* Ignore sender packets from our own seat range. */
     if (wnet_seat_mask_range(peer_start, peer_count) &
         wnet_seat_mask_range(s->map.local_start, s->map.local_count)) {

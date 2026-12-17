@@ -15,7 +15,6 @@ typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) ==
 
 #define WNET_IOS_RECVFROM 12u
 #define WNET_IOS_SENDTO 13u
-#define WNET_IOS_NONBLOCK 4u
 #define WNET_IOS_AF_INET 2u
 #define WNET_IOS_EAGAIN (-6)
 #define WNET_DI_READ_CMD 0x71u
@@ -133,9 +132,8 @@ static void wnet_init_state(const struct rt_wnet_context* c, struct rt_wnet_stat
     st->net_done = 1u;
     (void)wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start);
     wnet_sync_init(&st->sync, &map, c->delay, c->max_batch, (c->flags & RT_WNET_FLAG_LOW_BW) ? WNET_FLAG_LOW_BW : 0u);
+    wnet_seed_startup_slot(&st->cur_slot, c->total_players);
     for (i = 0u; i < WNET_MAX_SEATS; ++i) {
-        st->cur_slot.seats[i].dev_type = WNET_DEV_NONE;
-        st->cur_slot.seats[i].wpad_err = -1;
         st->prev_seats[i].dev_type = WNET_DEV_NONE;
         st->prev_seats[i].wpad_err = -1;
     }
@@ -162,12 +160,30 @@ void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     st->net_done = 1u;
 }
 
+/* Wait for a request already submitted to IOS to finish while briefly
+ * letting interrupts run, so a caller that keeps its own interrupts off
+ * (an early-SDK KPADRead) does not keep the completion callback from
+ * running. Never submits another request or touches the request's buffers. */
+static int wnet_wait_net_done(struct rt_wnet_state* st) {
+    uint32_t msr, start;
+    if (st->net_done) return 1;
+    msr = wnet_msr();
+    if ((msr & RT_WNET_MSR_EE) == 0u) wnet_irq_restore(RT_WNET_MSR_EE);
+    start = wnet_tb();
+    while (!st->net_done) {
+        if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
+    }
+    wnet_irq_restore(msr);
+    return st->net_done != 0u;
+}
+
 static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t ioctl,
                                uint32_t in_cnt, uint32_t out_cnt) {
     wnet_ioctlv_async_fn fn = (wnet_ioctlv_async_fn)(uintptr_t)c->ioctlv_async;
     uint32_t start;
     int32_t q;
     if (fn == 0 || c->net_fd < 0 || c->socket < 0) return -1;
+    if (!wnet_wait_net_done(st)) return -1000;
     st->net_done = 0u;
     st->net_res = -1;
     wnet_flush(st->vec, sizeof(st->vec));
@@ -214,7 +230,10 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
 
     for (i = 0u; i < 16u; ++i) st->tx_params[i] = 0u;
     st->tx_params[0] = (uint32_t)c->socket;
-    st->tx_params[1] = WNET_IOS_NONBLOCK;
+    /* No per-call flag: a real Wii's IOS refuses a send that carries flag 4
+     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
+     * loader already made the socket non-blocking with fcntl. */
+    st->tx_params[1] = 0u;
     st->tx_params[2] = 1u;
     /* A real Wii's IOS refuses a send whose address says 16 bytes (Dolphin
      * doesn't check): it takes its own 8-byte form, as libogc's bind and
@@ -287,9 +306,10 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
         int32_t res;
         /* A timeout ends our wait, not IOS's ownership of the vectors
          * and buffers. No sender or receiver may reuse them until done. */
-        if (!st->net_done) return;
+        if (!wnet_wait_net_done(st)) return;
         st->rx_params[0] = (uint32_t)c->socket;
-        st->rx_params[1] = WNET_IOS_NONBLOCK;
+        /* Same as sends: no per-call nonblocking flag, the socket already is. */
+        st->rx_params[1] = 0u;
         /* The sender's address comes back in the same 8-byte form. */
         st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
         st->rx_from[1] = 0u;
@@ -302,10 +322,14 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
 
         wnet_flush(st->rx_params, 8u);
         wnet_invalidate(st->rx_buf, WNET_MAX_PACKET_BYTES);
-        wnet_invalidate(st->rx_from, 32u);
+        /* Flush, not invalidate: IOS reads the length byte of the from
+         * buffer; invalidating would drop the CPU's write and leave 0 in
+         * RAM, and IOS never completes the receive. */
+        wnet_flush(st->rx_from, 32u);
         res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
         if (res == WNET_IOS_EAGAIN || res <= 0) break;
         wnet_invalidate(st->rx_buf, (uint32_t)res);
+        /* Drop stale lines now, before reading what IOS wrote. */
         wnet_invalidate(st->rx_from, 32u);
         if ((uint32_t)res <= WNET_MAX_PACKET_BYTES) {
             wnet_handle_rx_packet(c, st, (size_t)res);
@@ -371,7 +395,7 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
 
 static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame,
                                     const struct wnet_ckpt* ckpt, int stop_flag) {
-    if (!st->net_done) return;
+    if (!wnet_wait_net_done(st)) return;
     const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), ckpt, stop_flag);
     if (n > 0u) wnet_udp_send(c, st, n, frame);
 }
@@ -545,7 +569,7 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
             }
             if (!wnet_watch_should_send(&st->sync, w, agreed_frame, now_tb, c->ticks_per_frame)) continue;
         }
-        if (!st->net_done) return;
+        if (!wnet_wait_net_done(st)) return;
         ck = wnet_watch_checkpoint(st, w->ack_frame);
         n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, sizeof(st->tx_buf), ck, stop_flag);
         if (n > 0u) {
@@ -557,7 +581,7 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, uint32_t now_tb) {
     size_t n;
-    if (!st->net_done || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
+    if (!wnet_wait_net_done(st) || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
     if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
     n = wnet_encode_watch_ack(&st->sync, (uint16_t)c->local_port, st->tx_buf, sizeof(st->tx_buf));
     if (n > 0u) {
@@ -780,26 +804,21 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
 
 int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
     struct rt_wnet_state* st = wnet_st(c);
-    const struct wnet_seat_input* seat;
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u || st->in_sampler) {
         return wnet_replay_probe(chan, type);
     }
     /* WPAD's interrupt handlers configure the physical remote, not the
      * network seat that the game sees on this channel. A main loop that keeps
      * interrupts off still runs in its own context, not an interrupt's. */
-    if (!st->gate_started) return wnet_replay_probe(chan, type);
+    if (!st->gate_started) {
+        if (wnet_in_interrupt_context()) return wnet_replay_probe(chan, type);
+        if (!st->initialized) wnet_init_state(c, st);
+        return wnet_probe_seat(&st->cur_slot, c->total_players, chan, type);
+    }
     if ((wnet_msr() & 0x8000u) == 0u && wnet_in_interrupt_context()) {
         return wnet_replay_probe(chan, type);
     }
-    if (chan < 0 || chan >= (int32_t)c->total_players) {
-        return -1; /* WPAD_ERR_NO_CONTROLLER */
-    }
-    seat = &st->cur_slot.seats[chan];
-    if (seat->dev_type == WNET_DEV_NONE || seat->wpad_err != 0) {
-        return (int32_t)seat->wpad_err != 0 ? (int32_t)seat->wpad_err : -1;
-    }
-    if (type != 0) *type = (uint32_t)seat->dev_type;
-    return 0;
+    return wnet_probe_seat(&st->cur_slot, c->total_players, chan, type);
 }
 
 int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count) {

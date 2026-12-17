@@ -599,6 +599,51 @@ int main() {
         CHECK(mt.mti == static_cast<uint32_t>(-0x5fe8));
         CHECK(mt.mt == 0x8032F700u);
     }
+    {
+        // The callback load is consumed by the game's own store before the
+        // setter call: rejecting the registration keeps that store's value.
+        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
+            out.push_back(static_cast<uint8_t>(w >> 24));
+            out.push_back(static_cast<uint8_t>(w >> 16));
+            out.push_back(static_cast<uint8_t>(w >> 8));
+            out.push_back(static_cast<uint8_t>(w));
+        };
+        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
+            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+        };
+        constexpr uint32_t kBase = 0x80018000u;
+        std::vector<uint8_t> code;
+        auto emit = [&](uint32_t w) {
+            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
+            push_be32(code, w);
+            return addr;
+        };
+        const uint32_t fn_disable = emit(0x4E800020u);
+        const uint32_t fn_restore = emit(0x4E800020u);
+        const uint32_t fn_pad_read = emit(0x4E800020u);
+        // VISetPostRetraceCallback setter shape.
+        const uint32_t fn_set = emit(0x7C7E1B78u);  // mr r30,r3
+        emit(0x83EDB7E0u);                          // lwz r31,-0x4820(r13)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
+        emit(0x93CDB7E0u);                          // stw r30,-0x4820(r13)
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
+        emit(0x7FE3FB78u);                          // mr r3,r31
+        emit(0x4E800020u);
+        const uint32_t fn_pad_cb = emit(0x7C0802A6u);
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
+        emit(0x4E800020u);
+        // Load the callback into r3, save it through r13, then call the setter.
+        emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
+        emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
+        emit(0x906D1234u);  // stw r3, 0x1234(r13): another consumer of r3
+        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set, true));
+        emit(0x4E800020u);
+        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const riftwii::GcNetCallbackMatch rejected =
+            riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0);
+        CHECK(rejected.callback == 0);
+        CHECK(rejected.registrations.empty());
+    }
 
     // PADSetSamplingCallback + genrand_int32 (0x9908B0DF) test.
     {
@@ -942,6 +987,31 @@ int main() {
         const std::vector<riftwii::CodeRange> queue_ranges{
             riftwii::CodeRange{kBase, queue_code.data(), queue_code.size()}};
         CHECK(riftwii::find_gc_pad_queue_count(queue_ranges, fn_disable, fn_restore) == q_get);
+
+        // The loaded byte must survive OSRestoreInterrupts and reach the
+        // return: a later overwrite or a volatile r3 clobbered by the call
+        // is not HSD_PadGetRawQueueCount.
+        auto bad_queue = [&](bool load_into_r3) {
+            std::vector<uint8_t> bad;
+            auto put = [&](uint32_t w) {
+                bad.push_back(static_cast<uint8_t>(w >> 24));
+                bad.push_back(static_cast<uint8_t>(w >> 16));
+                bad.push_back(static_cast<uint8_t>(w >> 8));
+                bad.push_back(static_cast<uint8_t>(w));
+            };
+            put(0x9421FFE0u);  // stwu r1,-0x20(r1)
+            put(branch_insn(kBase + static_cast<uint32_t>(bad.size()), fn_disable, true));
+            put(load_into_r3 ? 0x88640003u : 0x8BE40003u);  // lbz r3/r31,3(r4)
+            put(branch_insn(kBase + static_cast<uint32_t>(bad.size()), fn_restore, true));
+            if (!load_into_r3) put(0x7FE3FB78u);  // mr r3,r31
+            put(0x38600001u);                     // li r3,1: overwrites the count
+            put(0x4E800020u);
+            const std::vector<riftwii::CodeRange> ranges{
+                riftwii::CodeRange{kBase, bad.data(), bad.size()}};
+            return riftwii::find_gc_pad_queue_count(ranges, fn_disable, fn_restore) == 0;
+        };
+        CHECK(bad_queue(false));
+        CHECK(bad_queue(true));
 
         // Combined shape (one function reads the pads and pushes the queue).
         std::vector<uint8_t> combined_code;

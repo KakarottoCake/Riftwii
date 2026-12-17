@@ -170,35 +170,88 @@ bool same_endpoint(const sockaddr_in& from, const sockaddr_in& peer) {
                                       ntohl(from.sin_addr.s_addr), ntohs(from.sin_port)) != 0;
 }
 
-// The host repeats the final settings until the guest echoes them. Keep
-// the guest available briefly to answer retries if its first reply is lost.
+// The host repeats the final settings until the guest echoes them, then
+// sends its acceptance while the guest may still be missing it. The guest
+// keeps echoing through the host's retry window and commits only after it
+// has seen that acceptance. Otherwise an outage during the handoff lets
+// the guest start alone while the host rejects the session.
 bool confirm_setup(s32 sock, sockaddr_in& peer, SetupPacket final, bool hosting) {
+    const std::uint32_t host_window = 3u * kTicksPerSec;
+    const std::uint32_t accepted_window = 5u * kTicksPerSec;
+    const std::uint32_t guest_window = 6u * kTicksPerSec;
+    const std::uint32_t send_every = kTicksPerSec / 20u;
+    const std::uint32_t quiet_after_accept = kTicksPerSec / 4u;
     const std::uint32_t start = read_tb32();
-    const std::uint32_t timeout = hosting ? 3u * kTicksPerSec : kTicksPerSec / 2u;
     std::uint32_t last_send = start - kTicksPerSec;
-    std::uint8_t tx[24], rx[kNetPackBytes];
+    std::uint32_t last_accept = start - kTicksPerSec;
+    std::uint32_t last_echo = start;
+    bool accepted = false;
+    std::uint8_t tx[24], accept_tx[24], rx[kNetPackBytes];
+    SetupPacket accept = final;
     if (!hosting) {
         final.role = WNET_ROLE_GUEST;
         final.phase = 4;
+    } else {
+        accept.phase = 5;
     }
     encode_setup(final, tx);
-    while (static_cast<std::uint32_t>(read_tb32() - start) < timeout) {
-        const auto now = read_tb32();
-        if (static_cast<std::uint32_t>(now - last_send) >= kTicksPerSec / 20u) {
+    if (hosting) encode_setup(accept, accept_tx);
+    for (;;) {
+        const std::uint32_t now = read_tb32();
+        const std::uint32_t elapsed = static_cast<std::uint32_t>(now - start);
+        if (hosting) {
+            if (elapsed >= (accepted ? accepted_window : host_window)) break;
+        } else if (elapsed >= guest_window) {
+            break;
+        }
+        if (hosting && accepted) {
+            if (static_cast<std::uint32_t>(now - last_echo) >= quiet_after_accept) return true;
+            if (static_cast<std::uint32_t>(now - last_accept) >= send_every) {
+                net_sendto(sock, accept_tx, sizeof(accept_tx), 0, reinterpret_cast<sockaddr*>(&peer), kIosAddressSize);
+                last_accept = now;
+            }
+        } else if (static_cast<std::uint32_t>(now - last_send) >= send_every) {
             net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer), kIosAddressSize);
             last_send = now;
         }
         sockaddr_in from{};
         socklen_t size = kIosAddressSize;
         const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &size);
-        if (hosting && got == 24 && same_endpoint(from, peer) && rx[5] == WNET_ROLE_GUEST && rx[11] == 4) {
-            rx[5] = WNET_ROLE_HOST;
-            rx[11] = 3;
-            if (std::memcmp(rx, tx, sizeof(tx)) == 0) return true;
+        if (got == 24 && same_endpoint(from, peer)) {
+            if (hosting) {
+                if (rx[5] == WNET_ROLE_GUEST && rx[11] == 6) {
+                    rx[5] = WNET_ROLE_HOST;
+                    rx[11] = 3;
+                    if (std::memcmp(rx, tx, sizeof(tx)) == 0) return true;
+                }
+                if (rx[5] == WNET_ROLE_GUEST && rx[11] == 4) {
+                    rx[5] = WNET_ROLE_HOST;
+                    rx[11] = 3;
+                    if (std::memcmp(rx, tx, sizeof(tx)) == 0) {
+                        accepted = true;
+                        last_echo = now;
+                        net_sendto(sock, accept_tx, sizeof(accept_tx), 0, reinterpret_cast<sockaddr*>(&peer),
+                                   kIosAddressSize);
+                        last_accept = now;
+                    }
+                }
+            } else if (rx[5] == WNET_ROLE_HOST && rx[11] == 5) {
+                rx[5] = WNET_ROLE_GUEST;
+                rx[11] = 4;
+                if (std::memcmp(rx, tx, sizeof(tx)) == 0) {
+                    SetupPacket done = final;
+                    done.phase = 6;
+                    std::uint8_t done_tx[24];
+                    encode_setup(done, done_tx);
+                    net_sendto(sock, done_tx, sizeof(done_tx), 0, reinterpret_cast<sockaddr*>(&peer),
+                               kIosAddressSize);
+                    return true;
+                }
+            }
         }
         if (got <= 0) usleep(5000);
     }
-    return !hosting;
+    return false;
 }
 
 void send_to_addr(s32 sock, std::uint32_t ip, std::uint16_t port, const void* data, std::size_t size) {
@@ -397,9 +450,17 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     error.clear();
     // Plain C file reads: C++ streams would cost the menu about 400 KB
     // of MEM1 (include/riftwii/wiinetconfig.hpp).
-    if (!NetplayFileUsable("sd:/riftwii/netplay.txt")) return true;  // netplay not set up for this launch
+    const NetplayFileStatus status = NetplayFileUsable("sd:/riftwii/netplay.txt");
+    if (status == NetplayFileStatus::Off) return true;  // netplay not set up for this launch
+    if (status == NetplayFileStatus::Unavailable) {
+        error = "Netplay settings (sd:/riftwii/netplay.txt) could not be read for this launch.";
+        return false;
+    }
     FILE* file = std::fopen("sd:/riftwii/netplay.txt", "rb");
-    if (!file) return true;  // netplay not configured
+    if (!file) {
+        error = "Netplay settings (sd:/riftwii/netplay.txt) could not be read for this launch.";
+        return false;
+    }
     // A settings file is a few lines; anything this big is not one.
     constexpr std::size_t kMaxSettingsBytes = 16 * 1024;
     std::string text;
@@ -803,6 +864,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         why = "KPADRead or WPADProbe was not found in this game";
         return false;
     }
+    if (kpad.status_bytes < WNET_KPAD_EX_END) {
+        why = "the game's KPAD status is shorter than the 132 bytes netplay fills";
+        return false;
+    }
 
     std::uint32_t ioctl_async = known_ioctl_async;
     std::uint32_t ioctlv_async = known_ioctlv_async;
@@ -965,18 +1030,21 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t function, hook, replay, resume;
         const char* name;
         bool required;
+        bool clock_release;
+        bool hold_ioctl;
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
     } sites[7] = {
-        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, 0, 1},
-        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, 0, 1},
-        {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, 0, 1},
-        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, 0, 1},
-        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, 0, 1},
-        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, 0, 1},
-        {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime", false,
+        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, 0, 1},
+        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, 0, 1},
+        {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
          0, 1},
+        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, 0, 1},
+        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, 0, 1},
+        {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime",
+         false, true, false, 0, 1},
+        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, 0, 1},
     };
 
     for (Site& s : sites) {
@@ -1020,8 +1088,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     sync_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
     const unsigned initial_hooks = ledger.hook_count;
+    unsigned clock_hooks = 0, ioctl_hooks = 0;
     for (Site& s : sites) {
         if (s.function == 0) continue;
+        /* Hold disc reads only when a clock release hook goes in too: the
+         * ioctl hook alone would keep reads the game never gets back. */
+        if (s.hold_ioctl && clock_hooks == 0) {
+            s.function = 0;
+            continue;
+        }
         std::uint32_t target = hook.code_base + s.hook;
         if (hook.veneer != 0) {
             const std::uint32_t at = hook.veneer + veneers++ * 16u;
@@ -1053,6 +1128,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             continue;
         }
         s.branch = branch;
+        if (s.clock_release) ++clock_hooks;
+        if (s.hold_ioctl) ++ioctl_hooks;
     }
     // Publish only after both required branches and ledger entries fit.
     ledger.require(initial_hooks, initial_hooks + 1);
@@ -1062,6 +1139,19 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         store_words(s.function, &s.branch, 1);
         sync_code(s.function & ~31u, 32);
     }
+    // The hold decision made while planning is only valid when both the
+    // ioctl interception and a clock release hook are actually installed.
+    rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(hook.code_base + h.context_offset);
+    const bool hold_hooks = clock_hooks > 0 && ioctl_hooks > 0;
+    if (!hold_hooks && (ctx->flags & RT_WNET_FLAG_DI_HOLD) != 0u) {
+        ctx->flags &= ~RT_WNET_FLAG_DI_HOLD;
+        DCFlushRange(ctx, RT_WNET_CONTEXT_BYTES);
+        if (ioctl_hooks == 0)
+            logf("Wii netplay: disc read holding is off: IOS_IoctlAsync could not be hooked.\n");
+        else
+            logf("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
+    }
+    if (ioctl_hooks == 0) hook.ioctl_async = 0;
     return true;
 }
 

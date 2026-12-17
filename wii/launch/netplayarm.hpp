@@ -15,6 +15,11 @@ bool NetplayArmed();
 // Whether this launch plays netplay: the file is there and armed. The arm
 // is used up here, so only the launch right after the room can use it.
 // One log line when a launch finds the file but nothing armed it.
-bool NetplayFileUsable(const char* path);
+enum class NetplayFileStatus {
+    Off,          // not armed (a stale file is ignored)
+    Usable,       // armed and the file is there: read its settings
+    Unavailable,  // armed but the file cannot be read: refuse this launch
+};
+NetplayFileStatus NetplayFileUsable(const char* path);
 
 }  // namespace riftwii::wii

@@ -145,7 +145,7 @@ void net_pack_add(NetPackList& list, const PackageChoices& package, std::uint32_
 bool net_pack_read(const std::uint8_t*& at, const std::uint8_t* end, NetPackEntry& entry) {
     const std::uint8_t* next = at;
     if (next == end || *next < static_cast<std::uint8_t>(NetPackKind::Pack) ||
-        *next > static_cast<std::uint8_t>(NetPackKind::Files))
+        *next > static_cast<std::uint8_t>(NetPackKind::Game))
         return false;
     entry.kind = static_cast<NetPackKind>(*next++);
     if (!get_text(next, end, entry.name) || end - next < 5) return false;
@@ -224,6 +224,26 @@ std::string net_pack_differences(const NetPackList& mine, std::uint32_t mine_pri
     found.most = most;
     if (mine_print == their_print) return found.text;
     NetPackEntry pack, other;
+    {
+        NetPackEntry my_game, their_game;
+        bool has_mine = false, has_theirs = false;
+        for (const std::uint8_t* at = begin_of(mine); net_pack_read(at, end_of(mine), my_game);) {
+            if (my_game.kind == NetPackKind::Game) {
+                has_mine = true;
+                break;
+            }
+        }
+        for (const std::uint8_t* at = begin_of(theirs); net_pack_read(at, end_of(theirs), their_game);) {
+            if (their_game.kind == NetPackKind::Game) {
+                has_theirs = true;
+                break;
+            }
+        }
+        if (has_mine != has_theirs ||
+            (has_mine && (my_game.name != their_game.name || my_game.print != their_game.print))) {
+            say(found, "%s has a different game or disc revision.", who);
+        }
+    }
     // Packs and code builds, by name: on one side only, a different
     // version, or a different choice.
     for (const NetPackKind kind : {NetPackKind::Pack, NetPackKind::CodeBuild}) {
@@ -292,7 +312,7 @@ NetPackCheck::Result NetPackCheck::check(const void* bytes, std::size_t size, co
     if (!decode_net_packs(bytes, size, theirs, their_print)) return Result::Other;
     refusal = net_pack_differences(mine, print, theirs, their_print, who);
     if (refusal.empty()) return Result::Match;
-    refusal += " Every console needs the same packs, options and codes.";
+    refusal += " Every console needs the same game, packs, options and codes.";
     return Result::Differs;
 }
 
