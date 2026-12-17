@@ -391,6 +391,9 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     bool confirmed = false;
     bool start_received = false;
     u64 started_sent = 0;
+    // When the host's start was last heard: the guest stays for retries
+    // 1.5 s past that, not 1.5 s past its own last answer.
+    u64 started_heard = 0;
     // Every console sends its pack list to the others until its setup ends.
     // The host offers the final settings, and a guest accepts them, only
     // after the other side's list matched its own.
@@ -433,7 +436,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             send(outgoing, header, partners[0].address);
             started_sent = gettime();
         }
-        if (!host && start_received && diff_msec(started_sent, gettime()) >= 1500) break;
+        if (!host && start_received && diff_msec(started_heard, gettime()) >= 1500) break;
         if (!host && !confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             // Until the last check the guest's requests carry its card's size.
@@ -616,6 +619,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                     start_received = true;
                     outgoing.finish = started;
                 }
+                started_heard = gettime();
                 started_sent = gettime();
                 send(outgoing, header, partner.address);
                 continue;
