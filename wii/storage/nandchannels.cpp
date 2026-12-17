@@ -460,7 +460,10 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         }
         // Contents the Wii Menu moved to the SD card are read from a file
         // there, which can change without the TMD: judged at every start.
-        if (not_in_list && leave_out_unlisted(channel, read, "", channel.content_bin.empty() ? &checks : nullptr)) {
+        // So is a channel whose program is missing now (its TMD can stay
+        // when its contents go), which an earlier decision must not show.
+        const bool reuse = channel.playable && channel.content_bin.empty();
+        if (not_in_list && leave_out_unlisted(channel, read, "", reuse ? &checks : nullptr)) {
             ++unlisted;
             continue;
         }
@@ -487,13 +490,19 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     // writes nothing to the card; with no file and nothing to keep, none
     // is made.
     const std::string now_text = serialize_channel_checks(checks.now);
+    bool written = false;
     if (!now_text.empty() && now_text != checks_text &&
         (!checks.now.empty() || !checks_text.empty() || old_file_left)) {
         mkdir("sd:/riftwii", 0777);
-        if (!WriteWholeFile(kChannelChecksPath, now_text.data(), now_text.size()))
+        written = WriteWholeFile(kChannelChecksPath, now_text.data(), now_text.size());
+        if (!written && !old_file_left)
             logf("Wii channels: %s could not be written, so the next start judges every unlisted channel again\n",
                  kChannelChecksPath);
     }
+    if (old_file_left && !written)
+        logf("Wii channels: %s could be neither deleted nor written over, so the next start may use its old "
+             "decisions; delete it on a computer to have every unlisted channel judged again\n",
+             kChannelChecksPath);
     if (checks.reused != 0)
         logf("Wii channels: %u unlisted channel(s) judged as at the last start (their TMDs are the same), not read "
              "again\n",
@@ -615,7 +624,12 @@ void scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::ve
 
 }
 
-void RejudgeUnlistedChannels() { g_rejudge_channels = true; }
+void RejudgeUnlistedChannels() {
+    g_rejudge_channels = true;
+    // Gone now, not at the scan: a restart before Home's scan (a theme
+    // changed in the same visit to Settings) starts without the old file.
+    std::remove(kChannelChecksPath);
+}
 
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
                        bool include_non_games) {
