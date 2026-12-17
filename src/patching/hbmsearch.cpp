@@ -64,7 +64,7 @@ constexpr std::int32_t kWpadErrOffset = 0x5D;
 // error, copied from the WPAD status's) its read stores.
 constexpr std::int32_t kStatus2006Bytes = 136;
 constexpr std::int32_t kWpadErr2006Offset = 0x85;
-constexpr std::int32_t kMinStatusBytes = 0x80;
+constexpr std::int32_t kMinStatusBytes = 0x84;  // netplay fills at least the 132-byte Classic status
 constexpr std::int32_t kMaxStatusBytes = 0x200;
 constexpr unsigned kMinBackSteps = 3;
 constexpr unsigned kErrorCopyWithin = 24;  // words from the read's start

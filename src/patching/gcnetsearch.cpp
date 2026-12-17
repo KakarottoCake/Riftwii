@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcnetsearch.hpp"
 
+#include "codescan.hpp"
+
 #include <algorithm>
 #include <set>
 
@@ -339,6 +341,24 @@ std::uint32_t find_sampling_setter(const Words& code, std::uint32_t pad_sampling
     return found.size() == 1 ? *found.begin() : 0;
 }
 
+// Whether `w` may read general register `reg` as a source. The value a
+// registration loads into r3 must not be consumed by another instruction
+// between the write that makes it and the setter call: replacing that
+// write with `li r3,0` would change the other use too.
+bool reads_register(std::uint32_t w, unsigned reg) {
+    const unsigned op = opcode(w), d = reg_d(w), a = reg_a(w), b = reg_b(w);
+    if (op == 16 || op == 18 || op == 19) return false;  // branches and calls have no GPR operands
+    if (op == 7 || op == 8 || op == 12 || op == 13 || op == 14 || op == 15) return a == reg;
+    if (op == 10 || op == 11) return a == reg;  // cmp/cmpi
+    if (op >= 32 && op <= 35) return a == reg;  // integer loads
+    if (op >= 36 && op <= 39) return d == reg || a == reg;  // integer stores
+    if (op == 40 || op == 41 || op == 42 || op == 43) return a == reg;  // halfword loads
+    if (op == 44 || op == 45) return d == reg || a == reg;  // halfword stores
+    if (op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29)) return d == reg || a == reg || b == reg;
+    if (op == 31) return d == reg || a == reg || b == reg;
+    return d == reg || a == reg || b == reg;
+}
+
 bool find_reg_constant_at_call(const Words& code, std::uint32_t call_site, unsigned reg, std::uint32_t& value,
                                std::uint32_t& patch_site) {
     std::uint32_t block_start = call_site;
@@ -355,6 +375,9 @@ bool find_reg_constant_at_call(const Words& code, std::uint32_t call_site, unsig
     for (std::uint32_t a = block_start; a < call_site; a += 4)
         step_constants(a, code.at(a), val, known, last_write);
     if (reg >= 32 || !known[reg] || last_write[reg] == 0) return false;
+    for (std::uint32_t a = last_write[reg] + 4; a < call_site; a += 4) {
+        if (reads_register(code.at(a), reg)) return false;
+    }
     value = val[reg];
     patch_site = last_write[reg];
     return true;
@@ -567,7 +590,7 @@ std::uint32_t find_gc_pad_queue_count(const std::vector<CodeRange>& text, std::u
         std::vector<std::pair<std::uint32_t, std::uint32_t>> calls;
         unsigned qcount_loads = 0;
         unsigned loaded = 32;
-        std::uint32_t restore_at = 0;
+        std::uint32_t load_at = 0, restore_at = 0;
         for (std::uint32_t a = start; a <= end; a += 4) {
             const std::uint32_t word = code.at(a);
             if (const std::uint32_t callee = bl_target(a, word)) {
@@ -576,18 +599,32 @@ std::uint32_t find_gc_pad_queue_count(const std::vector<CodeRange>& text, std::u
             }
             if (opcode(word) == 34 && (word & 0xFFFFu) == 3) {  // lbz rD, 3(rA)
                 ++qcount_loads;
+                load_at = a;
                 loaded = reg_d(word);
             }
         }
         if (calls.size() != 2 || calls[0].second != disable_irq || calls[1].second != restore_irq ||
-            qcount_loads != 1 || loaded >= 32 || !restore_at)
+            qcount_loads != 1 || loaded >= 32 || !restore_at || !load_at || load_at >= restore_at)
             return;
-        bool returns = loaded == 3;
-        for (std::uint32_t a = restore_at + 4; a <= end; a += 4) {
+        // Follow the loaded byte through OSRestoreInterrupts and the rest
+        // of the function to the return: an overwritten value or the
+        // volatile r3 destroyed by the call is not the queue count.
+        std::uint32_t holds = 1u << loaded;
+        for (std::uint32_t a = load_at + 4; a <= end; a += 4) {
+            const std::uint32_t word = code.at(a);
+            if (bl_target(a, word) != 0) {
+                // OSRestoreInterrupts may clobber r0 and r3..r12.
+                holds &= ~(1u | (0x3FFu << 3));
+                continue;
+            }
             unsigned dst = 0, src = 0;
-            if (is_mr(code.at(a), dst, src) && dst == 3 && src == loaded) returns = true;
+            const bool copy = is_mr(word, dst, src) && ((holds >> src) & 1u) != 0u;
+            for (unsigned reg = 0; reg < 32; ++reg) {
+                if (codescan::writes_register(word, reg)) holds &= ~(1u << reg);
+            }
+            if (copy) holds |= 1u << dst;
         }
-        if (returns) found.insert(start);
+        if ((holds >> 3) & 1u) found.insert(start);
     });
     return found.size() == 1 ? *found.begin() : 0;
 }
