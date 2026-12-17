@@ -43,6 +43,9 @@ struct VsdBuildCacheEntry {
 // builds as it shows in all.
 constexpr std::size_t kVsdBuildCacheMaxImages = 32;
 constexpr std::size_t kVsdBuildCacheMaxBuilds = 32;
+// The whole file, as the menu reads its own text files (wii/core/textfile.hpp):
+// images past it are left out, and mounted at every start.
+constexpr std::size_t kVsdBuildCacheMaxBytes = 256u << 10;
 
 // "<size>:<time>" of one file, for joining with "," into a stamp.
 std::string vsd_build_cache_file_stamp(unsigned long long size, unsigned long long modified);
@@ -54,7 +57,9 @@ const VsdBuildCacheEntry* find_vsd_build_cache(const std::vector<VsdBuildCacheEn
 
 // Entries that are not safe to read back (a place outside sd:/riftwii, a
 // code file path that climbs out of the card or is not named after a game,
-// too many of either) are left out. Empty when memory for the text ran out.
+// too many of either) are left out, and so are the last ones when the
+// file would grow past kVsdBuildCacheMaxBytes. Empty when memory for the
+// text ran out.
 std::string serialize_vsd_build_cache(const std::vector<VsdBuildCacheEntry>& entries);
 
 // The entries of a file serialize_vsd_build_cache wrote. Any line that is
