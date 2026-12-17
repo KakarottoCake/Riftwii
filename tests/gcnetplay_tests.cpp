@@ -402,7 +402,7 @@ int main() {
         }
         if (gc_net_due(&host, 0) || !gc_net_ready(&guest)) {
             unsigned size = gc_net_encode(&host, packet);
-            CHECK(packet[30] == host.sampled - host.ack);
+            CHECK((packet[30] & 31) == host.sampled - host.ack);
             // Drop one batch and retry on the worker's timeout.
             if (frame == 5) {
                 host.advertised = host.sampled;

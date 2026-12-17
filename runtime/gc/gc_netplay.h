@@ -60,8 +60,9 @@ struct gc_net_report {
     char message[32];
 };
 
-struct gc_net_link {
+    struct gc_net_link {
     uint32_t ip, port, first, seats, session;
+    uint32_t frame_mod;
     uint32_t received, ack, checkpoint, hash, verdict;
     struct gc_net_digest digest;
     struct gc_net_sample samples[GC_NET_WINDOW];
@@ -155,6 +156,7 @@ struct gc_netplay {
     uint32_t periodic, periodic_combined, periodic_ok, periodic_resolved;
     uint32_t periodic_active, periodic_paced, periodic_pushed;
     uint32_t periodic_sampled_for, periodic_sample_ok, periodic_start, periodic_handler;
+    uint32_t periodic_lead;
     /* Netplay's own short alarm keeps the network job moving while the
      * game's handler or a storage job keeps the periodic tick from running. */
     uint32_t poll_queued;

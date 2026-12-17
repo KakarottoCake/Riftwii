@@ -378,12 +378,17 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
     const int report = play->hash_frame > play->peer_verdict;
     gc_net_put_word(packet + 20, report ? play->hash_frame : 0);
     gc_net_put_word(packet + 24, report ? play->hash : play->compared);
-    packet[28] = play->role;
-    packet[29] = play->delay;
-    packet[30] = count;
-    packet[31] = 0;
+    /* Each of the header's last four bytes carries a few bits of the
+     * sender's update number in its high bits: four alive consoles' short
+     * names (role, delay, count, verdict) left them spare. */
+    const uint32_t frame = play->frame & 0x7FFFFu;
+    unsigned status = 0;
     if (play->compared && play->compared == play->hash_frame)
-        packet[31] = play->role == GC_NET_HOST && play->mismatch == play->hash_frame ? 2 : 1;
+        status = play->role == GC_NET_HOST && play->mismatch == play->hash_frame ? 2 : 1;
+    packet[28] = (uint8_t)((play->role & 3u) | ((frame & 0x3Fu) << 2));
+    packet[29] = (uint8_t)((play->delay & 15u) | (((frame >> 6) & 15u) << 4));
+    packet[30] = (uint8_t)((count & 31u) | (((frame >> 10) & 7u) << 5));
+    packet[31] = (uint8_t)((status & 3u) | (((frame >> 13) & 0x3Fu) << 2));
     if (report) {
         for (index = 0; index < 3; ++index) gc_net_put_word(packet + 32 + index * 4, play->report.own.random[index]);
         gc_net_put_word(packet + 44, play->report.own.inputs);
@@ -479,19 +484,23 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
     uint32_t first, ack, count, checkpoint, index = 0, offset = HEADER;
     if (size < HEADER || size > GC_NET_BYTES || gc_net_word(packet) != 0x52574241u ||
         packet[4] != 2 || packet[5] != GC_NET_INPUT || (uint32_t)packet[6] * 256 + packet[7] != size - 8 ||
-        gc_net_word(packet + 8) != (play->links ? peer->session : play->session) || packet[28] != 3 - play->role ||
-        packet[29] != play->delay || packet[31] > 2 || (packet[31] == 2 && play->role != GC_NET_GUEST)) return 0;
+        gc_net_word(packet + 8) != (play->links ? peer->session : play->session) ||
+        (packet[28] & 3u) != 3 - play->role || (packet[29] & 15u) != play->delay || (packet[31] & 3u) > 2 ||
+        ((packet[31] & 3u) == 2 && play->role != GC_NET_GUEST)) return 0;
+    const unsigned packet_status = packet[31] & 3u;
+    const uint32_t packet_frame = ((packet[28] >> 2) & 0x3Fu) | (((packet[29] >> 4) & 15u) << 6) |
+                                  (((packet[30] >> 5) & 7u) << 10) | (((packet[31] >> 2) & 0x3Fu) << 13);
     first = gc_net_word(packet + 12);
     ack = gc_net_word(packet + 16);
     checkpoint = gc_net_word(packet + 20);
-    count = packet[30];
+    count = packet[30] & 31u;
     if (!first || first > peer->received + 1 || count > GC_NET_BATCH || ack > gc_net_send_limit(play) ||
         first + count > play->frame + GC_NET_WINDOW || checkpoint > play->frame + GC_NET_WINDOW ||
         checkpoint % GC_NET_INTERVAL) return 0;
     uint32_t verdict = checkpoint ? checkpoint : gc_net_word(packet + 24);
     if (checkpoint) offset += CHECKPOINT_BYTES;
     if (size < offset || (!checkpoint && verdict > peer->checkpoint) ||
-        (packet[31] && (!verdict || verdict % GC_NET_INTERVAL || verdict > play->hash_frame))) return 0;
+        (packet_status && (!verdict || verdict % GC_NET_INTERVAL || verdict > play->hash_frame))) return 0;
     /* Decode to scratch: even a malformed final byte must not publish an ACK. */
     if (peer->received - (first - 1) >= GC_NET_WINDOW) return 0;
     gc_net_copy_sample(&sample, &peer->samples[SLOT(first - 1)]);
@@ -534,6 +543,7 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
         gc_net_copy_sample(&peer->samples[SLOT(first + index)], &decoded[index]);
         peer->received = first + index;
     }
+    peer->frame_mod = packet_frame;
     if (ack > peer->ack) peer->ack = ack;
     if (checkpoint > peer->checkpoint) {
         for (index = 0; index < 3; ++index) peer->digest.random[index] = gc_net_word(packet + 32 + index * 4);
@@ -545,9 +555,9 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
         peer->checkpoint = checkpoint;
         peer->hash = gc_net_word(packet + 24);
     }
-    if (packet[31] && verdict == peer->checkpoint) {
+    if (packet_status && verdict == peer->checkpoint) {
         peer->verdict = verdict;
-        if (packet[31] == 2 && verdict == play->hash_frame) play->mismatch = verdict;
+        if (packet_status == 2 && verdict == play->hash_frame) play->mismatch = verdict;
     }
     gc_net_collect(play);
     return 1;
