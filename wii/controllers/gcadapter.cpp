@@ -456,6 +456,28 @@ void ResetShared() {
 }
 
 // Why the menu leaves the adapter alone, or nullptr.
+// The start's USB work is over: a device list has come back, and the
+// adapter and each mapped USB pad have their reports flowing, or have
+// given up for now. Until then the driver is still opening devices (v5
+// settles a newly listed adapter first, GCAD_SETTLE_MS), and the menu's
+// first drive scan waits (GcAdapterMenuLooked).
+bool StartSettled() {
+    if (g_state == nullptr) return true;
+    const auto done = [](const gcad& g) {
+        return g.link == GCAD_LINK_POLL || g.link == GCAD_LINK_FAILED || g.link == GCAD_LINK_BUSY;
+    };
+    u32 level;
+    _CPU_ISR_Disable(level);
+    bool settled = g_state->listed != 0 &&
+                   (g_state->dev_id == GCAD_NO_DEVICE ? g_state->link == GCAD_LINK_NONE : done(*g_state));
+    for (unsigned i = 0; settled && g_state->peers != nullptr && i < GCAD_HID_PADS; ++i) {
+        const gcad& pad = g_state->peers[i];
+        if (pad.mapping && pad.dev_id != GCAD_NO_DEVICE && !done(pad)) settled = false;
+    }
+    _CPU_ISR_Restore(level);
+    return settled;
+}
+
 const char* MenuOff() {
     if (Settings().gc_adapter == "off" && Settings().usb_input != "on") return "USB controllers are off";
     // A Wii U's d2x cIOS never answered /dev/usb/hid with an adapter in
@@ -651,10 +673,14 @@ void GcAdapterMenuPads(GcAdapterView& out) {
         const u64 now = gettime();
         if (g_menu_failed || (g_menu_checked != 0 && diff_msec(g_menu_checked, now) < 2000)) return;
         g_menu_checked = now;
-        // Set on every way out of this look, the start included: the drive
-        // scan waiting for it then starts after the adapter's own start.
+        // Set on every way out of this look but a start, whose USB work goes
+        // on over the next frames (StartSettled, below): the drive scan
+        // waiting for the look then starts after all of it.
         struct LookOver {
-            ~LookOver() { g_menu_looked = true; }
+            bool started = false;
+            ~LookOver() {
+                if (!started) g_menu_looked = true;
+            }
         } look_over;
         if (const char* off = MenuOff()) {
             if (!g_menu_said_off) logf("GameCube adapter: not used in the menu: %s\n", off);
@@ -680,10 +706,12 @@ void GcAdapterMenuPads(GcAdapterView& out) {
             return;
         }
         g_menu_started = true;
+        look_over.started = true;
     }
     GcAdapterPoll(out);
     g_menu_view = out;
     g_menu_view_set = true;
+    if (g_menu_started && !g_menu_looked && StartSettled()) g_menu_looked = true;
 }
 
 bool GcAdapterMenuLastView(GcAdapterView& out) {

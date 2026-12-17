@@ -72,8 +72,10 @@ bool GcAdapterMenuLastView(GcAdapterView& out);
 // adapter plugged in during the scan, after a first look found none,
 // starts at the next look (every 2 s), as on any later rescan.
 void GcAdapterMenuAllowStart();
-// The menu's first look for the adapter since it was allowed is over
-// (started, not plugged in, turned off or failed), or the menu is over.
+// The menu's first look for the adapter since it was allowed is over (not
+// plugged in, turned off or failed; or started, once the adapter and its
+// mapped USB pads have their reports flowing or have given up for now),
+// or the menu is over.
 // For the menu thread, while the GUI thread looks.
 bool GcAdapterMenuLooked();
 // True when the menu was looking for the adapter up to its end and the
