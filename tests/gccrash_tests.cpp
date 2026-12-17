@@ -433,8 +433,8 @@ int main(int argc, char** argv) {
         record(trace, 2, 1, GC_TRACE_HID);  // not a LAN record: left out
         std::string text;
         EXPECT_TRUE(riftwii::describe_gc_lan(trace, text));
-        const auto first = text.find("10 s: sent 60, refused by the network 0");
-        const auto second = text.find("20 s: sent 120, refused by the network 120");
+        const auto first = text.find("10 s: sent 60, transmit drops 0");
+        const auto second = text.find("20 s: sent 120, transmit drops 120");
         EXPECT_TRUE(first != std::string::npos && second != std::string::npos && first < second);
         EXPECT_TRUE(text.find("received 5, turned away 0; last network error 0; adapter ready, socket closed") !=
                     std::string::npos);

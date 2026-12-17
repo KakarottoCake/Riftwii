@@ -59,7 +59,7 @@ bool describe_gc_lan(const std::vector<std::uint8_t>& trace, std::string& text) 
         char line[256];
         // A heartbeat is half a second.
         std::snprintf(line, sizeof(line),
-                      "%u s: sent %u, refused by the network %u, dropped while it was down %u; "
+                      "%u s: sent %u, transmit drops %u, dropped while it was down %u; "
                       "received %u, turned away %u; last network error %d; adapter %s, socket %s\n",
                       static_cast<unsigned>(r.beats / 2), static_cast<unsigned>(r.tx),
                       static_cast<unsigned>(r.tx_dropped), static_cast<unsigned>(r.down_drops),
