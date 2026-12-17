@@ -31,9 +31,13 @@ namespace riftwii::wii {
 // with them can turn them all off. main sets it before the Wii Remotes start.
 void UsbInputSetEnabled(bool on);
 
-// The menu's first drive scan is over: the drivers may start (their USB
-// traffic waits, as the adapter's does: GcAdapterMenuAllowStart).
+// The drivers may start in the menu (their start waits, as the adapter's
+// does: GcAdapterMenuAllowStart).
 void UsbInputMenuAllowStart();
+// Since they were allowed, they have started on the GUI thread, or they
+// will not (turned off in Settings, or the menu is over). For the menu
+// thread, while the GUI thread starts them.
+bool UsbInputMenuLooked();
 // The menu is over (a launch, or leaving): stops them for good.
 void UsbInputMenuEnd();
 // Stops them before an IOS reload; the menu starts them again after it.

@@ -65,8 +65,9 @@ An empty or non-storage-only device list is retried within that same budget;
 a drive appearing later gets only the time remaining. A Wii with no drive
 waits the whole budget at every start; Settings > Drives > Games on a USB
 drive set to *Don't look* (`usb_games = off`) skips the search, so Home's
-scan ends sooner and the GameCube adapter and USB controllers, which wait
-for it, start sooner.
+scan ends sooner, and the GameCube adapter and USB controllers start as
+Home opens instead of waiting for the scan (it waits for their first look
+instead, so their start meets none of its card reads).
 Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,
 instead of being retried and relabeled as a drive failure.

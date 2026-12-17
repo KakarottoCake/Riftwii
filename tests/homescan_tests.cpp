@@ -33,6 +33,7 @@ bool earlier_catalog_was_the_cards = true;
 bool fail_worker = false;
 bool worker_finished = false;
 bool play_during_usb_scan = false;
+bool controllers_looked = false;  // the menu's wait (SetDriveScanWait)
 int usb_limit_depth = 0;
 std::uint64_t listing_milliseconds = 0;
 int wads_listed = 0;
@@ -316,5 +317,31 @@ int main() {
     EXPECT(part.package_catalog.ready);
     EXPECT(part.package_catalog.files.size() == 2);
     EXPECT(usb_limit_depth == 0);
+
+    // The menu's wait (the controllers' first look, with no USB drive to
+    // read) holds the worker as a background download does, and only the
+    // worker: the request has already hidden the old parts.
+    const int starts_before_wait = worker_starts;
+    SetDriveScanWait([] { return controllers_looked; });
+    RequestDriveScan();
+    for (int frame = 0; frame < 3; ++frame) StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait);
+    EXPECT(!DriveScanDone());
+    EXPECT(!TakeSdScan(part));
+    controllers_looked = true;
+    StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait + 1);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part));
+    // Cleared, a scan starts at once again.
+    controllers_looked = false;
+    SetDriveScanWait(nullptr);
+    RequestDriveScan();
+    StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait + 2);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part));
     return failures == 0 ? 0 : 1;
 }

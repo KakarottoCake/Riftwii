@@ -6363,6 +6363,17 @@ static bool g_askAfterScan = false;
 // them.
 static bool g_renameAfterScan = false;
 
+// The scan's wait (SetDriveScanWait) when the controllers are allowed
+// before it: their first look is over, or a second has gone by (the GUI
+// thread held, say), after which the scan starts anyway; a card read that
+// fails as they start is tried again (sd_read).
+static u64 g_controllersAllowedAt = 0;
+static bool ControllersLooked()
+{
+	if (riftwii::wii::GcAdapterMenuLooked() && riftwii::wii::UsbInputMenuLooked()) return true;
+	return diff_msec(g_controllersAllowedAt, gettime()) >= 1000;
+}
+
 static void StartScan()
 {
 	g_networkScanDue = true;
@@ -6376,6 +6387,23 @@ static void StartScan()
 	// Mark the scan pending now, so old results and drive reads stay out.
 	// Home starts its worker once any background download has finished.
 	riftwii::wii::RequestDriveScan();
+	// With Games on a USB drive set to Don't look, the scan never uses
+	// libogc's USB: the GameCube adapter and the USB keyboard, mouse and
+	// pen tablet may start as Home opens, not after the scan (on a vWii
+	// with only the SD card, about 4 s sooner; 16 Dec 2026). The scan waits
+	// for their first look, so their start still meets none of its reads.
+	// Otherwise they wait for the scan (TakeUsbScanPart), whose USB drive
+	// reads they would meet.
+	if (riftwii::wii::Settings().usb_games == "off") {
+		const bool first = !riftwii::wii::GcAdapterMenuLooked() || !riftwii::wii::UsbInputMenuLooked();
+		riftwii::wii::GcAdapterMenuAllowStart();
+		riftwii::wii::UsbInputMenuAllowStart();
+		g_controllersAllowedAt = gettime();
+		riftwii::wii::SetDriveScanWait(ControllersLooked);
+		if (first) logf("Home: the GameCube adapter and USB controllers may start now (no USB drive to read); the scan starts after their first look\n");
+	} else {
+		riftwii::wii::SetDriveScanWait(nullptr);
+	}
 }
 
 // The SD card taken out and put back while Home runs (issue: the menu kept

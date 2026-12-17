@@ -64,10 +64,16 @@ void GcAdapterMenuPads(GcAdapterView& out);
 // What GcAdapterMenuPads gave last (false before it ever ran the
 // driver), for a problem report or the launch's log line.
 bool GcAdapterMenuLastView(GcAdapterView& out);
-// The menu's first drive scan is over: the adapter may start. Until then
-// it waits, so its USB traffic never meets the scan's first card reads
-// (a card read failed as the adapter started).
+// The adapter may start in the menu. Until then it waits, so its start
+// never meets the first drive scan's card reads (a card read failed as the
+// adapter started): the menu allows it once that scan is over, or before
+// the scan starts when there is no USB drive to read (Games on a USB
+// drive: Don't look), and the scan then waits for GcAdapterMenuLooked.
 void GcAdapterMenuAllowStart();
+// The menu's first look for the adapter since it was allowed is over
+// (started, not plugged in, turned off or failed), or the menu is over.
+// For the menu thread, while the GUI thread looks.
+bool GcAdapterMenuLooked();
 // True when the menu was looking for the adapter up to its end and the
 // USB list never had one: a launch on Automatic need not look again.
 bool GcAdapterMenuSawNone();

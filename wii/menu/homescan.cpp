@@ -36,6 +36,7 @@ bool g_prioritizePlay = false;
 // Only the menu thread requests and starts scans. Readers on other threads
 // use g_done under the lock, which is false while a request waits too.
 bool g_pending = false;
+bool (*g_wait)() = nullptr;  // SetDriveScanWait
 
 struct Lock {
     Lock() { LWP_MutexLock(g_lock); }
@@ -191,8 +192,11 @@ void PrioritizeDriveScanForPlay() {
     if (!g_done) g_prioritizePlay = true;
 }
 
+void SetDriveScanWait(bool (*ready)()) { g_wait = ready; }
+
 void StartDriveScan() {
     if (!g_pending || NetBackgroundBusy()) return;
+    if (g_wait && !g_wait()) return;
     // An emulator cover job may read either drive. Join only once it has
     // finished, before the scan can reset the volumes; Home keeps running.
     NetWaitForBackground();

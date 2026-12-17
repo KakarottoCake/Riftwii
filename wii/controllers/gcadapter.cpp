@@ -12,6 +12,7 @@
 #include <ogc/usb.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -112,6 +113,7 @@ unsigned g_op_count = 0;
 bool g_menu_started = false;   // the menu started the driver (not the test page)
 bool g_menu_ended = false;
 bool g_menu_allowed = false;  // GcAdapterMenuAllowStart
+std::atomic<bool> g_menu_looked{false};  // GcAdapterMenuLooked
 bool g_menu_failed = false;    // it would not start: not tried again
 bool g_menu_said_off = false;
 GcAdapterView g_menu_view;
@@ -649,6 +651,11 @@ void GcAdapterMenuPads(GcAdapterView& out) {
         const u64 now = gettime();
         if (g_menu_failed || (g_menu_checked != 0 && diff_msec(g_menu_checked, now) < 2000)) return;
         g_menu_checked = now;
+        // Set on every way out of this look, the start included: the drive
+        // scan waiting for it then starts after the adapter's own start.
+        struct LookOver {
+            ~LookOver() { g_menu_looked = true; }
+        } look_over;
         if (const char* off = MenuOff()) {
             if (!g_menu_said_off) logf("GameCube adapter: not used in the menu: %s\n", off);
             g_menu_said_off = true;
@@ -686,6 +693,10 @@ bool GcAdapterMenuLastView(GcAdapterView& out) {
 
 void GcAdapterMenuAllowStart() {
     g_menu_allowed = true;
+}
+
+bool GcAdapterMenuLooked() {
+    return g_menu_looked || g_menu_ended;
 }
 
 bool GcAdapterMenuSawNone() {

@@ -42,8 +42,13 @@ struct DriveScanPart {
 // Requests a look at both drives and clears the previous scan's parts at
 // once. A scan still running is waited for first. Menu thread only.
 void RequestDriveScan();
-// Starts the requested scan once the network's background job is done;
-// otherwise returns at once. Called from Home's loop and scan waits, on
+// Something a requested scan waits for before its thread starts, as it
+// waits for the network's background job (null: nothing). The menu sets
+// it when the controllers may start before the scan: their start then
+// never meets its first card reads. Menu thread only.
+void SetDriveScanWait(bool (*ready)());
+// Starts the requested scan once the network's background job is done
+// and the wait above is over; otherwise returns at once. Called from Home's loop and scan waits, on
 // the menu thread only, so the GUI keeps answering while a job finishes.
 void StartDriveScan();
 // Finish mounting and checking all pack sources, but defer the rest of the
