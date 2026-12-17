@@ -238,19 +238,25 @@ void ImportOpenShots() {
         std::string error;
         if (got > 0 && is_motion_file(g_frame, static_cast<std::size_t>(got))) {
             // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
-            if (!SaveMotion(path, g_frame, static_cast<std::size_t>(got))) break;  // the card: try again next time
+            // The card: kept for next time, and the screenshots after it
+            // still go (CodeRabbit on GitHub, 17 Dec).
+            if (!SaveMotion(path, g_frame, static_cast<std::size_t>(got))) continue;
             ISFS_Delete(path);
             ++done;
             continue;
         }
-        if (got < 0 || !parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
-            // Cut short by a power-off, or not ours: it would only fill the NAND.
-            // The NAND's own answer: a size it could not give (-1), or a read it refused.
-            if (got < 0)
-                logf("Screenshot: %s: unreadable (size %d, read %d); deleted\n", path, static_cast<int>(size),
-                     static_cast<int>(got));
-            else
-                logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
+        if (got < 0) {
+            // The NAND's own answer: a size it could not give, or a read it
+            // refused. Not yet known to be broken, so kept for next time
+            // (CodeRabbit on GitHub, 17 Dec); a shot cut short by a power-off
+            // never leaves part/ (DropUnfinishedShots).
+            logf("Screenshot: %s: can't be read now (size %d, read %d); kept for next time\n", path,
+                 static_cast<int>(size), static_cast<int>(got));
+            continue;
+        }
+        if (!parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
+            // Read, and not a picture of ours: it would only fill the NAND.
+            logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
             ISFS_Delete(path);
             ++dropped;
             continue;

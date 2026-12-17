@@ -1163,6 +1163,12 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), controls_set("/riivolution/pad/layout.txt"));
     model.packages[2].package.gc_layout = "../../other_1137/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // One the network copy can't keep (a name the card can't take) is
+    // skipped, not returned (CodeRabbit on GitHub, 17 Dec).
+    model.packages[2].package.gc_layout = "pad/lay:out.txt";
+    std::vector<std::string> skipped_net;
+    EXPECT_EQ(model.pack_gc_layout(&skipped_net), std::string(""));
+    EXPECT_EQ(skipped_net.size(), 1u);
     model.packages[2].path = "sd:/riivolution/truck/t.xml";
     model.packages[2].package.gc_layout = "/packs/t/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));

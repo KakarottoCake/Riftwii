@@ -472,7 +472,15 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         // A network layout's set has a folder of its own (riifs::copy_controls).
         if (!network) return device + resolved;
         std::string set_folder;
-        riifs::controls_set_folder(resolved, set_folder);  // `resolved` is a clean path under the root
+        // One the copy can't keep (a name the card can't take, or too long a
+        // path) is skipped like any other, so it can't hide a later pack's
+        // (CodeRabbit on GitHub, 17 Dec).
+        if (!riifs::controls_set_folder(resolved, set_folder)) {
+            if (skipped != nullptr)
+                skipped->push_back(p.path + ": its riftwii-layout \"" + named +
+                                   "\" can't be copied from the PC (a name the card can't take, or too long a path)");
+            continue;
+        }
         return device + set_folder + "/" + riifs::kControlsLayoutName;
     }
     return "";

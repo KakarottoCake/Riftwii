@@ -542,8 +542,11 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             bool applies = package.options.empty();
             for (const Option& o : package.options)
                 if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
-            std::string layout, gestures;
-            if (applies && chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
+            std::string layout, gestures, set_folder;
+            // A network layout the copy can't keep is skipped, as
+            // LaunchModel::pack_gc_layout skips it.
+            if (applies && chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures) &&
+                (root.empty() || riifs::controls_set_folder(layout, set_folder))) {
                 layout_found = true;
                 if (!root.empty()) controls = {root, layout, gestures};
             }
