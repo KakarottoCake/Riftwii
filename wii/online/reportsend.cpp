@@ -334,6 +334,9 @@ void add_gc_remotes(std::vector<ReportPart>& parts) {
         if (riftwii::describe_gc_usb_pads(trace, text)) {
             parts.push_back({std::string("USB controllers in the GameCube game (") + path + ")", text, true});
         }
+        if (riftwii::describe_gc_lan(trace, text)) {
+            parts.push_back({std::string("GameCube LAN play (") + path + ")", text, true});
+        }
         if (!riftwii::describe_gc_remotes(trace, text)) continue;
         parts.push_back({std::string("Wii Remotes in the GameCube game (") + path + ")", text, true});
         return;

@@ -34,6 +34,43 @@ bool describe_gc_usb_pads(const std::vector<std::uint8_t>& trace, std::string& t
     return !text.empty();
 }
 
+bool describe_gc_lan(const std::vector<std::uint8_t>& trace, std::string& text) {
+    text.clear();
+    struct LanRecord {
+        std::uint32_t seq, beats, tx, tx_dropped, rx, rx_refused, state, down_drops;
+        std::int32_t last_error;
+    };
+    // Trace sectors are untrusted: bound the scan and the record count.
+    std::vector<LanRecord> records;
+    for (std::size_t at = 0; at + 512 <= trace.size() && at < (2u << 20) && records.size() < 64; at += 512) {
+        const auto read = [&](unsigned index) {
+            const auto* p = trace.data() + at + index * 4;
+            return std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3];
+        };
+        if (read(GC_TR_MAGIC) != GC_TRACE_MAGIC || read(GC_TR_WHERE) != GC_TRACE_BBA) continue;
+        records.push_back({read(GC_TR_SEQ), read(GC_TR_BEATS), read(GC_TR_BBA_TX), read(GC_TR_BBA_TX_DROPPED),
+                           read(GC_TR_BBA_RX), read(GC_TR_BBA_RX_REFUSED), read(GC_TR_BBA_STATE),
+                           read(GC_TR_BBA_DOWN_DROPS), static_cast<std::int32_t>(read(GC_TR_BBA_LAST_ERROR))});
+    }
+    // The trace's last part goes round, so sector order isn't time order.
+    std::sort(records.begin(), records.end(),
+              [](const LanRecord& a, const LanRecord& b) { return a.seq < b.seq; });
+    for (const LanRecord& r : records) {
+        char line[256];
+        // A heartbeat is half a second.
+        std::snprintf(line, sizeof(line),
+                      "%u s: sent %u, refused by the network %u, dropped while it was down %u; "
+                      "received %u, turned away %u; last network error %d; adapter %s, socket %s\n",
+                      static_cast<unsigned>(r.beats / 2), static_cast<unsigned>(r.tx),
+                      static_cast<unsigned>(r.tx_dropped), static_cast<unsigned>(r.down_drops),
+                      static_cast<unsigned>(r.rx), static_cast<unsigned>(r.rx_refused),
+                      static_cast<int>(r.last_error), (r.state & 1u) ? "ready" : "not ready",
+                      (r.state & 2u) ? "open" : "closed");
+        text += line;
+    }
+    return !text.empty();
+}
+
 namespace {
 
 constexpr std::size_t kRecordBytes = 512;

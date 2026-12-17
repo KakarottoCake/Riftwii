@@ -417,6 +417,32 @@ int main(int argc, char** argv) {
         EXPECT_TRUE(text.find("054c:09cc") != std::string::npos);
         EXPECT_TRUE(gc_trace_allowed(0, GC_TRACE_HID));
     }
+    {
+        std::vector<std::uint8_t> trace(512 * 3);
+        record(trace, 0, 3, GC_TRACE_BBA);
+        put(trace, 0, GC_TR_BEATS, 40);
+        put(trace, 0, GC_TR_BBA_TX, 120);
+        put(trace, 0, GC_TR_BBA_TX_DROPPED, 120);
+        put(trace, 0, GC_TR_BBA_LAST_ERROR, static_cast<std::uint32_t>(-22));
+        put(trace, 0, GC_TR_BBA_STATE, 3);
+        record(trace, 1, 2, GC_TRACE_BBA);
+        put(trace, 1, GC_TR_BEATS, 20);
+        put(trace, 1, GC_TR_BBA_TX, 60);
+        put(trace, 1, GC_TR_BBA_RX, 5);
+        put(trace, 1, GC_TR_BBA_STATE, 1);
+        record(trace, 2, 1, GC_TRACE_HID);  // not a LAN record: left out
+        std::string text;
+        EXPECT_TRUE(riftwii::describe_gc_lan(trace, text));
+        const auto first = text.find("10 s: sent 60, refused by the network 0");
+        const auto second = text.find("20 s: sent 120, refused by the network 120");
+        EXPECT_TRUE(first != std::string::npos && second != std::string::npos && first < second);
+        EXPECT_TRUE(text.find("received 5, turned away 0; last network error 0; adapter ready, socket closed") !=
+                    std::string::npos);
+        EXPECT_TRUE(text.find("last network error -22; adapter ready, socket open") != std::string::npos);
+        EXPECT_TRUE(gc_trace_allowed(0, GC_TRACE_BBA));
+        std::vector<std::uint8_t> none(512);
+        EXPECT_TRUE(!riftwii::describe_gc_lan(none, text));
+    }
     test_flag_bits(argc > 1 ? argv[1] : ".");
     test_no_crash();
     test_crash_only_capture();
