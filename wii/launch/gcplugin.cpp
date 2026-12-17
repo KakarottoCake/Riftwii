@@ -721,14 +721,9 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return;
     }
 
-    int broadcast_on = 1;
-    if (net_setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_on, sizeof(broadcast_on)) < 0) {
-        logf("GameCube: Broadband Adapter socket could not enable broadcast; sent frames will be dropped.\n");
-        net_close(sock);
-        NetStop();
-        net_started = false;
-        return;
-    }
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS's socket options have no broadcast switch, so asking
+    // for one fails on a real Wii (Dolphin accepts it).
 
     sockaddr_in bind_addr{};
     bind_addr.sin_len = sizeof(bind_addr);
@@ -954,14 +949,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("Could not open the network connection for LAN play. Try again."));
     }
 
-    int broadcast_on = 1;
-    if (net_setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_on, sizeof(broadcast_on)) < 0) {
-        logf("GameCube: Broadband Adapter socket could not enable broadcast; sent frames will be dropped.\n");
-        net_close(sock);
-        NetStop();
-        net_started = false;
-        return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
-    }
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS's socket options have no broadcast switch, so asking
+    // for one fails on a real Wii (Dolphin accepts it), which stopped every
+    // LAN launch on real hardware.
     int rcvbuf = 32768;
     (void)net_setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
