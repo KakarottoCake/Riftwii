@@ -182,7 +182,10 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
         for (const GcLaunchContext& c : contexts)
             logf("GameCube controller layout: context \"%s\" plays %s%s\n", c.name.c_str(), describe(c).c_str(),
                  c.table.sticks_swapped ? ", the sticks trading jobs" : "");
-        gestures = load_gestures(layout, shape, pack_file);
+        // No pack layout read, no pack gestures: a network pack's folder can
+        // hold gestures from a copy that stopped before its layout
+        // (CodeRabbit on GitHub, 17 Dec).
+        gestures = load_gestures(layout, shape, have_pack ? pack_file : std::string());
     }
     return layout;
 }

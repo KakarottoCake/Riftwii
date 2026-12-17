@@ -469,9 +469,11 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
                                    "\" names the card's root, not a file");
             continue;
         }
-        // A network layout's set has a folder of its own, named for its path
-        // on the PC (riifs::copy_controls).
-        return network ? device + resolved + "/" + riifs::kControlsLayoutName : device + resolved;
+        // A network layout's set has a folder of its own (riifs::copy_controls).
+        if (!network) return device + resolved;
+        std::string set_folder;
+        riifs::controls_set_folder(resolved, set_folder);  // `resolved` is a clean path under the root
+        return device + set_folder + "/" + riifs::kControlsLayoutName;
     }
     return "";
 }

@@ -74,10 +74,16 @@ bool sync(Client& client, LocalStore& local, const std::string& local_root, cons
 // A network pack's controls: its layout file and the gestures it names, from
 // the `gestures` folder beside it (docs/CONTROLLER_OVERRIDE.md). They're kept
 // in a folder of their own, apart from the packs' patches and saves, each
-// layout's set in a folder named for its path on the PC: the layout as
-// <local_root><layout>/<kControlsLayoutName>, its gestures in the `gestures`
-// folder beside that.
+// layout's set in a folder of its own (controls_set_folder): the layout as
+// <local_root><set folder>/<kControlsLayoutName>, its gestures in the
+// `gestures` folder beside that.
 constexpr const char* kControlsLayoutName = "layout.txt";
+// The folder a layout's set is kept in, one level under the server's
+// controls folder: "/<the layout's file name>-<16 hex digits from its whole
+// path, case ignored>", so no set is ever inside another, whatever the PC's
+// folders become (CodeRabbit on GitHub, 17 Dec). False for a path outside
+// the PC's shared folder.
+bool controls_set_folder(const std::string& layout, std::string& folder);
 struct ControlsRequest {
     std::string layout;    // server path: "/layouts/x/layout.txt"
     std::string gestures;  // server path of the folder beside it: "/layouts/x/gestures"

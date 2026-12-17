@@ -57,9 +57,14 @@ public:
         }
         return free_;
     }
+    // Only "not there" is absent; a card that can't be read is an error
+    // (CodeRabbit on GitHub, 17 Dec).
     bool file_size(const std::string& path, std::uint64_t& size, bool& exists) override {
         struct stat st;
-        exists = stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+        errno = 0;
+        const bool found = stat(path.c_str(), &st) == 0;
+        if (!found && errno != ENOENT && errno != ENOTDIR) return false;
+        exists = found && S_ISREG(st.st_mode);
         size = exists ? static_cast<std::uint64_t>(st.st_size) : 0;
         return true;
     }
@@ -126,11 +131,12 @@ public:
     bool remove(const std::string& path) override {
         free_known_ = false;
         struct stat st;
-        if (stat(path.c_str(), &st) != 0) return true;
+        errno = 0;
+        if (stat(path.c_str(), &st) != 0) return errno == ENOENT || errno == ENOTDIR;
         if (!S_ISDIR(st.st_mode)) return unlink(path.c_str()) == 0;
         std::vector<riifs::LocalEntry> entries;
         bool exists = false;
-        list(path, entries, exists);
+        if (!list(path, entries, exists)) return false;
         for (const riifs::LocalEntry& e : entries) {
             if (!remove(path + "/" + e.name)) return false;
         }

@@ -4,6 +4,7 @@
 
 #include "riftwii/checkedalloc.hpp"
 
+#include <cstdio>
 #include <set>
 
 namespace riftwii::riifs {
@@ -370,6 +371,22 @@ bool write_whole(LocalStore& local, const std::string& path, const std::string& 
 }
 }  // namespace
 
+bool controls_set_folder(const std::string& layout, std::string& folder) {
+    std::string path;
+    if (!clean_path(layout, path) || path == "/") return false;
+    std::uint64_t hash = 14695981039346656037ull;  // FNV-1a
+    for (const char c : folded(path)) {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 1099511628211ull;
+    }
+    std::string base = path.substr(path.find_last_of('/') + 1);
+    if (base.size() > 48) base.resize(48);
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(hash));
+    folder = "/" + base + "-" + hex;
+    return true;
+}
+
 bool copy_controls(Client& client, LocalStore& local, const std::string& local_root, const ControlsRequest& request,
                    ControlsResult& result, std::string& error) {
     result = ControlsResult();
@@ -389,11 +406,12 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
                 std::to_string(request.layout_cap) + " bytes)";
         return false;
     }
-    // Each layout's set has a folder of its own, named for the layout's path
-    // on the PC (<root><layout>/layout.txt, <root><layout>/gestures/), so two
+    // Each layout's set has a folder of its own (controls_set_folder), so two
     // layouts beside one gestures folder on the PC never share a card copy
     // (CodeRabbit on GitHub, 17 Dec).
-    const std::string set = root + layout;
+    std::string folder;
+    controls_set_folder(layout, folder);
+    const std::string set = root + folder;
     const std::string set_layout = set + "/" + kControlsLayoutName;
     // A set goes layout first: if that can't be removed, the rest stays as
     // it was, whole; once it's gone, no launch reads what's left (CodeRabbit
