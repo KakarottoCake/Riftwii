@@ -3978,7 +3978,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         if (extras.wiinet.active) set_wiinet_music(extras.wiinet, layout.fst);
     }
     if (wiinet.active && !extras.wiinet.active) {
-        error = "Wii netplay could not set up controller sync for this game.";
+        error = "This game can't be played online.";
         return false;
     }
     if (pad_reset && (!extras.pad.active || extras.pad.restart_os == 0)) {
@@ -4320,7 +4320,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     install_game_extras(extras);
     if (wiinet.active && !extras.wiinet.active) {
-        error = "Wii netplay could not install controller sync for this game.";
+        error = "This game can't be played online.";
         return false;
     }
     if (!options.ctgpr) {
