@@ -558,6 +558,42 @@ void test_finder_patterns() {
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
+void test_music_reads() {
+    rt_wnet_state state{};
+    constexpr uint32_t title = 0x3ea70000u;
+    constexpr uint32_t opening = 0x3cf71000u;
+    assert(!wnet_music_read(&state, title, 64u));
+    state.music[0] = {title, 0x30000u};
+    state.music[1] = {opening, 0x8000u};
+    state.music_count = 2u;
+
+    // A refill from the previous song may overlap the next song's first read.
+    assert(wnet_music_read(&state, opening, 64u));
+    assert(wnet_music_read(&state, title + 0x1000u, 0x4000u));
+    assert(wnet_music_read(&state, opening + 0x1000u, 0x4000u));
+    assert(!wnet_music_read(&state, opening + 0x1001u, 0x4000u));
+    assert(!wnet_music_read(&state, opening + 0x2000u, 32u));
+    assert(!wnet_music_read(&state, title - 1u, 32u));
+    assert(!wnet_music_read(&state, title, 0u));
+    assert(!wnet_music_read(&state, title, UINT32_MAX));
+    assert(!wnet_music_read(&state, UINT32_MAX, 32u));
+}
+
+void test_interrupt_restore() {
+    constexpr uint32_t floating_point = 0x2000u;
+    constexpr uint32_t interrupts = 0x8000u;
+    constexpr uint32_t other_bits = 0x1032u;
+
+    // The game lost its floating-point registers to another thread during the wait.
+    const uint32_t before = other_bits | interrupts | floating_point;
+    const uint32_t after = other_bits | interrupts;
+    assert(wnet_restore_interrupt_bit(after, before) == after);
+    assert(wnet_restore_interrupt_bit(after, before & ~interrupts) == other_bits);
+
+    // A callback acquired the registers with interrupts masked. Keep that change too.
+    assert(wnet_restore_interrupt_bit(other_bits | floating_point, interrupts) == before);
+}
+
 void test_virtual_clock() {
     constexpr uint32_t ticks_per_frame = 1012500u; /* 60750000 / 60 */
     constexpr uint32_t step = ticks_per_frame / 256u;
@@ -641,6 +677,8 @@ int main() {
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_music_reads();
+    test_interrupt_restore();
     test_virtual_clock();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;

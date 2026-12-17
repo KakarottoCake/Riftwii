@@ -10,6 +10,7 @@
 #include "riftwii/codeledger.hpp"
 #include "riftwii/netplaypacks.hpp"
 #include "riftwii/dol.hpp"
+#include "riftwii/fst.hpp"
 #include "riftwii/patch.hpp"
 
 #include "portmap.hpp"
@@ -97,6 +98,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
                       WiinetHook& out, std::string& why, const BlobHookPlacement& placement = {});
 
+void set_wiinet_music(const WiinetHook& hook, const Fst& fst);
 bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 
 #include "i18n.hpp"
 #include "log.hpp"
@@ -705,6 +706,24 @@ void close_wiinet_session(WiinetSession& session) {
         session.socket = -1;
     }
     session.active = false;
+}
+
+void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
+    auto* state = reinterpret_cast<rt_wnet_state*>(hook.state_base);
+    for (const FstEntry& file : fst.entries()) {
+        if (file.is_directory || file.name.size() < 6 ||
+            strcasecmp(file.name.c_str() + file.name.size() - 6, ".brstm") != 0) continue;
+        if (!file.size || file.size > UINT32_MAX - 31u || (file.offset & 3u) || file.offset / 4 > UINT32_MAX) continue;
+        if (state->music_count == RT_WNET_MUSIC_SPANS) {
+            logf("Wii netplay: the remaining music files will wait with game loads because the list is full.\n");
+            break;
+        }
+        auto& span = state->music[state->music_count++];
+        span.start_word = static_cast<std::uint32_t>(file.offset / 4);
+        span.bytes = (file.size + 31u) & ~31u;
+    }
+    DCFlushRange(state, hook.state_bytes);
+    logf("Wii netplay: %u music files can play without waiting for the other console.\n", state->music_count);
 }
 
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,

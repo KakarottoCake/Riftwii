@@ -89,6 +89,13 @@ struct rt_wnet_di_slot {
     uint32_t done_frame;
 };
 
+struct wnet_music_span {
+    uint32_t start_word;
+    uint32_t bytes;
+};
+
+#define RT_WNET_MUSIC_SPANS 512u
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
     uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
@@ -168,7 +175,30 @@ struct rt_wnet_state {
      * the first live call starts it at the agreed seed. */
     uint32_t virtual_time_lo;
     uint32_t virtual_time_hi;
+    /* Filled by the loader from the final disc file table. Keep this last. */
+    uint32_t music_count;
+    struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
 };
+
+/* Music follows the sound hardware, not the controller gate. One extra
+ * refill must not count as the other console finishing a scene load. Wii
+ * disc offsets are in words; sizes and the last DMA block are in bytes. */
+static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t start_word, uint32_t bytes) {
+    if (bytes == 0u) return 0;
+    for (uint32_t index = 0; index < state->music_count; ++index) {
+        const struct wnet_music_span* span = &state->music[index];
+        if (start_word < span->start_word || bytes > span->bytes) continue;
+        if (start_word - span->start_word <= (span->bytes - bytes) / 4u) return 1;
+    }
+    return 0;
+}
+
+/* The scheduler can change floating-point ownership while IOS runs. Restore
+ * only external interrupts, never the old permission to use those registers. */
+#define RT_WNET_MSR_EE 0x8000u
+static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
+    return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
+}
 
 /* The game clock advances only when the game thread reads it, and the game
  * calls OSGetTime/OSGetTick in the same order on both consoles, so one fixed

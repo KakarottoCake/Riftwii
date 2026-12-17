@@ -3028,6 +3028,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  static_cast<unsigned long long>(header.fst_max_size));
         }
         overrides.push_back(std::move(fst_override));
+        if (wiinet.active) layout.fst = std::move(fst);
         logf("Virtual window: %u file(s) at 0x%llx-0x%llx, FST rewritten\n",
              static_cast<unsigned>(options.virtual_files.size() + options.relocations.size()),
              static_cast<unsigned long long>(kVirtualWindowStart), static_cast<unsigned long long>(window_cursor));
@@ -3969,6 +3970,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         logf("CTGP-R: none of RiftWii's in-game extras (GameCube adapter, screenshots, crash recorder)\n");
     } else {
         plan_game_extras(dol, extras_context, extras);
+        if (extras.wiinet.active) set_wiinet_music(extras.wiinet, layout.fst);
     }
     if (pad_reset && (!extras.pad.active || extras.pad.restart_os == 0)) {
         logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the adapter's "

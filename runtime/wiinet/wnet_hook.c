@@ -83,11 +83,17 @@ static int wnet_in_interrupt_context(void) {
 
 static uint32_t wnet_irq_off(void) {
     const uint32_t msr = wnet_msr();
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
+    __asm__ volatile("mtmsr %0" : : "r"(msr & ~RT_WNET_MSR_EE) : "memory");
     return msr;
 }
 
-static void wnet_irq_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
+static void wnet_irq_restore(uint32_t saved) {
+    const uint32_t current = wnet_msr();
+    const uint32_t restored = wnet_restore_interrupt_bit(current, saved);
+    if (restored != current) {
+        __asm__ volatile("mtmsr %0" : : "r"(restored) : "memory");
+    }
+}
 
 static void wnet_flush(const void* p, uint32_t len) {
     uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
@@ -114,7 +120,7 @@ static struct rt_wnet_state* wnet_st(const struct rt_wnet_context* c) {
 
 static void wnet_init_state(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     uint32_t* p = (uint32_t*)(void*)st;
-    const uint32_t words = (uint32_t)(sizeof(*st) / 4u);
+    const uint32_t words = (uint32_t)(offsetof(struct rt_wnet_state, music_count) / 4u);
     uint32_t i;
     struct wnet_seat_map map;
     for (i = 0u; i < words; ++i) p[i] = 0u;
@@ -167,7 +173,7 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     {
         const uint32_t msr = wnet_msr();
         int32_t result = -1000;
-        __asm__ volatile("mtmsr %0" : : "r"(msr | 0x8000u) : "memory");
+        if ((msr & RT_WNET_MSR_EE) == 0u) wnet_irq_restore(RT_WNET_MSR_EE);
         start = wnet_tb();
         while (!st->net_done) {
             if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
@@ -780,6 +786,9 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (args[1] != WNET_DI_READ_CMD || args[3] != 0x20u || args[4] == 0u || args[5] == 0u || args[6] == 0u) {
         return -1;
     }
+    if (!args[2] || (args[2] & 3u)) return -1;
+    const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
+    if (wnet_music_read(st, start_word, args[5])) return -1;
     msr = wnet_irq_off();
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         if (st->di_slots[i].state == 0u) {
