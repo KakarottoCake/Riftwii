@@ -2371,7 +2371,10 @@ static int32_t bbanet_sendto_buf(struct gc_rt_context* ctx, struct gc_bbanet_sta
     if (!bba_net_idle(ctx, net)) return GC_BBA_IOS_BUSY;
     for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)net->socket;
-    net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
+    /* No per-call flag: a real Wii's IOS refuses a send that carries flag 4
+     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
+     * socket was already made non-blocking with fcntl above. */
+    net->tx_params[1] = 0u;
     net->tx_params[2] = 1u;
     /* 8-byte address (length, family, port, IPv4): a real Wii refuses a
      * send labelled 16 bytes; Dolphin doesn't check. */
@@ -2724,7 +2727,8 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         }
         for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
         net->rx_params[0] = (uint32_t)net->socket;
-        net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
+        /* No per-call flag, as on sends; the socket already is non-blocking. */
+        net->rx_params[1] = 0u;
         for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
         net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
         for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
@@ -2915,7 +2919,8 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
     if (!bba_net_idle(ctx, net)) return;  /* a timed-out send still owns the request */
     for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
     net->rx_params[0] = (uint32_t)net->socket;
-    net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
+    /* No per-call flag, as on sends; the socket already is non-blocking. */
+    net->rx_params[1] = 0u;
     for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
     net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
     for (i = 0; i < 8u; ++i) net->vec[i] = 0u;

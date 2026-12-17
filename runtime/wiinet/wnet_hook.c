@@ -15,7 +15,6 @@ typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) ==
 
 #define WNET_IOS_RECVFROM 12u
 #define WNET_IOS_SENDTO 13u
-#define WNET_IOS_NONBLOCK 4u
 #define WNET_IOS_AF_INET 2u
 #define WNET_IOS_EAGAIN (-6)
 #define WNET_DI_READ_CMD 0x71u
@@ -210,7 +209,10 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
 
     for (i = 0u; i < 16u; ++i) st->tx_params[i] = 0u;
     st->tx_params[0] = (uint32_t)c->socket;
-    st->tx_params[1] = WNET_IOS_NONBLOCK;
+    /* No per-call flag: a real Wii's IOS refuses a send that carries flag 4
+     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
+     * loader already made the socket non-blocking with fcntl. */
+    st->tx_params[1] = 0u;
     st->tx_params[2] = 1u;
     /* A real Wii's IOS refuses a send whose address says 16 bytes (Dolphin
      * doesn't check): it takes its own 8-byte form, as libogc's bind and
@@ -285,7 +287,8 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
          * and buffers. No sender or receiver may reuse them until done. */
         if (!st->net_done) return;
         st->rx_params[0] = (uint32_t)c->socket;
-        st->rx_params[1] = WNET_IOS_NONBLOCK;
+        /* Same as sends: no per-call nonblocking flag, the socket already is. */
+        st->rx_params[1] = 0u;
         /* The sender's address comes back in the same 8-byte form. */
         st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
         st->rx_from[1] = 0u;
@@ -298,10 +301,14 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
 
         wnet_flush(st->rx_params, 8u);
         wnet_invalidate(st->rx_buf, WNET_MAX_PACKET_BYTES);
-        wnet_invalidate(st->rx_from, 32u);
+        /* Flush, not invalidate: IOS reads the length byte of the from
+         * buffer; invalidating would drop the CPU's write and leave 0 in
+         * RAM, and IOS never completes the receive. */
+        wnet_flush(st->rx_from, 32u);
         res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
         if (res == WNET_IOS_EAGAIN || res <= 0) break;
         wnet_invalidate(st->rx_buf, (uint32_t)res);
+        /* Drop stale lines now, before reading what IOS wrote. */
         wnet_invalidate(st->rx_from, 32u);
         if ((uint32_t)res <= WNET_MAX_PACKET_BYTES) {
             wnet_handle_rx_packet(c, st, (size_t)res);
