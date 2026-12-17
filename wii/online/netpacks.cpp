@@ -439,6 +439,14 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
 }
 
 namespace {
+// The PC's latest answer for one server file: whether it has it, and the
+// path as first spelled. Keyed by folded_path.
+struct Answer {
+    bool present = false;
+    std::string path;
+};
+using Answers = std::map<std::string, Answer>;
+
 // A server path with ASCII letters in lower case, as RiiFS compares them.
 std::string folded_path(std::string path) {
     for (char& c : path)
@@ -458,13 +466,13 @@ struct NetLayout {
 // reads them; the form may not be settled yet when the copy runs), each from
 // the gestures folder beside it: only those, so a pack's other files stay on
 // the PC. One the PC no longer has stays on the card (its path could be
-// another pack's save) but goes in `withdrawn`, so the shared set's is used
-// instead (SetWithdrawnPackFiles; CodeRabbit on GitHub, 17 Dec). The caller
-// clears the mark of every file the PC turns out to have.
+// another pack's save) and goes in `answers` as missing; the caller marks it
+// withdrawn, so the shared set's is used instead (SetWithdrawnPackFiles;
+// CodeRabbit on GitHub, 17 Dec).
 bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
                           const std::vector<NetLayout>& layouts, const std::string& game_id,
-                          const riifs::SyncOptions& options, riifs::SyncStats& stats,
-                          std::vector<std::string>& withdrawn, std::string& error) {
+                          const riifs::SyncOptions& options, riifs::SyncStats& stats, Answers& answers,
+                          std::string& error) {
     std::vector<riifs::SyncItem> items;
     std::set<std::string> named;
     for (const NetLayout& l : layouts) {
@@ -480,14 +488,41 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     }
     // One at a time, to know which the PC lacks.
     for (const riifs::SyncItem& item : items) {
+        // One the copy before already found on the PC is on the card as the
+        // PC has it; copying it again under another spelling could replace an
+        // ordinary patch's file that shares its card name.
+        const auto seen = answers.find(folded_path(item.path));
+        if (seen != answers.end() && seen->second.present) continue;
         const std::uint32_t missing = stats.missing;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
-        const std::string path = "sd:" + root + item.path;
-        if (stats.missing != missing &&
-            std::find(withdrawn.begin(), withdrawn.end(), path) == withdrawn.end())
-            withdrawn.push_back(path);
+        if (stats.missing != missing) answers[folded_path(item.path)] = {false, item.path};
     }
     return true;
+}
+
+// Brings the withdrawn marks under `root` in line with the PC's latest answer
+// for each file: one it has (whichever pass checked it, an ordinary patch's
+// included) loses its mark; one it lacks gains one. A file not asked about
+// keeps its mark as it was. Case is ignored, as on the card.
+void apply_answers(const std::string& root, const Answers& answers, std::vector<std::string>& withdrawn) {
+    const std::string prefix = "sd:" + root;
+    const auto answer_for = [&](const std::string& w) -> const Answer* {
+        if (w.size() < prefix.size() || folded_path(w.substr(0, prefix.size())) != folded_path(prefix)) return nullptr;
+        const auto it = answers.find(folded_path(w.substr(prefix.size())));
+        return it == answers.end() ? nullptr : &it->second;
+    };
+    withdrawn.erase(std::remove_if(withdrawn.begin(), withdrawn.end(),
+                                   [&](const std::string& w) {
+                                       const Answer* a = answer_for(w);
+                                       return a != nullptr && a->present;
+                                   }),
+                    withdrawn.end());
+    for (const auto& a : answers) {
+        if (a.second.present) continue;
+        const bool marked = std::any_of(withdrawn.begin(), withdrawn.end(),
+                                        [&](const std::string& w) { return answer_for(w) == &a.second; });
+        if (!marked) withdrawn.push_back(prefix + a.second.path);
+    }
 }
 }  // namespace
 
@@ -609,9 +644,9 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         options.force = force;
         options.keep = keep[entry.first];
         u64 last = gettime();
-        std::set<std::string> checked;  // every server file this copy checked, folded
+        Answers answers;  // the PC's latest answer per file, from every pass
         options.progress = [&](const riifs::SyncStats& s, const std::string& current) {
-            checked.insert(folded_path(current));
+            answers[folded_path(current)] = {true, current};
             const u64 now = gettime();
             if (ticks_to_millisecs(diff_ticks(last, now)) >= 2000) {
                 last = now;
@@ -620,24 +655,18 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             return true;
         };
         riifs::SyncStats stats;
-        if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
-            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, withdrawn,
-                                  error)) {
+        const bool copied =
+            riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) &&
+            sync_layout_gestures(client, card, entry.first, layouts[entry.first], disc.id, options, stats, answers,
+                                 error);
+        // What the PC answered stands even when a later file failed: a
+        // gesture seeded inside a new save folder isn't checked again next
+        // time (CodeRabbit on GitHub, 17 Dec).
+        apply_answers(entry.first, answers, withdrawn);
+        if (!copied) {
             ok = false;
             break;
         }
-        // A file this copy found on the PC isn't withdrawn, whichever pass
-        // checked it: a gesture inside a kept save folder is checked only
-        // while seeding that save, and an ordinary patch can bring a gesture
-        // back (CodeRabbit on GitHub, 17 Dec). A gesture the PC lacks never
-        // reaches the progress callback, so its new mark stays.
-        const std::string prefix = "sd:" + entry.first;
-        withdrawn.erase(std::remove_if(withdrawn.begin(), withdrawn.end(),
-                                       [&](const std::string& w) {
-                                           return w.compare(0, prefix.size(), prefix) == 0 &&
-                                                  checked.count(folded_path(w.substr(prefix.size()))) != 0;
-                                       }),
-                        withdrawn.end());
         client.goodbye();
         logf("RiiFS: %s: %u file(s) checked, %u copied (%s), %u removed, %u missing on the PC\n",
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,

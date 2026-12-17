@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <strings.h>
 #include <vector>
 
 #include "log.hpp"
@@ -105,7 +106,9 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
         bool read = false;
         if (!pack_dir.empty()) {
             path = pack_dir + "gestures/" + name + ".txt";
-            if (std::find(g_withdrawn.begin(), g_withdrawn.end(), path) != g_withdrawn.end())
+            // The card ignores case, and the mark keeps the first pack's spelling.
+            if (std::any_of(g_withdrawn.begin(), g_withdrawn.end(),
+                            [&](const std::string& w) { return strcasecmp(w.c_str(), path.c_str()) == 0; }))
                 logf("GameCube controller layout: gesture \"%s\": the PC no longer has %s; the shared one is used\n",
                      name.c_str(), path.c_str());
             else
