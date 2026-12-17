@@ -32,6 +32,8 @@ class LocalStore {
 public:
     virtual ~LocalStore() = default;
     virtual bool file_size(const std::string& path, std::uint64_t& size, bool& exists) = 0;
+    // A folder that isn't there is true with `exists` false; false only for
+    // one that is there but can't be read (the copy then fails).
     virtual bool list(const std::string& dir, std::vector<LocalEntry>& out, bool& exists) = 0;
     virtual bool make_dirs(const std::string& dir) = 0;       // with parents; fine when present
     virtual bool begin_file(const std::string& path) = 0;     // create or truncate
