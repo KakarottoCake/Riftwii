@@ -900,15 +900,6 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     wnet_release_stale_di(c, st);
 }
 
-static int wnet_is_game_thread(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
-    uint32_t cur_ctx, cur_thread;
-    if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u || !st->initialized || !st->gate_started) return 0;
-    if (st->in_wnet || st->in_sampler || (wnet_msr() & 0x8000u) == 0u) return 0;
-    cur_ctx = *(const volatile uint32_t*)(uintptr_t)0x800000D4u;
-    cur_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
-    return cur_thread != 0u && cur_thread == st->main_thread && cur_ctx == cur_thread;
-}
-
 /* No gate for 4 retraces and the main thread asleep: it waits inside a load
  * (a synchronous read, or a loader thread that waits for one), at the same
  * point of its code on every console, and no update comes until the read
@@ -947,18 +938,6 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->in_wnet = 0u;
 }
 
-/* The game's time past the seed: frame time. Only reads that could wait for
- * the retrace count: interrupts on (the retrace moves in an interrupt; Mario
- * Party 8's main loop keeps them off), not inside an interrupt's callback, and
- * not while the gate itself is running (the network wait unmasks interrupts). */
-static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    if (!st->in_wnet && !st->in_sampler && (wnet_msr() & RT_WNET_MSR_EE) && !wnet_in_interrupt_context() &&
-        wnet_clock_read_updates(&st->clock_reads)) {
-        wnet_spin_update(c, st);
-    }
-    return wnet_frame_time(st->cur_frame, c->ticks_per_frame);
-}
-
 /* The game's clock past the seed, or 0 (the real clock) for a read that
  * isn't shared. Before the first update there is no agreed frame yet, but
  * games seed their random numbers from the clock while they start (Wii
@@ -971,7 +950,8 @@ static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state*
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
-    uint32_t th, *reads, n = 0u, msr;
+    uint32_t th, *reads, n = 0u, steps = 0u, msr;
+    uint64_t t = 0u;
     wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
@@ -986,21 +966,29 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
      * counting the read. */
     msr = wnet_irq_off();
     reads = wnet_pre_clock_reads(st->pre_clock, th, !st->gate_started);
-    if (reads != 0 && (!st->gate_started || th != st->main_thread)) n = ++*reads;
+    if (reads != 0) {
+        steps = *reads;
+        if (!st->gate_started || th != st->main_thread) n = steps = ++*reads;
+    }
     wnet_irq_restore(msr);
-    if (!st->gate_started) {
-        if (reads == 0) return 0;
-        *out = wnet_pre_gate_time(n, c->ticks_per_frame);
-        return 1;
+    if (st->gate_started) {
+        /* The game thread, outside the gate itself (the network wait
+         * unmasks interrupts): its reads count toward an update. The checks
+         * above already keep out reads that couldn't wait for the retrace:
+         * interrupts off (the retrace moves in an interrupt; Mario Party 8's
+         * main loop keeps them off) and an interrupt's callback. */
+        if (st->initialized && !st->in_wnet && th == st->main_thread) {
+            if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
+        } else if (n == 0u || !st->initialized) {
+            return 0;
+        }
+        /* Another thread still steps once per read, so a thread that waits
+         * on the clock while the game thread waits on it gets there. */
+        t = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+    } else if (reads == 0) {
+        return 0;
     }
-    if (wnet_is_game_thread(c, st)) {
-        *out = (reads != 0 ? wnet_pre_gate_time(*reads, c->ticks_per_frame) : 0u) + wnet_game_clock(c, st);
-        return 1;
-    }
-    if (n == 0u || !st->initialized) return 0;
-    /* Still a step per read, so a thread that waits on the clock while the
-     * game thread waits on it gets there. */
-    *out = wnet_pre_gate_time(n, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+    *out = wnet_pre_gate_time(steps, c->ticks_per_frame) + t;
     return 1;
 }
 
