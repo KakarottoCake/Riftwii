@@ -114,6 +114,12 @@ struct wnet_music_span {
 
 #define RT_WNET_MUSIC_SPANS 512u
 
+#define WNET_PRE_CLOCK_SLOTS 8u
+struct wnet_pre_clock {
+    uint32_t thread; /* OSThread address, 0 for a free slot */
+    uint32_t reads;
+};
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
     uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
@@ -191,6 +197,12 @@ struct rt_wnet_state {
     uint32_t clock_reads;      /* game-thread clock reads since the last update */
     uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
     uint32_t spin_last_frame;  /* the frame of the latest one */
+    /* Clock reads before the first update, one count per thread (kept
+     * through wnet_init_state): each read moves that thread's clock one fixed
+     * step, so how the threads take turns can't change what any of them
+     * sees. After the first update a thread listed here keeps the shared
+     * clock, from where its count left it. */
+    struct wnet_pre_clock pre_clock[WNET_PRE_CLOCK_SLOTS];
     struct wnet_ckpt previous_local_ckpt;
     struct wnet_ckpt next_peer_ckpt;
     /* Filled by the loader from the final disc file table. Keep this last. */
@@ -271,6 +283,29 @@ static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t sav
 static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
     const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
     return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+}
+
+/* A thread's clock past the seed after `reads` of its own reads before the
+ * first update: 1/256 of a frame each, the same on every console. */
+/* The start-up read count of `thread`, adding it when `add` and a slot is
+ * free; 0 when it isn't listed (a thread that never read the clock before
+ * the first update, or every slot taken: it keeps the real clock). */
+static inline uint32_t* wnet_pre_clock_reads(struct wnet_pre_clock* slots, uint32_t thread, int add) {
+    uint32_t i;
+    for (i = 0u; i < WNET_PRE_CLOCK_SLOTS; ++i) {
+        if (slots[i].thread == thread) return &slots[i].reads;
+        if (slots[i].thread == 0u) {
+            if (!add) return 0;
+            slots[i].thread = thread;
+            return &slots[i].reads;
+        }
+    }
+    return 0;
+}
+
+static inline uint64_t wnet_pre_gate_time(uint32_t reads, uint32_t ticks_per_frame) {
+    const uint32_t step = ticks_per_frame >= 256u ? ticks_per_frame / 256u : 1u;
+    return (uint64_t)reads * step;
 }
 
 /* Frame time, ticks past the seed: a TV refresh is 1001/60000 s (59.94 Hz),

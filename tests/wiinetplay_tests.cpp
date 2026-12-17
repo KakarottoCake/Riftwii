@@ -52,6 +52,30 @@ void test_clock_spin_and_frame_time() {
         const uint64_t us = wnet_frame_time(f, 1012500u) * 1000000u / 60750000u;
         assert(us >= 16683ull * f);
     }
+
+    // Before the first update each main-thread read is 1/256 of a frame, so
+    // a game's start-up seed is the same on both consoles and the clock never
+    // runs backwards into the frame time that follows.
+    assert(wnet_pre_gate_time(0, 1012500u) == 0u);
+    assert(wnet_pre_gate_time(1, 1012500u) == 3955u);
+    assert(wnet_pre_gate_time(256, 1012500u) <= 1012500u);
+    assert(wnet_pre_gate_time(0xFFFFFFFFu, 1012500u) == 3955ull * 0xFFFFFFFFull);  // no overflow
+    assert(wnet_pre_gate_time(3, 100u) == 3u);
+
+    // Each thread keeps its own start-up count, so the order threads read in
+    // can't change what one of them sees; a thread that never read before
+    // the first update (or with every slot taken) isn't listed.
+    struct wnet_pre_clock slots[WNET_PRE_CLOCK_SLOTS] = {};
+    uint32_t* a = wnet_pre_clock_reads(slots, 0x80500000u, 1);
+    uint32_t* b = wnet_pre_clock_reads(slots, 0x80600000u, 1);
+    assert(a != nullptr && b != nullptr && a != b);
+    ++*a; ++*a; ++*b;
+    assert(*wnet_pre_clock_reads(slots, 0x80500000u, 0) == 2u);
+    assert(*wnet_pre_clock_reads(slots, 0x80600000u, 1) == 1u);
+    assert(wnet_pre_clock_reads(slots, 0x80700000u, 0) == nullptr);
+    for (uint32_t t = 2; t < WNET_PRE_CLOCK_SLOTS; ++t) assert(wnet_pre_clock_reads(slots, 0x80700000u + t, 1) != nullptr);
+    assert(wnet_pre_clock_reads(slots, 0x80800000u, 1) == nullptr);
+    assert(*wnet_pre_clock_reads(slots, 0x80500000u, 0) == 2u);
 }
 
 void test_setup_config() {

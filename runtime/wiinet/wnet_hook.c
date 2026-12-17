@@ -124,7 +124,11 @@ static void wnet_init_state(const struct rt_wnet_context* c, struct rt_wnet_stat
     uint32_t i;
     struct wnet_seat_map map;
     for (i = 0u; i < words; ++i) {
-        if (i != offsetof(struct rt_wnet_state, in_wnet) / 4u) p[i] = 0u;
+        if (i != offsetof(struct rt_wnet_state, in_wnet) / 4u &&
+            (i < offsetof(struct rt_wnet_state, pre_clock) / 4u ||
+             i >= (offsetof(struct rt_wnet_state, pre_clock) + sizeof st->pre_clock) / 4u)) {
+            p[i] = 0u;
+        }
     }
     st->net_done = 1u;
     (void)wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start);
@@ -928,18 +932,49 @@ static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state*
     return wnet_frame_time(st->cur_frame, c->ticks_per_frame);
 }
 
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
+/* The game's clock past the seed, or 0 (the real clock) for a read that
+ * isn't shared. Before the first update there is no agreed frame yet, but
+ * games seed their random numbers from the clock while they start (Wii
+ * Sports on its first thread, New Super Mario Bros. Wii on the game thread
+ * main() starts): every thread gets one fixed step (1/256 of a frame) per
+ * read of its own, the same sequence on every console. After it, a thread
+ * that read then stays on the shared clock: its start-up steps plus frame
+ * time, and only the game thread's reads count toward an update. Interrupts
+ * and other threads keep the real clock. */
+static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
+    uint32_t th, *reads;
     wnet_release_stale_di(c, st);
-    if (!wnet_is_game_thread(c, st) || out == 0) return 0;
-    *out = wnet_clock_seed(c) + wnet_game_clock(c, st);
+    if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
+    th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+    if (st->in_wnet || st->in_sampler || (wnet_msr() & RT_WNET_MSR_EE) == 0u || wnet_in_interrupt_context()) {
+        return 0;
+    }
+    reads = wnet_pre_clock_reads(st->pre_clock, th, !st->gate_started);
+    if (!st->gate_started) {
+        if (reads == 0) return 0;
+        *out = wnet_pre_gate_time(++*reads, c->ticks_per_frame);
+        return 1;
+    }
+    if (wnet_is_game_thread(c, st)) {
+        *out = (reads != 0 ? wnet_pre_gate_time(*reads, c->ticks_per_frame) : 0u) + wnet_game_clock(c, st);
+        return 1;
+    }
+    if (reads == 0 || !st->initialized) return 0;
+    *out = wnet_pre_gate_time(*reads, c->ticks_per_frame) + wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+    return 1;
+}
+
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
+    uint64_t t;
+    if (out == 0 || !wnet_clock_value(c, &t)) return 0;
+    *out = wnet_clock_seed(c) + t;
     return 1;
 }
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
-    struct rt_wnet_state* st = wnet_st(c);
-    wnet_release_stale_di(c, st);
-    if (!wnet_is_game_thread(c, st) || out == 0) return 0;
-    *out = c->clock_seed_lo + (uint32_t)wnet_game_clock(c, st);
+    uint64_t t;
+    if (out == 0 || !wnet_clock_value(c, &t)) return 0;
+    *out = c->clock_seed_lo + (uint32_t)t;
     return 1;
 }

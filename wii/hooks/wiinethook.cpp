@@ -473,14 +473,14 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     peer_addr.sin_port = htons(cfg.peer_port);
     peer_addr.sin_addr.s_addr = htonl(cfg.peer_ip);
 
-    /* Wii games read OSGetTime as the timebase count since power-on, not the
-     * loader's calendar epoch: Mario Kart Wii's animation/timing code feeds
-     * it into a 64-bit float and overflows on epoch-sized values. Both
-     * consoles start the shared clock at the host's seed: under 2^31 ticks
-     * (about 35 seconds after power-on), yet different each session, so a
-     * game that seeds its random numbers from the clock doesn't replay the
-     * same ones every time. The guest takes the host's value. */
-    const std::uint64_t host_seed = gettime() & 0x7FFFFFFFull;
+    /* Both consoles start the shared clock at the host's full clock, so it
+     * differs each session (a game that seeds its random numbers from the
+     * clock doesn't replay the same ones every time) and stays the size of
+     * the real clock every other read sees. A small value made the shared
+     * clock jump back from the real one, and games that remember their
+     * first read (Excite Truck's KERNEL_GetTimeMs) then crashed. The guest
+     * takes the host's value. */
+    const std::uint64_t host_seed = gettime();
     std::uint8_t agreed_flags =
         (cfg.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) | (cfg.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) |
         (cfg.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
