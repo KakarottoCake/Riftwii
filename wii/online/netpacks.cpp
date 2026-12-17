@@ -472,11 +472,16 @@ bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const 
     }
     // One at a time, to know which the PC lacks.
     for (const riifs::SyncItem& item : items) {
-        const std::uint32_t missing = stats.missing;
+        const std::uint32_t missing = stats.missing, checked = stats.checked;
         if (!riifs::sync(client, card, "sd:" + root, {item}, options, stats, error)) return false;
+        // Only a check with the PC changes the mark: one inside a kept save
+        // folder isn't checked at all (CodeRabbit on GitHub, 17 Dec).
         const std::string path = "sd:" + root + item.path;
-        withdrawn.erase(std::remove(withdrawn.begin(), withdrawn.end(), path), withdrawn.end());
-        if (stats.missing != missing) withdrawn.push_back(path);
+        if (stats.missing != missing) {
+            if (std::find(withdrawn.begin(), withdrawn.end(), path) == withdrawn.end()) withdrawn.push_back(path);
+        } else if (stats.checked != checked) {
+            withdrawn.erase(std::remove(withdrawn.begin(), withdrawn.end(), path), withdrawn.end());
+        }
     }
     return true;
 }
