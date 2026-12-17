@@ -22,6 +22,7 @@
 #include "log.hpp"
 #include "loadersettings.hpp"
 #include "netsock.hpp"
+#include "padlayoutstore.hpp"
 #include "textfile.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_sync.hpp"
@@ -436,12 +437,45 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
     return "Network packs: " + std::to_string(packs) + " from " + std::to_string(reached) + " PC(s)";
 }
 
+namespace {
+// A network pack's chosen layout and the gestures folder beside it, as the
+// server names them.
+struct NetLayout {
+    std::string file;
+    std::string gestures;
+};
+
+// The gestures each copied layout names (PadLayoutGestureNames, with the
+// player's own layout over it, as the launch reads them), each from the
+// gestures folder beside it: only those, so a pack's other files stay on the
+// PC. A gesture the PC doesn't have comes from the shared set instead.
+bool sync_layout_gestures(riifs::Client& client, riifs::LocalStore& card, const std::string& root,
+                          const std::vector<NetLayout>& layouts, const LaunchExtras& extras,
+                          const riifs::SyncOptions& options, riifs::SyncStats& stats, std::string& error) {
+    std::vector<riifs::SyncItem> items;
+    for (const NetLayout& l : layouts) {
+        for (const std::string& name :
+             PadLayoutGestureNames(extras.game_id, extras.gc_standin_shape(), "sd:" + root + l.file)) {
+            riifs::SyncItem item;
+            item.path = l.gestures + "/" + name + ".txt";
+            item.keep_missing = true;
+            items.push_back(item);
+        }
+    }
+    if (items.empty()) return true;
+    return riifs::sync(client, card, "sd:" + root, items, options, stats, error);
+}
+}  // namespace
+
 bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const DiscProbe& probe,
                          std::vector<std::string>& warnings, std::string& error) {
     // What each server must provide: the chosen options' files, as the
     // server names them. The save folders are the card's, never replaced.
     std::map<std::string, std::vector<riifs::SyncItem>> items;
     std::map<std::string, std::vector<std::string>> keep;
+    std::map<std::string, std::vector<NetLayout>> layouts;
+    const LaunchExtras& extras = CurrentLaunchExtras();
+    const bool standin_reads_layout = extras.gc_standin && !extras.gc_standin_gamecube;
     const DiscIdentity disc = PackIdentity(probe);
     std::string signature = disc.id;
     for (const PackageChoices& selection : packages) {
@@ -488,21 +522,19 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             item.path = m.valuefile;
             list.push_back(item);
         }
-        // A controls pack's chosen layout and the gestures folder beside it:
-        // no patch names them, and the menu reads them from this copy before
-        // the game starts (LoadPadLayout). A server without the folder is fine
-        // (the gestures named then come from the shared set).
+        // A controls pack's chosen layout, when the launch's stand-in reads
+        // one (ReloadNetworkPadLayout reads it from this copy before the game
+        // starts): no patch names it. Then the gestures it names, from the
+        // gestures folder beside it, once it's here (sync_layout_gestures).
+        // Neither removes anything from the card when the PC lacks it
+        // (CodeRabbit on GitHub, 17 Dec).
         std::string layout, gestures;
-        if (chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
+        if (standin_reads_layout && chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
             riifs::SyncItem file;
             file.path = layout;
+            file.keep_missing = true;
             list.push_back(file);
-            riifs::SyncItem folder;
-            folder.path = gestures;
-            folder.folder = true;
-            folder.recursive = false;
-            folder.suffix = ".txt";
-            list.push_back(folder);
+            layouts[root].push_back({layout, gestures});
         }
         for (const SavegamePatch& s : plan.savegames) {
             // Copied from the PC once, when the card has no save yet.
@@ -559,7 +591,8 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             return true;
         };
         riifs::SyncStats stats;
-        if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error)) {
+        if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error) ||
+            !sync_layout_gestures(client, card, entry.first, layouts[entry.first], extras, options, stats, error)) {
             ok = false;
             break;
         }

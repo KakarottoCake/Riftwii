@@ -29,6 +29,16 @@ bool read_pack_file(const std::string& path, std::string& out, std::size_t cap) 
     return ReadReplacedFile(path, out, cap);
 }
 
+// The player's own layout for `game_id`: sd:/riftwii/layouts/<game ID>.txt,
+// else <its first four characters>.txt.
+bool read_player_layout(const std::string& game_id, std::string& text, std::string& path) {
+    if (game_id.size() != 6) return false;
+    path = "sd:/riftwii/layouts/" + game_id + ".txt";
+    if (ReadReplacedFile(path, text, kPadLayoutCap)) return true;
+    path = "sd:/riftwii/layouts/" + game_id.substr(0, 4) + ".txt";
+    return ReadReplacedFile(path, text, kPadLayoutCap);
+}
+
 const char* shape_name(GcShape shape) {
     switch (shape) {
     case GcShape::Classic: return "Classic Controller";
@@ -150,14 +160,7 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
             logf("GameCube controller layout: %s (the pack's) can't be read; the built-in layout stays\n",
                  pack_file.c_str());
     }
-    if (game_id.size() == 6) {
-        player_path = "sd:/riftwii/layouts/" + game_id + ".txt";
-        have_player = ReadReplacedFile(player_path, player_text, kPadLayoutCap);
-        if (!have_player) {
-            player_path = "sd:/riftwii/layouts/" + game_id.substr(0, 4) + ".txt";
-            have_player = ReadReplacedFile(player_path, player_text, kPadLayoutCap);
-        }
-    }
+    have_player = read_player_layout(game_id, player_text, player_path);
     GcLayoutFileResult pack, player;
     GcLayout layout = gc_layout_from_files(shape, have_pack ? &pack_text : nullptr, have_player ? &player_text : nullptr,
                                            pack, player);
@@ -184,6 +187,17 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
         gestures = load_gestures(layout, shape, pack_file);
     }
     return layout;
+}
+
+std::vector<std::string> PadLayoutGestureNames(const std::string& game_id, GcShape shape,
+                                               const std::string& pack_file) {
+    std::string pack_text, player_text, player_path;
+    const bool have_pack = !pack_file.empty() && read_pack_file(pack_file, pack_text, kPadLayoutCap);
+    const bool have_player = read_player_layout(game_id, player_text, player_path);
+    GcLayoutFileResult pack, player;
+    const GcLayout layout = gc_layout_from_files(shape, have_pack ? &pack_text : nullptr,
+                                                 have_player ? &player_text : nullptr, pack, player);
+    return layout.present ? layout.gestures : std::vector<std::string>();
 }
 
 }  // namespace riftwii::wii

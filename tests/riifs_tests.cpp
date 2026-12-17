@@ -586,6 +586,15 @@ static void TestSync() {
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, layout, options, stats, error));
     EXPECT_EQ(stats.missing, 1u);
     EXPECT_TRUE(card.has(root + "/riivolution/pad/layout.txt/save/data.bin"));
+    // One marked keep_missing leaves even a file by that name alone.
+    card.begin_file(root + "/riivolution/pad/b.txt");
+    card.end_file(true);
+    layout[0].path = "/riivolution/pad/b.txt";
+    layout[0].keep_missing = true;
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, layout, options, stats, error));
+    EXPECT_EQ(stats.missing, 1u);
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/b.txt"));
     // The card failing to list the folder fails the copy (CodeRabbit CLI),
     // and so does it failing to list a whole folder the PC no longer has.
     card.list_fails = root + "/riivolution/pad/gestures";

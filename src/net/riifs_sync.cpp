@@ -82,7 +82,7 @@ public:
         for (const std::string& k : options.keep) keep_.push_back(folded(normal(k)));
     }
 
-    bool file(const std::string& path, const Stat* known) {
+    bool file(const std::string& path, const Stat* known, bool keep_missing = false) {
         if (path.size() > kMaxPath) {
             error_ = "RiiFS: the path is too long: " + path.substr(0, 80) + "...";
             return false;
@@ -96,6 +96,7 @@ public:
             if (!client_.stat(path, st, missing, error_)) {
                 if (!missing) return false;
                 ++stats_.missing;
+                if (keep_missing) return true;
                 return drop(path, true);
             }
         }
@@ -332,7 +333,8 @@ bool sync(Client& client, LocalStore& local, const std::string& local_root, cons
             error = "RiiFS: a pack names a path outside the PC's shared folder: " + item.path.substr(0, 80);
             return false;
         }
-        const bool ok = item.folder ? syncer.folder(path, item.recursive, item.suffix) : syncer.file(path, nullptr);
+        const bool ok = item.folder ? syncer.folder(path, item.recursive, item.suffix)
+                                    : syncer.file(path, nullptr, item.keep_missing);
         if (!ok) return false;
     }
     return true;

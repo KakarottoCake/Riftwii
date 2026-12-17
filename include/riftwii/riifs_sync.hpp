@@ -49,6 +49,9 @@ struct SyncItem {
     bool folder = false;
     bool recursive = true;     // folders: subfolders too
     std::string suffix;        // folders: only names ending in this (ASCII case-insensitive); empty = all
+    // Files: the PC not having it leaves the card's copy (or whatever the
+    // card has by that name) alone, where it would otherwise be removed.
+    bool keep_missing = false;
 };
 
 struct SyncStats {

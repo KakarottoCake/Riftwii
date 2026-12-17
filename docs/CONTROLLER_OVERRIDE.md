@@ -141,7 +141,7 @@ A controls pack gives one game better GameCube controls on top of the override: 
 Two attributes on the pack's `<wiidisc>` line:
 
 - `riftwii-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
-- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way; a network pack's layout and its `gestures` folder are copied down with the pack.
+- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way; a network pack's layout, and the gestures it names from the `gestures` folder beside it, are copied down when the game starts (only when a Wii controller form will read them).
 
 Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`; those still work.
 
