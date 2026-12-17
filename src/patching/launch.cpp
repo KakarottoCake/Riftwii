@@ -428,12 +428,22 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         const std::string named = chosen_gc_layout(p.package);
         if (named.empty()) continue;
         // From the folder the pack's XML was read from, on its device
-        // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck).
+        // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck). A
+        // network pack's device is its server's folder in the cache, as its
+        // copy lays the server out there (wii/online/netpacks.cpp).
         const std::size_t colon = p.path.find(':');
         const std::size_t slash = p.path.find('/');
         const bool has_device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
-        const std::string device = has_device ? p.path.substr(0, colon + 1) : std::string();
-        const std::string rest = has_device ? p.path.substr(colon + 1) : p.path;
+        std::string device = has_device ? p.path.substr(0, colon + 1) : std::string();
+        std::string rest = has_device ? p.path.substr(colon + 1) : p.path;
+        const std::string cache = std::string(kNetworkPackCache) + "/";
+        if (p.path.compare(0, cache.size(), cache) == 0) {
+            const std::size_t server_end = p.path.find('/', cache.size());
+            if (server_end != std::string::npos && server_end > cache.size()) {
+                device = p.path.substr(0, server_end);
+                rest = p.path.substr(server_end);
+            }
+        }
         const std::size_t last = rest.rfind('/');
         const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
         std::string resolved;
@@ -443,7 +453,8 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         if (!resolve_path(folder, named, resolved)) {
             if (skipped != nullptr)
                 skipped->push_back(p.path + ": its riftwii-layout \"" + named +
-                                   "\" isn't a path on the card (it climbs above the card's root, or is too long)");
+                                   "\" isn't a path on the card (it climbs above the card's root, or a network pack's server "
+                                   "folder, or is too long)");
             continue;
         }
         // One that comes to the card's root itself names a folder, not a

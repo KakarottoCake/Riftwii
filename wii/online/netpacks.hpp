@@ -21,7 +21,7 @@
 // other pack; saves stay in the cache.
 namespace riftwii::wii {
 
-constexpr const char* kNetCacheDir = "sd:/riftwii/riifs";
+constexpr const char* kNetCacheDir = kNetworkPackCache;
 
 // A pack XML's text, from the SD card or the USB drive ("usb:/...", read
 // through the menu's mount of it); empty when it cannot be read.

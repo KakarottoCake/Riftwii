@@ -1148,6 +1148,18 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
     model.packages[2].package.gc_layout = "/packs/t/layout.txt";  // from the card's root
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
+    // A network pack's root is its server's folder in the cache, where its
+    // copy puts the layout (CodeRabbit on GitHub, 16 Dec): from the root,
+    // beside the XML, and never climbing out of that folder.
+    model.packages[2].path = "sd:/riftwii/riifs/pc_1137/riivolution/t.xml";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs/pc_1137/packs/t/layout.txt"));
+    model.packages[2].package.gc_layout = "pad/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riftwii/riifs/pc_1137/riivolution/pad/layout.txt"));
+    model.packages[2].package.gc_layout = "../../other_1137/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    model.packages[2].path = "sd:/riivolution/truck/t.xml";
+    model.packages[2].package.gc_layout = "/packs/t/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
     // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
     model.packages[2].package.gc_layout = "../../shared/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
