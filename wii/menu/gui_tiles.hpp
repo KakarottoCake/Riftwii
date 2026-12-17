@@ -86,6 +86,10 @@ private:
 
     const std::vector<TileSpec>* tiles = nullptr;
     int focus = 0, hover = -1, clicked = -1, current = -1;
+    // The tile drawn lit on the last frame (-1 for none): A without a
+    // pointer on a tile presses only this one, never a focus the player
+    // can't see.
+    int litShown = -1;
     bool keysActive = true, sideKeys = false, rightPressed = false;
     int pressedTile = -1;
     float pressElapsed = -1.0f, pressScale = 1.0f;
