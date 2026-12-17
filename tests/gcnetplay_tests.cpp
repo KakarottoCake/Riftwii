@@ -59,6 +59,14 @@ static int session(std::initializer_list<unsigned> allocation) {
         }
         for (unsigned index = 1; index < count; ++index) {
             unsigned size = gc_net_encode(consoles[index], packet);
+            if (frame == 1) {
+                const auto session_id = hub.peers[index - 1].session;
+                CHECK(gc_net_input_header(packet, size, session_id, GC_NET_GUEST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id + 1, GC_NET_GUEST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id, GC_NET_HOST, hub.delay));
+                CHECK(!gc_net_input_header(packet, size, session_id, GC_NET_GUEST, hub.delay + 1));
+                CHECK(!gc_net_input_header(packet, size - 1, session_id, GC_NET_GUEST, hub.delay));
+            }
             CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
             CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
             if (index + 1 < count) CHECK(hub.received < hub.sampled);
@@ -928,6 +936,7 @@ int main() {
         const uint32_t lo_pad = fn_pad_handler & 0xFFFFu;
         emit(0x3C600000u | hi_pad);  // lis r3, fn_pad_handler@ha
         emit(0x39230000u | lo_pad);  // addi r9, r3, fn_pad_handler@l
+        emit(0x91210008u);           // stw r9, 8(r1): the hook changes the call, not this value
         emit(0x7FA3EB78u);           // mr r3, r29
         const uint32_t pad_call_site =
             emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));

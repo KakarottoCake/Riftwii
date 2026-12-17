@@ -67,6 +67,7 @@ struct WiinetHook {
     std::uint32_t os_get_tick = 0;
     std::uint32_t os_get_system_time = 0;
     std::uint32_t retrace_count_addr = 0;
+    std::uint32_t sc_find = 0;
 
     std::uint32_t code_base = 0;
     std::uint32_t code_bytes = 0;
@@ -78,7 +79,7 @@ struct WiinetHook {
     std::uint32_t new_arena2_hi = 0;
 };
 
-constexpr std::uint32_t kWiinetVeneerCount = 7;
+constexpr std::uint32_t kWiinetVeneerCount = 8;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

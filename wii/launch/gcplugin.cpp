@@ -327,6 +327,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         bool ready = false;
         bool accepted = false;
         bool started = false;
+        bool released = false;
         // Its pack list matched this console's.
         bool packs_ok = false;
     } partners[3];
@@ -385,8 +386,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     const auto host_checksum = host ? checksum() : 0;
     if (host) show_seats(0, settings.seats);
     constexpr unsigned window = 8;
-    constexpr uint8_t offer = 1, accept = 2, start = 3, started = 4;
-    unsigned accepted = 0, started_count = 0;
+    constexpr uint8_t offer = 1, accept = 2, start = 3, started = 4, release = 5, released = 6;
+    unsigned accepted = 0, started_count = 0, released_count = 0;
     auto send_settings = [&](Partner& partner, uint8_t finish) {
         outgoing.delay = travel;
         outgoing.total = total;
@@ -406,9 +407,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     bool confirmed = false;
     bool start_received = false;
     u64 started_sent = 0;
-    // When the host's start was last heard: the guest stays for retries
-    // 1.5 s past that, not 1.5 s past its own last answer.
-    u64 started_heard = 0;
+    bool release_received = false;
     // Every console sends its pack list to the others until its setup ends.
     // The host offers the final settings, and a guest accepts them, only
     // after the other side's list matched its own.
@@ -439,9 +438,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         // each to echo the start back. Keep sending to every guest, even
         // one that already answered, until the whole barrier completes so
         // an acknowledged guest cannot time out while another is retried.
-        if (host && confirmed && started_count < settings.links &&
-            (!sent || diff_msec(sent, gettime()) >= 80)) {
-            for (unsigned guest = 0; guest < joined; ++guest) send_settings(partners[guest], start);
+        const bool all_started = started_count == settings.links;
+        if (host && confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
+            for (unsigned guest = 0; guest < joined; ++guest) {
+                if (!partners[guest].released) send_settings(partners[guest], all_started ? release : start);
+            }
             sent = gettime();
         }
         if (!host && confirmed && !start_received && (!sent || diff_msec(sent, gettime()) >= 80)) {
@@ -452,7 +453,6 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             send(outgoing, header, partners[0].address);
             started_sent = gettime();
         }
-        if (!host && start_received && diff_msec(started_heard, gettime()) >= 1500) break;
         if (!host && !confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
             if (probes < probe_count) {
                 const uint32_t id = probe_base + next_probe_id++;
@@ -472,6 +472,22 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         sockaddr_in from{};
         socklen_t length = kIosAddressSize;
         const int got = net_recvfrom(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        // A guest whose release reply was lost is already in the game. Its
+        // repeated input proves delivery too. Do not acknowledge that input:
+        // the game needs the retransmission once it takes over this socket.
+        if (host && all_started && got >= 32 && raw[5] == GC_NET_INPUT) {
+            for (unsigned guest = 0; guest < joined; ++guest) {
+                auto& peer = partners[guest];
+                if (peer.released || peer.address.sin_addr.s_addr != from.sin_addr.s_addr ||
+                    (from.sin_port && peer.address.sin_port != from.sin_port)) continue;
+                if (!gc_net_input_header(raw, got, peer.session, GC_NET_GUEST, gc_net_delay(travel, slack))) continue;
+                peer.released = true;
+                ++released_count;
+                break;
+            }
+            if (released_count == settings.links) break;
+            continue;
+        }
         // A pack list (riftwii/netplaypacks.hpp) or a setup packet; both
         // carry the sender's port.
         const bool pack_list = got > 0 && is_net_packs(raw, static_cast<std::size_t>(got));
@@ -499,7 +515,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 std::snprintf(who, sizeof who, "The guest at %u.%u.%u.%u", static_cast<unsigned>(ip >> 24),
                               static_cast<unsigned>((ip >> 16) & 255), static_cast<unsigned>((ip >> 8) & 255),
                               static_cast<unsigned>(ip & 255));
-            const auto result = packs.check(raw, got, who, pack_refusal);
+            const auto result = packs.check(raw, got, who, pack_refusal,
+                                            tr("The other console's pack list was cut short."));
             if (result == NetPackCheck::Result::Differs) {
                 // The other side learns it too, should its own check not
                 // have run yet.
@@ -562,13 +579,18 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                     send_settings(partner, offer);
                     continue;
                 }
-                if (incoming.finish == started) {
-                    if (partner.accepted && !partner.started && incoming.delay == travel &&
-                        incoming.slack == slack && incoming.total == total && incoming.first == partner.first) {
+                if (incoming.finish == started || incoming.finish == released) {
+                    if (!confirmed || incoming.delay != travel || incoming.slack != slack ||
+                        incoming.total != total || incoming.first != partner.first) continue;
+                    if (incoming.finish == released) {
+                        if (!all_started || partner.released) continue;
+                        partner.released = true;
+                        if (++released_count == settings.links) break;
+                    } else if (!partner.started) {
                         partner.started = true;
                         ++started_count;
                         progress = gettime();
-                        if (started_count == settings.links) break;
+                        if (started_count == settings.links) sent = 0;
                     }
                     continue;
                 }
@@ -643,12 +665,19 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 continue;
             }
             if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span &&
-                incoming.finish == start && partner.packs_ok && confirmed &&
+                (incoming.finish == start || incoming.finish == release) && partner.packs_ok && confirmed &&
                 incoming.first == outgoing.first && incoming.total == total && incoming.delay == outgoing.delay &&
                 incoming.slack == slack) {
+                if (incoming.finish == release) {
+                    if (!start_received) continue;
+                    release_received = true;
+                    outgoing.finish = released;
+                    send(outgoing, header, partner.address);
+                    break;
+                }
+                if (!start_received) progress = gettime();
                 start_received = true;
                 outgoing.finish = started;
-                started_heard = gettime();
                 started_sent = gettime();
                 send(outgoing, header, partner.address);
                 continue;
@@ -667,8 +696,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             }
         }
     }
-    if (!confirmed || (!host && !start_received)) return 0;
-    if (host && started_count != settings.links) return 0;
+    if (!confirmed || (!host && !release_received)) return 0;
+    if (host && (started_count != settings.links || released_count != settings.links)) return 0;
     options[GC_NET_SEATS] = settings.seats;
     options[GC_NET_TOTAL] = total;
     options[GC_NET_LINKS] = settings.links;

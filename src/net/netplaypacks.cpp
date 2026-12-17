@@ -239,8 +239,9 @@ std::string net_pack_differences(const NetPackList& mine, std::uint32_t mine_pri
                 break;
             }
         }
-        if (has_mine != has_theirs ||
-            (has_mine && (my_game.name != their_game.name || my_game.print != their_game.print))) {
+        const bool missing = has_mine ? !has_theirs && !theirs.cut : has_theirs && !mine.cut;
+        if (missing || (has_mine && has_theirs &&
+                        (my_game.name != their_game.name || my_game.print != their_game.print))) {
             say(found, "%s has a different game or disc revision.", who);
         }
     }
@@ -306,12 +307,16 @@ NetPackCheck::NetPackCheck(NetPackList list, std::uint16_t port)
     : mine(std::move(list)), print(net_pack_list_print(mine)), datagram(encode_net_packs(mine, port)) {}
 
 NetPackCheck::Result NetPackCheck::check(const void* bytes, std::size_t size, const char* who,
-                                         std::string& refusal) const {
+                                         std::string& refusal, const char* cut_notice) const {
     NetPackList theirs;
     std::uint32_t their_print = 0;
     if (!decode_net_packs(bytes, size, theirs, their_print)) return Result::Other;
     refusal = net_pack_differences(mine, print, theirs, their_print, who);
     if (refusal.empty()) return Result::Match;
+    if (theirs.cut) {
+        refusal += ' ';
+        refusal += cut_notice;
+    }
     refusal += " Every console needs the same game, packs, options and codes.";
     return Result::Differs;
 }

@@ -37,6 +37,7 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out);
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
+int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
@@ -1015,4 +1016,14 @@ int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
     if (out == 0 || !wnet_clock_value(c, &t)) return 0;
     *out = c->clock_seed_lo + (uint32_t)t;
     return 1;
+}
+
+/* Games that seed gameplay, such as New Super Mario Bros. Wii's random
+ * number generator, hash the console owner's nickname from SYSCONF item
+ * IPL.NIK (item 12, 22 bytes). Return the same blank 22 bytes on every
+ * console so both consoles see the same owner nickname. Other items and
+ * lengths fall through to the game's own SDK lookup. */
+int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id) {
+    if (c == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u) return 0;
+    return wnet_scfill_nickname(dst, len, id);
 }

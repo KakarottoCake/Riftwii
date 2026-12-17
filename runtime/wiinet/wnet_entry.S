@@ -12,6 +12,7 @@ _wnet_blob_start:
     .long wnet_hook_ostime - _wnet_blob_start, wnet_replay_ostime - _wnet_blob_start, wnet_continue_ostime - _wnet_blob_start
     .long wnet_hook_ostick - _wnet_blob_start, wnet_replay_ostick - _wnet_blob_start, wnet_continue_ostick - _wnet_blob_start
     .long wnet_hook_ossystime - _wnet_blob_start, wnet_replay_ossystime - _wnet_blob_start, wnet_continue_ossystime - _wnet_blob_start
+    .long wnet_hook_scfind - _wnet_blob_start, wnet_replay_scfind - _wnet_blob_start, wnet_continue_scfind - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -190,6 +191,38 @@ wnet_hook_ostick:
     addi 1, 1, 0x20
     b wnet_replay_ostick
 
+/* s32 SCFindByteArrayItem(void* dst, u32 len, SCItemID id):
+ * Calls wnet_on_scfind(ctx, dst, len, id). Non-zero returns immediately;
+ * zero restores the arguments and tail-calls wnet_replay_scfind. */
+    .globl wnet_hook_scfind
+wnet_hook_scfind:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0C(1)
+    stw 5, 0x10(1)
+    mr 6, 5
+    mr 5, 4
+    mr 4, 3
+    bl 14f
+14: mflr 3
+    addi 3, 3, wnet_context_data - 14b
+    bl wnet_on_scfind
+    cmpwi 3, 0
+    beq 15f
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+15: lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    lwz 5, 0x10(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    b wnet_replay_scfind
+
 /* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
     .globl wnet_complete_net
 wnet_complete_net:
@@ -236,6 +269,7 @@ wnet_continue_\name:
     WNET_REPLAY ostime
     WNET_REPLAY ostick
     WNET_REPLAY ossystime
+    WNET_REPLAY scfind
 
     .balign 32
     .globl wnet_context_data

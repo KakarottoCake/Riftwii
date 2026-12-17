@@ -641,6 +641,59 @@ void test_finder_patterns() {
     put32(0x240, 0x386D0020u); /* addi r3, r13, 0x20 -> 0x80300020 */
     put32(0x244, 0x4BFFFFBDu); /* bl 0x80100200 */
 
+    /* A short framed leaf must not borrow the next function's argument saves. */
+    put32(0x2E0, 0x9421FFF0u);
+    put32(0x2E4, 0x38600000u);
+    put32(0x2E8, 0x38210010u);
+    put32(0x2EC, 0x4E800020u);
+
+    /* SCFindByteArrayItem at 0x80100300: saves (dst, len, id), looks the
+     * item id up in the SYSCONF table, parses it, checks the length, then
+     * copies the item through r4 into r3 and returns 1. */
+    put32(0x300, 0x9421FFC0u); /* stwu r1, -64(r1) */
+    put32(0x304, 0x7C0802A6u); /* mflr r0 */
+    put32(0x308, 0x90010044u); /* stw r0, 68(r1) */
+    put32(0x30C, 0x7C7B1B78u); /* mr r27, r3 */
+    put32(0x310, 0x7C9C2378u); /* mr r28, r4 */
+    put32(0x314, 0x7CBD2B78u); /* mr r29, r5 */
+    put32(0x318, 0x3BE00000u); /* li r31, 0 */
+    put32(0x31C, 0x48000001u); /* bl (stack check) */
+    put32(0x320, 0x7C7E1B78u); /* mr r30, r3 */
+    put32(0x324, 0x38000000u); /* li r0, 0 */
+    put32(0x328, 0x7C1B0040u); /* cmplw r27, r0 */
+    put32(0x32C, 0x41820088u);
+    put32(0x330, 0x800DB3DCu); /* lwz r0, -19492(r13) */
+    put32(0x334, 0x3CA08039u); /* lis r5, 0x8039 */
+    put32(0x338, 0x38A562E0u); /* addi r5, r5, 0x62e0 */
+    put32(0x33C, 0x7C1D0040u); /* cmplw r29, r0 */
+    put32(0x340, 0x4080003Cu);
+    put32(0x344, 0x806DB3E0u); /* lwz r3, -19488(r13) */
+    put32(0x348, 0x2C030000u); /* cmpwi r3, 0 */
+    put32(0x34C, 0x41820030u);
+    put32(0x350, 0x7C1D00D0u); /* neg r0, r29 */
+    put32(0x354, 0x7C651A14u); /* add r3, r5, r3 */
+    put32(0x358, 0x5400083Cu); /* slwi r0, r0, 1 */
+    put32(0x35C, 0x7C03022Eu); /* lhzx r0, r3, r0 */
+    put32(0x360, 0x2C000000u); /* cmpwi r0, 0 */
+    put32(0x364, 0x41820018u);
+    put32(0x368, 0x7C05022Eu); /* lhzx r0, r5, r0 */
+    put32(0x36C, 0x38810008u); /* addi r4, r1, 8 */
+    put32(0x370, 0x7C650214u); /* add r3, r5, r0 */
+    put32(0x374, 0x48000001u); /* bl item parser */
+    put32(0x378, 0x2C030000u); /* cmpwi r3, 0 */
+    put32(0x37C, 0x41820030u);
+    put32(0x380, 0x88010011u); /* lbz r0, 17(r1) */
+    put32(0x384, 0x2C000000u); /* cmpwi r0, 0 */
+    put32(0x388, 0x41820024u);
+    put32(0x38C, 0x80010018u); /* lwz r0, 24(r1) */
+    put32(0x390, 0x7C00E040u); /* cmplw r0, r28 */
+    put32(0x394, 0x40820018u);
+    put32(0x398, 0x80810020u); /* lwz r4, 32(r1) */
+    put32(0x39C, 0x7F63DB78u); /* mr r3, r27 */
+    put32(0x3A0, 0x7F85E378u); /* mr r5, r28 */
+    put32(0x3A4, 0x48000001u); /* bl memcpy */
+    put32(0x3A8, 0x3BE00001u); /* li r31, 1 */
+
     std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
     std::vector<riftwii::CodeRange> all = {text[0], {0x802FFF00u, sdata.data(), sdata.size()}};
     const riftwii::WiinetGameSymbols syms = riftwii::find_wiinet_game_symbols(text, all, base);
@@ -648,6 +701,16 @@ void test_finder_patterns() {
     assert(syms.os_get_tick == 0x80100120u);
     assert(syms.os_get_time == 0x80100130u);
     assert(syms.rng_seed == 0x80300020u);
+    assert(syms.sc_find_byte_array == 0x80100300u);
+
+    /* A branch around an early return keeps the copy in this function. */
+    put32(0x37C, 0x41820008u);
+    put32(0x380, 0x4E800020u);
+    put32(0x384, 0x88010011u);
+    assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0x80100300u);
+    put32(0x32C, 0x60000000u);
+    put32(0x37C, 0x60000000u);
+    assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0u);
 
     /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
      * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */
@@ -671,6 +734,20 @@ void test_finder_patterns() {
     in[0].hold = 0x0100u;
     assert(wnet_sync_record_local(&sync, 11u, in, 2u));
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
+}
+
+void test_nickname_item() {
+    uint8_t dst[22];
+    std::memset(dst, 0xA5, sizeof(dst));
+    assert(wnet_scfill_nickname(dst, sizeof(dst), 12u) == 1);
+    for (uint8_t b : dst) assert(b == 0u);
+
+    std::memset(dst, 0xA5, sizeof(dst));
+    assert(wnet_scfill_nickname(dst, sizeof(dst), 11u) == 0);  // another item passes through
+    assert(wnet_scfill_nickname(dst, sizeof(dst), 13u) == 0);
+    assert(wnet_scfill_nickname(dst, 20u, 12u) == 0);  // not the NIK length
+    assert(wnet_scfill_nickname(nullptr, sizeof(dst), 12u) == 0);
+    for (uint8_t b : dst) assert(b == 0xA5u);
 }
 
 void test_music_reads() {
@@ -801,6 +878,7 @@ int main() {
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_nickname_item();
     test_music_reads();
     test_interrupt_restore();
     test_peer_endpoints();

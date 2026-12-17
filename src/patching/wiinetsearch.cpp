@@ -4,6 +4,7 @@
 #include "riftwii/osrestart.hpp"
 #include "riftwii/symsearch.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace riftwii {
@@ -130,6 +131,182 @@ std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32
     return 0;
 }
 
+bool decode_or(std::uint32_t insn, unsigned& dst, unsigned& src) {
+    // or rD, rS, rS is the SDK's mr rD, rS.
+    if ((insn >> 26) != 31u || ((insn >> 1) & 0x3FFu) != 444u) return false;
+    if (((insn >> 21) & 31u) != ((insn >> 11) & 31u)) return false;
+    dst = (insn >> 16) & 31u;
+    src = (insn >> 21) & 31u;
+    return true;
+}
+
+bool is_li_one(std::uint32_t insn) {
+    if ((insn >> 26) != 14u || ((insn >> 21) & 31u) == 0u || ((insn >> 16) & 31u) != 0u) return false;
+    return (insn & 0xFFFFu) == 1u;
+}
+
+bool is_bl(std::uint32_t insn) { return (insn & 0xFC000003u) == 0x48000001u; }
+
+std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
+    // BOOL SCFindByteArrayItem(void* dst, u32 len, SCItemID id) in the
+    // Revolution SDK: it saves the three arguments, looks the item id up in
+    // the SYSCONF item table, asks the internal parser to describe the item,
+    // checks its valid flag and byte length, then copies the item's bytes
+    // (the source pointer in r4) into dst and returns 1. Other SDK getters
+    // share the lookup but differ at the copy (replace calls memcmp first,
+    // and the scalar getters take fewer arguments), so matching the table
+    // lookup and the copy tail together picks this function alone.
+    constexpr std::size_t kMaxWords = 160;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + 4 <= r.size; off += 4) {
+            std::uint32_t first = 0;
+            if (!read_u32(r, off, first)) break;
+            // Function prologue: stwu r1, -frame(r1)
+            if ((first & 0xFFFF0000u) != 0x94210000u) continue;
+            if (static_cast<std::int16_t>(first & 0xFFFFu) >= 0) continue;
+            const std::size_t limit = std::min<std::size_t>(kMaxWords, (r.size - off) / 4u);
+            auto word = [&](std::size_t index) {
+                std::uint32_t w = 0;
+                read_u32(r, off + index * 4u, w);
+                return w;
+            };
+
+            // Bound every phase, including its lookahead. A forward branch
+            // can skip an early return, but a call cannot extend this body.
+            std::size_t words = 1;
+            std::size_t last_target = 0;
+            for (; words < limit; ++words) {
+                const std::uint32_t insn = word(words);
+                if ((insn & 0xFFFF8000u) == 0x94218000u) break;
+                if (insn == 0x4E800020u && words >= last_target) break;
+                std::size_t distance = 0;
+                if ((insn & 0xFC008003u) == 0x40000000u) {
+                    distance = (insn & 0x7FFCu) / 4u;
+                } else if ((insn & 0xFE000003u) == 0x48000000u) {
+                    distance = (insn & 0x01FFFFFCu) / 4u;
+                }
+                if (distance && words + distance < limit)
+                    last_target = std::max(last_target, words + distance);
+            }
+
+            unsigned dst_reg = 0, len_reg = 0, id_reg = 0;
+            std::size_t dst_at = 0, len_at = 0, id_at = 0;
+            for (std::size_t i = 1; i < 16u && i < words; ++i) {
+                unsigned d = 0, s = 0;
+                if (!decode_or(word(i), d, s) || d == 0) continue;
+                if (s == 3u && dst_reg == 0u) {
+                    dst_reg = d;
+                    dst_at = i;
+                } else if (s == 4u && len_reg == 0u) {
+                    len_reg = d;
+                    len_at = i;
+                } else if (s == 5u && id_reg == 0u) {
+                    id_reg = d;
+                    id_at = i;
+                }
+            }
+            if (dst_reg == 0u || len_reg == 0u || id_reg == 0u) continue;
+            if (dst_reg == len_reg || dst_reg == id_reg || len_reg == id_reg) continue;
+            if (!(dst_at < len_at && len_at < id_at && id_at - dst_at <= 10u)) continue;
+
+            bool lookup = false;
+            for (std::size_t i = 1; i + 2 < words && i < 120u && !lookup; ++i) {
+                const std::uint32_t neg = word(i);
+                if ((neg >> 26) != 31u || ((neg >> 1) & 0x3FFu) != 104u ||
+                    ((neg >> 16) & 31u) != id_reg)
+                    continue;
+                const unsigned neg_dst = (neg >> 21) & 31u;
+                for (std::size_t k = 1; k <= 4 && i + k < words; ++k) {
+                    const std::uint32_t sl = word(i + k);
+                    // slwi rT, rT, 1
+                    if ((sl >> 26) != 21u || ((sl >> 21) & 31u) != neg_dst ||
+                        ((sl >> 16) & 31u) != neg_dst || ((sl >> 11) & 31u) != 1u ||
+                        ((sl >> 6) & 31u) != 0u || ((sl >> 1) & 31u) != 30u || (sl & 1u) != 0u)
+                        continue;
+                    for (std::size_t m = 1; m <= 4 && i + k + m < words; ++m) {
+                        const std::uint32_t lh = word(i + k + m);
+                        // lhzx rX, rA, rT
+                        if ((lh >> 26) == 31u && ((lh >> 1) & 0x3FFu) == 279u &&
+                            ((lh >> 11) & 31u) == neg_dst) {
+                            lookup = true;
+                            break;
+                        }
+                    }
+                    if (lookup) break;
+                }
+            }
+            if (!lookup) continue;
+
+            bool matched = false;
+            for (std::size_t pi = 1; pi + 3 < words && pi < 120u && !matched; ++pi) {
+                const std::uint32_t add = word(pi);
+                if ((add >> 26) != 14u || ((add >> 21) & 31u) != 4u || ((add >> 16) & 31u) != 1u)
+                    continue;
+                const std::int16_t base = static_cast<std::int16_t>(add & 0xFFFFu);
+                if (base <= 0) continue;
+                std::size_t call_at = 0;
+                bool saw_call = false;
+                for (std::size_t j = pi + 1; j <= pi + 3 && j < words; ++j) {
+                    if (is_bl(word(j))) {
+                        call_at = j;
+                        saw_call = true;
+                        break;
+                    }
+                }
+                if (!saw_call) continue;
+
+                bool has_flag = false, has_size = false, copied = false;
+                const std::size_t end = std::min<std::size_t>(words, call_at + 64u);
+                for (std::size_t i = call_at + 1; i < end && !copied; ++i) {
+                    const std::uint32_t w = word(i);
+                    const unsigned op = w >> 26;
+                    const unsigned ra = (w >> 16) & 31u;
+                    const std::int16_t d = static_cast<std::int16_t>(w & 0xFFFFu);
+                    // lbz rT, base+9(r1): the parsed item's valid flag
+                    if (op == 34u && ra == 1u && d == base + 9) has_flag = true;
+                    // lwz rT, base+16(r1) compared with the requested length
+                    if (op == 32u && ra == 1u && d == base + 16) {
+                        const unsigned rt = (w >> 21) & 31u;
+                        for (std::size_t j = 1; j <= 3 && i + j < end; ++j) {
+                            const std::uint32_t cw = word(i + j);
+                            if ((cw >> 26) == 31u && ((cw >> 1) & 0x3FFu) == 32u) {
+                                const unsigned a = (cw >> 16) & 31u;
+                                const unsigned b = (cw >> 11) & 31u;
+                                if ((a == rt && b == len_reg) || (a == len_reg && b == rt)) has_size = true;
+                            }
+                        }
+                    }
+                    // lwz r4, base+24(r1) before the copy: source, then dst
+                    // in r3, length in r5, a call, and the TRUE result.
+                    if (op == 32u && ((w >> 21) & 31u) == 4u && ra == 1u && d == base + 24) {
+                        bool saw_dst = false, saw_len = false;
+                        for (std::size_t j = i + 1; j < i + 9u && j < end; ++j) {
+                            const std::uint32_t x = word(j);
+                            unsigned dm = 0, sm = 0;
+                            if (decode_or(x, dm, sm)) {
+                                if (dm == 3u && sm == dst_reg) saw_dst = true;
+                                if (dm == 5u && sm == len_reg) saw_len = true;
+                                continue;
+                            }
+                            if (is_bl(x)) {
+                                if (saw_dst && saw_len) {
+                                    for (std::size_t k = 1; k <= 2u && j + k < end; ++k) {
+                                        if (is_li_one(word(j + k))) copied = true;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (has_flag && has_size && copied) matched = true;
+            }
+            if (matched) return r.address + static_cast<std::uint32_t>(off);
+        }
+    }
+    return 0;
+}
+
 std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
                                   const std::vector<CodeRange>& all,
                                   std::uint32_t r13_base) {
@@ -205,6 +382,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13);
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
+    out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;
 }
 
