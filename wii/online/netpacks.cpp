@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -62,9 +63,12 @@ public:
     }
     bool list(const std::string& dir, std::vector<riifs::LocalEntry>& out, bool& exists) override {
         out.clear();
+        errno = 0;
         DIR* d = opendir(dir.c_str());
         exists = d != nullptr;
-        if (!d) return true;
+        // Only a folder that isn't there is no folder; one the card can't
+        // open is an error (CodeRabbit on GitHub, 17 Dec).
+        if (!d) return errno == ENOENT || errno == ENOTDIR;
         while (const dirent* e = readdir(d)) {
             if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
             riifs::LocalEntry x;

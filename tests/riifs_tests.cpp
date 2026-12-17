@@ -575,6 +575,17 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/old.txt"));
     EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+    // A file the PC doesn't have leaves a folder by that name on the card
+    // alone (CodeRabbit on GitHub, 17 Dec).
+    card.make_dirs(root + "/riivolution/pad/layout.txt/save");
+    card.begin_file(root + "/riivolution/pad/layout.txt/save/data.bin");
+    card.end_file(true);
+    std::vector<riftwii::riifs::SyncItem> layout(1);
+    layout[0].path = "/riivolution/pad/layout.txt";
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, layout, options, stats, error));
+    EXPECT_EQ(stats.missing, 1u);
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/layout.txt/save/data.bin"));
     // The card failing to list the folder fails the copy (CodeRabbit CLI).
     card.list_fails = root + "/riivolution/pad/gestures";
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));

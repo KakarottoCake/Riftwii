@@ -38,9 +38,11 @@ bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text
         error = "a motion file cut short";
         return false;
     }
+    // The game ID names the exported file: A-Z and 0-9 only, as a
+    // screenshot's (CodeRabbit on GitHub, 17 Dec: "../" would leave the folder).
     for (unsigned i = 0; i < 6; ++i) {
         const char c = static_cast<char>(b[16 + i]);
-        if (c < 0x21 || c > 0x7E) break;
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) break;
         game_id += c;
     }
     const std::uint32_t calibrated = Be32(b + 24);

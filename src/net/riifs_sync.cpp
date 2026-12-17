@@ -96,7 +96,7 @@ public:
             if (!client_.stat(path, st, missing, error_)) {
                 if (!missing) return false;
                 ++stats_.missing;
-                return drop(path);
+                return drop(path, true);
             }
         }
         if (st.is_directory()) {
@@ -252,7 +252,9 @@ private:
     }
 
     // Removes the local copy of a server path the server does not have.
-    bool drop(const std::string& path) {
+    // `file_only`: a file was asked for, so a folder by that name on the card
+    // stays: it isn't what the PC is missing (CodeRabbit on GitHub, 17 Dec).
+    bool drop(const std::string& path, bool file_only = false) {
         if (kept(path)) return true;
         const std::string target = root_ + path;
         std::uint64_t size = 0;
@@ -262,6 +264,7 @@ private:
         const bool file_there = local_.file_size(target, size, exists) && exists;
         const bool dir_there = !file_there && local_.list(target, entries, dir_exists) && dir_exists;
         if (!file_there && !dir_there) return true;
+        if (dir_there && file_only) return true;
         if (dir_there) {
             const std::string prefix = folded(path == "/" ? path : path + "/");
             for (const std::string& keep : keep_) {

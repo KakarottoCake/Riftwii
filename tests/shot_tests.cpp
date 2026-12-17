@@ -759,6 +759,11 @@ void test_motion() {
     const std::string first = "\n0 0 " + std::to_string(5u << 2) + " 512 512\n";
     EXPECT_TRUE(text.find(first) != std::string::npos);
     EXPECT_TRUE(!riftwii::motion_file_text(file, bytes - 1, text, game, error));  // cut short
+    // An ID that isn't A-Z and 0-9 stops there: it names the exported file.
+    file[18] = '/';
+    EXPECT_TRUE(riftwii::motion_file_text(file, bytes, text, game, error));
+    EXPECT_TRUE(game == "RS");
+    file[18] = 'P';
     file[7] = 2;
     EXPECT_TRUE(!riftwii::motion_file_text(file, bytes, text, game, error));  // a version it doesn't know
 }
