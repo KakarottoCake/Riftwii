@@ -164,6 +164,12 @@ static void DamagedFilesGiveNothing() {
     std::string text = good;
     text.replace(text.rfind("end 3"), 5, "end 2");
     CHECK(rejected(text));                                     // wrong count
+    text = good;
+    text.replace(text.rfind("end 3"), 5, "end 03");
+    CHECK(rejected(text));                                     // count with a leading zero
+    text = good;
+    text.replace(text.rfind("end 3"), 5, "end 4294967299");
+    CHECK(rejected(text));                                     // count past any list's size
     CHECK(rejected(good + "0001000157574e44\t"));              // something after the last line
     text = good;
     text[text.find('\t') - 1] = 'G';                           // not hex
