@@ -4167,8 +4167,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->lose_every = options[GC_NET_LOSS];
             play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
-            play->data_files_local = gc_net_data_files_local(game_id) ? 1u : 0u;
 #endif
+            play->data_files_local = gc_net_data_files_local(game_id) ? 1u : 0u;
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
 #endif
