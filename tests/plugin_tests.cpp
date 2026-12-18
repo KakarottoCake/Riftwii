@@ -946,9 +946,30 @@ static void TestMp3PluginInterface() {
     EXPECT_EQ(rwp_mp3_scale_sample(static_cast<std::int32_t>(0x80000000u)), -32768); // INT32_MIN clips cleanly
 }
 
+// The plugin host's UDP sockets: only a port an open plugin socket is bound
+// to can be asked of the router (CodeRabbit's host-table forwarding finding).
+static void TestPortClaims() {
+    riftwii::PluginPortClaims claims;
+    EXPECT_FALSE(claims.port_bound(53790));
+    EXPECT_FALSE(claims.port_bound(0));
+    EXPECT_FALSE(claims.socket_opened(-1, 53790));
+    EXPECT_FALSE(claims.socket_opened(7, 0));
+    EXPECT_TRUE(claims.socket_opened(7, 53790));
+    EXPECT_TRUE(claims.port_bound(53790));
+    EXPECT_FALSE(claims.port_bound(53791));
+    claims.socket_closed(7);
+    EXPECT_FALSE(claims.port_bound(53790));
+    claims.socket_closed(7);  // closing again is harmless
+    // The table fits the room's main socket and discovery socket.
+    for (int s = 0; s < static_cast<int>(riftwii::PluginPortClaims::kMaxSockets); ++s)
+        EXPECT_TRUE(claims.socket_opened(s, static_cast<std::uint16_t>(53790 + s)));
+    EXPECT_FALSE(claims.socket_opened(99, 53792));
+}
+
 int main(int argc, char** argv) {
     TestRunningDolPath();
     TestMp3PluginInterface();
+    TestPortClaims();
     TestSha256();
     TestGoodHeader();
     TestDamagedHeaders();

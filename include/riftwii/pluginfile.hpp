@@ -168,4 +168,22 @@ struct PluginRange {
 bool plugin_describe_address(std::uint32_t address, const PluginRange* ranges, std::size_t count, char* out,
                              std::size_t out_bytes);
 
+// The plugin host's UDP sockets (wii/core/plugins.cpp): a router mapping may
+// open only for a port one of these open plugin sockets is bound to, so a
+// loaded plugin cannot forward an unrelated UDP listener on the Wii.
+class PluginPortClaims {
+public:
+    static constexpr unsigned kMaxSockets = 8;
+    bool socket_opened(int socket, std::uint16_t port);
+    void socket_closed(int socket);
+    bool port_bound(std::uint16_t port) const;
+
+private:
+    struct Socket {
+        int fd = -1;
+        std::uint16_t port = 0;
+    };
+    Socket sockets_[kMaxSockets];
+};
+
 }  // namespace riftwii

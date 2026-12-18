@@ -350,6 +350,8 @@ int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mod
 // it), and Dolphin doesn't check, so this only failed on real consoles.
 constexpr socklen_t kIosAddressSize = 8;
 
+static PluginPortClaims port_claims;
+
 static int32_t UdpOpen(uint16_t port) {
     const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (socket < 0) return -1;
@@ -363,9 +365,18 @@ static int32_t UdpOpen(uint16_t port) {
         net_close(socket);
         return -1;
     }
+    if (!port_claims.socket_opened(socket, port)) {
+        net_close(socket);
+        return -1;
+    }
     // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
     // it is, and IOS has no such option (asking fails on a real Wii).
     return socket;
+}
+
+static void UdpClose(int32_t socket) {
+    port_claims.socket_closed(socket);
+    net_close(socket);
 }
 
 // The home network's broadcast address (10.0.0.255 for 10.0.0.x with a
@@ -400,6 +411,7 @@ static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* da
 static PortMap lobby_mapping;
 
 static void OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    if (!port_claims.port_bound(port)) return;
     in_addr local{}, mask{}, gateway{};
     if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) return;
     const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
@@ -611,7 +623,7 @@ const rwp_host kHost = {
     HostZstdDecompressDict,
     HostIosClose,
     UdpOpen,
-    [](int32_t socket) { net_close(socket); },
+    UdpClose,
     UdpSend,
     UdpReceive,
     [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {

@@ -368,4 +368,32 @@ bool plugin_describe_address(std::uint32_t address, const PluginRange* ranges, s
     return false;
 }
 
+bool PluginPortClaims::socket_opened(int socket, std::uint16_t port) {
+    if (socket < 0 || port == 0) return false;
+    for (Socket& entry : sockets_) {
+        if (entry.fd >= 0) continue;
+        entry.fd = socket;
+        entry.port = port;
+        return true;
+    }
+    return false;
+}
+
+void PluginPortClaims::socket_closed(int socket) {
+    for (Socket& entry : sockets_) {
+        if (entry.fd != socket) continue;
+        entry.fd = -1;
+        entry.port = 0;
+        return;
+    }
+}
+
+bool PluginPortClaims::port_bound(std::uint16_t port) const {
+    if (port == 0) return false;
+    for (const Socket& entry : sockets_) {
+        if (entry.fd >= 0 && entry.port == port) return true;
+    }
+    return false;
+}
+
 }  // namespace riftwii

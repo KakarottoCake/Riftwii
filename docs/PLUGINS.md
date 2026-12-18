@@ -725,7 +725,7 @@ It adds a network group at the table's end (check
 | --- | --- |
 | `udp_open`, `udp_close`, `udp_send`, `udp_receive`, `udp_broadcast` | A non-blocking UDP socket on a port; broadcast finds rooms on the home network |
 | `net_local_ip` | This console's address, for the room card |
-| `port_open_upnp`, `port_close_upnp` | Ask the router to open the room's port while the room is open |
+| `port_open_upnp`, `port_close_upnp` | Ask the router to open the room's port only while an open plugin socket is bound to it |
 | `milliseconds` | A clock for pings, timeouts and the start countdown |
 
 The room messages (hello, welcome, refusal, roster, ping, start and its
