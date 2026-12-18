@@ -99,34 +99,8 @@ static int session(std::initializer_list<unsigned> allocation) {
     return 0;
 }
 
-// Music requests noted at the disc queue are taken back once, by the read
-// that matches both offset and length; a game read of other bytes, or of
-// the same bytes after the music read took them, stays in the shared count.
 static int music_lane() {
     auto& console = fresh();
-    const uint32_t game = 0x802c4130;
-    const uint32_t worker = 0x802274b0;
-    const uint32_t interrupt = 0x817dbe70;
-    console.sdk_input = 1;
-    CHECK(!gc_net_track_request(&console, worker, worker));
-    console.thread = game;
-    CHECK(gc_net_track_request(&console, worker, worker));
-    CHECK(!gc_net_track_request(&console, game, game));
-    CHECK(!gc_net_track_request(&console, worker, interrupt));
-    CHECK(!gc_net_track_request(&console, 0, 0));
-    console.delivering = 1;
-    CHECK(!gc_net_track_request(&console, worker, worker));
-    console.delivering = 0;
-    console.delivering_music = 1;
-    CHECK(!gc_net_track_request(&console, worker, worker));
-    console.delivering_music = 0;
-    console.sdk_input = 0;
-    CHECK(!gc_net_track_request(&console, worker, worker));
-    console.periodic = 1;
-    CHECK(gc_net_track_request(&console, game, interrupt));
-    CHECK(!gc_net_track_request(&console, game, game));
-
-    CHECK(!gc_net_take_music(&console, 0, 0));
     console.dvd_queue = 0x80309e90;
     const uint32_t wake[8] = {0x7c0802a6, 0x386d9e90, 0x90010004, 0x9421fff8, 0x4bffcbc5};
     CHECK(gc_net_join_callback(wake, 0x80310000, console.dvd_queue));
@@ -145,7 +119,8 @@ static int music_lane() {
     fst[11] = 2;
     fst[18] = 1;
     fst[22] = 2;
-    for (const char* name : {"music.PDT", "track.adx", "sound.SsM"}) {
+    for (const char* name : {"music.PDT", "track.adx", "sound.SsM", "sound.HPS",
+                             "sound.ast", "sound.str", "song.idsp", "intro.H4M"}) {
         std::memcpy(fst + 24, name, 10);
         CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32));
         CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32));
@@ -163,18 +138,12 @@ static int music_lane() {
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
     std::memcpy(fst + 24, "intro.thp", 10);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
-    gc_net_note_music(&console, 0x358bbd98u, 18304);
-    gc_net_note_music(&console, 0x358c0518u, 18304);
-    CHECK(!gc_net_take_music(&console, 0x2cf60810u, 131072));
-    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 4096));
-    CHECK(gc_net_take_music(&console, 0x358c0518u, 18304));
-    CHECK(gc_net_take_music(&console, 0x358bbd98u, 18304));
-    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 18304));
-    // Ten notes overwrite the two oldest of eight slots.
-    for (unsigned piece = 0; piece < 10; ++piece) gc_net_note_music(&console, 0x30000000u + piece * 18304u, 18304);
-    CHECK(!gc_net_take_music(&console, 0x30000000u, 18304));
-    CHECK(!gc_net_take_music(&console, 0x30000000u + 18304u, 18304));
-    for (unsigned piece = 2; piece < 10; ++piece) CHECK(gc_net_take_music(&console, 0x30000000u + piece * 18304u, 18304));
+    std::memcpy(fst + 24, "stage.dat", 10);
+    gc_net_note_waiter(&console, 352, 32);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(gc_net_take_waiter(&console, 352, 32));
+    CHECK(!gc_net_take_waiter(&console, 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
     return 0;
 }
 
@@ -216,64 +185,65 @@ static int load_lane() {
     return 0;
 }
 
-static int interleaved_music() {
-    auto& console = fresh();
-    const std::uint8_t header[24] = {
-        'I', 'D', 'S', 'P', 0, 0, 4, 0, 0, 0, 12, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 125, 0,
-    };
-    constexpr unsigned start = 0x1000 + 204;
-    gc_net_idsp_header(&console, 0x1000, header, 23);
-    gc_net_idsp_header(&console, 0xfffffff0u, header, sizeof(header));
-    CHECK(console.next_stream == 0);
-    gc_net_idsp_header(&console, 0x1000, header, sizeof(header));
-    CHECK(console.next_stream == 1);
-    CHECK(!gc_net_take_music(&console, 0x1000, 1024));
-    CHECK(!gc_net_take_music(&console, start, 1024 + 32));
-    CHECK(!gc_net_take_music(&console, start, 512 + 16));
-    CHECK(gc_net_take_music(&console, start, 1024));
-    /* Ring-buffer wrap can split a chunk into aligned pieces up to chunk size. */
-    CHECK(gc_net_take_music(&console, start + 1024, 640));
-    CHECK(gc_net_take_music(&console, start + 1024 + 640, 384));
-    CHECK(gc_net_take_music(&console, start + 5 * 1024, 1024));
-    CHECK(!gc_net_take_music(&console, start + 6 * 1024, 1024));
-    /* Re-registering the same stream updates in place and rounds a partial
-     * trailing channel chunk up to a full left/right pair. */
-    std::uint8_t partial[24];
-    std::memcpy(partial, header, sizeof(partial));
-    partial[11] = 0x40; /* channel = 3072 + 64 -> 4 chunks per channel */
-    gc_net_idsp_header(&console, 0x1000, partial, sizeof(partial));
-    CHECK(console.next_stream == 1);
-    CHECK(gc_net_take_music(&console, start + 6 * 1024, 1024));
-    CHECK(gc_net_take_music(&console, start + 7 * 1024, 1024));
-    CHECK(!gc_net_take_music(&console, start + 8 * 1024, 1024));
+static int agreed_history() {
+    auto& host = fresh();
+    auto& guest = fresh();
+    std::uint8_t pads[48] = {};
+    gc_net_complete_read(&host, 1024, 32, 1);
+    host.frame = guest.frame = 1;
+    host.local[1].reads = guest.remote[1].reads = 1;
+    gc_net_record(&host, pads);
+    gc_net_record(&guest, pads);
+    CHECK(host.recorded == 0 && host.history == guest.history);
+    gc_net_complete_read(&guest, 1024, 32, 1);
+    for (auto* play : {&host, &guest}) {
+        gc_net_complete_read(play, 1056, 32768, 1);
+        play->frame = 2;
+        play->local[2].reads = play->remote[2].reads = gc_net_read_word(2, 1);
+        gc_net_record(play, pads);
+        CHECK(play->recorded == 2 && play->report.disc[0].frame == 2);
+        CHECK(play->report.disc[1].offset == 1056);
+    }
+    CHECK(host.history == guest.history && host.read_hash == guest.read_hash);
     return 0;
 }
 
-static int stream_headers() {
-    auto& console = fresh();
-    const std::uint8_t mthp[4] = {'M', 'T', 'H', 'P'};
-    const std::uint8_t halpst[8] = {0x20, 'H', 'A', 'L', 'P', 'S', 'T', 0};
-    const std::uint8_t other[8] = {'M', 'T', 'H', 'X', 0x20, 'H', 'A', 'L'};
-    CHECK(gc_net_stream_kind(mthp, sizeof(mthp)));
-    CHECK(!gc_net_stream_kind(mthp, 3));
-    CHECK(gc_net_stream_kind(halpst, sizeof(halpst)));
-    CHECK(!gc_net_stream_kind(halpst, 7));
-    CHECK(!gc_net_stream_kind(other, sizeof(other)));
-    gc_net_stream_span(&console, 0x2000, 0x10000);
-    CHECK(gc_net_take_music(&console, 0x2040, 64));
-    CHECK(gc_net_take_music(&console, 0x11fc0, 32));
-    CHECK(!gc_net_take_music(&console, 0x12000, 32));
-    /* A second span replaces the same start, and its end is exact too. */
-    gc_net_stream_span(&console, 0x2000, 0x800);
-    CHECK(gc_net_take_music(&console, 0x2400, 32));
-    CHECK(!gc_net_take_music(&console, 0x2800, 32));
+static int queued_results() {
+    auto& host = fresh();
+    auto& guest = fresh();
+    std::uint8_t pads[48] = {};
+    const unsigned capacity = sizeof(host.results) / sizeof(host.results[0]);
+    for (auto* play : {&host, &guest}) {
+        for (unsigned index = 0; index < capacity; ++index)
+            gc_net_complete_read(play, index * 32, 32, 1);
+        play->frame = 1;
+        play->local[1].reads = capacity;
+        play->remote[1].reads = capacity - 1;
+        gc_net_record(play, pads);
+        CHECK(play->recorded == capacity - 1);
+        gc_net_complete_read(play, capacity * 32, 32, play == &host ? 1 : 2);
+        CHECK(!play->report.timeout);
+        play->frame = 2;
+        play->local[2].reads = play->remote[2].reads = capacity + 1;
+        gc_net_record(play, pads);
+        CHECK(play->recorded == capacity + 1);
+        CHECK(play->report.disc[31].offset == (capacity - 1) * 32);
+        CHECK(play->report.disc[0].offset == capacity * 32);
+    }
+    CHECK(host.history != guest.history && host.read_hash != guest.read_hash);
+
+    // A full queue must stop the session instead of replacing an unchecked read.
+    auto& full = fresh();
+    for (unsigned index = 0; index <= capacity; ++index)
+        gc_net_complete_read(&full, index * 32, 32, 1);
+    CHECK(full.report.timeout == GC_NET_SOMEONE);
+    CHECK(full.completed == capacity && full.results[0].offset == 0);
     return 0;
 }
 
 int main() {
-    CHECK(interleaved_music() == 0);
-    CHECK(stream_headers() == 0);
+    CHECK(agreed_history() == 0);
+    CHECK(queued_results() == 0);
     CHECK(music_lane() == 0);
     CHECK(load_lane() == 0);
     CHECK(session({1, 0}) == 0);

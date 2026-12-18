@@ -859,7 +859,6 @@ static void gc_on_tgc_read(struct gc_rt_context* ctx, uint32_t offset, uint32_t 
 static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args);
 #endif
 #if GC_NETPLAY
-static uint32_t gc_fst_file_size(uint32_t offset);
 static int gc_media_read(uint32_t offset, uint32_t length) {
     const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
     const uint32_t size = *(volatile uint32_t*)(uintptr_t)0x8000003cu;
@@ -873,8 +872,8 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
 #if GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
-        play->pending_music = 0;
-        play->music_read = gc_net_take_music(play, offset, length) || (!disk_id && gc_media_read(offset, length));
+        play->blocking_read = !disk_id && gc_net_take_waiter(play, offset, length);
+        play->music_read = !disk_id && gc_media_read(offset, length);
         if (play->music_read) {
             ++play->music_reads;
             play->music_dest = addr;
@@ -1011,17 +1010,9 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     spent = now - ctx->read_started;
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
 #if GC_NETPLAY
-    /* A music read is delivered when it finishes, as without netplay. */
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
-        if (play->music_read) {
-            play->pending_music = 1;
-            if (!ctx->read_failed && play->music_bytes <= 128u &&
-                gc_net_stream_kind((const uint8_t*)(uintptr_t)play->music_dest, play->music_bytes)) {
-                const uint32_t file_size = gc_fst_file_size(play->music_offset);
-                if (file_size) gc_net_stream_span(play, play->music_offset, file_size);
-            }
-        } else {
+        if (!play->music_read) {
             play->pending_read = 1;
             wait += (now % (play->jitter + 1)) * 60750u;
         }
@@ -1419,49 +1410,21 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx);
 static void gc_bbanet_on_tx_alarm(struct gc_rt_context* ctx);
 #endif
 
-#if GC_NETPLAY
-/* The FST entry for the file at `offset`: its length, 0 if none. The
- * loader puts the FST's address where a GameCube's boot has it. */
-static uint32_t gc_fst_file_size(uint32_t offset) {
-    const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
-    if (fst < 0x80004000u || fst > 0x817ff000u || (fst & 3u)) return 0;
-    const uint32_t count = *(volatile uint32_t*)(uintptr_t)(fst + 8u);
-    if (!count || count > 0x100000u || count > (0x81800000u - fst) / 12u) return 0;
-    for (uint32_t index = 1; index < count; ++index) {
-        const volatile uint32_t* entry = (const volatile uint32_t*)(uintptr_t)(fst + 12u * index);
-        if ((entry[0] & 0xff000000u) == 0 && entry[1] == offset) return entry[2];
-    }
-    return 0;
-}
-#endif
 
 static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
 #if GC_NETPLAY
     struct gc_netplay* play = gc_play(ctx);
-    /* A game read's callback runs at an agreed point, so what it queues
-     * next belongs to the game, even from an interrupt. A music read's
-     * callback stays in the music lane instead. */
-    const int game_read = play && play->pending_read;
-    const int music_read = play && play->pending_music;
-    if (play && play->pending_music) play->pending_music = 0;
     if (play && play->pending_read) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
         if (type == GC_DI_TC && play->staged) {
-            const uint32_t offset = play->trace[slot].offset;
-            gc_net_idsp_header(play, offset, play->staging, bytes);
-            if (gc_net_stream_kind(play->staging, bytes)) {
-                const uint32_t file_size = gc_fst_file_size(offset);
-                if (file_size) gc_net_stream_span(play, offset, file_size);
-            }
             gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
             gc_flush(play->destination, bytes);
         }
         play->trace[slot].delivery = play->frame;
-        gc_net_read(play, play->trace[slot].offset, bytes, type);
-        ++play->completed;
+        gc_net_complete_read(play, play->trace[slot].offset, bytes, type);
         play->pending_read = 0;
     }
 #endif
@@ -1470,36 +1433,26 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     ctx->pending_type = 0;
     /* The SDK subtracts the drive's residual length from its request. */
     if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
-#if GC_NETPLAY
-    if (game_read) ++play->delivering;
-    if (music_read) ++play->delivering_music;
-#endif
     if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
     else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
-#if GC_NETPLAY
-    if (game_read) --play->delivering;
-    if (music_read) --play->delivering_music;
-#endif
 }
 
 #if GC_NETPLAY
 typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
 
-/* The SDK queues with interrupts off, so the current thread and its
- * active OSContext cannot change between these two reads. */
+/* Tennis loads thousands of pieces through synchronous worker calls.
+ * Wake those callers promptly, but still check every non-media read. */
 uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-    if (gc_net_track_request(play, thread, context)) {
+    if (play->sdk_input && !play->periodic) {
         const uint32_t offset = *(volatile uint32_t*)(uintptr_t)(block + 16);
         const uint32_t bytes = *(volatile uint32_t*)(uintptr_t)(block + 20);
         const uint32_t callback = *(volatile uint32_t*)(uintptr_t)(block + 0x28);
         uint32_t base;
         __asm__ volatile("mr %0,13" : "=r"(base));
         const int valid = callback >= 0x80004000u && callback <= 0x817fffe0u && !(callback & 3u);
-        if (play->periodic || (valid && gc_net_join_callback((const uint32_t*)(uintptr_t)callback, base, play->dvd_queue)))
-            gc_net_note_music(play, offset, bytes);
+        if (valid && gc_net_join_callback((const uint32_t*)(uintptr_t)callback, base, play->dvd_queue))
+            gc_net_note_waiter(play, offset, bytes);
     }
     return ((gc_push_fn)play->push)(priority, block);
 }
@@ -1545,7 +1498,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         /* Skipping a movie can join a request after its drive alarm. */
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read && play->finished == play->issued && play->thread &&
-            !(play->periodic && play->periodic_combined && play->periodic_active) &&
+            !play->periodic_active &&
             (play->poll_waiting || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
 #endif
         if (os_context != 0) {
@@ -1635,11 +1588,10 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
             /* The first wait still has frame zero. Sunshine starts a chain
              * of reads during that wait, before the first input arrives. */
             if (play->thread && play->queues[play->issued % 512] != play->dvd_queue &&
-                !play->poll_waiting) return;
-            /* A combined pad/queue periodic handler releases its disc
-             * reads at the shared update (gc_net_periodic_tick), not at
-             * the drive alarm. */
-            if (play->periodic && play->periodic_combined && play->periodic_active) return;
+                !play->poll_waiting && !play->blocking_read) return;
+            /* The periodic alarm can release the result even while the
+             * caller sleeps. Do not race another worker to the DVD queue. */
+            if (play->periodic_active) return;
         }
     }
 #endif
@@ -4489,16 +4441,14 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     const uint32_t enabled = (msr >> 15) & 1;
     struct gc_netplay* play = gc_play(ctx);
     if (!enabled || !play->thread || play->thread != *(volatile uint32_t*)0x800000e4u) return enabled;
-    /* A combined pad/queue periodic handler releases its disc reads at
-     * the shared update; waiting here would keep the game thread from
-     * polling the raw pad queue and delay the alarm that releases it. */
-    if (play->periodic && play->periodic_combined && play->periodic_active) return enabled;
+    /* Periodic handlers release reads independently of the polling thread. */
+    if (play->periodic_active) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
         const uint32_t issued = play->issued;
         play->poll_waiting = 1;
         while (play->issued == issued) {
-            if (!(play->periodic && play->periodic_combined && play->periodic_active) && play->pending_read &&
+            if (!play->periodic_active && play->pending_read &&
                 play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
                 gc_deliver(ctx);
                 continue;
@@ -4548,7 +4498,7 @@ static void gc_net_measure(struct gc_netplay* play) {
         }
         digest->inputs = play->input_hash;
         digest->reads = play->read_hash;
-        digest->count = play->completed;
+        digest->count = play->recorded;
         digest->logic = play->logic_word ? *(volatile uint32_t*)(uintptr_t)play->logic_word : play->frame;
         digest->history = play->history;
         gc_net_checkpoint(play, hash);
@@ -4594,6 +4544,9 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
     int sample_ok;
     int awaiting_verdict;
     const int push_now = !play->periodic_paced || !play->periodic_pushed;
+    /* A sleeping DVD caller cannot drain the previous pad. Keep the
+     * release clock moving without adding a duplicate queue entry. */
+    const int advance = push_now || play->pending_read;
 
     if (!play->periodic_resolved) {
         if (!play->thread) play->thread = *(volatile uint32_t*)0x800000e4u;
@@ -4619,8 +4572,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
     }
     const int lead_ok = peer_frame < 0 || peer_frame >= (int32_t)play->frame;
     if (!play->stopped && !play->mismatch && !awaiting_verdict && lead_ok &&
-        (push_now || (play->periodic_combined && play->pending_read)) &&
-        play->periodic_sampled_for != play->frame) {
+        advance && play->periodic_sampled_for != play->frame) {
         if (play->load_word && play->loads_seen == play->loads_released &&
             *(volatile uint32_t*)(uintptr_t)play->load_word == GC_NET_LOAD_HELD)
             ++play->loads_seen;
@@ -4635,7 +4587,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
         if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
     }
     if (!play->stopped && !play->mismatch && !awaiting_verdict && sample_ok && !test_held &&
-        (push_now || (play->periodic_combined && play->pending_read)) && lead_ok && gc_net_ready(play)) {
+        advance && lead_ok && gc_net_ready(play)) {
         int release = gc_net_release_read(play);
         ++play->frame;
         admitted = 1;

@@ -63,7 +63,7 @@ static uint32_t gc_net_history_mix(uint32_t hash, uint32_t value) {
 }
 
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result) {
-    uint32_t slot = play->completed % 32;
+    uint32_t slot = play->recorded % 32;
     play->report.disc[slot].frame = play->frame;
     play->report.disc[slot].offset = offset;
     play->report.disc[slot].bytes = bytes;
@@ -75,7 +75,35 @@ void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint3
         gc_net_history_mix(gc_net_history_mix(gc_net_history_mix(gc_net_history_mix(play->history, play->frame), offset), bytes), result);
 }
 
+void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result) {
+    const unsigned capacity = sizeof(play->results) / sizeof(play->results[0]);
+    if (play->completed - play->recorded >= capacity) {
+        /* Never overwrite an unchecked result or wait for input in a DVD callback. */
+        play->report.timeout = GC_NET_SOMEONE;
+        return;
+    }
+    struct gc_net_result* entry = &play->results[play->completed % capacity];
+    entry->offset = offset;
+    entry->bytes = bytes;
+    entry->result = result;
+    ++play->completed;
+}
+
+/* Mix the agreed prefix before this update's pads. Changing only the
+ * timestamp would still put a callback on different sides of a pad. */
+static void gc_net_record_reads(struct gc_netplay* play) {
+    const unsigned capacity = sizeof(play->results) / sizeof(play->results[0]);
+    const uint32_t local = gc_net_reads_of(play->local[SLOT(play->frame)].reads);
+    const uint32_t remote = gc_net_reads_of(play->remote[SLOT(play->frame)].reads);
+    while (play->recorded < local && play->recorded < remote && play->recorded < play->completed) {
+        const struct gc_net_result* entry = &play->results[play->recorded % capacity];
+        gc_net_read(play, entry->offset, entry->bytes, entry->result);
+        ++play->recorded;
+    }
+}
+
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads) {
+    gc_net_record_reads(play);
     unsigned index;
     uint8_t* history = play->report.pads[play->frame % 180];
     play->input_hash = gc_net_mix(play->input_hash, play->frame);
@@ -176,28 +204,21 @@ int gc_net_join_callback(const uint32_t* code, uint32_t base, uint32_t queue) {
     return 0;
 }
 
-/* Eight is plenty: the music interrupt queues one piece at a time and
- * waits for it, and a request is taken back when its read starts. */
-void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
-    struct gc_net_music* slot = &play->music[play->music_next % 8u];
+void gc_net_note_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
+    struct gc_net_waiter* slot = &play->waiters[play->next_waiter++ % 8u];
     slot->offset = offset;
     slot->bytes = bytes;
-    ++play->music_next;
 }
 
-/* A stream of aligned pieces inside one file, up to `chunk` bytes each. */
-static void gc_net_stream_range(struct gc_netplay* play, uint32_t start, uint32_t size, uint32_t chunk) {
+int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
     for (unsigned index = 0; index < 8u; ++index) {
-        if (play->streams[index].start == start) {
-            play->streams[index].size = size;
-            play->streams[index].chunk = chunk;
-            return;
+        struct gc_net_waiter* slot = &play->waiters[index];
+        if (bytes && slot->offset == offset && slot->bytes == bytes) {
+            slot->bytes = 0;
+            return 1;
         }
     }
-    struct gc_net_idsp* stream = &play->streams[play->next_stream++ % 8u];
-    stream->start = start;
-    stream->size = size;
-    stream->chunk = chunk;
+    return 0;
 }
 
 /* The first request can already be inside a track. Match the containing
@@ -224,67 +245,22 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         while (end < size && fst[end] && end - begin < 256u) ++end;
         if (end == size || fst[end] || end - begin < 5u) return 0;
         const uint32_t suffix = gc_net_word(fst + end - 4) | 0x00202020u;
-        /* HAL's SSM sound banks can switch from a disc callback to a
-         * sound worker between chunks. Keep the entire bank in one lane,
-         * like ADX tracks and PDT banks. THP movies still change scenes. */
-        return suffix == 0x2e616478u || suffix == 0x2e706474u || suffix == 0x2e73736du;
-    }
-    return 0;
-}
-
-/* Movie (THP) and streamed sound (HAL's HPS) files are paced by the
- * console's own render and sound hardware, so their reads run in the
- * music lane. Recognize their headers when a read delivers them; the
- * whole file's span comes from the FST so a file after it stays out. */
-int gc_net_stream_kind(const uint8_t* data, uint32_t bytes) {
-    if (bytes >= 4u && data[0] == 'M' && data[1] == 'T' && data[2] == 'H' && data[3] == 'P') return 1;
-    if (bytes >= 8u && data[0] == 0x20u && data[1] == 'H' && data[2] == 'A' && data[3] == 'L' &&
-        data[4] == 'P' && data[5] == 'S' && data[6] == 'T' && data[7] == 0)
-        return 1;
-    return 0;
-}
-
-void gc_net_stream_span(struct gc_netplay* play, uint32_t start, uint32_t size) {
-    if (!size || start > UINT32_MAX - size) return;
-    gc_net_stream_range(play, start, size, size);
-}
-
-/* Some games queue stereo IDSP audio chunks from the sound interrupt
- * into their own file queue and issue the follow-up reads from the main
- * loop. The 12-byte IDSP header gives the interleave and one channel's
- * size, followed by two 96-byte DSP headers. Keep header reads
- * synchronized; interleaved audio blocks run in the music lane at each
- * console's sound-chip pace. */
-void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes) {
-    const uint32_t header = 12u + 2u * 96u;
-    if (bytes < 24 || gc_net_word(data) != 0x49445350u) return;
-    uint32_t chunk = gc_net_word(data + 4);
-    uint32_t channel = gc_net_word(data + 8);
-    uint32_t rate = gc_net_word(data + 20);
-    if (!chunk || (chunk & 31u) || channel < chunk || rate < 8000 || rate > 48000) return;
-    if (offset > UINT32_MAX - header || channel > UINT32_MAX - chunk + 1u) return;
-    uint32_t chunks = (channel + chunk - 1u) / chunk;
-    if (chunks > (UINT32_MAX - offset - header) / (2u * chunk)) return;
-    uint32_t start = offset + header;
-    uint32_t size = 2u * chunks * chunk;
-    gc_net_stream_range(play, start, size, chunk);
-}
-
-/* Taking the entry keeps a later game read of the same bytes in the
- * shared count. A zero length never matches a real read. */
-int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
-    for (unsigned index = 0; index < 8u; ++index) {
-        struct gc_net_music* slot = &play->music[index];
-        if (slot->bytes != 0 && slot->offset == offset && slot->bytes == bytes) {
-            slot->bytes = 0;
+        /* Audio and H4M playback can seek before reading the header.
+         * Gating each H4M chunk starves the movie's controller queue.
+         * THP scene changes still stay shared. */
+        if (end - begin >= 6u && fst[end - 5] == '.' && (suffix | 0x20000000u) == 0x69647370u) return 1;
+        switch (suffix) {
+        case 0x2e616478u: /* .adx */
+        case 0x2e706474u: /* .pdt */
+        case 0x2e73736du: /* .ssm */
+        case 0x2e687073u: /* .hps */
+        case 0x2e617374u: /* .ast */
+        case 0x2e737472u: /* .str */
+        case 0x2e68346du: /* .h4m */
             return 1;
+        default:
+            return 0;
         }
-    }
-    for (unsigned index = 0; index < 8u; ++index) {
-        const struct gc_net_idsp* stream = &play->streams[index];
-        if (!bytes || !stream->chunk || bytes > stream->chunk || (bytes & 31u) || offset < stream->start) continue;
-        uint32_t position = offset - stream->start;
-        if (position <= stream->size - bytes) return 1;
     }
     return 0;
 }

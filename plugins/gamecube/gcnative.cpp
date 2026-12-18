@@ -595,12 +595,11 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
 
 std::uint32_t find_dvd_queue_push(const Code& code);
 
-// Background music gets its own lane (gc_netplay.h, music). Without the
-// queue every read stays in the shared count, as before.
-void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
+// Recognize blocking DVD calls without racing the caller to sleep.
+void hook_net_waiters(Code& code, gc_netplay& play, std::uint32_t hook) {
     play.push = find_dvd_queue_push(code);
     if (!play.push) {
-        logf("GameCube: Netplay could not find the game's disc queue, so music reads wait for both Wiis like any other read.\n");
+        logf("GameCube: Netplay could not find the disc queue, so worker reads use the normal update gate.\n");
         return;
     }
     unsigned callers = 0;
@@ -609,7 +608,7 @@ void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
         code.put(site, branch(site, hook) | 1);
         ++callers;
     });
-    logf("GameCube: Netplay sorts music reads at the disc queue %08x (%u callers).\n", play.push, callers);
+    logf("GameCube: Netplay checks for blocking reads at the disc queue %08x (%u callers).\n", play.push, callers);
 }
 
 // Hudson's Mario Party engine runs a level's setup on the OS idle thread
@@ -755,7 +754,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
         }
     }
     if (!play.retrace || !play.dvd_queue) return false;
-    hook_net_music(code, play, front + header.hook_net_push);
+    hook_net_waiters(code, play, front + header.hook_net_push);
     hook_net_loads(code, play);
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
