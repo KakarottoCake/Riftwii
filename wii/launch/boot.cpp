@@ -3450,8 +3450,19 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool runs_no_mem2_code = game_runs_no_mem2_code(probe.header.game_id);
     const bool pad_slim = code_build;
     const bool pad_code_fits = !pad_slim && !(clears_mem1_top && runs_no_mem2_code);
-    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected, g_extras.gc_standin && pad_code_fits,
-                                 g_native_home && pad_code_fits, options.memory_patches, loaded,
+    // Wii netplay shares the Wii Remotes only. The GameCube controllers'
+    // stand-in tells the game another controller connected, and only on the
+    // console whose player turned it on (a Wii U has no GameCube ports), so
+    // the two games split from the first screen (tester, NSMBW, 18 Dec: the
+    // Wii's game stopped at the wrist strap screen). The adapter's hook goes
+    // with it: it reads the same Wii Remote statuses netplay replaces.
+    const bool wii_netplay = wiinet.active;
+    if (wii_netplay && (gc_adapter || g_extras.gc_standin || g_native_home))
+        logf("GameCube adapter: off: Wii netplay shares the Wii Remotes only, so every console's game sees the "
+             "same controllers\n");
+    gc_adapter = prepare_gc_pads(dol, gc_adapter && !wii_netplay, gx_protected,
+                                 g_extras.gc_standin && pad_code_fits && !wii_netplay,
+                                 g_native_home && pad_code_fits && !wii_netplay, options.memory_patches, loaded,
                                  !options.main_dol.empty(), extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's.
     // Refused before the adapter's handle was taken (pads_plugin_usable): the
