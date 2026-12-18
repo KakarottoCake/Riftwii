@@ -244,7 +244,11 @@ void send_to_watcher(s32 sock, const WiinetWatcherSlot& w, const void* data, std
 // disc-read hooks differ from the host's, so play must not start.
 constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPolicyRelease = 11,
                         kPolicyRefuse = 12, kPolicyReleaseAck = 13;
-constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD;
+// Not a context flag: set when the game's background-load hook (Galaxy's
+// job check or New Super Mario Bros. Wii's load mark) went in. One console
+// without it would see its loads finish at its own pace.
+constexpr std::uint32_t kPolicyLoadHold = 0x10u;
+constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold;
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicyTimeoutError[] = "Wii netplay: timed out checking the consoles' setup.";
 
@@ -268,10 +272,11 @@ void drain_policy_packets(s32 sock) {
 }
 
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
-    logf("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s; "
-         "the other console: clock sync %s, disc read holding %s).\n",
+    logf("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s, "
+         "load holding %s; the other console: clock sync %s, disc read holding %s, load holding %s).\n",
          (local & RT_WNET_FLAG_CLOCK) ? "on" : "off", (local & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
-         (other & RT_WNET_FLAG_CLOCK) ? "on" : "off", (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off");
+         (local & kPolicyLoadHold) ? "on" : "off", (other & RT_WNET_FLAG_CLOCK) ? "on" : "off",
+         (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off", (other & kPolicyLoadHold) ? "on" : "off");
 }
 
 struct PolicyPeer {
@@ -1687,7 +1692,11 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             logf("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
     }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
-    hook.policy = static_cast<std::uint8_t>(policy);
+    bool load_hold = false;
+    for (const Site& s : sites) {
+        if (s.branch && (s.function == hook.async_end || s.function == hook.load_done)) load_hold = true;
+    }
+    hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u));
     return true;
 }
 

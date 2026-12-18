@@ -1097,7 +1097,14 @@ uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return 0u;
     i = wnet_take_di_slot(st, finish, command);
     if (i >= RT_WNET_DI_SLOTS) return 0u;
-    wnet_on_di_done(c, 0, &st->di_slots[i]);
+    {
+        /* Interrupts off as for a read's completion, which runs from the
+         * IPC interrupt: one arriving halfway through would lose a count
+         * of finished reads, and its read would then wait for the next. */
+        const uint32_t msr = wnet_irq_off();
+        wnet_on_di_done(c, 0, &st->di_slots[i]);
+        wnet_irq_restore(msr);
+    }
     return 1u;
 }
 

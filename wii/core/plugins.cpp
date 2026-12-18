@@ -352,6 +352,10 @@ int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mod
 constexpr socklen_t kIosAddressSize = 8;
 
 static PluginPortClaims port_claims;
+// The home network's broadcast address, looked up at a room's first
+// announcement and forgotten when a socket opens: the next room may be on
+// another network after a reconnect.
+static uint32_t subnet_broadcast = 0;
 
 static int32_t UdpOpen(uint16_t port) {
     const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
@@ -370,6 +374,7 @@ static int32_t UdpOpen(uint16_t port) {
         net_close(socket);
         return -1;
     }
+    subnet_broadcast = 0;
     // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
     // it is, and IOS has no such option (asking fails on a real Wii).
     return socket;
@@ -643,9 +648,8 @@ const rwp_host kHost = {
     [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
         // Asked once a room opens: if_configex is an IOS call, and the
         // host announces its room every few hundred milliseconds.
-        static uint32_t broadcast = 0;
-        if (broadcast == 0 || broadcast == 0xffffffffu) broadcast = SubnetBroadcast();
-        return UdpSend(socket, broadcast, port, data, bytes);
+        if (subnet_broadcast == 0 || subnet_broadcast == 0xffffffffu) subnet_broadcast = SubnetBroadcast();
+        return UdpSend(socket, subnet_broadcast, port, data, bytes);
     },
     NetLocalIp,
     OpenMapping,
