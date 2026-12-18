@@ -506,13 +506,15 @@ gc_hook_net_clock:
  * interrupt handler in interrupt context as callback(field). The handler's
  * `mtlr r12; blrl` is replaced by a call here. gc_net_retrace returns the
  * callback to run, or 0 when this field is not this console's agreed update,
- * and leaves the agreed update number for the callback in r3. The callback
+ * and leaves the callback's argument in r3: the SDK's own count (saved
+ * here) until the first agreed update, the agreed update number after it. The callback
  * pointer comes from the game's small-data slot, since r12 is gone by the
  * time the veneer reaches this body. */
 gc_hook_net_retrace0:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
+    stw 3, 0x08(1)
     bl 1f
 1:  mflr 3
     addi 3, 3, gc_context_data - 1b
@@ -525,6 +527,7 @@ gc_hook_net_retrace2:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
+    stw 3, 0x08(1)
     bl 2f
 2:  mflr 3
     addi 3, 3, gc_context_data - 2b

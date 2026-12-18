@@ -2195,6 +2195,18 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             logf("Wii netplay: this game clears the memory needed for controller sync.\n");
             return;
         }
+        // Controller sync patches the game's code and puts its own at MEM1's
+        // top, which these games don't allow. The launch is then refused
+        // ("This game can't be played online"), and the same on every
+        // console, since the room makes them all run the same game and mods.
+        if (ctx.gx_protected) {
+            logf("Wii netplay: off: the game checks its own code (MetaFortress)\n");
+            return;
+        }
+        if (ctx.code_build) {
+            logf("Wii netplay: off: %s\n", whole_mem1_reason(true, false));
+            return;
+        }
         std::string why;
         const std::uint32_t known_ioctl =
             resident != nullptr ? resident->originals[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;

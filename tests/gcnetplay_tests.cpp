@@ -1199,7 +1199,10 @@ int main() {
         // VIWaitForRetrace: lwz r30, field(r13) ... lwz r0, field(r13)
         put(0x18, 0x83CD0000u | field);
         put(0x28, 0x800D0000u | field);
-        // Handler: lwz r4, field(r13); addi r0, r4, 1; stw r0, field(r13)
+        // Handler from its prologue (0xF0) to the next function's (0x1C0):
+        // lwz r4, field(r13); addi r0, r4, 1; stw r0, field(r13)
+        put(0xF0, 0x9421FFE0u);
+        put(0x1C0, 0x9421FFF0u);
         put(0x100, 0x808D0000u | field);
         put(0x104, 0x60000000u);
         put(0x108, 0x38040001u);
@@ -1234,6 +1237,35 @@ int main() {
         CHECK(find().site[0] == base + 0x124);
         put(0x160, 0x806D0000u | field);
         CHECK(find().count == 2);
+        // The same call shape just before the handler's prologue is another
+        // function's and does not count.
+        put(0xD0, 0x818D0000u | post);
+        put(0xD8, 0x806D0000u | field);
+        put(0xDC, 0x7D8803A6u);
+        put(0xE0, 0x4E800021u);
+        CHECK(find().count == 2);
+        CHECK(find().site[0] == base + 0x124);
+        // A third call site in the handler: not the SDK's shape, none patched.
+        put(0x198, 0x818D0000u | pre);
+        put(0x1A0, 0x806D0000u | field);
+        put(0x1A4, 0x7D8803A6u);
+        put(0x1A8, 0x4E800021u);
+        CHECK(find().count == 0);
+        put(0x198, 0x60000000u);
+        CHECK(find().count == 2);
+        // r12 replaced after the slot's load (mr r12, r11): the call runs
+        // something else, so that site is skipped.
+        put(0x15C, 0x7D6C5B78u);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        // Only reading r12 (cmplwi r12, 0; beq past the call) keeps the site.
+        put(0x15C, 0x280C0000u);
+        CHECK(find().count == 2);
+        put(0x15C, 0x41820010u); /* beq +16 */
+        CHECK(find().count == 2);
+        // Without the handler's prologue nearby nothing is patched.
+        put(0xF0, 0x60000000u);
+        CHECK(find().count == 0);
     }
     return 0;
 }

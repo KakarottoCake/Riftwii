@@ -4427,7 +4427,9 @@ uint32_t gc_net_retrace(struct gc_rt_context* ctx, uint32_t which, uint32_t* fie
     if (!slot) return 0;
     __asm__ volatile("mr %0, 13" : "=r"(sda));
     callback = (volatile uint32_t*)(uintptr_t)(sda + (uint32_t)(int32_t)(int16_t)(uint16_t)slot);
-    *field = play->frame;
+    /* Before the first agreed update the SDK's own count stays (the
+     * veneer saved it in *field), as callbacks run on every field then. */
+    if (play->frame) *field = play->frame;
     if (!gc_net_retrace_due(play, which)) return 0;
     return *callback;
 }
@@ -4586,7 +4588,12 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
          ((awaiting_verdict || !sample_ok || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
         if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
     }
-    if (!play->stopped && !play->mismatch && !awaiting_verdict && sample_ok && !test_held &&
+    /* The same memory card barrier as gc_net_advance: a periodic title's
+     * file selector must not take a button on one console while the other
+     * is still in its card callback chain. */
+    const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
+    const int card_pending = card && card->alarm_set;
+    if (!play->stopped && !play->mismatch && !awaiting_verdict && sample_ok && !test_held && !card_pending &&
         advance && lead_ok && gc_net_ready(play)) {
         int release = gc_net_release_read(play);
         ++play->frame;

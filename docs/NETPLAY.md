@@ -283,10 +283,14 @@ time. Inline clock reads and other SDK layouts are not covered.
 A game that keeps its own video field count is handled separately. When no
 controller manager, sampling callback or periodic pad alarm fits, the loader
 finds the two calls in the SDK's VI interrupt handler that run the game's
-pre and post retrace callbacks (`lwz r12, slot(r13); ...; mtlr r12; blrl`)
-and sends them to a stub. Each callback runs at most once per agreed update
-and is passed the agreed update number; the callback's function pointer is
-read from the game's small-data slot, because the MEM1 veneer uses r12.
+pre and post retrace callbacks (`lwz r12, slot(r13); ...; mtlr r12; blrl`,
+only inside that handler, only when nothing between the load and the call
+changes r12, and no more than two such calls) and sends them to a stub. From
+the first agreed update on, each callback runs at most once per update and is
+passed the agreed update number. Before it (while the update number is still
+zero) every field runs them with the SDK's own count, as without netplay. The
+callback's function pointer is read from the game's small-data slot, because
+the MEM1 veneer uses r12.
 Hardware waits and the SDK's own retrace loops keep the real field word.
 F-Zero GX counts its fields in the post retrace callback this way. Mario
 Power Tennis copies the SDK retrace count into game state in its main loop;
@@ -419,10 +423,10 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 | Source | What the game can see and what remains open |
 | --- | --- |
 | Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer; for larger reads only the callback waits. The SDK controller fallback checks a worker's completion routine for the instruction that passes the DVD wait queue. Those blocking transfers finish locally; other background requests go through the shared count. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
-| Audio, DSP, ARAM | The disc file table identifies ADX tracks and PDT sound banks even on a seek into the middle. They stay out of the read count and both hashes. Ordinary THP movie reads stay shared: finishing a movie can change the scene. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
+| Audio, DSP, ARAM | The disc file table identifies music, sound and movie files by their names even on a seek into the middle: ADX, PDT, SSM, HPS, AST, STR, IDSP, H4M and THP (and `.dat` for Kirby Air Ride only, a per-game list in `gcnative.cpp`). They stay out of the read count and both hashes, so each console reads them at its own pace; a movie's end can still change the scene, on each console in its own time. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
 | Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. The game-thread gate waits for pending card callbacks, but card operations are still local. Mario Party 4 can accept a file selection on only one console in a Dolphin/Gecko pair. |
 | Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
-| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. A game's own VI retrace callbacks (registered with the SDK's pre/post retrace setters) run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number; Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |
+| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. When the SDK fallback found the VI handler's callback calls (above), a game's own pre/post retrace callbacks run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number; callbacks in other games, or at call sites the finder doesn't recognize, still run on local fields; Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |
 | I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
 
 ## Milestones

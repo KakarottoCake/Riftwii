@@ -314,9 +314,9 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TRACE_PAD_SI 12u /* a pad record with the crash-word overlay above */
 #define GC_TRACE_DISC 13u   /* a two-disc game's disc change moved on (gc_disc.h) */
 #define GC_TRACE_HID 14u    /* crash_r1 overlay: VID/PID, diagnostic, result, pad slot */
-#define GC_TRACE_BBA 15u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 #define GC_TRACE_PROGRAM 15u /* a program the game loaded itself starts (gc_programs.h) */
 #define GC_TRACE_STREAM 16u /* a heartbeat with disc audio diagnostics */
+#define GC_TRACE_BBA 17u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 /* The last records of the trace go round; the others stay. */
 #define GC_TRACE_RING 16u
 

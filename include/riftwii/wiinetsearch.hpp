@@ -27,7 +27,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
 
 // The "is this background job done" check of the engine behind Super Mario
 // Galaxy and Super Mario Galaxy 2 (FunctionAsyncExecutor::isEnd), found by
-// its instruction shape so every region and both games are covered. 0 when
+// its instruction shape (checked on both games' US releases). 0 when
 // the shape is missing or appears more than once.
 std::uint32_t find_async_end(const std::vector<CodeRange>& text);
 

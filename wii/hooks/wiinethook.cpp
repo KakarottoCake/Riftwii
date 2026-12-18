@@ -1185,7 +1185,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // The game's "is this background job done" check, where a game loads on
     // another thread and polls it from the game thread every frame; netplay
     // answers it at the same update on every console (wnet_async_answer).
-    // Found by its shape, so Super Mario Galaxy and Galaxy 2 in every region.
+    // Found by its shape (checked on the US Super Mario Galaxy and Galaxy 2;
+    // other regions share the engine but are unchecked).
     out.async_end = find_async_end(text);
     if (out.async_end)
         logf("Wii netplay: the game's background-load check is at 0x%08x, so loads finish at the same update on "
