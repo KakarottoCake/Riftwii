@@ -2208,8 +2208,16 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             return;
         }
         std::string why;
+        // The disc read hold goes in front of the runtime, at the function's
+        // own entry (its first word is then the runtime's branch, which the
+        // hook chains to): the runtime answers an RVZ game's reads and a
+        // pack's replaced files itself, so behind it netplay never saw them,
+        // and each console finished those loads at its own pace (testers,
+        // New Super Mario Bros. Wii from RVZ files: the two games split at
+        // the strap screen on real Wiis). Netplay sends its own packets
+        // through IOS_IoctlvAsync, so nothing of its own comes back here.
         const std::uint32_t known_ioctl =
-            resident != nullptr ? resident->originals[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
+            resident != nullptr ? resident->entries[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
         const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
                               *ctx.wiinet, known_ioctl, known_ioctlv, patches, out.wiinet, why,
