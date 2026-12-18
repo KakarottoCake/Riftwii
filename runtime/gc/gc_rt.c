@@ -2936,7 +2936,9 @@ static void gc_netplay_step(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
              * not yet acknowledged (CodeRabbit on #798). */
             if (!bba_net_idle(ctx, net)) break;
             net->tx_len = gc_net_encode_for(play, index, net->tx_buf);
-            play->advertised = play->ack + net->tx_buf[30];
+            /* Byte 30 holds the sample count in its low five bits and
+             * update-number bits above them (gc_net_encode_for). */
+            play->advertised = play->ack + (net->tx_buf[30] & 31u);
             ++play->attempts;
             if (play->lose_every && play->attempts % play->lose_every == 0) continue;  /* test: a lost packet */
             if (gc_netplay_send(ctx, cold, net, play->peers[index].ip, (uint16_t)play->peers[index].port)) {
