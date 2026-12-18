@@ -60,6 +60,24 @@ void test_async_answer() {
     assert(wnet_async_answer(names, &local, 0u, 1, 0u) && !wnet_async_answer(names, &local, 0u, 0, 0u));
     for (uint32_t i = 0; i < WNET_ASYNC_SLOTS; ++i) names[i] = 0x80800000u + i * 4u;
     assert(!wnet_async_answer(names, &local, 0x80900000u, 1, 0xFFu));  /* no free slot: wait */
+
+    // A watcher that sees the players' agreement before its own job ends
+    // keeps it: when the players clear their marks, its later local finish
+    // still answers yes. A ready job still answers yes immediately.
+    uint32_t watch_names[WNET_ASYNC_SLOTS] = {};
+    uint32_t watch_local = 0, watch_agreed = 0;
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, a, 0, 0u) &&
+           watch_names[0] == a && watch_agreed == 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, a, 0, 1u) &&
+           watch_names[0] == a && (watch_agreed & 1u) != 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, a, 0, 0u) &&
+           watch_names[0] == a);
+    assert(wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, a, 1, 0u) &&
+           watch_names[0] == 0u && (watch_local & 1u) == 0u && (watch_agreed & 1u) == 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, b, 1, 0u) &&
+           watch_names[0] == b && (watch_local & 1u) != 0u);
+    assert(wnet_async_answer_watch(watch_names, &watch_local, &watch_agreed, b, 1, 1u) &&
+           watch_names[0] == 0u && (watch_local & 1u) == 0u);
 }
 
 // With interrupts off, the clock wrapper (the alarm code's read) and the plain
