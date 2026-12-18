@@ -1020,8 +1020,7 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
     {
         const uint32_t agreed = (st->cur_slot.local_reads & st->cur_slot.remote_reads) >> 24;
         if (c->role == WNET_ROLE_WATCH)
-            return (uint32_t)wnet_async_answer_watch(st->async_names, &st->async_local, &st->async_watch, name,
-                                                     (int)done, agreed);
+            return (uint32_t)wnet_async_answer_watch(st->async_names, &st->async_local, name, (int)done, agreed);
         return (uint32_t)wnet_async_answer(st->async_names, &st->async_local, name, (int)done, agreed);
     }
 }
