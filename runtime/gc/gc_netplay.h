@@ -177,6 +177,17 @@ struct gc_netplay {
     uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
 };
 
+/* Mario Power Tennis loads thousands of pieces on separate threads while
+ * the controller thread draws black. A full input delay per piece turns
+ * that transition into minutes. Only a worker running in its own context
+ * qualifies: a disc callback can queue game data (Melee). Periodic pad
+ * games also rely on local delivery for sound interrupts (Kirby). */
+static inline int gc_net_local_request(const struct gc_netplay* play, uint32_t thread, uint32_t context) {
+    if (!play->thread || play->delivering) return 0;
+    if (play->periodic) return thread != play->thread || context != thread;
+    return play->sdk_input && !play->delivering_music && thread && thread != play->thread && context == thread;
+}
+
 /* A sample's read word carries two counts: the completed disc reads in
  * the low 24 bits and the finished background loads (mod 256) in the top
  * byte. Each is compared and merged on its own. */

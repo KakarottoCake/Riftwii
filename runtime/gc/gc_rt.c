@@ -1479,34 +1479,16 @@ static void gc_deliver(struct gc_rt_context* ctx) {
 #if GC_NETPLAY
 typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
 
-/* Every call of the game's __DVDPushWaitingQueue comes here, with
- * interrupts already off. The game thread's own requests and those a
- * game read's callback queues stay in the shared count. Anything else
- * (the sound interrupt refilling a music stream) is noted as music. An
- * interrupt that lands on the game thread still has its own OSContext:
- * 0x800000e4 is the current thread, 0x800000d4 the current context.
- * A read's callback may belong to a shared HSD queue that also hands out
- * game reads, so only a contiguous next piece of the same transfer (its
- * next chunk or the music stream's next piece) stays in the music lane;
- * a known stream file's other pieces are matched by their span in
- * gc_net_take_music. */
+/* The SDK queues with interrupts off, so the current thread and its
+ * active OSContext cannot change between these two reads. */
 uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    /* A periodic-alarm game keeps its sound driver's streamed music in the
-     * music lane by the context that queues it: the handler's pad read
-     * gates the game thread, so anything pushed outside a game read's
-     * callback is the sound interrupt refilling music. Combined pad/queue
-     * handlers keep the header-and-span rule instead. */
-    if (play->periodic) {
-        const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-        const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-        const int from_game =
-            !play->thread || play->delivering || (play->thread == thread && thread == context);
-        if (!from_game) {
-            const uint32_t offset = *(volatile uint32_t*)(uintptr_t)(block + 16);
-            const uint32_t bytes = *(volatile uint32_t*)(uintptr_t)(block + 20);
-            gc_net_note_music(play, offset, bytes);
-        }
+    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
+    if (gc_net_local_request(play, thread, context)) {
+        const uint32_t offset = *(volatile uint32_t*)(uintptr_t)(block + 16);
+        const uint32_t bytes = *(volatile uint32_t*)(uintptr_t)(block + 20);
+        gc_net_note_music(play, offset, bytes);
     }
     return ((gc_push_fn)play->push)(priority, block);
 }

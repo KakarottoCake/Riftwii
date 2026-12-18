@@ -104,6 +104,28 @@ static int session(std::initializer_list<unsigned> allocation) {
 // the same bytes after the music read took them, stays in the shared count.
 static int music_lane() {
     auto& console = fresh();
+    const uint32_t game = 0x802c4130;
+    const uint32_t worker = 0x802274b0;
+    const uint32_t interrupt = 0x817dbe70;
+    console.sdk_input = 1;
+    CHECK(!gc_net_local_request(&console, worker, worker));
+    console.thread = game;
+    CHECK(gc_net_local_request(&console, worker, worker));
+    CHECK(!gc_net_local_request(&console, game, game));
+    CHECK(!gc_net_local_request(&console, worker, interrupt));
+    CHECK(!gc_net_local_request(&console, 0, 0));
+    console.delivering = 1;
+    CHECK(!gc_net_local_request(&console, worker, worker));
+    console.delivering = 0;
+    console.delivering_music = 1;
+    CHECK(!gc_net_local_request(&console, worker, worker));
+    console.delivering_music = 0;
+    console.sdk_input = 0;
+    CHECK(!gc_net_local_request(&console, worker, worker));
+    console.periodic = 1;
+    CHECK(gc_net_local_request(&console, game, interrupt));
+    CHECK(!gc_net_local_request(&console, game, game));
+
     CHECK(!gc_net_take_music(&console, 0, 0));
     gc_net_note_music(&console, 0x358bbd98u, 18304);
     gc_net_note_music(&console, 0x358c0518u, 18304);
