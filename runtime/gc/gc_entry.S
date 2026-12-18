@@ -8,7 +8,7 @@
     .section .text.gc_entry, "ax", @progbits
     .globl _gc_blob_start
 _gc_blob_start:
-    .long 0x52574744, 15, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
+    .long 0x52574744, 16, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
     .long front_hook_read - _gc_blob_start, front_hook_seek - _gc_blob_start
     .long front_hook_disk_id - _gc_blob_start, front_hook_inquiry - _gc_blob_start
     .long front_hook_cb_r3 - _gc_blob_start, front_hook_audio_status - _gc_blob_start
@@ -79,6 +79,8 @@ _gc_blob_start:
     .long front_hook_net_periodic_queue - _gc_blob_start
     .long front_replay_net_periodic_queue - _gc_blob_start
     .long front_continue_net_periodic_queue - _gc_blob_start
+    .long front_hook_net_retrace - _gc_blob_start
+    .long front_hook_net_retrace2 - _gc_blob_start
 #else
     .long 0, 0, 0
     .long 0
@@ -141,6 +143,8 @@ front_continue_\name:
     GC_FRONT net_periodic_read, gc_hook_net_periodic_read
     GC_FRONT net_periodic_push, gc_hook_net_periodic_push
     GC_FRONT net_periodic_queue, gc_hook_net_periodic_queue, gc_replay_net_periodic_queue
+    GC_FRONT net_retrace, gc_hook_net_retrace0
+    GC_FRONT net_retrace2, gc_hook_net_retrace2
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -497,6 +501,48 @@ gc_hook_net_clock:
     addi 3, 3, gc_context_data - 1b
     mtlr 4
     b gc_net_clock
+
+/* A game's VI retrace callback (pre or post), called from the SDK's own
+ * interrupt handler in interrupt context as callback(field). The handler's
+ * `mtlr r12; blrl` is replaced by a call here. gc_net_retrace returns the
+ * callback to run, or 0 when this field is not this console's agreed update,
+ * and leaves the agreed update number for the callback in r3. The callback
+ * pointer comes from the game's small-data slot, since r12 is gone by the
+ * time the veneer reaches this body. */
+gc_hook_net_retrace0:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    li 4, 0
+    addi 5, 1, 0x08
+    bl gc_net_retrace
+    b gc_net_retrace_tail
+
+gc_hook_net_retrace2:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    bl 2f
+2:  mflr 3
+    addi 3, 3, gc_context_data - 2b
+    li 4, 1
+    addi 5, 1, 0x08
+    bl gc_net_retrace
+
+gc_net_retrace_tail:
+    mr 12, 3
+    cmpwi 12, 0
+    lwz 3, 0x08(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    beq 3f
+    mtctr 12
+    bctr
+3:  blr
 
 gc_hook_net_frame:
     stwu 1, -0x20(1)

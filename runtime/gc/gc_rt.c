@@ -4447,6 +4447,28 @@ uint32_t gc_net_tick(struct gc_rt_context* ctx, uint32_t caller) {
     return (uint32_t)gc_net_clock(ctx, caller);
 }
 
+/* A game's own VI retrace callback (registered with the SDK's pre/post
+ * retrace setters), run from the SDK's interrupt handler. F-Zero's game
+ * frame counts real fields: its retrace callback advances a counter the
+ * game reads once a frame, so fields falling during a shared-input wait
+ * would advance one console further than the other. Run each callback at
+ * most once per agreed update, and read its function pointer from the
+ * game's small-data slot the handler loaded it from. */
+uint32_t gc_net_retrace(struct gc_rt_context* ctx, uint32_t which, uint32_t* field) {
+    struct gc_netplay* play = gc_play(ctx);
+    uint32_t sda = 0;
+    uint32_t slot;
+    volatile uint32_t* callback;
+    if (!play || which > 1u) return 0;
+    slot = play->retrace_slot[which];
+    if (!slot) return 0;
+    __asm__ volatile("mr %0, 13" : "=r"(sda));
+    callback = (volatile uint32_t*)(uintptr_t)(sda + (uint32_t)(int32_t)(int16_t)(uint16_t)slot);
+    *field = play->frame;
+    if (!gc_net_retrace_due(play, which)) return 0;
+    return *callback;
+}
+
 /* A second query joins this read in the current update, even if its
  * alarm hasn't fired yet. Otherwise one console can reach the next gate
  * while another has already run the callback. Keep the callback in alarm

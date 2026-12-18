@@ -4720,6 +4720,32 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 play->direct_stream = 0;
                 play->sdk_input = 1;
                 update = play->retrace;
+                // A game that counts video fields in its own VI retrace callback
+                // (F-Zero GX) would advance that count on fields that fall during
+                // a shared-input wait. Run each callback once per agreed update.
+                {
+                    const GcRetraceCallbacks retrace = find_gc_retrace_callbacks(code.ranges(), update);
+                    for (unsigned index = 0; index < retrace.count && index < 2; ++index) {
+                        const std::uint32_t hook =
+                            blob_addr + (index == 0 ? h.hook_net_retrace : h.hook_net_retrace2);
+                        code.put(retrace.site[index], branch(retrace.site[index], hook) | 1);
+                        code.put(retrace.site[index] + 4, 0x60000000);  // blrl replaced by the stub's return
+                        play->retrace_slot[index] = retrace.slot[index];
+                    }
+                    if (retrace.count)
+                        logf("GameCube: Netplay runs the game's video retrace callbacks (%u) once per agreed update.\n",
+                             retrace.count);
+                }
+                // A late field must not skip a simulation step (Mario Power Tennis).
+                // Keep the real wait for pacing, but save the agreed update in r29
+                // instead of the local count. The wait preserves r29 across the call.
+                if (const auto site = find_gc_retrace_update(code.ranges(), update)) {
+                    const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
+                    code.put(site, 0x3FA00000 | ((frame + 0x8000) >> 16));  // lis r29,frame@ha
+                    code.put(site + 4, branch(site + 4, site + 20));
+                    code.put(site + 24, 0x83BD0000 | (frame & 0xFFFF));  // lwz r29,frame@l(r29)
+                    logf("GameCube: Netplay saves the shared update as the video count at %08x.\n", site);
+                }
                 // Wait inside the gate without entering our own hook again.
                 play->retrace = blob_addr + h.replay_net_frame;
                 logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",

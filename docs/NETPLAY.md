@@ -280,6 +280,22 @@ The clock stays live for interrupts and the detected SDK range. Game code
 calling the patched functions, including from loaded modules, sees shared
 time. Inline clock reads and other SDK layouts are not covered.
 
+A game that keeps its own video field count is handled separately. When no
+controller manager, sampling callback or periodic pad alarm fits, the loader
+finds the two calls in the SDK's VI interrupt handler that run the game's
+pre and post retrace callbacks (`lwz r12, slot(r13); ...; mtlr r12; blrl`)
+and sends them to a stub. Each callback runs at most once per agreed update
+and is passed the agreed update number; the callback's function pointer is
+read from the game's small-data slot, because the MEM1 veneer uses r12.
+Hardware waits and the SDK's own retrace loops keep the real field word.
+F-Zero GX counts its fields in the post retrace callback this way. Mario
+Power Tennis copies the SDK retrace count into game state in its main loop;
+the loader finds that main loop (a saved copy compared after the count, the
+wait between them, and the store back) and keeps the agreed update in the
+saved word, so its loaded-module wait loops advance together. The stub and
+the finder are in `runtime/gc/gc_entry.S`, `runtime/gc/gc_rt.c` and
+`src/patching/gcnetsearch.cpp` with host tests in `tests/gcnetplay_tests.cpp`.
+
 Sunshine (`GMSE01`) uses a controller manager rather than the sampling
 callback. Its multiply-and-add generator accesses `8040ce30` in this build;
 the loader finds the instruction sequence, not that address. On the first
@@ -406,7 +422,7 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 | Audio, DSP, ARAM | Playback positions, interrupts and DMA completion remain local. The runtime models transfer time, not an agreed update. Games that branch on them need more work. |
 | Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. Card busy time and callbacks are local; saving mid-party needs verification. |
 | Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
-| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. Direct refresh counters remain local. |
+| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. A game's own VI retrace callbacks (registered with the SDK's pre/post retrace setters) run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number; Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |
 | I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
 
 ## Milestones

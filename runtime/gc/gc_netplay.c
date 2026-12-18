@@ -556,6 +556,17 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
     return 1;
 }
 
+/* A game's own VI retrace callback runs at most once per agreed update:
+ * fields that fall during a shared-input wait must not advance the game's
+ * own field count past the other console's. */
+int gc_net_retrace_due(struct gc_netplay* play, uint32_t which) {
+    if (!play || which > 1u) return 0;
+    if (!play->sdk_input || !play->frame) return 1;
+    if (play->retrace_frame[which] == play->frame) return 0;
+    play->retrace_frame[which] = play->frame;
+    return 1;
+}
+
 uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base) {
     uint32_t address;
     if (!value) return 0;

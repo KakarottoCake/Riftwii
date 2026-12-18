@@ -175,6 +175,9 @@ struct gc_netplay {
      * game's handler or a storage job keeps the periodic tick from running. */
     uint32_t poll_queued;
     uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
+    /* Small-data slots of the game's two VI retrace callbacks and the
+     * agreed update each last ran on. */
+    uint32_t retrace_slot[2], retrace_frame[2];
 };
 
 /* Mario Power Tennis loads thousands of pieces on separate threads while
@@ -272,6 +275,7 @@ void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
 int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);
+int gc_net_retrace_due(struct gc_netplay* play, uint32_t which);
 uint32_t gc_net_pad_reset_mask(struct gc_netplay* play, uint32_t enabled, const uint8_t* status);
 
 #ifdef __cplusplus

@@ -25,7 +25,7 @@
 #include "gc_load.h"
 
 #define GC_RT_MAGIC 0x52574744u          /* "RWGD" */
-#define GC_RT_VERSION 15u                /* also in gc_entry.S's header */
+#define GC_RT_VERSION 16u                /* also in gc_entry.S's header */
 #define GC_RT_CONTEXT_MAGIC 0x52574743u  /* "RWGC" */
 
 /* The way back owns its IPC memory even when storage DMA is quarantined. */
@@ -144,6 +144,7 @@ struct gc_rt_header {
     uint32_t hook_net_periodic_read, hook_net_periodic_push;
     uint32_t replay_net_periodic_read, replay_net_periodic_push, replay_net_periodic_registration;
     uint32_t hook_net_periodic_queue, replay_net_periodic_queue, continue_net_periodic_queue;
+    uint32_t hook_net_retrace, hook_net_retrace2;
 #endif
 };
 

@@ -675,6 +675,48 @@ int main() {
         CHECK(rejected.registrations.empty());
     }
 
+    {
+        // A retrace wait, a getter for its counter, and a game loop with
+        // its own saved copy. Only the last of the three may be changed.
+        constexpr uint32_t base = 0x80010000;
+        std::vector<uint8_t> text(44);
+        auto put = [&](unsigned offset, uint32_t word) {
+            for (unsigned byte = 0; byte < 4; ++byte)
+                text[offset + byte] = static_cast<uint8_t>(word >> (24 - byte * 8));
+        };
+        put(24, 0x83CD8120);
+        put(40, 0x800D8120);
+        text.resize(52);
+        put(44, 0x806D8120);
+        put(48, 0x4E800020);
+        auto add_loop = [&]() {
+            const auto offset = static_cast<unsigned>(text.size());
+            text.resize(offset + 36);
+            put(offset, 0x48000001 | ((44 - offset) & 0x03FFFFFC));
+            put(offset + 4, 0x800D9010);
+            put(offset + 8, 0x7C7D1B78);
+            put(offset + 12, 0x7C030000);
+            put(offset + 16, 0x40A2000C);
+            put(offset + 20, 0x48000001 | ((0u - offset - 20) & 0x03FFFFFC));
+            put(offset + 24, 0x3BBD0001);
+            put(offset + 28, 0x7FE3FB78);
+            put(offset + 32, 0x93AD9010);
+        };
+        auto find_update = [&]() {
+            return riftwii::find_gc_retrace_update({{base, text.data(), text.size()}}, base);
+        };
+        add_loop();
+        CHECK(find_update() == base + 52);
+        put(44, 0x806D8124);
+        CHECK(find_update() == 0);
+        put(44, 0x806D8120);
+        put(84, 0x93AD9014);
+        CHECK(find_update() == 0);
+        put(84, 0x93AD9010);
+        add_loop();
+        CHECK(find_update() == 0);
+    }
+
     // PADSetSamplingCallback + genrand_int32 (0x9908B0DF) test.
     {
         auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
@@ -1117,6 +1159,73 @@ int main() {
             riftwii::find_gc_periodic_pad(dup_ranges, fn_pad_read, found_periodic);
         CHECK(dup.callback == 0);
         CHECK(dup.registration == 0);
+    }
+
+    {
+        // The game's own VI retrace callbacks run once per agreed update.
+        struct gc_netplay play{};
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        play.sdk_input = 1;
+        play.frame = 3;
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        CHECK(gc_net_retrace_due(&play, 0) == 0);
+        CHECK(gc_net_retrace_due(&play, 1) == 1);
+        CHECK(gc_net_retrace_due(&play, 1) == 0);
+        play.frame = 4;
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        CHECK(gc_net_retrace_due(&play, 0) == 0);
+        CHECK(gc_net_retrace_due(&play, 2) == 0);
+    }
+
+    {
+        // The VI interrupt handler advances the cached field word and calls
+        // the game's pre and post retrace callbacks. Find those two call
+        // sites and their small-data slots, and reject near misses.
+        constexpr std::uint32_t base = 0x80020000;
+        constexpr std::uint32_t field = 0x8564u, post = 0x8574u, pre = 0x8578u;
+        std::vector<std::uint8_t> text(0x200);
+        auto put = [&](unsigned offset, std::uint32_t word) {
+            for (unsigned byte = 0; byte < 4; ++byte)
+                text[offset + byte] = static_cast<std::uint8_t>(word >> (24 - byte * 8));
+        };
+        // VIWaitForRetrace: lwz r30, field(r13) ... lwz r0, field(r13)
+        put(0x18, 0x83CD0000u | field);
+        put(0x28, 0x800D0000u | field);
+        // Handler: lwz r4, field(r13); addi r0, r4, 1; stw r0, field(r13)
+        put(0x100, 0x808D0000u | field);
+        put(0x104, 0x60000000u);
+        put(0x108, 0x38040001u);
+        put(0x10c, 0x900D0000u | field);
+        // Callback sites: lwz r12, slot(r13); lwz r3, field(r13); mtlr r12; blrl
+        put(0x118, 0x818D0000u | post);
+        put(0x120, 0x806D0000u | field);
+        put(0x124, 0x7D8803A6u);
+        put(0x128, 0x4E800021u);
+        put(0x158, 0x818D0000u | pre);
+        put(0x160, 0x806D0000u | field);
+        put(0x164, 0x7D8803A6u);
+        put(0x168, 0x4E800021u);
+        auto find = [&]() {
+            return riftwii::find_gc_retrace_callbacks({{base, text.data(), text.size()}}, base);
+        };
+        riftwii::GcRetraceCallbacks found = find();
+        CHECK(found.count == 2);
+        CHECK(found.site[0] == base + 0x124);
+        CHECK(found.site[1] == base + 0x164);
+        CHECK((found.slot[0] & 0xFFFFu) == post);
+        CHECK((found.slot[1] & 0xFFFFu) == pre);
+        CHECK(static_cast<std::int32_t>(static_cast<std::int16_t>(found.slot[0] & 0xFFFFu)) == -0x7A8C);
+        // A slot equal to the field word is not a callback; the other site still is.
+        put(0x158, 0x818D0000u | field);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        put(0x158, 0x818D0000u | pre);
+        // Without lwz r3, field(r13) at the call it is not the VI callback call.
+        put(0x160, 0x60000000u);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        put(0x160, 0x806D0000u | field);
+        CHECK(find().count == 2);
     }
     return 0;
 }
