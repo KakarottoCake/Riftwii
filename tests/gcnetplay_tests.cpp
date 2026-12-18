@@ -120,7 +120,8 @@ static int music_lane() {
     fst[18] = 1;
     fst[22] = 2;
     for (const char* name : {"music.PDT", "track.adx", "sound.SsM", "sound.HPS",
-                             "sound.ast", "sound.str", "song.idsp", "intro.H4M"}) {
+                             "sound.ast", "sound.str", "song.idsp", "intro.H4M", "intro.thp",
+                             "level.DAT"}) {
         std::memcpy(fst + 24, name, 10);
         CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32));
         CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32));
@@ -136,9 +137,7 @@ static int music_lane() {
     fst[11] = 2;
     std::memcpy(fst + 24, "level.arc", 10);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
-    std::memcpy(fst + 24, "intro.thp", 10);
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
-    std::memcpy(fst + 24, "stage.dat", 10);
+    std::memcpy(fst + 24, "stage.bin", 10);
     gc_net_note_waiter(&console, 352, 32);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
     CHECK(gc_net_take_waiter(&console, 352, 32));

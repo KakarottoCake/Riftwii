@@ -247,7 +247,10 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         const uint32_t suffix = gc_net_word(fst + end - 4) | 0x00202020u;
         /* Audio and H4M playback can seek before reading the header.
          * Gating each H4M chunk starves the movie's controller queue.
-         * THP scene changes still stay shared. */
+         * Each console paces a THP movie with its own video, so the
+         * number of pieces it reads differs; keep THP local by disc file.
+         * Loader threads take data files in their own order on each
+         * console; the bytes still arrive before the game uses them. */
         if (end - begin >= 6u && fst[end - 5] == '.' && (suffix | 0x20000000u) == 0x69647370u) return 1;
         switch (suffix) {
         case 0x2e616478u: /* .adx */
@@ -257,6 +260,8 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         case 0x2e617374u: /* .ast */
         case 0x2e737472u: /* .str */
         case 0x2e68346du: /* .h4m */
+        case 0x2e746870u: /* .thp */
+        case 0x2e646174u: /* .dat */
             return 1;
         default:
             return 0;
