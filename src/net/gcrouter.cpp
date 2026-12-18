@@ -9,6 +9,8 @@ namespace {
 
 using View = std::string_view;
 
+constexpr char kMappingDescription[] = "RiftWii";
+
 View field(View xml, View begin, View end) {
     const auto position = xml.find(begin);
     if (position == View::npos) return {};
@@ -218,8 +220,9 @@ std::string request(const Endpoint& endpoint, Action action, std::uint32_t local
                 "</NewExternalPort><NewProtocol>UDP</NewProtocol>";
     if (action == Action::Add)
         body += "<NewInternalPort>" + number + "</NewInternalPort><NewInternalClient>" + address(local) +
-                "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-                "<NewLeaseDuration>" + std::to_string(lease_seconds) + "</NewLeaseDuration>";
+                "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>" + kMappingDescription +
+                "</NewPortMappingDescription><NewLeaseDuration>" + std::to_string(lease_seconds) +
+                "</NewLeaseDuration>";
     body += "</u:" + method + "></s:Body></s:Envelope>";
     return "Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"" + endpoint.service + "#" + method +
            "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
@@ -273,6 +276,7 @@ bool parse_mapping_entry(View xml, MappingEntry& entry) {
     entry.internal_client = client_ip;
     entry.internal_port = static_cast<std::uint16_t>(port);
     entry.enabled = enabled;
+    entry.description = std::string(field(xml, "<NewPortMappingDescription>", "</NewPortMappingDescription>"));
     return true;
 }
 
@@ -284,8 +288,16 @@ MappingOwnership ownership_after_lookup(int http_status, View xml, std::uint32_t
     return MappingOwnership::Reused;
 }
 
+bool mapping_still_ours(int http_status, View xml, std::uint32_t local, std::uint16_t port) {
+    if (parse_soap_reply(http_status, xml).fault) return false;
+    MappingEntry entry;
+    if (!parse_mapping_entry(xml, entry)) return false;
+    return entry.enabled && entry.internal_client == local && entry.internal_port == port &&
+           entry.description == kMappingDescription;
+}
+
 bool should_delete_on_close(MappingOwnership ownership) {
-    return ownership == MappingOwnership::Created || ownership == MappingOwnership::Reused;
+    return ownership == MappingOwnership::Created;
 }
 
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove) {

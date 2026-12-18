@@ -49,6 +49,7 @@ struct MappingEntry {
     std::uint32_t internal_client = 0;
     std::uint16_t internal_port = 0;
     bool enabled = true;
+    std::string description;
 };
 
 struct SsdpReply {
@@ -77,6 +78,11 @@ AddOutcome classify_add_reply(int http_status, std::string_view xml, unsigned& e
 bool parse_mapping_entry(std::string_view xml, MappingEntry& entry);
 MappingOwnership ownership_after_lookup(int http_status, std::string_view xml, std::uint32_t local,
                                         std::uint16_t port);
+/* After a 718 conflict the lookup says whether the existing rule is our own
+ * enabled mapping (Reused), which close never deletes. Before deleting a
+ * rule we Created, this also checks its description is RiftWii's and the
+ * rule still points at this console and port. */
+bool mapping_still_ours(int http_status, std::string_view xml, std::uint32_t local, std::uint16_t port);
 bool should_delete_on_close(MappingOwnership ownership);
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove);
 // The outside port a NAT-PMP mapping answer grants for inside `port`, or 0

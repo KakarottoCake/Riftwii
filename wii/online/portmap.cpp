@@ -291,7 +291,15 @@ void PortMap::close() {
     int status = 0;
     PortMapResult ignored;
     if (gcrouter::should_delete_on_close(upnp_ownership_)) {
-        http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status);
+        // A rule we created may have been replaced at the same outside port
+        // by the router's owner, so only remove it while the lookup still
+        // shows RiftWii's own mapping to this console and port.
+        std::string current;
+        int current_status = 0;
+        if (http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), current, current_status) &&
+            gcrouter::mapping_still_ours(current_status, current, local_, port_)) {
+            http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status);
+        }
     }
     if (gcrouter::should_delete_on_close(pmp_ownership_)) pmp(true, ignored);
     upnp_ownership_ = gcrouter::MappingOwnership::None;
