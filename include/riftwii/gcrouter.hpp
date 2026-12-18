@@ -93,3 +93,31 @@ bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip);
 bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip);
 
 }  // namespace riftwii::gcrouter
+
+namespace riftwii {
+
+// The plugin host's UDP sockets and its one router-forwarding claim
+// (wii/core/plugins.cpp): a mapping may open only for a port one of these
+// open plugin sockets is bound to, it returns a ticket, and only that ticket
+// can close or detach the claim. Another plugin sharing the host table
+// cannot touch the room's mapping without it.
+class PluginPortClaims {
+public:
+    static constexpr unsigned kMaxSockets = 8;
+    bool socket_opened(int socket, std::uint16_t port);
+    void socket_closed(int socket);
+    bool port_bound(std::uint16_t port) const;
+    std::uint32_t mapping_opened(std::uint16_t port);
+    bool mapping_closed(std::uint32_t ticket);
+
+private:
+    struct Socket {
+        int fd = -1;
+        std::uint16_t port = 0;
+    };
+    Socket sockets_[kMaxSockets];
+    std::uint32_t next_ticket_ = 1;
+    std::uint32_t ticket_ = 0;
+};
+
+}  // namespace riftwii

@@ -9,6 +9,7 @@
 #include "riftwii/plugin_api.h"
 #include "riftwii/plugin_mp3.h"
 #include "riftwii/pluginfile.hpp"
+#include "riftwii/gcrouter.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/update.hpp"
 

@@ -336,3 +336,48 @@ bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
 }
 
 }  // namespace riftwii::gcrouter
+
+namespace riftwii {
+
+bool PluginPortClaims::socket_opened(int socket, std::uint16_t port) {
+    if (socket < 0 || port == 0) return false;
+    for (Socket& entry : sockets_) {
+        if (entry.fd >= 0) continue;
+        entry.fd = socket;
+        entry.port = port;
+        return true;
+    }
+    return false;
+}
+
+void PluginPortClaims::socket_closed(int socket) {
+    for (Socket& entry : sockets_) {
+        if (entry.fd != socket) continue;
+        entry.fd = -1;
+        entry.port = 0;
+        return;
+    }
+}
+
+bool PluginPortClaims::port_bound(std::uint16_t port) const {
+    if (port == 0) return false;
+    for (const Socket& entry : sockets_) {
+        if (entry.fd >= 0 && entry.port == port) return true;
+    }
+    return false;
+}
+
+std::uint32_t PluginPortClaims::mapping_opened(std::uint16_t port) {
+    if (ticket_ != 0 || !port_bound(port)) return 0;
+    ticket_ = next_ticket_++;
+    if (next_ticket_ == 0) next_ticket_ = 1;
+    return ticket_;
+}
+
+bool PluginPortClaims::mapping_closed(std::uint32_t ticket) {
+    if (ticket == 0 || ticket != ticket_) return false;
+    ticket_ = 0;
+    return true;
+}
+
+}  // namespace riftwii

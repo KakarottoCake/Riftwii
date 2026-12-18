@@ -8,6 +8,7 @@
 #include <network.h>
 #include "netsock.hpp"
 #include "portmap.hpp"
+#include "riftwii/gcrouter.hpp"
 #include <gccore.h>
 #include <malloc.h>
 #include <ogc/lwp_watchdog.h>
