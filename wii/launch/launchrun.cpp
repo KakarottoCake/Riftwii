@@ -53,12 +53,15 @@
 
 namespace riftwii::wii {
 
-// A Wii netplay launch where this console is a guest or watcher: it
-// plays on the host's save (boot.cpp's use_netplay_guest_save).
-static bool NetplayGuestLaunch() {
+// A Wii netplay launch (sd:/riftwii/netplay.txt): every console plays on
+// the host's save (boot.cpp's netplay save steps), which the host reads and
+// a guest's folder gets during the setup, after d2x's NAND emulation would
+// have started.
+// Its role (1 host, 2 guest, 3 watcher), 0 for no netplay.
+static std::uint8_t NetplayRole() {
     WiinetConfig cfg;
     std::string error;
-    return read_wiinet_config(cfg, error) && cfg.enabled && cfg.role != 1;
+    return read_wiinet_config(cfg, error) && cfg.enabled ? cfg.role : 0;
 }
 
 namespace {
@@ -337,9 +340,16 @@ bool Session::ensure_probe(std::string& error) {
         // the others cannot read the game and keep the save on one card).
         // (The pads plugin was loaded at the start, while the card was
         // RiftWii's.)
-        if (d2x_ready && NetplayGuestLaunch()) {
-            logf("Saves: RiftWii's own save code, not d2x's NAND emulation: a netplay guest plays on the host's "
-                 "save, in a folder the setup fills after d2x would have started\n");
+        const std::uint8_t netplay_role = d2x_ready ? NetplayRole() : 0;
+        if (netplay_role != 0) {
+            // A guest's own save isn't used; the host's must be readable.
+            if (netplay_role == 1 && own_saves_on_usb) {
+                error = "Saves: netplay can't share a save kept on the USB drive. Pick another Saves choice for the "
+                        "game.";
+                return false;
+            }
+            logf("Saves: RiftWii's own save code, not d2x's NAND emulation: netplay shares the host's save during "
+                 "its setup, after d2x would have started\n");
         } else if (d2x_ready) {
             const int base = d2x_base(used_slot);
             std::string why;

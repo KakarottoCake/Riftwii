@@ -137,4 +137,108 @@ inline std::uint32_t net_save_print(const std::vector<std::uint8_t>& bundle) {
     return net_save_print(bundle.data(), bundle.size());
 }
 
+// The transfer, run after the setup and before the game loads
+// (wii/hooks/wiinethook.cpp). The host offers its bundle's fingerprint and
+// size; a guest or watcher that already has that bundle (last session's
+// copy) answers at once that it has all of it, and the others are sent it
+// in chunks. A receiver keeps only the next chunk it needs, so its status
+// (how many bytes it has) is all the host needs to go on; the host sends a
+// window of chunks past that and starts again from it when no status
+// comes. When every console has it, the host says Done.
+//
+// A message: "RWSX", its kind, a byte kept at zero, the data's length (2
+// bytes), the bundle's fingerprint, its size and an offset (4 bytes each),
+// then a chunk's bytes (Data only). Words are most significant byte first.
+constexpr std::uint32_t kNetSaveXferMagic = 0x52575358u;  // "RWSX"
+constexpr std::size_t kNetSaveXferHeaderBytes = 20;
+// Kept with the header under the pack check's 1400 bytes, so a message is
+// never cut into IP fragments.
+constexpr std::size_t kNetSaveChunkBytes = 1200;
+constexpr std::size_t kNetSaveXferMaxBytes = kNetSaveXferHeaderBytes + kNetSaveChunkBytes;
+
+enum class NetSaveMsg : std::uint8_t {
+    Offer = 1,   // host: print, size
+    Status = 2,  // receiver: print, size, offset = the bytes it has
+    Data = 3,    // host: print, size, offset, the chunk
+    Done = 4,    // host: print, size; every console has the save
+};
+
+struct NetSaveXfer {
+    NetSaveMsg kind = NetSaveMsg::Offer;
+    std::uint32_t print = 0;
+    std::uint32_t size = 0;
+    std::uint32_t offset = 0;
+    const std::uint8_t* data = nullptr;
+    std::uint16_t length = 0;
+};
+
+// Into `out` (at least kNetSaveXferMaxBytes); returns the message's size.
+std::size_t encode_net_save_xfer(const NetSaveXfer& message, std::uint8_t* out);
+// False for anything that isn't a whole, well-formed message.
+bool decode_net_save_xfer(const void* bytes, std::size_t size, NetSaveXfer& out);
+
+// The chunk of `bundle` at `offset` (at most kNetSaveChunkBytes), as a
+// Data message.
+NetSaveXfer net_save_chunk(const std::vector<std::uint8_t>& bundle, std::uint32_t print, std::uint32_t offset);
+
+// A guest's or watcher's side.
+class NetSaveReceiver {
+public:
+    enum class Step {
+        Nothing,  // not for this transfer, or a chunk it already has or doesn't need yet
+        Offered,  // a new offer: the caller may now try last session's copy (use_copy)
+        Took,     // a chunk added
+        Complete, // the whole bundle is in, checked
+        Failed,   // `why` says why (no room, or a bundle that failed its check twice)
+    };
+    // Any message from the host.
+    Step take(const NetSaveXfer& message, std::string& why);
+    // Last session's copy (a bundle packed from the netplay folder): used
+    // instead of a transfer when it is the offered one. True when it was.
+    bool use_copy(std::vector<std::uint8_t>&& copy);
+    bool offered() const { return offered_; }
+    bool complete() const { return complete_; }
+    bool done() const { return done_; }  // the host's Done came
+    // The status to send: how far this console has got.
+    NetSaveXfer status() const;
+    std::uint32_t received() const { return static_cast<std::uint32_t>(bundle_.size()); }
+    std::uint32_t size() const { return size_; }
+    std::vector<std::uint8_t>& bundle() { return bundle_; }
+
+private:
+    void restart();
+
+    bool offered_ = false;
+    bool complete_ = false;
+    bool done_ = false;
+    std::uint32_t print_ = 0;
+    std::uint32_t size_ = 0;
+    unsigned failures_ = 0;
+    std::vector<std::uint8_t> bundle_;
+};
+
+// The host's side for one guest or watcher: which chunks to send next.
+class NetSaveSender {
+public:
+    // How many chunks may be on their way at once.
+    static constexpr std::uint32_t kWindow = 32;
+    NetSaveSender(std::uint32_t size) : size_(size) {}
+    // A status from the receiver: true when it is news (the first one, or
+    // another offset, backwards too when the receiver started again).
+    bool status(std::uint32_t offset);
+    // When no status came for a while: send again from what it has.
+    void resend() { sent_ = acked_; }
+    // The next offset to send, false when the window is full or all sent.
+    bool next(std::uint32_t& offset);
+    bool heard() const { return heard_; }
+    bool complete() const { return heard_ && acked_ >= size_; }
+    std::uint32_t acked() const { return acked_; }
+
+private:
+    std::uint32_t size_;
+    std::uint32_t acked_ = 0;
+    std::uint32_t sent_ = 0;
+    bool heard_ = false;
+};
+
 }  // namespace riftwii

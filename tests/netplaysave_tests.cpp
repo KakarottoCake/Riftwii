@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <map>
@@ -366,6 +367,248 @@ void test_pack() {
     assert(!net_save_pack(deep, second, skipped, why) && why.find("name") != std::string::npos);
 }
 
+std::vector<std::uint8_t> big_save(std::size_t bytes, unsigned seed) {
+    std::string data(bytes, '\0');
+    for (std::size_t i = 0; i < bytes; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        data[i] = static_cast<char>(seed >> 16);
+    }
+    NetSaveWriter writer;
+    assert(file(writer, "banner.bin", "banner"));
+    assert(file(writer, "rksys.dat", data));
+    return writer.finish();
+}
+
+// One message through encode and decode, as the socket would carry it.
+NetSaveXfer wire(const NetSaveXfer& message, std::vector<std::uint8_t>& buffer) {
+    buffer.assign(kNetSaveXferMaxBytes, 0);
+    const std::size_t size = encode_net_save_xfer(message, buffer.data());
+    buffer.resize(size);
+    NetSaveXfer out;
+    assert(decode_net_save_xfer(buffer.data(), buffer.size(), out));
+    return out;
+}
+
+// The host and one receiver over a link that loses about one chunk in
+// `drop_data` and one status in `drop_status` (0: none), picked by a fixed
+// pseudo-random sequence (a fixed period could always hit the one chunk
+// that is needed), with `corrupt` chunks (by count) damaged on the way.
+// Returns the receiver's last step.
+NetSaveReceiver::Step run_transfer(const std::vector<std::uint8_t>& bundle, NetSaveReceiver& receiver,
+                                   unsigned drop_data, unsigned drop_status, std::vector<unsigned> corrupt,
+                                   unsigned& rounds) {
+    const std::uint32_t print = net_save_print(bundle);
+    const auto size = static_cast<std::uint32_t>(bundle.size());
+    NetSaveSender sender(size);
+    std::vector<std::uint8_t> buffer;
+    std::string why;
+    unsigned sent_data = 0;
+    unsigned luck = 12345;
+    auto lost = [&luck](unsigned one_in) {
+        luck = luck * 1103515245u + 12345u;
+        return one_in != 0 && (luck >> 16) % one_in == 0;
+    };
+    NetSaveReceiver::Step last = NetSaveReceiver::Step::Nothing;
+    for (rounds = 0; rounds < 100000; ++rounds) {
+        bool heard = false;
+        if (!sender.heard()) {
+            NetSaveXfer offer;
+            offer.kind = NetSaveMsg::Offer;
+            offer.print = print;
+            offer.size = size;
+            last = receiver.take(wire(offer, buffer), why);
+            if (last == NetSaveReceiver::Step::Failed) return last;
+        } else {
+            std::uint32_t offset = 0;
+            unsigned since_status = 0;
+            while (sender.next(offset)) {
+                NetSaveXfer chunk = net_save_chunk(bundle, print, offset);
+                ++sent_data;
+                if (lost(drop_data)) continue;
+                std::vector<std::uint8_t> damaged;
+                if (!corrupt.empty() && corrupt.front() == sent_data) {
+                    corrupt.erase(corrupt.begin());
+                    damaged.assign(chunk.data, chunk.data + chunk.length);
+                    damaged[0] ^= 0x55;
+                    chunk.data = damaged.data();
+                }
+                last = receiver.take(wire(chunk, buffer), why);
+                if (last == NetSaveReceiver::Step::Failed) return last;
+                if (++since_status == 4) {
+                    since_status = 0;
+                    if (!lost(drop_status)) {
+                        heard = true;
+                        sender.status(wire(receiver.status(), buffer).offset);
+                    }
+                }
+            }
+        }
+        // The end of a round: the receiver's regular status.
+        if (!lost(drop_status)) {
+            const NetSaveXfer status = wire(receiver.status(), buffer);
+            if (status.print == print) heard = sender.status(status.offset) || heard;
+        }
+        if (!heard) sender.resend();
+        if (sender.complete() && receiver.complete()) {
+            NetSaveXfer done;
+            done.kind = NetSaveMsg::Done;
+            done.print = print;
+            done.size = size;
+            receiver.take(wire(done, buffer), why);
+            assert(receiver.done());
+            return NetSaveReceiver::Step::Complete;
+        }
+    }
+    return last;
+}
+
+void test_messages() {
+    std::vector<std::uint8_t> buffer(kNetSaveXferMaxBytes);
+    const auto bundle = big_save(3000, 1);
+    const NetSaveXfer chunk = net_save_chunk(bundle, 0x1234, 1200);
+    assert(chunk.length == kNetSaveChunkBytes && chunk.data == bundle.data() + 1200);
+    const NetSaveXfer last = net_save_chunk(bundle, 0x1234, 2400);
+    assert(last.length == bundle.size() - 2400);
+    std::size_t size = encode_net_save_xfer(chunk, buffer.data());
+    assert(size == kNetSaveXferHeaderBytes + kNetSaveChunkBytes);
+    NetSaveXfer out;
+    assert(decode_net_save_xfer(buffer.data(), size, out));
+    assert(out.kind == NetSaveMsg::Data && out.print == 0x1234 && out.size == bundle.size() && out.offset == 1200);
+    assert(out.length == kNetSaveChunkBytes && std::equal(out.data, out.data + out.length, bundle.begin() + 1200));
+    // Cut short, one byte too many, another magic, another kind.
+    assert(!decode_net_save_xfer(buffer.data(), size - 1, out));
+    assert(!decode_net_save_xfer(buffer.data(), kNetSaveXferHeaderBytes - 1, out));
+    buffer[0] = 'X';
+    assert(!decode_net_save_xfer(buffer.data(), size, out));
+    buffer[0] = 'R';
+    buffer[4] = 9;
+    assert(!decode_net_save_xfer(buffer.data(), size, out));
+
+    NetSaveXfer offer;
+    offer.kind = NetSaveMsg::Offer;
+    offer.print = 7;
+    offer.size = kNetSaveHeaderBytes;
+    size = encode_net_save_xfer(offer, buffer.data());
+    assert(size == kNetSaveXferHeaderBytes);
+    assert(decode_net_save_xfer(buffer.data(), size, out) && out.kind == NetSaveMsg::Offer && out.data == nullptr);
+    // Sizes no bundle can have, and an offset past the end.
+    offer.size = kNetSaveHeaderBytes - 1;
+    assert(!decode_net_save_xfer(buffer.data(), encode_net_save_xfer(offer, buffer.data()), out));
+    offer.size = static_cast<std::uint32_t>(kNetSaveMaxBytes + 1);
+    assert(!decode_net_save_xfer(buffer.data(), encode_net_save_xfer(offer, buffer.data()), out));
+    offer.size = 100;
+    offer.offset = 101;
+    assert(!decode_net_save_xfer(buffer.data(), encode_net_save_xfer(offer, buffer.data()), out));
+    // A chunk running past the bundle's end.
+    NetSaveXfer past = net_save_chunk(bundle, 1, 2400);
+    past.size = 2500;
+    assert(!decode_net_save_xfer(buffer.data(), encode_net_save_xfer(past, buffer.data()), out));
+    // An offer carrying bytes, and a Data message carrying none.
+    size = encode_net_save_xfer(chunk, buffer.data());
+    buffer[4] = static_cast<std::uint8_t>(NetSaveMsg::Offer);
+    assert(!decode_net_save_xfer(buffer.data(), size, out));
+    NetSaveXfer empty = chunk;
+    empty.length = 0;
+    assert(!decode_net_save_xfer(buffer.data(), encode_net_save_xfer(empty, buffer.data()), out));
+}
+
+void test_transfer() {
+    const auto bundle = big_save(100000, 2);
+    unsigned rounds = 0;
+    {
+        NetSaveReceiver receiver;
+        assert(run_transfer(bundle, receiver, 0, 0, {}, rounds) == NetSaveReceiver::Step::Complete);
+        assert(receiver.bundle() == bundle);
+    }
+    {
+        // Lost chunks and lost statuses: it still gets there.
+        NetSaveReceiver receiver;
+        assert(run_transfer(bundle, receiver, 7, 3, {}, rounds) == NetSaveReceiver::Step::Complete);
+        assert(receiver.bundle() == bundle);
+        NetSaveReceiver worse;
+        assert(run_transfer(bundle, worse, 2, 2, {}, rounds) == NetSaveReceiver::Step::Complete);
+        assert(worse.bundle() == bundle);
+    }
+    {
+        // A chunk damaged on the way: the bundle fails its check, is asked
+        // for again, and comes right the second time.
+        NetSaveReceiver receiver;
+        assert(run_transfer(bundle, receiver, 0, 0, {5}, rounds) == NetSaveReceiver::Step::Complete);
+        assert(receiver.bundle() == bundle);
+        // Damaged both times: it gives up with a reason.
+        NetSaveReceiver twice;
+        const unsigned chunks = static_cast<unsigned>((bundle.size() + kNetSaveChunkBytes - 1) / kNetSaveChunkBytes);
+        assert(run_transfer(bundle, twice, 0, 0, {5, chunks + 5}, rounds) == NetSaveReceiver::Step::Failed);
+    }
+    {
+        // An empty save (a fresh start) is one short chunk.
+        NetSaveWriter writer;
+        const auto none = writer.finish();
+        NetSaveReceiver receiver;
+        assert(run_transfer(none, receiver, 0, 0, {}, rounds) == NetSaveReceiver::Step::Complete);
+        assert(receiver.bundle() == none);
+    }
+}
+
+void test_copy_and_new_offer() {
+    const auto bundle = big_save(5000, 3);
+    const std::uint32_t print = net_save_print(bundle);
+    std::vector<std::uint8_t> buffer;
+    std::string why;
+    NetSaveXfer offer;
+    offer.kind = NetSaveMsg::Offer;
+    offer.print = print;
+    offer.size = static_cast<std::uint32_t>(bundle.size());
+
+    NetSaveReceiver receiver;
+    assert(!receiver.use_copy(std::vector<std::uint8_t>(bundle)));  // nothing offered yet
+    assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Offered);
+    assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Nothing);  // the same offer again
+    assert(!receiver.use_copy(big_save(5000, 4)));  // another save
+    assert(!receiver.complete());
+    assert(receiver.use_copy(std::vector<std::uint8_t>(bundle)));
+    assert(receiver.complete() && receiver.bundle() == bundle);
+    assert(receiver.status().offset == bundle.size());
+    // Chunks that come anyway change nothing.
+    assert(receiver.take(wire(net_save_chunk(bundle, print, 0), buffer), why) == NetSaveReceiver::Step::Nothing);
+    assert(receiver.bundle() == bundle);
+
+    // A host that starts again with another save: the receiver starts over.
+    const auto other = big_save(2000, 5);
+    NetSaveXfer again = offer;
+    again.print = net_save_print(other);
+    again.size = static_cast<std::uint32_t>(other.size());
+    assert(receiver.take(wire(again, buffer), why) == NetSaveReceiver::Step::Offered);
+    assert(!receiver.complete() && receiver.received() == 0);
+    // A chunk out of order is left for later.
+    assert(receiver.take(wire(net_save_chunk(other, again.print, 1200), buffer), why) ==
+           NetSaveReceiver::Step::Nothing);
+    assert(receiver.take(wire(net_save_chunk(other, again.print, 0), buffer), why) == NetSaveReceiver::Step::Took);
+    // A Done before the save is complete doesn't complete it.
+    NetSaveXfer done = again;
+    done.kind = NetSaveMsg::Done;
+    receiver.take(wire(done, buffer), why);
+    assert(receiver.done() && !receiver.complete());
+
+    // The sender's window: no more than kWindow chunks before a status.
+    NetSaveSender sender(static_cast<std::uint32_t>(bundle.size() * 20));
+    std::uint32_t offset = 0;
+    assert(!sender.next(offset));  // nothing before the receiver is heard
+    assert(sender.status(0));
+    unsigned sent = 0;
+    while (sender.next(offset)) ++sent;
+    assert(sent == NetSaveSender::kWindow);
+    assert(sender.status(static_cast<std::uint32_t>(kNetSaveChunkBytes * 3)));
+    assert(sender.next(offset) && offset == kNetSaveChunkBytes * NetSaveSender::kWindow);
+    sender.resend();
+    assert(sender.next(offset) && offset == kNetSaveChunkBytes * 3);
+    // Further back (the receiver started again): sending goes back there.
+    assert(sender.status(static_cast<std::uint32_t>(kNetSaveChunkBytes)));
+    assert(sender.next(offset) && offset == kNetSaveChunkBytes);
+    assert(!sender.status(static_cast<std::uint32_t>(kNetSaveChunkBytes)));  // the same again
+    assert(!sender.status(static_cast<std::uint32_t>(bundle.size() * 20 + 1)));  // past the end
+}
+
 }  // namespace
 
 int main() {
@@ -377,6 +620,9 @@ int main() {
     test_check_refuses();
     test_print();
     test_pack();
+    test_messages();
+    test_transfer();
+    test_copy_and_new_offer();
     std::puts("netplaysave tests passed");
     return 0;
 }

@@ -23,6 +23,7 @@
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/netplaysave.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wiinetsearch.hpp"
@@ -816,6 +817,239 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
          rtt_ms, out.delay, out.max_batch, out.clock_sync ? "on" : "off", out.di_hold ? "on" : "off",
          out.watcher_count);
     logf("Wii netplay: %s\n", out.seat_note.c_str());
+    return true;
+}
+
+namespace {
+
+// How long a console may go with no progress in the save transfer before
+// it gives up: as long as the setup's own wait.
+constexpr std::uint32_t kSaveStallSeconds = 30u;
+
+sockaddr_in endpoint(std::uint32_t ip, std::uint16_t port) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(ip);
+    return addr;
+}
+
+void send_xfer(s32 sock, sockaddr_in& to, const NetSaveXfer& message) {
+    static std::uint8_t buffer[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
+    const std::size_t size = encode_net_save_xfer(message, buffer);
+    net_sendto(sock, buffer, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize);
+}
+
+NetSaveXfer save_message(NetSaveMsg kind, std::uint32_t print, std::uint32_t size) {
+    NetSaveXfer message;
+    message.kind = kind;
+    message.print = print;
+    message.size = size;
+    return message;
+}
+
+std::uint32_t seconds_since(std::uint32_t now_tb, std::uint32_t then_tb) {
+    return static_cast<std::uint32_t>(now_tb - then_tb) / kTicksPerSec;
+}
+
+struct SavePeer {
+    sockaddr_in addr{};
+    NetSaveSender sender;
+    bool watcher = false;
+    bool dropped = false;
+    std::uint32_t ip = 0;
+    std::uint32_t last_offer_tb = 0;
+    std::uint32_t resend_tb = 0;
+    std::uint32_t progress_tb = 0;
+    SavePeer(std::uint32_t size) : sender(size) {}
+};
+
+}  // namespace
+
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, std::string& error) {
+    const std::uint32_t print = net_save_print(bundle);
+    const auto size = static_cast<std::uint32_t>(bundle.size());
+    const std::uint32_t start_tb = read_tb32();
+    std::vector<SavePeer> peers;
+    peers.reserve(1u + session.watcher_count);
+    peers.emplace_back(size);
+    peers.back().addr = endpoint(session.peer_ip, session.peer_port);
+    peers.back().ip = session.peer_ip;
+    for (unsigned wi = 0; wi < session.watcher_count; ++wi) {
+        peers.emplace_back(size);
+        peers.back().addr = endpoint(session.watcher_ips[wi], session.watcher_ports[wi]);
+        peers.back().ip = session.watcher_ips[wi];
+        peers.back().watcher = true;
+    }
+    for (SavePeer& peer : peers) {
+        peer.last_offer_tb = start_tb - kTicksPerSec;
+        peer.progress_tb = start_tb;
+    }
+    logf("Netplay save: sending the host's save (%u bytes, fingerprint %08x) to %u console(s)\n",
+         static_cast<unsigned>(size), static_cast<unsigned>(print), static_cast<unsigned>(peers.size()));
+    ProgressNote(tr("Sending your save to the other consoles"), "Sending your save to the other consoles");
+    std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
+    for (;;) {
+        const std::uint32_t now_tb = read_tb32();
+        bool all = true;
+        for (SavePeer& peer : peers) {
+            if (peer.dropped || peer.sender.complete()) continue;
+            all = false;
+            if (seconds_since(now_tb, peer.progress_tb) >= kSaveStallSeconds) {
+                if (!peer.watcher) {
+                    error = "Netplay: the other console stopped answering while it was getting your save.";
+                    return false;
+                }
+                logf("Netplay save: watcher %u.%u.x.x stopped answering; starting without it.\n",
+                     (peer.ip >> 24) & 255u, (peer.ip >> 16) & 255u);
+                peer.dropped = true;
+                continue;
+            }
+            if (!peer.sender.heard()) {
+                if (static_cast<std::uint32_t>(now_tb - peer.last_offer_tb) >= kTicksPerSec / 10u) {
+                    send_xfer(session.socket, peer.addr, save_message(NetSaveMsg::Offer, print, size));
+                    peer.last_offer_tb = now_tb;
+                }
+                continue;
+            }
+            // No progress for a quarter second: what was on its way is lost
+            // (a receiver missing one chunk keeps sending the same status).
+            if (static_cast<std::uint32_t>(now_tb - peer.progress_tb) >= kTicksPerSec / 4u &&
+                static_cast<std::uint32_t>(now_tb - peer.resend_tb) >= kTicksPerSec / 4u) {
+                peer.sender.resend();
+                peer.resend_tb = now_tb;
+            }
+            std::uint32_t offset = 0;
+            while (peer.sender.next(offset))
+                send_xfer(session.socket, peer.addr, net_save_chunk(bundle, print, offset));
+        }
+        if (all) break;
+        bool any = false;
+        for (;;) {
+            sockaddr_in from{};
+            socklen_t flen = kIosAddressSize;
+            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            if (got <= 0) break;
+            any = true;
+            NetSaveXfer message;
+            if (!decode_net_save_xfer(rx, static_cast<std::size_t>(got), message) ||
+                message.kind != NetSaveMsg::Status || message.print != print || message.size != size)
+                continue;
+            for (SavePeer& peer : peers) {
+                if (peer.dropped || !same_endpoint(from, peer.addr)) continue;
+                const bool was_complete = peer.sender.complete();
+                if (peer.sender.status(message.offset)) peer.progress_tb = now_tb;
+                if (!was_complete && peer.sender.complete())
+                    logf("Netplay save: %s %u.%u.x.x has the host's save (%.1f s)\n",
+                         peer.watcher ? "watcher" : "guest", (peer.ip >> 24) & 255u, (peer.ip >> 16) & 255u,
+                         static_cast<double>(now_tb - start_tb) / kTicksPerSec);
+                break;
+            }
+        }
+        if (!any) usleep(2000);
+    }
+    // Every console has it: Done, repeated as the setup's release is, then
+    // the watchers that dropped out are left out of the session.
+    for (int round = 0; round < 6; ++round) {
+        for (SavePeer& peer : peers)
+            if (!peer.dropped) send_xfer(session.socket, peer.addr, save_message(NetSaveMsg::Done, print, size));
+        usleep(5000);
+    }
+    std::uint8_t kept = 0;
+    for (std::size_t i = 1; i < peers.size(); ++i) {
+        if (peers[i].dropped) continue;
+        session.watcher_ips[kept] = session.watcher_ips[i - 1];
+        session.watcher_ports[kept] = session.watcher_ports[i - 1];
+        ++kept;
+    }
+    session.watcher_count = kept;
+    while (net_recvfrom(session.socket, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
+    }
+    return true;
+}
+
+bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& copy,
+                         std::vector<std::uint8_t>& bundle, std::string& error) {
+    sockaddr_in host = endpoint(session.peer_ip, session.peer_port);
+    NetSaveReceiver receiver;
+    const std::uint32_t start_tb = read_tb32();
+    std::uint32_t progress_tb = start_tb;
+    std::uint32_t status_tb = start_tb;
+    std::uint32_t status_offset = 0;
+    std::uint32_t complete_tb = 0;
+    unsigned shown_tenth = 0;
+    std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
+    ProgressNote(tr("Getting the host's save"), "Getting the host's save");
+    for (;;) {
+        const std::uint32_t now_tb = read_tb32();
+        bool any = false;
+        for (;;) {
+            sockaddr_in from{};
+            socklen_t flen = kIosAddressSize;
+            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            if (got <= 0) break;
+            any = true;
+            NetSaveXfer message;
+            if (!same_endpoint(from, host) || !decode_net_save_xfer(rx, static_cast<std::size_t>(got), message))
+                continue;
+            const NetSaveReceiver::Step step = receiver.take(message, error);
+            if (step == NetSaveReceiver::Step::Failed) {
+                error = "Netplay: " + error;
+                return false;
+            }
+            if (step == NetSaveReceiver::Step::Offered) {
+                progress_tb = now_tb;
+                logf("Netplay save: the host offers its save (%u bytes, fingerprint %08x)\n",
+                     static_cast<unsigned>(message.size), static_cast<unsigned>(message.print));
+                if (!copy.empty() && receiver.use_copy(std::move(copy)))
+                    logf("Netplay save: this console already has it from last session; nothing to send\n");
+                copy.clear();
+            }
+            if (step == NetSaveReceiver::Step::Took || step == NetSaveReceiver::Step::Complete) progress_tb = now_tb;
+        }
+        if (receiver.complete() && complete_tb == 0) {
+            complete_tb = now_tb == 0 ? 1 : now_tb;
+            logf("Netplay save: got the host's save (%.1f s)\n",
+                 static_cast<double>(now_tb - start_tb) / kTicksPerSec);
+        }
+        if (receiver.complete() && receiver.done()) break;
+        // A status every 50 ms, and at once every four chunks or at the end,
+        // so the host's window keeps moving.
+        const std::uint32_t got_bytes = receiver.received();
+        const bool status_due = static_cast<std::uint32_t>(now_tb - status_tb) >= kTicksPerSec / 20u ||
+                                got_bytes - status_offset >= 4u * kNetSaveChunkBytes ||
+                                (receiver.complete() && status_offset != got_bytes);
+        if (receiver.offered() && status_due) {
+            send_xfer(session.socket, host, receiver.status());
+            status_tb = now_tb;
+            status_offset = got_bytes;
+        }
+        if (receiver.offered() && receiver.size() > 64u * 1024u && !receiver.complete()) {
+            const unsigned tenth = static_cast<unsigned>(std::uint64_t(got_bytes) * 10u / receiver.size());
+            if (tenth != shown_tenth) {
+                shown_tenth = tenth;
+                char note[64];
+                std::snprintf(note, sizeof(note), "Getting the host's save (%u%%)", tenth * 10u);
+                ProgressNote(note, note);
+            }
+        }
+        // The host's Done is repeated, but it waits for every console first:
+        // once this one has the save, it waits as long as the host would
+        // for a slow watcher, then goes on without hearing it.
+        if (complete_tb != 0 && seconds_since(now_tb, complete_tb) >= kSaveStallSeconds + 5u) {
+            logf("Netplay save: the host's go-ahead didn't come; going on with its save\n");
+            break;
+        }
+        if (complete_tb == 0 && seconds_since(now_tb, progress_tb) >= kSaveStallSeconds) {
+            error = receiver.offered() ? "Netplay: the host stopped sending its save."
+                                       : "Netplay: the host didn't offer its save.";
+            return false;
+        }
+        if (!any) usleep(2000);
+    }
+    bundle = std::move(receiver.bundle());
+    while (net_recvfrom(session.socket, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
+    }
     return true;
 }
 

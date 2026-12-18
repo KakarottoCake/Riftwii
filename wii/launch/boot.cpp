@@ -5353,28 +5353,72 @@ void write_play_log(const DiscProbe& probe, const std::array<std::string, 10>& b
     NandCloseAll();  // not left open for the game's IOS reload
 }
 
-// A Wii netplay guest's (or watcher's) save: RiftWii's netplay folder for
-// the game (NetplaySaveFolder), emptied and filled with the host's save,
-// and served by the resident runtime whatever the game page's Saves choice
-// is. The console's own save, on the Wii or the SD card, isn't opened.
-// False, with the reason, when this launch can't take the redirect.
-static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective, FileDeviceOffReason file_device_off,
-                                   std::string& error) {
+// Wii netplay shares the host's save (docs/WIINETPLAY.md, section 6): two
+// consoles with different saves split at the game's first read of them.
+// What stops it, the same on every console since their packs and game
+// match: a message, or null when the save can be shared.
+static const char* netplay_save_refusal(FileDeviceOffReason file_device_off) {
+    if (g_extras.code_build_in_image)
+        return "Netplay can't share the host's save with a code build inside a disc image.";
+    if (file_device_off == FileDeviceOffReason::PackExecutable)
+        return "This pack's program can't be given the host's save, so netplay can't start it.";
+    if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks))
+        return "The game checks its own code (MetaFortress), so netplay can't share the host's save.";
+    return nullptr;
+}
+
+// The host's side: the save its own game is about to use, sent to the
+// guest and the watchers. It keeps playing on that save itself. A pack
+// that keeps its own save is left alone, on every console.
+static bool send_netplay_host_save(const DiscProbe& probe, const BootOptions& effective,
+                                   FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
     if (LaunchPackKeepsSaves()) {
-        logf("Netplay save: the pack keeps its own save, so this console plays on its own copy and the game may "
-             "not stay in step with the host's\n");
+        logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
+             "stay in step\n");
         return true;
     }
-    if (g_extras.code_build_in_image) {
-        error = "Netplay can't give a code build inside a disc image the host's save.";
+    if (const char* refusal = netplay_save_refusal(file_device_off)) {
+        error = refusal;
         return false;
     }
-    if (file_device_off == FileDeviceOffReason::PackExecutable) {
-        error = "This pack's program can't be given the host's save, so netplay can't start it.";
+    bool from_nand = effective.savegame_dir.empty();
+    std::string data;
+    if (!from_nand) {
+        data = effective.savegame_own ? own_save_data_dir(effective.savegame_dir, probe.tmd.title_id)
+                                      : effective.savegame_dir;
+        if (effective.savegame_own && !move_flat_saves(effective.savegame_dir, data, error)) return false;
+        // As prepare_savegame decides: a folder with no save yet (or a copy
+        // cut short) gets the Wii's save copied in by the runtime, so that
+        // is the save the game will see.
+        struct stat st = {};
+        const bool existed = stat(data.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+        const bool marked = stat((data + "/riftwii.cln").c_str(), &st) == 0;
+        const bool unsaved = !existed || (effective.savegame_clone_empty && save_folder_empty(data));
+        from_nand = effective.savegame_clone && (unsaved || marked);
+    }
+    std::vector<std::uint8_t> bundle;
+    std::string why;
+    const bool packed = from_nand ? PackNandSave(probe.tmd.title_id, bundle, why) : PackSdSave(data, bundle, why);
+    if (!packed) {
+        error = "Netplay: your save for this game couldn't be read (" + why + ").";
         return false;
     }
-    if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks)) {
-        error = "The game checks its own code (MetaFortress), so netplay can't give it the host's save.";
+    return send_wiinet_save(wiinet, bundle, error);
+}
+
+// A guest's (or watcher's) side: RiftWii's netplay folder for the game
+// (NetplaySaveFolder), emptied and filled with the host's save, and served
+// by the resident runtime whatever the game page's Saves choice is. The
+// console's own save, on the Wii or the SD card, isn't opened.
+static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective,
+                                   FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
+    if (LaunchPackKeepsSaves()) {
+        logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
+             "stay in step\n");
+        return true;
+    }
+    if (const char* refusal = netplay_save_refusal(file_device_off)) {
+        error = refusal;
         return false;
     }
     const std::string folder = NetplaySaveFolder(probe.header.game_id);
@@ -5382,11 +5426,19 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
         error = "Netplay can't make a save folder for this game.";
         return false;
     }
-    // Until the host's save is sent in the setup, a guest starts from none.
-    NetSaveWriter none;
-    const std::vector<std::uint8_t> bundle = none.finish();
+    const std::string data = own_save_data_dir(folder, probe.tmd.title_id);
+    // Last session's copy, which the game may have saved to since: when it
+    // is still the host's save, nothing needs sending.
+    std::vector<std::uint8_t> copy;
     std::string why;
-    if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
+    struct stat st = {};
+    if (stat(data.c_str(), &st) == 0 && !PackSdSave(data, copy, why)) {
+        logf("Netplay save: last session's copy couldn't be read (%s); getting the host's\n", why.c_str());
+        copy.clear();
+    }
+    std::vector<std::uint8_t> bundle;
+    if (!receive_wiinet_save(wiinet, std::move(copy), bundle, error)) return false;
+    if (!UnpackNetSave(bundle.data(), bundle.size(), folder, data, why)) {
         error = "Netplay save: " + why;
         return false;
     }
@@ -5709,7 +5761,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         // A guest or watcher plays on a throwaway copy of the host's save
         // (docs/WIINETPLAY.md, section 6), never on its own: two different
         // saves split the game at its first read of them.
-        if (wiinet_cfg.role != 1 && !use_netplay_guest_save(probe, effective, file_device_off, error)) return false;
+        const bool saves_shared =
+            wiinet_cfg.role == 1 ? send_netplay_host_save(probe, effective, file_device_off, wiinet, error)
+                                 : use_netplay_guest_save(probe, effective, file_device_off, wiinet, error);
+        if (!saves_shared) return false;
     }
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);

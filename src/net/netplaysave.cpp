@@ -3,6 +3,7 @@
 #include "riftwii/netplaysave.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/netplaypacks.hpp"
@@ -286,5 +287,138 @@ bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, uns
 }
 
 std::uint32_t net_save_print(const std::uint8_t* bytes, std::size_t size) { return net_pack_hash(bytes, size); }
+
+std::size_t encode_net_save_xfer(const NetSaveXfer& message, std::uint8_t* out) {
+    const std::size_t length = message.kind == NetSaveMsg::Data ? message.length : 0;
+    set_word(out, kNetSaveXferMagic);
+    out[4] = static_cast<std::uint8_t>(message.kind);
+    out[5] = 0;
+    out[6] = static_cast<std::uint8_t>(length >> 8);
+    out[7] = static_cast<std::uint8_t>(length);
+    set_word(out + 8, message.print);
+    set_word(out + 12, message.size);
+    set_word(out + 16, message.offset);
+    for (std::size_t i = 0; i < length; ++i) out[kNetSaveXferHeaderBytes + i] = message.data[i];
+    return kNetSaveXferHeaderBytes + length;
+}
+
+bool decode_net_save_xfer(const void* data, std::size_t size, NetSaveXfer& out) {
+    const auto* bytes = static_cast<const std::uint8_t*>(data);
+    if (size < kNetSaveXferHeaderBytes || size > kNetSaveXferMaxBytes || get_word(bytes) != kNetSaveXferMagic ||
+        bytes[5] != 0)
+        return false;
+    const auto kind = static_cast<NetSaveMsg>(bytes[4]);
+    if (kind != NetSaveMsg::Offer && kind != NetSaveMsg::Status && kind != NetSaveMsg::Data &&
+        kind != NetSaveMsg::Done)
+        return false;
+    const std::size_t length = (std::size_t(bytes[6]) << 8) | bytes[7];
+    if (length != size - kNetSaveXferHeaderBytes || (kind != NetSaveMsg::Data && length != 0) ||
+        (kind == NetSaveMsg::Data && length == 0))
+        return false;
+    out.kind = kind;
+    out.print = get_word(bytes + 8);
+    out.size = get_word(bytes + 12);
+    out.offset = get_word(bytes + 16);
+    out.data = length != 0 ? bytes + kNetSaveXferHeaderBytes : nullptr;
+    out.length = static_cast<std::uint16_t>(length);
+    return out.size >= kNetSaveHeaderBytes && out.size <= kNetSaveMaxBytes && out.offset <= out.size &&
+           length <= out.size - out.offset;
+}
+
+NetSaveXfer net_save_chunk(const std::vector<std::uint8_t>& bundle, std::uint32_t print, std::uint32_t offset) {
+    NetSaveXfer message;
+    message.kind = NetSaveMsg::Data;
+    message.print = print;
+    message.size = static_cast<std::uint32_t>(bundle.size());
+    message.offset = offset;
+    const std::size_t left = offset < bundle.size() ? bundle.size() - offset : 0;
+    message.length = static_cast<std::uint16_t>(std::min(left, kNetSaveChunkBytes));
+    message.data = bundle.data() + offset;
+    return message;
+}
+
+void NetSaveReceiver::restart() {
+    bundle_.clear();
+    complete_ = false;
+}
+
+NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::string& why) {
+    if (message.kind == NetSaveMsg::Status) return Step::Nothing;
+    const bool same = offered_ && message.print == print_ && message.size == size_;
+    if (!same) {
+        // A first offer, or a host that now offers another save (it
+        // started again): this one starts from nothing.
+        if (message.kind == NetSaveMsg::Done) return Step::Nothing;
+        offered_ = true;
+        done_ = false;
+        failures_ = 0;
+        print_ = message.print;
+        size_ = message.size;
+        restart();
+        if (!try_reserve(bundle_, size_)) {
+            why = "There's no room in memory for the host's save.";
+            return Step::Failed;
+        }
+        if (message.kind == NetSaveMsg::Offer) return Step::Offered;
+    }
+    if (message.kind == NetSaveMsg::Done) {
+        done_ = true;
+        return Step::Nothing;
+    }
+    if (message.kind != NetSaveMsg::Data || complete_ || message.offset != bundle_.size()) return Step::Nothing;
+    bundle_.insert(bundle_.end(), message.data, message.data + message.length);
+    if (bundle_.size() < size_) return Step::Took;
+    std::string problem;
+    if (net_save_print(bundle_) == print_ && net_save_check(bundle_.data(), bundle_.size(), problem)) {
+        complete_ = true;
+        return Step::Complete;
+    }
+    // A bundle that arrived wrong is asked for again once.
+    restart();
+    if (++failures_ >= 2) {
+        why = problem.empty() ? "The host's save arrived damaged twice." : problem;
+        return Step::Failed;
+    }
+    return Step::Took;
+}
+
+bool NetSaveReceiver::use_copy(std::vector<std::uint8_t>&& copy) {
+    if (!offered_ || complete_ || copy.size() != size_ || net_save_print(copy) != print_) return false;
+    std::string problem;
+    if (!net_save_check(copy.data(), copy.size(), problem)) return false;
+    bundle_ = std::move(copy);
+    complete_ = true;
+    return true;
+}
+
+NetSaveXfer NetSaveReceiver::status() const {
+    NetSaveXfer message;
+    message.kind = NetSaveMsg::Status;
+    message.print = print_;
+    message.size = size_;
+    message.offset = static_cast<std::uint32_t>(bundle_.size());
+    return message;
+}
+
+bool NetSaveSender::status(std::uint32_t offset) {
+    if (offset > size_) return false;
+    const bool first = !heard_;
+    heard_ = true;
+    if (offset == acked_) return first;
+    // Further on: what was sent arrived. Further back: the receiver started
+    // the bundle again (it arrived damaged), or an old status came late;
+    // either way, sending again from there is safe.
+    if (offset < acked_ || sent_ < offset) sent_ = offset;
+    acked_ = offset;
+    return true;
+}
+
+bool NetSaveSender::next(std::uint32_t& offset) {
+    if (!heard_ || sent_ >= size_) return false;
+    if (sent_ - acked_ >= kWindow * kNetSaveChunkBytes) return false;
+    offset = sent_;
+    sent_ = std::min<std::uint32_t>(size_, sent_ + static_cast<std::uint32_t>(kNetSaveChunkBytes));
+    return true;
+}
 
 }  // namespace riftwii

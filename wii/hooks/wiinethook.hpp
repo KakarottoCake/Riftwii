@@ -96,6 +96,17 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error);
 bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, WiinetSession& out, std::string& error);
 void close_wiinet_session(WiinetSession& session);
 
+// Right after the setup, before the game loads (riftwii/netplaysave.hpp):
+// the host sends `bundle`, the save its game is about to use, to its guest
+// and watchers, and goes on once every one has it. A watcher that stops
+// answering is left out of the session; a guest that does fails the launch.
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, std::string& error);
+// A guest's or watcher's side: `bundle` gets the host's save. `copy` is
+// last session's (empty for none): taken instead of a transfer when it is
+// the same save.
+bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& copy,
+                         std::vector<std::uint8_t>& bundle, std::string& error);
+
 // After hooks are installed, exchanges each console's effective clock and
 // disc-read policy (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD); a launch
 // continues only when every console agrees, otherwise both log and the
