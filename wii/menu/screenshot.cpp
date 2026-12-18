@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -152,7 +153,16 @@ bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
         std::snprintf(name, sizeof(name), "%s-%04u.txt", prefix.c_str(), n);
         const std::string candidate = std::string(kMotionFolder) + "/" + name;
         struct stat st;
-        if (stat(candidate.c_str(), &st) != 0) path = candidate;
+        errno = 0;
+        if (stat(candidate.c_str(), &st) == 0) continue;
+        // Only a name that isn't there is free: one the card can't check may
+        // be an earlier recording, never overwritten (CodeRabbit on GitHub,
+        // 17 Dec). The recording stays on the NAND for next time.
+        if (errno != ENOENT) {
+            logf("Motion recording: can't check %s (%d); kept for later\n", candidate.c_str(), errno);
+            return false;
+        }
+        path = candidate;
     }
     if (path.empty()) {
         // Every number taken: the recording stays on the NAND, nothing is overwritten (CodeRabbit CLI).
