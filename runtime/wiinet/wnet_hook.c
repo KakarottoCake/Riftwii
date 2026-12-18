@@ -515,7 +515,7 @@ static void wnet_mute_native(const struct rt_wnet_context* c, struct rt_wnet_sta
             slot = c->kpad_connect + chan * c->kpad_stride;
             cur = *(const volatile uint32_t*)(uintptr_t)slot;
             if (cur != drop) {
-                if (cur != 0u) st->native_connect_cb[chan] = cur;
+                st->native_connect_cb[chan] = cur; /* 0 when the game removed it */
                 *(volatile uint32_t*)(uintptr_t)slot = drop;
             }
         }
@@ -526,14 +526,14 @@ static void wnet_mute_native(const struct rt_wnet_context* c, struct rt_wnet_sta
             if (c->kpad_connect == 0u) {
                 cur = *(const volatile uint32_t*)(uintptr_t)slot;
                 if (cur != drop) {
-                    if (cur != 0u) st->native_connect_cb[chan] = cur;
+                    st->native_connect_cb[chan] = cur; /* 0 when the game removed it */
                     *(volatile uint32_t*)(uintptr_t)slot = drop;
                 }
             }
             slot = block + c->extension_offset;
             cur = *(const volatile uint32_t*)(uintptr_t)slot;
             if (cur != drop) {
-                if (cur != 0u) st->native_ext_cb[chan] = cur;
+                st->native_ext_cb[chan] = cur;
                 *(volatile uint32_t*)(uintptr_t)slot = drop;
             }
         }
@@ -581,6 +581,9 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
             callback = wnet_connect_cb(c, st, seat);
             if (!wnet_in_ram(callback)) continue;
             ((notify_fn)(uintptr_t)callback)(seat, kind ? 0 : -1);
+            /* A connect handler often registers the extension handler, so
+             * take the game's new handlers before announcing the extension. */
+            wnet_mute_native(c, st);
             st->announced[seat] = kind ? WNET_DEV_CORE + 1u : 0u;
         }
         if (kind && c->extension_table && (device != WNET_DEV_CORE || st->announced[seat] > 1u)) {
