@@ -229,8 +229,8 @@ void Screen::room(uint32_t now) {
     // buttons are a little shorter. GameCube netplay always starts from the
     // host's memory card.
     const bool wii = !roster.cube;
-    const int step = wii ? 37 : 45;
-    const int tall = wii ? 33 : 40;
+    const int step = wii ? 35 : 45;
+    const int tall = wii ? 31 : 40;
     button(edit ? Controls : None, right, 170, side, tall, std::string(tr("Controls")) + ": " + feel);
     button(edit ? Seats : None, right, 170 + step, side, tall, std::string(tr("Controllers on this Wii")) + ": " +
            std::to_string(roster.members[roster.recipient].seats));
@@ -240,9 +240,9 @@ void Screen::room(uint32_t now) {
         button(edit ? Fresh : None, right, 170 + 3 * step, side, tall, std::string(tr("Save")) + ": " +
                (roster.fresh ? tr("Fresh") : tr("Host's")));
     const bool ready = playable(roster);
-    const int status = wii ? 318 : 307;
+    const int status = wii ? 310 : 307;
     text(right + 4, status, side - 8, tr("Same game / Same mods"), 15, RWP_COLOR_ACCENT);
-    text(right + 4, status + (wii ? 15 : 19), side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
+    text(right + 4, status + (wii ? 17 : 19), side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
     if (session.page == Page::Starting) {
         text(right + 5, 356, side - 10, tr("Getting everyone ready..."), 16, RWP_COLOR_INK, 2);
     } else if (session.hosting) {
