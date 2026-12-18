@@ -803,6 +803,39 @@ void test_finder_patterns() {
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
+void test_async_end_finder() {
+    /* The background-job check's shape with made-up offsets, addresses and
+     * call targets: the finder must ignore those and keep the rest. */
+    const std::uint32_t shape[] = {
+        0x9421FFD0u, 0x7C0802A6u, 0x90010034u, 0x39610030u, 0x48123455u, 0x3CA08012u, 0x7C7E1B78u,
+        0x7C9D2378u, 0x38651230u, 0x48100011u, 0x801E0200u, 0x3BFE0010u, 0x5400103Au, 0x7C7E0214u,
+        0x3BC30010u, 0x48000008u, 0x3BFF0004u, 0x7C1FF040u, 0x41820020u, 0x807F0000u, 0x7FA4EB78u,
+        0x8063000Cu, 0x4BF00001u, 0x7C600034u, 0x5400D97Fu, 0x4182FFDCu, 0x3C608012u, 0x83DF0000u,
+        0x38631230u, 0x48100101u, 0x887E0010u,
+    };
+    const std::size_t words = sizeof(shape) / sizeof(shape[0]);
+    std::vector<std::uint8_t> code(0x400, 0);
+    auto put = [&code](std::size_t offset, std::uint32_t value) {
+        code[offset] = static_cast<std::uint8_t>(value >> 24);
+        code[offset + 1] = static_cast<std::uint8_t>(value >> 16);
+        code[offset + 2] = static_cast<std::uint8_t>(value >> 8);
+        code[offset + 3] = static_cast<std::uint8_t>(value);
+    };
+    for (std::size_t index = 0; index < words; ++index) put(0x100 + 4 * index, shape[index]);
+    const std::vector<riftwii::CodeRange> text = {{0x80400000u, code.data(), code.size()}};
+    assert(riftwii::find_async_end(text) == 0x80400100u);
+
+    /* A second copy: no way to tell which is the job check, so none. */
+    for (std::size_t index = 0; index < words; ++index) put(0x200 + 4 * index, shape[index]);
+    assert(riftwii::find_async_end(text) == 0u);
+
+    /* One copy with a different register: not the same function. */
+    put(0x200 + 4 * 6, 0x7C7F1B78u); /* mr r31, r3 */
+    assert(riftwii::find_async_end(text) == 0x80400100u);
+    put(0x100 + 4 * 20, 0x7FA5EB78u); /* mr r5, r29 */
+    assert(riftwii::find_async_end(text) == 0u);
+}
+
 void test_nickname_item() {
     uint8_t dst[22];
     std::memset(dst, 0xA5, sizeof(dst));
@@ -948,6 +981,7 @@ int main() {
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_async_end_finder();
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();

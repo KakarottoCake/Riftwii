@@ -1099,43 +1099,6 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
     logf("Wii netplay: %u music files can play without waiting for the other console.\n", state->music_count);
 }
 
-// The game's "is this background job done" check, where a game loads on
-// another thread and polls it from the game thread every frame; netplay
-// answers it at the same update on every console (wnet_async_answer). Only
-// Super Mario Galaxy 2 (USA, first release) for now: its
-// FunctionAsyncExecutor::isEnd, checked to start with a stack frame and to be
-// what MR::isEndFunctionAsyncExecute calls, so a replaced main program that
-// moved it is left alone.
-static std::uint32_t find_async_end() {
-    struct Known {
-        char id[7];
-        std::uint8_t revision;
-        std::uint32_t address;
-        std::uint32_t caller;
-    };
-    static const Known kKnown[] = {{"SB4E01", 0, 0x804B2C70u, 0x80060570u}};
-    const char* disc = reinterpret_cast<const char*>(0x80000000u);
-    for (const Known& k : kKnown) {
-        if (std::memcmp(disc, k.id, 6) != 0 || static_cast<std::uint8_t>(disc[7]) != k.revision) continue;
-        bool called = false;
-        for (std::uint32_t at = k.caller; at < k.caller + 64u && !called; at += 4u) {
-            const std::uint32_t op = *reinterpret_cast<const std::uint32_t*>(at);
-            if ((op & 0xFC000003u) != 0x48000001u) continue; // bl
-            std::uint32_t off = op & 0x03FFFFFCu;
-            if (off & 0x02000000u) off |= 0xFC000000u;
-            called = at + off == k.address;
-        }
-        if (!called || (*reinterpret_cast<const std::uint32_t*>(k.address) & 0xFFFF0000u) != 0x94210000u) {
-            logf("Wii netplay: the background-load check was not where expected; loads may finish at different "
-                 "updates.\n");
-            return 0;
-        }
-        logf("Wii netplay: background-load check at 0x%08x.\n", k.address);
-        return k.address;
-    }
-    return 0;
-}
-
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
@@ -1219,7 +1182,14 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
              "nickname may still split.\n");
     }
 
-    out.async_end = find_async_end();
+    // The game's "is this background job done" check, where a game loads on
+    // another thread and polls it from the game thread every frame; netplay
+    // answers it at the same update on every console (wnet_async_answer).
+    // Found by its shape, so Super Mario Galaxy and Galaxy 2 in every region.
+    out.async_end = find_async_end(text);
+    if (out.async_end)
+        logf("Wii netplay: the game's background-load check is at 0x%08x, so loads finish at the same update on "
+             "every console.\n", out.async_end);
 
     out.code_bytes = align_up(h.size);
     out.state_bytes = align_up(sizeof(rt_wnet_state));
