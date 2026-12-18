@@ -426,6 +426,7 @@ presses A, Start and the stick, so it wanders into menus rather than
 finishing a party.
 
 - Mario Kart Wii's Netplay button points to RiftWFC; Wii games with their own online play are lower priority for netplay.
+- Players must use identical pack files; the pack check catches different packs, options and sizes, not same-size files with different contents.
 - The shared clock cannot cover games that read the hardware clock directly.
 - A guest whose card differs in size from the host's stops the host with a
   log line, but the guest only gives up after 90 seconds without progress.
