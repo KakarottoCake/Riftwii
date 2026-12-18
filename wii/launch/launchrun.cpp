@@ -4,6 +4,7 @@
 #include "launchsession.hpp"
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
+#include "wiinethook.hpp"
 #include "progress.hpp"
 #include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
@@ -51,6 +52,15 @@
 #include "wfsdrive.hpp"
 
 namespace riftwii::wii {
+
+// A Wii netplay launch where this console is a guest or watcher: it
+// plays on the host's save (boot.cpp's use_netplay_guest_save).
+static bool NetplayGuestLaunch() {
+    WiinetConfig cfg;
+    std::string error;
+    return read_wiinet_config(cfg, error) && cfg.enabled && cfg.role != 1;
+}
+
 namespace {
 
 std::string basename_of(const std::string& disc_path);
@@ -327,7 +337,10 @@ bool Session::ensure_probe(std::string& error) {
         // the others cannot read the game and keep the save on one card).
         // (The pads plugin was loaded at the start, while the card was
         // RiftWii's.)
-        if (d2x_ready) {
+        if (d2x_ready && NetplayGuestLaunch()) {
+            logf("Saves: RiftWii's own save code, not d2x's NAND emulation: a netplay guest plays on the host's "
+                 "save, in a folder the setup fills after d2x would have started\n");
+        } else if (d2x_ready) {
             const int base = d2x_base(used_slot);
             std::string why;
             const D2xNandScope scope = own_saves_whole ? D2xNandScope::WholeNand : D2xNandScope::GamePaths;

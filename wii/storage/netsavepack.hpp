@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,5 +22,20 @@ bool PackSdSave(const std::string& data_dir, std::vector<std::uint8_t>& bundle, 
 // The Wii's own save for `title_id` (/title/<type>/<id>/data on the NAND).
 // No save on the Wii is an empty bundle.
 bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std::string& why);
+
+// A guest's side. The folder a netplay guest plays its game's save in:
+// sd:/riftwii/netplay/save/<ID>, laid out like RiftWii's own save folders
+// (title/<type>/<id>/data inside). Empty for a game ID that isn't six
+// letters and digits, so nothing outside that folder can ever be emptied.
+std::string NetplaySaveFolder(const std::string& game_id);
+
+// Empties `folder` (NetplaySaveFolder's: last session's copy and anything
+// the game wrote to it), then writes the bundle's folders and files into
+// `data_dir` inside it. The bundle is checked whole first (net_save_check),
+// so nothing is written from a damaged one. The NAND tells upper and lower
+// case apart and the SD card doesn't, so two names that differ only by
+// case stop it with a message rather than one overwriting the other.
+bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::string& folder,
+                   const std::string& data_dir, std::string& why);
 
 }  // namespace riftwii::wii

@@ -87,6 +87,8 @@
 #include "riftwii/wfstitle.hpp"
 #include "riftwii/returnto.hpp"
 #include "d2xsave.hpp"
+#include "netsavepack.hpp"
+#include "riftwii/netplaysave.hpp"
 #include "channel.hpp"
 #include "loadersettings.hpp"
 #include "restart.hpp"
@@ -5351,6 +5353,59 @@ void write_play_log(const DiscProbe& probe, const std::array<std::string, 10>& b
     NandCloseAll();  // not left open for the game's IOS reload
 }
 
+// A Wii netplay guest's (or watcher's) save: RiftWii's netplay folder for
+// the game (NetplaySaveFolder), emptied and filled with the host's save,
+// and served by the resident runtime whatever the game page's Saves choice
+// is. The console's own save, on the Wii or the SD card, isn't opened.
+// False, with the reason, when this launch can't take the redirect.
+static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective, FileDeviceOffReason file_device_off,
+                                   std::string& error) {
+    if (LaunchPackKeepsSaves()) {
+        logf("Netplay save: the pack keeps its own save, so this console plays on its own copy and the game may "
+             "not stay in step with the host's\n");
+        return true;
+    }
+    if (g_extras.code_build_in_image) {
+        error = "Netplay can't give a code build inside a disc image the host's save.";
+        return false;
+    }
+    if (file_device_off == FileDeviceOffReason::PackExecutable) {
+        error = "This pack's program can't be given the host's save, so netplay can't start it.";
+        return false;
+    }
+    if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks)) {
+        error = "The game checks its own code (MetaFortress), so netplay can't give it the host's save.";
+        return false;
+    }
+    const std::string folder = NetplaySaveFolder(probe.header.game_id);
+    if (folder.empty() || probe.tmd.title_id == 0) {
+        error = "Netplay can't make a save folder for this game.";
+        return false;
+    }
+    // Until the host's save is sent in the setup, a guest starts from none.
+    NetSaveWriter none;
+    const std::vector<std::uint8_t> bundle = none.finish();
+    std::string why;
+    if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
+        error = "Netplay save: " + why;
+        return false;
+    }
+    if (!effective.savegame_dir.empty())
+        logf("Netplay save: not %s, this console's own save for the game\n", effective.savegame_dir.c_str());
+    effective.savegame_dir = folder;
+    effective.savegame_own = true;
+    effective.savegame_clone = false;
+    effective.savegame_clone_empty = false;
+    if (!effective.install_resident) {
+        effective.install_resident = true;
+        logf("Netplay save: the resident runtime serves the host's save\n");
+    }
+    logf("Netplay: this console plays on a copy of the host's save in %s, thrown away at the next netplay launch. "
+         "Its own save isn't opened.\n",
+         folder.c_str());
+    return true;
+}
+
 bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) {
     DiscLightActivity discLight;
     if (options.ctgpr) {
@@ -5651,6 +5706,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
             ProgressNote(note_tr, wiinet.seat_note.c_str());
         }
+        // A guest or watcher plays on a throwaway copy of the host's save
+        // (docs/WIINETPLAY.md, section 6), never on its own: two different
+        // saves split the game at its first read of them.
+        if (wiinet_cfg.role != 1 && !use_netplay_guest_save(probe, effective, file_device_off, error)) return false;
     }
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);

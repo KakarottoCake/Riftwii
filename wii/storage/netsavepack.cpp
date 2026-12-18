@@ -5,7 +5,9 @@
 #include <dirent.h>
 #include <fat.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include <cctype>
 #include <cstdio>
 #include <utility>
 
@@ -157,6 +159,57 @@ void log_packed(const char* from, const std::string& where, const std::vector<st
              skipped);
 }
 
+bool is_dir(const std::string& path) {
+    struct stat st = {};
+    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool exists(const std::string& path) {
+    struct stat st = {};
+    return stat(path.c_str(), &st) == 0;
+}
+
+// mkdir -p, from the first folder after "sd:/".
+bool make_dirs(const std::string& path) {
+    const std::size_t root = path.find(":/");
+    if (root == std::string::npos) return false;
+    for (std::size_t at = path.find('/', root + 2);; at = path.find('/', at + 1)) {
+        const std::string part = at == std::string::npos ? path : path.substr(0, at);
+        if (!is_dir(part) && mkdir(part.c_str(), 0777) != 0 && !is_dir(part)) return false;
+        if (at == std::string::npos) return true;
+    }
+}
+
+// Removes `path` and all it holds, hidden entries too. False when
+// something is still there afterwards.
+bool remove_tree(const std::string& path) {
+    if (DIR* d = opendir(path.c_str())) {
+        std::vector<std::string> names;
+        while (dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n != "." && n != ".." && !try_push_back(names, n)) break;
+        }
+        closedir(d);
+        for (const std::string& n : names) {
+            const std::string child = path + "/" + n;
+            if (is_dir(child)) remove_tree(child);
+            else unlink(child.c_str());
+        }
+        rmdir(path.c_str());
+    } else {
+        unlink(path.c_str());
+    }
+    return !exists(path);
+}
+
+bool write_whole(const std::string& path, const std::uint8_t* data, std::size_t size) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) return false;
+    const bool wrote = size == 0 || std::fwrite(data, 1, size, f) == size;
+    const bool closed = std::fclose(f) == 0;
+    return wrote && closed;
+}
+
 }  // namespace
 
 bool PackSdSave(const std::string& data_dir, std::vector<std::uint8_t>& bundle, std::string& why) {
@@ -180,6 +233,60 @@ bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std
     unsigned skipped = 0;
     if (!net_save_pack(source, bundle, skipped, why)) return false;
     log_packed("the Wii's own save", root, bundle, skipped);
+    return true;
+}
+
+std::string NetplaySaveFolder(const std::string& game_id) {
+    if (game_id.size() != 6) return std::string();
+    for (const char c : game_id)
+        if (!std::isalnum(static_cast<unsigned char>(c))) return std::string();
+    return "sd:/riftwii/netplay/save/" + game_id;
+}
+
+bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::string& folder,
+                   const std::string& data_dir, std::string& why) {
+    if (!net_save_check(bundle, size, why)) return false;
+    if (folder.compare(0, 25, "sd:/riftwii/netplay/save/") != 0 || folder.size() <= 25 ||
+        data_dir.compare(0, folder.size() + 1, folder + "/") != 0) {
+        why = "the netplay save folder " + folder + " isn't one netplay may empty";
+        return false;
+    }
+    if (!remove_tree(folder)) {
+        why = "last session's netplay save in " + folder + " could not be removed";
+        return false;
+    }
+    if (!make_dirs(data_dir)) {
+        why = "the netplay save folder " + data_dir + " could not be made";
+        return false;
+    }
+    const std::uint8_t* at = net_save_first(bundle);
+    const std::uint8_t* end = bundle + size;
+    NetSaveEntry entry;
+    unsigned files = 0;
+    while (net_save_read(at, end, entry)) {
+        const std::string target = data_dir + "/" + std::string(entry.path);
+        // The folder was emptied, so anything already there is another
+        // name that only differs by case.
+        if (exists(target)) {
+            why = "the host's save has two names that differ only in upper and lower case (" +
+                  std::string(entry.path) + "), which an SD card can't keep apart";
+            return false;
+        }
+        if (entry.kind == NetSaveKind::Folder) {
+            if (mkdir(target.c_str(), 0777) != 0) {
+                why = "the folder " + target + " could not be made";
+                return false;
+            }
+            continue;
+        }
+        if (!write_whole(target, entry.data, entry.size)) {
+            why = "the file " + target + " could not be written (is the SD card full?)";
+            return false;
+        }
+        ++files;
+    }
+    logf("Netplay save: wrote %u file(s) of the host's save (fingerprint %08x) into %s\n", files,
+         static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;
 }
 
