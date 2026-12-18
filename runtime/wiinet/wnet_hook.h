@@ -279,8 +279,8 @@ struct rt_wnet_state {
     /* Clock reads before the first update, one count per thread (kept
      * through wnet_init_state): each read moves that thread's clock one fixed
      * step, so how the threads take turns can't change what any of them
-     * sees. After the first update a thread listed here keeps the shared
-     * clock, from where its count left it. */
+     * sees. After the first update only background threads keep stepping
+     * per read; the game thread follows the agreed updates. */
     struct wnet_pre_clock pre_clock[WNET_PRE_CLOCK_SLOTS];
     /* Set by the clock wrapper (the SDK's __OSGetSystemTime) called with
      * interrupts off, which is the alarm code: the plain read it makes next
@@ -418,8 +418,6 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
     return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
 }
 
-/* A thread's clock past the seed after `reads` of its own reads before the
- * first update: 1/256 of a frame each, the same on every console. */
 /* The start-up read count of `thread`, adding it when `add` and a slot is
  * free; 0 when it isn't listed (a thread that never read the clock before
  * the first update, or every slot taken: it keeps the real clock). */
@@ -436,6 +434,7 @@ static inline uint32_t* wnet_pre_clock_reads(struct wnet_pre_clock* slots, uint3
     return 0;
 }
 
+/* Each start-up read advances the thread by 1/256 of a frame. */
 static inline uint64_t wnet_pre_gate_time(uint32_t reads, uint32_t ticks_per_frame) {
     const uint32_t step = ticks_per_frame >= 256u ? ticks_per_frame / 256u : 1u;
     return (uint64_t)reads * step;
@@ -458,6 +457,16 @@ static inline uint64_t wnet_frame_time(uint32_t frame, uint32_t ticks_per_frame)
     t = ((t % 1000u) << 16) | (lo & 0xFFFFu);
     q0 = t / 1000u;
     return ((uint64_t)(hi / 1000u) << 32) | (q1 << 16) | q0;
+}
+
+/* Reserve one frame for start-up. New Super Mario Bros. Wii can poll a
+ * different number of times before the first update, then seed its random
+ * numbers from the clock. Don't add that local count to every update. If
+ * start-up took longer, hold the last reading until frame time catches up
+ * rather than letting an elapsed-time subtraction wrap. */
+static inline uint64_t wnet_game_time(uint64_t startup, uint64_t elapsed, uint32_t ticks_per_frame) {
+    const uint64_t agreed = ticks_per_frame + elapsed;
+    return agreed < startup ? startup : agreed;
 }
 
 /* IOS can report no source port (0) in a received address; the address

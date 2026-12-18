@@ -129,6 +129,16 @@ void test_clock_spin_and_frame_time() {
     assert(wnet_pre_gate_time(0xFFFFFFFFu, 1012500u) == 3955ull * 0xFFFFFFFFull);  // no overflow
     assert(wnet_pre_gate_time(3, 100u) == 3u);
 
+    // NSMBW hashed the clock after 81 and 83 start-up reads respectively.
+    const uint64_t host = wnet_pre_gate_time(81, 1012500u);
+    const uint64_t guest = wnet_pre_gate_time(83, 1012500u);
+    const uint64_t elapsed = wnet_frame_time(47, 1012500u);
+    assert(wnet_game_time(host, 0, 1012500u) == 1012500u);
+    assert(wnet_game_time(host, elapsed, 1012500u) == wnet_game_time(guest, elapsed, 1012500u));
+    const uint64_t slow = wnet_pre_gate_time(300, 1012500u);
+    assert(wnet_game_time(slow, 0, 1012500u) == slow);
+    assert(wnet_game_time(slow, elapsed, 1012500u) == elapsed + 1012500u);
+
     // Each thread keeps its own start-up count, so the order threads read in
     // can't change what one of them sees; a thread that never read before
     // the first update (or with every slot taken) isn't listed.

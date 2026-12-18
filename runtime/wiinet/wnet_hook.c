@@ -990,17 +990,14 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
 /* The game's clock past the seed, or 0 (the real clock) for a read that
  * isn't shared. Before the first update there is no agreed frame yet, but
  * games seed their random numbers from the clock while they start (Wii
- * Sports on its first thread, New Super Mario Bros. Wii on the game thread
- * main() starts): every thread gets one fixed step (1/256 of a frame) per
- * read of its own, the same sequence on every console. After it, a thread
- * that read then stays on the shared clock, so nothing jumps: the game
- * thread's start-up steps plus frame time (its reads count toward an
- * update), another thread's steps (still one per read) plus frame time.
+ * Sports on its first thread): every thread gets one fixed step per read
+ * of its own. After that the game thread follows the agreed frame time;
+ * other start-up threads still advance per read as well as per frame.
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
-    uint64_t t = 0u;
+    uint64_t startup;
     wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
@@ -1028,6 +1025,7 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
         if (!st->gate_started || th != game) n = steps = ++*reads;
     }
     wnet_irq_restore(msr);
+    startup = wnet_pre_gate_time(steps, c->ticks_per_frame);
     if (st->gate_started) {
         /* The game thread, outside the gate itself (the network wait
          * unmasks interrupts): its reads count toward an update. An
@@ -1040,11 +1038,13 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
         }
         /* Another thread still steps once per read, so a thread that waits
          * on the clock while the game thread waits on it gets there. */
-        t = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+        const uint64_t elapsed = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+        *out = th == game ? wnet_game_time(startup, elapsed, c->ticks_per_frame) : startup + elapsed;
     } else if (reads == 0) {
         return 0;
+    } else {
+        *out = startup;
     }
-    *out = wnet_pre_gate_time(steps, c->ticks_per_frame) + t;
     return 1;
 }
 
