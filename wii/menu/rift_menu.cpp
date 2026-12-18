@@ -11246,7 +11246,7 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiimmfi") return "Wiimmfi";
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
-	if (v == "riftwii") return "RiftWii";
+	if (v == "riftwii") return "RiftWFC";
 	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
