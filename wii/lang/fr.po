@@ -6518,3 +6518,18 @@ msgstr "Spectateurs"
 
 msgid "Your mods or cheats differ from the host's."
 msgstr "Vos mods ou codes diffèrent de ceux de l’hôte."
+
+msgid "Fresh"
+msgstr "Nouvelles"
+
+msgid "Host's"
+msgstr "De l'hôte"
+
+msgid "Sending your save to the other consoles"
+msgstr "Envoi de votre sauvegarde aux autres consoles"
+
+msgid "Getting the host's save"
+msgstr "Réception de la sauvegarde de l'hôte"
+
+msgid "Getting the host's save ({1}%)"
+msgstr "Réception de la sauvegarde de l'hôte ({1}%)"

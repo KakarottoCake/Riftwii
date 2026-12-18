@@ -825,6 +825,11 @@ namespace {
 // How long a console may go with no progress in the save transfer before
 // it gives up: as long as the setup's own wait.
 constexpr std::uint32_t kSaveStallSeconds = 30u;
+// Packets taken from the socket in one pass of a transfer loop, so its
+// timers (resends, statuses, give-ups) still run under a steady stream.
+constexpr int kSaveRxBatch = 64;
+// Packets thrown away once the transfer is over, before the next step.
+constexpr int kSaveDrainMax = 256;
 
 sockaddr_in endpoint(std::uint32_t ip, std::uint16_t port) {
     sockaddr_in addr{};
@@ -864,6 +869,11 @@ struct SavePeer {
     SavePeer(std::uint32_t size) : sender(size) {}
 };
 
+void drain_save_packets(s32 sock, std::uint8_t* rx, std::size_t size) {
+    for (int n = 0; n < kSaveDrainMax; ++n)
+        if (net_recvfrom(sock, rx, size, 0, nullptr, nullptr) <= 0) break;
+}
+
 }  // namespace
 
 bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, std::string& error) {
@@ -894,7 +904,17 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         const std::uint32_t now_tb = read_tb32();
         bool all = true;
         for (SavePeer& peer : peers) {
-            if (peer.dropped || peer.sender.complete()) continue;
+            if (peer.dropped) continue;
+            if (peer.sender.complete()) {
+                // A console that has the save waits for Done while the
+                // others still get theirs: the offer, once a second, tells
+                // it the host is still here.
+                if (static_cast<std::uint32_t>(now_tb - peer.last_offer_tb) >= kTicksPerSec) {
+                    send_xfer(session.socket, peer.addr, save_message(NetSaveMsg::Offer, print, size));
+                    peer.last_offer_tb = now_tb;
+                }
+                continue;
+            }
             all = false;
             if (seconds_since(now_tb, peer.progress_tb) >= kSaveStallSeconds) {
                 if (!peer.watcher) {
@@ -926,7 +946,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         }
         if (all) break;
         bool any = false;
-        for (;;) {
+        for (int n = 0; n < kSaveRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
             const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
@@ -964,8 +984,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         ++kept;
     }
     session.watcher_count = kept;
-    while (net_recvfrom(session.socket, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
-    }
+    drain_save_packets(session.socket, rx, sizeof(rx));
     return true;
 }
 
@@ -975,6 +994,7 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
     NetSaveReceiver receiver;
     const std::uint32_t start_tb = read_tb32();
     std::uint32_t progress_tb = start_tb;
+    std::uint32_t host_tb = start_tb;  // the host's last transfer message
     std::uint32_t status_tb = start_tb;
     std::uint32_t status_offset = 0;
     std::uint32_t complete_tb = 0;
@@ -984,15 +1004,27 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
         bool any = false;
-        for (;;) {
+        bool host_went_on = false;
+        for (int n = 0; n < kSaveRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
             const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
             if (got <= 0) break;
             any = true;
+            if (!same_endpoint(from, host)) continue;
             NetSaveXfer message;
-            if (!same_endpoint(from, host) || !decode_net_save_xfer(rx, static_cast<std::size_t>(got), message))
+            if (!decode_net_save_xfer(rx, static_cast<std::size_t>(got), message)) {
+                // The host's setup check comes only once every console has
+                // the save: every Done was lost, so this one goes on too
+                // (the check is sent again and again, so none is missed).
+                SetupPacket next{};
+                if (receiver.complete() && got == 24 && decode_setup(rx, 24, next) && next.phase == kPolicyOffer) {
+                    host_went_on = true;
+                    break;
+                }
                 continue;
+            }
+            host_tb = now_tb;
             const NetSaveReceiver::Step step = receiver.take(message, error);
             if (step == NetSaveReceiver::Step::Failed) {
                 error = "Netplay: " + error;
@@ -1000,13 +1032,20 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
             }
             if (step == NetSaveReceiver::Step::Offered) {
                 progress_tb = now_tb;
+                complete_tb = 0;
                 logf("Netplay save: the host offers its save (%u bytes, fingerprint %08x)\n",
                      static_cast<unsigned>(message.size), static_cast<unsigned>(message.print));
                 if (!copy.empty() && receiver.use_copy(std::move(copy)))
                     logf("Netplay save: this console already has it from last session; nothing to send\n");
-                copy.clear();
+                // Gives back a copy that didn't match, before the download
+                // needs the room.
+                std::vector<std::uint8_t>().swap(copy);
             }
             if (step == NetSaveReceiver::Step::Took || step == NetSaveReceiver::Step::Complete) progress_tb = now_tb;
+        }
+        if (host_went_on) {
+            logf("Netplay save: the host went on to its setup check; going on with its save\n");
+            break;
         }
         if (receiver.complete() && complete_tb == 0) {
             complete_tb = now_tb == 0 ? 1 : now_tb;
@@ -1029,19 +1068,21 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
             const unsigned tenth = static_cast<unsigned>(std::uint64_t(got_bytes) * 10u / receiver.size());
             if (tenth != shown_tenth) {
                 shown_tenth = tenth;
-                char note[64];
-                std::snprintf(note, sizeof(note), "Getting the host's save (%u%%)", tenth * 10u);
-                ProgressNote(note, note);
+                const std::string percent = std::to_string(tenth * 10u);
+                const std::string shown = tr("Getting the host's save ({1}%)", {percent});
+                const std::string english = "Getting the host's save (" + percent + "%)";
+                ProgressNote(shown.c_str(), english.c_str());
             }
         }
-        // The host's Done is repeated, but it waits for every console first:
-        // once this one has the save, it waits as long as the host would
-        // for a slow watcher, then goes on without hearing it.
-        if (complete_tb != 0 && seconds_since(now_tb, complete_tb) >= kSaveStallSeconds + 5u) {
+        // The host's Done comes once every console has the save; until then
+        // it repeats its offer here each second. Only a host quiet for
+        // longer than it would wait for a stalled watcher is gone on
+        // without.
+        if (receiver.complete() && seconds_since(now_tb, host_tb) >= kSaveStallSeconds + 5u) {
             logf("Netplay save: the host's go-ahead didn't come; going on with its save\n");
             break;
         }
-        if (complete_tb == 0 && seconds_since(now_tb, progress_tb) >= kSaveStallSeconds) {
+        if (!receiver.complete() && seconds_since(now_tb, progress_tb) >= kSaveStallSeconds) {
             error = receiver.offered() ? "Netplay: the host stopped sending its save."
                                        : "Netplay: the host didn't offer its save.";
             return false;
@@ -1049,8 +1090,7 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
         if (!any) usleep(2000);
     }
     bundle = std::move(receiver.bundle());
-    while (net_recvfrom(session.socket, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
-    }
+    drain_save_packets(session.socket, rx, sizeof(rx));
     return true;
 }
 

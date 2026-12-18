@@ -1,5 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The checks below are asserts with side effects: they stay on in every build.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -370,6 +374,10 @@ void test_pack() {
     assert(!net_save_pack(odd, second, why) && why.find("this_name_is_too_long") != std::string::npos);
     odd.files = {{"ghosts/", ""}, {"ghosts/bad:name", "x"}};
     assert(!net_save_pack(odd, second, why) && why.find("ghosts/bad:name") != std::string::npos);
+    // Two names an SD card would keep as one stop it before anything is sent.
+    odd.files = {{"ghosts/", ""}, {"ghosts/Lap.dat", "x"}, {"ghosts/lap.dat", "y"}};
+    assert(!net_save_pack(odd, second, why) && why.find("ghosts/lap.dat") != std::string::npos &&
+           why.find("upper and lower case") != std::string::npos);
 }
 
 std::vector<std::uint8_t> big_save(std::size_t bytes, unsigned seed) {
@@ -568,6 +576,8 @@ void test_copy_and_new_offer() {
     NetSaveReceiver receiver;
     assert(!receiver.use_copy(std::vector<std::uint8_t>(bundle)));  // nothing offered yet
     assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Offered);
+    // No room is taken for the download yet: the copy may make it unneeded.
+    assert(receiver.bundle().capacity() == 0);
     assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Nothing);  // the same offer again
     assert(!receiver.use_copy(big_save(5000, 4)));  // another save
     assert(!receiver.complete());

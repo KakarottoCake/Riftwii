@@ -13797,6 +13797,30 @@ FR.update({
     "Your mods or cheats differ from the host's.": 'Vos mods ou codes diffèrent de ceux de l’hôte.',
 })
 
+# Wii netplay's shared save (docs/WIINETPLAY.md, section 6): the room's
+# Saves button and the notes while the save goes to the other consoles.
+T.update({
+    "Fresh": ('Nuevas', '新規', 'Novos', 'Nuovi'),
+    "Host's": ('Del anfitrión', 'ホストのもの', 'Do anfitrião', "Dell'host"),
+    "Sending your save to the other consoles": ('Enviando tu partida a las demás consolas', 'ほかの本体にセーブデータを送っています', 'Enviando seu save aos outros consoles', 'Invio del salvataggio alle altre console'),
+    "Getting the host's save": ('Recibiendo la partida del anfitrión', 'ホストのセーブデータを受け取っています', 'Recebendo o save do anfitrião', "Ricezione del salvataggio dell'host"),
+    "Getting the host's save ({1}%)": ('Recibiendo la partida del anfitrión ({1}%)', 'ホストのセーブデータを受け取っています（{1}%）', 'Recebendo o save do anfitrião ({1}%)', "Ricezione del salvataggio dell'host ({1}%)"),
+})
+KO.update({
+    "Fresh": '새로 시작',
+    "Host's": '호스트 것',
+    "Sending your save to the other consoles": '다른 본체로 세이브 데이터를 보내는 중',
+    "Getting the host's save": '호스트의 세이브 데이터를 받는 중',
+    "Getting the host's save ({1}%)": '호스트의 세이브 데이터를 받는 중 ({1}%)',
+})
+FR.update({
+    "Fresh": 'Nouvelles',
+    "Host's": "De l'hôte",
+    "Sending your save to the other consoles": 'Envoi de votre sauvegarde aux autres consoles',
+    "Getting the host's save": "Réception de la sauvegarde de l'hôte",
+    "Getting the host's save ({1}%)": "Réception de la sauvegarde de l'hôte ({1}%)",
+})
+
 
 if __name__ == "__main__":
     main()

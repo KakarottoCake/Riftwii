@@ -6518,3 +6518,18 @@ msgstr "관전자"
 
 msgid "Your mods or cheats differ from the host's."
 msgstr "모드 또는 치트가 호스트와 다릅니다."
+
+msgid "Fresh"
+msgstr "새로 시작"
+
+msgid "Host's"
+msgstr "호스트 것"
+
+msgid "Sending your save to the other consoles"
+msgstr "다른 본체로 세이브 데이터를 보내는 중"
+
+msgid "Getting the host's save"
+msgstr "호스트의 세이브 데이터를 받는 중"
+
+msgid "Getting the host's save ({1}%)"
+msgstr "호스트의 세이브 데이터를 받는 중 ({1}%)"

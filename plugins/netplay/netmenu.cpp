@@ -237,7 +237,7 @@ void Screen::room(uint32_t now) {
     button(edit ? Allow : None, right, 170 + 2 * step, side, tall, std::string(tr("Allow watchers")) + ": " +
            (roster.watchers ? tr("On") : tr("Off")));
     if (wii)
-        button(edit ? Fresh : None, right, 170 + 3 * step, side, tall, std::string(tr("Save")) + ": " +
+        button(edit ? Fresh : None, right, 170 + 3 * step, side, tall, std::string(tr("Saves")) + ": " +
                (roster.fresh ? tr("Fresh") : tr("Host's")));
     const bool ready = playable(roster);
     const int status = wii ? 310 : 307;

@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <utility>
 
@@ -36,8 +37,9 @@ public:
         if (d == nullptr) {
             // No save folder yet is no save; a folder inside one that can't
             // be opened is a problem.
-            struct stat st = {};
-            if (path.empty() && stat(folder.c_str(), &st) != 0) return true;
+            // Only a folder that isn't there: any other error (a card that
+            // didn't answer) must not send an empty save.
+            if (path.empty() && (errno == ENOENT || errno == ENOTDIR)) return true;
             why = folder + " could not be opened";
             return false;
         }
@@ -109,8 +111,17 @@ public:
         const std::string folder = join(root_, path);
         std::vector<std::string> found;
         std::uint32_t count = 0;
-        const NandList listed = ListNandSaveFolder(folder, found, count);
+        // The save's own folder strictly: only "not found" is no save, so a
+        // refusal can't send an empty one. Inside it, a name that can't be
+        // listed is a file (reading it then says if it's something else).
+        std::int32_t refusal = 0;
+        const NandList listed = path.empty() ? ListNandSaveFolderStrict(folder, found, count, refusal)
+                                             : ListNandSaveFolder(folder, found, count);
         if (listed == NandList::NotThere && path.empty()) return true;  // no save on the Wii
+        if (listed == NandList::Failed) {
+            why = folder + " could not be listed (error " + std::to_string(refusal) + ")";
+            return false;
+        }
         if (listed != NandList::Ok) return refused(folder, listed, count, why);
         // A NAND list doesn't say which names are folders: one that can be
         // listed is (an empty folder too), a file can't.

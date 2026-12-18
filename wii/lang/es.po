@@ -6518,3 +6518,18 @@ msgstr "Espectadores"
 
 msgid "Your mods or cheats differ from the host's."
 msgstr "Tus mods o trucos difieren de los del anfitrión."
+
+msgid "Fresh"
+msgstr "Nuevas"
+
+msgid "Host's"
+msgstr "Del anfitrión"
+
+msgid "Sending your save to the other consoles"
+msgstr "Enviando tu partida a las demás consolas"
+
+msgid "Getting the host's save"
+msgstr "Recibiendo la partida del anfitrión"
+
+msgid "Getting the host's save ({1}%)"
+msgstr "Recibiendo la partida del anfitrión ({1}%)"

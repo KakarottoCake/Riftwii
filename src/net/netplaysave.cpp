@@ -253,11 +253,31 @@ namespace {
 
 // One folder of the save, then what it holds, depth first. The path limit
 // (kNetSavePathBytes) keeps the depth down to 32.
+bool same_ignoring_case(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        if (lower(a[i]) != lower(b[i])) return false;
+    }
+    return true;
+}
+
 bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& writer, std::string& why) {
     std::vector<NetSaveSource::Name> names;
     if (!source.list(path, names, why)) return false;
     std::sort(names.begin(), names.end(),
               [](const NetSaveSource::Name& a, const NetSaveSource::Name& b) { return a.name < b.name; });
+    // The other consoles keep the save on an SD card, where two names that
+    // differ only in case are one file: the host stops before sending it.
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        for (std::size_t j = i + 1; j < names.size(); ++j) {
+            if (!same_ignoring_case(names[i].name, names[j].name)) continue;
+            const std::string inner = path.empty() ? names[j].name : path + "/" + names[j].name;
+            why = named("The save's entry", inner,
+                        "differs from another only in upper and lower case, which an SD card can't keep apart");
+            return false;
+        }
+    }
     std::vector<std::uint8_t> bytes;
     for (const NetSaveSource::Name& entry : names) {
         const std::string inner = path.empty() ? entry.name : path + "/" + entry.name;
@@ -354,10 +374,8 @@ NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::str
         print_ = message.print;
         size_ = message.size;
         restart();
-        if (!try_reserve(bundle_, size_)) {
-            why = "There's no room in memory for the host's save.";
-            return Step::Failed;
-        }
+        // The room for the download is taken with its first chunk: a
+        // console that already has this save (use_copy) needs none.
         if (message.kind == NetSaveMsg::Offer) return Step::Offered;
     }
     if (message.kind == NetSaveMsg::Done) {
@@ -365,6 +383,10 @@ NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::str
         return Step::Nothing;
     }
     if (message.kind != NetSaveMsg::Data || complete_ || message.offset != bundle_.size()) return Step::Nothing;
+    if (bundle_.capacity() < size_ && !try_reserve(bundle_, size_)) {
+        why = "There's no room in memory for the host's save.";
+        return Step::Failed;
+    }
     bundle_.insert(bundle_.end(), message.data, message.data + message.length);
     if (bundle_.size() < size_) return Step::Took;
     std::string problem;

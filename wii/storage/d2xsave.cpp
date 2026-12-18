@@ -209,6 +209,11 @@ NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& n
     return list_nand(path, names, count);
 }
 
+NandList ListNandSaveFolderStrict(const std::string& path, std::vector<std::string>& names, std::uint32_t& count,
+                                  std::int32_t& error) {
+    return list_nand_strict(path, names, count, error);
+}
+
 std::string own_save_data_dir(const std::string& dir, std::uint64_t title_id) {
     return dir + "/title/" + hex8(static_cast<std::uint32_t>(title_id >> 32)) + "/" +
            hex8(static_cast<std::uint32_t>(title_id)) + "/data";

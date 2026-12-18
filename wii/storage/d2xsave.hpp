@@ -65,5 +65,9 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why);
 bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open,
                       std::string& why);
 NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& names, std::uint32_t& count);
+// The same, but only "not found" is NotThere: a refusal is Failed, with the
+// ISFS code in `error`.
+NandList ListNandSaveFolderStrict(const std::string& path, std::vector<std::string>& names, std::uint32_t& count,
+                                  std::int32_t& error);
 
 }  // namespace riftwii::wii
