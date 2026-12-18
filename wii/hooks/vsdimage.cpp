@@ -32,6 +32,7 @@ struct Part {
     FILE* file = nullptr;
 };
 std::string g_name;
+std::string g_location;  // where the mounted image was found
 std::vector<Part> g_parts;
 std::uint64_t g_size = 0;
 int g_mounts = 0;
@@ -92,6 +93,7 @@ void close_image() {
         if (part.file) std::fclose(part.file);
     g_parts.clear();
     g_name.clear();
+    g_location.clear();
     g_size = 0;
 }
 
@@ -214,11 +216,13 @@ VsdMount::VsdMount(const std::string& name) {
         if (strcasecmp(g_name.c_str(), name.c_str()) != 0) return;  // another image is mounted
         ++g_mounts;
         ok_ = true;
+        location_ = g_location;
         return;
     }
     const std::string where = VsdImageLocation(name);
     if (where.empty()) return;
     g_name = name;
+    g_location = where;
     g_parts = parts_in(where.substr(0, where.rfind('/') + 1), name);
     for (Part& part : g_parts) {
         if (part.path.compare(0, 4, "sd:/") == 0 && !(part.file = std::fopen(part.path.c_str(), "rb"))) {
@@ -234,6 +238,7 @@ VsdMount::VsdMount(const std::string& name) {
     }
     ++g_mounts;
     ok_ = true;
+    location_ = where;
 }
 
 VsdMount::~VsdMount() {

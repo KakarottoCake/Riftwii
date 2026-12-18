@@ -49,6 +49,9 @@ std::string VsdImageOfKey(const std::string& key);
 // Mounts the image `name` as "vsd:" for its lifetime (nested ones of the
 // same image share the mount; another image's cannot mount meanwhile).
 // ok() is false when there is no such image or its card cannot be read.
+// location() is the file it mounted, as VsdImageFile::location gives it:
+// the name is looked up again here, so it may be the USB drive's image of
+// that name rather than the SD card's listed a moment before.
 class VsdMount {
 public:
     explicit VsdMount(const std::string& name);
@@ -56,9 +59,11 @@ public:
     VsdMount(const VsdMount&) = delete;
     VsdMount& operator=(const VsdMount&) = delete;
     bool ok() const { return ok_; }
+    const std::string& location() const { return location_; }
 
 private:
     bool ok_ = false;
+    std::string location_;
 };
 
 }  // namespace riftwii::wii
