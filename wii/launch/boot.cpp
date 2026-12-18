@@ -4645,6 +4645,29 @@ static bool remount_sd(const char* after, std::string& error) {
 // for the runtime's FAT engine. libfat writes back lazily, so the card is
 // unmounted (which flushes) and mounted again before the raw reads, the
 // log closed and reopened around that.
+// A save folder as this launch finds it: whether it is there, holds the
+// clone marker (a hidden file left until the runtime's copy of the Wii's
+// save finishes), and so whether the runtime copies the Wii's save in. One
+// decision for prepare_savegame and for Wii netplay's host, which sends the
+// save the game is about to see.
+struct SaveFolderState {
+    bool existed = false;
+    bool marked = false;
+    bool clone = false;
+};
+
+static SaveFolderState save_folder_state(const std::string& dir, bool clone, bool clone_empty) {
+    SaveFolderState state;
+    struct stat st;
+    state.existed = stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    state.marked = state.existed && stat((dir + "/riftwii.cln").c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
+    // A new folder, or an empty one where that counts as no save (the shared
+    // emulated NAND), or a copy cut short.
+    const bool unsaved = !state.existed || (clone_empty && save_folder_empty(dir));
+    state.clone = clone && (unsaved || state.marked);
+    return state;
+}
+
 bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, SavegameOptions& out, std::string& error) {
     if (!options.install_resident) {
         error = "savegame redirection needs the resident runtime";
@@ -4667,9 +4690,8 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
         dir = own_save_data_dir(options.savegame_dir, probe.tmd.title_id);
         if (!move_flat_saves(options.savegame_dir, dir, error)) return false;
     }
-    struct stat existing;
-    const bool existed = stat(dir.c_str(), &existing) == 0 && S_ISDIR(existing.st_mode);
-    if (!existed && !make_directories(dir + "/.")) {
+    const SaveFolderState state = save_folder_state(dir, options.savegame_clone, options.savegame_clone_empty);
+    if (!state.existed && !make_directories(dir + "/.")) {
         error = "cannot create the save folder " + dir;
         return false;
     }
@@ -4679,11 +4701,9 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     // is complete. The game never sees hidden entries (rtfat skips
     // them). Without clone, a stale marker goes.
     const std::string marker = dir + "/riftwii.cln";
-    const bool marked = stat(marker.c_str(), &existing) == 0 && !S_ISDIR(existing.st_mode);
-    const bool unsaved = !existed || (options.savegame_clone_empty && save_folder_empty(dir));
-    out.clone = options.savegame_clone && (unsaved || marked);
+    out.clone = state.clone;
     if (out.clone) {
-        if (!marked) {
+        if (!state.marked) {
             FILE* f = std::fopen(marker.c_str(), "wb");
             if (f == nullptr) {
                 error = "cannot create the clone marker " + marker;
@@ -4704,7 +4724,7 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
             error = "cannot verify the hidden clone marker " + marker;
             return false;
         }
-    } else if (!out.clone && marked && unlink(marker.c_str()) != 0) {
+    } else if (!out.clone && state.marked && unlink(marker.c_str()) != 0) {
         error = "cannot remove the stale clone marker " + marker;
         return false;
     }
@@ -4715,10 +4735,10 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     out.prefix = prefix;
     out.enabled = true;
     logf("Savegame: %s served from %s%s\n", prefix, dir.c_str(),
-         out.clone ? (!existed ? " (new folder: the NAND save is cloned in)"
-                      : marked  ? " (marked folder: the NAND save is cloned in again)"
-                                : " (empty folder: the NAND save is cloned in)")
-                   : existed ? " (existing folder)" : " (new folder)");
+         out.clone ? (!state.existed ? " (new folder: the NAND save is cloned in)"
+                      : state.marked  ? " (marked folder: the NAND save is cloned in again)"
+                                      : " (empty folder: the NAND save is cloned in)")
+                   : state.existed ? " (existing folder)" : " (new folder)");
     return true;
 }
 
@@ -5433,14 +5453,10 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         data = effective.savegame_own ? own_save_data_dir(effective.savegame_dir, probe.tmd.title_id)
                                       : effective.savegame_dir;
         if (effective.savegame_own && !move_flat_saves(effective.savegame_dir, data, error)) return false;
-        // As prepare_savegame decides: a folder with no save yet (or a copy
-        // cut short) gets the Wii's save copied in by the runtime, so that
-        // is the save the game will see.
-        struct stat st = {};
-        const bool existed = stat(data.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-        const bool marked = stat((data + "/riftwii.cln").c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
-        const bool unsaved = !existed || (effective.savegame_clone_empty && save_folder_empty(data));
-        from_nand = effective.savegame_clone && (unsaved || marked);
+        // prepare_savegame's own decision: a folder with no save yet (or a
+        // copy cut short) gets the Wii's save copied in by the runtime, so
+        // that is the save the game will see.
+        from_nand = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
     }
     std::vector<std::uint8_t> bundle;
     std::string why;

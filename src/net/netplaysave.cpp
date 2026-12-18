@@ -280,31 +280,9 @@ bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& 
     if (!source.list(path, names, why)) return false;
     std::sort(names.begin(), names.end(),
               [](const NetSaveSource::Name& a, const NetSaveSource::Name& b) { return a.name < b.name; });
-    // The other consoles keep the save on an SD card, where two names that
-    // differ only in case are one file: the host stops before sending it
-    // (net_save_check would refuse it on arrival).
-    std::vector<std::string> folded;
-    if (!try_reserve(folded, names.size())) {
-        why = "no room in memory to check the save's names";
-        return false;
-    }
-    for (const NetSaveSource::Name& entry : names) folded.push_back(fold_case(entry.name));
-    std::sort(folded.begin(), folded.end());
-    const auto twin = std::adjacent_find(folded.begin(), folded.end());
-    if (twin != folded.end()) {
-        const std::string inner = path.empty() ? *twin : path + "/" + *twin;
-        why = named("The save's entry", inner,
-                    "differs from another only in upper and lower case, which an SD card can't keep apart");
-        return false;
-    }
     std::vector<std::uint8_t> bytes;
     for (const NetSaveSource::Name& entry : names) {
         const std::string inner = path.empty() ? entry.name : path + "/" + entry.name;
-        if (!net_save_name_ok(entry.name)) {
-            why = named(entry.folder ? "The save's folder" : "The save's file", inner,
-                        "has a name netplay can't send (too long, or with characters other consoles can't keep)");
-            return false;
-        }
         if (entry.folder) {
             if (!writer.add_folder(inner, why) || !pack_folder(source, inner, writer, why)) return false;
             continue;
@@ -320,7 +298,12 @@ bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& 
 bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, std::string& why) {
     NetSaveWriter writer;
     if (!pack_folder(source, "", writer, why)) return false;
-    bundle = writer.finish();
+    // The same check every other console runs on arrival (names an SD card
+    // can't keep, two that differ only in case), so the host refuses what
+    // they would, before anything is sent.
+    std::vector<std::uint8_t> packed = writer.finish();
+    if (!net_save_check(packed.data(), packed.size(), why)) return false;
+    bundle = std::move(packed);
     return true;
 }
 
