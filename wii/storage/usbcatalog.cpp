@@ -361,6 +361,12 @@ bool is_mass_storage(const usb_device_entry& entry, bool& no_interface) {
     bool storage = false;
     const s32 described = USB_GetDescriptors(fd, &desc);
     if (described >= 0) {
+#ifdef RIFTWII_TEST_BUILD
+        // Composite phones can name the network function only on an interface.
+        logf("USB: device %04x:%04x reports class %02x, subclass %02x, protocol %02x and %u configurations.\n",
+             entry.vid, entry.pid, desc.bDeviceClass, desc.bDeviceSubClass, desc.bDeviceProtocol,
+             desc.bNumConfigurations);
+#endif
         for (u8 c = 0; c < desc.bNumConfigurations; ++c) {
             const usb_configurationdesc& conf = desc.configurations[c];
             for (u8 i = 0; i < conf.bNumInterfaces; ++i) {
