@@ -4737,6 +4737,9 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
                 if (ctx->leave_buf && ctx->leave_fd != 0xffffffffu) gc_leave(ctx);
                 // A missing or refused return title must not spin here.
                 // Keep the session stopped and skip its update callback.
+                // The next gate call waits again on purpose: the game stays
+                // held under the message (it no longer matches the other
+                // consoles), and each wait retries the return to the menu.
                 return;
             }
         }

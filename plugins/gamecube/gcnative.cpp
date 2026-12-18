@@ -5311,7 +5311,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             code.put(heap.init_call, 0x60000000);
             code.put(heap.map_call, 0x60000000);
             code.put(heap.heap_load, 0x3C800000 | (base >> 16));
-            logf("GameCube: The game uses its paged heap directly in MEM2 at %08x.\n", base);
+            // The game's nlFree and the inlined copies in operator delete
+            // tell the virtual heap from the main one by bit 31 (0x7e000000
+            // virtual, 0x80xxxxxx main). Both are set at 0x9xxxxxxx, so make
+            // each test bit 28 (0x90000000-0x90ffffff) and branch to the
+            // main heap when that bit is clear.
+            for (unsigned i = 0; i < heap.free_test_count; ++i) {
+                const auto& free = heap.free_tests[i];
+                const std::uint32_t test = code.at(free.test);
+                code.put(free.test, 0x546000C7u | (test & 0x001F0000u));
+                code.put(free.branch, code.at(free.branch) ^ 0x01000000u);
+            }
+            logf("GameCube: The game uses its paged heap directly in MEM2 at %08x, and its %u virtual memory pointer test(s) "
+                 "follow the heap there.\n",
+                 base, heap.free_test_count);
         }
         const bool aram_check_skipped = skip_aram_size_check(code);
         const unsigned ai_waits = skip_ai_stream_waits(code);

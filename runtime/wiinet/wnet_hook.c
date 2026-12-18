@@ -499,55 +499,101 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
     st->in_sampler = 0u;
 }
 
-/* A remote seat has no physical connection event. Some games register their
- * extension handler only after connection, and Galaxy 2 waits for that
- * handler even when both the probe and the sample report a Nunchuk. */
+uint32_t wnet_native_drop_addr(void);
+
+/* A guest's physical Remote fires WPAD callbacks on its own channel number,
+ * while the game's channel of that number is a remote seat (or another local
+ * seat). Mute those native callbacks and remember the game's handlers so
+ * netplay can drive every guest seat from the shared input alone. */
+static void wnet_mute_native(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    const uint32_t drop = wnet_native_drop_addr();
+    uint32_t chan;
+    if (c->local_start == 0u) return;
+    for (chan = 0u; chan < c->local_count && chan < WNET_MAX_SEATS; ++chan) {
+        uint32_t slot, cur;
+        if (c->kpad_connect != 0u) {
+            slot = c->kpad_connect + chan * c->kpad_stride;
+            cur = *(const volatile uint32_t*)(uintptr_t)slot;
+            if (cur != drop) {
+                st->native_connect_cb[chan] = cur; /* 0 when the game removed it */
+                *(volatile uint32_t*)(uintptr_t)slot = drop;
+            }
+        }
+        if (c->extension_table != 0u) {
+            const uint32_t block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + chan * 4u);
+            if (!wnet_in_ram(block)) continue;
+            slot = block + c->extension_offset + 4u;
+            if (c->kpad_connect == 0u) {
+                cur = *(const volatile uint32_t*)(uintptr_t)slot;
+                if (cur != drop) {
+                    st->native_connect_cb[chan] = cur; /* 0 when the game removed it */
+                    *(volatile uint32_t*)(uintptr_t)slot = drop;
+                }
+            }
+            slot = block + c->extension_offset;
+            cur = *(const volatile uint32_t*)(uintptr_t)slot;
+            if (cur != drop) {
+                st->native_ext_cb[chan] = cur;
+                *(volatile uint32_t*)(uintptr_t)slot = drop;
+            }
+        }
+    }
+}
+
+static uint32_t wnet_connect_cb(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t seat) {
+    uint32_t block;
+    if (c->local_start != 0u && seat < c->local_count) return st->native_connect_cb[seat];
+    if (c->kpad_connect != 0u)
+        return *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
+    if (c->extension_table == 0u) return 0u;
+    block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
+    if (!wnet_in_ram(block)) return 0u;
+    return *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset + 4u);
+}
+
+static uint32_t wnet_extension_cb(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t seat) {
+    uint32_t block;
+    if (c->extension_table == 0u) return 0u;
+    if (c->local_start != 0u && seat < c->local_count) return st->native_ext_cb[seat];
+    block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
+    if (!wnet_in_ram(block)) return 0u;
+    return *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset);
+}
+
+/* Tell the game about seat connections and attachments. Some games register
+ * their extension handler only after connection, and Galaxy 2 waits for that
+ * handler even when both the probe and the sample report a Nunchuk; the first
+ * Galaxy also checks them again minutes later and shows an error when player
+ * one's Remote and Nunchuk do not match the other console's. A host's local
+ * seats get their own WPAD events; a guest's do not reach the game (muted
+ * above), so netplay announces every guest seat and every remote seat here. */
 static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     typedef void (*notify_fn)(int32_t, int32_t);
     uint32_t seat;
-    for (seat = 0; seat < c->total_players; ++seat) {
+    wnet_mute_native(c, st);
+    for (seat = 0u; seat < c->total_players && seat < WNET_MAX_SEATS; ++seat) {
         const uint8_t device = st->cur_slot.seats[seat].dev_type;
         const uint8_t kind = (uint8_t)(device + 1u); /* zero means disconnected */
         uint32_t callback;
-        /* Reconnecting the guest's first remote clears the game's record
-         * of player one's attachment. Repeat the host's event after the
-         * physical remote (mapped to a later seat) comes back. */
-        if (seat < c->local_count && c->local_start != 0) {
-            const uint32_t mapped = c->local_start + seat;
-            if (st->prev_seats[mapped].dev_type == WNET_DEV_NONE &&
-                st->cur_slot.seats[mapped].dev_type != WNET_DEV_NONE) {
-                st->announced[seat] = 0;
-            }
-        }
+        if (c->local_start == 0u && seat < c->local_count) continue;
         if (st->announced[seat] == kind) continue;
-        if (seat >= c->local_count && (!kind || !st->announced[seat]) &&
-            (c->kpad_connect || c->extension_table)) {
-            if (c->kpad_connect) {
-                callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
-            } else {
-                /* Early-SDK WPAD keeps per-channel control blocks in the table
-                 * (the extension slot is the connect slot just before it). */
-                const uint32_t block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
-                callback = 0u;
-                if (wnet_in_ram(block)) {
-                    callback = *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset + 4u);
-                }
-            }
+        if ((!kind || !st->announced[seat]) && (c->kpad_connect || c->extension_table)) {
+            callback = wnet_connect_cb(c, st, seat);
             if (!wnet_in_ram(callback)) continue;
             ((notify_fn)(uintptr_t)callback)(seat, kind ? 0 : -1);
+            /* A connect handler often registers the extension handler, so
+             * take the game's new handlers before announcing the extension. */
+            wnet_mute_native(c, st);
             st->announced[seat] = kind ? WNET_DEV_CORE + 1u : 0u;
         }
-        /* The host's physical channels already receive their own events. */
-        if (kind && (c->local_start != 0 || seat >= c->local_count) && c->extension_table &&
-            (device != WNET_DEV_CORE || st->announced[seat] > 1u)) {
-            const uint32_t block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
-            if (!wnet_in_ram(block)) continue;
-            callback = *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset);
+        if (kind && c->extension_table && (device != WNET_DEV_CORE || st->announced[seat] > 1u)) {
+            callback = wnet_extension_cb(c, st, seat);
             if (!wnet_in_ram(callback)) continue;
             ((notify_fn)(uintptr_t)callback)(seat, device);
         }
         st->announced[seat] = kind;
     }
+    wnet_mute_native(c, st);
 }
 
 static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t agreed_frame,
@@ -944,17 +990,14 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
 /* The game's clock past the seed, or 0 (the real clock) for a read that
  * isn't shared. Before the first update there is no agreed frame yet, but
  * games seed their random numbers from the clock while they start (Wii
- * Sports on its first thread, New Super Mario Bros. Wii on the game thread
- * main() starts): every thread gets one fixed step (1/256 of a frame) per
- * read of its own, the same sequence on every console. After it, a thread
- * that read then stays on the shared clock, so nothing jumps: the game
- * thread's start-up steps plus frame time (its reads count toward an
- * update), another thread's steps (still one per read) plus frame time.
+ * Sports on its first thread): every thread gets one fixed step per read
+ * of its own. After that the game thread follows the agreed frame time;
+ * other start-up threads still advance per read as well as per frame.
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
-    uint64_t t = 0u;
+    uint64_t startup;
     wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
@@ -982,6 +1025,7 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
         if (!st->gate_started || th != game) n = steps = ++*reads;
     }
     wnet_irq_restore(msr);
+    startup = wnet_pre_gate_time(steps, c->ticks_per_frame);
     if (st->gate_started) {
         /* The game thread, outside the gate itself (the network wait
          * unmasks interrupts): its reads count toward an update. An
@@ -994,11 +1038,13 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
         }
         /* Another thread still steps once per read, so a thread that waits
          * on the clock while the game thread waits on it gets there. */
-        t = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+        const uint64_t elapsed = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+        *out = th == game ? wnet_game_time(startup, elapsed, c->ticks_per_frame) : startup + elapsed;
     } else if (reads == 0) {
         return 0;
+    } else {
+        *out = startup;
     }
-    *out = wnet_pre_gate_time(steps, c->ticks_per_frame) + t;
     return 1;
 }
 

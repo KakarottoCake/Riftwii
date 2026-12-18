@@ -296,6 +296,21 @@ wnet_continue_\name:
     WNET_REPLAY scfind
     WNET_REPLAY asyncend
 
+/* Native WPAD events on a guest's physical channel belong to a local seat,
+ * not the game channel of the same number, so netplay ignores them. */
+    .balign 4
+    .globl wnet_native_drop
+wnet_native_drop:
+    blr
+    .globl wnet_native_drop_addr
+wnet_native_drop_addr:
+    mflr 0
+    mtctr 0
+    bl 9f
+9:  mflr 3
+    addi 3, 3, wnet_native_drop - 9b
+    bctr
+
     .balign 32
     .globl wnet_context_data
 wnet_context_data:
