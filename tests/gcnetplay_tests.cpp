@@ -120,29 +120,32 @@ static int music_lane() {
     fst[18] = 1;
     fst[22] = 2;
     for (const char* name : {"music.PDT", "track.adx", "sound.SsM", "sound.HPS",
-                             "sound.ast", "sound.str", "song.idsp", "intro.H4M", "intro.thp",
-                             "level.DAT"}) {
+                             "sound.ast", "sound.str", "song.idsp", "intro.H4M", "intro.thp"}) {
         std::memcpy(fst + 24, name, 10);
-        CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32));
-        CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32));
-        CHECK(!gc_net_media_file(fst, sizeof(fst), 768, 32));
-        CHECK(!gc_net_media_file(fst, sizeof(fst), 736, 64));
-        CHECK(!gc_net_media_file(fst, 33, 352, 32));
+        CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 768, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 736, 64, 0));
+        CHECK(!gc_net_media_file(fst, 33, 352, 32, 0));
     }
     fst[15] = 17;
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
     fst[15] = 0;
     fst[11] = 255;
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
     fst[11] = 2;
     std::memcpy(fst + 24, "level.arc", 10);
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    /* .dat is shared unless the game is on the per-game list. */
+    std::memcpy(fst + 24, "level.DAT", 10);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, 1));
     std::memcpy(fst + 24, "stage.bin", 10);
     gc_net_note_waiter(&console, 352, 32);
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
     CHECK(gc_net_take_waiter(&console, 352, 32));
     CHECK(!gc_net_take_waiter(&console, 352, 32));
-    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
     return 0;
 }
 

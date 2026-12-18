@@ -859,11 +859,11 @@ static void gc_on_tgc_read(struct gc_rt_context* ctx, uint32_t offset, uint32_t 
 static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args);
 #endif
 #if GC_NETPLAY
-static int gc_media_read(uint32_t offset, uint32_t length) {
+static int gc_media_read(const struct gc_netplay* play, uint32_t offset, uint32_t length) {
     const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
     const uint32_t size = *(volatile uint32_t*)(uintptr_t)0x8000003cu;
     if (fst < 0x80004000u || fst >= 0x81800000u || size > 0x81800000u - fst) return 0;
-    return gc_net_media_file((const uint8_t*)(uintptr_t)fst, size, offset, length);
+    return gc_net_media_file((const uint8_t*)(uintptr_t)fst, size, offset, length, (int)play->data_files_local);
 }
 #endif
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
@@ -873,7 +873,7 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         play->blocking_read = !disk_id && gc_net_take_waiter(play, offset, length);
-        play->music_read = !disk_id && gc_media_read(offset, length);
+        play->music_read = !disk_id && gc_media_read(play, offset, length);
         if (play->music_read) {
             ++play->music_reads;
             play->music_dest = addr;

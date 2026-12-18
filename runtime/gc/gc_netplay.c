@@ -223,7 +223,7 @@ int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes)
 
 /* The first request can already be inside a track. Match the containing
  * file, not a chunk length or an address from one pressing of a disc. */
-int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes) {
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, int data_files_local) {
     if (!bytes || size < 12 || fst[0] != 1) return 0;
     const uint32_t count = gc_net_word(fst + 8);
     if (!count || count > size / 12u) return 0;
@@ -249,8 +249,8 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
          * Gating each H4M chunk starves the movie's controller queue.
          * Each console paces a THP movie with its own video, so the
          * number of pieces it reads differs; keep THP local by disc file.
-         * Loader threads take data files in their own order on each
-         * console; the bytes still arrive before the game uses them. */
+         * .dat files are local only for games on the list in gcnative.cpp
+         * (gc_net_data_files_local): many games keep level data in them. */
         if (end - begin >= 6u && fst[end - 5] == '.' && (suffix | 0x20000000u) == 0x69647370u) return 1;
         switch (suffix) {
         case 0x2e616478u: /* .adx */
@@ -261,8 +261,9 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         case 0x2e737472u: /* .str */
         case 0x2e68346du: /* .h4m */
         case 0x2e746870u: /* .thp */
-        case 0x2e646174u: /* .dat */
             return 1;
+        case 0x2e646174u: /* .dat */
+            return data_files_local;
         default:
             return 0;
         }

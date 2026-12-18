@@ -168,6 +168,9 @@ struct gc_netplay {
     uint32_t retrace_slot[2], retrace_frame[2];
     /* A blocking loader can finish many reads between input samples. */
     uint32_t recorded;
+    /* Set by the loader for games whose loader threads take .dat files in
+     * a different order on each console (gc_net_data_files_local). */
+    uint32_t data_files_local;
     struct gc_net_result { uint32_t offset, bytes, result; } results[4096];
 };
 
@@ -236,7 +239,7 @@ void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint3
 void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_note_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
-int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes);
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, int data_files_local);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_missing_player(const struct gc_netplay* play);
 

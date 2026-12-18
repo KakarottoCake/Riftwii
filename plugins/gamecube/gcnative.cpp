@@ -595,6 +595,16 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
 
 std::uint32_t find_dvd_queue_push(const Code& code);
 
+// Games whose .dat reads netplay leaves to each console (gc_net_media_file).
+// Kirby Air Ride (GKY): its loader threads take two .dat files in a
+// different order on each console at the same update (EfCommon.dat and
+// MnLoadingAll.dat), which split the shared read history; the bytes still
+// arrive before the game uses them. Other games keep level data in .dat
+// files, so they stay shared there.
+bool gc_net_data_files_local(const std::string& game_id) {
+    return game_id.compare(0, 3, "GKY") == 0;
+}
+
 // Recognize blocking DVD calls without racing the caller to sleep.
 void hook_net_waiters(Code& code, gc_netplay& play, std::uint32_t hook) {
     play.push = find_dvd_queue_push(code);
@@ -4157,6 +4167,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->lose_every = options[GC_NET_LOSS];
             play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
+            play->data_files_local = gc_net_data_files_local(game_id) ? 1u : 0u;
 #endif
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
