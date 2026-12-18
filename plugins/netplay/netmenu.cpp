@@ -10,7 +10,7 @@ namespace riftwii::lobby {
 namespace {
 
 enum Action { None, Host, Join, Watch, Code, Address, EditCode, EditIp, EditPort, Seats, Connect,
-              Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree };
+              Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree, Fresh };
 
 struct Target {
     Action action;
@@ -225,14 +225,24 @@ void Screen::room(uint32_t now) {
     text(left + 6, 363, column - 12, watchers, 16);
     const bool edit = session.hosting && session.page == Page::Room;
     const char* feel = roster.slack == 2 ? tr("Quick") : roster.slack == 4 ? tr("Normal") : tr("Smooth");
-    button(edit ? Controls : None, right, 170, side, 40, std::string(tr("Controls")) + ": " + feel);
-    button(edit ? Seats : None, right, 215, side, 40, std::string(tr("Controllers on this Wii")) + ": " +
+    // A Wii room has a fourth choice, the save everyone starts from, so its
+    // buttons are a little shorter. GameCube netplay always starts from the
+    // host's memory card.
+    const bool wii = !roster.cube;
+    const int step = wii ? 37 : 45;
+    const int tall = wii ? 33 : 40;
+    button(edit ? Controls : None, right, 170, side, tall, std::string(tr("Controls")) + ": " + feel);
+    button(edit ? Seats : None, right, 170 + step, side, tall, std::string(tr("Controllers on this Wii")) + ": " +
            std::to_string(roster.members[roster.recipient].seats));
-    button(edit ? Allow : None, right, 260, side, 40, std::string(tr("Allow watchers")) + ": " +
+    button(edit ? Allow : None, right, 170 + 2 * step, side, tall, std::string(tr("Allow watchers")) + ": " +
            (roster.watchers ? tr("On") : tr("Off")));
+    if (wii)
+        button(edit ? Fresh : None, right, 170 + 3 * step, side, tall, std::string(tr("Save")) + ": " +
+               (roster.fresh ? tr("Fresh") : tr("Host's")));
     const bool ready = playable(roster);
-    text(right + 4, 307, side - 8, tr("Same game / Same mods"), 15, RWP_COLOR_ACCENT);
-    text(right + 4, 326, side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
+    const int status = wii ? 318 : 307;
+    text(right + 4, status, side - 8, tr("Same game / Same mods"), 15, RWP_COLOR_ACCENT);
+    text(right + 4, status + (wii ? 15 : 19), side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
     if (session.page == Page::Starting) {
         text(right + 5, 356, side - 10, tr("Getting everyone ready..."), 16, RWP_COLOR_INK, 2);
     } else if (session.hosting) {
@@ -344,6 +354,7 @@ void Screen::act(Action action, uint32_t now) {
         case Connect: connect(); break;
         case Controls: roster.slack = roster.slack == 8 ? 2 : roster.slack * 2; break;
         case Allow: roster.watchers = !roster.watchers; break;
+        case Fresh: roster.fresh = !roster.fresh; break;
         case Seats: {
             auto& seats = session.hosting ? roster.members[0].seats : session.identity.members[0].seats;
             const unsigned limit = session.hosting ? 4 - players(roster) + seats : 3;

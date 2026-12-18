@@ -185,6 +185,12 @@ void test_setup_config() {
     assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
     assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
     assert(!parse("role host\r\nseats\r\n"));  // a key with no value is refused, CR or not
+    // The save everyone starts from: the host's unless the room says fresh.
+    assert(parse("role host\nseats 1") && !config.fresh_save);
+    assert(parse("role host\nseats 1\nsave fresh") && config.fresh_save);
+    assert(parse("role guest\nseats 1\nsave FRESH") && config.fresh_save);
+    assert(parse("role host\nseats 1\nsave host") && !config.fresh_save);
+    assert(!parse("role host\nseats 1\nsave mine"));
 }
 
 uint32_t float_bits(float v) {

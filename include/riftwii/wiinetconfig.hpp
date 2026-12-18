@@ -23,6 +23,9 @@ struct WiinetConfig {
     bool low_bw = true;
     bool clock_sync = true;
     bool di_hold = true;
+    // "save fresh": everyone, the host too, starts from no save instead of
+    // the host's ("save host", the default).
+    bool fresh_save = false;
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;

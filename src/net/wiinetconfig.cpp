@@ -149,6 +149,14 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 return false;
             }
             out.watcher_ips[out.watcher_count++] = wip;
+        } else if (key == "save") {
+            const std::string v = lower_ascii(val);
+            if (v == "fresh") out.fresh_save = true;
+            else if (v == "host") out.fresh_save = false;
+            else {
+                error = "sd:/riftwii/netplay.txt: save must be host or fresh";
+                return false;
+            }
         } else if (key == "batch") {
             out.max_batch = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
         } else if (key == "low_bw") {

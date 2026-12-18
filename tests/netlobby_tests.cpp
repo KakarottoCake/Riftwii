@@ -90,8 +90,28 @@ int main() {
     assert(config(host, 53830, 0, 0).slack == 0);
     host.slack = 8;
     assert(config(host, 53830, 0, 0).slack == 4);
+    // A Wii room's "Save: Fresh" reaches netplay.txt; GameCube rooms
+    // can't have it (they always start from the host's memory card).
+    const auto lines = [](const riftwii::NetplayConfig& settings) {
+        unsigned count = 0;
+        for (const std::string& line : settings.other_lines) count += line == "save fresh";
+        return count;
+    };
+    assert(lines(config(host, 53830, 0, 0)) == 0);
+    host.fresh = 1;
+    assert(valid(host, sizeof(host)));
+    assert(lines(config(host, 53830, 0, 0)) == 1);
+    host.recipient = 1;
+    assert(lines(config(host, 53830, 0x0a000001, 53830)) == 1);  // the guest's log says it too
+    host.recipient = 0;
+    host.fresh = 2;
+    assert(!valid(host, sizeof(host)));
+    host.fresh = 0;
     // GameCube takes the room's slack as it is.
     host.cube = 1;
     host.slack = 2;
     assert(config(host, 53830, 0, 0).slack == 2);
+    host.fresh = 1;
+    assert(!valid(host, sizeof(host)));
+    host.fresh = 0;
 }

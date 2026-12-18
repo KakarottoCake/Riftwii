@@ -36,6 +36,9 @@ struct Packet {
     char game[7]{}, title[65]{}, build[65]{};
     Word mods, session, echo;
     uint8_t revision = 0, cube = 0, slack = 4, watchers = 1;
+    // Wii rooms: 1 when everyone, the host too, starts from a fresh save
+    // instead of the host's (docs/WIINETPLAY.md, section 6).
+    uint8_t fresh = 0;
     uint8_t count = 1, recipient = 0, free = 3;
     Member members[max_members]{};
 };

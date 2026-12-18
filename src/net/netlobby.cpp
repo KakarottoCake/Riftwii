@@ -47,7 +47,8 @@ bool valid(const Packet& packet, unsigned bytes) {
     static_assert(sizeof(Packet) < 1000 && alignof(Packet) == 1);
     if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Go ||
         packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
-        packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.free > 4 ||
+        packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.fresh > (packet.cube ? 0 : 1) ||
+        packet.free > 4 ||
         (packet.slack != 2 && packet.slack != 4 && packet.slack != 8) || !printable(packet.game) ||
         std::strlen(packet.game) != 6 || !printable(packet.title) || !printable(packet.build)) return false;
     if (packet.type == Type::Hello && packet.count != 1) return false;
@@ -158,6 +159,8 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
     if (packet.cube) result.slack = packet.slack;
     else result.slack = packet.slack >= 8 ? 4 : 0;
     result.seats = packet.members[packet.recipient].seats;
+    // Every console gets the line, so a guest's log says what it starts from.
+    if (!packet.cube && packet.fresh) result.other_lines.push_back("save fresh");
     if (packet.recipient) {
         result.role = NetplayConfig::Role::Guest;
         result.peers.push_back(address(host_ip, host_port));
