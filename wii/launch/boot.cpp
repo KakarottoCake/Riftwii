@@ -4323,6 +4323,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         error = "This game can't be played online.";
         return false;
     }
+    if (wiinet.active && extras.wiinet.active &&
+        !confirm_wiinet_policy(wiinet, extras.wiinet.policy, error)) {
+        return false;
+    }
     if (!options.ctgpr) {
         apply_debug_crash(dol);
         // OSRestart as the runtime or, with none, the adapter's hook took it: its first word is a branch now, which
