@@ -163,6 +163,19 @@ int gc_net_ready(const struct gc_netplay* play) {
     return next <= play->received && next <= play->sampled;
 }
 
+/* DVDReadPrio's completion stub wakes the SDK's DVD queue. Recognize
+ * its queue argument before dispatch, not by racing the caller to sleep.
+ * The SDK can schedule the addi on either side of the stack setup. */
+int gc_net_join_callback(const uint32_t* code, uint32_t base, uint32_t queue) {
+    if (!queue || !code) return 0;
+    for (unsigned index = 0; index < 8; ++index) {
+        const uint32_t word = code[index];
+        if ((word >> 16) == 0x386du && base + (int16_t)word == queue) return 1;
+        if (word == 0x4e800020u || (word >> 26) == 18u) break;
+    }
+    return 0;
+}
+
 /* Eight is plenty: the music interrupt queues one piece at a time and
  * waits for it, and a request is taken back when its read starts. */
 void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
@@ -185,6 +198,37 @@ static void gc_net_stream_range(struct gc_netplay* play, uint32_t start, uint32_
     stream->start = start;
     stream->size = size;
     stream->chunk = chunk;
+}
+
+/* The first request can already be inside a track. Match the containing
+ * file, not a chunk length or an address from one pressing of a disc. */
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes) {
+    if (!bytes || size < 12 || fst[0] != 1) return 0;
+    const uint32_t count = gc_net_word(fst + 8);
+    if (!count || count > size / 12u) return 0;
+    const uint32_t names = count * 12u;
+    for (uint32_t index = 1; index < count; ++index) {
+        const uint8_t* entry = fst + index * 12u;
+        const uint32_t start = gc_net_word(entry + 4);
+        if (entry[0] || offset < start) continue;
+        const uint32_t length = gc_net_word(entry + 8);
+        const uint32_t position = offset - start;
+        if (position >= length) continue;
+        /* The drive rounds a file's last transfer to a cache line. */
+        const uint32_t remaining = length - position;
+        if (bytes > remaining && bytes - remaining >= 32u) return 0;
+        const uint32_t name = gc_net_word(entry);
+        if (name >= size - names) return 0;
+        const uint32_t begin = names + name;
+        uint32_t end = begin;
+        while (end < size && fst[end] && end - begin < 256u) ++end;
+        if (end == size || fst[end] || end - begin < 5u) return 0;
+        const uint32_t suffix = gc_net_word(fst + end - 4) | 0x00202020u;
+        /* ADX tracks and PDT banks follow the audio clock. THP movie
+         * completion can change the game scene and must stay shared. */
+        return suffix == 0x2e616478u || suffix == 0x2e706474u;
+    }
+    return 0;
 }
 
 /* Movie (THP) and streamed sound (HAL's HPS) files are paced by the

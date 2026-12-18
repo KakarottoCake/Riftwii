@@ -860,6 +860,12 @@ static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args)
 #endif
 #if GC_NETPLAY
 static uint32_t gc_fst_file_size(uint32_t offset);
+static int gc_media_read(uint32_t offset, uint32_t length) {
+    const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
+    const uint32_t size = *(volatile uint32_t*)(uintptr_t)0x8000003cu;
+    if (fst < 0x80004000u || fst >= 0x81800000u || size > 0x81800000u - fst) return 0;
+    return gc_net_media_file((const uint8_t*)(uintptr_t)fst, size, offset, length);
+}
 #endif
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
                               uint32_t cb, int disk_id) {
@@ -868,7 +874,7 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         play->pending_music = 0;
-        play->music_read = gc_net_take_music(play, offset, length);
+        play->music_read = gc_net_take_music(play, offset, length) || (!disk_id && gc_media_read(offset, length));
         if (play->music_read) {
             ++play->music_reads;
             play->music_dest = addr;
@@ -1485,10 +1491,15 @@ uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ct
     struct gc_netplay* play = gc_play(ctx);
     const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
     const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-    if (gc_net_local_request(play, thread, context)) {
+    if (gc_net_track_request(play, thread, context)) {
         const uint32_t offset = *(volatile uint32_t*)(uintptr_t)(block + 16);
         const uint32_t bytes = *(volatile uint32_t*)(uintptr_t)(block + 20);
-        gc_net_note_music(play, offset, bytes);
+        const uint32_t callback = *(volatile uint32_t*)(uintptr_t)(block + 0x28);
+        uint32_t base;
+        __asm__ volatile("mr %0,13" : "=r"(base));
+        const int valid = callback >= 0x80004000u && callback <= 0x817fffe0u && !(callback & 3u);
+        if (play->periodic || (valid && gc_net_join_callback((const uint32_t*)(uintptr_t)callback, base, play->dvd_queue)))
+            gc_net_note_music(play, offset, bytes);
     }
     return ((gc_push_fn)play->push)(priority, block);
 }
@@ -4722,7 +4733,12 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
-        if (!play->stopped && !admitted && sampled && !test_held && gc_net_ready(play)) {
+        /* Finish the memory card's callback chain before admitting input.
+         * Otherwise a file selector can accept the same button on only
+         * one console while the other is still reading its directory. */
+        const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
+        const int card_pending = card && card->alarm_set;
+        if (!play->stopped && !admitted && sampled && !test_held && !card_pending && gc_net_ready(play)) {
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
