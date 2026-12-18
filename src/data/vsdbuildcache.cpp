@@ -80,12 +80,20 @@ bool valid_number(std::string_view text) {
 // "<size>:<time>" pairs joined by ",", one for each of the image's files.
 bool valid_stamp(std::string_view stamp) {
     if (stamp.empty() || stamp.size() > kMaxStamp) return false;
+    // The image whole is one file; its parts are each marked "p".
+    const bool parts = stamp[0] == 'p';
     std::size_t files = 0;
     std::size_t start = 0;
     for (;;) {
         const std::size_t comma = stamp.find(',', start);
-        const std::string_view file =
+        std::string_view file =
             stamp.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start);
+        if (parts) {
+            if (file.empty() || file[0] != 'p') return false;
+            file.remove_prefix(1);
+        } else if (comma != std::string_view::npos) {
+            return false;
+        }
         const std::size_t colon = file.find(':');
         if (colon == std::string_view::npos || !valid_number(file.substr(0, colon)) ||
             !valid_number(file.substr(colon + 1)))
@@ -96,7 +104,8 @@ bool valid_stamp(std::string_view stamp) {
     }
 }
 
-// "Project+/codes/RSBE01.gct": a path on the image's card, no folder named
+// "Project+/codes/RSBE01.gct": a path on the image's card, in a folder (as
+// the scan finds them: never at the top of the card), no folder named
 // "." or "..", ending in a code file named after a game (six letters or
 // digits, then .gct), as codebuilds.cpp finds them.
 bool valid_gct(std::string_view path) {
@@ -109,6 +118,7 @@ bool valid_gct(std::string_view path) {
         const std::string_view part = path.substr(start, end - start);
         if (part.empty() || part == "." || part == "..") return false;
         if (slash == std::string_view::npos) {
+            if (start == 0) return false;  // at the top of the card
             if (part.size() != 10 || !ends_with_no_case(part, ".gct")) return false;
             for (std::size_t i = 0; i < 6; ++i) {
                 if (!std::isalnum(static_cast<unsigned char>(part[i]))) return false;
@@ -177,8 +187,8 @@ bool parse_entry_line(std::string_view line, VsdBuildCacheEntry& entry) {
 
 }  // namespace
 
-std::string vsd_build_cache_file_stamp(unsigned long long size, unsigned long long modified) {
-    return std::to_string(size) + ":" + std::to_string(modified);
+std::string vsd_build_cache_file_stamp(unsigned long long size, unsigned long long modified, bool part) {
+    return (part ? "p" : "") + std::to_string(size) + ":" + std::to_string(modified);
 }
 
 const VsdBuildCacheEntry* find_vsd_build_cache(const std::vector<VsdBuildCacheEntry>& entries,

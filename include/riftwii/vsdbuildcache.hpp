@@ -35,7 +35,7 @@ namespace riftwii {
 
 struct VsdBuildCacheEntry {
     std::string location;           // "sd:/riftwii/pm.raw"
-    std::string stamp;              // "<size>:<time>" of each file of the image, joined by ","
+    std::string stamp;              // "<size>:<time>" of the image, or "p<size>:<time>" of each part, joined by ","
     std::vector<std::string> gcts;  // "Project+/codes/RSBE01.gct": the image's card, without "vsd:/"
 };
 
@@ -47,8 +47,10 @@ constexpr std::size_t kVsdBuildCacheMaxBuilds = 32;
 // images past it are left out, and mounted at every start.
 constexpr std::size_t kVsdBuildCacheMaxBytes = 256u << 10;
 
-// "<size>:<time>" of one file, for joining with "," into a stamp.
-std::string vsd_build_cache_file_stamp(unsigned long long size, unsigned long long modified);
+// "<size>:<time>" of one file, for joining with "," into a stamp; a part
+// of a split image (riftwii/vsdparts.hpp) is marked "p", so the image whole
+// and its one part of the same size and time never share a stamp.
+std::string vsd_build_cache_file_stamp(unsigned long long size, unsigned long long modified, bool part = false);
 
 // The entry for `location` (compared without case, as FAT names are) whose
 // stamp is still `stamp`; null for none.

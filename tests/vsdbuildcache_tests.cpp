@@ -24,8 +24,8 @@ static std::vector<VsdBuildCacheEntry> Sample() {
     pm.gcts = {"Project+/codes/RSBE01.gct"};
     VsdBuildCacheEntry rex;
     rex.location = "sd:/riftwii/rex.raw";
-    rex.stamp = riftwii::vsd_build_cache_file_stamp(2147483648ull, 1767225600ull) + "," +
-                riftwii::vsd_build_cache_file_stamp(1048576ull, 1767225602ull);
+    rex.stamp = riftwii::vsd_build_cache_file_stamp(2147483648ull, 1767225600ull, true) + "," +
+                riftwii::vsd_build_cache_file_stamp(1048576ull, 1767225602ull, true);
     rex.gcts = {"rex_/RSBE01.GCT", "codes/RMCE01.gct"};
     VsdBuildCacheEntry empty;  // an image with no code builds is remembered too
     empty.location = "sd:/riftwii/sd.raw";
@@ -43,7 +43,7 @@ static void RoundTrip() {
     CHECK(text ==
           "vsdbuilds 1\n"
           "sd:/riftwii/pm.raw\t1073741824:1767225600\tProject+/codes/RSBE01.gct\n"
-          "sd:/riftwii/rex.raw\t2147483648:1767225600,1048576:1767225602\trex_/RSBE01.GCT\tcodes/RMCE01.gct\n"
+          "sd:/riftwii/rex.raw\tp2147483648:1767225600,p1048576:1767225602\trex_/RSBE01.GCT\tcodes/RMCE01.gct\n"
           "sd:/riftwii/sd.raw\t536870912:1767225604\n"
           "end 3\n");
     std::vector<VsdBuildCacheEntry> read;
@@ -72,6 +72,10 @@ static void OnlyAnUnchangedImageMatches() {
     CHECK(!riftwii::find_vsd_build_cache(entries, "sd:/riftwii/rex.raw",
                                          riftwii::vsd_build_cache_file_stamp(2147483648ull, 1767225600ull)));
     CHECK(!riftwii::find_vsd_build_cache(entries, "sd:/riftwii/other.raw", pm_stamp));
+    // The image's one part, of the same size and time as the image whole was.
+    CHECK(riftwii::vsd_build_cache_file_stamp(1073741824ull, 1767225600ull, true) == "p1073741824:1767225600");
+    CHECK(!riftwii::find_vsd_build_cache(entries, "sd:/riftwii/pm.raw",
+                                         riftwii::vsd_build_cache_file_stamp(1073741824ull, 1767225600ull, true)));
 }
 
 static void UnsafeEntriesLeftOut() {
@@ -97,8 +101,18 @@ static void UnsafeEntriesLeftOut() {
     CHECK(rejected(bad));
     bad.stamp = "18446744073709551616:5";  // one more than 64 bits hold
     CHECK(rejected(bad));
+    bad.stamp = "12:5,13:6";  // the image whole is one file
+    CHECK(rejected(bad));
+    bad.stamp = "p12:5,13:6";  // parts are each marked
+    CHECK(rejected(bad));
+    bad.stamp = "12:5,p13:6";
+    CHECK(rejected(bad));
+    bad.stamp = "p:5";
+    CHECK(rejected(bad));
     bad = entries[0];
     bad.gcts = {"../RSBE01.gct"};
+    CHECK(rejected(bad));
+    bad.gcts = {"RSBE01.gct"};  // at the top of the card, where the scan never looks
     CHECK(rejected(bad));
     bad.gcts = {"Project+//RSBE01.gct"};
     CHECK(rejected(bad));

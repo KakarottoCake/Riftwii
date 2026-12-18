@@ -230,11 +230,13 @@ GameConfig load_config(const std::string& folder, const std::string& game_id, st
     std::vector<std::string> paths;
     const std::string drive = drive_of(folder);
     std::string top;  // the mod's folder at the top of the card
-    for (std::string dir = folder; dir.size() > drive.size() && dir.compare(0, drive.size(), drive) == 0;
-         dir = dir_of(dir)) {
+    for (std::string dir = folder; dir.size() > drive.size() && dir.compare(0, drive.size(), drive) == 0;) {
         paths.push_back(dir + "/gameconfig.txt");
         paths.push_back(dir + "/gc.txt");
         top = dir;
+        const std::string up = dir_of(dir);
+        if (up == dir) break;  // no folder above it ("vsd:" for a file at the top of the card)
+        dir = up;
     }
     GameConfig c;
     if (first_found(paths, c)) return c;

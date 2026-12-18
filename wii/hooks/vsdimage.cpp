@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 
@@ -189,14 +190,21 @@ bool VsdImageStamp(const VsdImageFile& image, std::string& stamp, std::vector<st
     if (files) files->clear();
     const std::size_t slash = image.location.rfind('/');
     if (image.location.compare(0, 4, "sd:/") != 0 || slash == std::string::npos) return false;
+    // The image whole, or else its parts, as the mount picks: a failed look
+    // at the whole file (other than its not being there) would pick the
+    // parts in its place, so it gives no stamp.
+    struct stat whole;
+    errno = 0;
+    if (stat(image.location.c_str(), &whole) != 0 && errno != ENOENT && errno != ENOTDIR) return false;
     const std::vector<Part> parts = parts_in(image.location.substr(0, slash + 1), image.name);
     if (parts.empty()) return false;
+    const bool split = parts[0].path != image.location;
     for (const Part& part : parts) {
         struct stat st;
         if (stat(part.path.c_str(), &st) != 0) return false;
         if (!stamp.empty()) stamp += ',';
         stamp += vsd_build_cache_file_stamp(static_cast<unsigned long long>(st.st_size),
-                                            static_cast<unsigned long long>(st.st_mtime));
+                                            static_cast<unsigned long long>(st.st_mtime), split);
         if (files) files->push_back(part.path);
     }
     return true;
