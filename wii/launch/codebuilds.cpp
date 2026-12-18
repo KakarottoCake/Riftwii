@@ -323,7 +323,14 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
             for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
             // A folder that could not be read lists as empty: what was found
             // is shown, but not remembered, and the next look tries again.
-            if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
+            if (image.location() != f.location) {
+                // The name led to the USB drive's image of that name (the SD
+                // card's could not be found again): its builds are shown, but
+                // not remembered under the SD card's image.
+                logf("Code builds: %s was looked in for %s, so its list is not kept for the next start\n",
+                     image.location().c_str(), f.location.c_str());
+                on_card = false;
+            } else if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
                 logf("Code builds: some of %s could not be read, so its list is not kept for the next start\n",
                      f.location.c_str());
                 if (complete) *complete = false;
