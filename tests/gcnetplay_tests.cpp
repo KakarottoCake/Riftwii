@@ -145,7 +145,7 @@ static int music_lane() {
     fst[11] = 2;
     fst[18] = 1;
     fst[22] = 2;
-    for (const char* name : {"music.PDT", "track.adx"}) {
+    for (const char* name : {"music.PDT", "track.adx", "sound.SsM"}) {
         std::memcpy(fst + 24, name, 10);
         CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32));
         CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32));

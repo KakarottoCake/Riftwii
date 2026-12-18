@@ -224,9 +224,10 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         while (end < size && fst[end] && end - begin < 256u) ++end;
         if (end == size || fst[end] || end - begin < 5u) return 0;
         const uint32_t suffix = gc_net_word(fst + end - 4) | 0x00202020u;
-        /* ADX tracks and PDT banks follow the audio clock. THP movie
-         * completion can change the game scene and must stay shared. */
-        return suffix == 0x2e616478u || suffix == 0x2e706474u;
+        /* HAL's SSM sound banks can switch from a disc callback to a
+         * sound worker between chunks. Keep the entire bank in one lane,
+         * like ADX tracks and PDT banks. THP movies still change scenes. */
+        return suffix == 0x2e616478u || suffix == 0x2e706474u || suffix == 0x2e73736du;
     }
     return 0;
 }
