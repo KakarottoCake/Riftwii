@@ -154,14 +154,18 @@ seats 1
 
 The host can add `slack N` (1 to 9, default 4): the frames of controller
 delay added on top of the measured travel time L, with the total capped
-at 12 frames: delay D = min(L + slack, 12), and each packet carries
-D - L + 1 updates. With 10 frames of travel and `slack 8`, D is 12, so only
-two frames of the slack apply. Each extra frame lets a
-packet carry one more update, so more slack sends fewer packets but the
-controls answer later. On a home network the default gives a delay of
-5 frames (about 83 ms) and about 12 packets a second each way; `slack 2`
-feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests take the
-host's value.
+at 12 frames: delay D = min(L + slack, 12). With 10 frames of travel and
+`slack 8`, D is 12, so only two frames of the slack apply. The slack is the
+room a late or lost packet has before both games pause: a console waits at
+most a third of it before sending (each packet carries 1 + (D - L) / 3
+updates) and keeps the other two thirds for Wi-Fi hiccups. More slack is
+smoother but the controls answer later. On a home network the default gives
+a delay of 5 frames (about 83 ms) and about 30 packets a second each way;
+`slack 2` feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests
+take the host's value. (Earlier builds sent D - L + 1 updates per packet,
+about 12 packets a second: the batching used up the whole slack, so any hiccup
+paused the game, as a real Wii to Dolphin Mario Party 6 game over Wi-Fi
+showed.)
 
 Replace the addresses and UDP ports with the other console's. List one
 `peer` per guest on the host (up to three). Guests list just the host.
@@ -250,7 +254,7 @@ One minute of simulated 60 Hz play on the same lossless link, counting
 packets per second / bytes per second, rounded. The moving test changed
 one stick byte every update on both sides (`.local/rates.cpp`, 3,600
 updates with all checkpoints compared). That run used nine frames of
-slack; the default is now four (about 12 packets a second), see `slack`
+slack; the default is now four (about 30 packets a second since the send pace keeps two thirds of the slack free), see `slack`
 above.
 
 | Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
@@ -368,8 +372,10 @@ version 1), 3 for controller data (version 2; version 1 controller packets
 are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use
-D = min(L + slack, 12), period k = D - L + 1. The first unsent sample must
-leave after at most k - 1 more samples. Send changes immediately with one
+D = min(L + slack, 12), period k = 1 + (D - L) / 3. The first unsent sample must
+leave after at most k - 1 more samples, leaving two thirds of D - L for late
+packets. While the game waits at the gate for input, the console looks for
+it every 2 ms. Send changes immediately with one
 frame or less to spare. Lost packets and missed deadlines stall the game;
 no prediction. Frame numbers start at one. The initial delay is neutral.
 Repeat unacknowledged

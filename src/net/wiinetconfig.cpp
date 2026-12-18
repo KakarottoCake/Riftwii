@@ -223,6 +223,19 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, base + config.slack));
 }
 
+std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms) {
+    // One way is half the round trip, in whole updates of about 16 ms.
+    const unsigned one_way_ms = rtt_ms / 2u;
+    const unsigned one_way_frames = one_way_ms / 16u + (one_way_ms % 16u != 0);
+    const unsigned spare = delay > one_way_frames ? delay - one_way_frames : 0u;
+    // A batch of n lets the oldest update wait n - 1 updates before sending.
+    // Eight let a packet through as late as a frame or two before it was
+    // needed (delay 9), so any Wi-Fi hiccup paused both games.
+    const unsigned limit = 1u + spare / 3u;
+    const unsigned asked = wanted ? wanted : 1u;
+    return static_cast<std::uint8_t>(std::min(asked, limit));
+}
+
 namespace {
 
 bool is_outside_lan(std::uint32_t remote_ip, std::uint32_t local_ip, std::uint32_t netmask) {

@@ -731,12 +731,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                      (ip >> 16) & 255u);
             }
             agreed_delay = wiinet_delay(cfg, rtt_ms);
-            if (agreed_delay >= 8u && agreed_batch > agreed_delay - 1u) {
-                agreed_batch = agreed_delay - 1u;
-            } else if (agreed_delay < 8u) {
-                const unsigned limit = agreed_delay > 2u ? agreed_delay - 2u : 1u;
-                if (agreed_batch > limit) agreed_batch = limit;
-            }
+            agreed_batch = wiinet_batch(agreed_batch, agreed_delay, rtt_ms);
             SetupPacket go{};
             for (int g = 0; g < 6; ++g) {
                 go.role = WNET_ROLE_HOST;

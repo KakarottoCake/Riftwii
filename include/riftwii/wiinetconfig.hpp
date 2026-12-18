@@ -47,6 +47,10 @@ struct WiinetWatcherSlot {
 // into the menu's program, under the MEM1 line where room is scarce.
 bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error);
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
+// How many updates without a button change may go in one packet, at most
+// `wanted`: the oldest waits up to a third of the frames the delay has to
+// spare after the trip there, so two thirds stay free for Wi-Fi hiccups.
+std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms);
 bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total);
 bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask);
 int wiinet_match_watcher_slot(const WiinetConfig& config, WiinetWatcherSlot slots[2],

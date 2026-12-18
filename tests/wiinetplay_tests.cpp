@@ -174,6 +174,19 @@ void test_setup_config() {
     assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
     assert(config.local_count == 2 && wiinet_delay(config, 160) == 14);
     assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    /* Idle batching keeps two thirds of the spare frames for late packets:
+     * delay 9 over a home network (one update each way) waits at most 2. */
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 3);
+    assert(riftwii::wiinet_batch(2, WNET_DEFAULT_DELAY, 20) == 2);
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 9, 150) == 1 + (9 - 5) / 3);
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 2, 500) == 1);
+    assert(riftwii::wiinet_batch(0, 12, 0) == 1);
+    for (unsigned delay = 1; delay <= WNET_MAX_DELAY; ++delay) {
+        for (unsigned rtt = 0; rtt <= 400; rtt += 10) {
+            const unsigned batch = riftwii::wiinet_batch(WNET_DEFAULT_BATCH, static_cast<std::uint8_t>(delay), rtt);
+            assert(batch >= 1 && batch <= WNET_DEFAULT_BATCH);
+        }
+    }
     assert(!parse("role guest\nseats 257"));
     assert(!parse("role guest\nseats 2\nplayers 2"));
     assert(!parse("role host\nslack -1"));

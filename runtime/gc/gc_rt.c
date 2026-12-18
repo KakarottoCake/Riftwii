@@ -72,6 +72,10 @@ static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
 #define GC_IO_POLL_TICKS 6075u  /* 100 us; IOS runs while the alarm is out */
 #if GC_NETPLAY
 #define GC_NET_POLL_TICKS 303750u  /* 5 ms: netplay's own receive/send pace */
+/* While the game waits at the gate for late input it has nothing else to
+ * do, so look for the packet every 2 ms rather than 5: a late one reaches
+ * the game up to 3 ms sooner. The 5 ms alarm above runs during play. */
+#define GC_NET_WAIT_POLL_TICKS 121500u
 #endif
 #define GC_IO_SLICE_TICKS 24300u  /* 400 us of CPU work between checkpoints */
 #define GC_IO_TIMEOUT_TICKS 303750000u  /* five seconds, independent of polling frequency */
@@ -4584,7 +4588,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
 
     if (!ctx->io_job && !play->report.timeout &&
         (gc_net_due(play, now - play->last_send) ||
-         ((awaiting_verdict || !sample_ok || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
+         ((awaiting_verdict || !sample_ok || !gc_net_ready(play)) && now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
         if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
     }
     /* The same memory card barrier as gc_net_advance: a periodic title's
@@ -4687,7 +4691,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             ++play->loads_seen;
         if (!sampled) sampled = gc_net_sample_input(play);
         if (!ctx->io_job && !play->report.timeout && (gc_net_due(play, now - play->last_send) ||
-            ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
+            ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
         /* Finish the memory card's callback chain before admitting input.
