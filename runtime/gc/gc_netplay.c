@@ -245,11 +245,15 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         while (end < size && fst[end] && end - begin < 256u) ++end;
         if (end == size || fst[end] || end - begin < 5u) return 0;
         const uint32_t suffix = gc_net_word(fst + end - 4) | 0x00202020u;
-        /* Audio and H4M playback can seek before reading the header.
-         * Gating each H4M chunk starves the movie's controller queue.
-         * Each console paces a THP movie with its own video, so the
-         * number of pieces it reads differs; keep THP local by disc file.
-         * .dat files are local only for games on the list in gcnative.cpp
+        /* Audio and H4M playback can seek before reading the header
+         * as well as play at each console's own sound pace. Gating each
+         * H4M chunk starves the movie's controller queue. Each console
+         * paces a THP movie with its own video, so the number of pieces
+         * it reads differs; keep THP local by disc file. Sound effects
+         * (.dsp) are requested by the sound side during scenes that load
+         * other files (Strikers' entrance cutscene), and those requests
+         * land on different updates; keep them local too. .dat files are
+         * local only for games on the list in gcnative.cpp
          * (gc_net_data_files_local): many games keep level data in them. */
         if (end - begin >= 6u && fst[end - 5] == '.' && (suffix | 0x20000000u) == 0x69647370u) return 1;
         switch (suffix) {
@@ -261,6 +265,7 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         case 0x2e737472u: /* .str */
         case 0x2e68346du: /* .h4m */
         case 0x2e746870u: /* .thp */
+        case 0x2e647370u: /* .dsp */
             return 1;
         case 0x2e646174u: /* .dat */
             return data_files_local;
