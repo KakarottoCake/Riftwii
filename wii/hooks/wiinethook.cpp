@@ -1468,6 +1468,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (out.async_end)
         logf("Wii netplay: the game's background-load check is at 0x%08x, so loads finish at the same update on "
              "every console.\n", out.async_end);
+    // New Super Mario Bros. Wii's loader thread marking a load finished:
+    // netplay hands that mark to the game like a disc read, at the same
+    // update on every console (wnet_on_load_done).
+    if (hold_reads) out.load_done = find_load_done(text);
+    if (out.load_done)
+        logf("Wii netplay: the game's load-finished step is at 0x%08x, so loads finish at the same update on "
+             "every console.\n", out.load_done);
 
     out.code_bytes = align_up(h.size);
     out.state_bytes = align_up(sizeof(rt_wnet_state));
@@ -1593,7 +1600,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
-    } sites[9] = {
+    } sites[10] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
@@ -1610,6 +1617,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          0, 1},
         {hook.async_end, h.hook_asyncend, h.replay_asyncend, h.continue_asyncend, "FunctionAsyncExecutor::isEnd", false,
          false, false, false, 0, 1},
+        {hook.load_done, h.hook_loaddone, h.replay_loaddone, h.continue_loaddone, "mDvd load finished", false, false,
+         false, false, 0, 1},
     };
 
     for (Site& s : sites) {

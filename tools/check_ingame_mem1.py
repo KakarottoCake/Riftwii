@@ -44,7 +44,7 @@ CAPS = {
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
-    "wnet": 20 * KIB,           # Wii netplay controller sync (16,320 -> 17,760 bytes with watcher support and checkpoints; 18,944 after whole-datagram validation, ordered checkpoints, exact endpoints and unified motion; 19,456 with the interrupts-off game clock; raised to 20 KiB on 17 Dec with KakarottoCake's OK, as the game fixes coming in need room; only installed when netplay is active)
+    "wnet": 21 * KIB,           # Wii netplay controller sync (16,320 -> 17,760 bytes with watcher support and checkpoints; 18,944 after whole-datagram validation, ordered checkpoints, exact endpoints and unified motion; 19,456 with the interrupts-off game clock; raised to 20 KiB on 17 Dec with KakarottoCake's OK, as the game fixes coming in need room; 21 KiB on 18 Dec, with KakarottoCake's OK, for New Super Mario Bros. Wii's held load marks (20,768 bytes); only installed when netplay is active)
     "wlog": 12 * KIB,           # the Wii Remote log, recording and translating (11,040)
     "wlog_trace": 6 * KIB,      # recording only (4,352)
     "wlog_translate": 9 * KIB,  # translating only (7,936)
