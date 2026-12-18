@@ -303,7 +303,8 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     unsigned reused = 0;
     for (const VsdImageFile& f : ListVsdImages()) {
         std::string stamp;
-        bool on_card = VsdImageStamp(f, stamp);
+        std::vector<std::string> stamped;  // the files the stamp is of
+        bool on_card = VsdImageStamp(f, stamp, &stamped);
         const VsdBuildCacheEntry* before = on_card ? find_vsd_build_cache(remembered, f.location, stamp) : nullptr;
         VsdBuildCacheEntry entry{f.location, stamp, {}};
         if (before) {
@@ -321,16 +322,19 @@ std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
             std::vector<CodeBuildFile> found;
             scan(kVsdDrive, f.name, found);
             for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
+            if (on_card && image.files() != stamped) {
+                // The name led to other files than the ones stamped (the USB
+                // drive's image of that name, or the image whole where its
+                // parts were stamped): their builds are shown, but not
+                // remembered under that stamp.
+                logf("Code builds: the files looked in for %s were not the ones checked, so its list is not kept "
+                     "for the next start\n",
+                     f.location.c_str());
+                on_card = false;
+            }
             // A folder that could not be read lists as empty: what was found
             // is shown, but not remembered, and the next look tries again.
-            if (image.location() != f.location) {
-                // The name led to the USB drive's image of that name (the SD
-                // card's could not be found again): its builds are shown, but
-                // not remembered under the SD card's image.
-                logf("Code builds: %s was looked in for %s, so its list is not kept for the next start\n",
-                     image.location().c_str(), f.location.c_str());
-                on_card = false;
-            } else if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
+            if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
                 logf("Code builds: some of %s could not be read, so its list is not kept for the next start\n",
                      f.location.c_str());
                 if (complete) *complete = false;
