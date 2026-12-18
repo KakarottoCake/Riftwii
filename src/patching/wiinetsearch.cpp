@@ -369,7 +369,81 @@ std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
     return 0;
 }
 
+// One instruction of a function's shape: the bits that must match, and
+// which bits those are (registers and opcodes kept; offsets, addresses and
+// branch targets left out because they move between games and regions).
+struct ShapeWord {
+    std::uint32_t value;
+    std::uint32_t mask;
+};
+
+constexpr std::uint32_t kExact = 0xFFFFFFFFu;
+constexpr std::uint32_t kKeepRegisters = 0xFFFF0000u;  // D-form: drop the offset
+constexpr std::uint32_t kCallOnly = 0xFC000003u;      // bl, any target
+
+// FunctionAsyncExecutor::isEnd(name): lock the executor's mutex, walk its
+// list of jobs comparing each job's name with `name`, unlock, return the
+// found job's "done" byte. Super Mario Galaxy (RMGE01) and Galaxy 2 (SB4E01)
+// compile it to the same instructions; only addresses and offsets differ.
+constexpr ShapeWord kAsyncEndShape[] = {
+    {0x94210000u, kKeepRegisters},  // stwu r1, -frame(r1)
+    {0x7C0802A6u, kExact},          // mflr r0
+    {0x90010000u, kKeepRegisters},  // stw r0, lr(r1)
+    {0x39610000u, kKeepRegisters},  // addi r11, r1, frame
+    {0x48000001u, kCallOnly},       // bl _savegpr_29
+    {0x3CA00000u, kKeepRegisters},  // lis r5, mutex@ha
+    {0x7C7E1B78u, kExact},          // mr r30, r3 (this)
+    {0x7C9D2378u, kExact},          // mr r29, r4 (name)
+    {0x38650000u, kKeepRegisters},  // addi r3, r5, mutex@l
+    {0x48000001u, kCallOnly},       // bl OSLockMutex
+    {0x801E0000u, kKeepRegisters},  // lwz r0, count(r30)
+    {0x3BFE0000u, kKeepRegisters},  // addi r31, r30, jobs
+    {0x5400103Au, kExact},          // slwi r0, r0, 2
+    {0x7C7E0214u, kExact},          // add r3, r30, r0
+    {0x3BC30000u, kKeepRegisters},  // addi r30, r3, jobs (end)
+    {0x48000008u, kExact},          // b compare
+    {0x3BFF0004u, kExact},          // next: addi r31, r31, 4
+    {0x7C1FF040u, kExact},          // compare: cmplw r31, r30
+    {0x41820020u, kExact},          // beq found
+    {0x807F0000u, kExact},          // lwz r3, 0(r31)
+    {0x7FA4EB78u, kExact},          // mr r4, r29
+    {0x80630000u, kKeepRegisters},  // lwz r3, name(r3)
+    {0x48000001u, kCallOnly},       // bl (name comparison)
+    {0x7C600034u, kExact},          // cntlzw r0, r3
+    {0x5400D97Fu, kExact},          // rlwinm. r0, r0, 27, 5, 31
+    {0x4182FFDCu, kExact},          // beq next
+    {0x3C600000u, kKeepRegisters},  // found: lis r3, mutex@ha
+    {0x83DF0000u, kExact},          // lwz r30, 0(r31)
+    {0x38630000u, kKeepRegisters},  // addi r3, r3, mutex@l
+    {0x48000001u, kCallOnly},       // bl OSUnlockMutex
+    {0x887E0000u, kKeepRegisters},  // lbz r3, done(r30)
+};
+
+bool matches_shape(const CodeRange& range, std::size_t offset, const ShapeWord* shape, std::size_t count) {
+    for (std::size_t index = 0; index < count; ++index) {
+        std::uint32_t insn = 0;
+        if (!read_u32(range, offset + 4 * index, insn)) return false;
+        if ((insn & shape[index].mask) != shape[index].value) return false;
+    }
+    return true;
+}
+
 }  // namespace
+
+std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
+    const std::size_t shape_words = sizeof(kAsyncEndShape) / sizeof(kAsyncEndShape[0]);
+    std::uint32_t found = 0;
+    for (const CodeRange& range : text) {
+        for (std::size_t offset = 0; offset + 4 * shape_words <= range.size; offset += 4) {
+            if (!matches_shape(range, offset, kAsyncEndShape, shape_words)) continue;
+            // Two copies means some other function looks the same; hooking
+            // the wrong one would hold up a check that isn't a load.
+            if (found) return 0;
+            found = range.address + static_cast<std::uint32_t>(offset);
+        }
+    }
+    return found;
+}
 
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
