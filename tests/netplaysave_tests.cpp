@@ -263,6 +263,17 @@ void test_check_refuses() {
     bad = good;
     bad[bad.size() - 4 - 4] = 0x7F;
     assert(!check(bad, &why) && why.find("cut short") != std::string::npos);
+    // Two entries an SD card would keep as one: refused on arrival too.
+    {
+        NetSaveWriter twins;
+        std::string why;
+        assert(twins.add_file("Lap.dat", reinterpret_cast<const std::uint8_t*>("x"), 1, why));
+        assert(twins.add_file("lap.dat", reinterpret_cast<const std::uint8_t*>("y"), 1, why));
+        const std::vector<std::uint8_t> bundle = twins.finish();
+        std::string error;
+        assert(!net_save_check(bundle.data(), bundle.size(), error));
+        assert(error.find("upper and lower case") != std::string::npos);
+    }
 }
 
 void test_print() {

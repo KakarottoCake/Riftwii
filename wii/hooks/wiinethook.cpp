@@ -902,6 +902,30 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
     std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
+        // The statuses that came in first, so a console whose last one is
+        // waiting here isn't taken for one that stopped answering.
+        bool any = false;
+        for (int n = 0; n < kSaveRxBatch; ++n) {
+            sockaddr_in from{};
+            socklen_t flen = kIosAddressSize;
+            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            if (got <= 0) break;
+            any = true;
+            NetSaveXfer message;
+            if (!decode_net_save_xfer(rx, static_cast<std::size_t>(got), message) ||
+                message.kind != NetSaveMsg::Status || message.print != print || message.size != size)
+                continue;
+            for (SavePeer& peer : peers) {
+                if (peer.dropped || !same_endpoint(from, peer.addr)) continue;
+                const bool was_complete = peer.sender.complete();
+                if (peer.sender.status(message.offset)) peer.progress_tb = now_tb;
+                if (!was_complete && peer.sender.complete())
+                    logf("Netplay save: %s %u.%u.x.x has the host's save (%.1f s)\n",
+                         peer.watcher ? "watcher" : "guest", (peer.ip >> 24) & 255u, (peer.ip >> 16) & 255u,
+                         static_cast<double>(now_tb - start_tb) / kTicksPerSec);
+                break;
+            }
+        }
         bool all = true;
         for (SavePeer& peer : peers) {
             if (peer.dropped) continue;
@@ -945,28 +969,6 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
                 send_xfer(session.socket, peer.addr, net_save_chunk(bundle, print, offset));
         }
         if (all) break;
-        bool any = false;
-        for (int n = 0; n < kSaveRxBatch; ++n) {
-            sockaddr_in from{};
-            socklen_t flen = kIosAddressSize;
-            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
-            if (got <= 0) break;
-            any = true;
-            NetSaveXfer message;
-            if (!decode_net_save_xfer(rx, static_cast<std::size_t>(got), message) ||
-                message.kind != NetSaveMsg::Status || message.print != print || message.size != size)
-                continue;
-            for (SavePeer& peer : peers) {
-                if (peer.dropped || !same_endpoint(from, peer.addr)) continue;
-                const bool was_complete = peer.sender.complete();
-                if (peer.sender.status(message.offset)) peer.progress_tb = now_tb;
-                if (!was_complete && peer.sender.complete())
-                    logf("Netplay save: %s %u.%u.x.x has the host's save (%.1f s)\n",
-                         peer.watcher ? "watcher" : "guest", (peer.ip >> 24) & 255u, (peer.ip >> 16) & 255u,
-                         static_cast<double>(now_tb - start_tb) / kTicksPerSec);
-                break;
-            }
-        }
         if (!any) usleep(2000);
     }
     // Every console has it: Done, repeated as the setup's release is, then

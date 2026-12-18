@@ -155,7 +155,7 @@ a game that has none and choose **Play**.
 If you're not sure, pick **SD, from Wii save**: your mod gets its own
 save, and your real Wii save stays safe.
 
-**Netplay** uses the host's save for everyone. The host plays on the save its **Saves** choice picks; the other consoles play on a copy of it, thrown away at the next netplay game, and their own saves aren't touched. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's real save untouched. A host whose save is on a USB drive picks another Saves choice for netplay, or **Saves: Fresh** in the room.
+**Netplay** uses the host's save for everyone. The host plays on the save its **Saves** choice picks; the other consoles play on a copy of it, thrown away at the next netplay game, and their own saves aren't touched. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's real save untouched. A host whose save is on a USB drive picks another Saves choice for netplay, or **Saves: Fresh** in the room. A pack that keeps its own saves is the exception: each console plays on, and writes to, its own save for it.
 
 ### Step 7: Put RiftWii on the Wii Menu (optional, but recommended)
 

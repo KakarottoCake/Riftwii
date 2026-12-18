@@ -58,6 +58,14 @@ std::string named(const char* what, std::string_view path, const char* problem) 
     return text;
 }
 
+// A name as an SD card compares it: upper and lower case are one.
+std::string fold_case(std::string_view name) {
+    std::string folded(name);
+    for (char& c : folded)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return folded;
+}
+
 }  // namespace
 
 bool net_save_name_ok(std::string_view name) {
@@ -225,6 +233,12 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
     const std::uint8_t* end = bytes + size;
     std::string_view last;
     bool last_folder = false;
+    // Every path as an SD card sees it, to find two it would keep as one.
+    std::vector<std::string> folded;
+    if (!try_reserve(folded, count)) {
+        error = "There's no room in memory to check the host's save.";
+        return false;
+    }
     for (std::uint32_t index = 0; index < count; ++index) {
         NetSaveEntry entry;
         if (!net_save_read(at, end, entry)) {
@@ -241,9 +255,17 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         }
         last = entry.path;
         last_folder = entry.kind == NetSaveKind::Folder;
+        folded.push_back(fold_case(entry.path));
     }
     if (at != end) {
         error = "The host's save has extra bytes after its last file.";
+        return false;
+    }
+    std::sort(folded.begin(), folded.end());
+    const auto twin = std::adjacent_find(folded.begin(), folded.end());
+    if (twin != folded.end()) {
+        error = named("The host's save has two entries like", *twin,
+                      "that differ only in upper and lower case, which an SD card can't keep apart");
         return false;
     }
     return true;
@@ -253,30 +275,27 @@ namespace {
 
 // One folder of the save, then what it holds, depth first. The path limit
 // (kNetSavePathBytes) keeps the depth down to 32.
-bool same_ignoring_case(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-        if (lower(a[i]) != lower(b[i])) return false;
-    }
-    return true;
-}
-
 bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& writer, std::string& why) {
     std::vector<NetSaveSource::Name> names;
     if (!source.list(path, names, why)) return false;
     std::sort(names.begin(), names.end(),
               [](const NetSaveSource::Name& a, const NetSaveSource::Name& b) { return a.name < b.name; });
     // The other consoles keep the save on an SD card, where two names that
-    // differ only in case are one file: the host stops before sending it.
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        for (std::size_t j = i + 1; j < names.size(); ++j) {
-            if (!same_ignoring_case(names[i].name, names[j].name)) continue;
-            const std::string inner = path.empty() ? names[j].name : path + "/" + names[j].name;
-            why = named("The save's entry", inner,
-                        "differs from another only in upper and lower case, which an SD card can't keep apart");
-            return false;
-        }
+    // differ only in case are one file: the host stops before sending it
+    // (net_save_check would refuse it on arrival).
+    std::vector<std::string> folded;
+    if (!try_reserve(folded, names.size())) {
+        why = "no room in memory to check the save's names";
+        return false;
+    }
+    for (const NetSaveSource::Name& entry : names) folded.push_back(fold_case(entry.name));
+    std::sort(folded.begin(), folded.end());
+    const auto twin = std::adjacent_find(folded.begin(), folded.end());
+    if (twin != folded.end()) {
+        const std::string inner = path.empty() ? *twin : path + "/" + *twin;
+        why = named("The save's entry", inner,
+                    "differs from another only in upper and lower case, which an SD card can't keep apart");
+        return false;
     }
     std::vector<std::uint8_t> bytes;
     for (const NetSaveSource::Name& entry : names) {

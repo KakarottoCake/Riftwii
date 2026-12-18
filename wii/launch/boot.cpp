@@ -5438,7 +5438,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         // is the save the game will see.
         struct stat st = {};
         const bool existed = stat(data.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-        const bool marked = stat((data + "/riftwii.cln").c_str(), &st) == 0;
+        const bool marked = stat((data + "/riftwii.cln").c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
         const bool unsaved = !existed || (effective.savegame_clone_empty && save_folder_empty(data));
         from_nand = effective.savegame_clone && (unsaved || marked);
     }

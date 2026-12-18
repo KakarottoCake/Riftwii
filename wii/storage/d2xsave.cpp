@@ -21,6 +21,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgprsave.hpp"
 #include "riftwii/nandlist.hpp"
+#include "riftwii/netplaysave.hpp"
 #include "riftwii/sharednand.hpp"
 
 namespace riftwii::wii {
@@ -59,7 +60,8 @@ bool write_file(const std::string& path, const std::uint8_t* data, std::size_t s
 // A NAND file into `out`, under the menu's IOS (its permission check
 // opened for a game's save, as for the menu font, and closed once the save
 // is copied, with the check opened before the first request).
-bool read_nand_file(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open, std::string& why) {
+bool read_nand_file(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open, std::string& why,
+                    u32 max_bytes = 64u * 1024 * 1024) {
     static char name[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32) = {};
     std::snprintf(name, sizeof(name), "%s", path.c_str());
     s32 fd = ISFS_Open(name, ISFS_OPEN_READ);
@@ -72,9 +74,14 @@ bool read_nand_file(const std::string& path, std::vector<std::uint8_t>& out, boo
     }
     static fstats stats ATTRIBUTE_ALIGN(32) = {};
     const u32 size = ISFS_GetFileStats(fd, &stats) < 0 ? 0xFFFFFFFFu : stats.file_length;
-    if (size > 64u * 1024 * 1024) {
+    if (size == 0xFFFFFFFFu) {
         ISFS_Close(fd);
         why = path + " has no size that can be read";
+        return false;
+    }
+    if (size > max_bytes) {
+        ISFS_Close(fd);
+        why = path + " is larger than " + std::to_string(max_bytes) + " bytes";
         return false;
     }
     u8* buffer = static_cast<u8*>(memalign(32, (size + 31) & ~31u));
@@ -202,7 +209,8 @@ void remove_tree(const std::string& path) {
 
 bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open,
                       std::string& why) {
-    return read_nand_file(path, out, permissions_open, why);
+    // Netplay sends at most kNetSaveMaxBytes: a larger file isn't read in.
+    return read_nand_file(path, out, permissions_open, why, kNetSaveMaxBytes);
 }
 
 NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& names, std::uint32_t& count) {

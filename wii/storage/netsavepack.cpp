@@ -36,15 +36,25 @@ public:
         DIR* d = opendir(folder.c_str());
         if (d == nullptr) {
             // No save folder yet is no save; a folder inside one that can't
-            // be opened is a problem.
-            // Only a folder that isn't there: any other error (a card that
-            // didn't answer) must not send an empty save.
+            // be opened is a problem, and so is any other error (a card that
+            // didn't answer), which must not send an empty save.
             if (path.empty() && (errno == ENOENT || errno == ENOTDIR)) return true;
             why = folder + " could not be opened";
             return false;
         }
         bool ok = true;
-        while (dirent* e = readdir(d)) {
+        for (;;) {
+            errno = 0;
+            const dirent* e = readdir(d);
+            if (e == nullptr) {
+                // The folder's end, or a read that failed partway: only the
+                // end is the whole list.
+                if (errno != 0 && errno != ENOENT) {
+                    why = folder + " could not be read to its end";
+                    ok = false;
+                }
+                break;
+            }
             const std::string n = e->d_name;
             if (n == "." || n == "..") continue;
             const std::string full = folder + "/" + n;
