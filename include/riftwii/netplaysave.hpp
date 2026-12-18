@@ -86,6 +86,31 @@ private:
     std::size_t entries_ = 0;
 };
 
+// A save folder to pack, read through the console's own calls: the SD
+// card or the Wii's NAND (wii/storage/netsavepack.cpp), or a test's files.
+// Paths are relative to the save folder, "" for the folder itself.
+class NetSaveSource {
+public:
+    virtual ~NetSaveSource() = default;
+    struct Name {
+        std::string name;
+        bool folder = false;
+    };
+    // What `path` holds, in any order. A source leaves out what the game
+    // can't see (FAT's hidden entries). False with `why` when it can't be
+    // listed.
+    virtual bool list(const std::string& path, std::vector<Name>& names, std::string& why) = 0;
+    // A file's bytes. False with `why` when it can't be read.
+    virtual bool read(const std::string& path, std::vector<std::uint8_t>& bytes, std::string& why) = 0;
+};
+
+// The whole save folder of `source`, packed in save order: each folder's
+// names sorted by their bytes, a folder before what it holds. A name that
+// no NAND could hold (net_save_name_ok) is left out, since the game could
+// never have made it, and counted in `skipped` so the caller can log it.
+// False with `why` when the folder can't be read or doesn't fit a bundle.
+bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, unsigned& skipped, std::string& why);
+
 // One entry, read back from a bundle; it points into the bundle.
 struct NetSaveEntry {
     NetSaveKind kind = NetSaveKind::Folder;

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/netplaypacks.hpp"
 
 // Kept small, like the pack check: the menu's program sits under the
@@ -134,7 +135,14 @@ bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t siz
                 " MB, more than netplay can send.";
         return false;
     }
-    out_.reserve(out_.size() + entry);
+    // Room for the whole entry first, so a Wii short of memory gets a
+    // message instead of stopping in the middle of a copy.
+    const std::size_t needed = out_.size() + entry;
+    if (needed > out_.capacity() && !detail::reserve_quietly(out_, std::max(needed, out_.capacity() * 2)) &&
+        !try_reserve(out_, needed)) {
+        error = "There's no room in memory for the save.";
+        return false;
+    }
     out_.push_back(static_cast<std::uint8_t>(kind));
     out_.push_back(static_cast<std::uint8_t>(path.size()));
     out_.insert(out_.end(), path.begin(), path.end());
@@ -237,6 +245,43 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         error = "The host's save has extra bytes after its last file.";
         return false;
     }
+    return true;
+}
+
+namespace {
+
+// One folder of the save, then what it holds, depth first. The path limit
+// (kNetSavePathBytes) keeps the depth down to 32.
+bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& writer, unsigned& skipped,
+                 std::string& why) {
+    std::vector<NetSaveSource::Name> names;
+    if (!source.list(path, names, why)) return false;
+    std::sort(names.begin(), names.end(),
+              [](const NetSaveSource::Name& a, const NetSaveSource::Name& b) { return a.name < b.name; });
+    std::vector<std::uint8_t> bytes;
+    for (const NetSaveSource::Name& entry : names) {
+        if (!net_save_name_ok(entry.name)) {
+            ++skipped;
+            continue;
+        }
+        const std::string inner = path.empty() ? entry.name : path + "/" + entry.name;
+        if (entry.folder) {
+            if (!writer.add_folder(inner, why) || !pack_folder(source, inner, writer, skipped, why)) return false;
+            continue;
+        }
+        if (!source.read(inner, bytes, why) || !writer.add_file(inner, bytes.data(), bytes.size(), why))
+            return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, unsigned& skipped, std::string& why) {
+    skipped = 0;
+    NetSaveWriter writer;
+    if (!pack_folder(source, "", writer, skipped, why)) return false;
+    bundle = writer.finish();
     return true;
 }
 

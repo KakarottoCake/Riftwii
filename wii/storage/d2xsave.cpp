@@ -200,6 +200,15 @@ void remove_tree(const std::string& path) {
 
 }  // namespace
 
+bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open,
+                      std::string& why) {
+    return read_nand_file(path, out, permissions_open, why);
+}
+
+NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& names, std::uint32_t& count) {
+    return list_nand(path, names, count);
+}
+
 std::string own_save_data_dir(const std::string& dir, std::uint64_t title_id) {
     return dir + "/title/" + hex8(static_cast<std::uint32_t>(title_id >> 32)) + "/" +
            hex8(static_cast<std::uint32_t>(title_id)) + "/data";

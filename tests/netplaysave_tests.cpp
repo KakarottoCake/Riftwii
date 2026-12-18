@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <cassert>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -274,6 +275,97 @@ void test_print() {
     assert(net_save_print(writer.finish()) != net_save_print(one));
 }
 
+// A save folder in memory: a path ending in '/' is a folder.
+class FakeSource : public NetSaveSource {
+public:
+    std::map<std::string, std::string> files;
+    // A path to refuse; ":" is none, since "" is the save folder itself.
+    std::string fail_list = ":";
+    std::string fail_read = ":";
+    unsigned lists = 0;
+
+    bool list(const std::string& path, std::vector<Name>& names, std::string& why) override {
+        ++lists;
+        names.clear();
+        if (path == fail_list) {
+            why = "list refused";
+            return false;
+        }
+        const std::string prefix = path.empty() ? "" : path + "/";
+        // Listed in reverse, so the packer's own sort is what orders them.
+        for (auto it = files.rbegin(); it != files.rend(); ++it) {
+            const std::string& key = it->first;
+            if (key.compare(0, prefix.size(), prefix) != 0 || key.size() == prefix.size()) continue;
+            std::string rest = key.substr(prefix.size());
+            const bool folder = rest.back() == '/';
+            if (folder) rest.pop_back();
+            if (rest.find('/') != std::string::npos) continue;
+            names.push_back({rest, folder});
+        }
+        return true;
+    }
+
+    bool read(const std::string& path, std::vector<std::uint8_t>& bytes, std::string& why) override {
+        if (path == fail_read) {
+            why = "read refused";
+            return false;
+        }
+        const std::string& text = files.at(path);
+        bytes.assign(text.begin(), text.end());
+        return true;
+    }
+};
+
+void test_pack() {
+    FakeSource source;
+    source.files = {{"rksys.dat", "license"},     {"ghosts/", ""},           {"ghosts/b.rkg", "B"},
+                    {"ghosts/a.rkg", "A"},        {"ghosts/sub/", ""},       {"ghosts.bak", "old"},
+                    {"banner.bin", "banner"},     {"empty/", ""},            {"this_name_is_too_long", "x"},
+                    {"ghosts/bad:name", "x"}};
+    std::vector<std::uint8_t> bundle;
+    unsigned skipped = 99;
+    std::string why;
+    assert(net_save_pack(source, bundle, skipped, why));
+    assert(skipped == 2);
+    const auto items = read_all(bundle);
+    std::vector<std::string> paths;
+    for (const Item& item : items) paths.push_back(item.path);
+    const std::vector<std::string> expected = {"banner.bin",   "empty",      "ghosts", "ghosts/a.rkg",
+                                               "ghosts/b.rkg", "ghosts/sub", "ghosts.bak", "rksys.dat"};
+    assert(paths == expected);
+    assert(items[1].kind == NetSaveKind::Folder && items[5].kind == NetSaveKind::Folder);
+    assert(items[3].bytes == "A" && items[7].bytes == "license");
+
+    // The same files listed in another order pack to the same bundle.
+    FakeSource again;
+    again.files = source.files;
+    std::vector<std::uint8_t> second;
+    assert(net_save_pack(again, second, skipped, why));
+    assert(second == bundle);
+
+    // No save at all.
+    FakeSource none;
+    assert(net_save_pack(none, second, skipped, why) && skipped == 0);
+    assert(second.size() == kNetSaveHeaderBytes);
+
+    // A folder or file that can't be read stops the pack with its reason.
+    source.fail_list = "ghosts/sub";
+    assert(!net_save_pack(source, second, skipped, why) && why == "list refused");
+    source.fail_list = ":";
+    source.fail_read = "ghosts/b.rkg";
+    assert(!net_save_pack(source, second, skipped, why) && why == "read refused");
+
+    // A path past the NAND's length stops it too, with the writer's reason.
+    FakeSource deep;
+    std::string path;
+    for (int level = 0; level < 8; ++level) {  // 63 bytes of folders, then a file past 64
+        path += "folder" + std::to_string(level) + "/";
+        deep.files[path] = "";
+    }
+    deep.files[path + "file"] = "x";
+    assert(!net_save_pack(deep, second, skipped, why) && why.find("name") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -284,6 +376,7 @@ int main() {
     test_writer_refuses();
     test_check_refuses();
     test_print();
+    test_pack();
     std::puts("netplaysave tests passed");
     return 0;
 }
