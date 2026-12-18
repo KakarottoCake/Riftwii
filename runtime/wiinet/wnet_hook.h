@@ -116,36 +116,67 @@ struct rt_wnet_di_slot {
  * a new job. More jobs than slots wait for one to free. Asking again about
  * a job after its yes takes a slot again and waits one more agreement (one
  * netplay delay). The answer also waits for this console's own job, which a
- * watching console needs: its agreed marks are the players'. */
+ * watching console needs: its agreed marks are the players', and it sends
+ * none of its own, so it remembers an agreement it saw until its own job is
+ * done instead of losing it when the players clear their marks. */
 #define WNET_ASYNC_SLOTS 8u
-static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                    int local_done, uint32_t agreed_mask) {
-    uint32_t i, slot = WNET_ASYNC_SLOTS, bit;
+#define WNET_ASYNC_WATCH_SHIFT 8u
+static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                         int local_done, uint32_t agreed_mask, int watcher) {
+    uint32_t i, slot = WNET_ASYNC_SLOTS, bit, watch_bits;
     if (name == 0u) return local_done;
+    watch_bits = *local_mask >> WNET_ASYNC_WATCH_SHIFT;
     for (i = 0u; i < WNET_ASYNC_SLOTS; ++i) {
         if (names[i] == name) {
             slot = i;
             break;
         }
-        if (slot == WNET_ASYNC_SLOTS && names[i] == 0u && (agreed_mask & (1u << i)) == 0u) slot = i;
+        if (slot == WNET_ASYNC_SLOTS && names[i] == 0u && (agreed_mask & (1u << i)) == 0u &&
+            (!watcher || (watch_bits & (1u << i)) == 0u))
+            slot = i;
     }
     if (slot == WNET_ASYNC_SLOTS) return 0;
     bit = 1u << slot;
     names[slot] = name;
     if (local_done) *local_mask |= bit;
-    if ((agreed_mask & bit) == 0u || !local_done) return 0;
+    if (watcher && (agreed_mask & bit) != 0u) *local_mask |= bit << WNET_ASYNC_WATCH_SHIFT;
+    if (!local_done) return 0;
+    if ((agreed_mask & bit) == 0u && (!watcher || (watch_bits & bit) == 0u)) return 0;
     names[slot] = 0u;
-    *local_mask &= ~bit;
+    *local_mask &= ~(bit | (bit << WNET_ASYNC_WATCH_SHIFT));
     return 1;
 }
 
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                    int local_done, uint32_t agreed_mask) {
+    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 0);
+}
+
+static inline int wnet_async_answer_watch(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                          int local_done, uint32_t agreed_mask) {
+    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 1);
+}
+
 /* A clock read with interrupts off that must stay real: the clock wrapper
- * (outer, the SDK's __OSGetSystemTime, which the alarm code calls), and the
- * plain read the wrapper makes next, which *inner marks. */
+ * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * alarm code calls), and the plain read the wrapper makes next, which *inner
+ * marks. */
 static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
     if (!outer && !*inner) return 0;
     *inner = outer;
     return 1;
+}
+
+/* The clock and disc-hold hooks that can actually run after installation,
+ * as the two policy bits every console must share. The alarm wrapper must
+ * install for clock release: without it the SDK's alarm reads the plain
+ * clock hook with interrupts off and would get shared netplay time. Holding
+ * disc reads also needs its ioctl hook, and a clock hook to release them. */
+static inline uint32_t wnet_effective_policy(uint32_t flags, int wrapper_installed, int hold_installed) {
+    uint32_t policy = flags & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!wrapper_installed) policy &= ~(RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!hold_installed) policy &= ~RT_WNET_FLAG_DI_HOLD;
+    return policy;
 }
 
 static inline int wnet_clock_read_updates(uint32_t* reads) {
@@ -258,6 +289,9 @@ struct rt_wnet_state {
     /* The game's background jobs it asks about (wnet_async_answer), and
      * which of them this console has seen done. */
     uint32_t async_names[WNET_ASYNC_SLOTS];
+    /* Watching consoles keep the agreements they saw while their own job was
+     * not done yet in the next eight bits, so their later completion can
+     * still answer yes; this mask is not sent by a watcher. */
     uint32_t async_local;
     struct wnet_ckpt previous_local_ckpt;
     struct wnet_ckpt next_peer_ckpt;

@@ -6345,6 +6345,12 @@ msgstr "Melee를 온라인으로 즐기려면 Melee Unlocked를 사용하세요.
 msgid "RiftWii's netplay doesn't support Melee."
 msgstr "RiftWii의 넷플레이는 Melee를 지원하지 않습니다."
 
+msgid "To play Mario Kart Wii online, use RiftWFC."
+msgstr "Mario Kart Wii를 온라인으로 즐기려면 RiftWFC를 사용하세요."
+
+msgid "RiftWii's netplay doesn't support Mario Kart Wii."
+msgstr "RiftWii의 넷플레이는 Mario Kart Wii를 지원하지 않습니다."
+
 msgid "Type here"
 msgstr "여기에 입력"
 

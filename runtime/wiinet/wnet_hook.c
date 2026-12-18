@@ -1017,8 +1017,12 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
     if (st == 0 || !st->initialized || st->in_wnet ||
         *(const volatile uint32_t*)(uintptr_t)0x800000E4u != st->main_thread)
         return done;
-    return (uint32_t)wnet_async_answer(st->async_names, &st->async_local, name, (int)done,
-                                       (st->cur_slot.local_reads & st->cur_slot.remote_reads) >> 24);
+    {
+        const uint32_t agreed = (st->cur_slot.local_reads & st->cur_slot.remote_reads) >> 24;
+        if (c->role == WNET_ROLE_WATCH)
+            return (uint32_t)wnet_async_answer_watch(st->async_names, &st->async_local, name, (int)done, agreed);
+        return (uint32_t)wnet_async_answer(st->async_names, &st->async_local, name, (int)done, agreed);
+    }
 }
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {

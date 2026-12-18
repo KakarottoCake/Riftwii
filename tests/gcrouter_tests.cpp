@@ -132,11 +132,50 @@ int main() {
         "<NewInternalPort>53790</NewInternalPort>"
         "<NewInternalClient>192.168.1.2</NewInternalClient>"
         "<NewEnabled>1</NewEnabled>"
+        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
         "</u:GetSpecificPortMappingEntryResponse>";
     CHECK(ownership_after_lookup(200, our_entry, gateway + 1, 53790) == MappingOwnership::Reused);
     CHECK(should_delete_on_close(MappingOwnership::Created));
-    CHECK(should_delete_on_close(MappingOwnership::Reused));
+    CHECK(!should_delete_on_close(MappingOwnership::Reused));  // a reused rule is never ours to delete
     CHECK(!should_delete_on_close(MappingOwnership::None));
+    // Before removing a Created rule, only the same console, port, enabled
+    // flag and RiftWii description still let close delete it.
+    CHECK(mapping_still_ours(200, our_entry, gateway + 1, 53790));
+    const std::string replaced_entry =
+        "<u:GetSpecificPortMappingEntryResponse>"
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.50</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>"
+        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
+        "</u:GetSpecificPortMappingEntryResponse>";
+    CHECK(!mapping_still_ours(200, replaced_entry, gateway + 1, 53790));
+    const std::string other_description_entry =
+        "<u:GetSpecificPortMappingEntryResponse>"
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>"
+        "<NewPortMappingDescription>Other device</NewPortMappingDescription>"
+        "</u:GetSpecificPortMappingEntryResponse>";
+    CHECK(!mapping_still_ours(200, other_description_entry, gateway + 1, 53790));
+    const std::string no_description_entry =
+        "<u:GetSpecificPortMappingEntryResponse>"
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>1</NewEnabled>"
+        "</u:GetSpecificPortMappingEntryResponse>";
+    CHECK(!mapping_still_ours(200, no_description_entry, gateway + 1, 53790));
+    CHECK(!mapping_still_ours(200, our_entry, gateway + 2, 53790));
+    CHECK(!mapping_still_ours(200, our_entry, gateway + 1, 53791));
+    const std::string disabled_ours =
+        "<u:GetSpecificPortMappingEntryResponse>"
+        "<NewInternalPort>53790</NewInternalPort>"
+        "<NewInternalClient>192.168.1.2</NewInternalClient>"
+        "<NewEnabled>0</NewEnabled>"
+        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
+        "</u:GetSpecificPortMappingEntryResponse>";
+    CHECK(!mapping_still_ours(200, disabled_ours, gateway + 1, 53790));
+    CHECK(!mapping_still_ours(500, "<errorCode>714</errorCode>", gateway + 1, 53790));
+    CHECK(!mapping_still_ours(500, our_entry, gateway + 1, 53790));
 
     const std::string other_host_entry =
         "<NewInternalPort>53790</NewInternalPort>"

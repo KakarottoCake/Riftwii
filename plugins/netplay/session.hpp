@@ -40,6 +40,7 @@ struct Session {
     uint16_t port = 0;
     int socket = -1, discovery = -1;
     bool hosting = false, mapped = false, online = false, downloads_off = false;
+    uint32_t map_ticket = 0;
     // Each logged once per room (session.cpp): a refused announcement and
     // the first announcement heard while looking for rooms.
     bool announce_failed = false, heard_room = false;

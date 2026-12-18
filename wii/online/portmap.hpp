@@ -41,7 +41,8 @@ private:
     gcrouter::Endpoint endpoint_;
     std::uint32_t gateway_ = 0, local_ = 0;
     std::uint16_t port_ = 0;
-    // Delete on close only when this run created or reused the mapping.
+    // Delete on close only when this run created the mapping; a reused
+    // mapping belongs to the player and is never removed.
     gcrouter::MappingOwnership upnp_ownership_ = gcrouter::MappingOwnership::None;
     gcrouter::MappingOwnership pmp_ownership_ = gcrouter::MappingOwnership::None;
 };
