@@ -8,45 +8,109 @@
     .section .text.gc_entry, "ax", @progbits
     .globl _gc_blob_start
 _gc_blob_start:
-    .long 0x52574744, 14, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
-    .long gc_hook_read - _gc_blob_start, gc_hook_seek - _gc_blob_start
-    .long gc_hook_disk_id - _gc_blob_start, gc_hook_inquiry - _gc_blob_start
-    .long gc_hook_cb_r3 - _gc_blob_start, gc_hook_audio_status - _gc_blob_start
-    .long gc_hook_cb_r5 - _gc_blob_start, gc_hook_audio_stream - _gc_blob_start
+    .long 0x52574744, 15, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
+    .long front_hook_read - _gc_blob_start, front_hook_seek - _gc_blob_start
+    .long front_hook_disk_id - _gc_blob_start, front_hook_inquiry - _gc_blob_start
+    .long front_hook_cb_r3 - _gc_blob_start, front_hook_audio_status - _gc_blob_start
+    .long front_hook_cb_r5 - _gc_blob_start, front_hook_audio_stream - _gc_blob_start
     .long gc_alarm - _gc_blob_start
-    .long gc_hook_ai_dma - _gc_blob_start, gc_replay_ai_dma - _gc_blob_start, gc_continue_ai_dma - _gc_blob_start
-    .long gc_hook_pad_read - _gc_blob_start, gc_replay_pad_read - _gc_blob_start, gc_continue_pad_read - _gc_blob_start
-    .long gc_hook_ar_dma - _gc_blob_start, gc_replay_ar_dma - _gc_blob_start, gc_continue_ar_dma - _gc_blob_start
+    .long front_hook_ai_dma - _gc_blob_start, front_replay_ai_dma - _gc_blob_start, front_continue_ai_dma - _gc_blob_start
+    .long front_hook_pad_read - _gc_blob_start, front_replay_pad_read - _gc_blob_start, front_continue_pad_read - _gc_blob_start
+    .long front_hook_ar_dma - _gc_blob_start, front_replay_ar_dma - _gc_blob_start, front_continue_ar_dma - _gc_blob_start
     .long gc_trace_now - _gc_blob_start
-    .long gc_hook_fatal - _gc_blob_start
+    .long front_hook_fatal - _gc_blob_start
     .long gc_dsi_entry - _gc_blob_start
     .long gc_exi_table - _gc_blob_start
-    .long gc_hook_vi_configure - _gc_blob_start, gc_replay_vi_configure - _gc_blob_start
-    .long gc_continue_vi_configure - _gc_blob_start
-    .long gc_hook_projection - _gc_blob_start, gc_replay_projection - _gc_blob_start
-    .long gc_continue_projection - _gc_blob_start
-    .long gc_stray_entry - _gc_blob_start
-    .long gc_hook_load_queued - _gc_blob_start
-    .long gc_hook_load_alloc - _gc_blob_start
-    .long gc_hook_load_callbacks - _gc_blob_start, gc_hook_load_callbacks_done - _gc_blob_start
-    .long gc_hook_pad_motor - _gc_blob_start, gc_replay_pad_motor - _gc_blob_start
-    .long gc_continue_pad_motor - _gc_blob_start
-    .long gc_hook_reset_system - _gc_blob_start, gc_replay_reset_system - _gc_blob_start
-    .long gc_continue_reset_system - _gc_blob_start
-    .long gc_hook_hot_reset - _gc_blob_start
-    /* The word after gc_di_common is 0: the DI start slots are the loader's own MEM1 piece (gc_layout.h). */
-    .long gc_alarm_ogc - _gc_blob_start, gc_di_common - _gc_blob_start, 0
-    .long gc_hook_boot_dol - _gc_blob_start, gc_replay_boot_dol - _gc_blob_start
-    .long gc_continue_boot_dol - _gc_blob_start
-    .long gc_hook_stop_motor - _gc_blob_start
-    .long gc_hook_si_probe - _gc_blob_start, gc_replay_si_probe - _gc_blob_start
-    .long gc_continue_si_probe - _gc_blob_start
-    .long gc_hook_program - _gc_blob_start, gc_replay_program - _gc_blob_start
-    .long gc_continue_program - _gc_blob_start, gc_program_saved - _gc_blob_start
-    .long gc_replay_fatal - _gc_blob_start, gc_continue_fatal - _gc_blob_start
+    .long front_hook_vi_configure - _gc_blob_start, front_replay_vi_configure - _gc_blob_start
+    .long front_continue_vi_configure - _gc_blob_start
+    .long front_hook_projection - _gc_blob_start, front_replay_projection - _gc_blob_start
+    .long front_continue_projection - _gc_blob_start
+    .long front_stray_entry - _gc_blob_start
+    .long front_hook_load_queued - _gc_blob_start
+    .long front_hook_load_alloc - _gc_blob_start
+    .long front_hook_load_callbacks - _gc_blob_start, front_hook_load_callbacks_done - _gc_blob_start
+    .long front_hook_pad_motor - _gc_blob_start, front_replay_pad_motor - _gc_blob_start
+    .long front_continue_pad_motor - _gc_blob_start
+    .long front_hook_reset_system - _gc_blob_start, front_replay_reset_system - _gc_blob_start
+    .long front_continue_reset_system - _gc_blob_start
+    .long front_hook_hot_reset - _gc_blob_start
+    /* The word after front_di_common is 0: the DI start slots are the loader's own MEM1 piece (gc_layout.h). */
+    .long gc_alarm_ogc - _gc_blob_start, front_di_common - _gc_blob_start, 0
+    .long front_hook_boot_dol - _gc_blob_start, front_replay_boot_dol - _gc_blob_start
+    .long front_continue_boot_dol - _gc_blob_start
+    .long front_hook_stop_motor - _gc_blob_start
+    .long front_hook_si_probe - _gc_blob_start, front_replay_si_probe - _gc_blob_start
+    .long front_continue_si_probe - _gc_blob_start
+    .long front_hook_program - _gc_blob_start, front_replay_program - _gc_blob_start
+    .long front_continue_program - _gc_blob_start, gc_program_saved - _gc_blob_start
+    .long front_replay_fatal - _gc_blob_start, front_continue_fatal - _gc_blob_start
     .long gc_tri_table - _gc_blob_start
-    .long gc_hook_tgc_start - _gc_blob_start, gc_replay_tgc_start - _gc_blob_start
-    .long gc_continue_tgc_start - _gc_blob_start
+    .long front_hook_tgc_start - _gc_blob_start, front_replay_tgc_start - _gc_blob_start
+    .long front_continue_tgc_start - _gc_blob_start
+    .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
+
+/* The assembler groups the front's header and tables (0), replay slots
+ * (1) and veneers (2) before the body (3). Each veneer starts as four
+ * words of offsets. The loader replaces it with a jump to the body and,
+ * for a replay, writes the opposite jump at the body's old replay slot.
+ * SDK function entries and Luigi's replaced calls allow r12 and CTR as
+ * scratch. The ELF entry already uses both, keeping its index in r0. */
+    .subsection 2
+gc_veneers:
+    .macro GC_FRONT name, target, replay=0
+    .subsection 2
+front_hook_\name:
+    .long \target - _gc_blob_start
+    .ifnc \replay,0
+    .long \replay - _gc_blob_start, front_replay_\name - _gc_blob_start, 0
+    .subsection 1
+front_replay_\name:
+    .rept 4
+    nop
+    .endr
+front_continue_\name:
+    lis 12, 0
+    ori 12, 12, 0
+    mtctr 12
+    bctr
+    .else
+    .long 0, 0, 0
+    .endif
+    .subsection 0
+    .endm
+
+    .irp name,read,seek,disk_id,inquiry,cb_r3,audio_status,cb_r5,audio_stream,stop_motor,hot_reset
+    GC_FRONT \name, gc_hook_\name
+    .endr
+    .irp name,load_queued,load_alloc,load_callbacks,load_callbacks_done
+    GC_FRONT \name, gc_hook_\name
+    .endr
+    .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,boot_dol,si_probe,program,tgc_start
+    GC_FRONT \name, gc_hook_\name, gc_replay_\name
+    .endr
+
+/* A libogc store is mid-function. A stray jump needs the original CTR
+ * and r12 in the crash report. Save both before the far jump, leaving
+ * r0 and LR (already used by the callers) untouched. Early exceptions
+ * instead arrive directly via the vector's full-address rfi. */
+    .irp name,di_common,stray_entry
+front_\name:
+    stwu 1, -16(1)
+    stw 12, 8(1)
+    mfctr 12
+    stw 12, 12(1)
+    b front_hook_\name
+    GC_FRONT \name, gc_\name
+    .endr
+    .macro GC_RESTORE_ENTRY
+    lwz 12, 12(1)
+    mtctr 12
+    lwz 12, 8(1)
+    addi 1, 1, 16
+    .endm
+
+    .subsection 3
+gc_front_end:
 
 /* Calls `fn` with the context in r3 and the game's r3..r6 moved up one
  * register (r4..r7). Each hook is three words: the game's LR into r0, a
@@ -109,6 +173,7 @@ gc_hook_fatal:
     lwz 12, 0x19C(4)
     andis. 12, 12, 0x0010
     bne gc_replay_fatal
+gc_fatal_report:
 1:  stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
@@ -128,16 +193,7 @@ gc_hook_fatal:
     .balign 16
     .globl gc_replay_fatal
 gc_replay_fatal:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_fatal
-gc_continue_fatal:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* Luigi's Mansion's loading thread: calls of `fn` that also get its
  * request, which the thread keeps in r30 (the loader checked), after the
@@ -215,16 +271,7 @@ gc_hook_pad_read:
     .balign 16
     .globl gc_replay_pad_read
 gc_replay_pad_read:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_pad_read
-gc_continue_pad_read:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* void PADControlMotor(s32 chan, u32 command): the original through its
  * replay slot (the pad of a GameCube controller there takes it), then
@@ -252,16 +299,7 @@ gc_hook_pad_motor:
     .balign 16
     .globl gc_replay_pad_motor
 gc_replay_pad_motor:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_pad_motor
-gc_continue_pad_motor:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* u32 SIProbe(s32 chan): the original through its replay slot, then
  * gc_on_si_probe(ctx, chan, type) gives the game its answer (a Wii
@@ -288,16 +326,7 @@ gc_hook_si_probe:
     .balign 16
     .globl gc_replay_si_probe
 gc_replay_si_probe:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_si_probe
-gc_continue_si_probe:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* ARStartDMA(type, main, aram, length): gc_on_ar_dma does the transfer
  * itself and returns a 32-byte scratch buffer's physical address; the
@@ -343,32 +372,14 @@ gc_hook_ar_dma:
     .balign 16
     .globl gc_replay_ar_dma
 gc_replay_ar_dma:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_ar_dma
-gc_continue_ar_dma:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* Loader-filled: AIInitDMA's first word (and nops), then the jump to its
  * second word through r12. */
     .balign 16
     .globl gc_replay_ai_dma
 gc_replay_ai_dma:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_ai_dma
-gc_continue_ai_dma:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* VIConfigure(rm), for 480p and the picture width: gc_on_vi_configure(ctx,
  * rm) returns the mode to use (a changed copy, or the game's own), and the
@@ -391,16 +402,7 @@ gc_hook_vi_configure:
     .balign 16
     .globl gc_replay_vi_configure
 gc_replay_vi_configure:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_vi_configure
-gc_continue_vi_configure:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* GXSetProjection(mtx, type), for 16:9: gc_on_projection(ctx, mtx, type,
  * caller) returns the matrix to draw from (a widened copy of a
@@ -436,16 +438,7 @@ gc_hook_projection:
     .balign 16
     .globl gc_replay_projection
 gc_replay_projection:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_projection
-gc_continue_projection:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* OSResetSystem(reset, code, menu), for the restart: gc_on_reset_system(ctx,
  * args) may change the three (args: the frame's words at 8, 12 and 16),
@@ -474,16 +467,7 @@ gc_hook_reset_system:
     .balign 16
     .globl gc_replay_reset_system
 gc_replay_reset_system:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_reset_system
-gc_continue_reset_system:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* __OSBootDolSimple(doloffset, restartCode, regionStart, regionEnd,
  * argsUseDefault, argc, argv), where the SDK's OSExec and its restart into
@@ -522,16 +506,7 @@ gc_hook_boot_dol:
     .balign 16
     .globl gc_replay_boot_dol
 gc_replay_boot_dol:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_boot_dol
-gc_continue_boot_dol:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* A bonus disc menu's start routine, start(file, args) (gctgc.hpp): its
  * DVDFileInfo for the chosen TGC and the argument list for the game in it.
@@ -560,16 +535,7 @@ gc_hook_tgc_start:
     .balign 16
     .globl gc_replay_tgc_start
 gc_replay_tgc_start:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_tgc_start
-gc_continue_tgc_start:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
 /* A program the game loaded itself starts (gc_programs.h): the read that
  * brought its first two words made them "li r0,index" and "b" here. Its
@@ -631,16 +597,7 @@ gc_hook_program:
     .balign 16
     .globl gc_replay_program
 gc_replay_program:
-    nop
-    nop
-    nop
-    nop
-    .globl gc_continue_program
-gc_continue_program:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
 
     .balign 8
     .globl gc_program_saved
@@ -743,6 +700,7 @@ gc_alarm_ogc:
  * FPRs are not touched. */
     .globl gc_di_common
 gc_di_common:
+    GC_RESTORE_ENTRY
     stwu 1, -0x60(1)
     mflr 0
     stw 0, 0x64(1)
@@ -832,6 +790,7 @@ gc_dsi_entry:
  * returns. */
     .globl gc_stray_entry
 gc_stray_entry:
+    GC_RESTORE_ENTRY
     stwu 1, -0x1C0(1)
     stmw 2, 16(1)
     stw 0, 8 + 0x84(1)
@@ -877,15 +836,7 @@ gc_exi_hook_\idx:
     bl gc_exi_common
     mtlr 0
 gc_exi_replay_\idx:
-    nop
-    nop
-    nop
-    nop
-gc_exi_continue_\idx:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
     .endm
 
 gc_exi_common:
@@ -942,9 +893,12 @@ gc_exi_common:
     GC_EXI_HOOK 10
 
     .macro GC_EXI_ENTRY idx
-    .long gc_exi_hook_\idx - _gc_blob_start, gc_exi_replay_\idx - _gc_blob_start, gc_exi_continue_\idx - _gc_blob_start
+    GC_FRONT exi_\idx, gc_exi_hook_\idx, gc_exi_replay_\idx
+    .long front_hook_exi_\idx - _gc_blob_start, front_replay_exi_\idx - _gc_blob_start
+    .long front_continue_exi_\idx - _gc_blob_start
     .endm
     .balign 4
+    .subsection 0
 gc_exi_table:
     GC_EXI_ENTRY 0
     GC_EXI_ENTRY 1
@@ -957,6 +911,7 @@ gc_exi_table:
     GC_EXI_ENTRY 8
     GC_EXI_ENTRY 9
     GC_EXI_ENTRY 10
+    .subsection 3
 
 /* A Triforce arcade game's replaced SDK functions (gc_tri.h): the same
  * four-word hook as the EXI ones, but gc_tri_common hands gc_on_tri(ctx,
@@ -974,15 +929,7 @@ gc_tri_hook_\idx:
     bl gc_tri_common
     mtlr 0
 gc_tri_replay_\idx:
-    nop
-    nop
-    nop
-    nop
-gc_tri_continue_\idx:
-    lis 12, 0
-    ori 12, 12, 0
-    mtctr 12
-    bctr
+    .space 16  /* loader-written jump to the MEM1 replay */
     .endm
 
 gc_tri_common:
@@ -1044,9 +991,12 @@ gc_tri_common:
     GC_TRI_HOOK 14
 
     .macro GC_TRI_ENTRY idx
-    .long gc_tri_hook_\idx - _gc_blob_start, gc_tri_replay_\idx - _gc_blob_start, gc_tri_continue_\idx - _gc_blob_start
+    GC_FRONT tri_\idx, gc_tri_hook_\idx, gc_tri_replay_\idx
+    .long front_hook_tri_\idx - _gc_blob_start, front_replay_tri_\idx - _gc_blob_start
+    .long front_continue_tri_\idx - _gc_blob_start
     .endm
     .balign 4
+    .subsection 0
 gc_tri_table:
     GC_TRI_ENTRY 0
     GC_TRI_ENTRY 1
@@ -1063,6 +1013,7 @@ gc_tri_table:
     GC_TRI_ENTRY 12
     GC_TRI_ENTRY 13
     GC_TRI_ENTRY 14
+    .subsection 3
 
 /* Cooperative I/O continuation. The switch is an ordinary ABI call:
  * volatile registers belong to its caller; r14-r31, CR and LR survive.

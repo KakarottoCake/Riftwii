@@ -151,6 +151,7 @@ what the loader needs:
 | Progress, after `zlib_inflate_end` | `progress` (the launch screen's stage and bar, `ProgressStage`; checked with `RWP_HOST_HAS`) | nothing: new, called at each of the `gamecube` plugin's launch steps |
 | Slot A's card ID, after `usb_read` | `set_sram_flash_id_a` (12 ID bytes; compares ID and complemented byte-sum checksum, changes only those 13 bytes in SRAM-ex; 1 committed to RTC SRAM, 0 already matched, -1 unable to commit; checked with `RWP_HOST_HAS`) | `__SYS_LockSramEx`, `__SYS_UnlockSramEx(1)`, `__SYS_SyncSram` |
 | Zstandard with a dictionary, after `ask_risky` | `zstd_decompress_dict` (`zstd_decompress` for a frame packed against a dictionary the plugin passes, raw content or trained; the decoder's state comes from the loader's heap for the call; checked with `RWP_HOST_HAS`) | `ZSTD_decompress_usingDict` (the `pads` plugin's builds) |
+| Closing an IOS handle, after `zstd_decompress_dict` | `ios_close` (`IOS_Close` of an fd from `ios_open`, for a launch that fails after opening one; checked with `RWP_HOST_HAS`) | `IOS_Close` (the GameCube plugin's way back, on a refused launch) |
 
 Appending the SRAM setter preserves API 2 and all existing offsets; the
 `rwp_sram` read structure is unchanged. The host checks the checksum under

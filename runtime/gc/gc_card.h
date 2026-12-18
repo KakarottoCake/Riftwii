@@ -116,6 +116,10 @@ struct gc_card {
      * interrupt before the game's EXI callback runs (0: not waiting). */
     uint32_t real_wait;
     uint32_t real_timeouts;  /* waits that ran out, for a memory dump */
+    /* The stride of the game's EXI control blocks (0x40, or 0x38 for the
+     * 2001 SDK), with ecb, so a program switch that restores one restores
+     * the other: a game's programs can use different SDKs. */
+    uint32_t ecb_stride;
 };
 
 /* The real card's channel and the EXI registers (Wii: 0xCD006800, five
@@ -142,6 +146,8 @@ struct gc_rt_context;
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass);
 void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t os_context);
+void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context);
+void gc_bba_kick_alarm(struct gc_rt_context* ctx);
 /* From the heartbeat: what was written, back to the card file once quiet. */
 /* Writes the image's changed sectors back to the card file. Without
  * `force` only once a heartbeat has seen no card access (the game is not

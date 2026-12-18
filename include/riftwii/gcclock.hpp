@@ -58,12 +58,22 @@ struct GcClockFix {
 // of `running` instead. None when `running` is the GameCube's own clocks.
 // The lower half has to come within four instructions of the upper one,
 // with nothing between them that could change the register or branch away.
-// This catches only a full Hz value built in place with immediates; folded
-// constants (a division by 40500, a multiply by a magic number) and floats
-// or doubles loaded from data are not detected, so finding none proves
-// nothing about the game's timing.
+// This catches only a full Hz value built in place with immediates.
 std::vector<GcClockFix> find_gc_clock_values(const GcCodeReader& read, const std::vector<GcTextRange>& text,
                                              const GcClocks& running);
+
+// Bink's RADTimerRead converts elapsed ticks to milliseconds with three
+// related constants. Only change them together, in a known calculation.
+struct GcMovieTimerFix {
+    std::uint32_t address;
+    std::uint32_t quotient_low;
+    std::uint32_t divisor_low;
+    std::uint32_t multiplier_high;
+    std::uint32_t multiplier_low;
+};
+
+std::vector<GcMovieTimerFix> find_gc_movie_timers(const GcCodeReader& read, const std::vector<GcTextRange>& text,
+                                                 const GcClocks& running);
 
 // A float or double in a game's data that holds one of the GameCube clocks
 // (162e6, 486e6 or 40.5e6).

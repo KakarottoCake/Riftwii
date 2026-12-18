@@ -8,6 +8,27 @@
 
 namespace riftwii {
 
+// The first 16 MiB of MEM2 stand in for ARAM. Keep the card, code and
+// buffers together, leaving one window for Reset below the loader and IOS.
+constexpr std::uint32_t kGcAramBase = 0x90000000;
+constexpr std::uint32_t kGcCardBase = kGcAramBase + 0x01000000;
+constexpr std::uint32_t kGcMem2DataMax = 0x00100000;
+constexpr std::uint32_t kGcRvzCacheMax = 0x00200000;
+constexpr std::uint32_t kGcRestartStackBytes = 0x1000;
+constexpr std::uint32_t kGcRestartEnd = 0x92D00000;
+
+struct GcMem2Plan {
+    std::uint32_t body = 0;
+    std::uint32_t data = 0;
+    std::uint32_t cache = 0;
+    std::uint32_t restart = 0;
+    std::uint32_t restart_bytes = 0;  // includes the private stack at the end
+};
+
+// card_bytes includes the dirty bitmap and sector list. An empty plan
+// means even the fixed windows and restart stack would not fit.
+GcMem2Plan plan_gc_mem2(std::uint32_t card_bytes, std::uint32_t body_bytes, bool rvz);
+
 // Where RiftWii's GameCube loader (plugins/gamecube/gcnative.cpp) puts its part
 // of a running GameCube game, and what of the game's own layout it has to
 // stay clear of.

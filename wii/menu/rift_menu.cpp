@@ -177,8 +177,10 @@
 #include "riftwii/gamepage.hpp"
 #include "gamefiles.hpp"
 #include "riftwii/textlines.hpp"
+#include <network.h>
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "riftwii/gclan.hpp"
 #include "netshares.hpp"
 #include "netlaunch.hpp"
 #include "sharednandfind.hpp"
@@ -8847,6 +8849,9 @@ static int MenuSource(FrontendState& state)
 		// optional art downloads so those cannot keep the share scan waiting.
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
 		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
+			// Once per scan: the step after the update check, where a
+			// tester's menu froze with nothing more in the log (2612-629).
+			logf("Home: looking for sd:/riftwii/shares.txt before the network share scan.\n");
 			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
 			if (!shares) shares = fopen("sd:/riftwii/shares.txt.bak", "rb");
 			if (shares) {
@@ -8859,6 +8864,9 @@ static int MenuSource(FrontendState& state)
 					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
 				g_networkScanDue = false;
 			} else {
+				// So a card with no list doesn't end its log on the lookup,
+				// which would read like a freeze there.
+				logf("Home: no sd:/riftwii/shares.txt, so there is no network share scan.\n");
 				g_networkScanDue = false;
 				g_networkScanAbsent = !g_networkGames.empty();
 			}
@@ -10804,7 +10812,7 @@ static bool PrepareWadInMenu(riftwii::wii::NandChannel& channel)
 struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
-		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen,
+		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan,
 		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
@@ -10975,6 +10983,45 @@ static std::string GcVolumeName(const std::string& volume)
 	return tr("Off (as made)");
 }
 static const char* const kGcWidescreenChoices[] = {"global", "16:9", "game"};
+static const char* const kGcLanChoices[] = {"off", "lan", "host", "join"};
+static std::string GcLanName(const std::string& v, const std::string& host = "")
+{
+	if (v == "lan") return tr("This network");
+	if (v == "host") return tr("Host over the internet");
+	if (v == "join") {
+		if (!host.empty()) return tr("Join: {1}", {FlatCapped(host, 24)});
+		return tr("Join over the internet");
+	}
+	return tr("Off");
+}
+static std::string TranslateGcLanError(const std::string& raw)
+{
+	if (raw == "Enter the host's IP address or name.") return tr("Enter the host's IP address or name.");
+	if (raw == "The host address is too long.") return tr("The host address is too long.");
+	if (raw == "The port number must be between 1 and 65535.") return tr("The port number must be between 1 and 65535.");
+	return tr("Invalid host address. Use an IP address or name, with an optional :port.");
+}
+static bool EditGcLanHost(std::string& host)
+{
+	std::string draft = host;
+	for (;;) {
+		if (!AskShareField(draft, tr("Host IP address or name"), riftwii::kGcLanMaxAddress)) return false;
+		riftwii::GcLanTarget parsed;
+		std::string error;
+		if (riftwii::parse_gc_lan_host(draft, parsed, error)) {
+			host = riftwii::format_gc_lan_host(parsed);
+			return true;
+		}
+		ShowPopup(tr("LAN play"), TranslateGcLanError(error), tr("OK"));
+	}
+}
+static std::string GcLanChoiceHelp(const char* choice)
+{
+	if (std::strcmp(choice, "lan") == 0) return tr("Find and play with other Wiis on the same home network.");
+	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet (forward UDP port 53780 on your router to this Wii).");
+	if (std::strcmp(choice, "join") == 0) return tr("Connect over the internet using your friend's IP address or host name.");
+	return tr("Play by yourself or split-screen without the Broadband Adapter.");
+}
 static const char* const kGcLanguageChoices[] = {"global", "game", "english", "german", "french", "spanish", "italian",
 	"dutch"};
 static std::string GcLanguageName(const std::string& v)
@@ -11547,6 +11594,13 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 			rows.push_back(widescreen);
 			refs.push_back({W::GcWidescreen});
 		}
+		FlowRow lan;
+		lan.kind = FlowRow::Kind::Option;
+		lan.label = tr("LAN play");
+		lan.on = game.gc_lan != "off";
+		lan.value = GcLanName(game.gc_lan, game.gc_lan_host);
+		rows.push_back(lan);
+		refs.push_back({W::GcLan});
 		FlowRow sharp;
 		sharp.kind = FlowRow::Kind::Option;
 		sharp.label = tr("Sharper picture");
@@ -14556,6 +14610,48 @@ static bool ReadyGcStart(FrontendState& state)
 			state.gc_card_fallback = true;
 			logf("GameCube: the player chose this game's SD card for this launch because slot %c could not be mounted; the saved real-card choice is kept.\n",
 				'A' + slot);
+		}
+	}
+	bool lanSwitchOverride = false;
+#ifdef RIFTWII_TEST_BUILD
+	struct stat bbaSt;
+	lanSwitchOverride = stat("sd:/riftwii/gc/test/bba", &bbaSt) == 0;
+#endif
+	if (!lanSwitchOverride) {
+		const std::string& lanMode = state.model.game.gc_lan;
+		if (lanMode == "host") {
+			std::string netError;
+			{
+				PopupBox waitBox(tr("Host over the internet"), tr("Checking your network..."));
+				ResumeGui();
+				riftwii::wii::NetStopMenuRetry();
+				riftwii::wii::NetStart(netError, true);
+				HaltGui();
+			}
+			const u32 ip = net_gethostip();
+			if (ip == 0) {
+				ShowPopup(tr("Host over the internet"),
+					tr("Could not connect to your home network. Check the Wii's internet settings, then try again."), tr("OK"));
+				return false;
+			}
+			char ipText[32];
+			std::snprintf(ipText, sizeof(ipText), "%u.%u.%u.%u",
+				static_cast<unsigned>((ip >> 24) & 0xFFu),
+				static_cast<unsigned>((ip >> 16) & 0xFFu),
+				static_cast<unsigned>((ip >> 8) & 0xFFu),
+				static_cast<unsigned>(ip & 0xFFu));
+			PopupBox hostBox(tr("Host over the internet"),
+				tr("Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).", {std::string(ipText)}),
+				tr("Start"), tr("Cancel"));
+			if (hostBox.Wait() != 0) return false;
+		} else if (lanMode == "join") {
+			riftwii::GcLanTarget parsed;
+			std::string parseError;
+			if (!riftwii::parse_gc_lan_host(state.model.game.gc_lan_host, parsed, parseError)) {
+				ShowPopup(tr("Join over the internet"),
+					tr("Enter the host's IP address or host name in Options > LAN play before starting."), tr("OK"));
+				return false;
+			}
 		}
 	}
 	if (!ShowGcControlsOnce(state)) return false;
@@ -17908,6 +18004,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	// A pick saved for a game on the off list counts for nothing (its row is dimmed).
 	if (riftwii::kGcWidescreenReady && g.gc_widescreen != "global" &&
 	    riftwii::gc_widescreen_off(gameId) == riftwii::GcWidescreenOff::no) ++changed;
+	if (g.gc_lan != "off") ++changed;
 	if (g.gc_language != "global") ++changed;
 	if (g.gc_sharp == "on") ++changed;
 	if (g.gc_width != "global") ++changed;
@@ -18311,6 +18408,16 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				labels = {tr("Default ({1})", {now}), "16:9", tr("Game's own")};
 				return game.gc_widescreen == "16:9" ? 1 : game.gc_widescreen == "game" ? 2 : 0;
 			}
+			case W::GcLan: {
+				int set = 0;
+				for (std::size_t i = 0; i < sizeof(kGcLanChoices) / sizeof(kGcLanChoices[0]); ++i) {
+					if (game.gc_lan == kGcLanChoices[i]) set = static_cast<int>(i);
+					labels.push_back(std::strcmp(kGcLanChoices[i], "join") == 0
+						? GcLanName(kGcLanChoices[i], game.gc_lan_host)
+						: GcLanName(kGcLanChoices[i]));
+				}
+				return set;
+			}
 			case W::GcLanguage: {
 				asDefault.gc_language = "global";
 				const int number = riftwii::gc_language_number(asDefault, console);
@@ -18494,6 +18601,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("16:9 isn't available for this game yet."));
 			else if (ref.what == RowRef::What::GcWidescreen)
 				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
+			else if (ref.what == RowRef::What::GcLan)
+				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
 			else if (ref.what == RowRef::What::GcSharp)
 				say(tr("Turns off the soft blur some games add."));
 			else if (ref.what == RowRef::What::GcWidth)
@@ -18595,9 +18704,12 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					// 28 Nov); the row's otherwise.
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
+						constexpr int kGcLanCount = static_cast<int>(sizeof(kGcLanChoices) / sizeof(kGcLanChoices[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
 							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(),
 								(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)), UsbClassicOnDefault(state));
+						if (ref.what == RowRef::What::GcLan && i >= 0 && i < kGcLanCount)
+							return GcLanChoiceHelp(kGcLanChoices[i]);
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
@@ -18611,10 +18723,14 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					// even when it is the one in use (to change cards).
 					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
 						state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty();
+					// Join over the internet opens the host keyboard again so
+					// the player can edit the saved address.
+					const bool reopenJoin = ref.what == RowRef::What::GcLan && picked == set &&
+						state.model.game.gc_lan == "join";
 					// A card that is no longer listed shows Default as in use;
 					// picking Default then still switches to it.
 					const bool unlistedCard = ref.what == RowRef::What::GcCard && !shownCardListed;
-					if (picked < 0 || (picked == set && !reopenNamed && !unlistedCard)) {
+					if (picked < 0 || (picked == set && !reopenNamed && !reopenJoin && !unlistedCard)) {
 						ResumeGui();
 						continue;
 					}
@@ -18740,6 +18856,21 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				changed = false;
 			}
 			else if (ref.what == RowRef::What::GcWidescreen) game.gc_widescreen = StepValue(kGcWidescreenChoices, game.gc_widescreen, direction);
+			else if (ref.what == RowRef::What::GcLan) {
+				const std::string next = listPicked >= 0 ? std::string(kGcLanChoices[static_cast<std::size_t>(listPicked)])
+					: StepValue(kGcLanChoices, game.gc_lan, direction);
+				if (next == "join") {
+					std::string host = game.gc_lan_host;
+					if (EditGcLanHost(host)) {
+						game.gc_lan = "join";
+						game.gc_lan_host = host;
+					} else {
+						changed = false;
+					}
+				} else {
+					game.gc_lan = next;
+				}
+			}
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
@@ -18785,6 +18916,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					game.gc_disc_reads = fresh.gc_disc_reads;
 					game.gc_progressive = fresh.gc_progressive;
 					game.gc_widescreen = fresh.gc_widescreen;
+					game.gc_lan = fresh.gc_lan;
 					game.gc_language = fresh.gc_language;
 					game.gc_sharp = fresh.gc_sharp;
 					game.gc_width = fresh.gc_width;

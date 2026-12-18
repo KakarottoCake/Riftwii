@@ -3885,6 +3885,9 @@ msgstr "게임을 준비하지 못했습니다"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "WAD가 손상되었거나 SD 카드가 가득 찼거나 잠겨 있을 수 있습니다. 파일과 여유 공간을 확인하고 다시 시도하세요. 자세한 내용은 sd:/riftwii/session.log에 있습니다."
 
+msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
+msgstr "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
+
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew // 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다."
 
@@ -6191,3 +6194,90 @@ msgstr "Wii 메뉴 효과음은 다음에 RiftWii를 시작할 때부터 사용�
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩니다."
+
+msgid "Checking your network..."
+msgstr "네트워크 확인 중..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "친구의 IP 주소나 호스트 이름을 사용해 인터넷으로 연결합니다."
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요."
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "\"{1}\"을(를) 찾을 수 없습니다. 호스트 주소와 인터넷 연결을 확인하세요."
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "LAN 플레이용 UDP 포트 {1}을(를) 열 수 없습니다. 다시 시도하세요."
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "LAN 플레이용 Wii 네트워크 서비스를 열 수 없습니다. 다시 시도하세요."
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "LAN 플레이용 네트워크 연결을 열 수 없습니다. 다시 시도하세요."
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "LAN 플레이용 네트워크 연결을 준비할 수 없습니다. 다시 시도하세요."
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "시작하기 전에 LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요."
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "시작하기 전에 옵션 > LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요."
+
+msgid "Enter the host's IP address or name."
+msgstr "호스트의 IP 주소나 이름을 입력하세요."
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이합니다."
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "공유기에서 UDP 포트 53780을 {1}(으)로 포트 포워딩하세요. 친구들에게 공인 IP 주소를 알려 주세요(휴대전화에서 \"what is my IP\"를 검색해 확인할 수 있습니다)."
+
+msgid "Host IP address or name"
+msgstr "호스트 IP 주소 또는 이름"
+
+msgid "Host over the internet"
+msgstr "인터넷으로 호스트"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "잘못된 호스트 주소입니다. IP 주소나 이름(필요 시 :포트)을 입력하세요."
+
+msgid "Join over the internet"
+msgstr "인터넷으로 참가"
+
+msgid "Join: {1}"
+msgstr "참가: {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "LAN 플레이에는 SD 카드의 메모리 카드가 필요합니다. 메모리 카드를 바꾸거나 LAN 플레이를 끄세요."
+
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "이 게임에서는 LAN 플레이를 준비할 수 없었습니다. 플레이하려면 LAN 플레이를 끄세요."
+
+msgid "LAN play"
+msgstr "LAN 플레이"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "게임큐브 LAN 게임을 플레이합니다: 끔, 홈 네트워크, 또는 인터넷으로 친구와 호스트/참가."
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "브로드밴드 어댑터 없이 혼자 또는 화면 분할로 플레이합니다."
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "Wii가 네트워크에 연결할 수 없습니다. 인터넷 설정을 확인하고 다시 시도하세요."
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "Wii가 IP 주소를 받지 못했습니다. 네트워크 연결을 확인하고 다시 시도하세요."
+
+msgid "The host address is too long."
+msgstr "호스트 주소가 너무 깁니다."
+
+msgid "The port number must be between 1 and 65535."
+msgstr "포트 번호는 1에서 65535 사이여야 합니다."
+
+msgid "This network"
+msgstr "이 네트워크"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요)."

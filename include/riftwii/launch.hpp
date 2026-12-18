@@ -195,6 +195,11 @@ struct GameSettings {
     // that many decibels louder (runtime/gc/gc_volume.h); "off" is the
     // game as made.
     std::string gc_volume = "off";
+    // GameCube Broadband Adapter LAN play (docs/GCNET.md, stage 4):
+    // "off" (default), "lan" (this network), "host" (host over the internet),
+    // "join" (join a host over the internet at gc_lan_host).
+    std::string gc_lan = "off";
+    std::string gc_lan_host;
 };
 
 // The GameCube's languages in the order of their number in its settings

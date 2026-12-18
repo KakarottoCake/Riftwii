@@ -210,6 +210,11 @@ struct LaunchExtras {
     // game's choices file as before.
     std::string gc_card;
     std::string gc_card_name;
+    // The page's LAN play choice and host, for the same reason as the card:
+    // a profile keeps its own, and the launch would read the game's file
+    // (CodeRabbit on #797). Empty: the launch reads the game's file.
+    std::string gc_lan;
+    std::string gc_lan_host;
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode

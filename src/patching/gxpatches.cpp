@@ -354,6 +354,15 @@ GcWidescreenOff gc_widescreen_off(const std::string& id) {
 
 std::vector<GcCodeFix> gc_code_fixes(const std::string& id) {
     std::vector<GcCodeFix> fixes;
+    if (id == "GQPE78") {
+        // Battle for Bikini Bottom (USA): the opening cutscene in DELUXE
+        // leaves only 35,168 contiguous bytes on a GameCube. With our
+        // helpers in MEM1 the first animation allocation fails instead.
+        // RwResourcesSetArenaSize sets a discardable graphics cache before
+        // it opens. Give 128 KiB of its 384 KiB back to the shared heap.
+        fixes.push_back({0x800D3570u, 0x3C600006u, 0x3C600004u,
+                         "the graphics cache uses 256 KiB instead of 384 KiB to leave room for cutscenes"});
+    }
     if (id == "GEDE01") {
         // li r5,1 (OS_MESSAGE_BLOCK) before the callback's call of OSReceiveMessage.
         fixes.push_back({0x801EB0E8u, 0x38A00001u, 0x38A00000u,

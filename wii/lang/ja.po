@@ -3885,6 +3885,9 @@ msgstr "ゲームを準備できませんでした"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "WADの破損、SDカードの空き容量やロックを確認して、もう一度お試しください。詳細はsd:/riftwii/session.logにあります。"
 
+msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
+msgstr "Dolphinとlibogc // ゲームキューブのブロードバンドアダプタの動きを、LAN対戦のために参照しました。資料として読んだだけで、コードはコピーしていません。"
+
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "DolphinのESサービス（GPL-2.0-or-later）とwiibrew // 本体に書き込まず、IOSを使ってWADのタイトルキーを読み出すしくみを参照しました。コードやキーの値はコピーしていません。"
 
@@ -6191,3 +6194,90 @@ msgstr "Wiiメニューの効果音は、次にRiftWiiを起動したときか�
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから流れます。"
+
+msgid "Checking your network..."
+msgstr "ネットワークを確認中..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。"
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "「{1}」が見つかりませんでした。ホストのアドレスとインターネット接続を確認してください。"
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "LANプレイ用のUDPポート{1}を開けませんでした。もう一度お試しください。"
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "LANプレイ用のWiiネットワークサービスを開けませんでした。もう一度お試しください。"
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "LANプレイ用のネットワーク接続を開けませんでした。もう一度お試しください。"
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "LANプレイ用のネットワーク接続を準備できませんでした。もう一度お試しください。"
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "始める前に、LANプレイでホストのIPアドレスまたはホスト名を入力してください。"
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "始める前に、オプション > LANプレイでホストのIPアドレスまたはホスト名を入力してください。"
+
+msgid "Enter the host's IP address or name."
+msgstr "ホストのIPアドレスまたは名前を入力してください。"
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒に遊びます。"
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。"
+
+msgid "Host IP address or name"
+msgstr "ホストのIPアドレスまたは名前"
+
+msgid "Host over the internet"
+msgstr "インターネットでホスト"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "アドレスが無効です。IPアドレスまたは名前（必要なら :ポート）を入力してください。"
+
+msgid "Join over the internet"
+msgstr "インターネットで参加"
+
+msgid "Join: {1}"
+msgstr "参加: {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。"
+
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。"
+
+msgid "LAN play"
+msgstr "LANプレイ"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "ゲームキューブのLANゲームを遊びます：オフ、家庭内ネットワーク、またはインターネットでホスト・参加。"
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "ブロードバンドアダプタを使わず、1人または画面分割で遊びます。"
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "Wiiをネットワークに接続できませんでした。インターネット設定を確認して、もう一度お試しください。"
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "WiiがIPアドレスを取得できませんでした。ネットワーク接続を確認して、もう一度お試しください。"
+
+msgid "The host address is too long."
+msgstr "ホストのアドレスが長すぎます。"
+
+msgid "The port number must be between 1 and 65535."
+msgstr "ポート番号は1から65535の間で指定してください。"
+
+msgid "This network"
+msgstr "このネットワーク"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"

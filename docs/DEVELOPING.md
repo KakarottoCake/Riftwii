@@ -217,7 +217,12 @@ Two scripts on the card drive a run without hands on a controller:
   `discchange` (with a disc 2 beside the game: the blob stops the motor
   itself at the 1500th and 2200th pad reads, so a two-disc game's change
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
-  GameCube games") and `reset` (the blob presses Reset twice, the
+  GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
+  Broadband Adapter so a game sees one, and bridges Ethernet frames over
+  UDP port 53780 when Wi-Fi is up—falling back to stage 2 drop-only mode
+  if network setup fails; use `tools/gcnet_peer.py` on a PC on the same LAN,
+  optionally with `--echo-arp`, to inspect frames and test ARP replies) and
+  `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
   line of `sd:/riftwii/boot.log` lists the ones that are on. The test
   remote's results take the `projection_callers` words of the trace
@@ -234,12 +239,15 @@ Two scripts on the card drive a run without hands on a controller:
   runs the EXI hook trampolines and the DVDLow and load hook trampolines
   of `runtime/gc/gc_entry.S` and of its old copy in
   `tests/fixtures/gc-legacy/` with the same game registers (Unicorn); the
-  reset and exception (fatal) hooks are not covered. Both copies must
+  reset and exception (fatal) hooks are not covered. The current blob is
+  entered as a game enters it: its front set up as the loader does, at
+  MEM1's top, and its body run from a copy in MEM2. Both copies must
   make the same calls with the same arguments and
   leave the same stack and the same registers, except the scratch
-  registers the new trampolines use: r12 for the EXI hooks, r11, r12 and
-  CTR for the DVDLow and load hooks (all volatile in the PowerPC EABI, so
-  no caller relies on them). It is a manual check: it needs devkitPPC and
+  registers the new trampolines use: r12 and CTR for the EXI hooks (the
+  far jumps'), r11, r12 and CTR for the DVDLow and load hooks (all
+  volatile in the PowerPC EABI, and each hook is entered at a function's
+  first word, so no caller relies on them). It is a manual check: it needs devkitPPC and
   `pip install unicorn`, and neither ctest nor CI runs it.
 
   `py -3.13 tools/gc_io_emutest.py --devkitppc C:/devkitPro/devkitPPC`
