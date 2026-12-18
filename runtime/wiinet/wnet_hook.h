@@ -140,12 +140,25 @@ static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* 
 }
 
 /* A clock read with interrupts off that must stay real: the clock wrapper
- * (outer, the SDK's __OSGetSystemTime, which the alarm code calls), and the
- * plain read the wrapper makes next, which *inner marks. */
+ * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * alarm code calls), and the plain read the wrapper makes next, which *inner
+ * marks. */
 static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
     if (!outer && !*inner) return 0;
     *inner = outer;
     return 1;
+}
+
+/* The clock and disc-hold hooks that can actually run after installation,
+ * as the two policy bits every console must share. The alarm wrapper must
+ * install for clock release: without it the SDK's alarm reads the plain
+ * clock hook with interrupts off and would get shared netplay time. Holding
+ * disc reads also needs its ioctl hook, and a clock hook to release them. */
+static inline uint32_t wnet_effective_policy(uint32_t flags, int wrapper_installed, int hold_installed) {
+    uint32_t policy = flags & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!wrapper_installed) policy &= ~(RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!hold_installed) policy &= ~RT_WNET_FLAG_DI_HOLD;
+    return policy;
 }
 
 static inline int wnet_clock_read_updates(uint32_t* reads) {

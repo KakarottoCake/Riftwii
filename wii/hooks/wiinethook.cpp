@@ -1048,23 +1048,27 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         bool required;
         bool clock_release;
         bool hold_ioctl;
+        bool alarm_wrapper;
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
     } sites[9] = {
-        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, 0, 1},
-        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, 0, 1},
+        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, 0, 1},
+        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
+         false, 0, 1},
+        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, true,
          0, 1},
-        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, 0, 1},
-        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, 0, 1},
+        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, false,
+         0, 1},
         {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime",
-         false, true, false, 0, 1},
-        {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false, 0,
-         1},
-        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, 0, 1},
+         false, true, false, false, 0, 1},
+        {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false,
+         false, 0, 1},
+        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, false,
+         0, 1},
         {hook.async_end, h.hook_asyncend, h.replay_asyncend, h.continue_asyncend, "FunctionAsyncExecutor::isEnd", false,
-         false, false, 0, 1},
+         false, false, false, 0, 1},
     };
 
     for (Site& s : sites) {
@@ -1109,8 +1113,16 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     unsigned veneers = 0;
     const unsigned initial_hooks = ledger.hook_count;
     unsigned clock_hooks = 0, ioctl_hooks = 0;
+    bool wrapper_installed = false;
     for (Site& s : sites) {
         if (s.function == 0) continue;
+        /* The alarm wrapper (OSGetTime) must go in for any clock release
+         * hook: without it __OSGetSystemTime alone answers the alarm's
+         * interrupts-off read with shared time. */
+        if (s.clock_release && !s.alarm_wrapper && !wrapper_installed) {
+            s.function = 0;
+            continue;
+        }
         /* Hold disc reads only when a clock release hook goes in too: the
          * ioctl hook alone would keep reads the game never gets back. */
         if (s.hold_ioctl && clock_hooks == 0) {
@@ -1148,7 +1160,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             continue;
         }
         s.branch = branch;
-        if (s.clock_release) ++clock_hooks;
+        if (s.clock_release) {
+            ++clock_hooks;
+            if (s.alarm_wrapper) wrapper_installed = true;
+        }
         if (s.hold_ioctl) ++ioctl_hooks;
     }
     // Publish only after both required branches and ledger entries fit.
@@ -1159,15 +1174,28 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         store_words(s.function, &s.branch, 1);
         sync_code(s.function & ~31u, 32);
     }
-    // The hold decision made while planning is only valid when both the
-    // ioctl interception and a clock release hook are actually installed.
+    // The hold and clock decisions made while planning are only valid when
+    // the hooks they rely on are actually installed. A missing alarm wrapper
+    // also turns the shared clock off: its plain read would otherwise see
+    // shared time with interrupts off.
     rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(hook.code_base + h.context_offset);
-    const bool hold_hooks = clock_hooks > 0 && ioctl_hooks > 0;
-    if (!hold_hooks && (ctx->flags & RT_WNET_FLAG_DI_HOLD) != 0u) {
-        ctx->flags &= ~RT_WNET_FLAG_DI_HOLD;
+    const bool had_clock = (ctx->flags & RT_WNET_FLAG_CLOCK) != 0u;
+    const bool had_hold = (ctx->flags & RT_WNET_FLAG_DI_HOLD) != 0u;
+    const std::uint32_t policy =
+        wnet_effective_policy(ctx->flags, wrapper_installed ? 1 : 0, ioctl_hooks > 0 ? 1 : 0);
+    if ((ctx->flags & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD)) != policy) {
+        ctx->flags = (ctx->flags & ~(RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD)) | policy;
         DCFlushRange(ctx, RT_WNET_CONTEXT_BYTES);
+    }
+    if (had_clock && (policy & RT_WNET_FLAG_CLOCK) == 0u) {
+        logf("Wii netplay: clock sync is off: the game's OSGetTime alarm wrapper could not be hooked, so an "
+             "alarm read could have used shared time.\n");
+    }
+    if (had_hold && (policy & RT_WNET_FLAG_DI_HOLD) == 0u) {
         if (ioctl_hooks == 0)
             logf("Wii netplay: disc read holding is off: IOS_IoctlAsync could not be hooked.\n");
+        else if (!wrapper_installed)
+            logf("Wii netplay: disc read holding is off: the real-time alarm clock wrapper could not be hooked.\n");
         else
             logf("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
     }

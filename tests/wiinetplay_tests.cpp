@@ -72,6 +72,15 @@ void test_clock_alarm_read() {
     assert(wnet_clock_alarm_read(&inner, 0u) && inner == 0u);
     assert(!wnet_clock_alarm_read(&inner, 0u));
     assert(wnet_clock_alarm_read(&inner, 1u) && wnet_clock_alarm_read(&inner, 1u) && inner == 1u);
+
+    // Clock release and disc holding need the alarm wrapper; holding also
+    // needs its ioctl hook. A console without them falls back to both off.
+    const uint32_t both = RT_WNET_FLAG_ACTIVE | RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD;
+    assert(wnet_effective_policy(both, 1, 1) == (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD));
+    assert(wnet_effective_policy(both, 1, 0) == RT_WNET_FLAG_CLOCK);
+    assert(wnet_effective_policy(both, 0, 1) == 0u);
+    assert(wnet_effective_policy(both, 0, 0) == 0u);
+    assert(wnet_effective_policy(RT_WNET_FLAG_ACTIVE, 1, 1) == 0u);
 }
 
 // A busy wait on the clock makes an update after a fixed number of reads
