@@ -420,6 +420,9 @@ static uint32_t OpenMapping(uint16_t port, char* external, uint32_t capacity) {
         return 0;
     }
     const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
+    // Said in the log as the launch says it: a room that shows "Home network
+    // only" otherwise leaves no trace of why the router didn't open the port.
+    log_port_map("Netplay room", result, port);
     if (!result.mapped) {
         (void)port_claims.mapping_closed(ticket);
         return 0;
