@@ -295,6 +295,10 @@ struct rt_wnet_state {
     uint32_t async_local;
     struct wnet_ckpt previous_local_ckpt;
     struct wnet_ckpt next_peer_ckpt;
+    /* The game's WPAD connect and extension callbacks for a guest's own
+     * physical channels, saved when netplay mutes their native events. */
+    uint32_t native_connect_cb[WNET_MAX_SEATS];
+    uint32_t native_ext_cb[WNET_MAX_SEATS];
     /* Filled by the loader from the final disc file table. Keep this last. */
     uint32_t music_count;
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
