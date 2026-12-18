@@ -396,4 +396,17 @@ bool PluginPortClaims::port_bound(std::uint16_t port) const {
     return false;
 }
 
+std::uint32_t PluginPortClaims::mapping_opened(std::uint16_t port) {
+    if (ticket_ != 0 || !port_bound(port)) return 0;
+    ticket_ = next_ticket_++;
+    if (next_ticket_ == 0) next_ticket_ = 1;
+    return ticket_;
+}
+
+bool PluginPortClaims::mapping_closed(std::uint32_t ticket) {
+    if (ticket == 0 || ticket != ticket_) return false;
+    ticket_ = 0;
+    return true;
+}
+
 }  // namespace riftwii

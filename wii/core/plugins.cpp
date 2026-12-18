@@ -410,16 +410,26 @@ static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* da
 
 static PortMap lobby_mapping;
 
-static void OpenMapping(uint16_t port, char* external, uint32_t capacity) {
-    if (!port_claims.port_bound(port)) return;
+static uint32_t OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    const uint32_t ticket = port_claims.mapping_opened(port);
+    if (ticket == 0) return 0;
     in_addr local{}, mask{}, gateway{};
-    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) return;
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
     const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
-    if (result.mapped && result.address_class == gcrouter::AddressClass::Public)
+    if (!result.mapped) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
+    if (result.address_class == gcrouter::AddressClass::Public)
         std::snprintf(external, capacity, "%s", result.external_ip.c_str());
+    return ticket;
 }
 
-static void CloseMapping(uint32_t handoff) {
+static void CloseMapping(uint32_t ticket, uint32_t handoff) {
+    if (!port_claims.mapping_closed(ticket)) return;
     if (handoff) lobby_mapping.detach();
     else lobby_mapping.close();
 }

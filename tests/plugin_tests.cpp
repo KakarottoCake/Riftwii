@@ -946,19 +946,35 @@ static void TestMp3PluginInterface() {
     EXPECT_EQ(rwp_mp3_scale_sample(static_cast<std::int32_t>(0x80000000u)), -32768); // INT32_MIN clips cleanly
 }
 
-// The plugin host's UDP sockets: only a port an open plugin socket is bound
-// to can be asked of the router (CodeRabbit's host-table forwarding finding).
+// The plugin host's UDP sockets and mapping ticket: only a port an open
+// plugin socket is bound to can be opened, opening returns a ticket, and
+// only that ticket closes or detaches the claim (CodeRabbit's host-table
+// isolation findings).
 static void TestPortClaims() {
     riftwii::PluginPortClaims claims;
     EXPECT_FALSE(claims.port_bound(53790));
     EXPECT_FALSE(claims.port_bound(0));
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);
     EXPECT_FALSE(claims.socket_opened(-1, 53790));
     EXPECT_FALSE(claims.socket_opened(7, 0));
     EXPECT_TRUE(claims.socket_opened(7, 53790));
     EXPECT_TRUE(claims.port_bound(53790));
     EXPECT_FALSE(claims.port_bound(53791));
+    EXPECT_EQ(claims.mapping_opened(53791), 0u);  // no socket on that port
+    const std::uint32_t ticket = claims.mapping_opened(53790);
+    EXPECT_TRUE(ticket != 0u);
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);  // one claim at a time
+    EXPECT_FALSE(claims.mapping_closed(0));
+    EXPECT_FALSE(claims.mapping_closed(ticket + 1));
+    EXPECT_FALSE(claims.mapping_closed(12345));
+    EXPECT_TRUE(claims.mapping_closed(ticket));
+    EXPECT_FALSE(claims.mapping_closed(ticket));  // a closed ticket does not work again
+    const std::uint32_t second = claims.mapping_opened(53790);
+    EXPECT_TRUE(second != 0u && second != ticket);
+    EXPECT_TRUE(claims.mapping_closed(second));
     claims.socket_closed(7);
     EXPECT_FALSE(claims.port_bound(53790));
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);
     claims.socket_closed(7);  // closing again is harmless
     // The table fits the room's main socket and discovery socket.
     for (int s = 0; s < static_cast<int>(riftwii::PluginPortClaims::kMaxSockets); ++s)

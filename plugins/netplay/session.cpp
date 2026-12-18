@@ -44,10 +44,14 @@ void network(void* arg) {
 
 void map_port(void* arg) {
     auto& session = *static_cast<Session*>(arg);
-    host().port_open_upnp(session.port, session.external, sizeof(session.external));
+    session.map_ticket = host().port_open_upnp(session.port, session.external, sizeof(session.external));
 }
 
-void unmap_port(void*) { host().port_close_upnp(0); }
+void unmap_port(void* arg) {
+    auto& session = *static_cast<Session*>(arg);
+    host().port_close_upnp(session.map_ticket, 0);
+    session.map_ticket = 0;
+}
 
 }  // namespace
 
@@ -123,6 +127,7 @@ bool Session::open(bool create, bool watch) {
         room.roster.session = self.token;
         room.roster.type = Type::Roster;
         external[0] = 0;
+        map_ticket = 0;
         mapped = host().background_start(map_port, this) == 0;
         published.clear();
         codes.publish({self.ip.get(), port}, published);
@@ -394,8 +399,12 @@ void Session::leave(bool launch) {
     socket = discovery = -1;
     if (mapped) {
         wait();
-        if (launch) host().port_close_upnp(1);
-        else if (host().background_start(unmap_port, nullptr) == 0) wait();
+        if (launch) {
+            host().port_close_upnp(map_ticket, 1);
+            map_ticket = 0;
+        } else if (host().background_start(unmap_port, this) == 0) {
+            wait();
+        }
         mapped = false;
     }
     attempt = 0;
