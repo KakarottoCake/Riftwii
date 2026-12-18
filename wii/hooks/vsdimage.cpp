@@ -32,7 +32,6 @@ struct Part {
     FILE* file = nullptr;
 };
 std::string g_name;
-std::string g_location;  // where the mounted image was found
 std::vector<Part> g_parts;
 std::uint64_t g_size = 0;
 int g_mounts = 0;
@@ -93,7 +92,6 @@ void close_image() {
         if (part.file) std::fclose(part.file);
     g_parts.clear();
     g_name.clear();
-    g_location.clear();
     g_size = 0;
 }
 
@@ -186,8 +184,9 @@ std::string VsdImageLocation(const std::string& name) {
     return "";
 }
 
-bool VsdImageStamp(const VsdImageFile& image, std::string& stamp) {
+bool VsdImageStamp(const VsdImageFile& image, std::string& stamp, std::vector<std::string>* files) {
     stamp.clear();
+    if (files) files->clear();
     const std::size_t slash = image.location.rfind('/');
     if (image.location.compare(0, 4, "sd:/") != 0 || slash == std::string::npos) return false;
     const std::vector<Part> parts = parts_in(image.location.substr(0, slash + 1), image.name);
@@ -198,6 +197,7 @@ bool VsdImageStamp(const VsdImageFile& image, std::string& stamp) {
         if (!stamp.empty()) stamp += ',';
         stamp += vsd_build_cache_file_stamp(static_cast<unsigned long long>(st.st_size),
                                             static_cast<unsigned long long>(st.st_mtime));
+        if (files) files->push_back(part.path);
     }
     return true;
 }
@@ -216,13 +216,12 @@ VsdMount::VsdMount(const std::string& name) {
         if (strcasecmp(g_name.c_str(), name.c_str()) != 0) return;  // another image is mounted
         ++g_mounts;
         ok_ = true;
-        location_ = g_location;
+        for (const Part& part : g_parts) files_.push_back(part.path);
         return;
     }
     const std::string where = VsdImageLocation(name);
     if (where.empty()) return;
     g_name = name;
-    g_location = where;
     g_parts = parts_in(where.substr(0, where.rfind('/') + 1), name);
     for (Part& part : g_parts) {
         if (part.path.compare(0, 4, "sd:/") == 0 && !(part.file = std::fopen(part.path.c_str(), "rb"))) {
@@ -238,7 +237,7 @@ VsdMount::VsdMount(const std::string& name) {
     }
     ++g_mounts;
     ok_ = true;
-    location_ = where;
+    for (const Part& part : g_parts) files_.push_back(part.path);
 }
 
 VsdMount::~VsdMount() {
