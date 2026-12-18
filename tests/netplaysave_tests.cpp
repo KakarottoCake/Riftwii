@@ -639,6 +639,208 @@ void test_copy_and_new_offer() {
     assert(!sender.next(offset));
 }
 
+// What NetSaveHostRun asks to send, in order.
+struct FakeOutbox final : NetSaveHostRun::Outbox {
+    struct Sent {
+        char kind;  // 'o' offer, 'c' chunk, 'd' dropped
+        unsigned peer;
+        std::uint32_t offset;
+    };
+    std::vector<Sent> sent;
+    void offer(unsigned peer) override { sent.push_back({'o', peer, 0}); }
+    void chunk(unsigned peer, std::uint32_t offset) override { sent.push_back({'c', peer, offset}); }
+    void dropped(unsigned peer) override { sent.push_back({'d', peer, 0}); }
+    unsigned count(char kind, unsigned peer) const {
+        unsigned n = 0;
+        for (const Sent& s : sent) n += s.kind == kind && s.peer == peer;
+        return n;
+    }
+};
+
+// The host's timing on a made-up clock of 1,000 ticks a second.
+void test_host_run() {
+    constexpr std::uint32_t kSec = 1000;
+    const std::uint32_t size = static_cast<std::uint32_t>(kNetSaveChunkBytes * 40);
+    using State = NetSaveHostRun::State;
+
+    // Offers go at once, then every tenth of a second, until it answers.
+    {
+        NetSaveHostRun run(size, 1, 0, kSec);
+        FakeOutbox out;
+        assert(run.step(0, out) == State::Sending && out.count('o', 0) == 1);
+        assert(run.step(50, out) == State::Sending && out.count('o', 0) == 1);
+        assert(run.step(100, out) == State::Sending && out.count('o', 0) == 2);
+        // A guest that never answers fails the launch after 30 seconds, not before.
+        assert(run.step(29999, out) == State::Sending);
+        assert(run.step(30000, out) == State::Failed);
+    }
+    // The clock wrapping around changes nothing.
+    {
+        const std::uint32_t start = 0xFFFFFF00u;
+        NetSaveHostRun run(size, 1, start, kSec);
+        FakeOutbox out;
+        assert(run.step(start, out) == State::Sending && out.count('o', 0) == 1);
+        assert(run.step(start + 29999u, out) == State::Sending);
+        assert(run.step(start + 30000u, out) == State::Failed);
+    }
+    // A window of chunks once it answers; the same chunks again after a
+    // quarter second with no progress.
+    {
+        NetSaveHostRun run(size, 1, 0, kSec);
+        FakeOutbox out;
+        run.step(0, out);
+        assert(!run.status(0, 0, 10));
+        run.step(10, out);
+        assert(out.count('c', 0) == NetSaveSender::kWindow);
+        run.step(200, out);
+        assert(out.count('c', 0) == NetSaveSender::kWindow);  // nothing new yet
+        run.step(260, out);
+        assert(out.count('c', 0) == 2 * NetSaveSender::kWindow && out.sent.back().kind == 'c');
+        assert(out.sent[out.sent.size() - NetSaveSender::kWindow].offset == 0);  // from the start again
+        assert(run.status(0, size, 300));  // it has it all now
+        assert(run.step(300, out) == State::Done);
+    }
+    // A guest's last status read just as its time runs out still counts:
+    // the hook feeds statuses before step().
+    {
+        NetSaveHostRun run(size, 1, 0, kSec);
+        FakeOutbox out;
+        run.step(0, out);
+        run.status(0, 0, 0);
+        assert(run.status(0, size, 30000));
+        assert(run.step(30000, out) == State::Done);
+    }
+    // A watcher that stops answering is dropped; the guest that has the save
+    // is told the host is still here once a second meanwhile.
+    {
+        NetSaveHostRun run(size, 3, 0, kSec);
+        FakeOutbox out;
+        run.step(0, out);
+        run.status(0, 0, 0);
+        assert(run.status(0, size, 0));
+        run.status(1, 0, 0);  // watcher 1 answers and keeps getting it
+        unsigned keep_alive = out.count('o', 0);
+        for (std::uint32_t t = 10; t <= 3000; t += 10) {
+            if (t % 500 == 0) run.status(1, (t / 500) * kNetSaveChunkBytes, t);
+            assert(run.step(t, out) == State::Sending);
+        }
+        assert(out.count('o', 0) - keep_alive == 3);
+        // Watcher 2 never answered: dropped at 30 seconds. Watcher 1 then
+        // finishes, and the transfer is done without watcher 2.
+        assert(run.step(29999, out) == State::Sending && !run.dropped(2));
+        run.status(1, 7 * kNetSaveChunkBytes, 29999);
+        assert(run.step(30000, out) == State::Sending && run.dropped(2) && out.count('d', 2) == 1);
+        assert(run.status(1, size, 30100));
+        assert(run.step(30100, out) == State::Done);
+        assert(!run.dropped(0) && !run.dropped(1));
+        // A dropped watcher's late status changes nothing.
+        assert(!run.status(2, size, 30200));
+    }
+}
+
+// A guest's timing on the same made-up clock.
+void test_guest_run() {
+    constexpr std::uint32_t kSec = 1000;
+    using State = NetSaveGuestRun::State;
+    using End = NetSaveGuestRun::End;
+    const std::vector<std::uint8_t> bundle = big_save(3000, 7);
+    const std::uint32_t print = net_save_print(bundle);
+    const auto size = static_cast<std::uint32_t>(bundle.size());
+    std::vector<std::uint8_t> buffer;
+    auto message = [&](NetSaveMsg kind, std::uint32_t with_print) {
+        NetSaveXfer m;
+        m.kind = kind;
+        m.print = with_print;
+        m.size = size;
+        return m;
+    };
+    // Takes every chunk at time `now`, so the save is complete.
+    auto send_all = [&](NetSaveGuestRun& run, std::uint32_t now) {
+        std::string why;
+        NetSaveReceiver::Step last = NetSaveReceiver::Step::Nothing;
+        for (std::uint32_t offset = 0; offset < size; offset += kNetSaveChunkBytes)
+            last = run.take(wire(net_save_chunk(bundle, print, offset), buffer), now, why);
+        assert(last == NetSaveReceiver::Step::Complete);
+    };
+    std::string why;
+
+    // No offer: the launch fails after 30 seconds, saying so.
+    {
+        NetSaveGuestRun run(0, kSec);
+        assert(run.check(29999, why) == State::Waiting);
+        assert(run.check(30000, why) == State::Failed && why.find("didn't offer") != std::string::npos);
+    }
+    // An offer and then nothing: the wait counts from the offer.
+    {
+        NetSaveGuestRun run(0, kSec);
+        assert(run.take(wire(message(NetSaveMsg::Offer, print), buffer), 20000, why) ==
+               NetSaveReceiver::Step::Offered);
+        assert(run.check(49999, why) == State::Waiting);
+        assert(run.check(50000, why) == State::Failed && why.find("stopped sending") != std::string::npos);
+    }
+    // The save, then Done.
+    {
+        NetSaveGuestRun run(0, kSec);
+        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        send_all(run, 20);
+        assert(run.check(20, why) == State::Waiting);  // the host may still be sending to a watcher
+        run.take(wire(message(NetSaveMsg::Done, print), buffer), 30, why);
+        assert(run.check(30, why) == State::Done && run.end() == End::Done);
+    }
+    // Every Done lost: the host's setup check lets it go on, but only once
+    // it has the save.
+    {
+        NetSaveGuestRun run(0, kSec);
+        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        run.host_moved_on();
+        assert(run.check(10, why) == State::Waiting);
+        send_all(run, 20);
+        run.host_moved_on();
+        assert(run.check(20, why) == State::Done && run.end() == End::MovedOn);
+    }
+    // The host's offers once a second keep it waiting past 35 seconds while
+    // a slow watcher is served; a host quiet for 35 seconds is gone on
+    // without.
+    {
+        NetSaveGuestRun run(0, kSec);
+        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        send_all(run, 20);
+        std::uint32_t t = 20;
+        for (; t <= 100000; t += 1000) {
+            run.take(wire(message(NetSaveMsg::Offer, print), buffer), t, why);
+            assert(run.check(t, why) == State::Waiting);
+        }
+        const std::uint32_t last = t - 1000;
+        assert(run.check(last + 34999, why) == State::Waiting);
+        assert(run.check(last + 35000, why) == State::Done && run.end() == End::Quiet);
+    }
+    // A new offer after the save came (the host started again) starts the
+    // wait over: no going on with the old save.
+    {
+        NetSaveGuestRun run(0, kSec);
+        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        send_all(run, 20);
+        assert(run.take(wire(message(NetSaveMsg::Offer, print + 1), buffer), 1000, why) ==
+               NetSaveReceiver::Step::Offered);
+        assert(!run.receiver().complete());
+        assert(run.check(30999, why) == State::Waiting);
+        assert(run.check(31000, why) == State::Failed);
+    }
+    // Statuses: not before an offer, then every 50 ms or every four chunks,
+    // and at once at the end.
+    {
+        NetSaveGuestRun run(0, kSec);
+        assert(!run.status_due(100));
+        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 100, why);
+        assert(run.status_due(100));  // 100 ms since it started
+        assert(!run.status_due(120));
+        assert(run.status_due(150));
+        send_all(run, 160);  // three chunks in: the end
+        assert(run.status_due(160));
+        assert(!run.status_due(170));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -653,6 +855,8 @@ int main() {
     test_messages();
     test_transfer();
     test_copy_and_new_offer();
+    test_host_run();
+    test_guest_run();
     std::puts("netplaysave tests passed");
     return 0;
 }

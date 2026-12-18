@@ -448,4 +448,107 @@ bool NetSaveSender::next(std::uint32_t& offset) {
     return true;
 }
 
+NetSaveHostRun::NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec)
+    : count_(peers < kNetSaveMaxPeers ? peers : kNetSaveMaxPeers), tps_(ticks_per_sec) {
+    for (unsigned i = 0; i < count_; ++i) {
+        peers_[i].sender = NetSaveSender(size);
+        peers_[i].offer_at = now - tps_;  // the first offer goes at once
+        peers_[i].resend_at = now;
+        peers_[i].progress_at = now;
+    }
+}
+
+bool NetSaveHostRun::status(unsigned peer, std::uint32_t offset, std::uint32_t now) {
+    if (peer >= count_ || peers_[peer].dropped) return false;
+    Peer& p = peers_[peer];
+    const bool was_complete = p.sender.complete();
+    if (p.sender.status(offset)) p.progress_at = now;
+    return !was_complete && p.sender.complete();
+}
+
+NetSaveHostRun::State NetSaveHostRun::step(std::uint32_t now, Outbox& out) {
+    bool all = true;
+    for (unsigned i = 0; i < count_; ++i) {
+        Peer& p = peers_[i];
+        if (p.dropped) continue;
+        if (p.sender.complete()) {
+            // It waits for Done while the others still get theirs: the
+            // offer, once a second, tells it the host is still here.
+            if (passed(now, p.offer_at, tps_)) {
+                out.offer(i);
+                p.offer_at = now;
+            }
+            continue;
+        }
+        all = false;
+        if (passed(now, p.progress_at, kNetSaveStallSeconds * tps_)) {
+            if (i == 0) return State::Failed;
+            p.dropped = true;
+            out.dropped(i);
+            continue;
+        }
+        if (!p.sender.heard()) {
+            if (passed(now, p.offer_at, tps_ / 10u)) {
+                out.offer(i);
+                p.offer_at = now;
+            }
+            continue;
+        }
+        // No progress for a quarter second: what was on its way is lost (a
+        // receiver missing one chunk keeps sending the same status).
+        if (passed(now, p.progress_at, tps_ / 4u) && passed(now, p.resend_at, tps_ / 4u)) {
+            p.sender.resend();
+            p.resend_at = now;
+        }
+        std::uint32_t offset = 0;
+        while (p.sender.next(offset)) out.chunk(i, offset);
+    }
+    return all ? State::Done : State::Sending;
+}
+
+NetSaveGuestRun::NetSaveGuestRun(std::uint32_t now, std::uint32_t ticks_per_sec)
+    : tps_(ticks_per_sec), progress_at_(now), host_at_(now), status_at_(now) {}
+
+NetSaveReceiver::Step NetSaveGuestRun::take(const NetSaveXfer& message, std::uint32_t now, std::string& why) {
+    host_at_ = now;
+    const NetSaveReceiver::Step step = receiver_.take(message, why);
+    if (step == NetSaveReceiver::Step::Offered) {
+        // Another save (the host started again): the wait starts over.
+        progress_at_ = now;
+        moved_on_ = false;
+        status_offset_ = 0;
+    }
+    if (step == NetSaveReceiver::Step::Took || step == NetSaveReceiver::Step::Complete) progress_at_ = now;
+    return step;
+}
+
+bool NetSaveGuestRun::status_due(std::uint32_t now) {
+    if (!receiver_.offered()) return false;
+    const std::uint32_t got = receiver_.received();
+    const bool due = passed(now, status_at_, tps_ / 20u) || got - status_offset_ >= 4u * kNetSaveChunkBytes ||
+                     (receiver_.complete() && status_offset_ != got);
+    if (!due) return false;
+    status_at_ = now;
+    status_offset_ = got;
+    return true;
+}
+
+NetSaveGuestRun::State NetSaveGuestRun::check(std::uint32_t now, std::string& why) {
+    if (receiver_.complete()) {
+        // The host's Done comes once every console has the save; until then
+        // it repeats its offer here each second. Only a host quiet for
+        // longer than it would wait for a stalled watcher is gone on
+        // without.
+        if (receiver_.done()) end_ = End::Done;
+        else if (moved_on_) end_ = End::MovedOn;
+        else if (passed(now, host_at_, (kNetSaveStallSeconds + 5u) * tps_)) end_ = End::Quiet;
+        return end_ == End::None ? State::Waiting : State::Done;
+    }
+    if (passed(now, progress_at_, kNetSaveStallSeconds * tps_)) {
+        why = receiver_.offered() ? "the host stopped sending its save." : "the host didn't offer its save.";
+        return State::Failed;
+    }
+    return State::Waiting;
+}
+
 }  // namespace riftwii

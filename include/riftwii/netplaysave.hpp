@@ -243,4 +243,107 @@ private:
     bool heard_ = false;
 };
 
+// The transfer's timing, apart from the socket, so the host tests can run
+// it on a made-up clock (tests/netplaysave_tests.cpp). The hook
+// (wii/hooks/wiinethook.cpp) reads the socket, feeds in the clock and what
+// came, and sends what these ask for. Times are in ticks of the console's
+// clock, `ticks_per_sec` to the second; differences wrap like the clock.
+
+// How long a console may go with no progress before it's given up on: as
+// long as the netplay setup's own wait.
+constexpr std::uint32_t kNetSaveStallSeconds = 30;
+// The guest and at most two watchers.
+constexpr unsigned kNetSaveMaxPeers = 3;
+
+// The host's side, for every console at once: peer 0 is the guest, the
+// others are watchers.
+class NetSaveHostRun {
+public:
+    // What step() asks the hook to send.
+    class Outbox {
+    public:
+        virtual void offer(unsigned peer) = 0;
+        virtual void chunk(unsigned peer, std::uint32_t offset) = 0;
+        // A watcher that stopped answering, left out from here on.
+        virtual void dropped(unsigned peer) { (void)peer; }
+
+    protected:
+        ~Outbox() = default;
+    };
+    enum class State {
+        Sending,
+        Done,    // every console left has the save: the hook sends Done
+        Failed,  // the guest stopped answering
+    };
+    NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec);
+    // A status from `peer`: true when that console has just got the whole
+    // save. The hook feeds every status that came before calling step(),
+    // so one that is waiting isn't taken for silence.
+    bool status(unsigned peer, std::uint32_t offset, std::uint32_t now);
+    State step(std::uint32_t now, Outbox& out);
+    bool dropped(unsigned peer) const { return peer < count_ && peers_[peer].dropped; }
+    unsigned peers() const { return count_; }
+
+private:
+    struct Peer {
+        NetSaveSender sender{0};
+        bool dropped = false;
+        std::uint32_t offer_at = 0;     // the last offer (or, once it has the save, the last keep-alive)
+        std::uint32_t resend_at = 0;    // the last resend
+        std::uint32_t progress_at = 0;  // the last status that was news
+    };
+    bool passed(std::uint32_t now, std::uint32_t then, std::uint32_t ticks) const {
+        return static_cast<std::uint32_t>(now - then) >= ticks;
+    }
+
+    Peer peers_[kNetSaveMaxPeers];
+    unsigned count_;
+    std::uint32_t tps_;
+};
+
+// A guest's or watcher's side.
+class NetSaveGuestRun {
+public:
+    enum class State {
+        Waiting,
+        Done,    // it has the save and may go on (end() says why)
+        Failed,  // `why` says why
+    };
+    enum class End {
+        None,
+        Done,     // the host's Done came
+        MovedOn,  // every Done was lost, but the host's setup check came
+        Quiet,    // the host went quiet for longer than it waits for anyone
+    };
+    NetSaveGuestRun(std::uint32_t now, std::uint32_t ticks_per_sec);
+    // A transfer message from the host.
+    NetSaveReceiver::Step take(const NetSaveXfer& message, std::uint32_t now, std::string& why);
+    // The host's setup check came: it sends that only once every console
+    // has the save, so one that has it goes on.
+    void host_moved_on() {
+        if (receiver_.complete()) moved_on_ = true;
+    }
+    // Whether to send a status now (it then counts as sent): every 50 ms,
+    // and at once every four chunks or at the end, so the host's window
+    // keeps moving.
+    bool status_due(std::uint32_t now);
+    State check(std::uint32_t now, std::string& why);
+    End end() const { return end_; }
+    NetSaveReceiver& receiver() { return receiver_; }
+
+private:
+    bool passed(std::uint32_t now, std::uint32_t then, std::uint32_t ticks) const {
+        return static_cast<std::uint32_t>(now - then) >= ticks;
+    }
+
+    NetSaveReceiver receiver_;
+    std::uint32_t tps_;
+    std::uint32_t progress_at_;  // the offer, or the last chunk that was news
+    std::uint32_t host_at_;      // the host's last transfer message
+    std::uint32_t status_at_;
+    std::uint32_t status_offset_ = 0;
+    bool moved_on_ = false;
+    End end_ = End::None;
+};
+
 }  // namespace riftwii
