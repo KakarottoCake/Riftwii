@@ -44,31 +44,6 @@ void test_agreed_reads() {
 
 // A background job is done only at the update both consoles' marks agree on;
 // a freed slot isn't taken again while the agreed marks still show it.
-// Super Mario Galaxy's (USA) FunctionAsyncExecutor::isEnd, as loaded at
-// 0x80399280: found by its pattern; a different mutex address on the unlock,
-// or a changed word, is not it.
-void test_async_exec_is_end_search() {
-    static const uint32_t kG1[] = {
-        0x9421ffe0u, 0x7c0802a6u, 0x90010024u, 0x39610020u, 0x4817e2a9u, 0x3ca0805fu, 0x7c7e1b78u, 0x7c9d2378u,
-        0x38656998u, 0x481101c9u, 0x801e040cu, 0x3bfe000cu, 0x5400103au, 0x7c7e0214u, 0x3bc3000cu, 0x48000008u,
-        0x3bff0004u, 0x7c1ff040u, 0x41820020u, 0x807f0000u, 0x7fa4eb78u, 0x80630008u, 0x480641c5u, 0x7c600034u,
-        0x5400d97fu, 0x4182ffdcu, 0x3c60805fu, 0x83df0000u, 0x38636998u, 0x48110255u, 0x887e000cu, 0x39610020u,
-        0x4817e285u, 0x80010024u, 0x7c0803a6u, 0x38210020u, 0x4e800020u};
-    const uint32_t base = 0x80399200u;
-    std::vector<uint8_t> code(0x200, 0);
-    auto put = [&](uint32_t off, uint32_t w) {
-        code[off] = uint8_t(w >> 24); code[off + 1] = uint8_t(w >> 16); code[off + 2] = uint8_t(w >> 8); code[off + 3] = uint8_t(w);
-    };
-    for (uint32_t i = 0; i < sizeof(kG1) / 4u; ++i) put(0x80u + i * 4u, kG1[i]);
-    std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
-    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0x80399280u);
-    put(0x80u + 28u * 4u, 0x38636990u); /* unlock loads another global */
-    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0u);
-    put(0x80u + 28u * 4u, 0x38636998u);
-    put(0x80u + 10u * 4u, 0x801e0410u); /* another count offset */
-    assert(riftwii::find_wiinet_game_symbols(text, text, base).async_exec_is_end == 0u);
-}
-
 void test_async_answer() {
     uint32_t names[WNET_ASYNC_SLOTS] = {};
     uint32_t local = 0;
@@ -85,6 +60,24 @@ void test_async_answer() {
     assert(wnet_async_answer(names, &local, 0u, 1, 0u) && !wnet_async_answer(names, &local, 0u, 0, 0u));
     for (uint32_t i = 0; i < WNET_ASYNC_SLOTS; ++i) names[i] = 0x80800000u + i * 4u;
     assert(!wnet_async_answer(names, &local, 0x80900000u, 1, 0xFFu));  /* no free slot: wait */
+
+    // A watcher that sees the players' agreement before its own job ends
+    // keeps it: when the players clear their marks, its later local finish
+    // still answers yes. A ready job still answers yes immediately.
+    uint32_t watch_names[WNET_ASYNC_SLOTS] = {};
+    uint32_t watch_local = 0;
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 0u) &&
+           watch_names[0] == a && watch_local == 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 1u) &&
+           watch_names[0] == a && ((watch_local >> WNET_ASYNC_WATCH_SHIFT) & 1u) != 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 0u) &&
+           watch_names[0] == a);
+    assert(wnet_async_answer_watch(watch_names, &watch_local, a, 1, 0u) &&
+           watch_names[0] == 0u && watch_local == 0u);
+    assert(!wnet_async_answer_watch(watch_names, &watch_local, b, 1, 0u) &&
+           watch_names[0] == b && (watch_local & 1u) != 0u);
+    assert(wnet_async_answer_watch(watch_names, &watch_local, b, 1, 1u) &&
+           watch_names[0] == 0u && watch_local == 0u);
 }
 
 // With interrupts off, the clock wrapper (the alarm code's read) and the plain
@@ -97,6 +90,15 @@ void test_clock_alarm_read() {
     assert(wnet_clock_alarm_read(&inner, 0u) && inner == 0u);
     assert(!wnet_clock_alarm_read(&inner, 0u));
     assert(wnet_clock_alarm_read(&inner, 1u) && wnet_clock_alarm_read(&inner, 1u) && inner == 1u);
+
+    // Clock release and disc holding need the alarm wrapper; holding also
+    // needs its ioctl hook. A console without them falls back to both off.
+    const uint32_t both = RT_WNET_FLAG_ACTIVE | RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD;
+    assert(wnet_effective_policy(both, 1, 1) == (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD));
+    assert(wnet_effective_policy(both, 1, 0) == RT_WNET_FLAG_CLOCK);
+    assert(wnet_effective_policy(both, 0, 1) == 0u);
+    assert(wnet_effective_policy(both, 0, 0) == 0u);
+    assert(wnet_effective_policy(RT_WNET_FLAG_ACTIVE, 1, 1) == 0u);
 }
 
 // A busy wait on the clock makes an update after a fixed number of reads
@@ -801,6 +803,39 @@ void test_finder_patterns() {
     assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
+void test_async_end_finder() {
+    /* The background-job check's shape with made-up offsets, addresses and
+     * call targets: the finder must ignore those and keep the rest. */
+    const std::uint32_t shape[] = {
+        0x9421FFD0u, 0x7C0802A6u, 0x90010034u, 0x39610030u, 0x48123455u, 0x3CA08012u, 0x7C7E1B78u,
+        0x7C9D2378u, 0x38651230u, 0x48100011u, 0x801E0200u, 0x3BFE0010u, 0x5400103Au, 0x7C7E0214u,
+        0x3BC30010u, 0x48000008u, 0x3BFF0004u, 0x7C1FF040u, 0x41820020u, 0x807F0000u, 0x7FA4EB78u,
+        0x8063000Cu, 0x4BF00001u, 0x7C600034u, 0x5400D97Fu, 0x4182FFDCu, 0x3C608012u, 0x83DF0000u,
+        0x38631230u, 0x48100101u, 0x887E0010u,
+    };
+    const std::size_t words = sizeof(shape) / sizeof(shape[0]);
+    std::vector<std::uint8_t> code(0x400, 0);
+    auto put = [&code](std::size_t offset, std::uint32_t value) {
+        code[offset] = static_cast<std::uint8_t>(value >> 24);
+        code[offset + 1] = static_cast<std::uint8_t>(value >> 16);
+        code[offset + 2] = static_cast<std::uint8_t>(value >> 8);
+        code[offset + 3] = static_cast<std::uint8_t>(value);
+    };
+    for (std::size_t index = 0; index < words; ++index) put(0x100 + 4 * index, shape[index]);
+    const std::vector<riftwii::CodeRange> text = {{0x80400000u, code.data(), code.size()}};
+    assert(riftwii::find_async_end(text) == 0x80400100u);
+
+    /* A second copy: no way to tell which is the job check, so none. */
+    for (std::size_t index = 0; index < words; ++index) put(0x200 + 4 * index, shape[index]);
+    assert(riftwii::find_async_end(text) == 0u);
+
+    /* One copy with a different register: not the same function. */
+    put(0x200 + 4 * 6, 0x7C7F1B78u); /* mr r31, r3 */
+    assert(riftwii::find_async_end(text) == 0x80400100u);
+    put(0x100 + 4 * 20, 0x7FA5EB78u); /* mr r5, r29 */
+    assert(riftwii::find_async_end(text) == 0u);
+}
+
 void test_nickname_item() {
     uint8_t dst[22];
     std::memset(dst, 0xA5, sizeof(dst));
@@ -932,7 +967,6 @@ int main() {
     test_controller_sweep();
     test_agreed_reads();
     test_async_answer();
-    test_async_exec_is_end_search();
     test_clock_alarm_read();
     test_clock_spin_and_frame_time();
     test_setup_config();
@@ -947,6 +981,7 @@ int main() {
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
+    test_async_end_finder();
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();

@@ -124,15 +124,10 @@ struct gc_netplay {
      * so every console can be compared at exactly the same point. Zero
      * lets it go on. Nothing on a console writes it. */
     volatile uint32_t test_hold;
-    /* Background music. The sound interrupt queues the next piece of a
-     * stream when each console's own sound chip has played the last one,
-     * in real time, so the consoles disagree on how many pieces they read
-     * and where (Mario Party 5: one console read one piece more, and the
-     * shared read count then held back its next level load). Requests
-     * queued outside the game thread are noted here at the queue, and
-     * their reads skip the shared count and the disc check. */
-    uint32_t push, delivering, music_read, music_reads, music_next;
-    struct gc_net_music { uint32_t offset, bytes; } music[8];
+    /* Synchronous calls may wake their caller before the update gate.
+     * These hints never decide which reads enter the shared history. */
+    uint32_t push, blocking_read, music_read, music_reads, next_waiter;
+    struct gc_net_waiter { uint32_t offset, bytes; } waiters[8];
     /* Background loads (Hudson's Mario Party engine). The game runs a
      * level's setup on the OS idle thread, which only gets time while the
      * game thread sleeps, so each console finishes in its own real time
@@ -142,13 +137,6 @@ struct gc_netplay {
      * (loads_seen) in its samples, and an update whose samples show a
      * load finished on every console writes 2 on all of them at once. */
     uint32_t load_word, loads_seen, loads_released;
-    struct gc_net_idsp { uint32_t start, size, chunk; } streams[8];
-    uint32_t next_stream;
-    /* A read's completion callback stays in the lane its read used. A
-     * stream's piece may be asked for from the render callback as well as
-     * from the disc callback, and both consoles must count the same reads
-     * whichever thread asked. */
-    uint32_t pending_music, delivering_music;
     uint32_t music_dest, music_offset, music_bytes;
     /* One-shot PADReset for local seats whose physical port stayed disabled in
      * EnabledBits after PADInit (games that only call PADReset when PADRead
@@ -175,7 +163,30 @@ struct gc_netplay {
      * game's handler or a storage job keeps the periodic tick from running. */
     uint32_t poll_queued;
     uint8_t poll_alarm[0x40] __attribute__((aligned(32)));
+    /* Small-data slots of the game's two VI retrace callbacks and the
+     * agreed update each last ran on. */
+    uint32_t retrace_slot[2], retrace_frame[2];
+    /* A blocking loader can finish many reads between input samples. */
+    uint32_t recorded;
+    /* Set by the loader for games whose loader threads take .dat files in
+     * a different order on each console (gc_net_data_files_local). */
+    uint32_t data_files_local;
+    struct gc_net_result { uint32_t offset, bytes, result; } results[4096];
 };
+
+/* A sleeping DVD caller cannot drain the queue. The release clock may
+ * need several agreed updates before that caller can wake up. */
+static inline int gc_net_periodic_can_advance(const struct gc_netplay* play) {
+    return !play->periodic_paced || !play->periodic_pushed || play->pending_read;
+}
+
+static inline void gc_net_periodic_admit(struct gc_netplay* play) {
+    /* Local queue state can delay admission, never veto an agreed pad. */
+    play->periodic_ok = 1;
+    if (play->periodic_combined && play->periodic_paced) play->periodic_pushed = 1;
+}
+
+int gc_net_join_callback(const uint32_t* code, uint32_t base, uint32_t queue);
 
 /* A sample's read word carries two counts: the completed disc reads in
  * the low 24 bits and the finished background loads (mod 256) in the top
@@ -237,11 +248,10 @@ int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
                 uint32_t frame, const struct gc_net_digest* digest);
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
-void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
-int gc_net_stream_kind(const uint8_t* data, uint32_t bytes);
-void gc_net_stream_span(struct gc_netplay* play, uint32_t start, uint32_t size);
-void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes);
-int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
+void gc_net_note_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, int data_files_local);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_missing_player(const struct gc_netplay* play);
 
@@ -261,6 +271,7 @@ void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
 int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);
+int gc_net_retrace_due(struct gc_netplay* play, uint32_t which);
 uint32_t gc_net_pad_reset_mask(struct gc_netplay* play, uint32_t enabled, const uint8_t* status);
 
 #ifdef __cplusplus

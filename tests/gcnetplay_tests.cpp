@@ -99,24 +99,53 @@ static int session(std::initializer_list<unsigned> allocation) {
     return 0;
 }
 
-// Music requests noted at the disc queue are taken back once, by the read
-// that matches both offset and length; a game read of other bytes, or of
-// the same bytes after the music read took them, stays in the shared count.
 static int music_lane() {
     auto& console = fresh();
-    CHECK(!gc_net_take_music(&console, 0, 0));
-    gc_net_note_music(&console, 0x358bbd98u, 18304);
-    gc_net_note_music(&console, 0x358c0518u, 18304);
-    CHECK(!gc_net_take_music(&console, 0x2cf60810u, 131072));
-    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 4096));
-    CHECK(gc_net_take_music(&console, 0x358c0518u, 18304));
-    CHECK(gc_net_take_music(&console, 0x358bbd98u, 18304));
-    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 18304));
-    // Ten notes overwrite the two oldest of eight slots.
-    for (unsigned piece = 0; piece < 10; ++piece) gc_net_note_music(&console, 0x30000000u + piece * 18304u, 18304);
-    CHECK(!gc_net_take_music(&console, 0x30000000u, 18304));
-    CHECK(!gc_net_take_music(&console, 0x30000000u + 18304u, 18304));
-    for (unsigned piece = 2; piece < 10; ++piece) CHECK(gc_net_take_music(&console, 0x30000000u + piece * 18304u, 18304));
+    console.dvd_queue = 0x80309e90;
+    const uint32_t wake[8] = {0x7c0802a6, 0x386d9e90, 0x90010004, 0x9421fff8, 0x4bffcbc5};
+    CHECK(gc_net_join_callback(wake, 0x80310000, console.dvd_queue));
+    CHECK(!gc_net_join_callback(wake, 0x80310000, console.dvd_queue + 4));
+    const uint32_t unrelated[8] = {0x4e800020, 0x386d9e90};
+    CHECK(!gc_net_join_callback(unrelated, 0x80310000, console.dvd_queue));
+    console.pending_read = 1;
+    console.sampled = console.received = 1;
+    console.local[1].reads = 1;
+    CHECK(!gc_net_release_read(&console));
+    console.remote[1].reads = 1;
+    CHECK(gc_net_release_read(&console));
+
+    // A seek into a media file can precede any read of its header.
+    std::uint8_t fst[40] = {1};
+    fst[11] = 2;
+    fst[18] = 1;
+    fst[22] = 2;
+    for (const char* name : {"music.PDT", "track.adx", "sound.SsM", "sound.HPS",
+                             "sound.ast", "sound.str", "song.idsp", "intro.H4M", "intro.thp"}) {
+        std::memcpy(fst + 24, name, 10);
+        CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 255, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 768, 32, 0));
+        CHECK(!gc_net_media_file(fst, sizeof(fst), 736, 64, 0));
+        CHECK(!gc_net_media_file(fst, 33, 352, 32, 0));
+    }
+    fst[15] = 17;
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    fst[15] = 0;
+    fst[11] = 255;
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    fst[11] = 2;
+    std::memcpy(fst + 24, "level.arc", 10);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    /* .dat is shared unless the game is on the per-game list. */
+    std::memcpy(fst + 24, "level.DAT", 10);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, 1));
+    std::memcpy(fst + 24, "stage.bin", 10);
+    gc_net_note_waiter(&console, 352, 32);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    CHECK(gc_net_take_waiter(&console, 352, 32));
+    CHECK(!gc_net_take_waiter(&console, 352, 32));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
     return 0;
 }
 
@@ -158,64 +187,102 @@ static int load_lane() {
     return 0;
 }
 
-static int interleaved_music() {
-    auto& console = fresh();
-    const std::uint8_t header[24] = {
-        'I', 'D', 'S', 'P', 0, 0, 4, 0, 0, 0, 12, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 125, 0,
-    };
-    constexpr unsigned start = 0x1000 + 204;
-    gc_net_idsp_header(&console, 0x1000, header, 23);
-    gc_net_idsp_header(&console, 0xfffffff0u, header, sizeof(header));
-    CHECK(console.next_stream == 0);
-    gc_net_idsp_header(&console, 0x1000, header, sizeof(header));
-    CHECK(console.next_stream == 1);
-    CHECK(!gc_net_take_music(&console, 0x1000, 1024));
-    CHECK(!gc_net_take_music(&console, start, 1024 + 32));
-    CHECK(!gc_net_take_music(&console, start, 512 + 16));
-    CHECK(gc_net_take_music(&console, start, 1024));
-    /* Ring-buffer wrap can split a chunk into aligned pieces up to chunk size. */
-    CHECK(gc_net_take_music(&console, start + 1024, 640));
-    CHECK(gc_net_take_music(&console, start + 1024 + 640, 384));
-    CHECK(gc_net_take_music(&console, start + 5 * 1024, 1024));
-    CHECK(!gc_net_take_music(&console, start + 6 * 1024, 1024));
-    /* Re-registering the same stream updates in place and rounds a partial
-     * trailing channel chunk up to a full left/right pair. */
-    std::uint8_t partial[24];
-    std::memcpy(partial, header, sizeof(partial));
-    partial[11] = 0x40; /* channel = 3072 + 64 -> 4 chunks per channel */
-    gc_net_idsp_header(&console, 0x1000, partial, sizeof(partial));
-    CHECK(console.next_stream == 1);
-    CHECK(gc_net_take_music(&console, start + 6 * 1024, 1024));
-    CHECK(gc_net_take_music(&console, start + 7 * 1024, 1024));
-    CHECK(!gc_net_take_music(&console, start + 8 * 1024, 1024));
+static int agreed_history() {
+    auto& host = fresh();
+    auto& guest = fresh();
+    std::uint8_t pads[48] = {};
+    gc_net_complete_read(&host, 1024, 32, 1);
+    host.frame = guest.frame = 1;
+    host.local[1].reads = guest.remote[1].reads = 1;
+    gc_net_record(&host, pads);
+    gc_net_record(&guest, pads);
+    CHECK(host.recorded == 0 && host.history == guest.history);
+    gc_net_complete_read(&guest, 1024, 32, 1);
+    for (auto* play : {&host, &guest}) {
+        gc_net_complete_read(play, 1056, 32768, 1);
+        play->frame = 2;
+        play->local[2].reads = play->remote[2].reads = gc_net_read_word(2, 1);
+        gc_net_record(play, pads);
+        CHECK(play->recorded == 2 && play->report.disc[0].frame == 2);
+        CHECK(play->report.disc[1].offset == 1056);
+    }
+    CHECK(host.history == guest.history && host.read_hash == guest.read_hash);
     return 0;
 }
 
-static int stream_headers() {
-    auto& console = fresh();
-    const std::uint8_t mthp[4] = {'M', 'T', 'H', 'P'};
-    const std::uint8_t halpst[8] = {0x20, 'H', 'A', 'L', 'P', 'S', 'T', 0};
-    const std::uint8_t other[8] = {'M', 'T', 'H', 'X', 0x20, 'H', 'A', 'L'};
-    CHECK(gc_net_stream_kind(mthp, sizeof(mthp)));
-    CHECK(!gc_net_stream_kind(mthp, 3));
-    CHECK(gc_net_stream_kind(halpst, sizeof(halpst)));
-    CHECK(!gc_net_stream_kind(halpst, 7));
-    CHECK(!gc_net_stream_kind(other, sizeof(other)));
-    gc_net_stream_span(&console, 0x2000, 0x10000);
-    CHECK(gc_net_take_music(&console, 0x2040, 64));
-    CHECK(gc_net_take_music(&console, 0x11fc0, 32));
-    CHECK(!gc_net_take_music(&console, 0x12000, 32));
-    /* A second span replaces the same start, and its end is exact too. */
-    gc_net_stream_span(&console, 0x2000, 0x800);
-    CHECK(gc_net_take_music(&console, 0x2400, 32));
-    CHECK(!gc_net_take_music(&console, 0x2800, 32));
+static int queued_results() {
+    auto& host = fresh();
+    auto& guest = fresh();
+    std::uint8_t pads[48] = {};
+    const unsigned capacity = sizeof(host.results) / sizeof(host.results[0]);
+    for (auto* play : {&host, &guest}) {
+        for (unsigned index = 0; index < capacity; ++index)
+            gc_net_complete_read(play, index * 32, 32, 1);
+        play->frame = 1;
+        play->local[1].reads = capacity;
+        play->remote[1].reads = capacity - 1;
+        gc_net_record(play, pads);
+        CHECK(play->recorded == capacity - 1);
+        gc_net_complete_read(play, capacity * 32, 32, play == &host ? 1 : 2);
+        CHECK(!play->report.timeout);
+        play->frame = 2;
+        play->local[2].reads = play->remote[2].reads = capacity + 1;
+        gc_net_record(play, pads);
+        CHECK(play->recorded == capacity + 1);
+        CHECK(play->report.disc[31].offset == (capacity - 1) * 32);
+        CHECK(play->report.disc[0].offset == capacity * 32);
+    }
+    CHECK(host.history != guest.history && host.read_hash != guest.read_hash);
+
+    // A full queue must stop the session instead of replacing an unchecked read.
+    auto& full = fresh();
+    for (unsigned index = 0; index <= capacity; ++index)
+        gc_net_complete_read(&full, index * 32, 32, 1);
+    CHECK(full.report.timeout == GC_NET_SOMEONE);
+    CHECK(full.completed == capacity && full.results[0].offset == 0);
     return 0;
 }
 
-int main() {
-    CHECK(interleaved_music() == 0);
-    CHECK(stream_headers() == 0);
+static int periodic_queue() {
+    for (unsigned combined : {0u, 1u}) {
+        auto& drained = fresh();
+        auto& waiting = fresh();
+        waiting.periodic_pushed = 1;
+        for (auto* console : {&drained, &waiting}) {
+            console->periodic_paced = 1;
+            console->periodic_combined = combined;
+            console->pending_read = 1;
+            console->sampled = 2;
+            console->received = 2;
+        }
+
+        // The sleeping game thread cannot drain the queue before the
+        // second agreed sample releases the disc read.
+        for (unsigned frame = 1; frame <= 2; ++frame) {
+            for (auto* console : {&drained, &waiting}) {
+                CHECK(gc_net_periodic_can_advance(console));
+                console->local[frame].reads = frame - 1;
+                console->remote[frame].reads = frame - 1;
+                CHECK(gc_net_release_read(console) == (frame == 2));
+                ++console->frame;
+                gc_net_periodic_admit(console);
+                if (!combined && console->periodic_ok) console->periodic_pushed = 1;
+            }
+            std::printf("Frame %u: drained %u, waiting %u\n", frame, drained.periodic_ok, waiting.periodic_ok);
+            CHECK(drained.periodic_ok == 1 && waiting.periodic_ok == 1);
+        }
+        waiting.pending_read = 0;
+        CHECK(!gc_net_periodic_can_advance(&waiting));
+        waiting.periodic_pushed = 0;
+        CHECK(gc_net_periodic_can_advance(&waiting));
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "periodic-queue") == 0) return periodic_queue();
+    CHECK(agreed_history() == 0);
+    CHECK(queued_results() == 0);
     CHECK(music_lane() == 0);
     CHECK(load_lane() == 0);
     CHECK(session({1, 0}) == 0);
@@ -651,6 +718,48 @@ int main() {
             riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0);
         CHECK(rejected.callback == 0);
         CHECK(rejected.registrations.empty());
+    }
+
+    {
+        // A retrace wait, a getter for its counter, and a game loop with
+        // its own saved copy. Only the last of the three may be changed.
+        constexpr uint32_t base = 0x80010000;
+        std::vector<uint8_t> text(44);
+        auto put = [&](unsigned offset, uint32_t word) {
+            for (unsigned byte = 0; byte < 4; ++byte)
+                text[offset + byte] = static_cast<uint8_t>(word >> (24 - byte * 8));
+        };
+        put(24, 0x83CD8120);
+        put(40, 0x800D8120);
+        text.resize(52);
+        put(44, 0x806D8120);
+        put(48, 0x4E800020);
+        auto add_loop = [&]() {
+            const auto offset = static_cast<unsigned>(text.size());
+            text.resize(offset + 36);
+            put(offset, 0x48000001 | ((44 - offset) & 0x03FFFFFC));
+            put(offset + 4, 0x800D9010);
+            put(offset + 8, 0x7C7D1B78);
+            put(offset + 12, 0x7C030000);
+            put(offset + 16, 0x40A2000C);
+            put(offset + 20, 0x48000001 | ((0u - offset - 20) & 0x03FFFFFC));
+            put(offset + 24, 0x3BBD0001);
+            put(offset + 28, 0x7FE3FB78);
+            put(offset + 32, 0x93AD9010);
+        };
+        auto find_update = [&]() {
+            return riftwii::find_gc_retrace_update({{base, text.data(), text.size()}}, base);
+        };
+        add_loop();
+        CHECK(find_update() == base + 52);
+        put(44, 0x806D8124);
+        CHECK(find_update() == 0);
+        put(44, 0x806D8120);
+        put(84, 0x93AD9014);
+        CHECK(find_update() == 0);
+        put(84, 0x93AD9010);
+        add_loop();
+        CHECK(find_update() == 0);
     }
 
     // PADSetSamplingCallback + genrand_int32 (0x9908B0DF) test.
@@ -1095,6 +1204,105 @@ int main() {
             riftwii::find_gc_periodic_pad(dup_ranges, fn_pad_read, found_periodic);
         CHECK(dup.callback == 0);
         CHECK(dup.registration == 0);
+    }
+
+    {
+        // The game's own VI retrace callbacks run once per agreed update.
+        struct gc_netplay play{};
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        play.sdk_input = 1;
+        play.frame = 3;
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        CHECK(gc_net_retrace_due(&play, 0) == 0);
+        CHECK(gc_net_retrace_due(&play, 1) == 1);
+        CHECK(gc_net_retrace_due(&play, 1) == 0);
+        play.frame = 4;
+        CHECK(gc_net_retrace_due(&play, 0) == 1);
+        CHECK(gc_net_retrace_due(&play, 0) == 0);
+        CHECK(gc_net_retrace_due(&play, 2) == 0);
+    }
+
+    {
+        // The VI interrupt handler advances the cached field word and calls
+        // the game's pre and post retrace callbacks. Find those two call
+        // sites and their small-data slots, and reject near misses.
+        constexpr std::uint32_t base = 0x80020000;
+        constexpr std::uint32_t field = 0x8564u, post = 0x8574u, pre = 0x8578u;
+        std::vector<std::uint8_t> text(0x200);
+        auto put = [&](unsigned offset, std::uint32_t word) {
+            for (unsigned byte = 0; byte < 4; ++byte)
+                text[offset + byte] = static_cast<std::uint8_t>(word >> (24 - byte * 8));
+        };
+        // VIWaitForRetrace: lwz r30, field(r13) ... lwz r0, field(r13)
+        put(0x18, 0x83CD0000u | field);
+        put(0x28, 0x800D0000u | field);
+        // Handler from its prologue (0xF0) to the next function's (0x1C0):
+        // lwz r4, field(r13); addi r0, r4, 1; stw r0, field(r13)
+        put(0xF0, 0x9421FFE0u);
+        put(0x1C0, 0x9421FFF0u);
+        put(0x100, 0x808D0000u | field);
+        put(0x104, 0x60000000u);
+        put(0x108, 0x38040001u);
+        put(0x10c, 0x900D0000u | field);
+        // Callback sites: lwz r12, slot(r13); lwz r3, field(r13); mtlr r12; blrl
+        put(0x118, 0x818D0000u | post);
+        put(0x120, 0x806D0000u | field);
+        put(0x124, 0x7D8803A6u);
+        put(0x128, 0x4E800021u);
+        put(0x158, 0x818D0000u | pre);
+        put(0x160, 0x806D0000u | field);
+        put(0x164, 0x7D8803A6u);
+        put(0x168, 0x4E800021u);
+        auto find = [&]() {
+            return riftwii::find_gc_retrace_callbacks({{base, text.data(), text.size()}}, base);
+        };
+        riftwii::GcRetraceCallbacks found = find();
+        CHECK(found.count == 2);
+        CHECK(found.site[0] == base + 0x124);
+        CHECK(found.site[1] == base + 0x164);
+        CHECK((found.slot[0] & 0xFFFFu) == post);
+        CHECK((found.slot[1] & 0xFFFFu) == pre);
+        CHECK(static_cast<std::int32_t>(static_cast<std::int16_t>(found.slot[0] & 0xFFFFu)) == -0x7A8C);
+        // A slot equal to the field word is not a callback; the other site still is.
+        put(0x158, 0x818D0000u | field);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        put(0x158, 0x818D0000u | pre);
+        // Without lwz r3, field(r13) at the call it is not the VI callback call.
+        put(0x160, 0x60000000u);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        put(0x160, 0x806D0000u | field);
+        CHECK(find().count == 2);
+        // The same call shape just before the handler's prologue is another
+        // function's and does not count.
+        put(0xD0, 0x818D0000u | post);
+        put(0xD8, 0x806D0000u | field);
+        put(0xDC, 0x7D8803A6u);
+        put(0xE0, 0x4E800021u);
+        CHECK(find().count == 2);
+        CHECK(find().site[0] == base + 0x124);
+        // A third call site in the handler: not the SDK's shape, none patched.
+        put(0x198, 0x818D0000u | pre);
+        put(0x1A0, 0x806D0000u | field);
+        put(0x1A4, 0x7D8803A6u);
+        put(0x1A8, 0x4E800021u);
+        CHECK(find().count == 0);
+        put(0x198, 0x60000000u);
+        CHECK(find().count == 2);
+        // r12 replaced after the slot's load (mr r12, r11): the call runs
+        // something else, so that site is skipped.
+        put(0x15C, 0x7D6C5B78u);
+        CHECK(find().count == 1);
+        CHECK(find().site[0] == base + 0x124);
+        // Only reading r12 (cmplwi r12, 0; beq past the call) keeps the site.
+        put(0x15C, 0x280C0000u);
+        CHECK(find().count == 2);
+        put(0x15C, 0x41820010u); /* beq +16 */
+        CHECK(find().count == 2);
+        // Without the handler's prologue nearby nothing is patched.
+        put(0xF0, 0x60000000u);
+        CHECK(find().count == 0);
     }
     return 0;
 }

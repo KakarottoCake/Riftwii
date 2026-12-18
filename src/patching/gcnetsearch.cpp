@@ -429,7 +429,136 @@ void scan_mt_function(const Words& code, std::uint32_t fn, std::uint32_t end, Gc
     out.mt = mt_candidate;
 }
 
+// Whether an instruction may change r12, the register a callback call
+// takes its target from. Compares, stores and the SDK's "skip the call when
+// no callback is set" branch only read it; a call clobbers it. Unsure
+// cases count as a write, so a doubtful site is skipped rather than patched.
+bool may_write_r12(std::uint32_t w) {
+    const unsigned op = opcode(w);
+    if (op == 10 || op == 11) return false;                       // cmpli, cmpi
+    if (op == 16) return (w & 1u) != 0;                           // bc; bcl calls
+    if (op == 18 || op == 19) return true;                        // b/bl, blr/bctr
+    if (op >= 48 && op <= 55) return false;                       // float loads/stores: FPRs
+    if (op == 36 || op == 38 || op == 44) return false;           // stw, stb, sth
+    if (op == 37 || op == 39 || op == 45) return reg_a(w) == 12;  // their update forms write rA
+    if (op == 31) {
+        const unsigned extended = (w >> 1) & 0x3FFu;
+        if (extended == 0u || extended == 32u) return false;      // cmp, cmpl
+    }
+    return reg_d(w) == 12 || reg_a(w) == 12;
+}
+
+// The function holding `address`: from its stwu r1 prologue up to the
+// next function's. 0 when no prologue is close enough to be sure.
+bool function_bounds(const Words& code, std::uint32_t address, std::uint32_t& start, std::uint32_t& end) {
+    start = 0;
+    for (std::uint32_t a = address; code.has(a) && address - a <= 0x400u; a -= 4) {
+        if ((code.at(a) & 0xFFFF8000u) == 0x94218000u) {  // stwu r1, -n(r1)
+            start = a;
+            break;
+        }
+        if (a < 4) break;
+    }
+    if (!start) return false;
+    end = address + 4;
+    while (code.has(end) && end - address < 0x600u && (code.at(end) & 0xFFFF8000u) != 0x94218000u) end += 4;
+    return true;
+}
+
 }  // namespace
+
+std::uint32_t find_gc_retrace_update(const std::vector<CodeRange>& text, std::uint32_t vi_wait) {
+    const Words code(text);
+    const auto counter = code.at(vi_wait + 24);
+    if (!vi_wait || counter >> 16 != 0x83CD || code.at(vi_wait + 40) != (counter & 0xFC1FFFFF)) return 0;
+
+    // VIGetRetraceCount must return the very word VIWaitForRetrace polls.
+    const auto getter_load = (counter & 0xFFFF) | 0x806D0000u;
+    std::uint32_t match = 0;
+    unsigned matches = 0;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (bl_target(address, word) != vi_wait || code.at(address + 4) != 0x3BBD0001) return;
+        const auto site = address - 20;
+        const auto getter = bl_target(site, code.at(site));
+        if (!getter || code.at(getter) != getter_load || code.at(getter + 4) != 0x4E800020) return;
+        const auto previous = code.at(site + 4);
+        if (previous >> 16 != 0x800D || code.at(site + 8) != 0x7C7D1B78 ||
+            code.at(site + 12) != 0x7C030000 || (code.at(site + 16) & ~0x00200000u) != 0x4082000C ||
+            code.at(site + 28) != 0x7FE3FB78 || code.at(site + 32) != (0x93AD0000u | (previous & 0xFFFF))) return;
+        match = site;
+        ++matches;
+    });
+    return matches == 1 ? match : 0;
+}
+
+GcRetraceCallbacks find_gc_retrace_callbacks(const std::vector<CodeRange>& text, std::uint32_t vi_wait) {
+    GcRetraceCallbacks result;
+    const Words code(text);
+    if (!vi_wait || !code.has(vi_wait)) return result;
+    // VIWaitForRetrace polls the SDK's cached field word twice, 16 bytes
+    // apart: lwz rD, field(r13) before sleeping and lwz r0, field(r13) after.
+    std::uint32_t field = 0;
+    for (std::uint32_t a = vi_wait; a < vi_wait + 0x60 && code.has(a); a += 4) {
+        const std::uint32_t w = code.at(a);
+        if (opcode(w) != 32 || reg_a(w) != 13) continue;
+        const std::uint32_t d = w & 0xFFFFu;
+        const std::uint32_t later = code.at(a + 16);
+        if (opcode(later) == 32 && reg_a(later) == 13 && (later & 0xFFFFu) == d) {
+            field = d;
+            break;
+        }
+    }
+    if (!field) return result;
+    // The VI interrupt handler advances the same word:
+    //   lwz rD, field(r13); addi r0, rD, 1; stw r0, field(r13)
+    std::uint32_t increment = 0;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (increment || opcode(w) != 32 || reg_a(w) != 13 || (w & 0xFFFFu) != field) return;
+        const unsigned loaded = reg_d(w);
+        if (code.at(a + 8) != (0x38000000u | (loaded << 16) | 1u)) return;
+        if (code.at(a + 12) != (0x900D0000u | field)) return;
+        increment = a + 12;
+    });
+    if (!increment) return result;
+    // The handler calls the game's retrace callbacks as
+    //   lwz r12, slot(r13); ...; lwz r3, field(r13); mtlr r12; blrl
+    // (pre and post, a few instructions apart). Only sites inside the
+    // handler itself count, and more than two means the shape is not the
+    // SDK's: patch none rather than guess.
+    std::uint32_t lo = 0;
+    std::uint32_t hi = 0;
+    if (!function_bounds(code, increment, lo, hi)) return result;
+    GcRetraceCallbacks found;
+    unsigned sites = 0;
+    for (std::uint32_t q = lo; q + 4 < hi; q += 4) {
+        if (code.at(q) != 0x7D8803A6u || code.at(q + 4) != 0x4E800021u) continue;  // mtlr r12; blrl
+        std::uint32_t slot = 0;
+        bool loaded_field = false;
+        // The slot's load must be what reaches mtlr: nothing between may
+        // write r12, or the call would run another target than the slot's.
+        for (std::uint32_t p = q - 4; p >= lo && q - p <= 28; p -= 4) {
+            const std::uint32_t w = code.at(p);
+            if (opcode(w) == 32 && reg_d(w) == 12 && reg_a(w) == 13) {
+                slot = w & 0xFFFFu;
+                break;
+            }
+            if (may_write_r12(w)) break;
+        }
+        if (!slot || slot == field) continue;
+        const std::uint32_t load_start = q - 24u;
+        for (std::uint32_t p = load_start; p < q; p += 4) {
+            const std::uint32_t w = code.at(p);
+            if (opcode(w) == 32 && reg_d(w) == 3 && reg_a(w) == 13 && (w & 0xFFFFu) == field)
+                loaded_field = true;
+        }
+        if (!loaded_field) continue;
+        if (++sites > 2) return result;
+        found.site[found.count] = q;
+        found.slot[found.count] = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(slot)));
+        ++found.count;
+    }
+    return found;
+}
 
 std::uint32_t find_gc_os_restore_interrupts(const std::vector<CodeRange>& text, std::uint32_t vi_wait) {
     const Words code(text);

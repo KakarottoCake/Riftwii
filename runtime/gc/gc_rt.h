@@ -25,7 +25,7 @@
 #include "gc_load.h"
 
 #define GC_RT_MAGIC 0x52574744u          /* "RWGD" */
-#define GC_RT_VERSION 15u                /* also in gc_entry.S's header */
+#define GC_RT_VERSION 16u                /* also in gc_entry.S's header */
 #define GC_RT_CONTEXT_MAGIC 0x52574743u  /* "RWGC" */
 
 /* The way back owns its IPC memory even when storage DMA is quarantined. */
@@ -144,6 +144,7 @@ struct gc_rt_header {
     uint32_t hook_net_periodic_read, hook_net_periodic_push;
     uint32_t replay_net_periodic_read, replay_net_periodic_push, replay_net_periodic_registration;
     uint32_t hook_net_periodic_queue, replay_net_periodic_queue, continue_net_periodic_queue;
+    uint32_t hook_net_retrace, hook_net_retrace2;
 #endif
 };
 
@@ -313,9 +314,9 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TRACE_PAD_SI 12u /* a pad record with the crash-word overlay above */
 #define GC_TRACE_DISC 13u   /* a two-disc game's disc change moved on (gc_disc.h) */
 #define GC_TRACE_HID 14u    /* crash_r1 overlay: VID/PID, diagnostic, result, pad slot */
-#define GC_TRACE_BBA 15u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 #define GC_TRACE_PROGRAM 15u /* a program the game loaded itself starts (gc_programs.h) */
 #define GC_TRACE_STREAM 16u /* a heartbeat with disc audio diagnostics */
+#define GC_TRACE_BBA 17u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 /* The last records of the trace go round; the others stay. */
 #define GC_TRACE_RING 16u
 

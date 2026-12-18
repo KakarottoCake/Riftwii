@@ -369,39 +369,81 @@ std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
     return 0;
 }
 
-std::uint32_t find_async_exec_is_end(const std::vector<CodeRange>& text) {
-    // FunctionAsyncExecutor::isEnd(const char* name) in Super Mario Galaxy
-    // and Super Mario Galaxy 2 (the same code in both, apart from call
-    // targets and one global's address): lock the executor's mutex, walk its
-    // job list (count at this+0x40C, entries from this+0xC) comparing each
-    // job's name, unlock, and return the job's done byte (+0xC). Every word
-    // must match except the calls and the mutex address, which must be the
-    // same global both times it is loaded.
-    static const std::uint32_t kWords[] = {
-        0x9421FFE0u, 0x7C0802A6u, 0x90010024u, 0x39610020u, 0x48000001u, 0x3CA00000u, 0x7C7E1B78u, 0x7C9D2378u,
-        0x38650000u, 0x48000001u, 0x801E040Cu, 0x3BFE000Cu, 0x5400103Au, 0x7C7E0214u, 0x3BC3000Cu, 0x48000008u,
-        0x3BFF0004u, 0x7C1FF040u, 0x41820020u, 0x807F0000u, 0x7FA4EB78u, 0x80630008u, 0x48000001u, 0x7C600034u,
-        0x5400D97Fu, 0x4182FFDCu, 0x3C600000u, 0x83DF0000u, 0x38630000u, 0x48000001u, 0x887E000Cu, 0x39610020u,
-        0x48000001u, 0x80010024u, 0x7C0803A6u, 0x38210020u, 0x4E800020u};
-    constexpr std::size_t kCount = sizeof(kWords) / sizeof(kWords[0]);
-    for (const CodeRange& r : text) {
-        for (std::size_t off = 0; off + kCount * 4u <= r.size; off += 4) {
-            std::uint32_t w[kCount];
-            bool same = true;
-            for (std::size_t i = 0; i < kCount && same; ++i) {
-                read_u32(r, off + i * 4u, w[i]);
-                const bool address = i == 5 || i == 8 || i == 26 || i == 28;  // lis/addi of the mutex
-                const std::uint32_t mask = is_bl(kWords[i]) ? 0xFC000003u : address ? 0xFFFF0000u : 0xFFFFFFFFu;
-                same = (w[i] & mask) == kWords[i];
-            }
-            if (same && (w[5] & 0xFFFFu) == (w[26] & 0xFFFFu) && (w[8] & 0xFFFFu) == (w[28] & 0xFFFFu))
-                return r.address + static_cast<std::uint32_t>(off);
-        }
+// One instruction of a function's shape: the bits that must match, and
+// which bits those are (registers and opcodes kept; offsets, addresses and
+// branch targets left out because they move between games and regions).
+struct ShapeWord {
+    std::uint32_t value;
+    std::uint32_t mask;
+};
+
+constexpr std::uint32_t kExact = 0xFFFFFFFFu;
+constexpr std::uint32_t kKeepRegisters = 0xFFFF0000u;  // D-form: drop the offset
+constexpr std::uint32_t kCallOnly = 0xFC000003u;      // bl, any target
+
+// FunctionAsyncExecutor::isEnd(name): lock the executor's mutex, walk its
+// list of jobs comparing each job's name with `name`, unlock, return the
+// found job's "done" byte. Super Mario Galaxy (RMGE01) and Galaxy 2 (SB4E01)
+// compile it to the same instructions; only addresses and offsets differ.
+constexpr ShapeWord kAsyncEndShape[] = {
+    {0x94210000u, kKeepRegisters},  // stwu r1, -frame(r1)
+    {0x7C0802A6u, kExact},          // mflr r0
+    {0x90010000u, kKeepRegisters},  // stw r0, lr(r1)
+    {0x39610000u, kKeepRegisters},  // addi r11, r1, frame
+    {0x48000001u, kCallOnly},       // bl _savegpr_29
+    {0x3CA00000u, kKeepRegisters},  // lis r5, mutex@ha
+    {0x7C7E1B78u, kExact},          // mr r30, r3 (this)
+    {0x7C9D2378u, kExact},          // mr r29, r4 (name)
+    {0x38650000u, kKeepRegisters},  // addi r3, r5, mutex@l
+    {0x48000001u, kCallOnly},       // bl OSLockMutex
+    {0x801E0000u, kKeepRegisters},  // lwz r0, count(r30)
+    {0x3BFE0000u, kKeepRegisters},  // addi r31, r30, jobs
+    {0x5400103Au, kExact},          // slwi r0, r0, 2
+    {0x7C7E0214u, kExact},          // add r3, r30, r0
+    {0x3BC30000u, kKeepRegisters},  // addi r30, r3, jobs (end)
+    {0x48000008u, kExact},          // b compare
+    {0x3BFF0004u, kExact},          // next: addi r31, r31, 4
+    {0x7C1FF040u, kExact},          // compare: cmplw r31, r30
+    {0x41820020u, kExact},          // beq found
+    {0x807F0000u, kExact},          // lwz r3, 0(r31)
+    {0x7FA4EB78u, kExact},          // mr r4, r29
+    {0x80630000u, kKeepRegisters},  // lwz r3, name(r3)
+    {0x48000001u, kCallOnly},       // bl (name comparison)
+    {0x7C600034u, kExact},          // cntlzw r0, r3
+    {0x5400D97Fu, kExact},          // rlwinm. r0, r0, 27, 5, 31
+    {0x4182FFDCu, kExact},          // beq next
+    {0x3C600000u, kKeepRegisters},  // found: lis r3, mutex@ha
+    {0x83DF0000u, kExact},          // lwz r30, 0(r31)
+    {0x38630000u, kKeepRegisters},  // addi r3, r3, mutex@l
+    {0x48000001u, kCallOnly},       // bl OSUnlockMutex
+    {0x887E0000u, kKeepRegisters},  // lbz r3, done(r30)
+};
+
+bool matches_shape(const CodeRange& range, std::size_t offset, const ShapeWord* shape, std::size_t count) {
+    for (std::size_t index = 0; index < count; ++index) {
+        std::uint32_t insn = 0;
+        if (!read_u32(range, offset + 4 * index, insn)) return false;
+        if ((insn & shape[index].mask) != shape[index].value) return false;
     }
-    return 0;
+    return true;
 }
 
 }  // namespace
+
+std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
+    const std::size_t shape_words = sizeof(kAsyncEndShape) / sizeof(kAsyncEndShape[0]);
+    std::uint32_t found = 0;
+    for (const CodeRange& range : text) {
+        for (std::size_t offset = 0; offset + 4 * shape_words <= range.size; offset += 4) {
+            if (!matches_shape(range, offset, kAsyncEndShape, shape_words)) continue;
+            // Two copies means some other function looks the same; hooking
+            // the wrong one would hold up a check that isn't a load.
+            if (found) return 0;
+            found = range.address + static_cast<std::uint32_t>(offset);
+        }
+    }
+    return found;
+}
 
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
@@ -415,7 +457,6 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13);
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
-    out.async_exec_is_end = find_async_exec_is_end(text);
     return out;
 }
 

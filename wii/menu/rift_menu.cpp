@@ -11246,7 +11246,7 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiimmfi") return "Wiimmfi";
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
-	if (v == "riftwii") return "RiftWii";
+	if (v == "riftwii") return "RiftWFC";
 	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
@@ -18069,10 +18069,28 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 // the Netplay tile points there instead of opening a room. Super Smash
 // Bros. Melee (GAL*): its players use Melee Unlocked, and RiftWii's
 // netplay doesn't keep its matches in step (it reads the controllers
-// from a timer of its own).
-static bool NetplayElsewhere(const FrontendState& state)
+// from a timer of its own). Mario Kart Wii (RMC*, all regions): its own
+// online play is through RiftWFC, and two consoles with different saves
+// and settings go different ways in its menus.
+struct NetplayElsewhereGame {
+	const char* id_prefix;
+	bool cube;
+	const char* hint;
+	const char* popup;
+};
+
+static const NetplayElsewhereGame kNetplayElsewhere[] = {
+	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftWii's netplay doesn't support Melee."},
+	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftWii's netplay doesn't support Mario Kart Wii."},
+};
+
+static const NetplayElsewhereGame* NetplayElsewhere(const FrontendState& state)
 {
-	return SelectedGcGame(state) != nullptr && state.game_id.rfind("GAL", 0) == 0;
+	const bool cube = SelectedGcGame(state) != nullptr;
+	for (const auto& game : kNetplayElsewhere) {
+		if (game.cube == cube && state.game_id.rfind(game.id_prefix, 0) == 0) return &game;
+	}
+	return nullptr;
 }
 
 static bool OpenNetplay(const FrontendState& state)
@@ -20058,10 +20076,11 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
-				case GameTile::Netplay:
-					say(NetplayElsewhere(state) ? tr("To play Melee online, use Melee Unlocked.")
-					                              : tr("Play a game with other Wiis on your network."));
+				case GameTile::Netplay: {
+					const NetplayElsewhereGame* elsewhere = NetplayElsewhere(state);
+					say(elsewhere ? tr(elsewhere->hint) : tr("Play a game with other Wiis on your network."));
 					break;
+				}
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -20095,11 +20114,9 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Netplay && NetplayElsewhere(state)) {
-				ShowPopup(tr("Netplay"),
-					std::string(tr("RiftWii's netplay doesn't support Melee.")) + " " +
-						tr("To play Melee online, use Melee Unlocked."),
-					tr("OK"));
+			const NetplayElsewhereGame* elsewhere = tile == GameTile::Netplay ? NetplayElsewhere(state) : nullptr;
+			if (elsewhere) {
+				ShowPopup(tr("Netplay"), std::string(tr(elsewhere->popup)) + " " + tr(elsewhere->hint), tr("OK"));
 			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
 				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);

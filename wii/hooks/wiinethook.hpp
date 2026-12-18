@@ -78,6 +78,8 @@ struct WiinetHook {
     std::uint32_t new_arena2_lo = 0;
     std::uint32_t veneer = 0;
     std::uint32_t new_arena2_hi = 0;
+    // RT_WNET_FLAG_CLOCK / RT_WNET_FLAG_DI_HOLD that actually installed.
+    std::uint8_t policy = 0;
 };
 
 constexpr std::uint32_t kWiinetVeneerCount = 9;
@@ -93,6 +95,12 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error);
 // differs, when the two lists don't match.
 bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, WiinetSession& out, std::string& error);
 void close_wiinet_session(WiinetSession& session);
+
+// After hooks are installed, exchanges each console's effective clock and
+// disc-read policy (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD); a launch
+// continues only when every console agrees, otherwise both log and the
+// launch error say why. The host checks its guest and all connected watchers.
+bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, std::string& error);
 
 // Plans placement and resolves game hooks for the loaded DOL.
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,

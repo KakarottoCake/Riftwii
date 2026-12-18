@@ -9,6 +9,8 @@ namespace {
 
 using View = std::string_view;
 
+constexpr char kMappingDescription[] = "RiftWii";
+
 View field(View xml, View begin, View end) {
     const auto position = xml.find(begin);
     if (position == View::npos) return {};
@@ -218,8 +220,9 @@ std::string request(const Endpoint& endpoint, Action action, std::uint32_t local
                 "</NewExternalPort><NewProtocol>UDP</NewProtocol>";
     if (action == Action::Add)
         body += "<NewInternalPort>" + number + "</NewInternalPort><NewInternalClient>" + address(local) +
-                "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-                "<NewLeaseDuration>" + std::to_string(lease_seconds) + "</NewLeaseDuration>";
+                "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>" + kMappingDescription +
+                "</NewPortMappingDescription><NewLeaseDuration>" + std::to_string(lease_seconds) +
+                "</NewLeaseDuration>";
     body += "</u:" + method + "></s:Body></s:Envelope>";
     return "Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"" + endpoint.service + "#" + method +
            "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
@@ -273,6 +276,7 @@ bool parse_mapping_entry(View xml, MappingEntry& entry) {
     entry.internal_client = client_ip;
     entry.internal_port = static_cast<std::uint16_t>(port);
     entry.enabled = enabled;
+    entry.description = std::string(field(xml, "<NewPortMappingDescription>", "</NewPortMappingDescription>"));
     return true;
 }
 
@@ -284,8 +288,16 @@ MappingOwnership ownership_after_lookup(int http_status, View xml, std::uint32_t
     return MappingOwnership::Reused;
 }
 
+bool mapping_still_ours(int http_status, View xml, std::uint32_t local, std::uint16_t port) {
+    if (parse_soap_reply(http_status, xml).fault) return false;
+    MappingEntry entry;
+    if (!parse_mapping_entry(xml, entry)) return false;
+    return entry.enabled && entry.internal_client == local && entry.internal_port == port &&
+           entry.description == kMappingDescription;
+}
+
 bool should_delete_on_close(MappingOwnership ownership) {
-    return ownership == MappingOwnership::Created || ownership == MappingOwnership::Reused;
+    return ownership == MappingOwnership::Created;
 }
 
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove) {
@@ -324,3 +336,48 @@ bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
 }
 
 }  // namespace riftwii::gcrouter
+
+namespace riftwii {
+
+bool PluginPortClaims::socket_opened(int socket, std::uint16_t port) {
+    if (socket < 0 || port == 0) return false;
+    for (Socket& entry : sockets_) {
+        if (entry.fd >= 0) continue;
+        entry.fd = socket;
+        entry.port = port;
+        return true;
+    }
+    return false;
+}
+
+void PluginPortClaims::socket_closed(int socket) {
+    for (Socket& entry : sockets_) {
+        if (entry.fd != socket) continue;
+        entry.fd = -1;
+        entry.port = 0;
+        return;
+    }
+}
+
+bool PluginPortClaims::port_bound(std::uint16_t port) const {
+    if (port == 0) return false;
+    for (const Socket& entry : sockets_) {
+        if (entry.fd >= 0 && entry.port == port) return true;
+    }
+    return false;
+}
+
+std::uint32_t PluginPortClaims::mapping_opened(std::uint16_t port) {
+    if (ticket_ != 0 || !port_bound(port)) return 0;
+    ticket_ = next_ticket_++;
+    if (next_ticket_ == 0) next_ticket_ = 1;
+    return ticket_;
+}
+
+bool PluginPortClaims::mapping_closed(std::uint32_t ticket) {
+    if (ticket == 0 || ticket != ticket_) return false;
+    ticket_ = 0;
+    return true;
+}
+
+}  // namespace riftwii

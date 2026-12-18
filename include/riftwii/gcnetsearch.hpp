@@ -11,6 +11,21 @@
 // direct-manager or LCG patterns match a disc (plugins/gamecube/gcnative.cpp).
 namespace riftwii {
 
+// A game loop that saves the current retrace count, waiting one field if
+// unchanged. Leave SDK polling loops and the interrupt's own count alone.
+std::uint32_t find_gc_retrace_update(const std::vector<CodeRange>& text, std::uint32_t vi_wait);
+
+// The two callbacks a game registers with the SDK for the VI retrace
+// interrupt (pre and post, in handler order). Each entry is the `mtlr r12`
+// of `lwz r12, slot(r13); ...; lwz r3, field(r13); mtlr r12; blrl` in the
+// interrupt handler, with the small-data displacement of its callback slot.
+struct GcRetraceCallbacks {
+    std::uint32_t site[2] = {0, 0};
+    std::uint32_t slot[2] = {0, 0};  // sign-extended small-data displacement
+    unsigned count = 0;
+};
+GcRetraceCallbacks find_gc_retrace_callbacks(const std::vector<CodeRange>& text, std::uint32_t vi_wait);
+
 struct GcNetCallbackMatch {
     std::uint32_t callback = 0;
     std::uint32_t setter = 0;

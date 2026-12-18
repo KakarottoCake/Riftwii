@@ -595,12 +595,21 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
 
 std::uint32_t find_dvd_queue_push(const Code& code);
 
-// Background music gets its own lane (gc_netplay.h, music). Without the
-// queue every read stays in the shared count, as before.
-void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
+// Games whose .dat reads netplay leaves to each console (gc_net_media_file).
+// Kirby Air Ride (GKY): its loader threads take two .dat files in a
+// different order on each console at the same update (EfCommon.dat and
+// MnLoadingAll.dat), which split the shared read history; the bytes still
+// arrive before the game uses them. Other games keep level data in .dat
+// files, so they stay shared there.
+bool gc_net_data_files_local(const std::string& game_id) {
+    return game_id.compare(0, 3, "GKY") == 0;
+}
+
+// Recognize blocking DVD calls without racing the caller to sleep.
+void hook_net_waiters(Code& code, gc_netplay& play, std::uint32_t hook) {
     play.push = find_dvd_queue_push(code);
     if (!play.push) {
-        logf("GameCube: Netplay could not find the game's disc queue, so music reads wait for both Wiis like any other read.\n");
+        logf("GameCube: Netplay could not find the disc queue, so worker reads use the normal update gate.\n");
         return;
     }
     unsigned callers = 0;
@@ -609,7 +618,7 @@ void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
         code.put(site, branch(site, hook) | 1);
         ++callers;
     });
-    logf("GameCube: Netplay sorts music reads at the disc queue %08x (%u callers).\n", play.push, callers);
+    logf("GameCube: Netplay checks for blocking reads at the disc queue %08x (%u callers).\n", play.push, callers);
 }
 
 // Hudson's Mario Party engine runs a level's setup on the OS idle thread
@@ -755,7 +764,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
         }
     }
     if (!play.retrace || !play.dvd_queue) return false;
-    hook_net_music(code, play, front + header.hook_net_push);
+    hook_net_waiters(code, play, front + header.hook_net_push);
     hook_net_loads(code, play);
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
@@ -4159,6 +4168,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
 #endif
+            play->data_files_local = gc_net_data_files_local(game_id) ? 1u : 0u;
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
 #endif
@@ -4720,6 +4730,32 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 play->direct_stream = 0;
                 play->sdk_input = 1;
                 update = play->retrace;
+                // A game that counts video fields in its own VI retrace callback
+                // (F-Zero GX) would advance that count on fields that fall during
+                // a shared-input wait. Run each callback once per agreed update.
+                {
+                    const GcRetraceCallbacks retrace = find_gc_retrace_callbacks(code.ranges(), update);
+                    for (unsigned index = 0; index < retrace.count && index < 2; ++index) {
+                        const std::uint32_t hook =
+                            blob_addr + (index == 0 ? h.hook_net_retrace : h.hook_net_retrace2);
+                        code.put(retrace.site[index], branch(retrace.site[index], hook) | 1);
+                        code.put(retrace.site[index] + 4, 0x60000000);  // blrl replaced by the stub's return
+                        play->retrace_slot[index] = retrace.slot[index];
+                    }
+                    if (retrace.count)
+                        logf("GameCube: Netplay runs the game's video retrace callbacks (%u) once per agreed update.\n",
+                             retrace.count);
+                }
+                // A late field must not skip a simulation step (Mario Power Tennis).
+                // Keep the real wait for pacing, but save the agreed update in r29
+                // instead of the local count. The wait preserves r29 across the call.
+                if (const auto site = find_gc_retrace_update(code.ranges(), update)) {
+                    const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
+                    code.put(site, 0x3FA00000 | ((frame + 0x8000) >> 16));  // lis r29,frame@ha
+                    code.put(site + 4, branch(site + 4, site + 20));
+                    code.put(site + 24, 0x83BD0000 | (frame & 0xFFFF));  // lwz r29,frame@l(r29)
+                    logf("GameCube: Netplay saves the shared update as the video count at %08x.\n", site);
+                }
                 // Wait inside the gate without entering our own hook again.
                 play->retrace = blob_addr + h.replay_net_frame;
                 logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",
