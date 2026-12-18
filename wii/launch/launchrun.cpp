@@ -4,6 +4,7 @@
 #include "launchsession.hpp"
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
+#include "netplayarm.hpp"
 #include "wiinethook.hpp"
 #include "progress.hpp"
 #include "playtimemark.hpp"
@@ -58,10 +59,15 @@ namespace riftwii::wii {
 // a guest's folder gets during the setup, after d2x's NAND emulation would
 // have started.
 // Its role (1 host, 2 guest, 3 watcher), 0 for no netplay.
+// Reading the file uses up the room's arm (netplayarm.hpp), so it is armed
+// again for boot_game's own read; a launch the room didn't arm is 0.
 static std::uint8_t NetplayRole() {
+    if (!NetplayArmed()) return 0;
     WiinetConfig cfg;
     std::string error;
-    return read_wiinet_config(cfg, error) && cfg.enabled ? cfg.role : 0;
+    const bool read = read_wiinet_config(cfg, error);
+    ArmNetplay();
+    return read && cfg.enabled ? cfg.role : 0;
 }
 
 namespace {

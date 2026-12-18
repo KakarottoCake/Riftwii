@@ -5782,9 +5782,11 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
             ProgressNote(note_tr, wiinet.seat_note.c_str());
         }
-        // A guest or watcher plays on a throwaway copy of the host's save
-        // (docs/WIINETPLAY.md, section 6), never on its own: two different
-        // saves split the game at its first read of them.
+        // Every console starts from the host's save (docs/WIINETPLAY.md,
+        // section 6): the host sends it, and a guest or watcher plays on a
+        // throwaway copy, never on its own; with the room's Save: Fresh,
+        // everyone starts from none. Two different saves split the game at
+        // its first read of them.
         const bool saves_shared =
             wiinet_cfg.role == 1
                 ? send_netplay_host_save(probe, effective, wiinet_cfg.fresh_save, file_device_off, wiinet, error)

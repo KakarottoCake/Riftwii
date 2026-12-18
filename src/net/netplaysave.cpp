@@ -253,21 +253,21 @@ namespace {
 
 // One folder of the save, then what it holds, depth first. The path limit
 // (kNetSavePathBytes) keeps the depth down to 32.
-bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& writer, unsigned& skipped,
-                 std::string& why) {
+bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& writer, std::string& why) {
     std::vector<NetSaveSource::Name> names;
     if (!source.list(path, names, why)) return false;
     std::sort(names.begin(), names.end(),
               [](const NetSaveSource::Name& a, const NetSaveSource::Name& b) { return a.name < b.name; });
     std::vector<std::uint8_t> bytes;
     for (const NetSaveSource::Name& entry : names) {
-        if (!net_save_name_ok(entry.name)) {
-            ++skipped;
-            continue;
-        }
         const std::string inner = path.empty() ? entry.name : path + "/" + entry.name;
+        if (!net_save_name_ok(entry.name)) {
+            why = named(entry.folder ? "The save's folder" : "The save's file", inner,
+                        "has a name netplay can't send (too long, or with characters other consoles can't keep)");
+            return false;
+        }
         if (entry.folder) {
-            if (!writer.add_folder(inner, why) || !pack_folder(source, inner, writer, skipped, why)) return false;
+            if (!writer.add_folder(inner, why) || !pack_folder(source, inner, writer, why)) return false;
             continue;
         }
         if (!source.read(inner, bytes, why) || !writer.add_file(inner, bytes.data(), bytes.size(), why))
@@ -278,10 +278,9 @@ bool pack_folder(NetSaveSource& source, const std::string& path, NetSaveWriter& 
 
 }  // namespace
 
-bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, unsigned& skipped, std::string& why) {
-    skipped = 0;
+bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, std::string& why) {
     NetSaveWriter writer;
-    if (!pack_folder(source, "", writer, skipped, why)) return false;
+    if (!pack_folder(source, "", writer, why)) return false;
     bundle = writer.finish();
     return true;
 }
@@ -405,6 +404,10 @@ bool NetSaveSender::status(std::uint32_t offset) {
     const bool first = !heard_;
     heard_ = true;
     if (offset == acked_) return first;
+    // A receiver that has the whole save never starts it again (a new
+    // offer would be a new sender): a lower offset now is a status that
+    // came late, and must not make it look unfinished.
+    if (acked_ >= size_) return false;
     // Further on: what was sent arrived. Further back: the receiver started
     // the bundle again (it arrived damaged), or an old status came late;
     // either way, sending again from there is safe.

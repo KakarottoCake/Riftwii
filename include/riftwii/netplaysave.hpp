@@ -105,11 +105,12 @@ public:
 };
 
 // The whole save folder of `source`, packed in save order: each folder's
-// names sorted by their bytes, a folder before what it holds. A name that
-// no NAND could hold (net_save_name_ok) is left out, since the game could
-// never have made it, and counted in `skipped` so the caller can log it.
-// False with `why` when the folder can't be read or doesn't fit a bundle.
-bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, unsigned& skipped, std::string& why);
+// names sorted by their bytes, a folder before what it holds. False with
+// `why` when the folder can't be read, doesn't fit a bundle, or holds a
+// name netplay can't send (net_save_name_ok): the runtime shows a long SD
+// name to the game by its short alias, so leaving one out could give the
+// host's game a file the other consoles' copies lack.
+bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, std::string& why);
 
 // One entry, read back from a bundle; it points into the bundle.
 struct NetSaveEntry {

@@ -321,13 +321,10 @@ void test_pack() {
     FakeSource source;
     source.files = {{"rksys.dat", "license"},     {"ghosts/", ""},           {"ghosts/b.rkg", "B"},
                     {"ghosts/a.rkg", "A"},        {"ghosts/sub/", ""},       {"ghosts.bak", "old"},
-                    {"banner.bin", "banner"},     {"empty/", ""},            {"this_name_is_too_long", "x"},
-                    {"ghosts/bad:name", "x"}};
+                    {"banner.bin", "banner"},     {"empty/", ""}};
     std::vector<std::uint8_t> bundle;
-    unsigned skipped = 99;
     std::string why;
-    assert(net_save_pack(source, bundle, skipped, why));
-    assert(skipped == 2);
+    assert(net_save_pack(source, bundle, why));
     const auto items = read_all(bundle);
     std::vector<std::string> paths;
     for (const Item& item : items) paths.push_back(item.path);
@@ -341,20 +338,20 @@ void test_pack() {
     FakeSource again;
     again.files = source.files;
     std::vector<std::uint8_t> second;
-    assert(net_save_pack(again, second, skipped, why));
+    assert(net_save_pack(again, second, why));
     assert(second == bundle);
 
     // No save at all.
     FakeSource none;
-    assert(net_save_pack(none, second, skipped, why) && skipped == 0);
+    assert(net_save_pack(none, second, why));
     assert(second.size() == kNetSaveHeaderBytes);
 
     // A folder or file that can't be read stops the pack with its reason.
     source.fail_list = "ghosts/sub";
-    assert(!net_save_pack(source, second, skipped, why) && why == "list refused");
+    assert(!net_save_pack(source, second, why) && why == "list refused");
     source.fail_list = ":";
     source.fail_read = "ghosts/b.rkg";
-    assert(!net_save_pack(source, second, skipped, why) && why == "read refused");
+    assert(!net_save_pack(source, second, why) && why == "read refused");
 
     // A path past the NAND's length stops it too, with the writer's reason.
     FakeSource deep;
@@ -364,7 +361,15 @@ void test_pack() {
         deep.files[path] = "";
     }
     deep.files[path + "file"] = "x";
-    assert(!net_save_pack(deep, second, skipped, why) && why.find("name") != std::string::npos);
+    assert(!net_save_pack(deep, second, why) && why.find("name") != std::string::npos);
+
+    // A name other consoles couldn't keep stops it, naming the entry: the
+    // host's game could still see it (by its short alias on the SD card).
+    FakeSource odd;
+    odd.files = {{"rksys.dat", "license"}, {"this_name_is_too_long", "x"}};
+    assert(!net_save_pack(odd, second, why) && why.find("this_name_is_too_long") != std::string::npos);
+    odd.files = {{"ghosts/", ""}, {"ghosts/bad:name", "x"}};
+    assert(!net_save_pack(odd, second, why) && why.find("ghosts/bad:name") != std::string::npos);
 }
 
 std::vector<std::uint8_t> big_save(std::size_t bytes, unsigned seed) {
@@ -607,6 +612,10 @@ void test_copy_and_new_offer() {
     assert(sender.next(offset) && offset == kNetSaveChunkBytes);
     assert(!sender.status(static_cast<std::uint32_t>(kNetSaveChunkBytes)));  // the same again
     assert(!sender.status(static_cast<std::uint32_t>(bundle.size() * 20 + 1)));  // past the end
+    // Finished: a status that comes late doesn't make it unfinished.
+    assert(sender.status(static_cast<std::uint32_t>(bundle.size() * 20)) && sender.complete());
+    assert(!sender.status(static_cast<std::uint32_t>(kNetSaveChunkBytes)) && sender.complete());
+    assert(!sender.next(offset));
 }
 
 }  // namespace

@@ -885,8 +885,9 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         peer.last_offer_tb = start_tb - kTicksPerSec;
         peer.progress_tb = start_tb;
     }
-    logf("Netplay save: sending the host's save (%u bytes, fingerprint %08x) to %u console(s)\n",
-         static_cast<unsigned>(size), static_cast<unsigned>(print), static_cast<unsigned>(peers.size()));
+    logf("Netplay save: sending %s (%u bytes, fingerprint %08x) to %u console(s)\n",
+         size == kNetSaveHeaderBytes ? "an empty save" : "the host's save", static_cast<unsigned>(size),
+         static_cast<unsigned>(print), static_cast<unsigned>(peers.size()));
     ProgressNote(tr("Sending your save to the other consoles"), "Sending your save to the other consoles");
     std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
     for (;;) {

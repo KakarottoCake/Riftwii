@@ -149,14 +149,9 @@ private:
     bool permissions_;
 };
 
-void log_packed(const char* from, const std::string& where, const std::vector<std::uint8_t>& bundle,
-                unsigned skipped) {
+void log_packed(const char* from, const std::string& where, const std::vector<std::uint8_t>& bundle) {
     logf("Netplay save: packed %s (%s): %u bytes, fingerprint %08x\n", from, where.c_str(),
          static_cast<unsigned>(bundle.size()), static_cast<unsigned>(net_save_print(bundle)));
-    if (skipped != 0)
-        logf("Netplay save: left out %u name(s) no Wii save could hold (too long or with characters the NAND "
-             "doesn't take)\n",
-             skipped);
 }
 
 bool is_dir(const std::string& path) {
@@ -214,9 +209,8 @@ bool write_whole(const std::string& path, const std::uint8_t* data, std::size_t 
 
 bool PackSdSave(const std::string& data_dir, std::vector<std::uint8_t>& bundle, std::string& why) {
     SdSource source(data_dir);
-    unsigned skipped = 0;
-    if (!net_save_pack(source, bundle, skipped, why)) return false;
-    log_packed("the save on the SD card", data_dir, bundle, skipped);
+    if (!net_save_pack(source, bundle, why)) return false;
+    log_packed("the save on the SD card", data_dir, bundle);
     return true;
 }
 
@@ -230,9 +224,8 @@ bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std
                   static_cast<unsigned>(title_id & 0xFFFFFFFFu));
     NandPermissionSession permissions("Netplay save");
     NandSource source(root, permissions.IsOpen());
-    unsigned skipped = 0;
-    if (!net_save_pack(source, bundle, skipped, why)) return false;
-    log_packed("the Wii's own save", root, bundle, skipped);
+    if (!net_save_pack(source, bundle, why)) return false;
+    log_packed("the Wii's own save", root, bundle);
     return true;
 }
 
@@ -285,8 +278,11 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         }
         ++files;
     }
-    logf("Netplay save: wrote %u file(s) of the host's save (fingerprint %08x) into %s\n", files,
-         static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
+    if (size == kNetSaveHeaderBytes)
+        logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
+    else
+        logf("Netplay save: wrote %u file(s) of the shared save (fingerprint %08x) into %s\n", files,
+             static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;
 }
 
