@@ -242,7 +242,7 @@ void send_to_watcher(s32 sock, const WiinetWatcherSlot& w, const void* data, std
 // members), then release. A refusal means some console's installed clock or
 // disc-read hooks differ from the host's, so play must not start.
 constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPolicyRelease = 11,
-                        kPolicyRefuse = 12;
+                        kPolicyRefuse = 12, kPolicyReleaseAck = 13;
 constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD;
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicyTimeoutError[] = "Wii netplay: timed out checking the consoles' setup.";
@@ -253,6 +253,17 @@ void encode_policy(std::uint8_t role, std::uint8_t phase, std::uint8_t policy, s
     p.phase = phase;
     p.flags = static_cast<std::uint8_t>(policy & kPolicyMask);
     encode_setup(p, out);
+}
+
+// Drop the setup packets still waiting on the socket once the policy check
+// is over, so the game starts with an empty receive queue.
+void drain_policy_packets(s32 sock) {
+    std::uint8_t rx[64];
+    for (unsigned i = 0; i < 64; ++i) {
+        sockaddr_in from{};
+        socklen_t flen = kIosAddressSize;
+        if (net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen) <= 0) break;
+    }
 }
 
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
@@ -955,10 +966,62 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             error = kPolicyMismatchError;
             return false;
         }
-        for (int i = 0; i < 30; ++i) {
-            send_all(kPolicyRelease, local_policy);
-            usleep(10000);
+        // Release both sides together: stop sending as soon as every member
+        // acknowledges, then clear any packets left on this socket.
+        for (unsigned i = 0; i < count; ++i) peers[i].acked = false;
+        start = read_tb32();
+        last_send = start - send_every;
+        for (;;) {
+            const std::uint32_t now = read_tb32();
+            if (now - start >= timeout) {
+                logf("Wii netplay: timed out waiting for the other console's setup check.\n");
+                error = kPolicyTimeoutError;
+                return false;
+            }
+            if (now - last_send >= send_every) {
+                send_all(kPolicyRelease, local_policy);
+                last_send = now;
+            }
+            for (;;) {
+                sockaddr_in from{};
+                socklen_t flen = kIosAddressSize;
+                const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+                if (got <= 0) break;
+                if (got != 24) continue;
+                SetupPacket rp{};
+                if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.phase != kPolicyReleaseAck) continue;
+                unsigned idx = count;
+                for (unsigned i = 0; i < count; ++i) {
+                    sockaddr_in endpoint{};
+                    endpoint.sin_addr.s_addr = htonl(peers[i].ip);
+                    endpoint.sin_port = htons(peers[i].port);
+                    if (same_endpoint(from, endpoint)) {
+                        idx = i;
+                        break;
+                    }
+                }
+                if (idx == count) continue;
+                const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
+                if (policy != local_policy) {
+                    mismatch = true;
+                    other_policy = policy;
+                } else {
+                    peers[idx].acked = true;
+                }
+            }
+            if (mismatch) break;
+            bool all_acked = true;
+            for (unsigned i = 0; i < count; ++i) all_acked = all_acked && peers[i].acked;
+            if (all_acked) break;
+            usleep(2000);
         }
+        if (mismatch) {
+            log_policy_mismatch(local_policy, other_policy);
+            refuse();
+            error = kPolicyMismatchError;
+            return false;
+        }
+        drain_policy_packets(sock);
         return true;
     }
 
@@ -996,7 +1059,18 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                     return false;
                 }
                 if (rp.phase == kPolicyAccept) accepted = true;
-                if (rp.phase == kPolicyRelease) return true;
+                if (rp.phase == kPolicyRelease) {
+                    encode_policy(session.role, kPolicyReleaseAck, local_policy, tx);
+                    for (int i = 0; i < 3; ++i) {
+                        send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
+                        usleep(5000);
+                    }
+                    // Let the host see the acknowledgement and stop sending,
+                    // then leave a clean receive queue for the game.
+                    usleep(25000);
+                    drain_policy_packets(sock);
+                    return true;
+                }
             } else if (rp.phase == kPolicyRefuse) {
                 logf("Wii netplay: stopped: the host saw a different setup on another console.\n");
                 error = kPolicyMismatchError;
