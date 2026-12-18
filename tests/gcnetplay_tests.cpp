@@ -243,7 +243,44 @@ static int queued_results() {
     return 0;
 }
 
-int main() {
+static int periodic_queue() {
+    for (unsigned combined : {0u, 1u}) {
+        auto& drained = fresh();
+        auto& waiting = fresh();
+        waiting.periodic_pushed = 1;
+        for (auto* console : {&drained, &waiting}) {
+            console->periodic_paced = 1;
+            console->periodic_combined = combined;
+            console->pending_read = 1;
+            console->sampled = 2;
+            console->received = 2;
+        }
+
+        // The sleeping game thread cannot drain the queue before the
+        // second agreed sample releases the disc read.
+        for (unsigned frame = 1; frame <= 2; ++frame) {
+            for (auto* console : {&drained, &waiting}) {
+                CHECK(gc_net_periodic_can_advance(console));
+                console->local[frame].reads = frame - 1;
+                console->remote[frame].reads = frame - 1;
+                CHECK(gc_net_release_read(console) == (frame == 2));
+                ++console->frame;
+                gc_net_periodic_admit(console);
+                if (!combined && console->periodic_ok) console->periodic_pushed = 1;
+            }
+            std::printf("Frame %u: drained %u, waiting %u\n", frame, drained.periodic_ok, waiting.periodic_ok);
+            CHECK(drained.periodic_ok == 1 && waiting.periodic_ok == 1);
+        }
+        waiting.pending_read = 0;
+        CHECK(!gc_net_periodic_can_advance(&waiting));
+        waiting.periodic_pushed = 0;
+        CHECK(gc_net_periodic_can_advance(&waiting));
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "periodic-queue") == 0) return periodic_queue();
     CHECK(agreed_history() == 0);
     CHECK(queued_results() == 0);
     CHECK(music_lane() == 0);

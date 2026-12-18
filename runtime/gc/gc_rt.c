@@ -4547,10 +4547,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
     int admitted = 0;
     int sample_ok;
     int awaiting_verdict;
-    const int push_now = !play->periodic_paced || !play->periodic_pushed;
-    /* A sleeping DVD caller cannot drain the previous pad. Keep the
-     * release clock moving without adding a duplicate queue entry. */
-    const int advance = push_now || play->pending_read;
+    const int advance = gc_net_periodic_can_advance(play);
 
     if (!play->periodic_resolved) {
         if (!play->thread) play->thread = *(volatile uint32_t*)0x800000e4u;
@@ -4611,8 +4608,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
         play->poll_count = 0;
         play->periodic_start = now;
         play->periodic_sample_ok = 0;
-        play->periodic_ok = push_now ? 1u : 0u;
-        if (push_now && play->periodic_combined && play->periodic_paced) play->periodic_pushed = 1;
+        gc_net_periodic_admit(play);
         if (play->periodic_combined) {
             play->urgent = 1;
             if (!ctx->io_job && !play->report.timeout) gc_io_start(ctx, GC_IO_NET);

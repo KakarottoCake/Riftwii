@@ -174,6 +174,18 @@ struct gc_netplay {
     struct gc_net_result { uint32_t offset, bytes, result; } results[4096];
 };
 
+/* A sleeping DVD caller cannot drain the queue. The release clock may
+ * need several agreed updates before that caller can wake up. */
+static inline int gc_net_periodic_can_advance(const struct gc_netplay* play) {
+    return !play->periodic_paced || !play->periodic_pushed || play->pending_read;
+}
+
+static inline void gc_net_periodic_admit(struct gc_netplay* play) {
+    /* Local queue state can delay admission, never veto an agreed pad. */
+    play->periodic_ok = 1;
+    if (play->periodic_combined && play->periodic_paced) play->periodic_pushed = 1;
+}
+
 int gc_net_join_callback(const uint32_t* code, uint32_t base, uint32_t queue);
 
 /* A sample's read word carries two counts: the completed disc reads in
