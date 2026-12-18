@@ -419,6 +419,17 @@ constexpr ShapeWord kAsyncEndShape[] = {
     {0x887E0000u, kKeepRegisters},  // lbz r3, done(r30)
 };
 
+// The loader thread's "load finished" step in New Super Mario Bros. Wii's
+// own disc library (mDvd): set the command's done byte, then signal the
+// condition the waiting threads sleep on.
+constexpr ShapeWord kLoadDoneShape[] = {
+    {0x38000001u, kExact},          // li r0, 1
+    {0x98030008u, kExact},          // stb r0, 8(r3)   (done)
+    {0x806D0000u, kKeepRegisters},  // lwz r3, manager(r13)
+    {0x38630028u, kExact},          // addi r3, r3, 40 (its condition)
+    {0x48000000u, 0xFC000003u},     // b OSSignalCond
+};
+
 bool matches_shape(const CodeRange& range, std::size_t offset, const ShapeWord* shape, std::size_t count) {
     for (std::size_t index = 0; index < count; ++index) {
         std::uint32_t insn = 0;
@@ -428,21 +439,29 @@ bool matches_shape(const CodeRange& range, std::size_t offset, const ShapeWord* 
     return true;
 }
 
-}  // namespace
-
-std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
-    const std::size_t shape_words = sizeof(kAsyncEndShape) / sizeof(kAsyncEndShape[0]);
+// The only place the shape appears, or 0. Two copies means some other
+// function looks the same, and hooking the wrong one would hold up
+// something that isn't a load.
+std::uint32_t find_one_shape(const std::vector<CodeRange>& text, const ShapeWord* shape, std::size_t shape_words) {
     std::uint32_t found = 0;
     for (const CodeRange& range : text) {
         for (std::size_t offset = 0; offset + 4 * shape_words <= range.size; offset += 4) {
-            if (!matches_shape(range, offset, kAsyncEndShape, shape_words)) continue;
-            // Two copies means some other function looks the same; hooking
-            // the wrong one would hold up a check that isn't a load.
+            if (!matches_shape(range, offset, shape, shape_words)) continue;
             if (found) return 0;
             found = range.address + static_cast<std::uint32_t>(offset);
         }
     }
     return found;
+}
+
+}  // namespace
+
+std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
+    return find_one_shape(text, kAsyncEndShape, sizeof(kAsyncEndShape) / sizeof(kAsyncEndShape[0]));
+}
+
+std::uint32_t find_load_done(const std::vector<CodeRange>& text) {
+    return find_one_shape(text, kLoadDoneShape, sizeof(kLoadDoneShape) / sizeof(kLoadDoneShape[0]));
 }
 
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,

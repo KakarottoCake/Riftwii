@@ -14,6 +14,7 @@ _wnet_blob_start:
     .long wnet_hook_ossystime - _wnet_blob_start, wnet_replay_ossystime - _wnet_blob_start, wnet_continue_ossystime - _wnet_blob_start
     .long wnet_hook_scfind - _wnet_blob_start, wnet_replay_scfind - _wnet_blob_start, wnet_continue_scfind - _wnet_blob_start
     .long wnet_hook_asyncend - _wnet_blob_start, wnet_replay_asyncend - _wnet_blob_start, wnet_continue_asyncend - _wnet_blob_start
+    .long wnet_hook_loaddone - _wnet_blob_start, wnet_replay_loaddone - _wnet_blob_start, wnet_continue_loaddone - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -247,6 +248,33 @@ wnet_hook_asyncend:
     addi 1, 1, 0x20
     blr
 
+/* The loader thread marking a load finished (r3 the command):
+ * wnet_on_load_done(ctx, command, finish) holds the mark like a disc read
+ * and returns non-zero, or returns 0 and the game's own step runs now.
+ * wnet_finish_load is the held mark's callback (r3 result, r4 command). */
+    .globl wnet_hook_loaddone
+wnet_hook_loaddone:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    stw 3, 0x08(1)
+    mr 4, 3
+    bl 13f
+13: mflr 3
+    addi 5, 3, wnet_finish_load - 13b
+    addi 3, 3, wnet_context_data - 13b
+    bl wnet_on_load_done
+    cmpwi 3, 0
+    lwz 3, 0x08(1)
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+    bnelr
+    b wnet_replay_loaddone
+wnet_finish_load:
+    mr 3, 4
+    b wnet_replay_loaddone
+
 /* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
     .globl wnet_complete_net
 wnet_complete_net:
@@ -295,6 +323,7 @@ wnet_continue_\name:
     WNET_REPLAY ossystime
     WNET_REPLAY scfind
     WNET_REPLAY asyncend
+    WNET_REPLAY loaddone
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

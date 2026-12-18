@@ -69,6 +69,7 @@ struct WiinetHook {
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t sc_find = 0;
     std::uint32_t async_end = 0;
+    std::uint32_t load_done = 0;
 
     std::uint32_t code_base = 0;
     std::uint32_t code_bytes = 0;

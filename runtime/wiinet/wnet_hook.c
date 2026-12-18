@@ -39,6 +39,7 @@ int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer)
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
 uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t name);
+uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
@@ -889,10 +890,30 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
     return 1;
 }
 
+/* A free hand-over slot for a read (or a held load mark) that will
+ * call cb(result, arg) once released, or RT_WNET_DI_SLOTS when all are
+ * busy. */
+static uint32_t wnet_take_di_slot(struct rt_wnet_state* st, uint32_t cb, uint32_t arg) {
+    const uint32_t msr = wnet_irq_off();
+    uint32_t i;
+    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
+        struct rt_wnet_di_slot* ds = &st->di_slots[i];
+        if (ds->state == 0u) {
+            ds->state = 1u;
+            ds->cb = cb;
+            ds->arg = arg;
+            ds->result = 0;
+            ds->seq = st->reads_started++;
+            break;
+        }
+    }
+    wnet_irq_restore(msr);
+    return i;
+}
+
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t i;
-    uint32_t msr;
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) {
         return -1;
     }
@@ -903,21 +924,12 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (!args[2] || (args[2] & 3u)) return -1;
     const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
     if (wnet_music_read(st, start_word, args[5])) return -1;
-    msr = wnet_irq_off();
-    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        if (st->di_slots[i].state == 0u) {
-            st->di_slots[i].state = 1u;
-            st->di_slots[i].cb = args[6];
-            st->di_slots[i].arg = args[7];
-            st->di_slots[i].result = 0;
-            st->di_slots[i].seq = st->reads_started++;
-            args[6] = c->complete_di;
-            args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
-            wnet_irq_restore(msr);
-            return (int32_t)i;
-        }
+    i = wnet_take_di_slot(st, args[6], args[7]);
+    if (i < RT_WNET_DI_SLOTS) {
+        args[6] = c->complete_di;
+        args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
+        return (int32_t)i;
     }
-    wnet_irq_restore(msr);
     return -1;
 }
 
@@ -1069,6 +1081,24 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
             return (uint32_t)wnet_async_answer_watch(st->async_names, &st->async_local, name, (int)done, agreed);
         return (uint32_t)wnet_async_answer(st->async_names, &st->async_local, name, (int)done, agreed);
     }
+}
+
+/* New Super Mario Bros. Wii's loader thread has finished a load: the disc
+ * read is already held until every console has it, but the loader then
+ * unpacks it on its own thread, at each console's own pace, and the game
+ * thread sees "finished" at whatever update that ends on. Its title demos
+ * then started their levels an update or more apart (two Geckos, lava
+ * demo). The mark goes through the reads' hand-over instead, so it reaches
+ * the game at the same update everywhere; 0 lets the game's own step run
+ * now (before the first update, or every slot busy). */
+uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish) {
+    struct rt_wnet_state* st = wnet_st(c);
+    uint32_t i;
+    if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return 0u;
+    i = wnet_take_di_slot(st, finish, command);
+    if (i >= RT_WNET_DI_SLOTS) return 0u;
+    wnet_on_di_done(c, 0, &st->di_slots[i]);
+    return 1u;
 }
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {

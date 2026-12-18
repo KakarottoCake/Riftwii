@@ -846,6 +846,33 @@ void test_async_end_finder() {
     assert(riftwii::find_async_end(text) == 0u);
 }
 
+void test_load_done_finder() {
+    std::vector<uint8_t> code(0x400, 0);
+    auto put = [&](std::size_t at, uint32_t word) {
+        code[at] = static_cast<uint8_t>(word >> 24);
+        code[at + 1] = static_cast<uint8_t>(word >> 16);
+        code[at + 2] = static_cast<uint8_t>(word >> 8);
+        code[at + 3] = static_cast<uint8_t>(word);
+    };
+    /* New Super Mario Bros. Wii (US) at 0x8016b4d0. */
+    const uint32_t shape[] = {0x38000001u, 0x98030008u, 0x806DADACu, 0x38630028u, 0x48000000u | 0x4A8A0u};
+    for (std::size_t index = 0; index < 5; ++index) put(0x100 + 4 * index, shape[index]);
+    const std::vector<riftwii::CodeRange> text = {{0x80400000u, code.data(), code.size()}};
+    assert(riftwii::find_load_done(text) == 0x80400100u);
+
+    /* A call instead of the tail branch: not the same step. */
+    put(0x200, shape[0]);
+    put(0x204, shape[1]);
+    put(0x208, 0x806D1234u);
+    put(0x20C, shape[3]);
+    put(0x210, 0x48000001u);
+    assert(riftwii::find_load_done(text) == 0x80400100u);
+
+    /* A second copy: no way to tell which is the loader's, so none. */
+    put(0x210, 0x48000010u);
+    assert(riftwii::find_load_done(text) == 0u);
+}
+
 void test_nickname_item() {
     uint8_t dst[22];
     std::memset(dst, 0xA5, sizeof(dst));
@@ -992,6 +1019,7 @@ int main() {
     test_late_packet();
     test_finder_patterns();
     test_async_end_finder();
+    test_load_done_finder();
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();
