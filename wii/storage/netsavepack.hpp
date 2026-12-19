@@ -38,6 +38,11 @@ std::string NetplaySaveFolder(const std::string& game_id);
 bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::string& folder,
                    const std::string& data_dir, std::string& why);
 
+// Removes a game's netplay copy (NetplaySaveFolder's folder, nothing
+// else): the Home screen's "Delete" after the game. False when it's still
+// there.
+bool DeleteNetplaySave(const std::string& folder);
+
 // A host's side, for a game with no SD save yet: the Wii's save (packed by
 // PackNandSave) written into the game's SD save folder, so the host plays
 // on it as the guests play on their copies. Refused, with the room it would

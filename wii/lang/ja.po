@@ -6534,6 +6534,42 @@ msgstr "このゲームにはセーブデータがありません。全員が最
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "全員が新しいセーブデータで始めます（ルームの設定）"
 
+msgid "Keep your netplay save?"
+msgstr "ネットプレイのセーブデータを残しますか？"
+
+msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "{1}をネットプレイで、ホストのセーブデータのコピーで遊びました。そのセーブデータをこのゲームのものとしてSDカードに残しますか？それとも消しますか？"
+
+msgid "Replace this game's SD save?"
+msgstr "このゲームのSDのセーブデータを置き換えますか？"
+
+msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1}にはすでにSDカードにセーブデータがあります。ネットプレイのセーブデータで置き換えますか？前のセーブデータはバックアップとして残り、ゲームのセーブのページで戻せます。"
+
+msgid "Don't replace"
+msgstr "置き換えない"
+
+msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
+msgstr "{1}のSDのセーブデータはそのままです。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。"
+
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
+msgstr "{1}のセーブデータとしてSDカードに残しました。このゲームのネットプレイでホストになるときと、ゲームのセーブが「SD (Wiiのセーブから)」のときに使います。"
+
+msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
+msgstr "セーブデータを残せませんでした：{1}。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。"
+
+msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
+msgstr "Aを押すと、このゲームのSDのセーブデータをそのときの状態に戻します。今のセーブデータは先にバックアップとして残ります。"
+
+msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
+msgstr "SDのセーブデータを{1}の状態に戻します。今のセーブデータは先にコピーとして残るので、あとで戻せます。"
+
+msgid "The save could not be restored: {1}"
+msgstr "セーブデータを戻せませんでした：{1}"
+
+msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
+msgstr "このゲームのSDのセーブデータを前のものに戻します。ネットプレイのセーブデータやダウンロードで置き換えられたものです。"
+
 msgid "Getting the host's save"
 msgstr "ホストのセーブデータを受け取っています"
 

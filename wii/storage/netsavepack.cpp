@@ -377,6 +377,9 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         return false;
     }
     if (had_old) remove_tree(old);
+    // A note about the copy just replaced is about a save no longer there.
+    const std::string ask = folder + ".ask";
+    if (exists(ask)) unlink(ask.c_str());
     if (size == kNetSaveHeaderBytes)
         logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
     else
@@ -396,6 +399,13 @@ bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::st
     logf("Netplay save: copied %u file(s) of the Wii's save (fingerprint %08x) into %s\n", files,
          static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;
+}
+
+bool DeleteNetplaySave(const std::string& folder) {
+    if (folder.compare(0, 25, "sd:/riftwii/netplay/save/") != 0 || folder.size() <= 25 ||
+        folder.find('/', 25) != std::string::npos)
+        return false;
+    return remove_tree(folder);
 }
 
 }  // namespace riftwii::wii

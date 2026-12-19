@@ -204,6 +204,9 @@
 #include "riftwii/sdhotplug.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/timetext.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "riftwii/saveinstall.hpp"
+#include "netsavepack.hpp"
 
 namespace transition = riftwii::wii::transition;
 
@@ -6065,6 +6068,171 @@ static void ShowGcCardOffOnce(const FrontendState& state)
 		logf("GameCube: the memory card warning at %s could not be marked as seen.\n", path.c_str());
 }
 
+// After a Wii netplay game played on a copy of the host's save (a guest,
+// or anyone in a Fresh room), asked once on the first Home screen: keep
+// that save as the game's SD save, or delete it (riftwii/netsavekeep.hpp).
+// Keep puts it in the game's "SD, from Wii save" folder, the save a netplay
+// host plays on; a save already there is kept beside it as a backup, after
+// asking, and the game's Saves page can bring it back.
+static std::string NetplaySaveGameName(const FrontendState& state, const std::string& id)
+{
+	for (const auto* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const auto& game : catalog->games) {
+			if (!game.gamecube && game.id == id) return GameName(game);
+		}
+	}
+	return riftwii::game_page_name(riftwii::wii::Settings(), id, riftwii::wii::GameDisplayName(id, id));
+}
+
+static bool PathThere(const std::string& path)
+{
+	struct stat st;
+	return stat(path.c_str(), &st) == 0;
+}
+
+// Whether a save folder holds anything (hidden files too: a clone marker
+// means a copy that was cut short, which is still the player's).
+static bool FolderHasEntries(const std::string& dir)
+{
+	DIR* d = opendir(dir.c_str());
+	if (!d) return false;
+	bool any = false;
+	while (dirent* e = readdir(d)) {
+		const std::string name = e->d_name;
+		if (name != "." && name != "..") {
+			any = true;
+			break;
+		}
+	}
+	closedir(d);
+	return any;
+}
+
+static bool MakeFolders(const std::string& path)
+{
+	for (std::size_t i = path.find('/'); i != std::string::npos; i = path.find('/', i + 1)) {
+		if (i == 0 || path[i - 1] == ':') continue;
+		const std::string parent = path.substr(0, i);
+		if (mkdir(parent.c_str(), 0777) != 0 && errno != EEXIST) return false;
+	}
+	return mkdir(path.c_str(), 0777) == 0 || errno == EEXIST;
+}
+
+static std::string SaveBackupStamp()
+{
+	const time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	char stamp[32];
+	riftwii::format_time(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local);
+	return stamp;
+}
+
+static riftwii::SavePublishOps SdSaveMoves()
+{
+	riftwii::SavePublishOps ops;
+	ops.exists = [](const std::string& p) { return PathThere(p); };
+	ops.move = [](const std::string& from, const std::string& to) { return std::rename(from.c_str(), to.c_str()) == 0; };
+	return ops;
+}
+
+// One game's question, then its note goes.
+static void AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
+{
+	std::string text;
+	if (FILE* f = std::fopen(askPath.c_str(), "rb")) {
+		char buf[64];
+		const std::size_t got = std::fread(buf, 1, sizeof(buf) - 1, f);
+		std::fclose(f);
+		text.assign(buf, got);
+	}
+	std::uint64_t titleId = 0;
+	const std::string folder = riftwii::wii::NetplaySaveFolder(id);
+	const bool noted = riftwii::netplay_ask_read(text, titleId);
+	const std::string data = folder + riftwii::save_title_dir(titleId) + "/data";
+	// Asked once: the note goes whatever the answer.
+	if (unlink(askPath.c_str()) != 0) {
+		logf("Netplay save: the note %s could not be removed, so this question isn't asked\n", askPath.c_str());
+		return;
+	}
+	if (!noted || folder.empty()) {
+		logf("Netplay save: the note %s couldn't be read\n", askPath.c_str());
+		return;
+	}
+	if (!FolderHasEntries(data)) {
+		logf("Netplay save: the netplay copy for %s holds no save, so nothing to keep\n", id.c_str());
+		return;
+	}
+	const std::string game = FlatCappedChars(NetplaySaveGameName(state, id), 60);
+	const std::string title = tr("Keep your netplay save?");
+	const int keepOrDelete = ShowPopupSafeFirst(title,
+		tr("You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
+		tr("Keep"), tr("Delete"));
+	if (keepOrDelete == 1) {
+		if (riftwii::wii::DeleteNetplaySave(folder))
+			logf("Netplay save: the copy for %s was deleted\n", id.c_str());
+		else
+			logf("Netplay save: the copy for %s could not be deleted (%s)\n", id.c_str(), folder.c_str());
+		return;
+	}
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	const std::string titleDir = sd.dir + riftwii::save_title_dir(titleId);
+	const std::string target = titleDir + "/data";
+	const riftwii::SavePublishOps ops = SdSaveMoves();
+	std::string backup;
+	if (PathThere(target) && !FolderHasEntries(target)) {
+		// An empty folder is no save: nothing to keep as a backup.
+		rmdir(target.c_str());
+	}
+	if (PathThere(target)) {
+		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
+			tr("{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
+			tr("Don't replace"), tr("Replace")) != 1) {
+			logf("Netplay save: %s keeps its SD save; the netplay copy stays in %s until the next netplay game\n",
+				id.c_str(), folder.c_str());
+			ShowPopup(title, tr("Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game.", {game}), tr("OK"));
+			return;
+		}
+		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
+	} else {
+		// save_publish wants a free backup name even when there is nothing to keep.
+		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
+	}
+	std::string error;
+	if (backup.empty() || !MakeFolders(titleDir)) {
+		error = "the save folder " + titleDir + " could not be made";
+	} else if (riftwii::save_publish(data, target, backup, true, ops, error)) {
+		if (PathThere(backup))
+			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
+		else
+			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
+		riftwii::wii::DeleteNetplaySave(folder);
+		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'.", {game}), tr("OK"));
+		return;
+	}
+	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
+	ShowPopup(title, tr("The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game.", {error}), tr("OK"));
+}
+
+static void AskAboutNetplaySavesOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir("sd:/riftwii/netplay/save");
+	if (!dir) return;
+	std::vector<std::string> ids;
+	// Capped in case the SD card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096 || ids.size() >= 16) break;
+		const std::string id = riftwii::netplay_ask_game(entry->d_name);
+		if (!id.empty()) ids.push_back(id);
+	}
+	closedir(dir);
+	for (const std::string& id : ids) AskAboutNetplaySave(state, id, riftwii::netplay_ask_path(id));
+}
+
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
 // file): counted in the folders RiftWii reads. The game scan and the mod
 // folders skip them; this only suggests dot_clean. "Don't show again"
@@ -9649,6 +9817,7 @@ static int MenuSource(FrontendState& state)
 		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending) {
 			ShowSdWriteNoticeOnce();
 			ShowGcCardOffOnce(state);
+			AskAboutNetplaySavesOnce(state);
 		}
 		if (!g_scanning && grid.Channels()) {
 			const auto& apps = riftwii::wii::HomebrewApps();
@@ -12809,6 +12978,79 @@ static std::string SaveNoteFor(const FrontendState& state, bool read_again = fal
 		return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {folder});
 	return SaveNote(state.model, state.game_id, read_again);
 }
+// The older saves kept in the game's "SD, from Wii save" folder (a netplay
+// save kept over it, or a downloaded one), beside its data folder: each
+// row's title folder and backup, newest first.
+struct WiiSaveBackupRow {
+	std::string titleDir;
+	riftwii::SaveBackup backup;
+};
+
+static std::vector<WiiSaveBackupRow> WiiSaveBackups(const std::string& id)
+{
+	std::vector<WiiSaveBackupRow> found;
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	if (sd.dir.empty()) return found;
+	for (const std::uint32_t type : {riftwii::kSaveDiscTitle, riftwii::kSaveDiscChannelTitle}) {
+		const std::string titleDir = sd.dir + riftwii::save_wii_title_path(id, type);
+		DIR* d = opendir(titleDir.c_str());
+		if (!d) continue;
+		std::vector<std::string> names;
+		unsigned seen = 0;
+		while (dirent* e = readdir(d)) {
+			if (++seen > 2000) break;
+			names.push_back(e->d_name);
+		}
+		closedir(d);
+		for (const riftwii::SaveBackup& b : riftwii::save_backups(names)) found.push_back(WiiSaveBackupRow{titleDir, b});
+	}
+	std::sort(found.begin(), found.end(), [](const WiiSaveBackupRow& a, const WiiSaveBackupRow& b) {
+		return a.backup.stamp != b.backup.stamp ? a.backup.stamp > b.backup.stamp : a.backup.serial > b.backup.serial;
+	});
+	if (found.size() > 50) found.resize(50);
+	return found;
+}
+
+// Picking one puts it back as the save in use; the save in use becomes a
+// backup in turn, so a restore can be undone the same way.
+static void MenuRestoreWiiSave(FrontendState& state)
+{
+	const std::vector<WiiSaveBackupRow> backups = WiiSaveBackups(state.game_id);
+	if (backups.empty()) return;
+	std::vector<FlowRow> rows;
+	for (const WiiSaveBackupRow& b : backups) {
+		FlowRow row;
+		row.kind = FlowRow::Kind::Action;
+		row.label = riftwii::save_backup_date(b.backup.stamp);
+		rows.push_back(row);
+	}
+	const auto note = [&](int) -> std::string {
+		return tr("Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.");
+	};
+	const auto act = [&](int row, const PageAside&) {
+		const WiiSaveBackupRow& b = backups[static_cast<std::size_t>(row)];
+		const std::string when = riftwii::save_backup_date(b.backup.stamp);
+		if (ShowPopup(tr("Restore this save?"),
+			tr("Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.", {when}),
+			tr("Restore"), tr("Cancel")) != 0) return false;
+		const riftwii::SavePublishOps ops = SdSaveMoves();
+		const std::string target = b.titleDir + "/data";
+		const std::string keep = riftwii::save_backup_path(b.titleDir, SaveBackupStamp(), ops.exists);
+		std::string error;
+		if (keep.empty()) error = "no free backup name";
+		else if (riftwii::save_publish(b.titleDir + "/" + b.backup.name, target, keep, true, ops, error)) {
+			logf("Saves: %s's SD save restored from %s; the one it replaced is %s\n", state.game_id.c_str(),
+				b.backup.name.c_str(), keep.c_str());
+			ShowPopup(tr("Restore an older save"), tr("Done."), tr("OK"));
+			return true;
+		}
+		logf("Saves: restoring %s for %s failed: %s\n", b.backup.name.c_str(), state.game_id.c_str(), error.c_str());
+		ShowPopup(tr("Restore an older save"), tr("The save could not be restored: {1}", {error}), tr("OK"));
+		return false;
+	};
+	RunRowPage(tr("Restore an older save"), GameTitle(state), rows, note, act, nullptr, 56);
+}
+
 // Where new Wii saves go. The tile opens this page instead of cycling:
 // the current choice is lit, A picks it and stays, B leaves it unchanged.
 // Saves already made stay where they are.
@@ -12825,9 +13067,13 @@ static void MenuWiiSaves(FrontendState& state)
 	// Get a save first, where it is seen; the locations under it (row
 	// i + 1 is kModes[i]).
 	constexpr int kGetRow = 0;
-	std::vector<FlowRow> rows(kModeCount + 1);
+	// Restore an older save last, when the game's SD folder has backups.
+	const bool canRestore = !kept && !WiiSaveBackups(state.game_id).empty();
+	const int restoreRow = kModeCount + 1;
+	std::vector<FlowRow> rows(kModeCount + 1 + (canRestore ? 1 : 0));
 	for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
 	rows[kGetRow].label = tr("Get a save");
+	if (canRestore) rows[static_cast<std::size_t>(restoreRow)].label = tr("Restore an older save");
 	for (int i = 0; i < kModeCount; ++i) {
 		rows[static_cast<std::size_t>(i + 1)].label = SaveValue(kModes[i]);
 		rows[static_cast<std::size_t>(i + 1)].dim = kept;
@@ -12851,6 +13097,8 @@ static void MenuWiiSaves(FrontendState& state)
 	if (!kept) SharedNandFor(state.game_id, true);
 	const auto note = [&](int row) -> std::string {
 		if (row == kGetRow) return tr("Download a save for this game. The current save is backed up first.");
+		if (canRestore && row == restoreRow)
+			return tr("Put this game's SD save back to an older one: the save a netplay save or a download replaced.");
 		if (!ctgprFolder.empty())
 			return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {ctgprFolder});
 		if (kept) return tr("This pack keeps its own saves. Turn it off to choose here.");
@@ -12861,6 +13109,10 @@ static void MenuWiiSaves(FrontendState& state)
 	RunRowPage(tr("Save location"), GameTitle(state), rows, note, [&](int pickedRow, const PageAside& aside) {
 		if (pickedRow == kGetRow) {
 			aside([&] { MenuGetSave(state); });
+			return false;
+		}
+		if (canRestore && pickedRow == restoreRow) {
+			aside([&] { MenuRestoreWiiSave(state); });
 			return false;
 		}
 		if (kept) return false;

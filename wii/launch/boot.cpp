@@ -81,6 +81,8 @@
 #include "riftwii/extrasbudget.hpp"
 #include "riftwii/gamelang.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "rtwnet.h"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
@@ -5403,8 +5405,12 @@ static const char* netplay_save_refusal(FileDeviceOffReason file_device_off) {
 // filled with `bundle`, and served by the resident runtime whatever the
 // game page's Saves choice is. The console's own save, on the Wii or the
 // SD card, isn't opened.
+// `ask_after`: a console whose player plays on the copy (a guest, or
+// anyone in a Fresh room; not a watcher) leaves a note beside it, so the
+// first Home screen after the game asks whether to keep that save
+// (riftwii/netsavekeep.hpp).
 static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effective, const std::string& folder,
-                                   const std::vector<std::uint8_t>& bundle, std::string& error) {
+                                   const std::vector<std::uint8_t>& bundle, bool ask_after, std::string& error) {
     std::string why;
     if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
         error = "Netplay save: " + why;
@@ -5420,9 +5426,19 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
         effective.install_resident = true;
         logf("Netplay save: the resident runtime serves the shared save\n");
     }
-    logf("Netplay: this console plays on a copy of the shared save in %s, thrown away at the next netplay launch. "
-         "Its own save isn't opened.\n",
+    logf("Netplay: this console plays on a copy of the shared save in %s. Its own save isn't opened.\n",
          folder.c_str());
+    const std::string ask = netplay_ask_path(probe.header.game_id);
+    if (ask_after && !ask.empty()) {
+        const std::string text = netplay_ask_text(probe.tmd.title_id);
+        FILE* f = std::fopen(ask.c_str(), "wb");
+        const bool written = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (f != nullptr && std::fclose(f) != 0) logf("Netplay save: %s could not be closed\n", ask.c_str());
+        if (written)
+            logf("Netplay save: after the game, the Home screen asks whether to keep this save\n");
+        else
+            logf("Netplay save: %s could not be written, so RiftWii won't ask about keeping this save\n", ask.c_str());
+    }
     return true;
 }
 
@@ -5457,7 +5473,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         const std::vector<std::uint8_t> bundle = none.finish();
         logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
         return send_wiinet_save(wiinet, bundle, HostSaveNote::Fresh, error) &&
-               play_on_netplay_folder(probe, effective, folder, bundle, error);
+               play_on_netplay_folder(probe, effective, folder, bundle, true, error);
     }
     // Every console plays on the game's SD save. A host whose Saves leave the
     // game's save on the Wii uses the game's "SD, from Wii save" folder
@@ -5570,7 +5586,7 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
     }
     std::vector<std::uint8_t> bundle;
     if (!receive_wiinet_save(wiinet, std::move(copy), bundle, error)) return false;
-    return play_on_netplay_folder(probe, effective, folder, bundle, error);
+    return play_on_netplay_folder(probe, effective, folder, bundle, wiinet.role != WNET_ROLE_WATCH, error);
 }
 
 bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) {

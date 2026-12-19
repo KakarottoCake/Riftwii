@@ -6534,6 +6534,42 @@ msgstr "Este juego aún no tiene partida: todos empiezan de cero"
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "Todos empiezan una partida nueva (elección de la sala)"
 
+msgid "Keep your netplay save?"
+msgstr "¿Conservar tu partida del juego en red?"
+
+msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "Jugaste a {1} en red, con una copia de la partida del anfitrión. ¿Conservar esa partida en la SD como la de este juego, o borrarla?"
+
+msgid "Replace this game's SD save?"
+msgstr "¿Reemplazar la partida de este juego en la SD?"
+
+msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1} ya tiene una partida en la SD. ¿Reemplazarla con tu partida del juego en red? Tu partida anterior se guarda como copia de seguridad y la página Partidas del juego puede recuperarla."
+
+msgid "Don't replace"
+msgstr "No reemplazar"
+
+msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
+msgstr "Tu partida de {1} en la SD queda como está. La partida del juego en red se queda en la SD hasta tu próximo juego en red."
+
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
+msgstr "Guardada como la partida de {1} en la SD. RiftWii la usa cuando eres anfitrión de este juego en red, y cuando las Partidas del juego están en 'SD, desde la de la Wii'."
+
+msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
+msgstr "No se pudo conservar la partida: {1}. La partida del juego en red se queda en la SD hasta tu próximo juego en red."
+
+msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
+msgstr "Pulsa A para devolver la partida de este juego en la SD a como estaba entonces. La partida actual se guarda antes como copia de seguridad."
+
+msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
+msgstr "Tu partida en la SD vuelve a como estaba el {1}. Tu partida actual se guarda antes como copia, para que puedas volver a ella."
+
+msgid "The save could not be restored: {1}"
+msgstr "No se pudo recuperar la partida: {1}"
+
+msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
+msgstr "Devuelve la partida de este juego en la SD a una anterior: la que reemplazó una partida del juego en red o una descarga."
+
 msgid "Getting the host's save"
 msgstr "Recibiendo la partida del anfitrión"
 
