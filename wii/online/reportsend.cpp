@@ -837,6 +837,9 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             std::string().swap(report);
             have_small = gather(reason, kReportLimit / 2, small);
         }
+        // mclo.gs keeps 25,000 lines and cuts the rest without saying so
+        // (its API documentation); a longer report goes to the next site.
+        const bool mclogs_fits = std::count(small.begin(), small.end(), '\n') < 25000;
         static const char kDpasteForm[] = "syntax=text&expiry_days=90&content=";
         static const char kMclogsForm[] = "content=";
         std::string body;
@@ -851,6 +854,9 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                 bool partial = false;
                 out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
+                // A 206 means the site cut the paste short, even when the
+                // whole report was sent.
+                out.partial = out.sent && partial;
             }
             if (!out.sent) {
                 add_failure(out.error, site_failure("dpaste.com", why));
@@ -861,8 +867,11 @@ ReportOutcome SendProblemReport(const std::string& reason) {
                 why.clear();
                 status = 0;
                 answer.clear();
-                if (HttpPost(kMclogsUrl, "application/x-www-form-urlencoded", body, status, answer, why))
+                if (!mclogs_fits) {
+                    why = "more than 25,000 lines, which it would cut; not sent there";
+                } else if (HttpPost(kMclogsUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                     out.sent = mclogs_link(status, answer, out.link, why);
+                }
                 if (!out.sent) {
                     add_failure(out.error, site_failure("mclo.gs", why));
                     logf("Problem report: %s; trying paste.c-net.org\n", site_failure("mclo.gs", why).c_str());
@@ -909,7 +918,8 @@ ReportOutcome SendProblemReport(const std::string& reason) {
 }
 
 #ifdef RIFTWII_TEST_BUILD
-void TestPasteSites() {
+bool TestPasteSites() {
+    bool all_took_it = true;
     static const char kText[] = "RiftWii paste site test: made-up text, not a report.\n";
     std::string encoded;
     url_encode_append(kText, encoded);
@@ -943,8 +953,10 @@ void TestPasteSites() {
             logf("Paste test: %s took the test text: %s\n", site.name, link.c_str());
         } else {
             logf("Paste test: %s failed: %s\n", site.name, why.c_str());
+            all_took_it = false;
         }
     }
+    return all_took_it;
 }
 #endif
 

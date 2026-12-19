@@ -439,8 +439,10 @@ void RunAutorun() {
         } else if (cmd == "resync") {
             ForceNextSync();
         } else if (cmd == "pastetest") {
-            // The problem-report paste sites, with made-up text.
-            TestPasteSites();
+            // The problem-report paste sites, with made-up text. The command
+            // checks each site, so one that fails fails it.
+            ok = TestPasteSites();
+            if (!ok) error = "a paste site did not take the test text";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
