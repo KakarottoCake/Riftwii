@@ -6534,11 +6534,11 @@ msgstr "このゲームにはセーブデータがありません。全員が最
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "全員が新しいセーブデータで始めます（ルームの設定）"
 
-msgid "The host's TV is set to 16:9, so the picture will look stretched on this TV"
-msgstr "ホストのテレビが16:9なので、このテレビでは画面が横にのびて見えます"
+msgid "The host's TV is set to 16:9, so the picture will look squeezed on this TV"
+msgstr "ホストのテレビが16:9なので、このテレビでは画面が横にちぢんで見えます"
 
-msgid "The host's TV is set to 4:3, so the picture will look squeezed on this TV"
-msgstr "ホストのテレビが4:3なので、このテレビでは画面が横にちぢんで見えます"
+msgid "The host's TV is set to 4:3, so the picture will look stretched on this TV"
+msgstr "ホストのテレビが4:3なので、このテレビでは画面が横にのびて見えます"
 
 msgid "Keep your netplay save?"
 msgstr "ネットプレイのセーブデータを残しますか？"

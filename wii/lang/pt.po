@@ -6534,11 +6534,11 @@ msgstr "Este jogo ainda não tem save: todos começam do zero"
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "Todos começam um save novo (escolha da sala)"
 
-msgid "The host's TV is set to 16:9, so the picture will look stretched on this TV"
-msgstr "A TV do anfitrião está em 16:9, então a imagem vai parecer esticada nesta TV"
+msgid "The host's TV is set to 16:9, so the picture will look squeezed on this TV"
+msgstr "A TV do anfitrião está em 16:9, então a imagem vai parecer apertada nesta TV"
 
-msgid "The host's TV is set to 4:3, so the picture will look squeezed on this TV"
-msgstr "A TV do anfitrião está em 4:3, então a imagem vai parecer apertada nesta TV"
+msgid "The host's TV is set to 4:3, so the picture will look stretched on this TV"
+msgstr "A TV do anfitrião está em 4:3, então a imagem vai parecer esticada nesta TV"
 
 msgid "Keep your netplay save?"
 msgstr "Manter seu save do jogo online?"

@@ -918,12 +918,14 @@ struct SavePeers final : NetSaveHostRun::Outbox {
 }  // namespace
 
 void note_host_tv_shape(bool host_widescreen) {
+    // A 16:9 picture on a 4:3 TV comes out narrow; a 4:3 one on a 16:9 TV
+    // that widens it comes out wide.
     if (host_widescreen)
-        ProgressNote(tr("The host's TV is set to 16:9, so the picture will look stretched on this TV"),
-                     "The host's TV is set to 16:9, so the picture will look stretched on this TV");
+        ProgressNote(tr("The host's TV is set to 16:9, so the picture will look squeezed on this TV"),
+                     "The host's TV is set to 16:9, so the picture will look squeezed on this TV");
     else
-        ProgressNote(tr("The host's TV is set to 4:3, so the picture will look squeezed on this TV"),
-                     "The host's TV is set to 4:3, so the picture will look squeezed on this TV");
+        ProgressNote(tr("The host's TV is set to 4:3, so the picture will look stretched on this TV"),
+                     "The host's TV is set to 4:3, so the picture will look stretched on this TV");
 }
 
 bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, HostSaveNote note,
@@ -1202,10 +1204,14 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             if (all_reported) break;
             usleep(2000);
         }
-        if (mismatch) {
-            log_policy_mismatch(local_policy, other_policy);
+        // The host's own game must see the language and TV shape it sent:
+        // consoles that all missed them would otherwise agree with each other.
+        const bool settings_missed = (local_policy & kWiinetPolicySettings) == 0;
+        if (mismatch || settings_missed) {
+            if (mismatch) log_policy_mismatch(local_policy, other_policy);
+            else logf("Wii netplay: stopped: this game doesn't see the language and TV shape this console sent.\n");
             refuse();
-            error = policy_mismatch_error(local_policy, other_policy);
+            error = settings_missed ? kPolicySettingsError : policy_mismatch_error(local_policy, other_policy);
             return false;
         }
         // Accept only once every member has acknowledged the same policy.
