@@ -165,6 +165,16 @@ The settings file is not added to problem reports.
     until RiftWii restarts), the login fails with "there were no random
     numbers for the SMB login's key exchange" rather than send a key that
     could be guessed.
+  - The limit of those sources, accepted for now: they keep the key from
+    a stranger elsewhere, not from someone close by. The paired Wii
+    Remotes are known by their Bluetooth addresses, which go out over the
+    air, and anyone on the same Wi-Fi knows the key in its network
+    connection. Someone already on the share's network who also learns
+    these, and the clock to within seconds, could work out the key
+    exchange's random key, then the session key and the signing key.
+    The seed file only helps once a pool seeded this way has written it.
+    The `RWQ1` mark is new with this change, so no earlier RiftWii
+    release wrote a marked seed file.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.

@@ -41,13 +41,17 @@ std::uint64_t g_count = 0;
 // that the pool is still all zeros. Read and written under g_file_lock,
 // which every start and take holds, so the pool starts exactly once.
 bool g_started = false;
-// How many sources the start found that someone outside this Wii can't
-// read or guess: the card's seed file, but only one that a seeded pool
-// made (seedfile.hpp: its mark), the paired Wii Remotes' link keys
-// (BT.DINF) and the saved network connections (StirConsoleSettings). The
-// nickname goes into the pool but is no source: it is often a default.
-// The clock and the console's 32-bit ID go into the pool too but don't
-// count: the time is guessable to within seconds and the ID is no secret. Zero means EntropySeeded says no.
+// How many sources the start found that a stranger far from this Wii
+// can't read or guess: the card's seed file, but only one that a seeded
+// pool made (seedfile.hpp: its mark), the paired Wii Remotes (BT.DINF:
+// their Bluetooth addresses and names) and the saved network connections
+// (StirConsoleSettings). These are not secret from everyone: the remotes'
+// addresses go out over the air, and anyone on the same Wi-Fi knows its
+// key, so someone nearby or on that network may guess them. That limit is
+// accepted and written down in docs/NETSHARES.md. The nickname goes into
+// the pool but is no source: it is often a default. The clock and the
+// console's 32-bit ID go in too but don't count: the time is guessable to
+// within seconds and the ID is no secret. Zero means EntropySeeded says no.
 unsigned g_sources = 0;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
@@ -180,9 +184,10 @@ bool StirNetworkConfig(unsigned char* buffer) {
 }
 
 // What this console's settings hold that another's does not: the
-// Wii Remotes paired with it (SYSCONF's BT.DINF) and its network
-// connections (StirNetworkConfig) both go in and count, as nothing outside
-// the Wii can read them; its nickname (IPL.NIK) goes in but does not
+// Wii Remotes paired with it (SYSCONF's BT.DINF, their Bluetooth addresses
+// and names) and its network connections (StirNetworkConfig) both go in
+// and count, as a stranger far away can't read them (someone nearby or on
+// the same Wi-Fi might: see g_sources); its nickname (IPL.NIK) goes in but does not
 // count, as it is guessable and often a default. With no SD card there is
 // no seed file, and the console's 32-bit ID was all the start had besides
 // the time (CAV-03). Under the lock; returns how many sources were found.
