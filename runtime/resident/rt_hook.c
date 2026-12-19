@@ -4066,7 +4066,10 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
 
 /* A network failure: the connection may be out of step with its replies,
  * so every read after this one fails at once (a disc error to the game)
- * rather than taking another reply's bytes for its own. */
+ * rather than taking another reply's bytes for its own. Out of line: LTO
+ * inlined it at every one of its calls, which cost the RVZ runtime more
+ * of its MEM1 cap than one call each (tools/check_ingame_mem1.py). */
+__attribute__((noinline))
 static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
     st->net_broken = 1;
     rt_rvz_net_discard(st);
@@ -4183,12 +4186,15 @@ static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, str
     if (st->net_file_bytes - offset < bytes) bytes = (uint32_t)(st->net_file_bytes - offset);
     st->fetch_last = sectors;
     st->net_want = bytes;
+    /* No request: out of bounds, or the signing code can't run, when this
+     * call sets net.status to RTNET_ERR_SIGN_CODE (rtnet.h); either way the
+     * game gets a read error, as for a broken connection, and net_last
+     * says which. Set here first, so no earlier READ's status is taken for
+     * this one's (a READ that goes out sets it to 0). */
+    st->net.status = (uint32_t)RTNET_ERR_STATE;
     st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
                                            st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
-    /* No request: out of bounds, or the signing code can't run (then
-     * net.status is RTNET_ERR_SIGN_CODE, rtnet.h). Either way the game gets
-     * a read error, as for a broken connection. */
-    if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    if (st->net_request_len == 0) return rt_rvz_net_broke(st, (int32_t)st->net.status);
     st->net_sent = 0;
     st->net_start_ticks = rt_rvz_ticks();
     st->sd_requests++;

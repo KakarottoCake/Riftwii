@@ -770,22 +770,22 @@ $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 $(SIGNOUT):
 	@mkdir -p $(SIGNOUT)
 
-$(SIGNOUT)/sign_entry.o: $(SIGNSRC)/sign_entry.S | $(SIGNOUT)
+$(SIGNOUT)/sign_entry.o: $(SIGNSRC)/sign_entry.S Makefile.runtime | $(SIGNOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(SIGNOUT)/rtsign.o: runtime/rtsign.c runtime/rtsign.h runtime/rtnet.h runtime/rtaes.h | $(SIGNOUT)
+$(SIGNOUT)/rtsign.o: runtime/rtsign.c runtime/rtsign.h runtime/rtnet.h runtime/rtaes.h Makefile.runtime | $(SIGNOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(SIGNOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(SIGNOUT)
+$(SIGNOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h Makefile.runtime | $(SIGNOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(SIGNOUT)/riftwii_sign.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
+$(SIGNOUT)/riftwii_sign.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld Makefile.runtime
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SIGNOBJS) -lgcc
 	@sections=$$($(SIZE) -A $@) || exit 1; \
 	printf '%s\n' "$$sections" | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the sign blob"; bad = 1 } END { exit bad }'
 
-$(SIGNOUT)/riftwii_sign_alt.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
+$(SIGNOUT)/riftwii_sign_alt.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld Makefile.runtime
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(SIGNOBJS) -lgcc
 
