@@ -41,6 +41,7 @@
 #include "netpacks.hpp"
 #include "netshares.hpp"
 #include "netsock.hpp"
+#include "reportsend.hpp"
 #include "sdfile.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
@@ -437,6 +438,9 @@ void RunAutorun() {
             logf("  %s\n", line.empty() ? "no RiiFS server configured" : line.c_str());
         } else if (cmd == "resync") {
             ForceNextSync();
+        } else if (cmd == "pastetest") {
+            // The problem-report paste sites, with made-up text.
+            TestPasteSites();
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
