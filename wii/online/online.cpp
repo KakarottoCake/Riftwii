@@ -27,6 +27,7 @@
 #include "fullfont.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
+#include "phoneprobe.hpp"
 #include "plugins.hpp"
 #include "tls.hpp"
 #include "textfile.hpp"
@@ -390,6 +391,7 @@ NetworkTest g_network_test;
 bool g_network_test_pending = false;
 
 void RunNetworkTest() {
+    if (Settings().phone_probe) ProbePhone(NetCancelRequested);
     NetworkTest result;
     const u64 started = gettime();
     std::string why;
