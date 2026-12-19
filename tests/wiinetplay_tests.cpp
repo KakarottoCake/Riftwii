@@ -1014,6 +1014,21 @@ void test_packet_peer_range() {
     assert(slot != nullptr && slot->remote_ready && slot->seats[1].hold == 0x0100u);
 }
 
+void test_interrupt_context() {
+    constexpr uint32_t kThread = 0x805d4ed8u;
+    constexpr uint32_t kHandlerContext = 0x806f7650u;
+    // Thread code, interrupts on or (Mario Party 8's main loop) off.
+    assert(!wnet_interrupt_context(kThread, kThread, 0xB032u));
+    assert(!wnet_interrupt_context(kThread, kThread, 0x3032u));
+    // An interrupt's callback, in the context the SDK made for it.
+    assert(wnet_interrupt_context(kThread, kHandlerContext, 0x3032u));
+    // The dispatcher before that context exists: RI clear (Mario Strikers
+    // Charged's crash record showed MSR 0x1030 there).
+    assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
+    // No thread running yet.
+    assert(wnet_interrupt_context(0u, 0u, 0xB032u));
+}
+
 void test_peer_endpoints() {
     constexpr uint32_t kPeerIp = 0x0A000002u;
     constexpr uint32_t kOtherIp = 0x0A000003u;
@@ -1055,6 +1070,7 @@ int main() {
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();
+    test_interrupt_context();
     test_peer_endpoints();
     test_packet_peer_range();
     test_probe_before_kpad();

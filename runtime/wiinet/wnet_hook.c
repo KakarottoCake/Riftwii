@@ -74,15 +74,11 @@ static uint32_t wnet_msr(void) {
     return msr;
 }
 
-/* Whether this call is inside an interrupt handler's callback. The SDK gives
- * such a callback its own OSContext (0x800000D4), while code running on a
- * thread keeps the thread's own context. Early-SDK games such as Mario Party 8
- * run their main loop with interrupts off (MSR EE=0), so MSR alone cannot tell
- * the two apart (runtime/rtleave.h). */
+/* Whether this call is inside an interrupt handler or its callback
+ * (wnet_interrupt_context; runtime/rtleave.h has the context side). */
 static int wnet_in_interrupt_context(void) {
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
-    const uint32_t running = os[0xE4u / 4u];
-    return running == 0u || os[0xD4u / 4u] != running;
+    return wnet_interrupt_context(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr());
 }
 
 static uint32_t wnet_irq_off(void) {

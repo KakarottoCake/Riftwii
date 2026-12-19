@@ -403,6 +403,23 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
 /* The scheduler can change floating-point ownership while IOS runs. Restore
  * only external interrupts, never the old permission to use those registers. */
 #define RT_WNET_MSR_EE 0x8000u
+#define RT_WNET_MSR_RI 0x0002u
+
+/* Whether code runs inside an interrupt handler rather than on a thread,
+ * from the running thread (0x800000E4), the current OSContext (0x800000D4)
+ * and the MSR. The SDK gives an interrupt's callback a context of its own,
+ * while thread code keeps the thread's, so MSR EE alone can't tell them
+ * apart: Mario Party 8 runs its main loop with interrupts off. But the
+ * interrupt dispatcher runs before that context is made, and the processor
+ * clears MSR RI on every exception, which the SDK's handlers leave clear
+ * while thread code always has it set. Mario Strikers Charged's dispatcher
+ * reads the system clock for each interrupt; taken for the game thread's
+ * read, it ran an update (and the Wii Remote read's floating point) inside
+ * the handler, where the FPU is off, and the game stopped on its crash
+ * screen. */
+static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
+    return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
+}
 static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
     return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
 }
