@@ -167,13 +167,22 @@ void test_setup_config() {
     assert(wiinet_seats_match(config, 2, 4));
     assert(!wiinet_seats_match(config, 3, 0));
     assert(!wiinet_seats_match(config, 0, 2));
-    assert(wiinet_delay(config, 10) == WNET_DEFAULT_DELAY + 3);
+    /* The delay follows the trip one way plus the slack, like GameCube
+     * netplay: a home network (one update each way) with slack 3 gives 4. */
+    assert(wiinet_delay(config, 10) == 1 + 3);
+    assert(wiinet_delay(config, 0) == 1 + 3);
     assert(parse("role host\nlocal 1\ndelay 5"));
     assert(config.local_count == 1 && wiinet_delay(config, 150) == 5);
     assert(!wiinet_seats_match(config, 2, 0));
+    /* No slack line: Normal's 4. 150 ms there and back is 75 ms, 5 updates. */
+    assert(parse("role host\nlocal 1"));
+    assert(config.delay == 0 && wiinet_delay(config, 20) == 1 + 4);
+    assert(wiinet_delay(config, 150) == 5 + 4);
     assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
-    assert(config.local_count == 2 && wiinet_delay(config, 160) == 14);
+    assert(config.local_count == 2 && wiinet_delay(config, 160) == 5 + 2);
     assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    assert(parse("role host\nslack 8"));
+    assert(wiinet_delay(config, 20) == 1 + 8);
     /* Idle batching keeps two thirds of the spare frames for late packets:
      * delay 9 over a home network (one update each way) waits at most 2. */
     assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 3);

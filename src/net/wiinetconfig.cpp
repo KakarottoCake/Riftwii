@@ -218,9 +218,15 @@ bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std
 }
 
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
-    const unsigned rtt_frames = rtt_ms / 16u + (rtt_ms % 16u != 0);
-    const unsigned base = config.delay ? config.delay : std::max(WNET_DEFAULT_DELAY, rtt_frames + 2u);
-    return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, base + config.slack));
+    if (config.delay != 0) return static_cast<std::uint8_t>(std::min<unsigned>(WNET_MAX_DELAY, config.delay));
+    // A fixed 9 (WNET_DEFAULT_DELAY) was chosen to batch idle updates eight
+    // at a time; on a home network it held every press back 150 ms, which
+    // testers on two real Wiis noticed. wiinet_batch now keeps the batches
+    // small enough for any delay, so the delay follows the trip.
+    const unsigned one_way_ms = rtt_ms / 2u;
+    const unsigned one_way = std::max(1u, one_way_ms / 16u + (one_way_ms % 16u != 0));
+    const unsigned slack = config.slack != 0 ? config.slack : 4u;
+    return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, one_way + slack));
 }
 
 std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms) {

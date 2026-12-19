@@ -151,13 +151,9 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
     NetplayConfig result;
     if (!valid(packet, sizeof(packet)) || !playable(packet)) return result;
     result.port = local_port;
-    // The room's Controls (Quick, Normal, Smooth) are slack 2, 4 or 8.
-    // GameCube netplay adds slack to the measured travel time, so that
-    // goes through as it is. Wii netplay already waits at least 9 frames,
-    // tuned for low traffic (WNET_DEFAULT_DELAY), and adds slack on top:
-    // Normal keeps that tuned delay and only Smooth adds frames.
-    if (packet.cube) result.slack = packet.slack;
-    else result.slack = packet.slack >= 8 ? 4 : 0;
+    // The room's Controls (Quick, Normal, Smooth) are slack 2, 4 or 8, added
+    // to the measured travel time by GameCube and Wii netplay alike.
+    result.slack = packet.slack;
     result.seats = packet.members[packet.recipient].seats;
     // Every console gets the line, so a guest's log says what it starts from.
     if (!packet.cube && packet.fresh) result.other_lines.push_back("save fresh");

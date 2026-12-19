@@ -85,11 +85,11 @@ int main() {
     assert(room.join(hello, remote + 3, 53835, 200) == Reason::Ok);
     assert(room.join(hello, remote + 4, 53836, 200) == Reason::Full);
     assert(playable(host));
-    // Wii: Normal keeps the tuned minimum delay, Smooth adds 4 frames.
+    // Wii: the room's Controls go through as they are (Normal 4, Smooth 8).
     host.slack = 4;
-    assert(config(host, 53830, 0, 0).slack == 0);
-    host.slack = 8;
     assert(config(host, 53830, 0, 0).slack == 4);
+    host.slack = 8;
+    assert(config(host, 53830, 0, 0).slack == 8);
     // A Wii room's "Save: Fresh" reaches netplay.txt; GameCube rooms
     // can't have it (they always start from the host's memory card).
     const auto lines = [](const riftwii::NetplayConfig& settings) {

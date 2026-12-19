@@ -17,8 +17,8 @@ struct WiinetConfig {
     std::uint8_t local_count = 1;
     std::uint8_t watcher_count = 0;  // 0..2 expected watcher addresses (host only)
     std::uint32_t watcher_ips[2] = {};
-    std::uint8_t delay = 9;          // 0 = auto from RTT
-    std::uint8_t slack = 0;
+    std::uint8_t delay = 0;          // 0 = the trip one way plus `slack`; else exactly this (a test switch)
+    std::uint8_t slack = 0;          // 0 = 4, the room's Normal; Quick writes 2, Smooth 8
     std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;
@@ -46,6 +46,10 @@ struct WiinetWatcherSlot {
 // through C++ streams: those would pull about 400 KB of the C++ library
 // into the menu's program, under the MEM1 line where room is scarce.
 bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error);
+// The agreed controller delay in updates: `delay` when netplay.txt sets one,
+// otherwise the trip one way (half the measured round trip, at least one
+// update) plus the room's slack, as GameCube netplay does, at most
+// WNET_MAX_DELAY.
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
 // How many updates without a button change may go in one packet, at most
 // `wanted`: the oldest waits up to a third of the frames the delay has to

@@ -88,9 +88,9 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
 - `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
-- `delay <frames>` sets the host's base delay (default 9; 0 chooses at least 9 based on round-trip time).
-- `slack <frames>` adds extra frames to the host's base delay, up to 16 frames total. The guest uses the host's result.
-- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so the oldest idle frame waits at most a third of the frames the delay has to spare after the one-way trip (`wiinet_batch`), keeping two thirds for Wi-Fi hiccups: delay 9 on a home network sends idle frames in threes. Eight left a frame or two, so any hiccup paused both games.
+- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. The guest uses the host's result.
+- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
+- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so the oldest idle frame waits at most a third of the frames the delay has to spare after the one-way trip (`wiinet_batch`), keeping two thirds for Wi-Fi hiccups: delay 5 on a home network sends idle frames in twos. Eight left a frame or two, so any hiccup paused both games.
 - `save host` | `save fresh`: the save every console starts from (section 6). The room writes `save fresh` on every console when the host picks **Saves: Fresh**; the host's save is the default.
 - Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
 
