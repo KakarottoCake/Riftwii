@@ -43,7 +43,8 @@ std::size_t json_value_at(const std::string& text, const std::string& name) {
 // The quoted value of `name` in a server's answer, quoted with " or ' and
 // perhaps escaped once (\"), at most 80 characters, printable ASCII only;
 // empty when there is none. `escaped` says whether the value held an
-// escape. Not a JSON parser: it only has to find a reason to show or a
+// escape or a character that isn't printable ASCII (dropped from what is
+// returned), so the value isn't exactly what the server wrote. Not a JSON parser: it only has to find a reason to show or a
 // paste's id, and never reads past the answer.
 std::string json_string_after(const std::string& text, const std::string& name, bool* escaped = nullptr) {
     if (escaped) *escaped = false;
@@ -72,7 +73,9 @@ std::string json_string_after(const std::string& text, const std::string& name, 
         value += c;
         ++at;
     }
-    return printable(value);
+    std::string shown = printable(value);
+    if (escaped && shown.size() != value.size()) *escaped = true;
+    return shown;
 }
 
 // Why a server refused, from a JSON answer: its "error" or "message" text.
@@ -467,11 +470,14 @@ bool mclogs_link(int status, const std::string& answer, std::string& link, std::
     // than taken from the answer, so nothing else can end up on screen or in
     // the QR code.
     const std::size_t success = json_value_at(text, "\"success\"");
-    if (status == 200 && success != std::string::npos && text.compare(success, 4, "true") == 0) {
+    const bool succeeded = success != std::string::npos && text.compare(success, 4, "true") == 0 &&
+                           (success + 4 == text.size() || std::isalnum(static_cast<unsigned char>(text[success + 4])) == 0);
+    if (status == 200 && succeeded) {
         bool escaped = false;
         const std::string id = json_string_after(text, "\"id\"", &escaped);
-        // An id written with escapes (\u0048) is refused rather than half
-        // decoded into another paste's link.
+        // An id written with escapes (\u0048) or holding a character that
+        // isn't plain ASCII is refused rather than turned into another
+        // paste's link.
         const bool plain = !escaped && !id.empty() && id.size() <= 32 &&
                            std::all_of(id.begin(), id.end(), [](char c) {
                                return std::isalnum(static_cast<unsigned char>(c)) != 0;
