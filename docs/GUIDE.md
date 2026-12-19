@@ -2402,8 +2402,9 @@ launch's `boot.log`, `crash.txt` and `gamecrash.txt`, `settings.txt`, the last g
 choices and the XMLs of the packs it had on, the list of files in
 `sd:/riivolution` and `sd:/riftwii`, and which console, System Menu,
 IOS and cIOS slots, and controllers this is. It is sent to
-[dpaste.com](https://dpaste.com), or to [paste.rs](https://paste.rs)
-when dpaste.com can't be reached, and RiftWii shows its link and a QR code
+[dpaste.com](https://dpaste.com), or to [mclo.gs](https://mclo.gs) or
+[paste.c-net.org](https://paste.c-net.org) when that fails, and RiftWii
+shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.

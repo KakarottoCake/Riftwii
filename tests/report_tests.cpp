@@ -196,7 +196,7 @@ int main() {
         EXPECT_TRUE(has(picked_cheats_report("*riftwii*\tcheat\tGone\n", ""), "the cheat file has no cheat"));
     }
 
-    // paste.rs's answers.
+    // The plain-text paste sites' answers (paste.rs's, the old fallback, and paste.c-net.org's).
     {
         std::string link, error;
         bool partial = true;
@@ -208,7 +208,7 @@ int main() {
         EXPECT_FALSE(paste_link(429, "", link, partial, error));
         EXPECT_TRUE(has(error, "busy"));
         EXPECT_FALSE(paste_link(500, "oops", link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 500: oops");
+        EXPECT_EQ(error, "paste.c-net.org answered 500: oops");
         EXPECT_FALSE(paste_link(201, "<html>x y</html>", link, partial, error));
         // dpaste.com, the fallback: the same shape of answer.
         EXPECT_TRUE(paste_link(201, "https://dpaste.com/CSX5L2N8W\n", link, partial, error, "dpaste.com"));
@@ -218,17 +218,62 @@ int main() {
         // An HTML error page gives only its title, never its markup (#677).
         EXPECT_FALSE(paste_link(400, "<!DOCTYPE html>\n<html><head><title>400 Bad Request</title></head><body>x</body></html>",
                                 link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
         EXPECT_FALSE(paste_link(503, "<html><head><title>Down for maintenance</title></head></html>", link, partial, error,
                                 "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 503 (Down for maintenance)");
         EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 502");
+        EXPECT_EQ(error, "paste.c-net.org answered 502");
         // After a byte order mark, and with a control character in the title.
         EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
         EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
+        // paste.c-net.org answers 200 with the link alone.
+        EXPECT_TRUE(paste_link(200, "https://paste.c-net.org/BucksTogether\n", link, partial, error, "paste.c-net.org"));
+        EXPECT_EQ(link, "https://paste.c-net.org/BucksTogether");
+        EXPECT_FALSE(partial);
+        EXPECT_FALSE(paste_link(200, "<html>Welcome</html>", link, partial, error, "paste.c-net.org"));
+        // dpaste.com's refusal of a tester's report (2026-12-18): only its reason.
+        EXPECT_FALSE(paste_link(413,
+                                "{\"errors\": \"{'request': <WSGIRequest: POST '/api/v2/'>, 'error': \\\"Can't post "
+                                "this content.\\\"}\"}",
+                                link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 413: Can't post this content.");
+        EXPECT_FALSE(paste_link(400, "{\"message\": \"too big\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 400: too big");
+        // JSON without a reason, an unterminated value, or a control character.
+        EXPECT_FALSE(paste_link(500, "{\"state\": \"error\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500");
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"cut", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: cut");
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"a\x07" "b\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: ab");
+        // A long reason is cut to 80 characters.
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"" + std::string(200, 'x') + "\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: " + std::string(80, 'x'));
+    }
+
+    // mclo.gs's answers: the link is made from a plain id.
+    {
+        std::string link, error;
+        EXPECT_TRUE(mclogs_link(200,
+                                "{\"success\":true,\"id\":\"Bg55HEY\",\"source\":null,\"size\":59999,"
+                                "\"url\":\"https://mclo.gs/Bg55HEY\",\"raw\":\"https://api.mclo.gs/1/raw/Bg55HEY\"}",
+                                link, error));
+        EXPECT_EQ(link, "https://mclo.gs/Bg55HEY");
+        link.clear();
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"../evil\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"\"}", link, error));
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"" + std::string(33, 'a') + "\"}", link, error));
+        EXPECT_FALSE(mclogs_link(400, "{\"success\":false,\"error\":\"Required POST argument 'content' is empty.\"}",
+                                 link, error));
+        EXPECT_EQ(error, "mclo.gs answered 400: Required POST argument 'content' is empty.");
+        EXPECT_FALSE(mclogs_link(429, "", link, error));
+        EXPECT_TRUE(has(error, "busy"));
+        EXPECT_FALSE(mclogs_link(502, "<html><title>Bad gateway</title></html>", link, error));
+        EXPECT_EQ(error, "mclo.gs answered 502");
     }
 
     // The text as valid UTF-8: good sequences kept, anything else '?', one
