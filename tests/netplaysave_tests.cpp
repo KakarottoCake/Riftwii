@@ -599,11 +599,16 @@ void test_copy_and_new_offer() {
     assert(receiver.take(wire(net_save_chunk(bundle, print, 0), buffer), why) == NetSaveReceiver::Step::Nothing);
     assert(receiver.bundle() == bundle);
 
-    // A host that starts again with another save: the receiver starts over.
+    // A host that starts again with another save: the receiver starts over,
+    // but only for its offer. A stray chunk of that save leaves the
+    // accepted one as it is.
     const auto other = big_save(2000, 5);
     NetSaveXfer again = offer;
     again.print = net_save_print(other);
     again.size = static_cast<std::uint32_t>(other.size());
+    assert(receiver.take(wire(net_save_chunk(other, again.print, 0), buffer), why) ==
+           NetSaveReceiver::Step::Nothing);
+    assert(receiver.complete() && receiver.bundle() == bundle);
     assert(receiver.take(wire(again, buffer), why) == NetSaveReceiver::Step::Offered);
     assert(!receiver.complete() && receiver.received() == 0);
     // A chunk out of order is left for later.
