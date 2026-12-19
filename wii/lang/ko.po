@@ -6534,6 +6534,12 @@ msgstr "이 게임은 세이브 데이터가 없음: 모두 처음부터 시작"
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "모두 새 세이브 데이터로 시작 (방 설정)"
 
+msgid "The host's TV is set to 16:9, so the picture will look stretched on this TV"
+msgstr "호스트의 TV가 16:9라서 이 TV에서는 화면이 늘어나 보입니다"
+
+msgid "The host's TV is set to 4:3, so the picture will look squeezed on this TV"
+msgstr "호스트의 TV가 4:3이라서 이 TV에서는 화면이 좁아 보입니다"
+
 msgid "Keep your netplay save?"
 msgstr "넷플레이 세이브 데이터를 남길까요?"
 

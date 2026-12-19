@@ -14,7 +14,7 @@ namespace riftwii {
 namespace {
 
 constexpr std::uint8_t kCut = 1;  // flags: entries were left out
-constexpr std::size_t kHeaderBytes = 14;
+constexpr std::size_t kHeaderBytes = 16;
 
 // A string_view's length and bytes, for a "%.*s" in a format.
 #define VIEW(text) static_cast<int>((text).size()), (text).data()
@@ -185,6 +185,8 @@ std::string encode_net_packs(const NetPackList& list, std::uint16_t port) {
     out += static_cast<char>(port >> 8);
     out += static_cast<char>(port);
     put_word(out, net_pack_list_print(list));
+    out += static_cast<char>(list.settings.language);
+    out += static_cast<char>(list.settings.aspect);
     unsigned count = 0;
     NetPackEntry entry;
     for (const std::uint8_t *start = begin_of(list), *at = start; net_pack_read(at, end_of(list), entry); start = at) {
@@ -204,7 +206,7 @@ bool decode_net_packs(const void* data, std::size_t size, NetPackList& out, std:
     const auto* bytes = static_cast<const std::uint8_t*>(data);
     out = NetPackList{};
     if (size > kNetPackBytes || !is_net_packs(bytes, size) || bytes[4] != kNetPackVersion || bytes[6] > kCut ||
-        bytes[7])
+        bytes[7] || (bytes[14] > 9 && bytes[14] != kNetSettingUnset) || (bytes[15] > 1 && bytes[15] != kNetSettingUnset))
         return false;
     const std::uint8_t* at = bytes + kHeaderBytes;
     NetPackEntry entry;
@@ -215,6 +217,8 @@ bool decode_net_packs(const void* data, std::size_t size, NetPackList& out, std:
     print = get_word(bytes + 10);
     out.entries.assign(reinterpret_cast<const char*>(bytes + kHeaderBytes), size - kHeaderBytes);
     out.cut = bytes[6] == kCut;
+    out.settings.language = bytes[14];
+    out.settings.aspect = bytes[15];
     return true;
 }
 
@@ -307,10 +311,12 @@ NetPackCheck::NetPackCheck(NetPackList list, std::uint16_t port)
     : mine(std::move(list)), print(net_pack_list_print(mine)), datagram(encode_net_packs(mine, port)) {}
 
 NetPackCheck::Result NetPackCheck::check(const void* bytes, std::size_t size, const char* who,
-                                         std::string& refusal, const char* cut_notice) const {
+                                         std::string& refusal, const char* cut_notice,
+                                         NetGameSettings* sent) const {
     NetPackList theirs;
     std::uint32_t their_print = 0;
     if (!decode_net_packs(bytes, size, theirs, their_print)) return Result::Other;
+    if (sent) *sent = theirs.settings;
     refusal = net_pack_differences(mine, print, theirs, their_print, who);
     if (refusal.empty()) return Result::Match;
     if (theirs.cut) {

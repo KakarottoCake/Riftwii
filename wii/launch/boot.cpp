@@ -197,6 +197,15 @@ bool g_card_live_for_log = false;
 // card is unmounted, served in-game when the image is usable.
 VsdImage g_vsd;
 
+// What this launch's language and TV-shape patches changed, for netplay's
+// check that every console's game sees the host's (docs/WIINETPLAY.md,
+// section 7). Set by apply_video and apply_game_preferences.
+unsigned g_language_sites = 0;
+unsigned g_aspect_sites = 0;
+// The host's language and TV shape in a netplay launch: the host's own,
+// or what a guest or watcher took from the host's pack list.
+NetGameSettings g_netplay_settings;
+
 bool allow_game_patch(GamePatchKind kind, const char* setting) {
     if (gx_patch_allowed(g_extras.game_id, kind)) return true;
     logf("%s: not applied: it checks its own code (MetaFortress)\n", setting);
@@ -207,6 +216,7 @@ bool allow_game_patch(GamePatchKind kind, const char* setting) {
 // loaded bytes, including the country names that look like plain data.
 unsigned apply_game_preferences(char region, const std::vector<CodeSpan>& spans, GxReport& report,
                                 bool plain_code_build = false) {
+    g_aspect_sites = 0;
     if (plain_code_build) {
         if (g_extras.region_video || g_extras.region_strings || g_extras.rumble_off ||
             g_extras.speaker_off || g_extras.aspect >= 0) {
@@ -223,8 +233,10 @@ unsigned apply_game_preferences(char region, const std::vector<CodeSpan>& spans,
         changed += gx_rumble_off(spans, report);
     if (g_extras.speaker_off && allow_game_patch(GamePatchKind::Speaker, "Wii Remote speaker"))
         changed += gx_speaker_off(spans, report);
-    if (g_extras.aspect >= 0 && allow_game_patch(GamePatchKind::Aspect, "Aspect ratio"))
-        changed += gx_force_aspect(g_extras.aspect == 1, spans, report);
+    if (g_extras.aspect >= 0 && allow_game_patch(GamePatchKind::Aspect, "Aspect ratio")) {
+        g_aspect_sites = gx_force_aspect(g_extras.aspect == 1, spans, report);
+        changed += g_aspect_sites;
+    }
     return changed;
 }
 
@@ -749,6 +761,7 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
         language_sites += patch_game_language(bytes, r.length, language);
         if (video.any() || language >= 0) DCFlushRange(bytes, r.length);
     }
+    g_language_sites = language >= 0 ? language_sites : 0;
     logf("Video: %s (mode %s, width %s, deflicker %s, borders %s)\n", report.describe().c_str(),
          to_string(video.mode), to_string(video.width), to_string(video.deflicker),
          !video.remove_borders ? "kept"
@@ -4370,9 +4383,26 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         error = "This game can't be played online.";
         return false;
     }
-    if (wiinet.active && extras.wiinet.active &&
-        !confirm_wiinet_policy(wiinet, extras.wiinet.policy, error)) {
-        return false;
+    if (wiinet.active && extras.wiinet.active) {
+        // Each console says whether its game sees the host's language and
+        // TV shape: patched to them, or its own already matching.
+        std::uint8_t policy = extras.wiinet.policy;
+        const int seen_language = language >= 0 && g_language_sites > 0 ? language : CONF_GetLanguage();
+        const int seen_aspect = g_extras.aspect >= 0 && g_aspect_sites > 0
+                                    ? g_extras.aspect
+                                    : (CONF_GetAspectRatio() == CONF_ASPECT_16_9 ? 1 : 0);
+        const NetGameSettings& host = g_netplay_settings;
+        const bool language_ok = host.language == kNetSettingUnset || seen_language == host.language;
+        const bool aspect_ok = host.aspect == kNetSettingUnset || seen_aspect == host.aspect;
+        if (language_ok && aspect_ok) {
+            policy |= kWiinetPolicySettings;
+        } else {
+            logf("Wii netplay: this game sees %s and %s, not the host's %s and %s.\n", game_language_name(seen_language),
+                 seen_aspect == 1 ? "16:9" : "4:3",
+                 host.language == kNetSettingUnset ? "language" : game_language_name(host.language),
+                 host.aspect == kNetSettingUnset ? "TV shape" : host.aspect == 1 ? "16:9" : "4:3");
+        }
+        if (!confirm_wiinet_policy(wiinet, policy, error)) return false;
     }
     if (!options.ctgpr) {
         apply_debug_crash(dol);
@@ -5561,6 +5591,44 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
 
 // A guest's (or watcher's) side: the host's save, received in the setup,
 // in the game's netplay folder.
+// The language and TV shape the host's game will see, sent to every
+// console with the host's pack list (docs/WIINETPLAY.md, section 7): the
+// game's own choices, or the console's settings where RiftWii won't patch
+// them. The setup check confirms it once the patches are in.
+static NetGameSettings netplay_host_settings(const DiscProbe& probe) {
+    NetGameSettings out;
+    const bool plain = launch_is_code_build() && g_extras.code_build_plain;
+    const std::string& id = probe.header.game_id;
+    const int console_language = CONF_GetLanguage();
+    int language = g_extras.language;
+    if (language < 0 && !plain) language = resolve_disc_language(language, console_language, video_region_letter(probe));
+    if (language < 0 || !gx_patch_allowed(id, GamePatchKind::Language)) language = console_language;
+    if (language >= 0 && language <= 9) out.language = static_cast<std::uint8_t>(language);
+    const bool forced = g_extras.aspect >= 0 && !plain && gx_patch_allowed(id, GamePatchKind::Aspect);
+    out.aspect = forced ? static_cast<std::uint8_t>(g_extras.aspect)
+                        : (CONF_GetAspectRatio() == CONF_ASPECT_16_9 ? 1 : 0);
+    return out;
+}
+
+// A guest or watcher gives its game the host's language and TV shape,
+// over its own choices, and says when the picture won't fit its TV.
+static void take_netplay_host_settings(const NetGameSettings& host) {
+    g_netplay_settings = host;
+    if (host.language != kNetSettingUnset) {
+        if (g_extras.language != host.language)
+            logf("Wii netplay: the game gets the host's language, %s\n", game_language_name(host.language));
+        g_extras.language = host.language;
+    }
+    if (host.aspect != kNetSettingUnset) {
+        if (g_extras.aspect != host.aspect)
+            logf("Wii netplay: the game gets the host's TV shape, %s\n", host.aspect == 1 ? "16:9" : "4:3");
+        g_extras.aspect = host.aspect;
+        const bool own_wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+        if ((host.aspect == 1) != own_wide) note_host_tv_shape(host.aspect == 1);
+    }
+    if (!host.any()) logf("Wii netplay: the host sent no language or TV shape; the game keeps this console's\n");
+}
+
 static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective,
                                    FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
     if (LaunchPackKeepsSaves()) {
@@ -5879,8 +5947,18 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
         NetPackList pack_list = LaunchNetPacks(effective.netplay_packs, files, g_extras);
         net_pack_add(pack_list, NetPackKind::Game, probe.header.game_id, probe.header.version);
+        g_netplay_settings = NetGameSettings{};
+        if (wiinet_cfg.role == 1) {
+            pack_list.settings = netplay_host_settings(probe);
+            g_netplay_settings = pack_list.settings;
+            logf("Wii netplay: every console's game gets this one's language (%s) and TV shape (%s)\n",
+                 pack_list.settings.language == kNetSettingUnset ? "unknown"
+                                                                 : game_language_name(pack_list.settings.language),
+                 pack_list.settings.aspect == 1 ? "16:9" : "4:3");
+        }
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);
         if (!effective.preserve_current_ios) {
             effective.preserve_current_ios = true;
             logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);

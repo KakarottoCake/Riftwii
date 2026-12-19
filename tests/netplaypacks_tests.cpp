@@ -101,15 +101,21 @@ void test_wire_round_trip() {
     version[4] = 9;
     assert(!decode_net_packs(version.data(), version.size(), out, got));
     std::string kind = bytes;
-    kind[14] = 7;
+    kind[16] = 7;
     assert(!decode_net_packs(kind.data(), kind.size(), out, got));
     std::string count = bytes;
     count[5] = 5;
     assert(!decode_net_packs(count.data(), count.size(), out, got));
     std::string name = bytes;
-    name[15] = 60;  // longer than any name may be
+    name[17] = 60;  // longer than any name may be
     assert(!decode_net_packs(name.data(), name.size(), out, got));
-    const std::uint8_t other[] = {'R', 'W', 'B', 'A', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    std::string language = bytes;
+    language[14] = 10;  // no such language code
+    assert(!decode_net_packs(language.data(), language.size(), out, got));
+    std::string shape = bytes;
+    shape[15] = 2;  // neither 4:3 nor 16:9
+    assert(!decode_net_packs(shape.data(), shape.size(), out, got));
+    const std::uint8_t other[] = {'R', 'W', 'B', 'A', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     assert(!is_net_packs(other, sizeof other));
     assert(!decode_net_packs(other, sizeof other, out, got));
 }
@@ -275,8 +281,38 @@ void test_check() {
 
 }  // namespace
 
+// The host's language and TV shape ride along and are read back, but a
+// guest whose own differ still matches: they're taken, not compared.
+void test_host_settings() {
+    NetPackList host = newer("Hard");
+    NetPackList guest = newer("Hard");
+    NetPackList back;
+    std::uint32_t print = 0;
+    std::string bytes = encode_net_packs(host);
+    assert(decode_net_packs(bytes.data(), bytes.size(), back, print));
+    assert(!back.settings.any());
+    host.settings.language = 1;  // English
+    host.settings.aspect = 1;    // 16:9
+    bytes = encode_net_packs(host, 53800);
+    assert(decode_net_packs(bytes.data(), bytes.size(), back, print));
+    assert(back.settings.language == 1 && back.settings.aspect == 1);
+    assert(print == net_pack_list_print(guest));
+    assert(net_packs_port(bytes.data(), bytes.size()) == 53800);
+    const NetPackCheck check(guest);
+    std::string refusal = "old";
+    NetGameSettings sent;
+    assert(check.check(bytes.data(), bytes.size(), "The host", refusal, "", &sent) == NetPackCheck::Result::Match);
+    assert(refusal.empty() && sent.language == 1 && sent.aspect == 1);
+    host.settings.language = 9;  // Korean
+    host.settings.aspect = 0;    // 4:3
+    bytes = encode_net_packs(host);
+    assert(decode_net_packs(bytes.data(), bytes.size(), back, print));
+    assert(back.settings.language == 9 && back.settings.aspect == 0);
+}
+
 int main() {
     test_names();
+    test_host_settings();
     test_same_lists_match();
     test_wire_round_trip();
     test_one_side_only();

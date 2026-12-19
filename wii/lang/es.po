@@ -6534,6 +6534,12 @@ msgstr "Este juego aún no tiene partida: todos empiezan de cero"
 msgid "Everyone starts a fresh save (the room's choice)"
 msgstr "Todos empiezan una partida nueva (elección de la sala)"
 
+msgid "The host's TV is set to 16:9, so the picture will look stretched on this TV"
+msgstr "La tele del anfitrión está en 16:9, así que la imagen se verá estirada en esta tele"
+
+msgid "The host's TV is set to 4:3, so the picture will look squeezed on this TV"
+msgstr "La tele del anfitrión está en 4:3, así que la imagen se verá estrecha en esta tele"
+
 msgid "Keep your netplay save?"
 msgstr "¿Conservar tu partida del juego en red?"
 

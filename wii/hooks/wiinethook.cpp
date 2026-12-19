@@ -248,8 +248,16 @@ constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPo
 // job check or New Super Mario Bros. Wii's load mark) went in. One console
 // without it would see its loads finish at its own pace.
 constexpr std::uint32_t kPolicyLoadHold = 0x10u;
-constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold;
+constexpr std::uint32_t kPolicyMask =
+    RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold | kWiinetPolicySettings;
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
+constexpr char kPolicySettingsError[] =
+    "Wii netplay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
+    "language and TV shape (Wii Settings) to the host's, then try again.";
+// The error for a refusal: the settings one when they're all that differs.
+const char* policy_mismatch_error(std::uint8_t local, std::uint8_t other) {
+    return ((local ^ other) & kPolicyMask) == kWiinetPolicySettings ? kPolicySettingsError : kPolicyMismatchError;
+}
 constexpr char kPolicyTimeoutError[] = "Wii netplay: timed out checking the consoles' setup.";
 
 void encode_policy(std::uint8_t role, std::uint8_t phase, std::uint8_t policy, std::uint8_t out[24]) {
@@ -273,10 +281,12 @@ void drain_policy_packets(s32 sock) {
 
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
     logf("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s, "
-         "load holding %s; the other console: clock sync %s, disc read holding %s, load holding %s).\n",
+         "load holding %s, host's language and TV shape %s; the other console: clock sync %s, disc read holding %s, "
+         "load holding %s, host's language and TV shape %s).\n",
          (local & RT_WNET_FLAG_CLOCK) ? "on" : "off", (local & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
-         (local & kPolicyLoadHold) ? "on" : "off", (other & RT_WNET_FLAG_CLOCK) ? "on" : "off",
-         (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off", (other & kPolicyLoadHold) ? "on" : "off");
+         (local & kPolicyLoadHold) ? "on" : "off", (local & kWiinetPolicySettings) ? "yes" : "no",
+         (other & RT_WNET_FLAG_CLOCK) ? "on" : "off", (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
+         (other & kPolicyLoadHold) ? "on" : "off", (other & kWiinetPolicySettings) ? "yes" : "no");
 }
 
 struct PolicyPeer {
@@ -408,7 +418,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (got > 0 && same_endpoint(from, host_addr)) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error,
-                                            tr("The other console's pack list was cut short."));
+                                            tr("The other console's pack list was cut short."), &out.host_settings);
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
@@ -664,7 +674,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         const bool from_peer = got > 0 && same_endpoint(from, peer_addr);
         if (from_peer) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), who, error,
-                                            tr("The other console's pack list was cut short."));
+                                            tr("The other console's pack list was cut short."),
+                                            cfg.role == WNET_ROLE_HOST ? nullptr : &out.host_settings);
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
@@ -905,6 +916,15 @@ struct SavePeers final : NetSaveHostRun::Outbox {
 };
 
 }  // namespace
+
+void note_host_tv_shape(bool host_widescreen) {
+    if (host_widescreen)
+        ProgressNote(tr("The host's TV is set to 16:9, so the picture will look stretched on this TV"),
+                     "The host's TV is set to 16:9, so the picture will look stretched on this TV");
+    else
+        ProgressNote(tr("The host's TV is set to 4:3, so the picture will look squeezed on this TV"),
+                     "The host's TV is set to 4:3, so the picture will look squeezed on this TV");
+}
 
 bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, HostSaveNote note,
                       std::string& error) {
@@ -1185,7 +1205,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         if (mismatch) {
             log_policy_mismatch(local_policy, other_policy);
             refuse();
-            error = kPolicyMismatchError;
+            error = policy_mismatch_error(local_policy, other_policy);
             return false;
         }
         // Accept only once every member has acknowledged the same policy.
@@ -1229,7 +1249,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         if (mismatch) {
             log_policy_mismatch(local_policy, other_policy);
             refuse();
-            error = kPolicyMismatchError;
+            error = policy_mismatch_error(local_policy, other_policy);
             return false;
         }
         // Release both sides together: stop sending as soon as every member
@@ -1275,7 +1295,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         if (mismatch) {
             log_policy_mismatch(local_policy, other_policy);
             refuse();
-            error = kPolicyMismatchError;
+            error = policy_mismatch_error(local_policy, other_policy);
             return false;
         }
         drain_policy_packets(sock);
@@ -1312,7 +1332,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             if (rp.phase == kPolicyOffer || rp.phase == kPolicyAccept || rp.phase == kPolicyRelease) {
                 if (policy != local_policy) {
                     log_policy_mismatch(local_policy, policy);
-                    error = kPolicyMismatchError;
+                    error = policy_mismatch_error(local_policy, policy);
                     return false;
                 }
                 if (rp.phase == kPolicyAccept) accepted = true;
@@ -1330,7 +1350,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 }
             } else if (rp.phase == kPolicyRefuse) {
                 logf("Wii netplay: stopped: the host saw a different setup on another console.\n");
-                error = kPolicyMismatchError;
+                error = policy_mismatch_error(local_policy, policy);
                 return false;
             }
         }

@@ -52,6 +52,9 @@ struct WiinetSession {
     std::string seat_note;
     std::string seat_note_tr;
     PortMap port_map;
+    // A guest's or watcher's: the host's language and TV shape, from its
+    // pack list (riftwii/netplaypacks.hpp). The launch gives the game these.
+    NetGameSettings host_settings;
 };
 
 struct WiinetHook {
@@ -122,7 +125,15 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
 // disc-read policy (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD); a launch
 // continues only when every console agrees, otherwise both log and the
 // launch error say why. The host checks its guest and all connected watchers.
+//
+// kWiinetPolicySettings, added to `local_policy` by the launch, says this
+// console's game sees the host's language and TV shape (docs/WIINETPLAY.md,
+// section 7); a console without it stops everyone.
+constexpr std::uint8_t kWiinetPolicySettings = 0x20u;
 bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, std::string& error);
+
+// The setup screen's note when the host's TV shape isn't this console's.
+void note_host_tv_shape(bool host_widescreen);
 
 // Plans placement and resolves game hooks for the loaded DOL.
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,

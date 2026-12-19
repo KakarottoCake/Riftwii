@@ -45,11 +45,25 @@ enum class NetPackKind : std::uint8_t {
 // the choice picked. A text is its length (a byte) and its bytes, at most
 // kNetPackNameBytes, never cut inside a UTF-8 character, so both consoles
 // compare the same text that travels.
+// The host's game settings that every console takes (docs/WIINETPLAY.md,
+// section 7): the language the host's game sees (the console's language
+// code, 0 Japanese ... 9 Korean, as riftwii/gamelang.hpp) and its TV shape
+// (0 4:3, 1 16:9). They travel in the host's pack list but aren't part of
+// the comparison: a guest's own settings are replaced, not refused.
+constexpr std::uint8_t kNetSettingUnset = 0xFF;
+struct NetGameSettings {
+    std::uint8_t language = kNetSettingUnset;
+    std::uint8_t aspect = kNetSettingUnset;
+    bool any() const { return language != kNetSettingUnset || aspect != kNetSettingUnset; }
+};
+
 struct NetPackList {
     std::string entries;
     // Set by decode_net_packs when the sender's list did not fit one
     // datagram: an entry missing from `entries` may still be on.
     bool cut = false;
+    // Sent by the host only; outside the list's fingerprint.
+    NetGameSettings settings;
 };
 
 constexpr std::size_t kNetPackNameBytes = 48;
@@ -91,19 +105,20 @@ std::uint32_t net_pack_list_print(const NetPackList& list);
 
 // The datagram: "RWPK", version, entry count, flags, the sender's UDP
 // port (some IOS versions leave a datagram's source port out, as the
-// GameCube setup notes), then the whole list's fingerprint and the
-// entries. Kept under kNetPackBytes so it is never cut into IP fragments:
+// GameCube setup notes), then the whole list's fingerprint, the host's
+// language and TV shape (NetGameSettings, kNetSettingUnset when not sent)
+// and the entries. Kept under kNetPackBytes so it is never cut into IP fragments:
 // entries that do not fit are left out (flag 1), and the fingerprint still
 // covers all of them.
 constexpr std::uint32_t kNetPackMagic = 0x5257504Bu;  // "RWPK"
-constexpr std::uint8_t kNetPackVersion = 1;
+constexpr std::uint8_t kNetPackVersion = 2;
 constexpr std::size_t kNetPackBytes = 1400;
 std::string encode_net_packs(const NetPackList& list, std::uint16_t port = 0);
 // False for anything that is not a whole, well-formed list.
 bool decode_net_packs(const void* bytes, std::size_t size, NetPackList& out, std::uint32_t& print);
 inline bool is_net_packs(const void* data, std::size_t size) {
     const auto* bytes = static_cast<const std::uint8_t*>(data);
-    return size >= 14 && ((std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
+    return size >= 16 && ((std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
                           (std::uint32_t(bytes[2]) << 8) | bytes[3]) == kNetPackMagic;
 }
 // The port the sender put in, 0 for none.
@@ -138,8 +153,11 @@ struct NetPackCheck {
         Differs,  // `refusal` says what differs and what to do
     };
     // `refusal` is emptied on a match and left alone for anything else.
+    // `sent`, when given, gets the sender's settings from any well-formed
+    // list (Match or Differs).
     Result check(const void* bytes, std::size_t size, const char* who, std::string& refusal,
-                 const char* cut_notice = "The other console's pack list was cut short.") const;
+                 const char* cut_notice = "The other console's pack list was cut short.",
+                 NetGameSettings* sent = nullptr) const;
 };
 
 }  // namespace riftwii
