@@ -9,6 +9,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include "log.hpp"
 #include "nanduse.hpp"
 #include "online.hpp"
+#include "riftwii/dnsquery.hpp"
 #include "riftwii/seedfile.hpp"
 
 namespace riftwii::wii {
@@ -53,6 +55,9 @@ bool g_started = false;
 // console's 32-bit ID go in too but don't count: the time is guessable to
 // within seconds and the ID is no secret. Zero means EntropySeeded says no.
 unsigned g_sources = 0;
+// What the start found of the seed file and its temp (seedfile.hpp). Under
+// g_file_lock; a whole refresh makes it plain again.
+seedfile::StartState g_seed_state;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
 // never waits on the card. This one is held across a seeding and its
@@ -144,12 +149,19 @@ public:
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
 void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
+    if (!seedfile::refresh_allowed(g_seed_state, qualifying)) {
+        logf("TLS: the card's seed file could not be read, so it is kept as it is\n");
+        std::memset(next, 0, kPoolBytes);
+        return;
+    }
     {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
         CardSeedStore store;
-        seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count);
+        if (seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count, g_seed_state.recovered())) {
+            g_seed_state = seedfile::StartState{};
+        }
         std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);
@@ -163,7 +175,9 @@ constexpr u32 kSettingsBufferBytes = 0x2000;
 
 // The Wii's network connections as the Wii Menu saved them (three
 // profiles: SSIDs, keys, addresses), the NAND's own file, not SYSCONF.
-// Whether it was read.
+// Whether a connection is saved in it (the file read, and one of its three
+// connections carries the Selected flag, dnsquery.hpp): an empty or
+// factory file is stirred in all the same, but is no source.
 bool StirNetworkConfig(unsigned char* buffer) {
     constexpr u32 kConfigBytes = 0x1B5C;
     static_assert(kConfigBytes <= kSettingsBufferBytes, "the network connections fit the settings buffer");
@@ -175,7 +189,11 @@ bool StirNetworkConfig(unsigned char* buffer) {
         ISFS_Close(fd);
         if (got > 0) {
             Stir("network config", buffer, static_cast<std::size_t>(got));
-            read = true;
+            if (static_cast<std::size_t>(got) >= kNetConfigSize) {
+                for (std::size_t i = 0; i < kNetConnectionCount; ++i) {
+                    if ((buffer[kNetConfigHeaderSize + i * kNetConnectionSize] & kNetFlagSelected) != 0) read = true;
+                }
+            }
         }
         std::memset(buffer, 0, kConfigBytes);
     }
@@ -209,8 +227,11 @@ unsigned StirConsoleSettings() {
             if (length <= 0 || static_cast<u32>(length) > kSettingsBufferBytes) continue;
             if (CONF_Get(name, buffer, static_cast<u32>(length)) < 0) continue;
             Stir(name, buffer, static_cast<std::size_t>(length));
+            // BT.DINF's first byte is the number of registered remotes
+            // (libogc's conf_pads): none paired is stirred in, no source.
+            const bool paired = buffer[0] >= 1 && buffer[0] <= 10;
             std::memset(buffer, 0, kSettingsBufferBytes);
-            if (item.counts) ++found;
+            if (item.counts && paired) ++found;
         }
     }
     std::free(buffer);
@@ -233,14 +254,31 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     bool qualifying = false;
     // The seed file; when it is missing or unreadable, the temp file a
     // write was renamed from (a stop between the remove and the rename).
+    g_seed_state = seedfile::StartState{};
     for (const char* name : {kSeedFile, kSeedTemp}) {
-        if (had) break;
-        if (FILE* f = std::fopen(name, "rb")) {
-            const std::size_t got = std::fread(file, 1, sizeof(file), f);
-            std::fclose(f);
-            // A longer file than this program writes is not one of its own.
-            had = got <= seedfile::kMaxFileBytes && seedfile::decode(file, got, saved, qualifying);
+        const bool primary = name == kSeedFile;
+        if (!primary && g_seed_state.primary == seedfile::Primary::Valid) break;
+        FILE* f = std::fopen(name, "rb");
+        if (!f) {
+            if (primary) {
+                g_seed_state.primary = errno == ENOENT ? seedfile::Primary::Missing
+                                                       : seedfile::Primary::Unreadable;
+            }
+            continue;
         }
+        const std::size_t got = std::fread(file, 1, sizeof(file), f);
+        const bool failed = std::ferror(f) != 0;
+        std::fclose(f);
+        // A longer file than this program writes is not one of its own.
+        const bool whole = !failed && got <= seedfile::kMaxFileBytes &&
+                           seedfile::decode(file, got, saved, qualifying);
+        if (primary) {
+            g_seed_state.primary = whole ? seedfile::Primary::Valid
+                : failed ? seedfile::Primary::Unreadable : seedfile::Primary::Invalid;
+        } else {
+            g_seed_state.temp_valid = whole;
+        }
+        had = whole;
     }
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));

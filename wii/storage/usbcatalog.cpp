@@ -172,6 +172,9 @@ public:
         return true;
     }
 
+    // Whether the loader's own session signs (SMB signing, #715).
+    bool signing() const { return client_ && client_->signing_active(); }
+
     // For after the network was stopped under the connection: its socket is
     // gone, and its number may already be a new socket's, so it is
     // forgotten rather than closed.
@@ -2691,6 +2694,14 @@ bool share_reconnect_for_launch(std::string& error) {
 // failure after it only has this connection to give back.
 bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     const netshare::Game& game = g_rvz_share->game();
+    // The game's connection must follow the loader's: a server that
+    // required signing for the loader's reads does not get an unsigned
+    // game connection because the second login happened to negotiate none.
+    // The runtime cannot sign its reads yet (#715's second part).
+    if (g_rvz_share->signing()) {
+        error = "RVZ: this SMB server requires signing, which playing a game from a share does not support yet";
+        return false;
+    }
     std::unique_ptr<netshare::Transport> transport = NetShareTransport();
     if (!transport) {
         error = "RVZ: out of memory for the game's share connection";

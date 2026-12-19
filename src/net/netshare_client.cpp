@@ -104,6 +104,7 @@ constexpr std::uint32_t kStatusLogonFailure = 0xc000006d;
 // a reply that failed its check.
 enum class SigningFailure {
     None, GuestLogin, BadSignature, Unsigned, UnsignedError, NoRandom, BadDialect, Encryption, NoSessionKey,
+    GuestFlagDowngrade,
 };
 
 std::string signing_message(SigningFailure failure, std::uint32_t status) {
@@ -127,6 +128,9 @@ std::string signing_message(SigningFailure failure, std::uint32_t status) {
                "which RiftWii cannot do";
     case SigningFailure::Encryption:
         return "the SMB server requires encryption, which RiftWii doesn't support";
+    case SigningFailure::GuestFlagDowngrade:
+        return "the SMB server marked a login with a user name as guest, which would switch signing off "
+               "although it requires signing";
     case SigningFailure::NoSessionKey:
         return "the SMB server requires signing but its login gave no session key to sign with";
     default:
@@ -177,6 +181,9 @@ struct Exchange {
     // is no key to sign with. Samba lets such a session on unsigned, so it
     // goes on; a refusal later in the connection is put down to signing.
     bool guest_without_signing = false;
+    // The login sent a user name (not a guest login on purpose): a final
+    // reply that calls it guest cannot then turn signing off.
+    bool credentialed = false;
     SigningFailure signing_failure = SigningFailure::None;
     // The NTLM flags offered in this login's NEGOTIATE (what the CHALLENGE
     // may agree to): KEY_EXCH is left out unless the server requires
@@ -192,6 +199,7 @@ struct Exchange {
         have_signing_key = false;
         signing = false;
         guest_without_signing = false;
+        credentialed = false;
         signing_failure = SigningFailure::None;
         volatile std::uint8_t* keys[] = {session_key.data(), signing_key.data()};
         for (auto* key : keys) {
@@ -470,6 +478,14 @@ struct Exchange {
                 return false;
             }
             const bool guest = (session_flags & (kSessionGuest | kSessionNull)) != 0;
+            if (guest && have_session_key && credentialed && server_requires_signing) {
+                // A login with a user name and a session key, a server that
+                // requires signing, and a final reply that is not yet
+                // verified saying "guest": that would turn signing off on
+                // an unsigned reply's say-so. Refused, not trusted.
+                signing_failure = SigningFailure::GuestFlagDowngrade;
+                return false;
+            }
             if (guest || !have_session_key) {
                 // No key to sign with ([MS-SMB2] 3.2.5.3.1). Only a reply
                 // that says guest or anonymous may go on unsigned; any
@@ -639,6 +655,7 @@ bool Client::connect(const Address& address, std::string& error) {
     state.exchange.last_status = 0;
     state.exchange.last_command = 0;
     state.exchange.reset_signing();
+    state.exchange.credentialed = address.protocol == Protocol::Smb2 && !address.user.empty();
     for (std::size_t i = 0; i < exchanges.size(); ++i) {
         Exchange* empty = nullptr;
         if (exchanges[i].compare_exchange_strong(empty, &state.exchange, std::memory_order_acq_rel)) {
@@ -734,6 +751,10 @@ bool Client::connect(const Address& address, std::string& error) {
     }
     connect_failure_ = ConnectFailure::None;
     return true;
+}
+
+bool Client::signing_active() const {
+    return state_ && state_->exchange.signing;
 }
 
 bool Client::signing_failed() const {
