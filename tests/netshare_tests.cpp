@@ -44,8 +44,11 @@ void append32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     big32(bytes, at, value);
 }
 
-void append_attrs(std::vector<std::uint8_t>& bytes, std::uint32_t type = 1) {
-    for (auto value : {2u, 0x12u, 0x200000u, 24u, type, 1u, 17u, 0u, 0u, 0u}) append32(bytes, value);
+// TYPE, SIZE and TIME_MODIFY (`mtime` seconds, no nanoseconds).
+void append_attrs(std::vector<std::uint8_t>& bytes, std::uint32_t type = 1, std::uint64_t mtime = 0) {
+    const auto high = static_cast<std::uint32_t>(mtime >> 32);
+    const auto low = static_cast<std::uint32_t>(mtime);
+    for (auto value : {2u, 0x12u, 0x200000u, 24u, type, 1u, 17u, high, low, 0u}) append32(bytes, value);
 }
 
 Address parsed(const std::string& text) {
@@ -697,6 +700,11 @@ public:
     std::uint16_t corrupt_command = 0xffff;  // with corrupt_signature: only this command's replies
     std::size_t info_length = 592;  // long_challenge's TargetInfo pair length
     unsigned creates = 0;           // CREATE requests seen
+    // The file's version: the CREATE reply's LastWriteTime and ChangeTime,
+    // and NFS GETATTR's time_modify seconds.
+    std::uint64_t write_time = 0x01DB5A1F2C3D4E5Full;
+    std::uint64_t change_time = 0x01DB5A1F2C3D4E60ull;
+    std::uint64_t nfs_mtime = 1765000000ull;
     unsigned pending_sent = 0;
     bool proof_ok = true;           // the AUTHENTICATE's NTProofStr was right
     std::uint32_t challenge_flags = 0;  // NegotiateFlags in the CHALLENGE; 0: the usual ones
@@ -904,6 +912,8 @@ public:
         }
         if (command == 5) {
             ++creates;
+            little(reply, body + 24, write_time, 8);
+            little(reply, body + 32, change_time, 8);
             little(reply, body + 48, 0x100000011ull, 8);
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
         }
@@ -1015,7 +1025,7 @@ public:
                 break;
             case 9:
                 at += 12;
-                append_attrs(reply);
+                append_attrs(reply, 1, nfs_mtime);
                 if (bad_attributes) big32(reply, reply.size() - 28, 20);
                 break;
             case 25:
@@ -1090,6 +1100,63 @@ void hand_offs() {
             EXPECT(handle.file_handle == std::vector<std::uint8_t>({0x12, 0x34, 0x56, 0x78}));
         }
         EXPECT(!client.stat("game.iso", entry, error));  // The client let go.
+    }
+}
+
+// The file's version (#752 review): the loader's stat and the game's
+// hand-off open must find the same size and times, or the hand-off is for
+// another file put at the same path since (same_file).
+void file_versions() {
+    for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
+        const bool smb = protocol == Protocol::Smb2;
+        const Address address = parsed(smb ? "smb://u:p@host/Games" : "nfs://host/export");
+        Server server;
+        Client loader(server);
+        std::string error;
+        EXPECT(loader.connect(address, error));
+        Entry opened;
+        EXPECT(loader.stat("game.iso", opened, error));
+        if (smb) {
+            EXPECT(opened.write_time == server.write_time && opened.change_time == server.change_time);
+        } else {
+            EXPECT(opened.write_time == server.nfs_mtime && opened.change_time == 0);
+        }
+        // Stat'ed again (the loader's reconnect): unchanged.
+        Entry again;
+        EXPECT(loader.stat("game.iso", again, error) && same_file(opened, again));
+        // The game's own connection, the file untouched: the same file.
+        {
+            Client game(server);
+            EXPECT(game.connect(address, error));
+            server.socket = 7;
+            StreamHandle handle;
+            EXPECT(game.hand_off("game.iso", handle, error));
+            EXPECT(handle.size == opened.size && same_file(opened, handle));
+        }
+        // The same size, written since: refused.
+        {
+            if (smb) {
+                server.write_time += 10000000ull;  // one second later
+            } else {
+                server.nfs_mtime += 1;
+            }
+            Client game(server);
+            EXPECT(game.connect(address, error));
+            server.socket = 8;
+            StreamHandle handle;
+            EXPECT(game.hand_off("game.iso", handle, error));
+            EXPECT(handle.size == opened.size && !same_file(opened, handle));
+            Entry later;
+            EXPECT(loader.stat("game.iso", later, error) && !same_file(opened, later));
+        }
+        // SMB: a file copied in with its old write time kept still has a
+        // new ChangeTime.
+        if (smb) {
+            server.write_time = opened.write_time;
+            server.change_time += 1;
+            Entry copied;
+            EXPECT(loader.stat("game.iso", copied, error) && !same_file(opened, copied));
+        }
     }
 }
 
@@ -1835,6 +1902,7 @@ void clients() {
         EXPECT(clients[4]->connect(address, error));
     }
     hand_offs();
+    file_versions();
     own_crypto();
     smb_signing();
     smb_max_read();

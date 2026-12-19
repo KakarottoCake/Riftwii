@@ -169,6 +169,7 @@ public:
         netshare::Entry entry;
         if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
         size_ = entry.size;
+        entry_ = entry;
         return true;
     }
 
@@ -179,16 +180,16 @@ public:
     // gone, and its number may already be a new socket's, so it is
     // forgotten rather than closed.
     // The file must still be the one the image's header and group table
-    // were read from: a share reports only names and sizes, so a file that
-    // changed size since is refused (the same size is the best this check
-    // can see).
+    // were read from: one whose size or write or change time (SMB's
+    // LastWriteTime and ChangeTime, NFS's time_modify) differs from the
+    // first stat's is refused (netshare::same_file).
     bool reconnect(std::string& error) {
-        const std::uint64_t opened_size = size_;
+        const netshare::Entry opened = entry_;
         if (transport_) transport_->release_socket();
         client_.reset();
         transport_.reset();
         if (!NetStart(error, true) || !connect(error)) return false;
-        if (size_ != opened_size) {
+        if (!netshare::same_file(opened, entry_)) {
             error = "the file changed on the share since it was opened";
             return false;
         }
@@ -207,10 +208,13 @@ public:
     }
 
     const netshare::Game& game() const { return game_; }
+    // The file as the loader's stat found it (its size and times).
+    const netshare::Entry& opened() const { return entry_; }
 
 private:
     netshare::Game game_;
     std::uint64_t size_ = 0;
+    netshare::Entry entry_;
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
 };
@@ -2713,8 +2717,8 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
         return false;
     }
     // As reconnect: the file the game reads must still be the one the group
-    // table was made from.
-    if (out.net.size != g_rvz_share->size()) {
+    // table was made from, by its size and its times.
+    if (!netshare::same_file(g_rvz_share->opened(), out.net)) {
         error = "RVZ: the file changed on the network share since it was opened";
         net_close(out.net.socket);
         out.net = netshare::StreamHandle{};
