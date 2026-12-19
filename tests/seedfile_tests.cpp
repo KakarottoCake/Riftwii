@@ -61,6 +61,12 @@ bool replace_seed(FakeCard& card, bool recovered = false) {
     return replace(card, "seed", "tmp", data, sizeof(data), recovered);
 }
 
+// A refresh that keeps its state between calls, as entropy.cpp does.
+bool refresh(FakeCard& card, StartState& state) {
+    const std::uint8_t data[] = {'n', 'e', 'w'};
+    return replace(card, "seed", "tmp", data, sizeof(data), state);
+}
+
 void replacement() {
     // No failures: the new seed is in place, no temp left.
     {
@@ -139,6 +145,37 @@ void replacement() {
         card.fail_remove_seed = true;
         card.fail_write = true;
         EXPECT(!replace_seed(card, true) && card.files["tmp"] == "old" && card.whole());
+    }
+    // A promoted temp whose refresh then fails to write is the seed file
+    // from then on: the next refresh keeps it and replaces it normally
+    // (CodeRabbit: the stale state removed it and promoted a missing temp).
+    {
+        FakeCard card;
+        card.files["seed"] = "bad";
+        card.files["tmp"] = "old";
+        StartState state;
+        state.primary = Primary::Invalid;
+        state.temp_valid = true;
+        card.fail_write = true;
+        EXPECT(!refresh(card, state) && card.files["seed"] == "old" && card.whole());
+        EXPECT(state.primary == Primary::Valid && !state.temp_valid);
+        card.fail_write = false;
+        EXPECT(refresh(card, state) && card.files["seed"] == "new" && !card.files.count("tmp"));
+    }
+    // A temp left as the only seed after a failed rename is promoted at
+    // the next refresh, and a failed write there keeps it.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        StartState state;
+        card.fail_rename = {1, 2};
+        EXPECT(!refresh(card, state) && !card.files.count("seed") && card.files["tmp"] == "new");
+        EXPECT(state.recovered());
+        card.fail_rename.clear();
+        card.fail_write = true;
+        EXPECT(!refresh(card, state) && card.files["seed"] == "new" && card.whole());
+        card.fail_write = false;
+        EXPECT(refresh(card, state) && card.files["seed"] == "new" && !card.files.count("tmp"));
     }
     // The start's states: recovery needs a whole temp and no whole seed
     // file; a seed file that could not be read is not replaced by an

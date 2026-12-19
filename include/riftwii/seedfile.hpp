@@ -81,24 +81,52 @@ inline bool refresh_allowed(const StartState& state, bool qualifying) {
 // file is, and left alone if it cannot be; writing over it could destroy
 // the only seed. A complete `temp` is never removed once `seed` is gone.
 // True when `seed` holds the new data.
+// As below, keeping `state` true to what is on the card after each step,
+// so a later refresh starts from where this one left the files: a
+// promoted temp is the seed file from then on, and a temp left as the
+// only whole seed is promoted next time.
 inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
-                    std::size_t size, bool recovered = false) {
-    if (recovered) {
+                    std::size_t size, StartState& state) {
+    if (state.recovered()) {
         if (store.exists(seed) && !store.remove(seed)) return false;  // `temp` stays
-        if (!store.rename(temp, seed)) return false;                   // `temp` stays
+        state.primary = Primary::Missing;
+        if (!store.rename(temp, seed)) return false;  // `temp` stays, still recovered
+        state = StartState{};
     }
     if (!store.write(temp, data, size)) {
         store.remove(temp);  // `seed` is whole (or nothing was there to lose)
+        state.temp_valid = false;
         return false;
     }
-    if (store.rename(temp, seed)) return true;
-    // FAT may refuse to rename over a file: remove the old one, now that
-    // the new one is whole, and rename again.
+    if (store.rename(temp, seed)) {
+        state = StartState{};
+        return true;
+    }
     if (!store.remove(seed)) {
         store.remove(temp);  // `seed` is still whole
+        state.temp_valid = false;
         return false;
     }
-    return store.rename(temp, seed);  // on failure `temp` stays: it is the seed
+    if (store.rename(temp, seed)) {
+        state = StartState{};
+        return true;
+    }
+    // `temp` stays: it is the seed, promoted at the next refresh.
+    state.primary = Primary::Missing;
+    state.temp_valid = true;
+    return false;
+}
+
+// One replacement with no state kept between calls: `recovered` says
+// the temp file is the whole seed that stands in for the seed file.
+inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
+                    std::size_t size, bool recovered = false) {
+    StartState state;
+    if (recovered) {
+        state.primary = Primary::Invalid;
+        state.temp_valid = true;
+    }
+    return replace(store, seed, temp, data, size, state);
 }
 
 }  // namespace riftwii::seedfile
