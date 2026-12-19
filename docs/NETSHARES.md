@@ -120,10 +120,12 @@ The settings file is not added to problem reports.
   connection and says so in the log; an unsigned *error* reply on a
   signed session is reported as that, with its status. A guest or
   anonymous login has no key: Samba lets it on unsigned, while Windows
-  refuses it; when the refusal after a guest login is ACCESS_DENIED or
-  LOGON_FAILURE the error says the server requires signing and needs a
-  user name and password, and any other status (a wrong share name, say)
-  gets its ordinary error. A session that asks for encryption
+  refuses it. Only LOGON_FAILURE after a guest login gets the signing
+  diagnostic (the server requires signing and needs a user name and
+  password). ACCESS_DENIED at TREE_CONNECT after such a login may be the
+  share's permissions as well as the missing signature, so it stays the
+  "access denied" result and its error names both causes; any other
+  status (a wrong share name, say) gets its ordinary error. A session that asks for encryption
   (`ENCRYPT_DATA` in the SESSION_SETUP reply) is refused with a clear
   message. The limits, so that nothing here is read as more than it is:
   - Whether signing is required comes from the SecurityMode of the
@@ -152,11 +154,15 @@ The settings file is not added to problem reports.
     the pool that wrote it had a source nobody outside the Wii could
     guess, so an unmarked file, an old one or one made from the clock
     and the console's ID alone, is stirred in but doesn't count as a
-    source), the console's network connections, paired Wii Remotes
-    and nickname, its ID and the clock, and stirred with the Wii
-    Remotes' input while the menu runs. When neither a marked seed file
-    nor any of those settings could be read, so that only the clock and
-    the console's ID went in (the answer holds until RiftWii restarts), the login fails with "there were no random
+    source; it is written to `seed.tmp` and renamed over, and a
+    complete `seed.tmp` is used if `seed.bin` is missing), the console's
+    network connections and paired Wii Remotes (the two settings that
+    count as sources), its nickname (stirred in, but guessable, so not a
+    source), its ID and the clock, and stirred with the Wii Remotes'
+    input while the menu runs. When neither a marked seed file nor a
+    saved network connection or paired remote could be read, so that only
+    the clock, the ID and perhaps the nickname went in (the answer holds
+    until RiftWii restarts), the login fails with "there were no random
     numbers for the SMB login's key exchange" rather than send a key that
     could be guessed.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,

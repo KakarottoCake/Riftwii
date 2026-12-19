@@ -82,10 +82,10 @@ public:
     // SMB login.
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
         if (!EntropySeeded()) {
-            logf("SMB login: only the clock and the console's ID are behind the random numbers: the "
-                 "card has no seed file with a mark (none, an old one, or one made from those two "
-                 "alone), and none of the console's settings could be read (or there was no memory "
-                 "or CONF_Init failed), so the key exchange is refused\n");
+            logf("SMB login: only the clock, the console's ID and its nickname are behind the random "
+                 "numbers: the card has no marked seed file (none, an old one, or one made from those "
+                 "alone), and no saved network connection or paired Wii Remote could be read (or there "
+                 "was no memory or CONF_Init failed), so the key exchange is refused\n");
             return false;
         }
         EntropyTake(out, length);

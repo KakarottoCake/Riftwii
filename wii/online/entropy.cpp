@@ -27,6 +27,9 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kSeedFile = "sd:/riftwii/seed.bin";
+// The next seed is written here first and renamed over the seed file, so a
+// short write or a failed close never leaves the card without a whole seed.
+constexpr const char* kSeedTemp = "sd:/riftwii/seed.tmp";
 constexpr std::size_t kPoolBytes = 32;
 
 // The GUI thread stirs in the Remotes every frame while a download thread
@@ -40,10 +43,11 @@ std::uint64_t g_count = 0;
 bool g_started = false;
 // How many sources the start found that someone outside this Wii can't
 // read or guess: the card's seed file, but only one that a seeded pool
-// made (seedfile.hpp: its mark), and each of the console's settings
-// (StirConsoleSettings). The clock and the console's 32-bit ID go into the
-// pool too but don't count: the time is guessable to within seconds and
-// the ID is no secret. Zero means EntropySeeded says no.
+// made (seedfile.hpp: its mark), the paired Wii Remotes' link keys
+// (BT.DINF) and the saved network connections (StirConsoleSettings). The
+// nickname goes into the pool but is no source: it is often a default.
+// The clock and the console's 32-bit ID go into the pool too but don't
+// count: the time is guessable to within seconds and the ID is no secret. Zero means EntropySeeded says no.
 unsigned g_sources = 0;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
@@ -120,10 +124,22 @@ void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
-        if (FILE* f = std::fopen(kSeedFile, "wb")) {
-            const bool ok = std::fwrite(bytes, 1, count, f) == count;
-            if (std::fclose(f) != 0 || !ok) std::remove(kSeedFile);
+        bool written = false;
+        if (FILE* f = std::fopen(kSeedTemp, "wb")) {
+            bool ok = std::fwrite(bytes, 1, count, f) == count;
+            ok = std::fflush(f) == 0 && ok;
+            written = std::fclose(f) == 0 && ok;
         }
+        if (!written) {
+            std::remove(kSeedTemp);  // the old seed file is untouched
+        } else if (std::rename(kSeedTemp, kSeedFile) != 0) {
+            // FAT may refuse to rename over a file. The old one is removed
+            // only now that the new one is whole, and the temp file is the
+            // seed while the card has no other (StirStart reads it then).
+            std::remove(kSeedFile);
+            if (std::rename(kSeedTemp, kSeedFile) != 0) std::remove(kSeedTemp);
+        }
+        std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);
 }
@@ -157,11 +173,12 @@ bool StirNetworkConfig(unsigned char* buffer) {
 }
 
 // What this console's settings hold that another's does not: the
-// addresses of the Wii Remotes paired with it (SYSCONF's BT.DINF), its
-// nickname (IPL.NIK) and its network connections (StirNetworkConfig). Not
-// secret, but not the clock: with no SD card there is no seed file, and
-// the console's 32-bit ID was all the start had besides the time (CAV-03).
-// Under the lock; returns how many were found.
+// Wii Remotes paired with it (SYSCONF's BT.DINF) and its network
+// connections (StirNetworkConfig) both go in and count, as nothing outside
+// the Wii can read them; its nickname (IPL.NIK) goes in but does not
+// count, as it is guessable and often a default. With no SD card there is
+// no seed file, and the console's 32-bit ID was all the start had besides
+// the time (CAV-03). Under the lock; returns how many sources were found.
 unsigned StirConsoleSettings() {
     // ISFS reads need a 32-byte aligned buffer. With no memory for it the
     // start goes on with the clock, the console's ID and the seed file.
@@ -172,14 +189,16 @@ unsigned StirConsoleSettings() {
     }
     unsigned found = StirNetworkConfig(buffer) ? 1 : 0;
     if (CONF_Init() >= 0) {
-        static const char* const kNames[] = {"BT.DINF", "IPL.NIK"};
-        for (const char* name : kNames) {
+        static const struct { const char* name; bool counts; } kNames[] = {
+            {"BT.DINF", true}, {"IPL.NIK", false}};
+        for (const auto& item : kNames) {
+            const char* name = item.name;
             const s32 length = CONF_GetLength(name);
             if (length <= 0 || static_cast<u32>(length) > kSettingsBufferBytes) continue;
             if (CONF_Get(name, buffer, static_cast<u32>(length)) < 0) continue;
             Stir(name, buffer, static_cast<std::size_t>(length));
             std::memset(buffer, 0, kSettingsBufferBytes);
-            ++found;
+            if (item.counts) ++found;
         }
     }
     std::free(buffer);
@@ -200,11 +219,16 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     std::uint8_t saved[kPoolBytes];
     bool had = false;
     bool qualifying = false;
-    if (FILE* f = std::fopen(kSeedFile, "rb")) {
-        const std::size_t got = std::fread(file, 1, sizeof(file), f);
-        std::fclose(f);
-        // A longer file than this program writes is not one of its own.
-        had = got <= seedfile::kMaxFileBytes && seedfile::decode(file, got, saved, qualifying);
+    // The seed file; when it is missing or unreadable, the temp file a
+    // write was renamed from (a stop between the remove and the rename).
+    for (const char* name : {kSeedFile, kSeedTemp}) {
+        if (had) break;
+        if (FILE* f = std::fopen(name, "rb")) {
+            const std::size_t got = std::fread(file, 1, sizeof(file), f);
+            std::fclose(f);
+            // A longer file than this program writes is not one of its own.
+            had = got <= seedfile::kMaxFileBytes && seedfile::decode(file, got, saved, qualifying);
+        }
     }
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));

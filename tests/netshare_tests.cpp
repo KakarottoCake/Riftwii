@@ -423,6 +423,21 @@ void discovery_header_signing() {
     }
 }
 
+// The first RVZ header read failing its signature is reported as that, not
+// as a file that is too short for RVZ.
+void discovery_rvz_signing() {
+    const auto address = parsed("smb://u:secret@host/Games");
+    MemoryShare share;
+    share.files["a.rvz"].resize(4096);
+    share.folders[""] = {{"a.rvz", 4096, false}};
+    share.signing_read = "a.rvz";
+    std::vector<Game> games;
+    std::string error;
+    EXPECT(!discover(share, address, games, error, nullptr, nullptr));
+    EXPECT(error.find("signature") != std::string::npos && error.find("too short") == std::string::npos);
+    EXPECT(games.empty());
+}
+
 void rvz_discovery() {
     MemoryShare share;
     share.files["good.RVZ"] = rvz_header();
@@ -672,6 +687,8 @@ public:
     bool has_random = true;
     std::uint32_t negotiate_flags = 0;  // the NTLM NEGOTIATE's flags, as offered
     bool lenient_guest = false;  // Samba: a guest may go on unsigned
+    bool corrupt_final = false;    // the last SESSION_SETUP reply is signed, wrongly
+    unsigned tree_connects = 0;
     bool unsigned_final = false;   // the last SESSION_SETUP reply carries no signature
     bool unsigned_errors = false;  // error replies after the login carry no signature
     bool encrypt_data = false;     // SessionFlags ENCRYPT_DATA in the last SESSION_SETUP reply
@@ -823,6 +840,7 @@ public:
             }
         }
         const bool final_setup = command == 1 && (!challenge || saw_auth);
+        if (command == 3) ++tree_connects;
         if (command == 1 && challenge && !saw_auth && length >= 4 + 0x58 + 16 &&
             std::memcmp(request + 4 + 0x58, "NTLMSSP\0", 8) == 0) {
             negotiate_flags = get_little(request + 4 + 0x58 + 12);
@@ -936,6 +954,7 @@ public:
         }
         if (have_key && (require_signing || request_signed) && !leave_unsigned) {
             smb2_sign(reply.data() + 4, reply.size() - 4, signing_key);
+            if (final_setup && corrupt_final) reply[4 + kSmb2SignatureAt] ^= 1;
             if (after_login && corrupt_signature && (corrupt_command == 0xffff || corrupt_command == command)) reply[4 + kSmb2SignatureAt] ^= 1;
         }
         if (command == pending_command && (command != 1 || final_setup)) {
@@ -1197,6 +1216,37 @@ void smb_signing() {
         EXPECT(!client.connect(address, error));
         EXPECT(error.find("without a signature") != std::string::npos);
         EXPECT(client.connect_failure() == ConnectFailure::Signing);
+    }
+
+    // The last SESSION_SETUP reply signed wrongly (the SIGNED flag set): the
+    // login stops there, with no TREE_CONNECT, and the failure is still
+    // known after connect() has disconnected.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.corrupt_final = true;
+        Client client(server);
+        EXPECT(!client.connect(address, error));
+        EXPECT(error.find("signature check") != std::string::npos);
+        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+        EXPECT(server.tree_connects == 0);
+        EXPECT(client.signing_failed());
+    }
+    // And the unsigned final reply too.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.unsigned_final = true;
+        Client client(server);
+        EXPECT(!client.connect(address, error));
+        EXPECT(client.signing_failed() && server.tree_connects == 0);
+        server.unsigned_final = false;
+        server.saw_auth = false;
+        EXPECT(client.connect(address, error) && !client.signing_failed());
     }
 
     // An interim STATUS_PENDING reply is never signed and needs no
@@ -1777,6 +1827,7 @@ int main() {
     discovery();
     discovery_signing();
     discovery_header_signing();
+    discovery_rvz_signing();
     rvz_discovery();
     connection_errors();
     clients();

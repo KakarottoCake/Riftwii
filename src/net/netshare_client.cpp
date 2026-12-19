@@ -753,7 +753,12 @@ void Client::disconnect() {
     std::free(state.nfs);
     state.nfs = nullptr;
     state.address = {};
+    // The keys and the session's signing state go, but not why the last
+    // connection stopped over signing: the caller asks after connect() or
+    // discover() has already disconnected. The next connect clears it.
+    const auto last_signing_failure = state.exchange.signing_failure;
     state.exchange.reset_signing();
+    state.exchange.signing_failure = last_signing_failure;
     std::vector<std::uint8_t>().swap(state.exchange.frame);
     state.exchange.position = 0;
 }
