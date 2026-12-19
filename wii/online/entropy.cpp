@@ -159,9 +159,7 @@ void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
         CardSeedStore store;
-        if (seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count, g_seed_state.recovered())) {
-            g_seed_state = seedfile::StartState{};
-        }
+        seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count, g_seed_state);
         std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);
