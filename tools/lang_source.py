@@ -1122,11 +1122,11 @@ T = {
         "O relatório era grande demais, então algumas partes ficaram de fora.",
         "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a paste.rs si no se puede llegar a dpaste.com, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（dpaste.comにつながらないときはpaste.rs）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o paste.rs se o dpaste.com não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su paste.rs se dpaste.com non è raggiungibile, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -2896,8 +2896,8 @@ KO = {
         "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(접속 불가 시 paste.rs)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -4590,8 +4590,8 @@ FR = {
         "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -7756,6 +7756,23 @@ FR.update({
     "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log.": "Le WAD est peut-être endommagé, ou la carte SD pleine ou verrouillée. Vérifiez le fichier et l’espace libre, puis réessayez. Détails dans sd:/riftwii/session.log.",
 })
 
+
+# The GameCube Broadband Adapter's behavior reference (docs/GCNET.md),
+# shown with the other credits.
+T.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": (
+        "Dolphin y libogc // cómo funciona el Adaptador de banda ancha de GameCube, para el juego en LAN; consultados como documentación, no se copió código.",
+        "Dolphinとlibogc // ゲームキューブのブロードバンドアダプタの動きを、LAN対戦のために参照しました。資料として読んだだけで、コードはコピーしていません。",
+        "Dolphin e libogc // como funciona o Adaptador de banda larga do GameCube, para jogar em LAN; consultados como documentação, nenhum código foi copiado.",
+        "Dolphin e libogc // come funziona l'Adattatore banda larga del GameCube, per il gioco in LAN; consultati come documentazione, nessun codice copiato.",
+    ),
+})
+KO.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié.",
+})
 
 # The ES fallback's behavior reference, shown with the other credits.
 T.update({
@@ -13217,6 +13234,349 @@ T["The Wii Menu music starts the next time RiftWii starts."] = (
     "La musica del menu Wii partirà al prossimo avvio di RiftWii.")
 KO["The Wii Menu music starts the next time RiftWii starts."] = "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩니다."
 FR["The Wii Menu music starts the next time RiftWii starts."] = "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
+
+# GameCube LAN play (stage 4)
+_GC_LAN = {
+    "Checking your network...": (
+        "Comprobando la red...",
+        "ネットワークを確認中...",
+        "Verificando a rede...",
+        "Controllo della rete...",
+        "네트워크 확인 중...",
+        "Vérification du réseau...",
+    ),
+    "Connect over the internet using your friend's IP address or host name.": (
+        "Conéctate por internet usando la dirección IP o el nombre de servidor de tu amigo.",
+        "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。",
+        "Conecte pela internet usando o endereço IP ou nome de host do seu amigo.",
+        "Connettiti su internet usando l'indirizzo IP o il nome host del tuo amico.",
+        "친구의 IP 주소나 호스트 이름을 사용해 인터넷으로 연결합니다.",
+        "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami.",
+    ),
+    "Could not connect to your home network. Check the Wii's internet settings, then try again.": (
+        "No se pudo conectar a tu red local. Comprueba los ajustes de internet de Wii e inténtalo de nuevo.",
+        "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。",
+        "Não foi possível conectar à sua rede local. Verifique as configurações de internet do Wii e tente novamente.",
+        "Impossibile connettersi alla rete domestica. Controlla le impostazioni internet di Wii e riprova.",
+        "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요.",
+        "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez.",
+    ),
+    "Could not find \"{1}\". Check the host address and your internet connection.": (
+        "No se pudo encontrar \"{1}\". Comprueba la dirección del anfitrión y tu conexión a internet.",
+        "「{1}」が見つかりませんでした。ホストのアドレスとインターネット接続を確認してください。",
+        "Não foi possível encontrar \"{1}\". Verifique o endereço do anfitrião e a conexão com a internet.",
+        "Impossibile trovare \"{1}\". Controlla l'indirizzo dell'host e la connessione internet.",
+        "\"{1}\"을(를) 찾을 수 없습니다. 호스트 주소와 인터넷 연결을 확인하세요.",
+        "Impossible de trouver « {1} ». Vérifiez l'adresse de l'hôte et votre connexion Internet.",
+    ),
+    "Could not open UDP port {1} for LAN play. Try again.": (
+        "No se pudo abrir el puerto UDP {1} para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のUDPポート{1}を開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir a porta UDP {1} para jogar em LAN. Tente novamente.",
+        "Impossibile aprire la porta UDP {1} per il gioco in LAN. Riprova.",
+        "LAN 플레이용 UDP 포트 {1}을(를) 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir le port UDP {1} pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not open the Wii network service for LAN play. Try again.": (
+        "No se pudo abrir el servicio de red de Wii para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のWiiネットワークサービスを開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir o serviço de rede do Wii para jogar em LAN. Tente novamente.",
+        "Impossibile aprire il servizio di rete Wii per il gioco in LAN. Riprova.",
+        "LAN 플레이용 Wii 네트워크 서비스를 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir le service réseau Wii pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not open the network connection for LAN play. Try again.": (
+        "No se pudo abrir la conexión de red para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のネットワーク接続を開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir a conexão de rede para jogar em LAN. Tente novamente.",
+        "Impossibile aprire la connessione di rete per il gioco in LAN. Riprova.",
+        "LAN 플레이용 네트워크 연결을 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir la connexion réseau pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not prepare the network connection for LAN play. Try again.": (
+        "No se pudo preparar la conexión de red para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のネットワーク接続を準備できませんでした。もう一度お試しください。",
+        "Não foi possível preparar a conexão de rede para jogar em LAN. Tente novamente.",
+        "Impossibile preparare la connessione di rete per il gioco in LAN. Riprova.",
+        "LAN 플레이용 네트워크 연결을 준비할 수 없습니다. 다시 시도하세요.",
+        "Impossible de préparer la connexion réseau pour le jeu en LAN. Réessayez.",
+    ),
+    "Enter the host's IP address or host name in LAN play before starting.": (
+        "Introduce la dirección IP o el nombre del anfitrión en Juego en LAN antes de empezar.",
+        "始める前に、LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião em Jogo em LAN antes de começar.",
+        "Inserisci l'indirizzo IP o il nome host in Gioco in LAN prima di iniziare.",
+        "시작하기 전에 LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom d'hôte dans Jeu en LAN avant de démarrer.",
+    ),
+    "Enter the host's IP address or host name in Options > LAN play before starting.": (
+        "Introduce la dirección IP o el nombre del anfitrión en Opciones > Juego en LAN antes de empezar.",
+        "始める前に、オプション > LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião em Opções > Jogo em LAN antes de começar.",
+        "Inserisci l'indirizzo IP o il nome host in Opzioni > Gioco in LAN prima di iniziare.",
+        "시작하기 전에 옵션 > LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom d'hôte dans Options > Jeu en LAN avant de démarrer.",
+    ),
+    "Enter the host's IP address or name.": (
+        "Introduce la dirección IP o el nombre del anfitrión.",
+        "ホストのIPアドレスまたは名前を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião.",
+        "Inserisci l'indirizzo IP o il nome dell'host.",
+        "호스트의 IP 주소나 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom de l'hôte.",
+    ),
+    "Find and play with other Wiis on the same home network.": (
+        "Encuentra y juega con otras Wiis en la misma red local.",
+        "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒に遊びます。",
+        "Encontre e jogue com outros Wiis na mesma rede local.",
+        "Trova e gioca con altre Wii sulla stessa rete domestica.",
+        "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이합니다.",
+        "Trouvez et jouez avec d'autres Wii sur le même réseau local.",
+    ),
+    "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).": (
+        "Redirige el puerto UDP 53780 en tu router a {1}. Da a tus amigos tu dirección IP pública (busca \"what is my IP\" en un teléfono para verla).",
+        "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。",
+        "Encaminhe a porta UDP 53780 no seu roteador para {1}. Passe aos amigos seu endereço IP público (pesquise \"what is my IP\" no celular para vê-lo).",
+        "Inoltra la porta UDP 53780 sul router verso {1}. Dai agli amici il tuo indirizzo IP pubblico (cerca \"what is my IP\" su un telefono per trovarlo).",
+        "공유기에서 UDP 포트 53780을 {1}(으)로 포트 포워딩하세요. 친구들에게 공인 IP 주소를 알려 주세요(휴대전화에서 \"what is my IP\"를 검색해 확인할 수 있습니다).",
+        "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver).",
+    ),
+    "Host IP address or name": (
+        "Dirección IP o nombre del anfitrión",
+        "ホストのIPアドレスまたは名前",
+        "Endereço IP ou nome do anfitrião",
+        "Indirizzo IP o nome host",
+        "호스트 IP 주소 또는 이름",
+        "Adresse IP ou nom d'hôte",
+    ),
+    "Host over the internet": (
+        "Alojar por internet",
+        "インターネットでホスト",
+        "Hospedar pela internet",
+        "Ospita su internet",
+        "인터넷으로 호스트",
+        "Héberger sur Internet",
+    ),
+    "Invalid host address. Use an IP address or name, with an optional :port.": (
+        "Dirección no válida. Usa una dirección IP o un nombre, con :puerto opcional.",
+        "アドレスが無効です。IPアドレスまたは名前（必要なら :ポート）を入力してください。",
+        "Endereço inválido. Use um endereço IP ou nome, com :porta opcional.",
+        "Indirizzo non valido. Usa un indirizzo IP o un nome, con :porta opzionale.",
+        "잘못된 호스트 주소입니다. IP 주소나 이름(필요 시 :포트)을 입력하세요.",
+        "Adresse d'hôte invalide. Utilisez une adresse IP ou un nom, avec :port en option.",
+    ),
+    "Join over the internet": (
+        "Unirse por internet",
+        "インターネットで参加",
+        "Entrar pela internet",
+        "Partecipa su internet",
+        "인터넷으로 참가",
+        "Rejoindre sur Internet",
+    ),
+    "Join: {1}": (
+        "Unirse: {1}",
+        "参加: {1}",
+        "Entrar: {1}",
+        "Partecipa: {1}",
+        "참가: {1}",
+        "Rejoindre : {1}",
+    ),
+    "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off.": (
+        "El juego en LAN necesita una tarjeta de memoria en la tarjeta SD. Cambia Tarjeta de memoria o desactiva el juego en LAN.",
+        "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。",
+        "O jogo em LAN precisa de um cartão de memória no cartão SD. Mude Cartão de memória ou desligue o jogo em LAN.",
+        "Il gioco in LAN richiede una memory card sulla scheda SD. Cambia Memory card o disattiva il gioco in LAN.",
+        "LAN 플레이에는 SD 카드의 메모리 카드가 필요합니다. 메모리 카드를 바꾸거나 LAN 플레이를 끄세요.",
+        "Le jeu en LAN a besoin d'une carte mémoire sur la carte SD. Changez Carte mémoire ou désactivez le jeu en LAN."),
+    "LAN play couldn't be set up for this game. Turn LAN play off to play it.": (
+        "No se pudo preparar el juego en LAN para este juego. Desactiva el juego en LAN para jugarlo.",
+        "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。",
+        "Não foi possível preparar o jogo em LAN para este jogo. Desligue o jogo em LAN para jogar.",
+        "Non è stato possibile preparare il gioco in LAN per questo gioco. Disattiva il gioco in LAN per giocare.",
+        "이 게임에서는 LAN 플레이를 준비할 수 없었습니다. 플레이하려면 LAN 플레이를 끄세요.",
+        "Le jeu en LAN n'a pas pu être préparé pour ce jeu. Désactivez le jeu en LAN pour y jouer."),
+    "LAN play": (
+        "Juego en LAN",
+        "LANプレイ",
+        "Jogo em LAN",
+        "Gioco in LAN",
+        "LAN 플레이",
+        "Jeu en LAN",
+    ),
+    "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet.": (
+        "Juega partidas LAN de GameCube: Desactivado, en tu red local, o Aloja o Únete a amigos por internet.",
+        "ゲームキューブのLANゲームを遊びます：オフ、家庭内ネットワーク、またはインターネットでホスト・参加。",
+        "Jogue partidas LAN de GameCube: Desligado, na rede local, ou Hospede ou Entre com amigos pela internet.",
+        "Gioca in LAN su GameCube: Off, sulla rete domestica, oppure Ospita o Partecipa con amici su internet.",
+        "게임큐브 LAN 게임을 플레이합니다: 끔, 홈 네트워크, 또는 인터넷으로 친구와 호스트/참가.",
+        "Jouez en LAN sur GameCube : Non, sur le réseau local, ou Hébergez ou Rejoignez des amis sur Internet.",
+    ),
+    "Play by yourself or split-screen without the Broadband Adapter.": (
+        "Juega solo o a pantalla dividida sin el adaptador de banda ancha.",
+        "ブロードバンドアダプタを使わず、1人または画面分割で遊びます。",
+        "Jogue sozinho ou com tela dividida sem o Adaptador de Banda Larga.",
+        "Gioca da solo o a schermo condiviso senza l'adattatore a banda larga.",
+        "브로드밴드 어댑터 없이 혼자 또는 화면 분할로 플레이합니다.",
+        "Jouez seul ou en écran partagé sans l'adaptateur haut débit.",
+    ),
+    "The Wii could not connect to the network. Check your internet settings and try again.": (
+        "La Wii no pudo conectarse a la red. Comprueba tus ajustes de internet e inténtalo de nuevo.",
+        "Wiiをネットワークに接続できませんでした。インターネット設定を確認して、もう一度お試しください。",
+        "O Wii não conseguiu se conectar à rede. Verifique suas configurações de internet e tente novamente.",
+        "La Wii non è riuscita a connettersi alla rete. Controlla le impostazioni internet e riprova.",
+        "Wii가 네트워크에 연결할 수 없습니다. 인터넷 설정을 확인하고 다시 시도하세요.",
+        "La Wii n'a pas pu se connecter au réseau. Vérifiez vos paramètres Internet et réessayez.",
+    ),
+    "The Wii did not get an IP address. Check your network connection and try again.": (
+        "La Wii no recibió una dirección IP. Comprueba tu conexión de red e inténtalo de nuevo.",
+        "WiiがIPアドレスを取得できませんでした。ネットワーク接続を確認して、もう一度お試しください。",
+        "O Wii não recebeu um endereço IP. Verifique sua conexão de rede e tente novamente.",
+        "La Wii non ha ricevuto un indirizzo IP. Controlla la connessione di rete e riprova.",
+        "Wii가 IP 주소를 받지 못했습니다. 네트워크 연결을 확인하고 다시 시도하세요.",
+        "La Wii n'a pas obtenu d'adresse IP. Vérifiez votre connexion réseau et réessayez.",
+    ),
+    "The host address is too long.": (
+        "La dirección del anfitrión es demasiado larga.",
+        "ホストのアドレスが長すぎます。",
+        "O endereço do anfitrião é muito longo.",
+        "L'indirizzo host è troppo lungo.",
+        "호스트 주소가 너무 깁니다.",
+        "L'adresse d'hôte est trop longue.",
+    ),
+    "The port number must be between 1 and 65535.": (
+        "El número de puerto debe estar entre 1 y 65535.",
+        "ポート番号は1から65535の間で指定してください。",
+        "O número da porta deve ficar entre 1 e 65535.",
+        "Il numero di porta deve essere tra 1 e 65535.",
+        "포트 번호는 1에서 65535 사이여야 합니다.",
+        "Le numéro de port doit être compris entre 1 et 65535.",
+    ),
+    "This network": (
+        "Esta red",
+        "このネットワーク",
+        "Esta rede",
+        "Questa rete",
+        "이 네트워크",
+        "Ce réseau",
+    ),
+    "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii).": (
+        "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu router a esta Wii).",
+        "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。",
+        "Aguarde amigos pela internet (encaminhe a porta UDP 53780 no seu roteador para este Wii).",
+        "Attendi gli amici su internet (inoltra la porta UDP 53780 sul router verso questa Wii).",
+        "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요).",
+        "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii).",
+    ),
+}
+for _msgid, _vals in _GC_LAN.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
+# Settings > Drives > Games on a USB drive (Spanish, Japanese, Portuguese,
+# Italian, Korean, French)
+_USB_GAMES_ROW = {
+    "Games on a USB drive": (
+        "Juegos en una unidad USB",
+        "USBドライブのゲーム",
+        "Jogos em uma unidade USB",
+        "Giochi su un'unità USB",
+        "USB 드라이브의 게임",
+        "Jeux sur un disque USB",
+    ),
+    "Whether a USB drive is looked for.": (
+        "Si se busca una unidad USB.",
+        "USBドライブを探すかどうか。",
+        "Se uma unidade USB é procurada.",
+        "Se cercare un'unità USB.",
+        "USB 드라이브를 찾을지 여부.",
+        "Si un disque USB est recherché.",
+    ),
+    "Skip the USB drive for a faster start: nothing on it is used.": (
+        "Omite la unidad USB para arrancar antes: no se usa nada de ella.",
+        "USBドライブを探さずに早く起動します。USBドライブの中身は使いません。",
+        "Pula a unidade USB para iniciar mais rápido: nada nela é usado.",
+        "Salta l'unità USB per un avvio più rapido: non viene usato niente su di essa.",
+        "USB 드라이브를 건너뛰어 더 빨리 시작해요. 드라이브의 내용은 쓰지 않아요.",
+        "Ignore le disque USB pour démarrer plus vite : rien sur lui n'est utilisé.",
+    ),
+    "Show games from a USB drive on Home.": (
+        "Muestra los juegos de una unidad USB en Inicio.",
+        "USBドライブのゲームをホームに表示します。",
+        "Mostra os jogos de uma unidade USB na tela inicial.",
+        "Mostra i giochi di un'unità USB nella Home.",
+        "USB 드라이브의 게임을 홈에 보여 줘요.",
+        "Affiche à l'accueil les jeux d'un disque USB.",
+    ),
+    "Show only GameCube games from the SD card and network shares because USB game search is off.": (
+        "Muestra solo juegos de GameCube de la SD y de las carpetas de red porque la búsqueda en USB está desactivada.",
+        "USBのゲーム検索がオフなので、SDカードとネットワーク共有のゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube do SD e das pastas de rede porque a busca no USB está desligada.",
+        "Mostra solo i giochi GameCube sulla scheda SD e nelle cartelle di rete perché la ricerca su USB è spenta.",
+        "USB 게임 찾기가 꺼져 있어 SD 카드와 네트워크 공유의 게임큐브 게임만 표시해요.",
+        "Affiche seulement les jeux GameCube de la carte SD et des partages réseau, car la recherche sur USB est désactivée.",
+    ),
+    "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again.": (
+        "Aún no se encontraron juegos. No se busca ninguna unidad USB (Ajustes > Unidades > Juegos en una unidad USB). Pon tus juegos (WBFS, ISO o RVZ) en wbfs o games en la tarjeta SD y usa Ajustes > Unidades > Buscar juegos de nuevo.",
+        "ゲームがまだありません。USBドライブは探しません（設定 > ドライブ > USBドライブのゲーム）。ゲーム（WBFS、ISO、RVZ）をSDカードのwbfsかgamesに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。",
+        "Nenhum jogo encontrado ainda. Nenhuma unidade USB é procurada (Configurações > Unidades > Jogos em uma unidade USB). Ponha os jogos (WBFS, ISO ou RVZ) em wbfs ou games no cartão SD e use Configurações > Unidades > Procurar jogos de novo.",
+        "Nessun gioco trovato. Nessuna unità USB viene cercata (Impostazioni > Unità > Giochi su un'unità USB). Metti i giochi (WBFS, ISO o RVZ) in wbfs o games sulla scheda SD, poi usa Impostazioni > Unità > Cerca di nuovo i giochi.",
+        "아직 게임이 없습니다. USB 드라이브는 찾지 않습니다(설정 > 드라이브 > USB 드라이브의 게임). SD 카드의 wbfs 또는 games에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
+        "Aucun jeu trouvé. Aucun disque USB n'est recherché (Paramètres > Supports > Jeux sur un disque USB). Placez vos jeux (WBFS, ISO ou RVZ) dans wbfs ou games sur la carte SD, puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
+    ),
+    "Show only GameCube games on network shares because SD and USB game search are off.": (
+        "Muestra solo juegos de GameCube de las carpetas de red porque la búsqueda en SD y USB está desactivada.",
+        "SDとUSBのゲーム検索がオフなので、ネットワーク共有のゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube das pastas de rede porque a busca no SD e no USB está desligada.",
+        "Mostra solo i giochi GameCube nelle cartelle di rete perché la ricerca su SD e USB è spenta.",
+        "SD와 USB 게임 찾기가 꺼져 있어 네트워크 공유의 게임큐브 게임만 표시해요.",
+        "Affiche seulement les jeux GameCube des partages réseau, car la recherche sur SD et USB est désactivée.",
+    ),
+    "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso.": (
+        "Un juego de GameCube va en su propia carpeta, como sd:/games/<su ID>/game.iso.",
+        "ゲームキューブのゲームは専用のフォルダに、sd:/games/<ID>/game.isoとして入れます。",
+        "Um jogo de GameCube vai numa pasta própria, como sd:/games/<seu ID>/game.iso.",
+        "Un gioco GameCube va in una cartella tutta sua, come sd:/games/<il suo ID>/game.iso.",
+        "게임큐브 게임은 전용 폴더에 sd:/games/<ID>/game.iso로 넣습니다.",
+        "Un jeu GameCube se met dans son propre dossier, en sd:/games/<son ID>/game.iso.",
+    ),
+    "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.": (
+        "No se buscan juegos en la tarjeta SD ni en una unidad USB: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar.",
+        "SDカードとUSBドライブのゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。",
+        "Nenhum jogo é procurado no cartão SD nem em uma unidade USB: em Configurações > Unidades, Jogos no cartão SD e Jogos em uma unidade USB estão em Não procurar.",
+        "Nessun gioco viene cercato sulla scheda SD o su un'unità USB: in Impostazioni > Unità, Giochi sulla scheda SD e Giochi su un'unità USB sono entrambi su Non cercare.",
+        "SD 카드와 USB 드라이브에서 게임을 찾지 않습니다. 설정 > 드라이브에서 SD 카드의 게임과 USB 드라이브의 게임이 모두 찾지 않기로 되어 있습니다.",
+        "Aucun jeu n'est recherché sur la carte SD ni sur un disque USB : dans Paramètres > Supports, Jeux sur la carte SD et Jeux sur un disque USB sont tous deux sur Ne pas chercher.",
+    ),
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.": (
+        "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > Juegos en una unidad USB esté en Buscarlos.",
+        "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > USBドライブのゲームを「探す」にすると、ホームに表示されます。",
+        "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > Jogos em uma unidade USB estiver em Procurar.",
+        "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Home quando Impostazioni > Unità > Giochi su un'unità USB è su Cercali.",
+        "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하면 홈에 표시됩니다.",
+        "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > Jeux sur un disque USB est sur Les chercher.",
+    ),
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games.": (
+        "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > {3} esté en Buscarlos y Ajustes > Inicio > Juegos de esté en Todos los juegos.",
+        "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > {3}を「探す」にして、設定 > ホーム > ゲームの場所を「すべてのゲーム」にすると、ホームに表示されます。",
+        "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > {3} estiver em Procurar e Configurações > Início > Jogos de estiver em Todos os jogos.",
+        "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Home quando Impostazioni > Unità > {3} è su Cercali e Impostazioni > Home > Giochi da è su Tutti i giochi.",
+        "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > {3}을(를) 찾기로, 설정 > 홈 > 게임 위치를 모든 게임으로 설정하면 홈에 표시됩니다.",
+        "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > {3} est sur Les chercher et Paramètres > Accueil > Jeux depuis est sur Tous les jeux.",
+    ),
+    "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them.": (
+        "Tu música está en la unidad USB, que no se revisa: pon Ajustes > Unidades > Juegos en una unidad USB en Buscarlos.",
+        "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。",
+        "Sua música está na unidade USB, que não é verificada: deixe Configurações > Unidades > Jogos em uma unidade USB em Procurar.",
+        "La tua musica è sull'unità USB, che non viene cercata: metti Impostazioni > Unità > Giochi su un'unità USB su Cercali.",
+        "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요.",
+        "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher.",
+    ),
+}
+for _msgid, _vals in _USB_GAMES_ROW.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
 
 
 if __name__ == "__main__":

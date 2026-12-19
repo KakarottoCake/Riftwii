@@ -13,6 +13,9 @@ std::vector<riftwii::wii::PackFile> files;
 std::map<std::string, std::string> contents;
 std::vector<std::string> reads;
 unsigned enumerations = 0;
+unsigned build_listings = 0;
+bool usb_drive = false;
+bool images_listed = true;  // every virtual SD card could be mounted
 // The list an earlier catalog of the same look handed to the listing.
 const std::vector<riftwii::wii::PackFile>* earlier_files_given = nullptr;
 std::vector<riftwii::wii::CodeBuildFile> builds = {
@@ -29,8 +32,10 @@ namespace riftwii::wii {
 void logf(const char*, ...) {}
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
-                                    const std::vector<PackFile>* earlier) {
+                                    const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
     expect(limit == 256 && keep_text, "Home's full index is retained with its already-read text");
+    expect(network != nullptr, "the folders read whole are kept for the network packs refresh");
+    if (network) network->push_back({"sd:/riivolution", {"server.xml"}});
     earlier_files_given = earlier;
     ++enumerations;
     limited = false;
@@ -42,8 +47,14 @@ std::string ReadPackText(const std::string& path) {
     return contents[path];
 }
 
-std::vector<CodeBuildFile> ListCodeBuilds() {
+std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
+    ++build_listings;
+    if (complete) *complete = images_listed;
     return builds;
+}
+
+bool usb_volume_ready() {
+    return usb_drive;
 }
 }
 
@@ -169,6 +180,9 @@ int main() {
     PackageCatalog card = ReadPackageCatalog(&card_index);
     expect(earlier_files_given == nullptr, "a look's first catalog has no earlier one to take from");
     expect(card.packages.size() == 5, "the card's catalog lists every pack");
+    expect(card.network_xmls.size() == 1 && card.network_xmls[0].folder == "sd:/riivolution" &&
+               card.network_xmls[0].names == std::vector<std::string>{"server.xml"},
+           "the catalog keeps the folders the listing read whole, with their XMLs that name a server");
     for (CatalogPackage& package : card.packages) package.summary.detail = "taken over";
     files[1].text = xmls[0];              // the file changed since
     files[2].file = "apps/renamed.xml";   // the same path under another name
@@ -207,5 +221,60 @@ int main() {
     const PackageCatalog filtered = ReadPackageCatalog();
     expect(filtered.code_builds.size() == 1 && filtered.code_builds[0].picked,
            "folder checks ignore case and retain a code build chosen by hand");
+
+    // The USB drive's part takes the code builds the card's part listed, as
+    // they were before packs left any out, when no USB drive was mounted for
+    // either part: only a drive could add a virtual SD card holding one.
+    files = {{"card.xml", "sd:/riivolution/card.xml", "<wiidisc version=\"1\" root=\"/mod/\">" + options + "</wiidisc>", true}};
+    builds = {{"mod/codes/RMGE01.gct", "mod", "sd:/mod/codes", "sd:/mod/codes/RMGE01.gct", "RMGE01", false},
+              {"rex_/RSBE01.GCT", "rex_", "vsd:/rex_", "vsd:/rex_/RSBE01.GCT", "RSBE01", false}};
+    usb_drive = false;
+    build_listings = 0;
+    const PackageCatalog card_part = ReadPackageCatalog();
+    expect(build_listings == 1 && card_part.code_builds.size() == 1, "the card's part lists the builds and a pack's folder leaves one out");
+    expect(card_part.found_code_builds.size() == 2 && card_part.builds_reusable,
+           "the card's part keeps the builds as listed, before packs left any out");
+    files.push_back({"other.xml", "sd:/riftwii/riifs/server/other.xml", "<wiidisc><id game=\"RMC\"/></wiidisc>", true});
+    files[0].text = "<wiidisc><id game=\"RMC\"/></wiidisc>";  // the pack no longer reads sd:/mod
+    riftwii::PackIndex reused_index;
+    const PackageCatalog reused = ReadPackageCatalog(&reused_index, &card_part);
+    expect(build_listings == 1, "with no USB drive the second part does not list the builds again");
+    expect(reused.code_builds.size() == 2, "the packs of the second part decide which builds are left out");
+    expect(reused.found_code_builds.empty(), "only a look's first catalog keeps the found builds");
+    expect(reused_index.has_packs("RMGE01") && reused_index.has_packs("RSBE01"), "the reused builds mark their games");
+
+    usb_drive = true;
+    ReadPackageCatalog(nullptr, &card_part);
+    expect(build_listings == 2, "a USB drive mounted since the card's part means a fresh list");
+    const PackageCatalog card_with_drive = ReadPackageCatalog();
+    expect(build_listings == 3 && !card_with_drive.builds_reusable, "the card's part notes a USB drive mounted then");
+    usb_drive = false;
+    ReadPackageCatalog(nullptr, &card_with_drive);
+    expect(build_listings == 4, "a USB drive mounted for the card's part means a fresh list");
+    PackageCatalog unfinished = card_part;
+    unfinished.ready = false;
+    ReadPackageCatalog(nullptr, &unfinished);
+    expect(build_listings == 5, "an unfinished earlier catalog is not taken from");
+    PackageCatalog released = card_part;
+    std::vector<CodeBuildFile>().swap(released.found_code_builds);
+    released.builds_reusable = false;
+    const PackageCatalog after_release = ReadPackageCatalog(nullptr, &released);
+    expect(build_listings == 6 && after_release.code_builds.size() == 2,
+           "a catalog that let go of its found builds is listed afresh, not taken as having none");
+    // A virtual SD card that would not mount for the card's part: its builds
+    // may be found once it does, so the USB drive's part looks again. A
+    // complete listing that found nothing is still taken over.
+    images_listed = false;
+    const PackageCatalog incomplete = ReadPackageCatalog();
+    expect(build_listings == 7 && !incomplete.builds_reusable, "a listing that missed a virtual SD card is not reusable");
+    images_listed = true;
+    ReadPackageCatalog(nullptr, &incomplete);
+    expect(build_listings == 8, "after a missed virtual SD card the USB drive's part lists again");
+    builds.clear();
+    const PackageCatalog none_found = ReadPackageCatalog();
+    expect(none_found.builds_reusable && none_found.found_code_builds.empty(),
+           "a complete listing that found no builds is reusable");
+    ReadPackageCatalog(nullptr, &none_found);
+    expect(build_listings == 9, "and the USB drive's part takes the empty list over");
     return failures == 0 ? 0 : 1;
 }

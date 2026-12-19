@@ -3,6 +3,9 @@
 #include "riftwii/seedfile.hpp"
 
 #include <cstring>
+#include <map>
+#include <set>
+#include <string>
 #include <iostream>
 
 using namespace riftwii::seedfile;
@@ -12,9 +15,125 @@ namespace {
 int failures = 0;
 #define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
+// A card with named files, and failures to order: a write that fails (and
+// leaves half a file), and renames that fail by number.
+class FakeCard final : public Store {
+public:
+    std::map<std::string, std::string> files;
+    bool fail_write = false;
+    std::set<int> fail_rename;  // 1-based
+    bool fail_remove_seed = false;
+    bool refuse_rename_over = true;  // FAT: rename onto an existing file fails
+    int renames = 0;
+
+    bool exists(const char* path) override { return files.count(path) != 0; }
+    bool write(const char* path, const std::uint8_t* data, std::size_t size) override {
+        if (fail_write) {
+            files[path] = "partial";
+            return false;
+        }
+        files[path].assign(reinterpret_cast<const char*>(data), size);
+        return true;
+    }
+    bool rename(const char* from, const char* to) override {
+        ++renames;
+        if (fail_rename.count(renames) || !files.count(from)) return false;
+        if (refuse_rename_over && files.count(to)) return false;
+        files[to] = files[from];
+        files.erase(from);
+        return true;
+    }
+    bool remove(const char* path) override {
+        if (fail_remove_seed && std::string(path) == "seed") return false;
+        return files.erase(path) != 0;
+    }
+    bool whole() const {
+        for (const char* name : {"seed", "tmp"}) {
+            const auto found = files.find(name);
+            if (found != files.end() && (found->second == "old" || found->second == "new")) return true;
+        }
+        return false;
+    }
+};
+
+bool replace_seed(FakeCard& card) {
+    static const std::uint8_t data[] = {'n', 'e', 'w'};
+    return replace(card, "seed", "tmp", data, sizeof(data));
+}
+
+void replacement() {
+    // No failures: the new seed is in place, no temp left.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        EXPECT(replace_seed(card) && card.files["seed"] == "new" && !card.files.count("tmp"));
+    }
+    // The write fails: the old seed stays, the partial temp goes.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        card.fail_write = true;
+        EXPECT(!replace_seed(card) && card.files["seed"] == "old" && !card.files.count("tmp") && card.whole());
+    }
+    // The first rename fails: the old seed is removed and the second
+    // rename puts the new one in.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        card.refuse_rename_over = false;
+        card.fail_rename = {1};
+        EXPECT(replace_seed(card) && card.whole() && card.files["seed"] == "new");
+    }
+    // The first rename is refused (FAT) and the removal of the old seed
+    // fails: the old seed stays.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        card.fail_remove_seed = true;
+        EXPECT(!replace_seed(card) && card.files["seed"] == "old" && card.whole());
+    }
+    // The first rename is refused and the second fails after the old seed
+    // was removed: the complete temp stays, it is the only seed.
+    {
+        FakeCard card;
+        card.files["seed"] = "old";
+        card.fail_rename = {2};
+        EXPECT(!replace_seed(card) && !card.files.count("seed") && card.files["tmp"] == "new" && card.whole());
+    }
+    // Start-up recovered from the temp (no seed file): the refresh promotes
+    // it first, then replaces it.
+    {
+        FakeCard card;
+        card.files["tmp"] = "old";
+        EXPECT(replace_seed(card) && card.files["seed"] == "new" && !card.files.count("tmp"));
+    }
+    // ... and when the promotion fails, nothing is written over the temp.
+    {
+        FakeCard card;
+        card.files["tmp"] = "old";
+        card.fail_rename = {1};
+        card.fail_write = true;
+        EXPECT(!replace_seed(card) && card.files["tmp"] == "old" && !card.files.count("seed") && card.whole());
+    }
+    // After the promotion, a failed write leaves the promoted seed whole.
+    {
+        FakeCard card;
+        card.files["tmp"] = "old";
+        card.fail_write = true;
+        EXPECT(!replace_seed(card) && card.files["seed"] == "old" && card.whole());
+    }
+    // Neither file (a first start): a failed write leaves nothing to lose.
+    {
+        FakeCard card;
+        card.fail_write = true;
+        EXPECT(!replace_seed(card) && card.files.empty());
+    }
+}
+
 }  // namespace
 
 int main() {
+    replacement();
     std::uint8_t seed[kSeedBytes];
     for (std::size_t i = 0; i < kSeedBytes; ++i) seed[i] = static_cast<std::uint8_t>(i + 1);
     std::uint8_t file[kMaxFileBytes + 1];

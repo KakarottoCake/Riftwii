@@ -6,6 +6,7 @@
 
 #include <cstring>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 static int g_failures = 0;
@@ -69,6 +70,76 @@ int main() {
         EXPECT_EQ(patch(mem), -1L);
         std::vector<std::uint8_t> tail(kNandCheck, kNandCheck + 5);
         EXPECT_EQ(patch(tail), -1L);
+    }
+    // Piece by piece (as the Wii searches through the cache): the same first
+    // match as the whole search wherever it lies, across a piece's end too;
+    // the match's bytes all within a piece that was touched before and after
+    // it was read; no piece touched past the match's; an odd piece size
+    // refused.
+    {
+        constexpr std::size_t kSize = 0x100, kPiece = 0x20;
+        std::vector<long> wanted_by_place;
+        for (std::size_t place = 0; place + sizeof kNandCheck <= kSize; ++place) {
+            std::vector<std::uint8_t> mem(kSize, 0);
+            std::memcpy(mem.data() + place, kNandCheck, sizeof kNandCheck);
+            std::size_t whole = 0, pieces = 0;
+            const bool whole_found = find_nand_check(mem.data(), mem.size(), whole);
+            std::vector<std::pair<std::size_t, std::size_t>> touched;
+            const bool pieces_found = find_nand_check_in_pieces(
+                mem.data(), mem.size(), kPiece, pieces,
+                [&](std::size_t start, std::size_t length) { touched.emplace_back(start, length); });
+            EXPECT_EQ(pieces_found, whole_found);
+            EXPECT_EQ(whole_found, place % 2 == 0);
+            EXPECT_EQ(touched.size() % 2, 0u);
+            for (std::size_t i = 0; i + 1 < touched.size(); i += 2) EXPECT_TRUE(touched[i] == touched[i + 1]);
+            if (!whole_found || touched.empty()) continue;
+            EXPECT_EQ(pieces, whole);
+            const auto last = touched.back();
+            EXPECT_EQ(last.first, (place / kPiece) * kPiece);
+            EXPECT_TRUE(place >= last.first && place + sizeof kNandCheck <= last.first + last.second);
+        }
+        std::vector<std::uint8_t> mem(kSize, 0);
+        std::size_t ignored = 0;
+        int touches = 0;
+        EXPECT_TRUE(!find_nand_check_in_pieces(mem.data(), mem.size(), kPiece, ignored,
+                                               [&](std::size_t, std::size_t) { ++touches; }));
+        EXPECT_EQ(touches, static_cast<int>(2 * kSize / kPiece));
+        std::memcpy(mem.data() + 0x40, kNandCheck, sizeof kNandCheck);
+        EXPECT_TRUE(!find_nand_check_in_pieces(mem.data(), mem.size(), kPiece + 1, ignored,
+                                               [](std::size_t, std::size_t) {}));
+    }
+    // Where IOS's memory starts: the IPC buffer's end as IOS wrote it, held
+    // to IOS's code range and rounded up to a whole cache line.
+    EXPECT_EQ(ios_memory_from(0x93400000u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0x935E0000u), 0x935E0000u);
+    EXPECT_EQ(ios_memory_from(0x935E0001u), 0x935E0020u);
+    EXPECT_EQ(ios_memory_from(0u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0x933E0000u), 0x93400000u);
+    EXPECT_EQ(ios_memory_from(0xFFFFFFFFu), 0x94000000u);
+    // A piece split there: below it flushed, from it invalidated, every
+    // byte in exactly one part.
+    {
+        const std::uint32_t ios = 0x935E0000;
+        CacheSplit s = split_for_cache(0x93400000, 0x10005, ios);
+        EXPECT_EQ(s.flush_from, 0x93400000u);
+        EXPECT_EQ(s.flush_length, 0x10005u);
+        EXPECT_EQ(s.invalidate_length, 0u);
+        s = split_for_cache(0x935D0000, 0x10005, ios);
+        EXPECT_EQ(s.flush_from, 0x935D0000u);
+        EXPECT_EQ(s.flush_length, 0x10000u);
+        EXPECT_EQ(s.invalidate_from, 0x935E0000u);
+        EXPECT_EQ(s.invalidate_length, 5u);
+        s = split_for_cache(0x935E0000, 0x10005, ios);
+        EXPECT_EQ(s.flush_length, 0u);
+        EXPECT_EQ(s.invalidate_from, 0x935E0000u);
+        EXPECT_EQ(s.invalidate_length, 0x10005u);
+        s = split_for_cache(0x93400000, 0x10005, 0x93400000);
+        EXPECT_EQ(s.flush_length, 0u);
+        EXPECT_EQ(s.invalidate_from, 0x93400000u);
+        EXPECT_EQ(s.invalidate_length, 0x10005u);
+        s = split_for_cache(0x93FF0000, 0x10000, 0x94000000);
+        EXPECT_EQ(s.flush_length, 0x10000u);
+        EXPECT_EQ(s.invalidate_length, 0u);
     }
     // The close puts back only the patched halfword, at either place in the
     // word, keeping a change IOS made to the other halfword; a halfword

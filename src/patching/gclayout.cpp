@@ -6,6 +6,23 @@
 
 namespace riftwii {
 
+GcMem2Plan plan_gc_mem2(std::uint32_t card_bytes, std::uint32_t body_bytes, bool rvz) {
+    const auto aligned = [](std::uint64_t bytes) { return (bytes + 31) & ~std::uint64_t{31}; };
+    const std::uint64_t body = kGcCardBase + aligned(card_bytes);
+    const std::uint64_t data = body + aligned(body_bytes);
+    const std::uint64_t cache = data + kGcMem2DataMax;
+    const std::uint64_t restart = cache + (rvz ? kGcRvzCacheMax : 0);
+    if (body_bytes == 0 || restart + kGcRestartStackBytes >= kGcRestartEnd) return {};
+
+    GcMem2Plan plan;
+    plan.body = static_cast<std::uint32_t>(body);
+    plan.data = static_cast<std::uint32_t>(data);
+    plan.cache = static_cast<std::uint32_t>(cache);
+    plan.restart = static_cast<std::uint32_t>(restart);
+    plan.restart_bytes = kGcRestartEnd - plan.restart;
+    return plan;
+}
+
 namespace {
 
 constexpr std::uint32_t kMem1Start = 0x80000000;

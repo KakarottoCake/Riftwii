@@ -107,6 +107,9 @@ using Stop = bool (*)();
 // - A game folder whose listing fails, its 4096-entry limit included or
 //   not enough memory to check that listing, and a file whose header
 //   cannot be read are logged and skipped; what was found so far is kept.
+// - A signing failure (Share::signing_failed) on a subfolder's listing or
+//   a header read is the exception: the connection is closed, so the
+//   output is cleared and discover returns false with the reason.
 // - Only the whole scan's 16384-entry limit, the 2048-game limit, running
 //   out of memory for the list of game folders or of games, and `stop`
 //   discard the output and return false.

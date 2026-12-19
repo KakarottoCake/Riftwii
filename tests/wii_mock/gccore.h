@@ -5,6 +5,7 @@
 using u8 = std::uint8_t;
 using s32 = std::int32_t;
 using u32 = std::uint32_t;
+using u64 = std::uint64_t;
 #define ATTRIBUTE_ALIGN(n) __attribute__((aligned(n)))
 #define MEM_VIRTUAL_TO_PHYSICAL(p) static_cast<u32>(reinterpret_cast<std::uintptr_t>(p) & 0x7fffffff)
 struct ioctlv { void* data; u32 len; };

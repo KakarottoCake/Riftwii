@@ -19,9 +19,12 @@ bool ChannelInstalled(unsigned& version);
 // that is offered for reinstalling.
 // Version 15 keeps the banner/icon's shapes on 16:9 and centres their art,
 // and its start animation no longer tears.
-constexpr unsigned kChannelVersion = 15;
-// The oldest channel RiftWii runs with: 11 on a Wii (its L2 clear), 13 on a
-// Wii U (11 and 12 never started on a vWii; 13 has its loader as in 10).
+// Version 16 reads RiftWii while its start animation plays: about 0.9 s
+// sooner on a vWii.
+constexpr unsigned kChannelVersion = 16;
+// The oldest channel RiftWii runs with: 11 on a Wii (its L2 clear), and
+// on a Wii U the newest, kChannelVersion, so each new one is asked for
+// once (11 and 12 never started on a vWii).
 unsigned ChannelVersionNeeded();
 // Retire stale attempts and distinguish an interrupted installer from a normal return.
 riftwii::ChannelUpdateState ChannelInstallerUpdateState();

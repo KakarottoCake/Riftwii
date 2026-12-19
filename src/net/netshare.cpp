@@ -160,13 +160,19 @@ public:
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || length > size_ - offset) return false;
         std::string error;
-        return share_.read(path_, offset, destination, length, error);
+        if (share_.read(path_, offset, destination, length, error)) return true;
+        error_ = error;
+        return false;
     }
+
+    // Why the last read failed, for a caller whose parser only says "too short".
+    const std::string& error() const { return error_; }
 
 private:
     Share& share_;
     const std::string& path_;
     std::uint64_t size_;
+    mutable std::string error_;
 };
 
 bool disc_header(Share& share, const std::string& path, const Entry& entry, Format format,
@@ -176,7 +182,12 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
     if (format == Format::Rvz) {
         ShareSource source(share, path, entry.size);
         RvzHead head;
-        if (!read_rvz_head(source, head, error)) return false;
+        if (!read_rvz_head(source, head, error)) {
+            // A read that failed its signature is the reason, not a file
+            // that is too short; a malformed file keeps the parser's own.
+            if (share.signing_failed() && !source.error().empty()) error = source.error();
+            return false;
+        }
         verdict = check_rvz(head, entry.size);
         std::copy(head.disc_header.begin(), head.disc_header.end(), bytes);
     } else if (format == Format::Wbfs) {
