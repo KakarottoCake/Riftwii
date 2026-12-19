@@ -31,6 +31,9 @@ struct PackageCatalog {
     // drive's part may take them over.
     std::vector<CodeBuildFile> found_code_builds;
     bool builds_reusable = false;
+    // The pack folders read whole and their XMLs that name a server, for
+    // RefreshNetworkPacks in the same look (ListPackFiles).
+    std::vector<NetworkXmlFolder> network_xmls;
     bool limited = false;
     bool ready = false;
 };

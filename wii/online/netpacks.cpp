@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -153,12 +154,22 @@ std::string read_text(const std::string& path) {
 }
 
 // The .xml files directly in `dir`, sorted, hidden ones (macOS "._x.xml")
-// and folders left out.
-std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bool& limited) {
+// and folders left out. `read_all`: whether the folder was opened and
+// read to its end (a missing one is not, nor one whose read failed).
+std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bool& limited,
+                                   bool* read_all = nullptr) {
     std::vector<std::string> names;
+    if (read_all) *read_all = false;
     DIR* d = opendir(dir.c_str());
     if (!d) return names;
-    while (const dirent* e = readdir(d)) {
+    // readdir returns null at the end and on a read error alike; only errno
+    // tells them apart. libfat leaves ENOENT (or nothing) at a normal end.
+    // Cleared before each call, so a value left by an earlier one counts
+    // for nothing.
+    for (;;) {
+        errno = 0;
+        const dirent* e = readdir(d);
+        if (!e) break;
         if (e->d_name[0] == '.' || e->d_type == DT_DIR) continue;
         const char* dot = std::strrchr(e->d_name, '.');
         if (!dot || strcasecmp(dot, ".xml") != 0) continue;
@@ -168,6 +179,7 @@ std::vector<std::string> xml_names(const std::string& dir, std::size_t limit, bo
         }
         names.push_back(e->d_name);
     }
+    if (read_all) *read_all = !limited && (errno == 0 || errno == ENOENT);
     closedir(d);
     std::sort(names.begin(), names.end());
     return names;
@@ -215,7 +227,7 @@ bool connect_server(SocketTransport& transport, riifs::Client& client, const Net
 std::string ReadPackText(const std::string& path) { return read_text(path); }
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
-                                    const std::vector<PackFile>* earlier) {
+                                    const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
     limited = false;
     std::vector<PackFile> out;
     std::size_t cached_bytes = 0;
@@ -240,8 +252,16 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         // A chosen folder's packs are kept by their whole path, so one named
         // like a pack in a usual folder does not take that pack's choices.
         const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
+        bool read_all = false;
         const auto names = usb ? usb_xml_names(folder)
-                               : xml_names(folder, limit - std::min(limit, out.size()), limited);
+                               : xml_names(folder, limit - std::min(limit, out.size()), limited, &read_all);
+        NetworkXmlFolder servers;
+        servers.folder = folder;
+        // Kept for the network packs refresh only when this folder on the
+        // card was read whole; otherwise the refresh reads it itself: a
+        // folder that could not be opened (or is missing) or read to its
+        // end, or an XML that read as nothing (it may have failed to read).
+        bool read_whole = !usb && read_all;
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
@@ -263,7 +283,10 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             // An XML that only names a server (Riivolution's way of pointing
             // at one) is not a pack; with no <id> it would show for every game.
             std::string text = read_before ? read_before->text : read_text(path);
-            if (!read_before && text.find("<network") != std::string::npos) {
+            if (text.empty()) read_whole = false;
+            const bool names_server = text.find("<network") != std::string::npos;
+            if (network && names_server) servers.names.push_back(name);
+            if (!read_before && names_server) {
                 Package package;
                 std::string ignored;
                 if (parse_package(text, package, ignored) && !package.networks.empty() && package.options.empty()) continue;
@@ -275,6 +298,9 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
                 out.back().text_cached = true;
             }
         }
+        // Once the limit is reached, this folder and those after it were
+        // not read whole.
+        if (network && !limited && read_whole) network->push_back(std::move(servers));
     }
     for (const NetServer& server : cached_servers()) {
         for (const char* sub : {"/riivolution", "/apps/riivolution"}) {
@@ -342,7 +368,8 @@ void ForceNextSync() {
     g_synced.clear();
 }
 
-std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
+std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
+                                const std::vector<NetworkXmlFolder>* known) {
     g_synced.clear();
     // Which servers: those the card's XMLs name, and any on the network
     // when the setting is on or an XML leaves the address out.
@@ -350,7 +377,18 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
     std::vector<std::pair<std::string, std::uint16_t>> named;
     bool limited = false;
     for (const std::string& folder : pack_folders(Settings(), usb_volume_roots())) {
-        const auto names = is_usb_path(folder) ? usb_xml_names(folder) : xml_names(folder, 256, limited);
+        // A folder the pack list read whole a moment ago: only its XMLs that
+        // named a server (on a vWii with 27 packs, reading them all again
+        // took about a quarter of a second of every start).
+        const NetworkXmlFolder* listed = nullptr;
+        if (known) {
+            for (const NetworkXmlFolder& f : *known) {
+                if (f.folder == folder) listed = &f;
+            }
+        }
+        const auto names = listed                ? listed->names
+                           : is_usb_path(folder) ? usb_xml_names(folder)
+                                                 : xml_names(folder, 256, limited);
         for (const std::string& name : names) {
             const std::string text = read_text(folder + "/" + name);
             if (text.find("<network") == std::string::npos) continue;
