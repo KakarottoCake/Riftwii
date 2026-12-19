@@ -467,6 +467,7 @@ reader helpers stay beside their source.
 | `wadfile` | `.wad` files: their layout, each content decrypted and checked against its TMD hash, `/shared1/content.map` |
 | `contentbin` | A channel the Wii Menu moved to the SD card (`content.bin`): its "Bk" header found past the SD-key parts, which contents it holds and where, a BootMii `keys.bin` |
 | `nandchannel` | WiiWare and Virtual Console titles: which titles are games, a stored TMD's contents, the content RiftWii loads, their cheats' code |
+| `channelchecks` | `sd:/riftwii/channelchecks.txt`: what was decided for each unlisted channel, kept while its TMD is the same |
 | `musiclist` | The player's own menu music (`music_file`): which files are songs (`.ogg`, `.mp3`) or playlists (`.m3u`), playlist lines as PC players write them, a folder's songs and the shuffle |
 | `textlines` | Lines and words split from a text file by the rules of `std::getline` and `>>`, without the streams (which bring close to 500 KiB of libstdc++'s locale code into the DOL) |
 | `pluginfile` | A plugin file (`.rwp`): its header and every refusal, its relocations and file names |

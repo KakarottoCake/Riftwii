@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,9 +23,11 @@
 #include "usbcatalog.hpp"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
+#include "textfile.hpp"
 #include "wadfolder.hpp"
 #include "wadinstall.hpp"
 #include "riftwii/wadfile.hpp"
+#include "riftwii/channelchecks.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 namespace riftwii::wii {
@@ -33,6 +36,12 @@ namespace {
 // A Wii holds at most a few hundred titles; a list longer than this is not
 // one ES gave in earnest.
 constexpr u32 kMaxTitles = 1024;
+// What was decided for each unlisted channel on the Wii, for the next
+// start (riftwii/channelchecks.hpp).
+constexpr const char* kChannelChecksPath = "sd:/riftwii/channelchecks.txt";
+// Look for games again: the next listing judges every channel afresh,
+// whatever the file says (set on the menu's thread, read on the scan's).
+std::atomic<bool> g_rejudge_channels{false};
 // A stored TMD with a few hundred contents is under 16 KB; Virtual Console
 // and WiiWare ones have a handful.
 constexpr u32 kMaxTmdBytes = 0x10000;
@@ -187,37 +196,91 @@ bool read_card_head(const std::string& path, std::size_t bytes, std::vector<u8>&
 // Reads the first `bytes` of a content's file into `out`; false when it cannot.
 using HeadReader = std::function<bool(const std::string& path, std::size_t bytes, std::vector<u8>& out)>;
 
+// What was decided for the unlisted channels at the last start, and what is
+// decided at this one (riftwii/channelchecks.hpp). Only the Wii's own
+// channels: an emulated NAND's contents are files on the SD card, which
+// can change without their TMD.
+struct ChannelChecks {
+    std::vector<ChannelCheckEntry> before;
+    std::vector<ChannelCheckEntry> now;
+    unsigned reused = 0;
+};
+
 // Whether a channel GameTDB's list does not name stays off Home, and if so,
-// logs it by code, banner name and reason. It reads the start of each of the
-// title's own contents (judge_unlisted_channel says what it needs): the boot
-// content's up to kForwarderMaxBytes, the others' a program header's worth
-// (a two-stage forwarder's second stage whole).
-bool leave_out_unlisted(const NandChannel& channel, const HeadReader& read, const std::string& where) {
-    std::vector<ContentStart> starts;
-    for (const TmdContent& content : channel.tmd.contents) {
-        if (content.index == 0 || (content.type & 0x8000) != 0) continue;
-        const std::uint64_t most = content.index == channel.tmd.boot_index ? kForwarderMaxBytes : kProgramHeadBytes;
-        ContentStart start;
-        start.index = content.index;
-        start.size = content.size;
-        const std::size_t bytes = static_cast<std::size_t>(std::min<std::uint64_t>(most, content.size));
-        if (bytes != 0 && read(nand_content_path(channel.title_id, content.id), bytes, start.head))
-            starts.push_back(std::move(start));
-    }
-    // A forwarder in two stages names its app in the second: that one is read
-    // whole when it is small enough to be one (forwarder_second_stage).
-    const int second = forwarder_second_stage(channel.tmd, starts);
-    for (ContentStart& start : starts) {
-        if (second < 0 || start.index != second) continue;
-        const TmdContent* content = tmd_content_by_index(channel.tmd, start.index);
-        std::vector<u8> whole;
-        if (content != nullptr && read(nand_content_path(channel.title_id, content->id),
-                                       static_cast<std::size_t>(start.size), whole) &&
-            whole.size() == start.size) {
-            start.head = std::move(whole);
+// logs it by code, banner name and reason. Unless its code alone decides
+// it (a known homebrew channel's) or `checks` holds what was decided for
+// the same TMD, it reads the start of each of the title's own contents
+// (judge_unlisted_channel says what it needs): the boot content's up to
+// kForwarderMaxBytes, the others' a program header's worth (a two-stage
+// forwarder's second stage whole).
+bool leave_out_unlisted(const NandChannel& channel, const HeadReader& read, const std::string& where,
+                        ChannelChecks* checks = nullptr) {
+    ChannelVerdict verdict;
+    if (is_homebrew_code(channel.code)) {
+        // Rule 1 needs nothing of the title.
+        verdict = judge_unlisted_channel(channel.code, channel.tmd, {});
+    } else {
+        const Sha1Digest stamp = channel_check_stamp(channel.tmd);
+        const ChannelCheckEntry* before =
+            checks != nullptr ? find_channel_check(checks->before, channel.title_id, stamp) : nullptr;
+        if (before != nullptr) {
+            verdict = before->verdict;
+            ++checks->reused;
+            // Out of memory, it is judged again at the next start.
+            (void)try_push_back(checks->now, *before);
+        } else {
+            // A content that could not be read may be read at the next
+            // start, so what is decided without it is not kept.
+            bool all_read = true;
+            std::vector<ContentStart> starts;
+            for (const TmdContent& content : channel.tmd.contents) {
+                if (content.index == 0 || (content.type & 0x8000) != 0) continue;
+                const std::uint64_t most =
+                    content.index == channel.tmd.boot_index ? kForwarderMaxBytes : kProgramHeadBytes;
+                ContentStart start;
+                start.index = content.index;
+                start.size = content.size;
+                const std::size_t bytes = static_cast<std::size_t>(std::min<std::uint64_t>(most, content.size));
+                if (bytes == 0) continue;
+                // A short read is judged from what came, but not kept.
+                if (read(nand_content_path(channel.title_id, content.id), bytes, start.head)) {
+                    if (start.head.size() != bytes) all_read = false;
+                    starts.push_back(std::move(start));
+                } else {
+                    all_read = false;
+                }
+            }
+            // A forwarder in two stages names its app in the second: that one is read
+            // whole when it is small enough to be one (forwarder_second_stage).
+            const int second = forwarder_second_stage(channel.tmd, starts);
+            for (ContentStart& start : starts) {
+                if (second < 0 || start.index != second) continue;
+                const TmdContent* content = tmd_content_by_index(channel.tmd, start.index);
+                std::vector<u8> whole;
+                if (content != nullptr && read(nand_content_path(channel.title_id, content->id),
+                                               static_cast<std::size_t>(start.size), whole) &&
+                    whole.size() == start.size) {
+                    start.head = std::move(whole);
+                } else {
+                    all_read = false;
+                }
+            }
+            verdict = judge_unlisted_channel(channel.code, channel.tmd, starts);
+            if (checks != nullptr && all_read && verdict.unread_content_id == 0) {
+                ChannelCheckEntry entry;
+                entry.title_id = channel.title_id;
+                entry.stamp = stamp;
+                entry.verdict = verdict;
+                // A forwarder's reason quotes a path from its own bytes: kept
+                // as the file can hold it (riftwii/channelchecks.hpp).
+                std::string& reason = entry.verdict.reason;
+                for (char& c : reason)
+                    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = '?';
+                if (reason.size() > kChannelCheckMaxReason) reason.resize(kChannelCheckMaxReason);
+                (void)try_push_back(checks->now, std::move(entry));
+            }
         }
     }
-    const ChannelVerdict verdict = judge_unlisted_channel(channel.code, channel.tmd, starts);
     if (!verdict.left_out) return false;
     std::string name;
     for (const std::string& banner_name : channel.names)
@@ -304,6 +367,21 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     const u64* titles = reinterpret_cast<const u64*>(ids.get());
     NandAccess access;
     unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0;
+    ChannelChecks checks;
+    std::string checks_text;
+    bool old_file_left = false;  // judged afresh, but the old file could not be deleted
+    if (g_rejudge_channels.exchange(false)) {
+        // The old decisions go first, so a failed write below does not
+        // leave them to be used again.
+        struct stat st;
+        old_file_left = std::remove(kChannelChecksPath) != 0 && stat(kChannelChecksPath, &st) == 0;
+        if (old_file_left)
+            logf("Wii channels: %s could not be deleted, so it is written over below\n", kChannelChecksPath);
+    } else {
+        ReadTextFile(kChannelChecksPath, checks_text, kChannelChecksMaxBytes);
+    }
+    if (!checks_text.empty() && !parse_channel_checks(checks_text, checks.before))
+        logf("Wii channels: %s could not be read, so every unlisted channel is judged\n", kChannelChecksPath);
     for (u32 i = 0; i < count; ++i) {
         NandChannel channel;
         channel.title_id = titles[i];
@@ -380,7 +458,12 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
             if (read(channel.banner_path, kBannerHeadBytes, head))
                 parse_banner_names(head.data(), head.size(), channel.names);
         }
-        if (not_in_list && leave_out_unlisted(channel, read, "")) {
+        // Contents the Wii Menu moved to the SD card are read from a file
+        // there, which can change without the TMD: judged at every start.
+        // So is a channel whose program is missing now (its TMD can stay
+        // when its contents go), which an earlier decision must not show.
+        const bool reuse = channel.playable && channel.content_bin.empty();
+        if (not_in_list && leave_out_unlisted(channel, read, "", reuse ? &checks : nullptr)) {
             ++unlisted;
             continue;
         }
@@ -402,6 +485,37 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         if (channel.playable && !channel.content_bin.empty()) ++on_card;
         out.push_back(std::move(channel));
     }
+    // Written only when a decision was added, changed or dropped (a list
+    // with none left is a file too, "end 0"), so a start with nothing new
+    // writes nothing to the card; with no file and nothing to keep, none
+    // is made.
+    const std::string now_text = serialize_channel_checks(checks.now);
+    bool tried = false, written = false;
+    if (!now_text.empty() && now_text != checks_text &&
+        (!checks.now.empty() || !checks_text.empty() || old_file_left)) {
+        mkdir("sd:/riftwii", 0777);
+        tried = true;
+        written = WriteWholeFile(kChannelChecksPath, now_text.data(), now_text.size());
+    }
+    // What the next start finds: no file, or the one left as it was.
+    if (!written && (tried || old_file_left)) {
+        struct stat st;
+        if (stat(kChannelChecksPath, &st) != 0)
+            logf("Wii channels: %s could not be written, so the next start judges every unlisted channel again\n",
+                 kChannelChecksPath);
+        else if (old_file_left)
+            logf("Wii channels: %s could be neither deleted nor written over, so the next start may use its old "
+                 "decisions; delete it on a computer to have every unlisted channel judged again\n",
+                 kChannelChecksPath);
+        else
+            logf("Wii channels: %s could not be written over, so the next start may use the decisions still in it "
+                 "and judges the other unlisted channels again\n",
+                 kChannelChecksPath);
+    }
+    if (checks.reused != 0)
+        logf("Wii channels: %u unlisted channel(s) judged as at the last start (their TMDs are the same), not read "
+             "again\n",
+             checks.reused);
     std::sort(out.begin(), out.end(), [](const NandChannel& a, const NandChannel& b) { return a.code < b.code; });
     const std::size_t non_games = static_cast<std::size_t>(std::count_if(
         out.begin(), out.end(), [](const NandChannel& channel) { return channel.non_game; }));
@@ -517,6 +631,13 @@ void scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::ve
     closedir(dir);
 }
 
+}
+
+void RejudgeUnlistedChannels() {
+    g_rejudge_channels = true;
+    // Gone now, not at the scan: a restart before Home's scan (a theme
+    // changed in the same visit to Settings) starts without the old file.
+    std::remove(kChannelChecksPath);
 }
 
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
