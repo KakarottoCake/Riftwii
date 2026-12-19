@@ -269,7 +269,7 @@ void Screen::room(uint32_t now) {
         if (edit && ready) prompt(RWP_KEY_PLUS, tr("Start game"));
     } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
     focus = room_focus;
-    if (guide && session.page == Page::Room) port_guide();
+    if (guide && session.page == Page::Room && session.hosting) port_guide();
     if (session.page != Page::Ready) return;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
     draw(RWP_DRAW_CARD, 79, 140, 482, 200);
@@ -450,6 +450,7 @@ bool Screen::loop() {
             const char* why = session.error;
             session.error = nullptr;
             session.leave(false);
+            guide = false;
             focus = 0;
             host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
         }
@@ -472,6 +473,7 @@ bool Screen::loop() {
         } else if (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME)) {
             if (session.page == Page::Hub) break;
             session.leave(false);
+            guide = false;
             focus = 0;
         } else act(input(keys), now);
     }

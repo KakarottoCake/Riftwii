@@ -282,10 +282,35 @@ void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
 struct PolicyPeer {
     std::uint32_t ip = 0;
     std::uint16_t port = 0;
+    std::uint8_t role = 0;  // WNET_ROLE_GUEST or WNET_ROLE_WATCH
     bool reported = false;
     bool acked = false;
     std::uint8_t policy = 0;
 };
+
+// The setup checks read at most this many datagrams before going back to
+// their resend and timeout checks, so a stream of packets (stray ones
+// included) can't hold those up. The rest stay queued for the next pass.
+constexpr int kPolicyRxBatch = 32;
+
+// Which member a setup-check reply comes from, or `count` for none. The
+// reply's role must match the member's, so a watcher on the guest's address
+// isn't taken for the guest. IOS can report source port 0; the address then
+// stands for the member only when exactly one member of that role has it.
+unsigned policy_peer_for(const PolicyPeer* peers, unsigned count, const sockaddr_in& from, std::uint8_t role) {
+    unsigned found = count;
+    for (unsigned i = 0; i < count; ++i) {
+        if (peers[i].role != role) continue;
+        sockaddr_in endpoint{};
+        endpoint.sin_addr.s_addr = htonl(peers[i].ip);
+        endpoint.sin_port = htons(peers[i].port);
+        if (!same_endpoint(from, endpoint)) continue;
+        if (ntohs(from.sin_port) != 0) return i;
+        if (found != count) return count;  // two members fit a reply with no port
+        found = i;
+    }
+    return found;
+}
 
 void send_watchers_setup(s32 sock, const WiinetWatcherSlot slots[WNET_MAX_WATCHERS], const NetPackCheck& packs,
                          const SetupPacket& sp) {
@@ -1056,10 +1081,10 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     if (session.role == WNET_ROLE_HOST) {
         PolicyPeer peers[1 + WNET_MAX_WATCHERS];
         unsigned count = 0;
-        peers[count++] = PolicyPeer{session.peer_ip, session.peer_port};
+        peers[count++] = PolicyPeer{session.peer_ip, session.peer_port, WNET_ROLE_GUEST};
         for (unsigned wi = 0; wi < session.watcher_count && wi < WNET_MAX_WATCHERS; ++wi) {
             if (session.watcher_ips[wi] == 0 || session.watcher_ports[wi] == 0) continue;
-            peers[count++] = PolicyPeer{session.watcher_ips[wi], session.watcher_ports[wi]};
+            peers[count++] = PolicyPeer{session.watcher_ips[wi], session.watcher_ports[wi], WNET_ROLE_WATCH};
         }
         auto send_all = [&](std::uint8_t phase, std::uint8_t policy) {
             encode_policy(WNET_ROLE_HOST, phase, policy, tx);
@@ -1086,7 +1111,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 send_all(kPolicyOffer, local_policy);
                 last_send = now;
             }
-            for (;;) {
+            for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
                 const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
@@ -1094,16 +1119,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 if (got != 24) continue;
                 SetupPacket rp{};
                 if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.phase != kPolicyOffer) continue;
-                unsigned idx = count;
-                for (unsigned i = 0; i < count; ++i) {
-                    sockaddr_in endpoint{};
-                    endpoint.sin_addr.s_addr = htonl(peers[i].ip);
-                    endpoint.sin_port = htons(peers[i].port);
-                    if (same_endpoint(from, endpoint)) {
-                        idx = i;
-                        break;
-                    }
-                }
+                const unsigned idx = policy_peer_for(peers, count, from, rp.role);
                 if (idx == count) continue;
                 const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
                 if (!peers[idx].reported) {
@@ -1141,7 +1157,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 send_all(kPolicyAccept, local_policy);
                 last_send = now;
             }
-            for (;;) {
+            for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
                 const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
@@ -1149,16 +1165,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 if (got != 24) continue;
                 SetupPacket rp{};
                 if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.phase != kPolicyAck) continue;
-                unsigned idx = count;
-                for (unsigned i = 0; i < count; ++i) {
-                    sockaddr_in endpoint{};
-                    endpoint.sin_addr.s_addr = htonl(peers[i].ip);
-                    endpoint.sin_port = htons(peers[i].port);
-                    if (same_endpoint(from, endpoint)) {
-                        idx = i;
-                        break;
-                    }
-                }
+                const unsigned idx = policy_peer_for(peers, count, from, rp.role);
                 if (idx == count) continue;
                 const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
                 if (policy != local_policy) {
@@ -1196,7 +1203,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 send_all(kPolicyRelease, local_policy);
                 last_send = now;
             }
-            for (;;) {
+            for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
                 const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
@@ -1204,16 +1211,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 if (got != 24) continue;
                 SetupPacket rp{};
                 if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.phase != kPolicyReleaseAck) continue;
-                unsigned idx = count;
-                for (unsigned i = 0; i < count; ++i) {
-                    sockaddr_in endpoint{};
-                    endpoint.sin_addr.s_addr = htonl(peers[i].ip);
-                    endpoint.sin_port = htons(peers[i].port);
-                    if (same_endpoint(from, endpoint)) {
-                        idx = i;
-                        break;
-                    }
-                }
+                const unsigned idx = policy_peer_for(peers, count, from, rp.role);
                 if (idx == count) continue;
                 const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
                 if (policy != local_policy) {
@@ -1257,7 +1255,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
             last_send = now;
         }
-        for (;;) {
+        for (int n = 0; n < kPolicyRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
             const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);

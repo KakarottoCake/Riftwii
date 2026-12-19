@@ -103,8 +103,9 @@ void Session::forward() {
     if (!hosting) return;
     forwarded = true;
     if (external[0] || looked_up || host().background_running()) return;
-    looked_up = true;
-    host().background_start(look_up_address, this);
+    // Spent only once the job really started, so a failed start can be
+    // tried again with another press.
+    looked_up = host().background_start(look_up_address, this) == 0;
 }
 
 void Session::wait() {
@@ -450,8 +451,10 @@ void Session::leave(bool launch) {
     if (socket >= 0) host().udp_close(socket);
     if (discovery >= 0) host().udp_close(discovery);
     socket = discovery = -1;
+    // Any background job (the router request or the address lookup) writes
+    // into this session, so it has to finish before the session goes away.
+    wait();
     if (mapped) {
-        wait();
         if (launch) {
             host().port_close_upnp(map_ticket, 1);
             map_ticket = 0;
