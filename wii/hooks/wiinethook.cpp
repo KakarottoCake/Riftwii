@@ -1159,8 +1159,12 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             // watcher's address and sends to it as to one that turned off
             // mid-game.
             // Only once this pass has read every packet waiting, so an
-            // answer already queued still counts.
-            if (drained && now - start >= 8u * kTicksPerSec && peers[0].reported) {
+            // answer already queued still counts; from 9 seconds on even
+            // without that, so a steady stream of other packets can't hold
+            // the start until the 20-second timeout.
+            const std::uint32_t waited = now - start;
+            const bool watcher_late = waited >= 9u * kTicksPerSec || (drained && waited >= 8u * kTicksPerSec);
+            if (watcher_late && peers[0].reported) {
                 unsigned kept = 0;
                 for (unsigned i = 0; i < count; ++i) {
                     if (i == 0 || peers[i].reported) {
