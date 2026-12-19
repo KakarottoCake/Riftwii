@@ -5494,8 +5494,28 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
             error = "Netplay: your Wii save for this game couldn't be read (" + why + ").";
             return false;
         }
+        // The clone marker goes in first and comes out only once the copy is
+        // whole, as the runtime's own copy does: a copy cut short (a full
+        // card, a pulled one) is made again at the next launch rather than
+        // played on and sent as it stands.
+        const std::string marker = data + "/riftwii.cln";
+        if (!make_directories(data + "/.")) {
+            error = "Netplay: the save folder " + data + " couldn't be made on the SD card.";
+            return false;
+        }
+        if (FILE* f = std::fopen(marker.c_str(), "wb")) {
+            std::fclose(f);
+        } else {
+            error = "Netplay: the save folder " + data + " couldn't be written to.";
+            return false;
+        }
+        FAT_setAttr(marker.c_str(), ATTR_HIDDEN | ATTR_ARCHIVE);
         if (!CopyNetSaveInto(bundle.data(), bundle.size(), data, why)) {
             error = "Netplay: your Wii save couldn't be copied to the SD card (" + why + ").";
+            return false;
+        }
+        if (unlink(marker.c_str()) != 0) {
+            error = "Netplay: the copy of your Wii save in " + data + " couldn't be marked as finished.";
             return false;
         }
         effective.savegame_clone = false;

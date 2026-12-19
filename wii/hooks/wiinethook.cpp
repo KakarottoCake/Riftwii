@@ -1119,24 +1119,6 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         std::uint8_t other_policy = 0;
         for (;;) {
             const std::uint32_t now = read_tb32();
-            // A watcher that never answers (one that couldn't install the
-            // host's save stops before this check) is left out after 8
-            // seconds, as at the connect, well inside the guest's own 20:
-            // the guest's answer is still needed. The game keeps the
-            // watcher's address and sends to it as to one that turned off
-            // mid-game.
-            if (now - start >= 8u * kTicksPerSec && peers[0].reported) {
-                unsigned kept = 0;
-                for (unsigned i = 0; i < count; ++i) {
-                    if (i == 0 || peers[i].reported) {
-                        peers[kept++] = peers[i];
-                        continue;
-                    }
-                    logf("Wii netplay: watcher %u.%u.x.x did not answer the setup check; starting without it.\n",
-                         (peers[i].ip >> 24) & 255u, (peers[i].ip >> 16) & 255u);
-                }
-                count = kept;
-            }
             if (now - start >= timeout) {
                 logf("Wii netplay: timed out waiting for the other console's setup check.\n");
                 error = kPolicyTimeoutError;
@@ -1146,11 +1128,15 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 send_all(kPolicyOffer, local_policy);
                 last_send = now;
             }
+            bool drained = false;
             for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
                 const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
-                if (got <= 0) break;
+                if (got <= 0) {
+                    drained = true;
+                    break;
+                }
                 if (got != 24) continue;
                 SetupPacket rp{};
                 if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.phase != kPolicyOffer) continue;
@@ -1165,6 +1151,26 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                     mismatch = true;
                     other_policy = policy;
                 }
+            }
+            // A watcher that never answers (one that couldn't install the
+            // host's save stops before this check) is left out after 8
+            // seconds, as at the connect, well inside the guest's own 20:
+            // the guest's answer is still needed. The game keeps the
+            // watcher's address and sends to it as to one that turned off
+            // mid-game.
+            // Only once this pass has read every packet waiting, so an
+            // answer already queued still counts.
+            if (drained && now - start >= 8u * kTicksPerSec && peers[0].reported) {
+                unsigned kept = 0;
+                for (unsigned i = 0; i < count; ++i) {
+                    if (i == 0 || peers[i].reported) {
+                        peers[kept++] = peers[i];
+                        continue;
+                    }
+                    logf("Wii netplay: watcher %u.%u.x.x did not answer the setup check; starting without it.\n",
+                         (peers[i].ip >> 24) & 255u, (peers[i].ip >> 16) & 255u);
+                }
+                count = kept;
             }
             if (mismatch) break;
             bool all_reported = true;

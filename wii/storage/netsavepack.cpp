@@ -293,20 +293,34 @@ bool write_entries(const std::uint8_t* bundle, std::size_t size, const std::stri
     return true;
 }
 
-// Whether the SD card has room for the bundle's files, with a megabyte to
-// spare for the folders' own entries.
-bool room_for(const std::uint8_t* bundle, std::size_t size, std::string& why) {
+// The SD card's free bytes and cluster size. False when they can't be read.
+bool sd_space(std::uint64_t& free_bytes, std::uint32_t& cluster) {
     struct statvfs info {};
-    if (statvfs("sd:/", &info) != 0) {
+    if (statvfs("sd:/", &info) != 0) return false;
+    cluster = static_cast<std::uint32_t>(info.f_bsize ? info.f_bsize : info.f_frsize);
+    const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
+    free_bytes = static_cast<std::uint64_t>(info.f_bavail) * unit;
+    return true;
+}
+
+// The room the bundle's files take, with a megabyte to spare for the
+// folders' own entries.
+std::uint64_t room_needed(const std::uint8_t* bundle, std::size_t size, std::uint32_t cluster) {
+    return net_save_disk_bytes(bundle, size, cluster) + 1024u * 1024u;
+}
+
+std::string megabytes(std::uint64_t bytes) { return std::to_string((bytes + 1024 * 1024 - 1) / (1024 * 1024)); }
+
+// Whether the SD card has room for the bundle's files.
+bool room_for(const std::uint8_t* bundle, std::size_t size, std::string& why) {
+    std::uint64_t free_bytes = 0;
+    std::uint32_t cluster = 0;
+    if (!sd_space(free_bytes, cluster)) {
         why = "the SD card's free space could not be read";
         return false;
     }
-    const std::uint32_t cluster = static_cast<std::uint32_t>(info.f_bsize ? info.f_bsize : info.f_frsize);
-    const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
-    const std::uint64_t free_bytes = static_cast<std::uint64_t>(info.f_bavail) * unit;
-    const std::uint64_t needed = net_save_disk_bytes(bundle, size, cluster) + 1024u * 1024u;
+    const std::uint64_t needed = room_needed(bundle, size, cluster);
     if (free_bytes >= needed) return true;
-    const auto megabytes = [](std::uint64_t bytes) { return std::to_string((bytes + 1024 * 1024 - 1) / (1024 * 1024)); };
     why = "the SD card has " + megabytes(free_bytes) + " MB free, and a copy of the Wii's save needs about " +
           megabytes(needed) + " MB";
     return false;
@@ -323,11 +337,25 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         return false;
     }
     // Written beside the folder first (a game ID is letters and digits, so
-    // "<ID>.new" is never another game's), and swapped in only once every
-    // entry is written: a full SD card leaves last session's copy as it was.
+    // "<ID>.new" and "<ID>.old" are never another game's), and swapped in
+    // only once every entry is written: a full SD card leaves last session's
+    // copy as it was. When the card can't hold both copies at once, the old
+    // one goes first, as there is no keeping it then.
     const std::string fresh = folder + ".new";
+    const std::string old = folder + ".old";
     const std::string fresh_data = fresh + data_dir.substr(folder.size());
-    if (!remove_tree(fresh) || !make_dirs(fresh_data)) {
+    std::uint64_t free_bytes = 0;
+    std::uint32_t cluster = 0;
+    if (exists(folder) && sd_space(free_bytes, cluster) && free_bytes < room_needed(bundle, size, cluster)) {
+        logf("Netplay save: the SD card has %s MB free, too little to keep last session's copy while the new one "
+             "is written, so the old copy goes first\n",
+             megabytes(free_bytes).c_str());
+        if (!remove_tree(folder)) {
+            why = "last session's netplay save in " + folder + " could not be removed";
+            return false;
+        }
+    }
+    if (!remove_tree(fresh) || !remove_tree(old) || !make_dirs(fresh_data)) {
         why = "the netplay save folder " + fresh_data + " could not be made";
         return false;
     }
@@ -336,14 +364,19 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         remove_tree(fresh);
         return false;
     }
-    if (!remove_tree(folder)) {
-        why = "last session's netplay save in " + folder + " could not be removed";
+    const bool had_old = exists(folder);
+    if (had_old && rename(folder.c_str(), old.c_str()) != 0) {
+        remove_tree(fresh);
+        why = "last session's netplay save in " + folder + " could not be moved aside";
         return false;
     }
     if (rename(fresh.c_str(), folder.c_str()) != 0) {
+        if (had_old) rename(old.c_str(), folder.c_str());
+        remove_tree(fresh);
         why = "the new netplay save in " + fresh + " could not be moved to " + folder;
         return false;
     }
+    if (had_old) remove_tree(old);
     if (size == kNetSaveHeaderBytes)
         logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
     else
