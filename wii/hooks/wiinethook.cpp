@@ -1746,9 +1746,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
                  "for another player.\n",
                  hook.wpad_motor);
     }
+    // The loader's finished mark is held only while disc reads are
+    // (wnet_on_load_done does nothing without the hold), so it counts as a
+    // load hold only then; the background-job answer needs no disc hold.
+    const bool reads_held = (policy & RT_WNET_FLAG_DI_HOLD) != 0u;
     bool load_hold = false;
     for (const Site& s : sites) {
-        if (s.branch && (s.function == hook.async_end || s.function == hook.load_done)) load_hold = true;
+        if (!s.branch) continue;
+        if (s.function == hook.async_end) load_hold = true;
+        if (s.function == hook.load_done && reads_held) load_hold = true;
     }
     hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u));
     return true;
