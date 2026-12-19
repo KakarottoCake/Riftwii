@@ -870,7 +870,7 @@ int main() {
         riftwii::wii::mem::LogUsage("plugin test");
     }
     if (!sd_mounted) SetNoSdCard(StartedFromUsb());
-    const int action = MainMenu(sd_mounted ? MENU_SOURCE : MENU_NEEDS_SD, state);
+    const int action = MainMenu(MENU_SOURCE, state);
     MenuWatchdogStop();
     // The card goes to the launch from here: the full font's file is let go
     // and stays closed (the glyphs drawn so far stay cached).
