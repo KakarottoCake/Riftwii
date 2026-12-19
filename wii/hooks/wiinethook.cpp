@@ -886,7 +886,8 @@ struct SavePeers final : NetSaveHostRun::Outbox {
 
 }  // namespace
 
-bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, std::string& error) {
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, const char* note,
+                      std::string& error) {
     SavePeers peers;
     peers.sock = session.socket;
     peers.bundle = &bundle;
@@ -905,7 +906,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
     logf("Netplay save: sending %s (%u bytes, fingerprint %08x) to %u console(s)\n",
          peers.size == kNetSaveHeaderBytes ? "an empty save" : "the host's save", static_cast<unsigned>(peers.size),
          static_cast<unsigned>(peers.print), peers.count);
-    ProgressNote(tr("Sending your save to the other consoles"), "Sending your save to the other consoles");
+    ProgressNote(tr(note), note);
     std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
     for (;;) {
         const std::uint32_t now_tb = read_tb32();

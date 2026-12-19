@@ -309,6 +309,19 @@ bool net_save_pack(NetSaveSource& source, std::vector<std::uint8_t>& bundle, std
 
 std::uint32_t net_save_print(const std::uint8_t* bytes, std::size_t size) { return net_pack_hash(bytes, size); }
 
+std::uint64_t net_save_disk_bytes(const std::uint8_t* bytes, std::size_t size, std::uint32_t cluster) {
+    if (cluster == 0) cluster = 1;
+    const std::uint8_t* at = net_save_first(bytes);
+    const std::uint8_t* end = bytes + size;
+    NetSaveEntry entry;
+    std::uint64_t total = 0;
+    while (net_save_read(at, end, entry)) {
+        const std::uint64_t used = entry.kind == NetSaveKind::Folder ? 1u : (entry.size + cluster - 1u) / cluster;
+        total += used * cluster;
+    }
+    return total;
+}
+
 std::size_t encode_net_save_xfer(const NetSaveXfer& message, std::uint8_t* out) {
     const std::size_t length = message.kind == NetSaveMsg::Data ? message.length : 0;
     set_word(out, kNetSaveXferMagic);

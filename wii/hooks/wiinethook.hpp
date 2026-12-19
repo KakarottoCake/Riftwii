@@ -101,7 +101,8 @@ void close_wiinet_session(WiinetSession& session);
 // the host sends `bundle`, the save its game is about to use, to its guest
 // and watchers, and goes on once every one has it. A watcher that stops
 // answering is left out of the session; a guest that does fails the launch.
-bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, std::string& error);
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, const char* note,
+                      std::string& error);
 // A guest's or watcher's side: `bundle` gets the host's save. `copy` is
 // last session's (empty for none): taken instead of a transfer when it is
 // the same save.

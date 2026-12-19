@@ -132,6 +132,11 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
 const std::uint8_t* net_save_first(const std::uint8_t* bytes);
 bool net_save_read(const std::uint8_t*& at, const std::uint8_t* end, NetSaveEntry& entry);
 
+// The room a checked bundle takes once written to a card whose clusters
+// are `cluster` bytes: each file rounded up to whole clusters, and a cluster
+// for each folder.
+std::uint64_t net_save_disk_bytes(const std::uint8_t* bytes, std::size_t size, std::uint32_t cluster);
+
 // The bundle's fingerprint (FNV-1a over all of its bytes, as the pack
 // check's net_pack_hash).
 std::uint32_t net_save_print(const std::uint8_t* bytes, std::size_t size);

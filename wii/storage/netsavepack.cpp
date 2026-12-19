@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <fat.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <cctype>
@@ -257,6 +258,62 @@ std::string NetplaySaveFolder(const std::string& game_id) {
     return "sd:/riftwii/netplay/save/" + game_id;
 }
 
+namespace {
+
+// The bundle's folders and files into `data_dir`, which is there. In a
+// folder just emptied, anything already there is another name that only
+// differs by case; in a save folder being filled again, a file there is
+// overwritten (a copy cut short holds only files of the same save).
+bool write_entries(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, bool emptied,
+                   unsigned& files, std::string& why) {
+    const std::uint8_t* at = net_save_first(bundle);
+    const std::uint8_t* end = bundle + size;
+    NetSaveEntry entry;
+    files = 0;
+    while (net_save_read(at, end, entry)) {
+        const std::string target = data_dir + "/" + std::string(entry.path);
+        if (emptied && exists(target)) {
+            why = "the host's save has two names that differ only in upper and lower case (" +
+                  std::string(entry.path) + "), which an SD card can't keep apart";
+            return false;
+        }
+        if (entry.kind == NetSaveKind::Folder) {
+            if (!exists(target) && mkdir(target.c_str(), 0777) != 0) {
+                why = "the folder " + target + " could not be made";
+                return false;
+            }
+            continue;
+        }
+        if (!write_whole(target, entry.data, entry.size)) {
+            why = "the file " + target + " could not be written (is the SD card full?)";
+            return false;
+        }
+        ++files;
+    }
+    return true;
+}
+
+// Whether the SD card has room for the bundle's files, with a megabyte to
+// spare for the folders' own entries.
+bool room_for(const std::uint8_t* bundle, std::size_t size, std::string& why) {
+    struct statvfs info {};
+    if (statvfs("sd:/", &info) != 0) {
+        why = "the SD card's free space could not be read";
+        return false;
+    }
+    const std::uint32_t cluster = static_cast<std::uint32_t>(info.f_bsize ? info.f_bsize : info.f_frsize);
+    const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
+    const std::uint64_t free_bytes = static_cast<std::uint64_t>(info.f_bavail) * unit;
+    const std::uint64_t needed = net_save_disk_bytes(bundle, size, cluster) + 1024u * 1024u;
+    if (free_bytes >= needed) return true;
+    const auto megabytes = [](std::uint64_t bytes) { return std::to_string((bytes + 1024 * 1024 - 1) / (1024 * 1024)); };
+    why = "the SD card has " + megabytes(free_bytes) + " MB free, and a copy of the Wii's save needs about " +
+          megabytes(needed) + " MB";
+    return false;
+}
+
+}  // namespace
+
 bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::string& folder,
                    const std::string& data_dir, std::string& why) {
     if (!net_save_check(bundle, size, why)) return false;
@@ -273,37 +330,26 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         why = "the netplay save folder " + data_dir + " could not be made";
         return false;
     }
-    const std::uint8_t* at = net_save_first(bundle);
-    const std::uint8_t* end = bundle + size;
-    NetSaveEntry entry;
     unsigned files = 0;
-    while (net_save_read(at, end, entry)) {
-        const std::string target = data_dir + "/" + std::string(entry.path);
-        // The folder was emptied, so anything already there is another
-        // name that only differs by case.
-        if (exists(target)) {
-            why = "the host's save has two names that differ only in upper and lower case (" +
-                  std::string(entry.path) + "), which an SD card can't keep apart";
-            return false;
-        }
-        if (entry.kind == NetSaveKind::Folder) {
-            if (mkdir(target.c_str(), 0777) != 0) {
-                why = "the folder " + target + " could not be made";
-                return false;
-            }
-            continue;
-        }
-        if (!write_whole(target, entry.data, entry.size)) {
-            why = "the file " + target + " could not be written (is the SD card full?)";
-            return false;
-        }
-        ++files;
-    }
+    if (!write_entries(bundle, size, data_dir, true, files, why)) return false;
     if (size == kNetSaveHeaderBytes)
         logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
     else
         logf("Netplay save: wrote %u file(s) of the shared save (fingerprint %08x) into %s\n", files,
              static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
+    return true;
+}
+
+bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, std::string& why) {
+    if (!net_save_check(bundle, size, why) || !room_for(bundle, size, why)) return false;
+    if (!make_dirs(data_dir)) {
+        why = "the save folder " + data_dir + " could not be made";
+        return false;
+    }
+    unsigned files = 0;
+    if (!write_entries(bundle, size, data_dir, false, files, why)) return false;
+    logf("Netplay save: copied %u file(s) of the Wii's save (fingerprint %08x) into %s\n", files,
+         static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;
 }
 

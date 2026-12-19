@@ -80,6 +80,7 @@
 #include "riftwii/dlcfiles.hpp"
 #include "riftwii/extrasbudget.hpp"
 #include "riftwii/gamelang.hpp"
+#include "riftwii/launch.hpp"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
@@ -5444,28 +5445,64 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         NetSaveWriter none;
         const std::vector<std::uint8_t> bundle = none.finish();
         logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
-        return send_wiinet_save(wiinet, bundle, error) &&
+        return send_wiinet_save(wiinet, bundle, "Everyone starts a new save (the room's choice)", error) &&
                play_on_netplay_folder(probe, effective, folder, bundle, error);
     }
-    bool from_nand = effective.savegame_dir.empty();
-    std::string data;
-    if (!from_nand) {
-        data = effective.savegame_own ? own_save_data_dir(effective.savegame_dir, probe.tmd.title_id)
-                                      : effective.savegame_dir;
-        if (effective.savegame_own && !move_flat_saves(effective.savegame_dir, data, error)) return false;
-        // prepare_savegame's own decision: a folder with no save yet (or a
-        // copy cut short) gets the Wii's save copied in by the runtime, so
-        // that is the save the game will see.
-        from_nand = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
+    // Every console plays on the game's SD save. A host whose Saves leave the
+    // game's save on the Wii uses the game's "SD, from Wii save" folder
+    // instead, as that choice would.
+    if (effective.savegame_dir.empty()) {
+        const SaveOverride sd = resolve_save_override("separate", "", probe.header.game_id);
+        if (sd.dir.empty() || probe.tmd.title_id == 0) {
+            error = "Netplay can't make a save folder for this game.";
+            return false;
+        }
+        effective.savegame_dir = sd.dir;
+        effective.savegame_own = true;
+        effective.savegame_clone = sd.clone;
+        effective.savegame_clone_empty = sd.clone_into_empty;
+        if (!effective.install_resident) {
+            effective.install_resident = true;
+            logf("Netplay save: the resident runtime serves the game's SD save\n");
+        }
+        logf("Netplay save: the host plays on the game's SD save in %s, not on the Wii's own\n", sd.dir.c_str());
     }
+    const std::string data =
+        effective.savegame_own ? own_save_data_dir(effective.savegame_dir, probe.tmd.title_id) : effective.savegame_dir;
+    if (effective.savegame_own && !move_flat_saves(effective.savegame_dir, data, error)) return false;
+    // prepare_savegame's own decision: a folder with no save yet (or a copy
+    // cut short) would get the Wii's save copied in by the runtime. Under
+    // netplay that copy is made now, so the host's save is on the SD card
+    // before it is sent.
+    const bool copy_from_wii = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
     std::vector<std::uint8_t> bundle;
     std::string why;
-    const bool packed = from_nand ? PackNandSave(probe.tmd.title_id, bundle, why) : PackSdSave(data, bundle, why);
-    if (!packed) {
-        error = "Netplay: your save for this game couldn't be read (" + why + ").";
-        return false;
+    const char* note = "Sending your SD save to the other consoles";
+    if (copy_from_wii) {
+        if (!PackNandSave(probe.tmd.title_id, bundle, why)) {
+            error = "Netplay: your Wii save for this game couldn't be read (" + why + ").";
+            return false;
+        }
+        if (!CopyNetSaveInto(bundle.data(), bundle.size(), data, why)) {
+            error = "Netplay: your Wii save couldn't be copied to the SD card (" + why + ").";
+            return false;
+        }
+        effective.savegame_clone = false;
+        effective.savegame_clone_empty = false;
+        if (bundle.size() == kNetSaveHeaderBytes) {
+            logf("Netplay save: the game has no save on the SD card or the Wii, so everyone starts a new one\n");
+            note = "No save for this game yet: everyone starts a new one";
+        } else {
+            note = "Copied your Wii save to the SD card; sending it to the other consoles";
+        }
+    } else {
+        if (!PackSdSave(data, bundle, why)) {
+            error = "Netplay: your SD save for this game couldn't be read (" + why + ").";
+            return false;
+        }
+        logf("Netplay save: the game already has an SD save in %s; the host plays on it as it is\n", data.c_str());
     }
-    return send_wiinet_save(wiinet, bundle, error);
+    return send_wiinet_save(wiinet, bundle, note, error);
 }
 
 // A guest's (or watcher's) side: the host's save, received in the setup,
