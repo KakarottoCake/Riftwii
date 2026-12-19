@@ -147,6 +147,38 @@ std::string address(uint32_t ip, unsigned port) {
     return result;
 }
 
+bool public_ipv4(const char* text, unsigned length, uint32_t& ip) {
+    if (text == nullptr || length == 0 || length > 64) return false;
+    const auto space = [](char byte) { return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n'; };
+    unsigned at = 0;
+    while (at < length && space(text[at])) ++at;
+    uint32_t value = 0;
+    for (int part = 0; part < 4; ++part) {
+        if (part != 0) {
+            if (at >= length || text[at] != '.') return false;
+            ++at;
+        }
+        unsigned number = 0, digits = 0;
+        while (at < length && text[at] >= '0' && text[at] <= '9' && digits < 4) {
+            number = number * 10 + static_cast<unsigned>(text[at] - '0');
+            ++digits;
+            ++at;
+        }
+        if (digits == 0 || digits > 3 || number > 255) return false;
+        value = (value << 8) | number;
+    }
+    while (at < length && space(text[at])) ++at;
+    if (at != length) return false;
+    const unsigned first = value >> 24, second = (value >> 16) & 255;
+    const bool unreachable = first == 0 || first == 10 || first == 127 || first >= 224 ||
+                             (first == 100 && second >= 64 && second < 128) ||
+                             (first == 169 && second == 254) || (first == 172 && second >= 16 && second < 32) ||
+                             (first == 192 && second == 168);
+    if (unreachable) return false;
+    ip = value;
+    return true;
+}
+
 NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip, uint16_t host_port) {
     NetplayConfig result;
     if (!valid(packet, sizeof(packet)) || !playable(packet)) return result;

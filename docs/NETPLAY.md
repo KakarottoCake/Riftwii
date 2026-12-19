@@ -117,6 +117,18 @@ Room codes say "Coming soon": they need RiftWii's meeting service. Until
 then a friend outside the home network joins by the host's public address;
 the host's router is asked to open the port (UPnP).
 
+When the router doesn't open it (UPnP off, as on many Xfinity gateways),
+the address card shows **Set up internet play**. Its guide shows the UDP
+port and this Wii's local address to forward in the router's settings,
+then offers **Check again** (asks the router once more, say after UPnP was
+turned on) and **I've forwarded it** (for routers that never answer). After
+the second, the card shows the public address marked "If the port is
+forwarded". When the router didn't give that address, the room looks it up
+once: `https://api4.ipify.org/`, then `https://ipv4.icanhazip.com/` if the
+first fails. Those sites only learn the address the request comes from;
+the answer is kept only if it is one dotted public address
+(`public_ipv4`), and the log shows its first two numbers.
+
 A `netplay.txt` only steers a launch that came from a room. One left on
 the card by an earlier session is ignored, with a line in `boot.log`, so a
 later plain Play is never netplay by surprise. The test build's autorun

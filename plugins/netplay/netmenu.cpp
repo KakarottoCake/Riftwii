@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "session.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 #include <vector>
@@ -10,7 +11,8 @@ namespace riftwii::lobby {
 namespace {
 
 enum Action { None, Host, Join, Watch, Code, Address, EditCode, EditIp, EditPort, Seats, Connect,
-              Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree, Fresh };
+              Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree, Fresh, Guide, Recheck, Forwarded,
+              CloseGuide };
 
 struct Target {
     Action action;
@@ -44,6 +46,8 @@ private:
     std::vector<Target> targets;
     unsigned focus = 0;
     bool use_code = false;
+    // The guide to internet play when the router didn't open the port.
+    bool guide = false;
     char code[7]{}, ip[16]{}, port[6]{};
 
     rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
@@ -99,6 +103,7 @@ private:
     void hub();
     void join(uint32_t now);
     void room(uint32_t now);
+    void port_guide();
     void frame(uint32_t now);
     void act(Action action, uint32_t now);
     void connect();
@@ -163,6 +168,8 @@ void Screen::join(uint32_t now) {
 
 void Screen::room(uint32_t now) {
     const Packet& roster = session.room.roster;
+    const unsigned room_focus = focus;
+    if (guide) focus = ~0u;
     const int column = width * 56 / 100;
     const int right = left + column + 10;
     const int side = width - column - 10;
@@ -171,13 +178,25 @@ void Screen::room(uint32_t now) {
     text(left + 8, 126, column - 16, std::string(tr("Room code")) + ": " +
          (session.published.empty() ? tr("Coming soon") : session.published), 16, RWP_COLOR_INK_SOFT);
     draw(RWP_DRAW_CARD, right, 82, side, 78);
-    const bool internet = session.hosting && !host().background_running() && session.external[0];
+    const bool busy = host().background_running();
+    const bool internet = session.hosting && !busy && session.external[0];
+    // The router opened the port (a ticket), or the player says they
+    // forwarded it by hand; only then can friends on the internet reach it.
+    const bool opened = session.map_ticket != 0;
     std::string endpoint = address(session.server.ip, session.server.port);
     if (session.hosting) endpoint = internet ? std::string(session.external) + ":" + std::to_string(session.port)
                                              : address(roster.members[0].ip.get(), session.port);
     text(right + 6, 87, side - 12, session.hosting ? tr("This Wii's address") : tr("Host address"), 15);
     text(right + 6, 110, side - 12, endpoint, 19, RWP_COLOR_ACCENT);
-    if (session.hosting && !internet) text(right + 5, 137, side - 10, tr("Home network only"), 14);
+    const bool edit_room = session.hosting && session.page == Page::Room;
+    if (session.hosting && busy) {
+        text(right + 5, 137, side - 10, tr("Checking the router..."), 14, RWP_COLOR_INK_SOFT);
+    } else if (session.hosting && internet && !opened) {
+        text(right + 5, 137, side - 10, tr("If the port is forwarded"), 14, RWP_COLOR_INK_SOFT);
+    } else if (session.hosting && !internet) {
+        // A small button, not a line of text: it opens the guide.
+        button(edit_room ? Guide : None, right + 4, 134, side - 8, 22, tr("Set up internet play"));
+    }
 
     constexpr unsigned colours[] = {0x2472ceff, 0xd03f46ff, 0x228553ff, 0xbc7515ff};
     unsigned member = 0, controller = 0;
@@ -249,6 +268,8 @@ void Screen::room(uint32_t now) {
         button(edit && ready ? Start : None, right, 351, side, 46, tr("Start game"), ready);
         if (edit && ready) prompt(RWP_KEY_PLUS, tr("Start game"));
     } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
+    focus = room_focus;
+    if (guide && session.page == Page::Room) port_guide();
     if (session.page != Page::Ready) return;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
     draw(RWP_DRAW_CARD, 79, 140, 482, 200);
@@ -259,6 +280,39 @@ void Screen::room(uint32_t now) {
     text(95, 207, 450, ports, 21);
     text(95, 244, 450, seats ? tr("Leave the other controllers off.") : tr("Turn off all controllers."), 18);
     text(95, 278, 450, std::to_string(3 - (now - session.started) / 1000), 32, RWP_COLOR_ACCENT);
+}
+
+// Over the room, for a host whose router didn't open the port by itself:
+// what to forward, with this Wii's own numbers, then "Check again" (the
+// router once more, say after turning UPnP on) or "I've forwarded it" (for
+// routers that never answer; the room then shows the public address).
+void Screen::port_guide() {
+    // Only the guide's buttons can be chosen while it is open.
+    targets.clear();
+    if (focus > 2) focus = 0;
+    const Packet& roster = session.room.roster;
+    draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
+    const int wide = std::min(width, 540);
+    const int x = left + (width - wide) / 2;
+    draw(RWP_DRAW_CARD, x, 84, wide, 318);
+    text(x + 16, 96, wide - 32, tr("Play over the internet"), 24, RWP_COLOR_ACCENT);
+    const char* why = session.rechecked ? tr("The router still didn't open the port.")
+                                        : tr("Your router didn't open the port for netplay by itself.");
+    text(x + 18, 132, wide - 36, why, 16, RWP_COLOR_INK, 2);
+    text(x + 18, 160, wide - 36, tr("In your router's settings, forward this port to this Wii:"), 16,
+         RWP_COLOR_INK, 2);
+    // The two numbers to type are read, not pressed: plain text.
+    const int half = (wide - 46) / 2;
+    text(x + 18, 196, half, std::string(tr("UDP port")), 14, RWP_COLOR_INK_SOFT);
+    text(x + 18, 214, half, std::to_string(session.port), 22, RWP_COLOR_ACCENT);
+    text(x + 28 + half, 196, half, std::string(tr("This Wii's address")), 14, RWP_COLOR_INK_SOFT);
+    text(x + 28 + half, 214, half, address(roster.members[0].ip.get()), 22, RWP_COLOR_ACCENT);
+    const char* where = tr("It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.");
+    text(x + 18, 254, wide - 36, where, 15, RWP_COLOR_INK_SOFT, 3);
+    const int third = (wide - 56) / 3;
+    button(Recheck, x + 18, 344, third, 42, tr("Check again"));
+    button(Forwarded, x + 28 + third, 344, third, 42, tr("I've forwarded it"));
+    button(CloseGuide, x + 38 + 2 * third, 344, third, 42, tr("Close"));
 }
 
 void Screen::frame(uint32_t now) {
@@ -282,7 +336,7 @@ void Screen::frame(uint32_t now) {
 }
 
 Action Screen::input(const rwp_input& keys) {
-    if (keys.pressed & RWP_KEY_PLUS) {
+    if ((keys.pressed & RWP_KEY_PLUS) && !guide) {
         if (session.page == Page::Join) return Connect;
         if (session.page == Page::Room && session.hosting && playable(session.room.roster)) return Start;
     }
@@ -362,6 +416,24 @@ void Screen::act(Action action, uint32_t now) {
             break;
         }
         case Start: session.start(now); break;
+        case Guide:
+            guide = true;
+            focus = 0;
+            break;
+        case Recheck:
+            session.recheck();
+            guide = false;
+            focus = 0;
+            break;
+        case Forwarded:
+            session.forward();
+            guide = false;
+            focus = 0;
+            break;
+        case CloseGuide:
+            guide = false;
+            focus = 0;
+            break;
         case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint); break;
         case None: break;
     }
@@ -394,7 +466,10 @@ bool Screen::loop() {
         rwp_input keys{};
         if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
         if (session.page == Page::Ready || session.page == Page::Starting) continue;
-        if (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME)) {
+        if (guide && (keys.pressed & RWP_KEY_B)) {
+            guide = false;
+            focus = 0;
+        } else if (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME)) {
             if (session.page == Page::Hub) break;
             session.leave(false);
             focus = 0;

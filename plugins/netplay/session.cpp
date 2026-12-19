@@ -47,6 +47,37 @@ void map_port(void* arg) {
     session.map_ticket = host().port_open_upnp(session.port, session.external, sizeof(session.external));
 }
 
+// This Wii's public address for a host whose router didn't give it (no
+// UPnP, or one that won't say): two small sites that answer with the bare
+// address, the second if the first fails. They only learn the address the
+// request comes from. The answer is untrusted: the buffer takes the reply's
+// headers too, and only a body of at most 64 bytes holding a dotted public
+// address is kept (public_ipv4). One job runs at a time, so the buffer can
+// be static rather than on the network thread's stack.
+void look_up_address(void* arg) {
+    auto& session = *static_cast<Session*>(arg);
+    static const char* const sites[] = {"https://api4.ipify.org/", "https://ipv4.icanhazip.com/"};
+    for (const char* site : sites) {
+        static uint8_t answer[1024];
+        uint32_t length = 0;
+        char why[96] = {};
+        uint32_t ip = 0;
+        if (!host().http_get(site, answer, sizeof(answer), &length, why, sizeof(why))) {
+            host().log("Netplay room: the address lookup at %s failed: %s", site, why);
+            continue;
+        }
+        if (!public_ipv4(reinterpret_cast<const char*>(answer), length, ip)) {
+            host().log("Netplay room: the address lookup at %s didn't answer with a public address.", site);
+            continue;
+        }
+        std::snprintf(session.external, sizeof(session.external), "%s", address(ip).c_str());
+        // Only the first two numbers of an address go in the log.
+        host().log("Netplay room: the address lookup at %s says this network is %u.%u.x.x.", site, ip >> 24,
+                   (ip >> 16) & 255);
+        return;
+    }
+}
+
 void unmap_port(void* arg) {
     auto& session = *static_cast<Session*>(arg);
     host().port_close_upnp(session.map_ticket, 0);
@@ -54,6 +85,27 @@ void unmap_port(void* arg) {
 }
 
 }  // namespace
+
+// "Check again" in the room's guide: asks the router once more, after the
+// player changed its settings (turned UPnP on, forwarded the port).
+void Session::recheck() {
+    if (!hosting || map_ticket != 0 || host().background_running()) return;
+    rechecked = true;
+    forwarded = false;
+    external[0] = 0;
+    mapped = host().background_start(map_port, this) == 0;
+}
+
+// "I've forwarded it": the room offers internet play without the router's
+// word. The public address is the router's when it gave one, else looked
+// up once a room.
+void Session::forward() {
+    if (!hosting) return;
+    forwarded = true;
+    if (external[0] || looked_up || host().background_running()) return;
+    looked_up = true;
+    host().background_start(look_up_address, this);
+}
 
 void Session::wait() {
     rwp_draw commands[2]{};
@@ -128,6 +180,7 @@ bool Session::open(bool create, bool watch) {
         room.roster.type = Type::Roster;
         external[0] = 0;
         map_ticket = 0;
+        forwarded = rechecked = looked_up = false;
         mapped = host().background_start(map_port, this) == 0;
         published.clear();
         codes.publish({self.ip.get(), port}, published);
