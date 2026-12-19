@@ -6522,8 +6522,17 @@ msgstr "새로 시작"
 msgid "Host's"
 msgstr "호스트 것"
 
-msgid "Sending your save to the other consoles"
-msgstr "다른 본체로 세이브 데이터를 보내는 중"
+msgid "Sending your SD save to the other consoles"
+msgstr "SD 세이브 데이터를 다른 본체로 보내는 중"
+
+msgid "Copied your Wii save to the SD card; sending it"
+msgstr "Wii 세이브 데이터를 SD 카드에 복사함, 보내는 중"
+
+msgid "This game has no save yet: everyone starts fresh"
+msgstr "이 게임은 세이브 데이터가 없음: 모두 처음부터 시작"
+
+msgid "Everyone starts a fresh save (the room's choice)"
+msgstr "모두 새 세이브 데이터로 시작 (방 설정)"
 
 msgid "Getting the host's save"
 msgstr "호스트의 세이브 데이터를 받는 중"

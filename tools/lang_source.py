@@ -13799,21 +13799,30 @@ FR.update({
 T.update({
     "Fresh": ('Nuevas', '新規', 'Novos', 'Nuovi'),
     "Host's": ('Del anfitrión', 'ホストのもの', 'Do anfitrião', "Dell'host"),
-    "Sending your save to the other consoles": ('Enviando tu partida a las demás consolas', 'ほかの本体にセーブデータを送っています', 'Enviando seu save aos outros consoles', 'Invio del salvataggio alle altre console'),
+    "Sending your SD save to the other consoles": ('Enviando tu partida de la SD a las demás consolas', 'SDのセーブデータをほかの本体に送っています', 'Enviando seu save do SD aos outros consoles', 'Invio del salvataggio della SD alle altre console'),
+    "Copied your Wii save to the SD card; sending it": ('Partida de la Wii copiada a la SD; enviándola', 'WiiのセーブデータをSDにコピーしました。送っています', 'Save do Wii copiado para o SD; enviando', 'Salvataggio Wii copiato sulla SD; invio in corso'),
+    "This game has no save yet: everyone starts fresh": ('Este juego aún no tiene partida: todos empiezan de cero', 'このゲームにはセーブデータがありません。全員が最初から始めます', 'Este jogo ainda não tem save: todos começam do zero', 'Questo gioco non ha ancora salvataggi: tutti partono da zero'),
+    "Everyone starts a fresh save (the room's choice)": ('Todos empiezan una partida nueva (elección de la sala)', '全員が新しいセーブデータで始めます（ルームの設定）', 'Todos começam um save novo (escolha da sala)', 'Tutti iniziano un nuovo salvataggio (scelta della stanza)'),
     "Getting the host's save": ('Recibiendo la partida del anfitrión', 'ホストのセーブデータを受け取っています', 'Recebendo o save do anfitrião', "Ricezione del salvataggio dell'host"),
     "Getting the host's save ({1}%)": ('Recibiendo la partida del anfitrión ({1}%)', 'ホストのセーブデータを受け取っています（{1}%）', 'Recebendo o save do anfitrião ({1}%)', "Ricezione del salvataggio dell'host ({1}%)"),
 })
 KO.update({
     "Fresh": '새로 시작',
     "Host's": '호스트 것',
-    "Sending your save to the other consoles": '다른 본체로 세이브 데이터를 보내는 중',
+    "Sending your SD save to the other consoles": 'SD 세이브 데이터를 다른 본체로 보내는 중',
+    "Copied your Wii save to the SD card; sending it": 'Wii 세이브 데이터를 SD 카드에 복사함, 보내는 중',
+    "This game has no save yet: everyone starts fresh": '이 게임은 세이브 데이터가 없음: 모두 처음부터 시작',
+    "Everyone starts a fresh save (the room's choice)": '모두 새 세이브 데이터로 시작 (방 설정)',
     "Getting the host's save": '호스트의 세이브 데이터를 받는 중',
     "Getting the host's save ({1}%)": '호스트의 세이브 데이터를 받는 중 ({1}%)',
 })
 FR.update({
     "Fresh": 'Nouvelles',
     "Host's": "De l'hôte",
-    "Sending your save to the other consoles": 'Envoi de votre sauvegarde aux autres consoles',
+    "Sending your SD save to the other consoles": 'Envoi de votre sauvegarde SD aux autres consoles',
+    "Copied your Wii save to the SD card; sending it": 'Sauvegarde Wii copiée sur la carte SD ; envoi',
+    "This game has no save yet: everyone starts fresh": "Ce jeu n'a pas encore de sauvegarde : tous repartent de zéro",
+    "Everyone starts a fresh save (the room's choice)": 'Tous commencent une nouvelle sauvegarde (choix du salon)',
     "Getting the host's save": "Réception de la sauvegarde de l'hôte",
     "Getting the host's save ({1}%)": "Réception de la sauvegarde de l'hôte ({1}%)",
 })

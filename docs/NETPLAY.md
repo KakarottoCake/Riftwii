@@ -111,7 +111,7 @@ each console brings and whether watchers may join, then presses **Start
 game**. Every console writes the `netplay.txt` below at the same moment,
 shows which controller to use for three seconds and starts the game.
 
-Every console starts from the host's save. For Wii games the host's save is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`, thrown away at the next netplay launch; their own saves aren't touched. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack.
+Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`, thrown away at the next netplay launch; their own saves aren't touched. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack.
 
 Room codes say "Coming soon": they need RiftWii's meeting service. Until
 then a friend outside the home network joins by the host's public address;

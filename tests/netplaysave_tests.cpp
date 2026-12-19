@@ -848,8 +848,29 @@ void test_guest_run() {
 
 }  // namespace
 
+void test_disk_bytes() {
+    // The room a copy of the Wii's save takes on the SD card: each file in
+    // whole clusters, a cluster for each folder.
+    NetSaveWriter writer;
+    std::string error;
+    const std::vector<std::uint8_t> one(1, 7), exact(32768, 1), over(32769, 2);
+    assert(writer.add_folder("banner", error));
+    assert(writer.add_file("banner/a.bin", one.data(), one.size(), error));
+    assert(writer.add_file("empty.bin", one.data(), 0, error));
+    assert(writer.add_file("exact.bin", exact.data(), exact.size(), error));
+    assert(writer.add_file("over.bin", over.data(), over.size(), error));
+    const auto bundle = writer.finish();
+    // folder 1 + a.bin 1 + exact 1 + over 2 + empty 0 clusters.
+    assert(net_save_disk_bytes(bundle.data(), bundle.size(), 32768) == 5u * 32768u);
+    assert(net_save_disk_bytes(bundle.data(), bundle.size(), 0) == 1u + 1u + 32768u + 32769u);
+    NetSaveWriter none;
+    const auto empty = none.finish();
+    assert(net_save_disk_bytes(empty.data(), empty.size(), 32768) == 0);
+}
+
 int main() {
     test_names();
+    test_disk_bytes();
     test_order();
     test_round_trip();
     test_empty_save();

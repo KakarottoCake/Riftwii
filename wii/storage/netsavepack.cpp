@@ -322,16 +322,28 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         why = "the netplay save folder " + folder + " isn't one netplay may empty";
         return false;
     }
+    // Written beside the folder first (a game ID is letters and digits, so
+    // "<ID>.new" is never another game's), and swapped in only once every
+    // entry is written: a full SD card leaves last session's copy as it was.
+    const std::string fresh = folder + ".new";
+    const std::string fresh_data = fresh + data_dir.substr(folder.size());
+    if (!remove_tree(fresh) || !make_dirs(fresh_data)) {
+        why = "the netplay save folder " + fresh_data + " could not be made";
+        return false;
+    }
+    unsigned files = 0;
+    if (!write_entries(bundle, size, fresh_data, true, files, why)) {
+        remove_tree(fresh);
+        return false;
+    }
     if (!remove_tree(folder)) {
         why = "last session's netplay save in " + folder + " could not be removed";
         return false;
     }
-    if (!make_dirs(data_dir)) {
-        why = "the netplay save folder " + data_dir + " could not be made";
+    if (rename(fresh.c_str(), folder.c_str()) != 0) {
+        why = "the new netplay save in " + fresh + " could not be moved to " + folder;
         return false;
     }
-    unsigned files = 0;
-    if (!write_entries(bundle, size, data_dir, true, files, why)) return false;
     if (size == kNetSaveHeaderBytes)
         logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
     else

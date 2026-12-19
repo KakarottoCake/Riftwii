@@ -906,7 +906,7 @@ struct SavePeers final : NetSaveHostRun::Outbox {
 
 }  // namespace
 
-bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, const char* note,
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, HostSaveNote note,
                       std::string& error) {
     SavePeers peers;
     peers.sock = session.socket;
@@ -926,7 +926,23 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
     logf("Netplay save: sending %s (%u bytes, fingerprint %08x) to %u console(s)\n",
          peers.size == kNetSaveHeaderBytes ? "an empty save" : "the host's save", static_cast<unsigned>(peers.size),
          static_cast<unsigned>(peers.print), peers.count);
-    ProgressNote(tr(note), note);
+    switch (note) {
+    case HostSaveNote::SdSave:
+        ProgressNote(tr("Sending your SD save to the other consoles"), "Sending your SD save to the other consoles");
+        break;
+    case HostSaveNote::CopiedFromWii:
+        ProgressNote(tr("Copied your Wii save to the SD card; sending it"),
+                     "Copied your Wii save to the SD card; sending it");
+        break;
+    case HostSaveNote::NoSaveYet:
+        ProgressNote(tr("This game has no save yet: everyone starts fresh"),
+                     "This game has no save yet: everyone starts fresh");
+        break;
+    case HostSaveNote::Fresh:
+        ProgressNote(tr("Everyone starts a fresh save (the room's choice)"),
+                     "Everyone starts a fresh save (the room's choice)");
+        break;
+    }
     std::uint8_t rx[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
@@ -1103,6 +1119,24 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         std::uint8_t other_policy = 0;
         for (;;) {
             const std::uint32_t now = read_tb32();
+            // A watcher that never answers (one that couldn't install the
+            // host's save stops before this check) is left out after 8
+            // seconds, as at the connect, well inside the guest's own 20:
+            // the guest's answer is still needed. The game keeps the
+            // watcher's address and sends to it as to one that turned off
+            // mid-game.
+            if (now - start >= 8u * kTicksPerSec && peers[0].reported) {
+                unsigned kept = 0;
+                for (unsigned i = 0; i < count; ++i) {
+                    if (i == 0 || peers[i].reported) {
+                        peers[kept++] = peers[i];
+                        continue;
+                    }
+                    logf("Wii netplay: watcher %u.%u.x.x did not answer the setup check; starting without it.\n",
+                         (peers[i].ip >> 24) & 255u, (peers[i].ip >> 16) & 255u);
+                }
+                count = kept;
+            }
             if (now - start >= timeout) {
                 logf("Wii netplay: timed out waiting for the other console's setup check.\n");
                 error = kPolicyTimeoutError;

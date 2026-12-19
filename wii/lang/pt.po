@@ -6522,8 +6522,17 @@ msgstr "Novos"
 msgid "Host's"
 msgstr "Do anfitrião"
 
-msgid "Sending your save to the other consoles"
-msgstr "Enviando seu save aos outros consoles"
+msgid "Sending your SD save to the other consoles"
+msgstr "Enviando seu save do SD aos outros consoles"
+
+msgid "Copied your Wii save to the SD card; sending it"
+msgstr "Save do Wii copiado para o SD; enviando"
+
+msgid "This game has no save yet: everyone starts fresh"
+msgstr "Este jogo ainda não tem save: todos começam do zero"
+
+msgid "Everyone starts a fresh save (the room's choice)"
+msgstr "Todos começam um save novo (escolha da sala)"
 
 msgid "Getting the host's save"
 msgstr "Recebendo o save do anfitrião"

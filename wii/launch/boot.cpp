@@ -5456,7 +5456,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         NetSaveWriter none;
         const std::vector<std::uint8_t> bundle = none.finish();
         logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
-        return send_wiinet_save(wiinet, bundle, "Everyone starts a new save (the room's choice)", error) &&
+        return send_wiinet_save(wiinet, bundle, HostSaveNote::Fresh, error) &&
                play_on_netplay_folder(probe, effective, folder, bundle, error);
     }
     // Every console plays on the game's SD save. A host whose Saves leave the
@@ -5488,7 +5488,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     const bool copy_from_wii = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
     std::vector<std::uint8_t> bundle;
     std::string why;
-    const char* note = "Sending your SD save to the other consoles";
+    HostSaveNote note = HostSaveNote::SdSave;
     if (copy_from_wii) {
         if (!PackNandSave(probe.tmd.title_id, bundle, why)) {
             error = "Netplay: your Wii save for this game couldn't be read (" + why + ").";
@@ -5500,11 +5500,18 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         }
         effective.savegame_clone = false;
         effective.savegame_clone_empty = false;
+        // Sent as the folder now holds it: a copy cut short may have left
+        // files the Wii's save doesn't have, and the host plays on those too.
+        bundle.clear();
+        if (!PackSdSave(data, bundle, why)) {
+            error = "Netplay: your SD save for this game couldn't be read (" + why + ").";
+            return false;
+        }
         if (bundle.size() == kNetSaveHeaderBytes) {
             logf("Netplay save: the game has no save on the SD card or the Wii, so everyone starts a new one\n");
-            note = "No save for this game yet: everyone starts a new one";
+            note = HostSaveNote::NoSaveYet;
         } else {
-            note = "Copied your Wii save to the SD card; sending it to the other consoles";
+            note = HostSaveNote::CopiedFromWii;
         }
     } else {
         if (!PackSdSave(data, bundle, why)) {

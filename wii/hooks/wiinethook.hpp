@@ -106,7 +106,11 @@ void close_wiinet_session(WiinetSession& session);
 // the host sends `bundle`, the save its game is about to use, to its guest
 // and watchers, and goes on once every one has it. A watcher that stops
 // answering is left out of the session; a guest that does fails the launch.
-bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, const char* note,
+// What the launch screen says while the host sends: the game's SD save as
+// it was, a copy of the Wii's save just made, no save anywhere, or the
+// room's Fresh.
+enum class HostSaveNote { SdSave, CopiedFromWii, NoSaveYet, Fresh };
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, HostSaveNote note,
                       std::string& error);
 // A guest's or watcher's side: `bundle` gets the host's save. `copy` is
 // last session's (empty for none): taken instead of a transfer when it is
