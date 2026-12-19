@@ -223,7 +223,8 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     // at a time; on a home network it held every press back 150 ms, which
     // testers on two real Wiis noticed. wiinet_batch now keeps the batches
     // small enough for any delay, so the delay follows the trip.
-    const unsigned one_way_ms = rtt_ms / 2u;
+    // Half the round trip, rounded up like the frames below.
+    const unsigned one_way_ms = (rtt_ms + 1u) / 2u;
     const unsigned one_way = std::max(1u, one_way_ms / 16u + (one_way_ms % 16u != 0));
     const unsigned slack = config.slack != 0 ? config.slack : 4u;
     return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, one_way + slack));
@@ -231,7 +232,7 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
 
 std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms) {
     // One way is half the round trip, in whole updates of about 16 ms.
-    const unsigned one_way_ms = rtt_ms / 2u;
+    const unsigned one_way_ms = (rtt_ms + 1u) / 2u;
     const unsigned one_way_frames = one_way_ms / 16u + (one_way_ms % 16u != 0);
     const unsigned spare = delay > one_way_frames ? delay - one_way_frames : 0u;
     // A batch of n lets the oldest update wait n - 1 updates before sending.

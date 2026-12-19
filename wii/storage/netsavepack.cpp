@@ -344,6 +344,12 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     const std::string fresh = folder + ".new";
     const std::string old = folder + ".old";
     const std::string fresh_data = fresh + data_dir.substr(folder.size());
+    // A swap that failed both ways last time left only "<ID>.old": put it
+    // back before anything below empties it.
+    if (!exists(folder) && exists(old) && rename(old.c_str(), folder.c_str()) != 0) {
+        why = "last session's netplay save in " + old + " could not be moved back to " + folder;
+        return false;
+    }
     std::uint64_t free_bytes = 0;
     std::uint32_t cluster = 0;
     if (exists(folder) && sd_space(free_bytes, cluster) && free_bytes < room_needed(bundle, size, cluster)) {

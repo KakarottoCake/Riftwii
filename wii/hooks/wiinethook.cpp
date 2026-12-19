@@ -1159,8 +1159,12 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             // watcher's address and sends to it as to one that turned off
             // mid-game.
             // Only once this pass has read every packet waiting, so an
-            // answer already queued still counts.
-            if (drained && now - start >= 8u * kTicksPerSec && peers[0].reported) {
+            // answer already queued still counts; from 9 seconds on even
+            // without that, so a steady stream of other packets can't hold
+            // the start until the 20-second timeout.
+            const std::uint32_t waited = now - start;
+            const bool watcher_late = waited >= 9u * kTicksPerSec || (drained && waited >= 8u * kTicksPerSec);
+            if (watcher_late && peers[0].reported) {
                 unsigned kept = 0;
                 for (unsigned i = 0; i < count; ++i) {
                     if (i == 0 || peers[i].reported) {
@@ -1746,9 +1750,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
                  "for another player.\n",
                  hook.wpad_motor);
     }
+    // The loader's finished mark is held only while disc reads are
+    // (wnet_on_load_done does nothing without the hold), so it counts as a
+    // load hold only then; the background-job answer needs no disc hold.
+    const bool reads_held = (policy & RT_WNET_FLAG_DI_HOLD) != 0u;
     bool load_hold = false;
     for (const Site& s : sites) {
-        if (s.branch && (s.function == hook.async_end || s.function == hook.load_done)) load_hold = true;
+        if (!s.branch) continue;
+        if (s.function == hook.async_end) load_hold = true;
+        if (s.function == hook.load_done && reads_held) load_hold = true;
     }
     hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u));
     return true;
