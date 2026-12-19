@@ -54,7 +54,11 @@ bool wad_content_places(const WadLayout& layout, const TmdContents& tmd, std::ve
                         std::string& error);
 
 // Only the small metadata sections are read. The ticket and TMD must name
-// the same channel, with unique content IDs/indexes and a boot content.
+// the same title, with unique content IDs/indexes, 1 to 512 contents
+// (Rock Band 3's songs fill 501 in one title) and, for a channel, a boot
+// content. A game's downloadable content (dlc_title_code) has no program,
+// so it needs none.
+constexpr std::size_t kMaxWadContents = 512;
 struct WadMetadata {
     WadLayout layout;
     TmdContents tmd;
@@ -64,6 +68,16 @@ struct WadMetadata {
     Sha1Digest fingerprint{};  // header, ticket, TMD and total file size
 };
 bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& error);
+
+// Titles whose upper half is this are a game's downloadable content: its
+// songs or levels, which the game itself opens through /dev/es. The lower
+// half is the code the game asks for, its first letter in lower case
+// ("sZJE" among Rock Band 3's).
+constexpr std::uint32_t kDownloadableContent = 0x00010005;
+// That code, or empty when the title is not downloadable content or a byte
+// of its code is not an ASCII letter or digit (it names a folder on the card).
+std::string dlc_title_code(std::uint64_t title_id);
+bool wad_is_dlc(const WadMetadata& metadata);
 bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
                      const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error);
 

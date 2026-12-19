@@ -87,10 +87,70 @@ static void TestTmdChoice() {
     EXPECT_FALSE(error.empty());
 }
 
+static void TestInstalledNames() {
+    EXPECT_EQ(riftwii::dlc_content_file_name(0, 0x100), std::string("000.bin"));
+    EXPECT_EQ(riftwii::dlc_content_file_name(223, 0xE8), std::string("223.bin"));
+    EXPECT_EQ(riftwii::dlc_content_file_name(999, 1), std::string("999.bin"));
+    EXPECT_EQ(riftwii::dlc_content_file_name(1000, 0xABC), std::string("00000abc.app"));
+    // The names the launch reads back, matched to the same record.
+    riftwii::DlcContentName parsed;
+    EXPECT_TRUE(riftwii::parse_dlc_content_name(riftwii::dlc_content_file_name(7, 0x55), parsed));
+    EXPECT_TRUE(!parsed.by_id && parsed.number == 7u);
+    EXPECT_TRUE(riftwii::parse_dlc_content_name(riftwii::dlc_content_file_name(1200, 0x55), parsed));
+    EXPECT_TRUE(parsed.by_id && parsed.number == 0x55u);
+}
+
+// Made-up codes: "ABCE" stands for a game, "aB?E" for its titles.
+static void TestInstalledForGame() {
+    using riftwii::dlc_title_for_game;
+    EXPECT_TRUE(dlc_title_for_game("ABCE01", "aBCE"));
+    EXPECT_TRUE(dlc_title_for_game("ABCE", "ABCE"));
+    EXPECT_TRUE(dlc_title_for_game("ABCE01", "aBJE"));  // a further title of the same game
+    EXPECT_FALSE(dlc_title_for_game("ABCE01", "aBCP"));  // another region's
+    EXPECT_FALSE(dlc_title_for_game("ABCE01", "aXCE"));
+    EXPECT_FALSE(dlc_title_for_game("ABCE01", "bBCE"));
+    EXPECT_FALSE(dlc_title_for_game("ABC", "aBCE"));
+    EXPECT_FALSE(dlc_title_for_game("ABCE01", "aBCE.riftwii-stage"));
+
+    std::vector<riftwii::InstalledDlcFolder> folders;
+    const auto add = [&](const char* name, bool dir, bool marker, bool tmd) {
+        riftwii::InstalledDlcFolder folder;
+        folder.name = name;
+        folder.is_directory = dir;
+        folder.has_marker = marker;
+        folder.has_tmd = tmd;
+        folders.push_back(folder);
+    };
+    add("aBJE", true, true, true);
+    add("aBCE", true, true, true);
+    add("aBDE", true, false, true);   // the game's own backups or a pack's: not ours
+    add("aBFE", true, true, false);   // no title.tmd: not whole
+    add("aBGE", false, true, true);   // a file, not a folder
+    add("xYZE", true, true, true);    // another game's
+    const std::vector<std::string> served = riftwii::installed_dlc_for_game("ABCE01", folders);
+    EXPECT_EQ(served.size(), 2u);
+    if (served.size() == 2) {
+        EXPECT_EQ(served[0], std::string("aBCE"));
+        EXPECT_EQ(served[1], std::string("aBJE"));
+    }
+    EXPECT_TRUE(riftwii::installed_dlc_for_game("QQQE01", folders).empty());
+
+    using riftwii::InstalledDlcUse;
+    using riftwii::choose_installed_dlc_use;
+    EXPECT_TRUE(choose_installed_dlc_use(false, "", false) == InstalledDlcUse::None);
+    EXPECT_TRUE(choose_installed_dlc_use(false, "sd:/pack", false) == InstalledDlcUse::None);
+    EXPECT_TRUE(choose_installed_dlc_use(true, "", false) == InstalledDlcUse::Served);
+    EXPECT_TRUE(choose_installed_dlc_use(true, "sd:/pack", false) == InstalledDlcUse::PackWins);
+    EXPECT_TRUE(choose_installed_dlc_use(true, "sd:/pack", true) == InstalledDlcUse::PackWins);
+    EXPECT_TRUE(choose_installed_dlc_use(true, "", true) == InstalledDlcUse::CardTaken);
+}
+
 int main() {
     TestContentNames();
     TestContentChoice();
     TestTmdChoice();
+    TestInstalledNames();
+    TestInstalledForGame();
     if (g_failures != 0) {
         std::cerr << g_failures << " TEST CHECKS FAILED" << std::endl;
         return 1;

@@ -1096,6 +1096,37 @@ The old way also works: put `.wad` files in `sd:/wad/` (or `sd:/wads/`)
 and pick **Settings > Games > Manage emulated NAND > Install WAD files**. These copies stay on
 Home independently of the WAD. This installs into the same emulated NAND.
 
+**Downloadable content** (a game's songs or extras, such as Rock Band's
+songs: a WAD whose title ID starts `00010005`) goes in the same
+`sd:/wad/` folder and is installed by the same **Install WAD files**. It
+does not go into an emulated NAND and gets no tile on Home. RiftWii
+checks each content against the WAD's own hashes, decrypts it and writes
+it to `sd:/private/wii/data/<code>/` on the SD card, unencrypted, in the
+layout a pack's `<dlc>` uses (below): `<NNN>.bin` files, the WAD's
+`title.tmd`, and a small `riftwii-dlc.txt` that marks the folder as a
+whole install. The files are written to `<code>.riftwii-stage` first and
+the folder only takes its own name once everything is in it, so a
+failed or interrupted install never leaves a folder that looks complete;
+an earlier install of the same title is kept until the new one is whole.
+RiftWii checks the card's free space first and uses the same keys as for
+channels. A `<code>` folder RiftWii did not install there (the game's
+own song backups, or a pack's files) is never written over: the install
+stops and says so. A downloadable-content WAD in a `wiiware` folder is
+skipped, with a line in the log saying to install it this way.
+
+When you start the game from RiftWii, from the disc, a USB drive or the
+SD card, its installed content is served to it automatically, as a pack's
+`<dlc external="/">` would serve it, and `boot.log` names the folders it
+used. No d2x NAND emulation is involved. The game's own titles are the
+installed folders whose code matches the game's: its first letter in
+either case and the same second and fourth letters (a game with more
+content than one title holds asks for further titles that differ only
+in the third). A picked pack's own `<dlc>` still works and wins: the
+installed content is then not used for that launch, and `boot.log` says
+so. With the Saves choice that has d2x keep the save on the SD card, the
+card is d2x's while the game runs, so the game starts without the
+installed content and `boot.log` says why.
+
 For a game the Wii Menu moved to the SD card, RiftWii looks in
 `sd:/private/wii/title/<code>/content.bin`. If it can read that copy,
 it puts the game's data back on the Wii for the launch and removes its
@@ -2164,7 +2195,8 @@ it runs. Each `<NNN>.bin` file is the content the game opens by that
 three-digit decimal index. A decrypted file named with its eight-digit
 hexadecimal content ID, such as `000000e8.app`, works too, with any mix
 of upper- and lowercase letters. These are the names used by WAD
-unpackers; RiftWii does not read a WAD or decrypt its contents here.
+unpackers; RiftWii does not read a WAD or decrypt its contents here
+(Install WAD files does that for you, above).
 If both names refer to the same content, the `.bin` wins and `boot.log`
 says which file was chosen.
 The folder must also hold the title's own `title.tmd`. If that name is

@@ -18,6 +18,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 #include <ogc/system.h>
+#include <strings.h>
 #include <ogc/video.h>
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
@@ -3685,8 +3686,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             } else {
                 // The reason the menu names in plain words, too.
                 const char* why = FileDeviceOffText(file_device_off);
-                error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
-                        "this launch can't";
+                error = std::string(options.dlc_installed ? "the installed" : "the pack's") +
+                    " downloadable content needs RiftWii to keep the game connected to the SD card, and "
+                    "this launch can't";
                 if (why[0] != '\0') {
                     error += ": ";
                     error += why;
@@ -4704,13 +4706,16 @@ bool read_sd_head(const std::string& path, std::uint8_t* out, std::size_t length
 
 bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error) {
     if (options.dlc_dir.empty()) return true;
+    // The messages name where the content came from: a pack's <dlc>, or
+    // what Install WAD files put on the card.
+    const std::string whose = options.dlc_installed ? "the installed" : "the pack's";
     if (!options.install_resident) {
-        error = "the pack's downloadable content in " + options.dlc_dir + " needs RiftWii inside the game to "
+        error = whose + " downloadable content in " + options.dlc_dir + " needs RiftWii inside the game to "
                 "answer the game's requests for it, and this launch starts the game without it";
         return false;
     }
     if (options.dlc_dir.compare(0, 3, "sd:") != 0) {
-        error = "the pack's downloadable content folder " + options.dlc_dir + " is not on the SD card: RiftWii "
+        error = whose + " downloadable content folder " + options.dlc_dir + " is not on the SD card: RiftWii "
                 "reads a pack's downloadable content from the SD card only, so put the pack and its folder on the SD "
                 "card";
         return false;
@@ -4722,7 +4727,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     while (dlc.root.size() > 1 && dlc.root.back() == '/') dlc.root.pop_back();
     if (dlc.root == "/") dlc.root.clear();
     if (dlc.root.size() > kDlcRootMaxBytes) {
-        error = "the pack's downloadable content folder " + options.dlc_dir + " is too far into the card (" +
+        error = whose + " downloadable content folder " + options.dlc_dir + " is too far into the card (" +
                 std::to_string(dlc.root.size()) + " characters, " + std::to_string(kDlcRootMaxBytes) +
                 " at most)";
         return false;
@@ -4731,11 +4736,11 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     std::vector<Fat32Entry> folders;
     bool missing = false;
     if (!list_sd_directory(base, folders, missing, error)) {
-        error = "the pack's downloadable content folder " + base + ": " + error;
+        error = whose + " downloadable content folder " + base + ": " + error;
         return false;
     }
     if (missing) {
-        error = "the pack's downloadable content folder " + base + " is missing: RiftWii reads a pack's downloadable "
+        error = whose + " downloadable content folder " + base + " is missing: RiftWii reads a pack's downloadable "
                 "content from the SD card only, so copy the pack's private/wii/data folder there";
         return false;
     }
@@ -4760,6 +4765,14 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         // A title's folder is the four-letter code the game asks for
         // (sZJE for Rock Band 3); anything else is not the game's.
         if (!folder.is_directory || folder.name.size() != 4) continue;
+        // Installed content: only the game's own titles (the launch chose
+        // them), never another game's folder or its own encrypted backups.
+        // The card ignores case, so the comparison does too.
+        if (!options.dlc_titles.empty() &&
+            std::none_of(options.dlc_titles.begin(), options.dlc_titles.end(), [&](const std::string& title) {
+                return strcasecmp(title.c_str(), folder.name.c_str()) == 0;
+            }))
+            continue;
         // Only so many titles are served, so no more TMDs are read than
         // that: a card with many title folders must not fill the loader's
         // memory before the list is cut.
@@ -4772,14 +4785,14 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         std::vector<Fat32Entry> files;
         bool gone = false;
         if (!list_sd_directory(dir, files, gone, error)) {
-            error = "the pack's downloadable content folder " + dir + ": " + error;
+            error = whose + " downloadable content folder " + dir + ": " + error;
             return false;
         }
         if (gone) continue;
         const Fat32Entry* metadata = nullptr;
         std::string why;
         if (!choose_dlc_tmd(files, metadata, why)) {
-            error = "the pack's downloadable content folder " + dir + " " + why;
+            error = whose + " downloadable content folder " + dir + " " + why;
             return false;
         }
         const std::string tmd_path = dir + "/" + metadata->name;
@@ -4794,7 +4807,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         // cannot be made up from the file names.
         std::vector<std::uint8_t> tmd;
         if (!read_sd_whole(tmd_path, kDlcTmdMaxBytes, tmd, why)) {
-            error = "the pack's title metadata " + tmd_path + " could not be read (" + why + ")";
+            error = whose + " title metadata " + tmd_path + " could not be read (" + why + ")";
             return false;
         }
         std::uint32_t header = 0;
@@ -4804,7 +4817,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             if (type == RTDLC_TMD_RSA4096) header = RTDLC_TMD_SIG_4096;
         }
         if (header == 0 || tmd.size() < static_cast<std::size_t>(header) + RTDLC_TMD_CONTENTS_IN) {
-            error = "the pack's title metadata " + tmd_path +
+            error = whose + " title metadata " + tmd_path +
                     " is not a TMD RiftWii reads: it is too short for its signature, or its signature "
                     "type is not RSA-2048 (0x00010001) or RSA-4096 (0x00010000)";
             return false;
@@ -4813,7 +4826,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         const std::size_t contents_at = static_cast<std::size_t>(header) + RTDLC_TMD_CONTENTS_IN;
         const std::uint32_t count = read16(tmd, count_at);
         if (contents_at + static_cast<std::size_t>(count) * RTDLC_TMD_CONTENT_BYTES > tmd.size()) {
-            error = "the pack's title metadata " + tmd_path + " lists " + std::to_string(count) +
+            error = whose + " title metadata " + tmd_path + " lists " + std::to_string(count) +
                     " contents, more than its own bytes hold";
             return false;
         }
@@ -4830,13 +4843,13 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         if (listed_type != RTDLC_TITLE_TYPE || lower_first(listed_code) != lower_first(code)) {
             char listed[32];
             std::snprintf(listed, sizeof(listed), "%08X%08X", listed_type, listed_code);
-            error = "the pack's title metadata " + tmd_path + " is for title " + listed + ", not " +
+            error = whose + " title metadata " + tmd_path + " is for title " + listed + ", not " +
                     folder.name + "'s: the title and the folder are the game's own";
             return false;
         }
         std::vector<DlcContentRecord> records;
         if (!try_reserve(records, count)) {
-            error = "the pack's title metadata " + tmd_path + " lists more contents than fit in memory";
+            error = whose + " title metadata " + tmd_path + " lists more contents than fit in memory";
             return false;
         }
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -4867,11 +4880,11 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             std::size_t got = 0;
             if (!read_sd_head(dir + "/" + name, head, sizeof(head), got)) {
                 // Listed, it would be a song the game shows and cannot play.
-                error = "the pack's downloadable content " + dir + "/" + name + " could not be read from the SD card";
+                error = whose + " downloadable content " + dir + "/" + name + " could not be read from the SD card";
                 return false;
             }
             if (got >= 6 && head[4] == 'B' && head[5] == 'k') {
-                error = "the pack's downloadable content folder " + dir + " holds " + name +
+                error = whose + " downloadable content folder " + dir + " holds " + name +
                         ", one of the game's own encrypted SD card backups (its \"Bk\" header says so), not plain "
                         "content: copy the pack's files there, not the game's own backups";
                 return false;
@@ -4895,7 +4908,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         const std::size_t staged_limit = tmds.size() + tmd.size() + contents_at +
             static_cast<std::size_t>(count) * (RTDLC_TMD_CONTENT_BYTES + RTDLC_CONTENT_NAME_BYTES);
         if (!try_reserve(tmds, staged_limit)) {
-            error = "the pack's downloadable content metadata in " + dir + " does not fit in memory";
+            error = whose + " downloadable content metadata in " + dir + " does not fit in memory";
             return false;
         }
         // The pack's TMD as it ships it: every record and the signature,
@@ -4926,7 +4939,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             // The file device prefix, title folder, separators and null
             // take 28 bytes in addition to the root and filename.
             if (dlc.root.size() + 28 + entry->name.size() > RTFS_PATH_BYTES) {
-                error = "the pack's downloadable content " + dir + "/" + entry->name +
+                error = whose + " downloadable content " + dir + "/" + entry->name +
                         " is too far into the card for the game's file paths: move the pack closer to the card's root";
                 return false;
             }
@@ -4942,7 +4955,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                 char sizes[64];
                 std::snprintf(sizes, sizeof(sizes), " is %u bytes and its TMD says %llu",
                               static_cast<unsigned>(entry->size), static_cast<unsigned long long>(size));
-                error = "the pack's downloadable content " + dir + "/" + entry->name + sizes +
+                error = whose + " downloadable content " + dir + "/" + entry->name + sizes +
                         ": the file is cut short, so the game could not read all of it";
                 return false;
             }
@@ -4954,7 +4967,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             }
         }
         if (served == 0) {
-            error = "the pack's downloadable content folder " + dir +
+            error = whose + " downloadable content folder " + dir +
                     " holds no <NNN>.bin or <content ID>.app content its TMD lists";
             return false;
         }
@@ -4991,7 +5004,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         }
     }
     if (titles.empty()) {
-        error = "the pack's downloadable content folder " + base +
+        error = whose + " downloadable content folder " + base +
                 " holds no <NNN>.bin or <content ID>.app content its title's TMD lists";
         return false;
     }
@@ -5577,7 +5590,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
                     "content at the same time: turn the pack's code off (or the choice that adds its downloadable "
                     "content) and start again";
         } else {
-            error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
+            error = std::string(effective.dlc_installed ? "the installed" : "the pack's") +
+                    " downloadable content needs RiftWii to keep the game connected to the SD card, and "
                     "this launch can't (boot.log says why)";
         }
         return false;

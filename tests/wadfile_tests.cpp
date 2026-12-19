@@ -412,6 +412,127 @@ void test_cache_and_preparation() {
     EXPECT_TRUE(!add_wad_title_uid(owners, kTitle + 1, error));
 }
 
+// A downloadable-content WAD (a 00010005 title, no program): `count`
+// small contents, indexes 0.. in order and IDs from 0x100, type 0x4001 as
+// a shop's DLC has them. Every byte is made up here.
+constexpr std::uint64_t kDlcTitle = 0x00010005735A4A45ull;  // made-up "sZJE"
+Built build_dlc_wad(std::size_t count, std::uint64_t title = kDlcTitle) {
+    Built b;
+    std::vector<std::uint8_t> ticket(kTicketBytes, 0);
+    put32(ticket.data(), 0x10001);
+    put64(ticket.data() + 0x1DC, title);
+    std::uint8_t iv[16] = {};
+    std::memcpy(iv, ticket.data() + 0x1DC, 8);
+    Aes128(kCommonKey).cbc_encrypt(iv, kTitleKey, ticket.data() + 0x1BF, 16);
+    std::vector<std::uint8_t> tmd(0x1E4 + count * 36, 0);
+    put32(tmd.data(), 0x10001);
+    put64(tmd.data() + 0x18C, title);
+    put16(tmd.data() + 0x1DE, static_cast<std::uint16_t>(count));
+    put16(tmd.data() + 0x1E0, 0xFFFF);  // names no content: DLC has no program
+    std::vector<std::uint8_t> data;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::vector<std::uint8_t> plain(0x20 + i % 7, static_cast<std::uint8_t>(i));
+        std::uint8_t* r = tmd.data() + 0x1E4 + i * 36;
+        put32(r, static_cast<std::uint32_t>(0x100 + i));
+        put16(r + 4, static_cast<std::uint16_t>(i));
+        put16(r + 6, 0x4001);
+        put64(r + 8, plain.size());
+        const Sha1Digest h = sha1(plain.data(), plain.size());
+        std::memcpy(r + 16, h.data(), 20);
+        b.plain.push_back(plain);
+        plain.resize((plain.size() + 15) & ~std::size_t(15), 0);
+        std::uint8_t civ[16] = {};
+        put16(civ, static_cast<std::uint16_t>(i));
+        Aes128(kTitleKey).cbc_encrypt(civ, plain.data(), plain.data(), plain.size());
+        data.insert(data.end(), plain.begin(), plain.end());
+        pad_to_64(data);
+    }
+    std::vector<std::uint8_t> header(0x20, 0);
+    put32(header.data(), 0x20);
+    header[4] = 'I';
+    header[5] = 's';
+    put32(header.data() + 0x10, static_cast<std::uint32_t>(ticket.size()));
+    put32(header.data() + 0x14, static_cast<std::uint32_t>(tmd.size()));
+    put32(header.data() + 0x18, static_cast<std::uint32_t>(data.size()));
+    for (const auto* part : {&header, &ticket, &tmd, &data}) {
+        b.file.insert(b.file.end(), part->begin(), part->end());
+        pad_to_64(b.file);
+    }
+    return b;
+}
+
+void test_downloadable_content() {
+    std::string error;
+    WadMetadata metadata;
+    // Accepted with no program, up to 512 contents (Rock Band 3's 501 fit).
+    for (std::size_t count : {std::size_t(1), std::size_t(3), std::size_t(501), std::size_t(512)}) {
+        MemoryWad source(build_dlc_wad(count).file);
+        EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+        EXPECT_TRUE(wad_is_dlc(metadata));
+        EXPECT_EQ(metadata.places.size(), count);
+        EXPECT_EQ(dlc_title_code(metadata.tmd.title_id), std::string("sZJE"));
+    }
+    // A channel is no DLC, and still needs its program.
+    {
+        MemoryWad channel(build_wad().file);
+        EXPECT_TRUE(read_wad_metadata(channel, metadata, error));
+        EXPECT_TRUE(!wad_is_dlc(metadata));
+        const std::size_t tmd = static_cast<std::size_t>(metadata.layout.tmd_offset);
+        put16(channel.bytes.data() + tmd + 0x1E0, 0xFFFF);
+        EXPECT_TRUE(!read_wad_metadata(channel, metadata, error));
+    }
+    EXPECT_EQ(dlc_title_code(kTitle), std::string());
+    EXPECT_EQ(dlc_title_code(0x0001000500000000ull), std::string());
+    EXPECT_EQ(dlc_title_code(0x00010005735A2F45ull), std::string());  // a '/' in the code
+
+    // Too many contents: 513.
+    {
+        MemoryWad source(build_dlc_wad(513).file);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+    }
+    // A repeated content ID, or index.
+    {
+        MemoryWad source(build_dlc_wad(3).file);
+        EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+        const std::size_t tmd = static_cast<std::size_t>(metadata.layout.tmd_offset);
+        put32(source.bytes.data() + tmd + 0x1E4 + 2 * 36, 0x100);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        source.bytes = build_dlc_wad(3).file;
+        put16(source.bytes.data() + tmd + 0x1E4 + 2 * 36 + 4, 1);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // An unsupported content type.
+        source.bytes = build_dlc_wad(3).file;
+        put16(source.bytes.data() + tmd + 0x1E4 + 36 + 6, 0x0002);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // A content bigger than the WAD's data.
+        source.bytes = build_dlc_wad(3).file;
+        put64(source.bytes.data() + tmd + 0x1E4 + 2 * 36 + 8, 0x100000);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // No contents at all.
+        source.bytes = build_dlc_wad(3).file;
+        put16(source.bytes.data() + tmd + 0x1DE, 0);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // A TMD count past the TMD's own bytes.
+        source.bytes = build_dlc_wad(3).file;
+        put16(source.bytes.data() + tmd + 0x1DE, 4);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // Ticket and TMD for different titles.
+        source.bytes = build_dlc_wad(3).file;
+        source.bytes[static_cast<std::size_t>(metadata.layout.ticket_offset) + 0x1E3] ^= 1;
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+        // Cut short.
+        source.bytes = build_dlc_wad(3).file;
+        source.bytes.resize(source.bytes.size() - 64);
+        EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
+    }
+    // The install key check works on a DLC WAD's smallest content.
+    {
+        MemoryWad source(build_dlc_wad(3).file);
+        EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+        EXPECT_TRUE(verify_wad_title_key(source, metadata, kTitleKey, error));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -422,6 +543,7 @@ int main() {
     test_title_key_sources();
     test_install_key_without_banner();
     test_cache_and_preparation();
+    test_downloadable_content();
     if (g_failures == 0) std::cout << "wadfile tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

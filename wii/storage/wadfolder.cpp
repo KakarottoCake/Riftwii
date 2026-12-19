@@ -258,6 +258,13 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
             ++unreadable;
             continue;
         }
+        if (wad_is_dlc(metadata)) {
+            // Songs and other extras are no game of their own: no Home tile.
+            logf("WiiWare folder: %s is downloadable content for a game (%s), not a game: install it with Settings > "
+                 "Games > Manage emulated NAND > Install WAD files from sd:/wad.\n",
+                 path.c_str(), dlc_title_code(metadata.tmd.title_id).c_str());
+            continue;
+        }
         const ChannelClass kind = classify_channel(metadata.tmd.title_id);
         if (kind.kind == ChannelKind::None) continue;
         const std::uint64_t modified = modified_time(path);

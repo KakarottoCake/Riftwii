@@ -197,8 +197,9 @@ int gc_language_number(const GameSettings& game, const GcConsoleSettings& consol
     return -1;
 }
 
-bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_mode) {
-    return has_selected_packages || save_mode == "separate" || save_mode == "fresh" || save_mode == "emunand";
+bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_mode, bool has_installed_dlc) {
+    return has_selected_packages || has_installed_dlc || save_mode == "separate" || save_mode == "fresh" ||
+           save_mode == "emunand";
 }
 
 std::string effective_save_mode(const std::string& save_mode, const std::string& every_game) {

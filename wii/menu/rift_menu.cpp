@@ -49,6 +49,7 @@
 #include "libwiigui/gui.h"
 #include "transition.hpp"
 #include "textfile.hpp"
+#include "dlcinstall.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
 #include "gui_prompts.hpp"
@@ -5512,7 +5513,10 @@ static void RunUpdate(const std::string& latest)
 
 // Settings > Games > Manage emulated NAND > Install WAD files: every .wad in sd:/wad into the emulated NAND
 // the channels are listed from (wii/storage/wadinstall.hpp), asked first,
-// with a progress bar. True when any was installed (Home reads them again).
+// with a progress bar. A game's downloadable content (Rock Band's songs)
+// goes to the SD card's private/wii/data instead, where RiftWii serves it
+// to the game (wii/storage/dlcinstall.hpp). True when any channel was
+// installed (Home reads them again).
 static bool InstallWads()
 {
 	const std::vector<std::string> files = riftwii::wii::list_wad_files();
@@ -5520,22 +5524,41 @@ static bool InstallWads()
 		ShowPopup(tr("Install WAD files"), tr("No .wad files in the wad folder of the SD card."), tr("OK"));
 		return false;
 	}
-	const riftwii::wii::SharedNandLookup nand = riftwii::wii::look_up_channel_nand();
-	if (!nand.usable) {
+	// Only the small metadata is read here; a file that can't be read is
+	// left to the channel installer, which says why.
+	std::vector<bool> is_dlc(files.size(), false);
+	std::size_t dlc_count = 0;
+	for (std::size_t i = 0; i < files.size(); ++i) {
+		is_dlc[i] = riftwii::wii::wad_file_is_dlc(files[i]);
+		if (is_dlc[i]) ++dlc_count;
+	}
+	const std::size_t channel_count = files.size() - dlc_count;
+	const riftwii::wii::SharedNandLookup nand = channel_count != 0 ? riftwii::wii::look_up_channel_nand()
+		: riftwii::wii::SharedNandLookup();
+	if (channel_count != 0 && !nand.usable && dlc_count == 0) {
 		ShowPopup(tr("Install WAD files"), tr("The emulated NAND folder can't be used: {1}", {FlatCapped(nand.error, 120)}), tr("OK"));
 		return false;
 	}
 	// The SD card's emulated NAND, as for the wiiware folders: a channel
 	// folder on the USB drive can't take them (install_wad refuses it).
-	const std::string folder = riftwii::wii::wad_nand_folder(nand);
-	if (folder != nand.folder)
+	const std::string folder = nand.usable ? riftwii::wii::wad_nand_folder(nand) : std::string();
+	if (nand.usable && folder != nand.folder)
 		logf("Install WAD files: the emulated NAND for channels is %s, not on the SD card, so the WADs go to %s.\n",
 			nand.folder.c_str(), folder.c_str());
-	if (ShowPopup(tr("Install WAD files"), tr("Install {1} WAD file(s) into {2}? The Wii itself is not changed.", {std::to_string(files.size()), folder}),
-		    tr("Install"), tr("Cancel")) != 0) {
+	std::string question;
+	if (dlc_count == 0)
+		question = tr("Install {1} WAD file(s) into {2}? The Wii itself is not changed.", {std::to_string(files.size()), folder});
+	else if (channel_count == 0 || !nand.usable)
+		question = tr("Install {1} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.",
+			{std::to_string(dlc_count)});
+	else
+		question = tr("Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.",
+			{std::to_string(channel_count), folder, std::to_string(dlc_count)});
+	if (ShowPopup(tr("Install WAD files"), question, tr("Install"), tr("Cancel")) != 0) {
 		return false;
 	}
 	std::size_t installed = 0;
+	std::size_t dlc_installed = 0;
 	std::string failed;
 	for (std::size_t i = 0; i < files.size(); ++i) {
 		const std::string& path = files[i];
@@ -5554,17 +5577,27 @@ static bool InstallWads()
 			const riftwii::wii::CardWriteHold hold;
 			ResumeGui();
 			int shown = -1;
-			ok = riftwii::wii::install_wad(path, folder, nullptr, [&](double done) {
+			const auto progress = [&](double done) {
 				const int percent = static_cast<int>(done * 100);
 				if (percent == shown) return;
 				shown = percent;
 				HaltGui();
 				bar.Set(done);
 				ResumeGui();
-			}, code, error);
+			};
+			if (is_dlc[i]) {
+				ok = riftwii::wii::install_dlc_wad(path, nullptr, progress, code, error);
+			} else if (!nand.usable) {
+				ok = false;
+				error = "the emulated NAND folder can't be used: " + nand.error;
+			} else {
+				ok = riftwii::wii::install_wad(path, folder, nullptr, progress, code, error);
+			}
 			HaltGui();
 		}
-		if (ok) {
+		if (ok && is_dlc[i]) {
+			++dlc_installed;
+		} else if (ok) {
 			++installed;
 		} else {
 			logf("WADs: %s not installed: %s\n", path.c_str(), error.c_str());
@@ -5573,7 +5606,12 @@ static bool InstallWads()
 	}
 	// Nothing installed: only what was not, and where the reasons are.
 	std::string summary;
-	if (installed != 0) summary = tr("Installed {1} of {2}. They are on Home now.", {std::to_string(installed), std::to_string(files.size())});
+	if (installed != 0) summary = tr("Installed {1} of {2}. They are on Home now.", {std::to_string(installed), std::to_string(channel_count)});
+	if (dlc_installed != 0) {
+		if (!summary.empty()) summary += " ";
+		summary += tr("Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home.",
+			{std::to_string(dlc_installed)});
+	}
 	if (!failed.empty()) {
 		if (!summary.empty()) summary += " ";
 		summary += tr("Not installed: {1}. The reasons are in sd:/riftwii/session.log.", {FlatCapped(failed, 120)});
@@ -20267,7 +20305,8 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
-			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
+			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state),
+					!riftwii::wii::find_installed_dlc(state.game_id).empty())) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
 				// cIOS reload and F9 happen after the GUI exits; compilation

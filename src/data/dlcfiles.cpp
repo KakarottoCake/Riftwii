@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/dlcfiles.hpp"
 
+#include <algorithm>
+#include <cstdio>
+
 namespace riftwii {
 namespace {
 
@@ -99,6 +102,41 @@ bool choose_dlc_tmd(const std::vector<Fat32Entry>& files, const Fat32Entry*& out
         error = "holds several title metadata files (" + names + "): name the one to use title.tmd";
     }
     return false;
+}
+
+std::string dlc_content_file_name(std::uint16_t index, std::uint32_t id) {
+    char name[16];
+    if (index <= 999) {
+        std::snprintf(name, sizeof name, "%03u.bin", static_cast<unsigned>(index));
+    } else {
+        std::snprintf(name, sizeof name, "%08x.app", static_cast<unsigned>(id));
+    }
+    return name;
+}
+
+bool dlc_title_for_game(const std::string& game_id, const std::string& code) {
+    if (game_id.size() < 4 || code.size() != 4) return false;
+    return lower_ascii(game_id[0]) == lower_ascii(code[0]) && game_id[1] == code[1] && game_id[3] == code[3];
+}
+
+std::vector<std::string> installed_dlc_for_game(const std::string& game_id,
+                                                const std::vector<InstalledDlcFolder>& folders) {
+    std::vector<std::string> names;
+    for (const InstalledDlcFolder& folder : folders) {
+        if (!folder.is_directory || !folder.has_marker || !folder.has_tmd) continue;
+        if (!dlc_title_for_game(game_id, folder.name)) continue;
+        names.push_back(folder.name);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+InstalledDlcUse choose_installed_dlc_use(bool installed, const std::string& pack_dlc_dir, bool d2x_keeps_card) {
+    if (!installed) return InstalledDlcUse::None;
+    // A pack's <dlc> is what the player picked for this launch: it wins.
+    if (!pack_dlc_dir.empty()) return InstalledDlcUse::PackWins;
+    if (d2x_keeps_card) return InstalledDlcUse::CardTaken;
+    return InstalledDlcUse::Served;
 }
 
 }  // namespace riftwii

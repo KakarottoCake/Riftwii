@@ -175,6 +175,12 @@ struct BootOptions {
     // device). Empty: the game keeps its own. A folder that cannot be read
     // or holds no content stops the launch with a reason.
     std::string dlc_dir;
+    // Only these private/wii/data/<code> folders of dlc_dir are served
+    // (every one when empty): the game's own titles that Install WAD files
+    // put on the card (wii/storage/dlcinstall.hpp), served with no pack.
+    std::vector<std::string> dlc_titles;
+    // dlc_dir is that installed content, not a pack's (for the messages).
+    bool dlc_installed = false;
     // Riivolution's "file" device for the game (Pulsar's settings and
     // ghosts on the card): served by the resident runtime from the card's
     // root whenever the runtime is installed and the card is up after the

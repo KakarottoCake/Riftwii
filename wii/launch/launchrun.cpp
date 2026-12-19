@@ -4,9 +4,11 @@
 #include "launchsession.hpp"
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
+#include "dlcinstall.hpp"
 #include "progress.hpp"
 #include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
+#include "riftwii/dlcfiles.hpp"
 #include "riftwii/textlines.hpp"
 #include "riftwii/wfstitle.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -581,6 +583,46 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
     options.savegame_own = true;
 }
 
+// Downloadable content Install WAD files put on the card for this game
+// (wii/storage/dlcinstall.hpp): its whole title folders, looked for before
+// the launch's IOS reload, while the card is the menu's.
+static std::vector<std::string> InstalledDlcFor(const std::string& game_id, const LaunchSource& source) {
+    const std::string id = !game_id.empty() ? game_id : source.game.id;
+    if (source.game.gamecube || id.size() < 4) return {};
+    return find_installed_dlc(id);
+}
+
+// With no picked pack's <dlc>, the installed folders are served exactly as
+// a pack's <dlc external="/"> would serve them, limited to those folders.
+// A pack's own <dlc> wins. d2x's NAND emulation on the card leaves it no
+// room: the game then starts without them, as a pack could not have it.
+static void UseInstalledDlc(const Session& s, const std::vector<std::string>& installed, BootOptions& options) {
+    std::string names;
+    for (const std::string& name : installed) names += (names.empty() ? "" : ", ") + name;
+    const bool d2x_keeps_card = s.d2x_saves && !s.own_saves_on_usb;
+    switch (choose_installed_dlc_use(!installed.empty(), options.dlc_dir, d2x_keeps_card)) {
+    case InstalledDlcUse::None:
+        return;
+    case InstalledDlcUse::PackWins:
+        logf("DLC: the pack's folder %s is served; the content installed in %s (%s) is not used this time\n",
+             options.dlc_dir.c_str(), kInstalledDlcRoot, names.c_str());
+        return;
+    case InstalledDlcUse::CardTaken:
+        logf("DLC: the content installed in %s (%s) is not served: d2x's NAND emulation keeps the SD card to "
+             "itself while the game runs (pick another Saves choice for the game to use it)\n",
+             kInstalledDlcRoot, names.c_str());
+        return;
+    case InstalledDlcUse::Served:
+        break;
+    }
+    options.dlc_dir = "sd:/";
+    options.dlc_titles = installed;
+    options.dlc_installed = true;
+    options.install_resident = true;
+    logf("DLC: no picked pack has downloadable content, so the content installed in %s (%s) is served\n",
+         kInstalledDlcRoot, names.c_str());
+}
+
 bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& source,
                   const std::string& save_mode, const std::string& game_id,
                   const FileDeviceConfirmation& confirm_file_device) {
@@ -595,6 +637,11 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     // the runtime while the game runs.
     s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
                        !CurrentLaunchExtras().code_builds.empty();
+    const std::vector<std::string> installed_dlc = InstalledDlcFor(game_id, source);
+    if (!installed_dlc.empty()) {
+        s.sd_in_use = true;
+        s.sd_after_probe = true;
+    }
     if (!s.ensure_probe(error)) return false;
     if (mod.has_source_identity && !same_disc_identity(mod.source_identity, s.probe.header.identity())) {
         error = "disc changed since preflight; recompile the selected packages";
@@ -625,6 +672,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.savegame_clone = xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
+    UseInstalledDlc(s, installed_dlc, options);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
@@ -841,6 +889,11 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     SetOwnSaves(s, save_mode, game_id, shared_nand);
     s.sd_in_use = !packages.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     s.sd_after_probe = packages_need_sd(packages) || !CurrentLaunchExtras().code_builds.empty();
+    const std::vector<std::string> installed_dlc = InstalledDlcFor(game_id, source);
+    if (!installed_dlc.empty()) {
+        s.sd_in_use = true;
+        s.sd_after_probe = true;
+    }
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
     if (!compile_packages(packages, s.probe, s.partition, mod, error)) return false;
@@ -898,6 +951,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.savegame_dir=dir; options.savegame_clone=xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
+    UseInstalledDlc(s, installed_dlc, options);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);

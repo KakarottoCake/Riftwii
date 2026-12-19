@@ -232,7 +232,8 @@ if(BUILD_TESTING)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sharednandfind-test")
     add_test(NAME sharednandfind COMMAND sharednandfind_tests)
     set_tests_properties(sharednandfind PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sharednandfind-test")
-    add_executable(wadinstall_tests tests/wadinstall_tests.cpp wii/storage/wadinstall.cpp wii/storage/wadfolder.cpp)
+    add_executable(wadinstall_tests tests/wadinstall_tests.cpp wii/storage/wadinstall.cpp wii/storage/wadfolder.cpp
+        wii/storage/dlcinstall.cpp)
     target_include_directories(wadinstall_tests PRIVATE
         tests/movedchannels_mock tests/wii_mock wii/storage wii/core wii/menu wii/launch runtime)
     target_link_libraries(wadinstall_tests PRIVATE riftwii)
