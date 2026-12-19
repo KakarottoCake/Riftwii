@@ -469,6 +469,64 @@ not a full EEPROM, electrical link or phone simulation.
    on real hardware and a tested shutdown/reload path. Otherwise keep the
    experiment limited to the module's base.
 
+## Phase 2: a pretend phone and the translator
+
+**In Gecko, the Wii's real IOS58 went online through a pretend Android
+phone, both kinds, with nothing but the translator in between.** It thought
+it was talking to the Nintendo LAN adapter the whole time.
+
+### The pretend phone
+
+Gecko's `usb-lan` branch gained `--usb-phone <rndis|ncm> <trace>`: a phone
+with USB tethering on, either the RNDIS kind most Android phones offer or
+the CDC-NCM kind newer phones use, with made-up vendor and product numbers.
+Behind it sits the same small network (address, ARP, forwarding to the PC)
+as the pretend adapter. Plugged in on its own, IOS58 reads its descriptors
+and then leaves it alone, as expected: IOS only drives the AX88772.
+
+### The translator
+
+`runtime/phonenet/` is the translator, in freestanding C with no heap and
+no library calls, so the same file can later go into an IOS module. To the
+Wii it answers like an AX88772: the 113 setup requests from phase 1, its
+register, EEPROM and PHY replies, link reports and the chip's frame
+framing. Underneath it speaks RNDIS (initialise, query, packet filter,
+keepalive, message framing) or NCM (NTH16/NDP16 blocks) to the phone. The
+USB side is one callback, so host tests, Gecko and a future IOS module all
+drive the same code. The caller owns its memory (`phone_size()` bytes).
+
+- Size, built for the Starlet (`arm-none-eabi-gcc -Os -mthumb`): **3,607
+  bytes of code, no data**.
+- `tests/phonenet_tests.cpp` replays the 113 requests and round-trips
+  frames both ways for both phone kinds, including frames split across
+  transfers, several in one transfer, bad lengths, link changes and a
+  phone that answers late or not at all.
+
+### What Gecko showed
+
+With `--usb-phone-via-translator <rndis|ncm>` the Wii sees an AX88772
+whose every request is handled by the C translator, which talks to the
+pretend phone. The phase-1 probe (wired profile, IOS58 revision 6176,
+read-only NAND), for each kind of phone:
+
+| | RNDIS phone | NCM phone |
+| --- | --- | --- |
+| Setup requests IOS sent | 113 | 113 |
+| Wired, address assigned | yes, link 3 | yes, link 3 |
+| TCP connection to the PC | connected | connected |
+| Test message there and back | 4 bytes each way, "pong" | 4 bytes each way, "pong" |
+
+This is Gecko, not a Wii: a real phone's quirks (Android's RNDIS host
+checks, power, reconnects) and real-hardware timing are still untested.
+
+### Next
+
+1. Capture a real phone of each kind (descriptor dumps, phase 0's scan)
+   and check the pretend phones against them.
+2. Put the translator in an IOS module on one d2x base and test it on a
+   Wii with a real phone: address, a ping, then a netplay game.
+3. Live patching (above) only after that works.
+
 ## Original rough effort estimates
 
 Estimates for one developer, one Wii revision and one phone, not a release
