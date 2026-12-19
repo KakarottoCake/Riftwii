@@ -57,7 +57,8 @@ ReportOutcome SendProblemReport(const std::string& reason);
 // Test build only (autorun "pastetest"): sends one line of made-up text to
 // each paste site through the Wii's own TLS and HTTP code and logs what each
 // answered, so a site that changed shows up without anyone's report.
-void TestPasteSites();
+// True when every site took the text.
+bool TestPasteSites();
 #endif
 
 }  // namespace riftwii::wii

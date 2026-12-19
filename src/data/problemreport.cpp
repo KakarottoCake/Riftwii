@@ -22,25 +22,49 @@ std::string printable(std::string text) {
     return text;
 }
 
-// The quoted text after `key` in a server's answer, quoted with " or ' and
+bool json_space(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+// Where the value of `name` (written with its quotes, "id" or 'error')
+// starts: after the name, any spaces, the colon and any spaces. npos when
+// the name isn't there or no colon follows it.
+std::size_t json_value_at(const std::string& text, const std::string& name) {
+    std::size_t at = text.find(name);
+    if (at == std::string::npos) return at;
+    at += name.size();
+    while (at < text.size() && json_space(text[at])) ++at;
+    if (at >= text.size() || text[at] != ':') return std::string::npos;
+    ++at;
+    while (at < text.size() && json_space(text[at])) ++at;
+    return at;
+}
+
+// The quoted value of `name` in a server's answer, quoted with " or ' and
 // perhaps escaped once (\"), at most 80 characters, printable ASCII only;
-// empty when there is none. Not a JSON parser: it only has to find a
-// reason to show, and never reads past the answer.
-std::string json_string_after(const std::string& text, const std::string& key) {
-    std::size_t at = text.find(key);
+// empty when there is none. `escaped` says whether the value held an
+// escape. Not a JSON parser: it only has to find a reason to show or a
+// paste's id, and never reads past the answer.
+std::string json_string_after(const std::string& text, const std::string& name, bool* escaped = nullptr) {
+    if (escaped) *escaped = false;
+    std::size_t at = json_value_at(text, name);
     if (at == std::string::npos) return std::string();
-    at += key.size();
-    while (at < text.size() && (text[at] == ' ' || text[at] == '\\')) ++at;
+    // A value inside a string that was itself quoted opens with \" (dpaste.com's
+    // 413: "{'request': ..., 'error': \"Can't post ...\"}"); only then does \"
+    // close it.
+    const bool opened_escaped = at + 1 < text.size() && text[at] == '\\';
+    if (opened_escaped) ++at;
     if (at >= text.size() || (text[at] != '"' && text[at] != '\'')) return std::string();
     const char quote = text[at++];
     std::string value;
     while (at < text.size() && value.size() < 80) {
         const char c = text[at];
-        if (c == quote) break;
-        // \" closes a value that was opened as \"; any other escape keeps
-        // the character after it.
+        if (c == quote && !opened_escaped) break;
+        // An escape keeps the character after it, unless it is the escaped
+        // quote that closes an escaped value.
         if (c == '\\' && at + 1 < text.size()) {
-            if (text[at + 1] == quote) break;
+            if (opened_escaped && text[at + 1] == quote) break;
+            if (escaped) *escaped = true;
             value += text[at + 1];
             at += 2;
             continue;
@@ -53,7 +77,7 @@ std::string json_string_after(const std::string& text, const std::string& key) {
 
 // Why a server refused, from a JSON answer: its "error" or "message" text.
 std::string json_reason(const std::string& text) {
-    for (const char* key : {"'error':", "\"error\":", "\"message\":"}) {
+    for (const char* key : {"'error'", "\"error\"", "\"message\""}) {
         const std::string reason = json_string_after(text, key);
         if (!reason.empty()) return reason;
     }
@@ -385,8 +409,17 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
     partial = status == 206;
     const std::string text = trim(answer);
     // dpaste.com answers 201, paste.c-net.org 200; both with the link alone.
+    // The link must be a page on the site that was sent the report
+    // (https://<site>/<name>, the name letters, digits, - or _): the answer
+    // goes on screen and into the QR code a phone opens, and a TLS
+    // connection only proves who answered, not where its link leads.
     const bool stored = status == 200 || status == 201 || status == 206;
-    if (stored && text.compare(0, 8, "https://") == 0 && text.find_first_of(" \t\r\n") == std::string::npos) {
+    const std::string origin = "https://" + site + "/";
+    if (stored && text.size() > origin.size() && text.size() <= origin.size() + 64 &&
+        text.compare(0, origin.size(), origin) == 0 &&
+        std::all_of(text.begin() + static_cast<std::ptrdiff_t>(origin.size()), text.end(), [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_';
+        })) {
         link = text;
         return true;
     }
@@ -433,9 +466,13 @@ bool mclogs_link(int status, const std::string& answer, std::string& link, std::
     // The link is built from the id, checked to be letters and digits, rather
     // than taken from the answer, so nothing else can end up on screen or in
     // the QR code.
-    if (status == 200 && text.find("\"success\":true") != std::string::npos) {
-        const std::string id = json_string_after(text, "\"id\":");
-        const bool plain = !id.empty() && id.size() <= 32 &&
+    const std::size_t success = json_value_at(text, "\"success\"");
+    if (status == 200 && success != std::string::npos && text.compare(success, 4, "true") == 0) {
+        bool escaped = false;
+        const std::string id = json_string_after(text, "\"id\"", &escaped);
+        // An id written with escapes (\u0048) is refused rather than half
+        // decoded into another paste's link.
+        const bool plain = !escaped && !id.empty() && id.size() <= 32 &&
                            std::all_of(id.begin(), id.end(), [](char c) {
                                return std::isalnum(static_cast<unsigned char>(c)) != 0;
                            });

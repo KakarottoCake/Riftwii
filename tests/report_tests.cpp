@@ -200,10 +200,10 @@ int main() {
     {
         std::string link, error;
         bool partial = true;
-        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, partial, error));
+        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, partial, error, "paste.rs"));
         EXPECT_EQ(link, "https://paste.rs/AbCd");
         EXPECT_FALSE(partial);
-        EXPECT_TRUE(paste_link(206, "https://paste.rs/Xy", link, partial, error));
+        EXPECT_TRUE(paste_link(206, "https://paste.rs/Xy", link, partial, error, "paste.rs"));
         EXPECT_TRUE(partial);
         EXPECT_FALSE(paste_link(429, "", link, partial, error));
         EXPECT_TRUE(has(error, "busy"));
@@ -249,6 +249,19 @@ int main() {
         EXPECT_EQ(error, "dpaste.com answered 500: cut");
         EXPECT_FALSE(paste_link(500, "{\"error\": \"a\x07" "b\"}", link, partial, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: ab");
+        // An escaped quote inside a plainly quoted reason stays in it.
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"say \\\"hi\\\" now\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: say \"hi\" now");
+        EXPECT_FALSE(paste_link(500, "{\"message\" :  \"spaced\"}", link, partial, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: spaced");
+        // The link must be a page on the site that took the report.
+        link.clear();
+        EXPECT_FALSE(paste_link(200, "https://elsewhere.example/x", link, partial, error, "paste.c-net.org"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com.evil.example/x", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/a/../b", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/" + std::string(65, 'a'), link, partial, error, "dpaste.com"));
+        EXPECT_TRUE(link.empty());
         // A long reason is cut to 80 characters.
         EXPECT_FALSE(paste_link(500, "{\"error\": \"" + std::string(200, 'x') + "\"}", link, partial, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: " + std::string(80, 'x'));
@@ -262,7 +275,15 @@ int main() {
                                 "\"url\":\"https://mclo.gs/Bg55HEY\",\"raw\":\"https://api.mclo.gs/1/raw/Bg55HEY\"}",
                                 link, error));
         EXPECT_EQ(link, "https://mclo.gs/Bg55HEY");
+        // The same answer with spaces around the colons.
         link.clear();
+        EXPECT_TRUE(mclogs_link(200, "{ \"success\" : true, \"id\" : \"Bg55HEY\" }", link, error));
+        EXPECT_EQ(link, "https://mclo.gs/Bg55HEY");
+        // An id with an escape is refused, not half decoded.
+        link.clear();
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"Bg55\\u0048EY\"}", link, error));
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":false,\"id\":\"Bg55HEY\"}", link, error));
+        EXPECT_TRUE(link.empty());
         EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"../evil\"}", link, error));
         EXPECT_TRUE(link.empty());
         EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"\"}", link, error));
