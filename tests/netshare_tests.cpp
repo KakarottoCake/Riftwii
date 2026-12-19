@@ -1233,6 +1233,11 @@ void smb_signing() {
         EXPECT(client.connect_failure() == ConnectFailure::Signing);
         EXPECT(server.tree_connects == 0);
         EXPECT(client.signing_failed());
+        // A later attempt that fails on its settings is not a signing one.
+        Address bad = address;
+        bad.share = "a/b";
+        EXPECT(!client.connect(bad, error) && error == "invalid share settings");
+        EXPECT(!client.signing_failed());
     }
     // And the unsigned final reply too.
     {

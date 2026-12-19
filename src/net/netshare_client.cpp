@@ -601,6 +601,9 @@ bool Client::connect(const Address& address, std::string& error) {
         error = "not enough memory for a share connection";
         return false;
     }
+    // The last attempt's signing failure is for that attempt only: clear
+    // it before anything here can fail, settings included.
+    state_->exchange.signing_failure = SigningFailure::None;
     // Address is public for the launch side. Validate even callers that did
     // not obtain it from parse_address; do not round-trip through a log URL.
     // The host must come back from the parser unchanged ("server/extra"
