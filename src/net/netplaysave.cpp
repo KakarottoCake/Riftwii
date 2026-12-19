@@ -49,10 +49,15 @@ const char* order_problem(std::string_view last, bool have_last, bool last_folde
     return "is in a folder the save doesn't list first";
 }
 
+// The message names at most kNetSavePathBytes of the path, so a long
+// invalid one (the writer checks paths only here) can't grow it: like every
+// other message, it stays a small allocation of known size.
 std::string named(const char* what, std::string_view path, const char* problem) {
+    const bool cut = path.size() > kNetSavePathBytes;
     std::string text = what;
     text += " \"";
-    text.append(path.data(), path.size());
+    text.append(path.data(), cut ? kNetSavePathBytes : path.size());
+    if (cut) text += "...";
     text += "\" ";
     text += problem;
     text += '.';
