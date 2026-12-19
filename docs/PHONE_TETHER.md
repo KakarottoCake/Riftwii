@@ -217,11 +217,10 @@ and [ports and listing](https://github.com/wiidev/d2x-cios/blob/33ad1ee/source/e
 ### 5. What can be tested without a Wii?
 
 Neither inspected emulator has a ready-made tethered phone. Our Gecko
-test fork runs IOS on an emulated Starlet, but
-its high-speed USB schedule sends transfers to a simulated storage drive.
-Its older controller model is incomplete. A new scripted USB device could
-first play the adapter and record IOS requests, then play the phone. That
-would test more of the real IOS path than Dolphin, but is separate work.
+test fork runs IOS on an emulated Starlet. Its high-speed USB controller
+originally supported a simulated drive. The `usb-lan` experiment below
+adds an alternative Ethernet adapter, not a phone. Its older USB controller
+model is still incomplete.
 Source: Gecko's `crates/gecko/src/hollywood/starlet/`, see
 `lle/modules/ehci/{schedule,drive,storage}.rs`, `lle/modules/usb.rs` and
 `hle/usb.rs`.
@@ -239,7 +238,238 @@ Sources: Dolphin [scanner](https://github.com/dolphin-emu/dolphin/blob/master/So
 [emulated devices](https://github.com/dolphin-emu/dolphin/tree/master/Source/Core/Core/IOS/USB/Emulated)
 and [RiftWii hardware limits](USB_HARDWARE_TEST.md).
 
-## Recommended order and rough effort
+## Live patching instead of a cIOS module
+
+**Don't rely on a live patch for the phone driver yet.** Changing one
+decision in running code is not the same as safely starting and stopping a
+second driver. A live change could cover the normal IOS58 menu without an
+install. For a first phone prototype, use a module with its own memory and
+worker on one known d2x base, if it can reach the wired driver. Neither
+route automatically connects every game. No IOS change was made here.
+
+### What survives a launch
+
+With hardware access available, [the NAND helper](../wii/launch/nandpermissions.cpp)
+waits for MEM2 protection to turn off, looks for the shape of the check
+and verifies the original word again before changing it. The fast search
+uses the cached view, discarding stale IOS lines without writing them back.
+The change goes through the uncached view in one aligned word so adjacent
+bytes survive. It reads back the result and restores protection. A checked
+record keeps the old and new values. The last user closes the change; a
+different IOS or an unexpected instruction is not permission to restore
+old code over it. The cached match is tied to slot, revision and contents.
+
+[The channel helper](../channel/common/keepaccess.c) instead recognizes a
+short sequence in the current title service and changes its decision for
+the next launch, preserving neighboring bytes and restoring protection.
+It does **not** copy code into the next IOS or keep USB handles alive.
+[RiftWii's reload helper](../wii/launch/ios_reload.cpp) closes NAND changes
+and clears the saved match before a real reload, even a forced reload of
+the same slot. `AlreadyRunning` is not a reload. After any actual restart,
+check the running version, revision and access again; never reuse addresses,
+queues, pending transfers or saved words from the old instance.
+
+| Transition | Consequence for a temporary driver |
+| --- | --- |
+| [Menu startup and return](../wii/launch/menuios.cpp) | Start after the final choice of 58 or a configured/session slot, before networking. A fresh restart, switching slots or returning to 58 needs a new instance. Check the actual result after retries. |
+| [Launch selection](../wii/launch/launchrun.cpp) | Non-disc launches and discs on the menu cIOS or an already selected launch cIOS normally keep it. Getting to the image's slot may itself reload IOS. Reconnect there, not just in the menu. |
+| [Wii disc handoff](../wii/launch/boot.cpp) | Otherwise `boot_after_unmount` asks for the disc's IOS. A real change loses the driver; already running or an allowed missing-IOS fallback keeps the old instance. A reported version in game memory is not evidence of a reload. |
+| Exceptions in `boot.cpp` | Resident SD normally keeps the working driver; `sd_launch_ios=game`, automatic IOS57 selection and keyboard requirements can favor the game's IOS. Code builds on 58/cIOS and a supported active GameCube adapter can independently keep IOS unless the keyboard rule applies. RVZ and virtual SD also preserve it. |
+| GameCube, channels and later reloads | GameCube keeps the menu IOS for SD or the launch d2x for USB. Copied-NAND channel retries can switch slots or force a reload. An app or game that successfully reloads after handoff loses the change with nobody left to reapply it. A blocked reload is different. |
+
+Even on a kept IOS the menu shuts down networking. A driver would have to
+survive closing and reopening the connection without relying on the loader's
+heap or on its threads still running. Shut down outstanding work before an
+intentional reload. If the wired service has already decided no adapter is
+present by the time RiftWii gets control, a late change also needs a tested
+way to request a fresh scan.
+
+### Why writing bytes isn't enough
+
+- **Ownership.** Blank space in IOS's part of MEM2 could be a future stack,
+  heap allocation or transfer buffer. An IOS heap allocation has an owner
+  and lifetime but is not necessarily usable for instructions. A reservation
+  on the game side must survive the loader's departure, game memory clears
+  and other resident code. None proves a usable Starlet mapping. No safe
+  unused region has been established.
+- **Execution.** A branch from a running function would execute in that
+  thread's context, not create a new service. ARM versus Thumb state,
+  instruction boundaries, return behavior, register preservation and other
+  threads already executing there all matter. The ARM memory manager maps
+  virtual addresses and checks domains and page access under the current
+  privilege level. PowerPC access to physical memory does not grant those
+  rights. Don't assume a modern per-page execute-disable bit on ARMv5.
+- **Visibility.** The ARM926 has separate instruction and data caches. An
+  uncached PowerPC readback proves only what reached memory. A dirty ARM
+  data line can overwrite it; instructions already fetched can still run.
+  A miss or later eviction may expose a change, with no guaranteed delay.
+  Reliable publication and rollback require coordinated Starlet-side cache
+  maintenance and instruction-stream synchronization while users are stopped.
+  Gecko's `arm/cp15.rs` tracks translations and special cache operations,
+  not a hardware timing guarantee. A successful emulator run cannot settle this.
+- **Waiting.** IOS processes use resource managers, message queues and
+  system calls. A USB request must be allowed from that process. Waiting in
+  the very thread needed to dispatch its completion can hang all USB traffic.
+  Use an independent worker with a bounded stack, buffers, asynchronous
+  completions, timeouts and cancellation. Drain it before freeing anything.
+
+Sources: [Starlet](https://wiibrew.org/wiki/Hardware/Starlet), Arm's
+[ARM926EJ-S manual, chapters 3–4](https://developer.arm.com/documentation/ddi0198/latest/),
+[IOS processes and resource managers](https://wiibrew.org/wiki/IOS) and
+[thread, queue and asynchronous calls](https://wiibrew.org/wiki/IOS/Syscalls).
+
+### Which boundary to investigate
+
+At USB level the replacement must cover discovery and insertion waits,
+open, configuration, control, interrupt and both bulk directions, including
+close, cancellation and unplug. Faking a product ID alone misses all the
+work after enumeration. At Ethernet level it could instead supply send,
+receive, address and link changes, but only if the network service starts
+without its usual USB device. Preserve ownership of queued frames and the
+driver's completion order. Neither boundary is identified by a bus capture.
+
+For each slot **and base revision**, compare a wired boot with an unwired
+one. Establish which service owns each operation, when it starts, whether
+it passes a direct host handle and which thread completes it. A shape match
+would need independent checks of the surrounding behavior and exactly one
+match on every supported build. Refuse unknown or ambiguous builds. Keep
+only clean-room descriptions and synthetic tests, never IOS excerpts,
+dumps or fixed addresses from one console.
+
+### What Gecko showed
+
+**IOS58 revision 6176 talks to `0b95:7720` over high-speed USB when a
+wired profile is selected.** With Wi-Fi selected it still enumerated the
+device, assigned address 1, selected configuration 1, reread descriptors
+and suspended port 0. No ASIX requests followed. The baseline got an
+address, but the network service reported status 5 (Wi-Fi up). That was
+not a wired lease.
+
+Gecko `usb-lan`, based on `03f651f89b90`, adds `--usb-lan <new-trace-file>`
+to tinyapp. It is off by default and shares port 0 with `--usb-drive`, so
+choose one. Use `--wii --dol <probe> --starlet-lle --nand-read-only` with
+the usual private console paths and a fresh `--sdcard` folder. Do not infer
+IOS from direct boot: `crates/gecko/src/wii.rs` initializes the reported
+version to 56. The small local test program explicitly reloaded 58 and
+recorded the result, revision and network status on SD. This was not a
+RiftWii game launch.
+
+The network settings service (`/dev/net/ncd/manage`) initially returned
+`-6` on open. After startup, setting a temporary configuration returned
+transport success but service status `-3`, even with the wireless lock.
+Reading it back still showed Wi-Fi. Instead the test wrote a **synthetic**
+7,004-byte `/shared2/sys/net/02/config.dat` through the emulated filesystem
+before reloading 58. Version 8, interface 2, timeout 30, first profile flags
+`a7` (wired, automatic address and DNS, tested, selected), other profiles
+empty. Readback confirmed wired selection. This tests that combination,
+not which individual flags are essential or whether a connection test passed.
+
+`--nand-read-only` opens the image without write access and keeps changed
+pages in memory (`lle.rs`, `lle/nand.rs`). They survive the IOS reload but
+not process exit. No private image was copied or changed. For persistence,
+a separate private writable copy kept outside the repositories and away from the original console files
+could be passed as `--nand` without that flag; never do this to the original.
+
+The wired run resumed the port and reread device and configuration
+descriptors. The successful run had **113 setup requests**: 13 standard
+(five device descriptors, three short and three full configuration reads,
+set address and set configuration) and 100 vendor requests. In the table,
+`c0` reads and `40` writes. Values are hex. IOS ran the first five rows
+twice, then the last two once each. No request stalled.
+
+| Requests in order | What IOS asked for |
+| --- | --- |
+| `c0 0b` × 22, `c0 19`, `40 22` | Two bytes per EEPROM word `0000` through `0015`, PHY ID, then select `0001`. |
+| `40 20` × 5, `40 10` | Reset values `0040 0000 0028 0008 0028`, then receive off `0000`. |
+| `40 06`, `c0 09`, `c0 07` × 2, `40 08` × 2 | Software management, status, PHY `0010` registers 2 and 0; write `05e1` to 4 and `3300` to 0. |
+| `c0 1c`, `40 1d`, `40 1b`, `40 12`, `40 14` | Read monitor, set `0002`, medium `0336`, spacing `0c15` index `000e`, write six address bytes. |
+| `c0 07` × 3, `40 0a`, `c0 09`, `40 10` | Read PHY registers 0, 1, 4; hardware management, status, receive `0398`. |
+| `c0 0f`, `40 16` | Read receive mode, write eight multicast-filter bytes. |
+| `c0 13` × 2, `c0 0f`, `40 16` | After three interrupt reports, read the six-byte address twice, read receive mode and write the multicast filter again. |
+
+One eight-byte status reply with the link bit set did not get as far as
+bulk traffic. The working model makes `a1 01 01 00 00 00 00 00` available
+every 128 ms of emulated time (interrupt interval 11). Both the prefix and
+repetition changed, so this does not establish which was necessary. Excerpts
+from the trace file:
+
+```text
+setup c0 0b value=0015 index=0000 length=2 ok
+setup c0 19 value=0000 index=0000 length=2 ok
+setup 40 22 value=0001 index=0000 length=0 ok
+...
+setup 40 10 value=0398 index=0000 length=0 ok
+...
+interrupt IN link up 8 bytes
+...
+bulk OUT 346 bytes frames=Some(1) pending=0
+bulk IN 346/16384 bytes
+bulk IN waiting
+bulk OUT 346 bytes frames=Some(1) pending=0
+bulk IN 346/16384 bytes
+bulk IN waiting
+bulk OUT 46 bytes frames=Some(1) pending=0
+```
+
+The probe's own log on the SD card independently confirmed the result:
+
+```text
+bytes written 7004
+reload 0
+IOS 58
+revision 6176
+NCD get 0
+get result 0
+wired selected 1
+starting DHCP 1
+if_config 0
+address assigned 1
+link query 0
+link 3
+```
+
+**Link 3 means wired.** The address request succeeded and the trace shows
+both transmit and receive. The first two exchanges are consistent with
+DHCP; lengths alone would not prove it. This is not a ping, a game login,
+a real adapter capture or a demonstration of phone tethering. A later
+61-byte transmission exposed an assumption that every odd frame has a
+padding byte. The model now aligns consecutive frames but accepts an odd
+final frame at the end of a short transfer. The repeat with
+the final Gecko build showed `bulk OUT 61 bytes frames=Some(1) pending=0`,
+then a 64-byte reply, with the same 113 control requests and wired status.
+All 17 Gecko library tests passed. Synthetic tests cover
+split headers and bodies, malformed lengths, register writes, reset, link
+reports and two ARP requests in one transfer.
+
+The adapter reuses Gecko's Wi-Fi DHCP, ARP and host socket forwarding in
+`lle/modules/sdio/wifi/network.rs`. `ehci/lan.rs` handles the USB wrapper;
+`ehci/schedule.rs` handles interrupt queue heads and leaves empty reads
+pending. Only bus requests, lengths and summaries are needed, not packet
+contents. The older controller in `lle/modules/usb.rs` was not involved.
+The trace proves a client used the chip; it cannot name an internal IOS
+open path. See [NCD calls](https://wiibrew.org/wiki//dev/net/ncd/manage),
+[profile and status fields](https://github.com/dolphin-emu/dolphin/blob/8d2ad1a662472955497e5bb79d7b9ec6999e1f0d/Source/Core/Core/IOS/Network/NCD/WiiNetConfig.h)
+and the protocol sources in section 1, including the
+[status layout](https://github.com/torvalds/linux/blob/v6.12/drivers/net/usb/asix.h).
+The adapter is a behavioral model,
+not a full EEPROM, electrical link or phone simulation.
+
+### Revised order
+
+1. Repeat the wired capture on hardware, then on the intended d2x base.
+   Compare a real lease and local exchange, unplug and reconnect, not just
+   a descriptor or link notification. Collect the phone scans in parallel.
+2. Identify the actual service boundary and test a reversible link change
+   with a separate worker. Stop if the worker cannot own the buffers or
+   receive completions without blocking the USB service.
+3. Implement one observed phone protocol and replay the captured adapter
+   transactions on one base. Require two-way traffic, bounded disconnects
+   and concurrent disk reads before the launch matrix.
+4. Reconsider stock IOS58 only with an owned mapping, safe synchronization
+   on real hardware and a tested shutdown/reload path. Otherwise keep the
+   experiment limited to the module's base.
+
+## Original rough effort estimates
 
 Estimates for one developer, one Wii revision and one phone, not a release
 schedule. Work on the first two checks before committing to a driver.
