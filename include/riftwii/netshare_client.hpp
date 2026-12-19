@@ -53,6 +53,10 @@ struct StreamHandle {
     Protocol protocol = Protocol::Smb2;
     std::int32_t socket = -1;
     std::uint64_t size = 0;
+    // The file's version when it was opened for the game (Entry's): checked
+    // against the loader's own stat with same_file before the hand-off.
+    std::uint64_t write_time = 0;
+    std::uint64_t change_time = 0;
     // The biggest READ the runtime may send: a multiple of 512, at most
     // 64 KiB, and for SMB no more than the server's MaxReadSize.
     std::uint32_t max_read = 0x10000;
@@ -72,6 +76,10 @@ struct StreamHandle {
     std::uint32_t gid = 0;
     std::vector<std::uint8_t> file_handle;
 };
+
+inline bool same_file(const Entry& opened, const StreamHandle& now) {
+    return same_file(opened, now.size, now.write_time, now.change_time);
+}
 
 // Owns the protocol contexts, borrows the transport. Use each instance on
 // one thread only. Up to four clients can be connected at once.

@@ -59,7 +59,24 @@ struct Entry {
     std::string name;
     std::uint64_t size = 0;
     bool is_folder = false;
+    // Which version of the file this is, from a stat (0 in listings): SMB's
+    // LastWriteTime and ChangeTime from the CREATE reply (FILETIMEs), NFS's
+    // time_modify seconds in write_time (change_time 0).
+    std::uint64_t write_time = 0;
+    std::uint64_t change_time = 0;
 };
+
+// Whether a file stat'ed again, or opened for the game, is still the one
+// first stat'ed as `opened`: the same size and times. A share names files
+// only by path, so a same-size file put in its place since would otherwise
+// be read with the first one's offsets.
+inline bool same_file(const Entry& opened, std::uint64_t size, std::uint64_t write_time,
+                      std::uint64_t change_time) {
+    return opened.size == size && opened.write_time == write_time && opened.change_time == change_time;
+}
+inline bool same_file(const Entry& opened, const Entry& now) {
+    return same_file(opened, now.size, now.write_time, now.change_time);
+}
 
 // Rejects an oversized listing before walking it. Servers and test shares
 // use the same checks; names are never normalized into a different name.

@@ -909,6 +909,10 @@ bool Client::stat(const std::string& relative, Entry& out, std::string& error) {
         }
         entry.size = little64(attributes + 40);
         entry.is_folder = (flags & 0x10) != 0;
+        // The CREATE reply's LastWriteTime and ChangeTime: the file's
+        // version, checked again before the game is given the file.
+        entry.write_time = little64(attributes + 16);
+        entry.change_time = little64(attributes + 24);
     } else {
         unfs4_attr attributes{};
         if (unfs4_stat(state.nfs, path.c_str(), &attributes) != 0 ||
@@ -918,6 +922,7 @@ bool Client::stat(const std::string& relative, Entry& out, std::string& error) {
         }
         entry.size = attributes.size;
         entry.is_folder = attributes.type == NF4DIR;
+        entry.write_time = static_cast<std::uint64_t>(attributes.mtime);  // time_modify's seconds
     }
     const auto slash = relative.find_last_of('/');
     entry.name = slash == std::string::npos ? relative : relative.substr(slash + 1);
@@ -996,6 +1001,8 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     }
     out.protocol = state.address.protocol;
     out.size = entry.size;
+    out.write_time = entry.write_time;
+    out.change_time = entry.change_time;
     out.max_read = state.max_read;
     if (state.smb) {
         // usmb2 counts message IDs itself and keeps the session ID as the
