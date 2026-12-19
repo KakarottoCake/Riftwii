@@ -73,34 +73,59 @@ enum {
 #define RTNET_SIGN_REQUEST 0u   /* `where` is a READ request's SMB2 header, `n` its bytes: sign it */
 #define RTNET_SIGN_RECEIVED 1u  /* `n` bytes landed at `where`, not yet counted: 0, or an error */
 
-/* Whether a BAT whose upper word is `upper` is on and maps `address`:
- * its block (128 KiB << the BL bits set) starts at the BEPI. The signing
- * code runs from MEM2, which a 2009+ SDK maps for data only (rtnet.c). */
+/* Whether a BAT whose upper word is `upper` is on and maps every address
+ * from `first` to `last`: its block (128 KiB << the BL bits set) starts at
+ * the BEPI, and one block is contiguous, so its two ends are enough. The
+ * signing code runs from MEM2, which a 2009+ SDK maps for data only
+ * (rtnet.c). rtnet_bat_covers_span takes `span`, `first` ^ `last`, as the
+ * loader works it out for the runtime (rtnet_conn's sign_span); `differ`
+ * is the bits above 128 KiB where `first` is not the BEPI or `last` is not
+ * `first`, and each may only be one the BL bits cover. Written this way
+ * round because the RVZ runtime's MEM1 cap is tight. */
+static inline int rtnet_bat_covers_span(uint32_t upper, uint32_t first, uint32_t span) {
+    const uint32_t differ = ((first ^ upper) | span) >> 17;
+    return (upper & 2u) != 0 && (differ & ~((upper >> 2) & 0x7FFu)) == 0;
+}
+
+static inline int rtnet_bat_covers_range(uint32_t upper, uint32_t first, uint32_t last) {
+    return rtnet_bat_covers_span(upper, first, first ^ last);
+}
+
+/* The same for one address. */
 static inline int rtnet_bat_covers(uint32_t upper, uint32_t address) {
-    const uint32_t block = ((upper & 0x1FFCu) << 15) | 0x1FFFFu;
-    return (upper & 2u) != 0 && ((address ^ upper) & ~block) == 0;
+    return rtnet_bat_covers_span(upper, address, 0);
 }
 
 /* What rtnet.c's rtnet_sign_code_mapped does before a signed READ, for
  * the host tests: from the upper words of IBAT4, IBAT7, DBAT4 and DBAT7
- * (BATs 4 to 7 exist: HID4[SBE] is set), 0 when an IBAT maps the code at
- * `code` already (it is on with its DBAT's upper word, so it maps the same
- * block), 4 or 7 when that IBAT is off and gets its DBAT's words, -1 when
- * the READ is refused (an IBAT on with anything else). The pair whose DBAT maps the code decides,
- * BAT4 first: Resident Evil 4's 52 MiB layout maps MEM2's first 32 MiB
- * with BAT4 and its top with BAT7, both for code; a 2009+ SDK game's
- * start-up clears the IBATs. */
-static inline int rtnet_sign_bat_plan(uint32_t ibat4, uint32_t ibat7, uint32_t dbat4, uint32_t dbat7,
-                                      uint32_t code) {
+ * (BATs 4 to 7 exist: HID4[SBE] is set), 0 when an IBAT maps the code
+ * from its first instruction `first` to its last word `last` already (it
+ * is on with its DBAT's upper word, so it maps the same block), 4 or 7
+ * when that IBAT is off and gets its DBAT's words, -1 when the READ is
+ * refused (an IBAT on with anything else, or no one DBAT's block holds
+ * the whole code). The pair whose DBAT maps the code decides, BAT4 first:
+ * Resident Evil 4's 52 MiB layout maps MEM2's first 32 MiB with BAT4 and
+ * its top with BAT7, both for code; a 2009+ SDK game's start-up clears
+ * the IBATs. Code that runs past the end of its block is refused, even
+ * where another BAT maps what follows: in no SDK layout do BAT4's and
+ * BAT7's blocks meet (BAT6 is between them, or BAT7 is off). */
+static inline int rtnet_sign_range_plan(uint32_t ibat4, uint32_t ibat7, uint32_t dbat4, uint32_t dbat7,
+                                        uint32_t first, uint32_t last) {
     uint32_t ibat = ibat4;
     int n = 4;
-    if (!rtnet_bat_covers(dbat4, code)) {
-        if (!rtnet_bat_covers(dbat7, code)) return -1;
+    if (!rtnet_bat_covers_range(dbat4, first, last)) {
+        if (!rtnet_bat_covers_range(dbat7, first, last)) return -1;
         ibat = ibat7;
         n = 7;
     }
     if ((ibat & 2u) == 0) return n;
     return ibat == (n == 4 ? dbat4 : dbat7) ? 0 : -1;
+}
+
+/* The same for code at one address. */
+static inline int rtnet_sign_bat_plan(uint32_t ibat4, uint32_t ibat7, uint32_t dbat4, uint32_t dbat7,
+                                      uint32_t code) {
+    return rtnet_sign_range_plan(ibat4, ibat7, dbat4, dbat7, code, code);
 }
 
 /* SMB2's status for a read at or past the end of the file. */
@@ -122,6 +147,9 @@ struct rtnet_conn {
      * (riftwii_sign.bin), so the MEM1 runtime carries only the calls. */
     struct rtaes_cmac* sign;
     int (*sign_hook)(struct rtnet_conn* c, uint32_t what, uintptr_t where, uint32_t n);
+    uint32_t sign_span;     /* sign_hook, the code's first instruction (runtime/sign/
+                             * sign.ld), ^ the address of its last word: the runtime
+                             * checks that one BAT maps all of it (rtnet_bat_covers_span) */
     /* NFSv4.0 (loader-filled after the lookups). */
     uint32_t xid;           /* the next request's */
     uint32_t uid;           /* AUTH_SYS, as the loader's lookups sent */

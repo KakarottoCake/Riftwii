@@ -105,18 +105,20 @@ static uint32_t rtnet_xdr_pad(uint32_t len) {
  * the game crashed. IBAT0 to 3 are not looked at: every SDK maps MEM1 with
  * them (0x80000000 and 0xC0000000, 256 MiB blocks that end below MEM2's
  * 0x90000000), so they never map the code. This is kept this small
- * because the RVZ runtime's MEM1 cap is tight (tools/check_ingame_mem1.py). rtnet_sign_bat_plan (rtnet.h) is
- * the same decision for the host tests.
+ * because the RVZ runtime's MEM1 cap is tight (tools/check_ingame_mem1.py). rtnet_sign_range_plan (rtnet.h) is
+ * the same decision for the host tests. "Maps the code" is all of it, from
+ * its first instruction `first` to its last word (`first` ^ `span`), in one
+ * block: code that ran past its block's end would fault part way through.
  *
  * BATs 4 to 7 exist only while HID4[SBE] (0x02000000) is set; with it
  * clear the processor ignores them, so nothing can map the code. Every
  * Wii SDK sets SBE in its start-up. */
-static int rtnet_sign_code_mapped(uint32_t code) {
+static int rtnet_sign_code_mapped(uint32_t first, uint32_t span) {
     uint32_t hid4, ibat, dbat, lower;
     __asm__ volatile("mfspr %0,1011" : "=r"(hid4));
     if ((hid4 & 0x02000000u) == 0) return 0;
     __asm__ volatile("mfspr %0,568" : "=r"(dbat));
-    if (rtnet_bat_covers(dbat, code)) {
+    if (rtnet_bat_covers_span(dbat, first, span)) {
         __asm__ volatile("mfspr %0,560" : "=r"(ibat));
         if ((ibat & 2u) == 0) {
             __asm__ volatile("mfspr %0,569" : "=r"(lower));
@@ -125,7 +127,7 @@ static int rtnet_sign_code_mapped(uint32_t code) {
         }
     } else {
         __asm__ volatile("mfspr %0,574" : "=r"(dbat));
-        if (!rtnet_bat_covers(dbat, code)) return 0;
+        if (!rtnet_bat_covers_span(dbat, first, span)) return 0;
         __asm__ volatile("mfspr %0,566" : "=r"(ibat));
         if ((ibat & 2u) == 0) {
             __asm__ volatile("mfspr %0,575" : "=r"(lower));
@@ -136,7 +138,7 @@ static int rtnet_sign_code_mapped(uint32_t code) {
     return ibat == dbat;
 }
 #else
-#define rtnet_sign_code_mapped(code) ((void)(code), 1)
+#define rtnet_sign_code_mapped(first, span) ((void)(first), (void)(span), 1)
 #endif
 
 static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32_t count, uint8_t* out) {
@@ -175,7 +177,9 @@ static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32
      * thing that clears the IBATs, doesn't run between a READ and its
      * reply, and no reply is awaited unless its READ went out. */
     if (c->sign_hook != 0) {
-        if (!rtnet_sign_code_mapped((uint32_t)(uintptr_t)c->sign_hook)) {
+        /* From its first instruction to its last word: a blob that ran
+         * past the end of its block would fault part way through. */
+        if (!rtnet_sign_code_mapped((uint32_t)(uintptr_t)c->sign_hook, c->sign_span)) {
             c->status = (uint32_t)RTNET_ERR_SIGN_CODE;
             return 0;
         }

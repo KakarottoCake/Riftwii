@@ -13,6 +13,8 @@
 #define RTSIGN_HEADER 64u           /* SMB2's header */
 #define RTSIGN_FLAGS 16u            /* its Flags field */
 #define RTSIGN_SIGNATURE 48u        /* its signature's 16 bytes */
+#define RTSIGN_CMD_READ 0x0008u
+#define RTSIGN_FLAG_RESPONSE 0x00000001u
 #define RTSIGN_FLAG_ASYNC 0x00000002u
 #define RTSIGN_FLAG_SIGNED 0x00000008u
 #define RTSIGN_STATUS_PENDING 0x00000103u
@@ -34,9 +36,18 @@ static int rtsign_header(struct rtnet_conn* c, uint32_t have) {
     uint8_t* h = c->head + 4;
     uint32_t flags;
     uint32_t i;
-    /* Not an SMB2 header: rtnet refuses it for its format. */
+    /* Not an SMB2 READ reply, or not the one to the READ outstanding (its
+     * MessageId): left alone, so rtnet refuses it for its format or its
+     * ID (rtnet_smb2_header's checks), which it could not do once a short
+     * error reply's status had been given out here, at its last byte,
+     * before rtnet looks at the header. */
     if (have < RTSIGN_HEADER || h[0] != 0xFE || h[1] != 'S' || h[2] != 'M' || h[3] != 'B') return 0;
     flags = rtsign_le32(h + RTSIGN_FLAGS);
+    if ((rtsign_le32(h + 4) & 0xFFFFu) != RTSIGN_HEADER || (rtsign_le32(h + 12) & 0xFFFFu) != RTSIGN_CMD_READ ||
+        (flags & RTSIGN_FLAG_RESPONSE) == 0 || rtsign_le32(h + 24) != (uint32_t)c->expect_id ||
+        rtsign_le32(h + 28) != (uint32_t)(c->expect_id >> 32)) {
+        return 0;
+    }
     if (rtsign_le32(h + 8) == RTSIGN_STATUS_PENDING && (flags & RTSIGN_FLAG_ASYNC) != 0) return 0;
     if ((flags & RTSIGN_FLAG_SIGNED) == 0) return RTNET_ERR_SIGNATURE;
     /* Held until the signature checks: the bytes after the header land

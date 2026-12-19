@@ -125,6 +125,7 @@ void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz, std::uint32_t
     // runtime only calls it. 0 leaves the READs unsigned.
     conn.sign = nullptr;
     conn.sign_hook = nullptr;
+    conn.sign_span = 0;
     if (sign_staged != nullptr) {
         const std::uint32_t context_bytes = (RTAES_CMAC_BYTES + 31) & ~31u;
         const auto& header = *reinterpret_cast<const rtsign_header*>(riftwii_sign_bin);
@@ -133,9 +134,14 @@ void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz, std::uint32_t
         // Run from here when nothing copies it down at the jump (which
         // does this again for the whole data area).
         sync_code(reinterpret_cast<std::uint32_t>(sign_staged + context_bytes), header.size);
+        // The code runs from rtsign_hook, its first instruction, to the
+        // blob's last word; the runtime checks that one BAT maps all of it
+        // before each signed READ (runtime/rtnet.c).
+        const std::uint32_t code = sign_address + context_bytes;
         conn.sign = reinterpret_cast<rtaes_cmac*>(sign_address);
         conn.sign_hook = reinterpret_cast<int (*)(rtnet_conn*, std::uint32_t, std::uintptr_t, std::uint32_t)>(
-            sign_address + context_bytes + header.hook_offset);
+            code + header.hook_offset);
+        conn.sign_span = (code + header.hook_offset) ^ (code + header.size - 4);
     }
 }
 

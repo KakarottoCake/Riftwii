@@ -582,6 +582,30 @@ void test_smb2_signing() {
                        c.status == 0x103,
                    "signed synchronous STATUS_PENDING refused for its status" + label);
         }
+        // A signed error reply for another request (MessageId 41 while READ
+        // 40 is out), short enough to be all header, or with error data: its
+        // ID is refused, its status never given out.
+        for (std::size_t extra : {std::size_t(0), std::size_t(40)}) {
+            Bytes body = smb2_error_body();
+            body.resize(body.size() + extra, 0x5A);
+            rtnet_conn c = smb2_conn();
+            c.sign = &s.context; c.sign_hook = rtsign_hook;
+            rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+            expect(drive(c, signed_reply(s, smb2_message(41, RTNET_SMB2_END_OF_FILE, 0, body)), chunk) ==
+                           RTNET_ERR_ID &&
+                       c.status == 0,
+                   "signed error reply for MessageId 41 refused for its ID, +" + std::to_string(extra) + label);
+        }
+        {
+            // The same for a signed short error reply that isn't a READ's.
+            Bytes m = smb2_message(40, RTNET_SMB2_END_OF_FILE, 0, smb2_error_body());
+            m[4 + 12] = 0x05;  // Command: CREATE
+            rtnet_conn c = smb2_conn();
+            c.sign = &s.context; c.sign_hook = rtsign_hook;
+            rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+            expect(drive(c, signed_reply(s, m), chunk) == RTNET_ERR_FORMAT && c.status == 0,
+                   "signed short error reply for another command refused for its format" + label);
+        }
         // An error reply longer than the header collects (81 bytes and
         // more, with error data): its status is given out only after the
         // whole reply's signature has checked.
@@ -740,14 +764,23 @@ void test_bat_covers() {
     expect(!rtnet_bat_covers(bat4 & ~2u, 0x90A12340u), "a BAT that is off maps nothing");
     const std::uint32_t small = 0x93400000u | 2u;  // 128 KiB
     expect(rtnet_bat_covers(small, 0x9341FFFCu) && !rtnet_bat_covers(small, 0x93420000u), "128 KiB block");
-    const std::uint32_t top = 0x93000000u | (0x7Fu << 2) | 3u;  // BAT7: MEM2's top 16 MiB
-    expect(rtnet_bat_covers(top, 0x935DF000u) && !rtnet_bat_covers(top, 0x92FFFFFCu), "BAT7 over MEM2's top");
+    // BAT7's upper word in the SDK set-ups padplace_tests.cpp models:
+    // Resident Evil 4's 52 MiB one, 4 MiB at 0x93000000 (BAT6's 16 MiB
+    // below it), and Ghostbusters' 56 MiB one, 8 MiB there.
+    const std::uint32_t top = 0x9300007Fu;     // RE4: 4 MiB
+    const std::uint32_t top_gb = 0x930000FFu;  // Ghostbusters: 8 MiB
+    expect(rtnet_bat_covers(top, 0x93000000u) && rtnet_bat_covers(top, 0x933FFFFCu), "RE4's BAT7 maps its 4 MiB");
+    expect(!rtnet_bat_covers(top, 0x93400000u) && !rtnet_bat_covers(top, 0x92FFFFFCu), "RE4's BAT7 stops at its ends");
+    expect(rtnet_bat_covers(top_gb, 0x93000000u) && rtnet_bat_covers(top_gb, 0x937FFFFCu),
+           "Ghostbusters' BAT7 maps its 8 MiB");
+    expect(!rtnet_bat_covers(top_gb, 0x93800000u) && !rtnet_bat_covers(top_gb, 0x92FFFFFCu),
+           "Ghostbusters' BAT7 stops at its ends");
 
     // Which IBAT lets the signing code run (rtnet_sign_bat_plan, the
     // decision rtnet.c makes on the Wii). The 52 MiB SDK layout: BAT4 over
-    // MEM2's first 32 MiB, BAT7 over its top 16 MiB.
+    // MEM2's first 32 MiB, BAT7 over its top 4 MiB.
     const std::uint32_t bottom_code = 0x90A12340u;
-    const std::uint32_t top_code = 0x935DF000u;
+    const std::uint32_t top_code = 0x933DF000u;
     // Resident Evil 4's older SDK: the IBATs as the DBATs, so code at
     // MEM2's top runs through IBAT7, and nothing is written.
     expect(rtnet_sign_bat_plan(bat4, top, bat4, top, top_code) == 0, "RE4 layout: IBAT7 maps the code at MEM2's top");
@@ -757,7 +790,7 @@ void test_bat_covers() {
     expect(rtnet_sign_bat_plan(0, 0, bat4, top, bottom_code) == 4, "cleared IBATs: IBAT4 from DBAT4");
     expect(rtnet_sign_bat_plan(0, 0, bat4, top, top_code) == 7, "cleared IBATs: IBAT7 from DBAT7");
     // Ghostbusters' 2 Dec case: IBAT4 rewritten, IBAT7 still clear.
-    expect(rtnet_sign_bat_plan(bat4, 0, bat4, top, top_code) == 7, "IBAT4 on, IBAT7 off: IBAT7 from DBAT7");
+    expect(rtnet_sign_bat_plan(bat4, 0, bat4, top_gb, 0x935DF000u) == 7, "IBAT4 on, IBAT7 off: IBAT7 from DBAT7");
     // The 64 MiB layout: BAT4 maps all of MEM2, BAT7 off.
     const std::uint32_t all = 0x90000000u | (0x1FFu << 2) | 2u;
     expect(rtnet_sign_bat_plan(0, 0, all, 0, top_code) == 4, "64 MiB layout: IBAT4 from DBAT4 for MEM2's top");
@@ -767,6 +800,36 @@ void test_bat_covers() {
     expect(rtnet_sign_bat_plan(other, 0, bat4, 0, bottom_code) == -1, "IBAT4 in use elsewhere: refused");
     // No DBAT maps it either.
     expect(rtnet_sign_bat_plan(0, 0, bat4, 0, top_code) == -1, "nothing maps it: refused");
+
+    // The whole blob, both its ends (rtnet_sign_range_plan, the two checks
+    // rtnet.c makes): riftwii_sign.bin's 1,440 bytes, its last word 1,436
+    // bytes past its first instruction (synthetic addresses).
+    const std::uint32_t span = 1440u - 4u;
+    expect(rtnet_sign_range_plan(0, 0, bat4, top, top_code, top_code + span) == 7,
+           "blob inside RE4's BAT7: runs");
+    expect(rtnet_sign_range_plan(0, 0, bat4, top, bottom_code, bottom_code + span) == 4,
+           "blob inside BAT4: runs");
+    expect(rtnet_sign_range_plan(bat4, top, bat4, top, 0x933FFC00u, 0x933FFC00u + span) == -1,
+           "blob past the end of RE4's BAT7: refused");
+    expect(rtnet_sign_range_plan(0, 0, bat4, top_gb, 0x937FFC00u, 0x937FFC00u + span) == -1,
+           "blob past the end of Ghostbusters' BAT7: refused");
+    expect(rtnet_sign_range_plan(0, 0, bat4, top, 0x91FFFC00u, 0x91FFFC00u + span) == -1,
+           "blob past the end of BAT4, into BAT6's MEM2: refused");
+    expect(rtnet_sign_range_plan(0, 0, bat4, top_gb, 0x937FFFFCu - span, 0x937FFFFCu) == 7,
+           "blob ending on the block's last word: runs");
+    expect(rtnet_sign_range_plan(bat4, top, bat4, top, 0x933FFC00u - span, 0x933FFC00u) == 0,
+           "RE4 layout, blob inside BAT7 with its IBAT on: runs as it is");
+    // The code must be in one block: BAT4's and BAT7's never meet in an
+    // SDK layout, so a blob over two that did (synthetic) is refused too.
+    const std::uint32_t next = 0x92000000u | (0x7Fu << 2) | 2u;  // 16 MiB straight after BAT4
+    expect(rtnet_sign_range_plan(0, 0, bat4, next, 0x91FFFC00u, 0x91FFFC00u + span) == -1,
+           "blob across two blocks: refused");
+    expect(rtnet_sign_range_plan(other, 0, bat4, 0, bottom_code, bottom_code + span) == -1,
+           "blob inside BAT4, IBAT4 in use elsewhere: refused");
+    // rtnet_bat_covers_range itself.
+    expect(rtnet_bat_covers_range(top, 0x933FF000u, 0x933FFFFCu), "range inside RE4's BAT7");
+    expect(!rtnet_bat_covers_range(top, 0x933FF000u, 0x93400000u), "range past RE4's BAT7");
+    expect(!rtnet_bat_covers_range(top, 0x92FFFFFCu, 0x93000100u), "range from below RE4's BAT7");
 }
 
 }  // namespace

@@ -761,7 +761,8 @@ $(SIGNOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(SIGNOUT)
 $(SIGNOUT)/riftwii_sign.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SIGNOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the sign blob"; bad = 1 } END { exit bad }'
+	@sections=$$($(SIZE) -A $@) || exit 1; \
+	printf '%s\n' "$$sections" | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the sign blob"; bad = 1 } END { exit bad }'
 
 $(SIGNOUT)/riftwii_sign_alt.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
