@@ -117,7 +117,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
 Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
 - **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
 - **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
-- **Pointer & accelerometer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons every frame.
+- **Pointer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons and the accelerometer every frame. Games detect a shake from the accelerometer's change between frames (New Super Mario Bros. Wii: the up-down reading changing by 0.28 g or more four frames running), so a repeated frame hid every shake.
 - **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
 - **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
 

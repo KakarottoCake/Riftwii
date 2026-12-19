@@ -483,7 +483,8 @@ void test_lockstep_exchange_and_loss() {
         assert(hs->seats[1].hold == gs->seats[1].hold);
     }
 
-    /* Active frames: verify 2nd-frame pointer/accel cadence and reads_completed sync. */
+    /* Active frames: verify the 2nd-frame pointer cadence, the accelerometer
+     * every frame, and reads_completed sync. */
     for (uint32_t f = 128; f < 136; ++f) {
         wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
         h_in[0].dev_type = WNET_DEV_CORE;
@@ -515,6 +516,9 @@ void test_lockstep_exchange_and_loss() {
         assert(gs != nullptr && hs != nullptr);
         assert(gs->seats[0].hold == hs->seats[0].hold);
         assert(gs->seats[0].pos_x == hs->seats[0].pos_x);
+        /* The accelerometer is never held: a shake is its change between frames. */
+        assert(hs->seats[0].acc_y == static_cast<int8_t>(-32 + (f - 128) * 4));
+        assert(gs->seats[0].acc_y == hs->seats[0].acc_y);
         /* On odd frame 129, pointer held frame 128's quantized value on both consoles. */
         if (f == 129) {
             assert(hs->seats[0].pos_x == 128 * 3);
