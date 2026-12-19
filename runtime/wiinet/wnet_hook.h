@@ -39,6 +39,7 @@ struct rt_wnet_header {
     uint32_t hook_scfind, replay_scfind, continue_scfind;
     uint32_t hook_asyncend, replay_asyncend, continue_asyncend;
     uint32_t hook_loaddone, replay_loaddone, continue_loaddone;
+    uint32_t hook_motor, replay_motor, continue_motor;
 
     uint32_t complete_net;
     uint32_t complete_di;

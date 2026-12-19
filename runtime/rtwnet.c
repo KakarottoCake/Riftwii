@@ -487,18 +487,19 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
     for (i = 0u; i < s->map.local_count; ++i) {
         const uint32_t seat = s->map.local_start + i;
         struct wnet_seat_input q = local_inputs[i];
-        /* Every 2nd frame cadence for pointer and accel when low-BW mode is active:
-         * hold previous frame's quantized pointer and accel on odd frames (sender
-         * and receiver both see the identical values). */
+        /* Low-traffic mode sends the pointer every 2nd frame: odd frames repeat
+         * the previous frame's quantized pointer (sender and receiver both see
+         * the identical values). The accelerometer goes every frame: games
+         * detect a shake from its change between frames, and a repeated frame
+         * shows no change. New Super Mario Bros. Wii wants the up-down reading
+         * to change by 0.28 g or more four frames running, so with every
+         * other frame repeated a shake never counted (testers, two real Wiis). */
         if ((s->flags & WNET_FLAG_LOW_BW) != 0u && (target_frame & 1u) != 0u && prev_sl != 0 &&
             prev_sl->local_ready != 0u && q.dev_type == prev_sl->seats[seat].dev_type &&
             q.wpad_err == prev_sl->seats[seat].wpad_err) {
             q.pos_x = prev_sl->seats[seat].pos_x;
             q.pos_y = prev_sl->seats[seat].pos_y;
             q.dpd_valid = prev_sl->seats[seat].dpd_valid;
-            q.acc_x = prev_sl->seats[seat].acc_x;
-            q.acc_y = prev_sl->seats[seat].acc_y;
-            q.acc_z = prev_sl->seats[seat].acc_z;
         }
         sl->seats[seat] = q;
     }
