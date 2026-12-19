@@ -409,6 +409,21 @@ void exercise(unsigned protocol) {
     cable.status(false);
     CHECK(phone_send(memory, second.data(), second.size()) < 0);
 }
+// An ECM frame whose queue entry fills a whole 512-byte packet ends with
+// the zero-length entry, as RNDIS and NCM transfers do.
+void ecm_full_packet() {
+    Cable cable;
+    CHECK(phone_start(cable.memory, PHONE_ECM, Cable::usb, &cable) == 0);
+    cable.replay();
+    cable.incoming.emplace_back(508, 0x43);
+    CHECK(phone_poll(cable.memory, 0) == 516);
+    Bytes result(516);
+    CHECK(phone_read(cable.memory, result.data(), result.size()) == 516);
+    const Bytes header{0xfc, 1, 3, 0xfe};
+    const Bytes marker{0, 0, 0xff, 0xff};
+    CHECK(Bytes(result.begin(), result.begin() + 4) == header);
+    CHECK(Bytes(result.begin() + 512, result.end()) == marker);
+}
 } // namespace
 
 int main() {
@@ -419,6 +434,7 @@ int main() {
     leases(PHONE_ECM);
     exercise(PHONE_RNDIS);
     exercise(PHONE_NCM);
+    ecm_full_packet();
     Cable silent;
     silent.delay = 100;
     CHECK(phone_start(silent.memory, PHONE_RNDIS, Cable::usb, &silent) < 0);

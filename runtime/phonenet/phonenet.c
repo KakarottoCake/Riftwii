@@ -461,6 +461,15 @@ static int unpack(Phone *phone, const uint8_t *packet, unsigned size) {
     return 0;
 }
 
+// A transfer that fills whole 512-byte USB packets ends with a zero-length
+// entry, for every kind of phone, as the adapter marks its own.
+static void end_transfer(Phone *phone) {
+    if (phone->queued && !(phone->queued % 512)) {
+        put32(phone->queue + phone->queued, 0xffff0000u);
+        phone->queued += 4;
+    }
+}
+
 static int decode(Phone *phone) {
     unsigned pos = 0;
     int ncm = phone->protocol == PHONE_NCM;
@@ -474,10 +483,7 @@ static int decode(Phone *phone) {
     }
     phone->received -= pos;
     copy(phone->incoming, phone->incoming + pos, phone->received);
-    if (phone->queued && !(phone->queued % 512)) {
-        put32(phone->queue + phone->queued, 0xffff0000u);
-        phone->queued += 4;
-    }
+    end_transfer(phone);
     return 1;
 }
 
@@ -490,6 +496,7 @@ static int receive_frames(Phone *phone) {
     if (!count) return 0;
     if (phone->protocol == PHONE_ECM) {
         if (!enqueue(phone, phone->incoming, count)) return -1;
+        end_transfer(phone);
         return (int)phone->queued;
     }
     phone->received += count;
@@ -693,6 +700,9 @@ int phone_lease(void *memory, uint32_t transaction, uint8_t address[4]) {
     phone->local = 0;
     phone->resolver = 0;
     flush(phone);
+    // configured and receive are the pretend adapter's state as the Wii's
+    // driver sets it, not the phone's. When RiftWii uses the link itself
+    // there is no such driver, so the lease turns the adapter's receiver on.
     phone->configured = 1;
     phone->receive = 0x80;
     if (!broadcast(phone, &lease)) return disconnected(phone);
