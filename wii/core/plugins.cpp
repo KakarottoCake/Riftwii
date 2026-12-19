@@ -647,8 +647,10 @@ const rwp_host kHost = {
     UdpReceive,
     [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
         // Asked once a room opens: if_configex is an IOS call, and the
-        // host announces its room every few hundred milliseconds.
-        if (subnet_broadcast == 0 || subnet_broadcast == 0xffffffffu) subnet_broadcast = SubnetBroadcast();
+        // host announces its room every few hundred milliseconds. A failed
+        // lookup keeps 255.255.255.255 until the next room, so 0 alone
+        // means not asked yet (no broadcast address is 0).
+        if (subnet_broadcast == 0) subnet_broadcast = SubnetBroadcast();
         return UdpSend(socket, subnet_broadcast, port, data, bytes);
     },
     NetLocalIp,

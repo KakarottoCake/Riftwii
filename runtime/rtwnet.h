@@ -82,6 +82,11 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_CL_RELEASE 0x68u
 #define WNET_KPAD_CL_AXES 0x6Cu
 #define WNET_KPAD_EX_END 0x84u
+/* The netplay sampler replays the game's KPADRead into a stack buffer of
+ * this size, so the loader turns netplay off for a game whose KPAD status
+ * is longer (the finder accepts up to 512 bytes; every SDK seen so far
+ * uses 192 or less). */
+#define WNET_KPAD_SAMPLE_BYTES 256u
 /* The 2006 KPAD (a 136-byte status: Excite Truck, Marvel: Ultimate Alliance)
  * has the device type as a whole word at 0x5C, the pointer flag at 0x84, the
  * error at 0x85 and no data format; everything else is where the later ones

@@ -468,7 +468,7 @@ static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_complet
 
 static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* st,
                               struct wnet_seat_input out[WNET_MAX_SEATS]) {
-    uint8_t scratch[256];
+    uint8_t scratch[WNET_KPAD_SAMPLE_BYTES];
     uint32_t phys;
     st->in_sampler = 1u;
     for (phys = 0u; phys < c->local_count && phys < WNET_MAX_SEATS; ++phys) {

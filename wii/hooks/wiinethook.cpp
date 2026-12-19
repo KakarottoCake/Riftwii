@@ -1416,6 +1416,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         why = "the game's KPAD status is shorter than the 132 bytes netplay fills";
         return false;
     }
+    if (kpad.status_bytes > WNET_KPAD_SAMPLE_BYTES) {
+        why = "the game's KPAD status is longer than the 256 bytes netplay can read it into";
+        return false;
+    }
 
     std::uint32_t ioctl_async = known_ioctl_async;
     std::uint32_t ioctlv_async = known_ioctlv_async;
