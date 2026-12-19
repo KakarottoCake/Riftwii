@@ -282,6 +282,13 @@ int main() {
         // An id with an escape is refused, not half decoded.
         link.clear();
         EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"Bg55\\u0048EY\"}", link, error));
+        // Nor is one holding a byte that isn't plain ASCII (an é), which
+        // would otherwise be dropped and leave another paste's id.
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"Bg55H\xc3\xa9" "EY\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        // "success" must be true itself, not a word starting with it.
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":trueish,\"id\":\"Bg55HEY\"}", link, error));
+        EXPECT_TRUE(link.empty());
         EXPECT_FALSE(mclogs_link(200, "{\"success\":false,\"id\":\"Bg55HEY\"}", link, error));
         EXPECT_TRUE(link.empty());
         EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"../evil\"}", link, error));

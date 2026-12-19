@@ -839,7 +839,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
         }
         // mclo.gs keeps 25,000 lines and cuts the rest without saying so
         // (its API documentation); a longer report goes to the next site.
-        const bool mclogs_fits = std::count(small.begin(), small.end(), '\n') < 25000;
+        const bool mclogs_fits = std::count(small.begin(), small.end(), '\n') <= 25000;
         static const char kDpasteForm[] = "syntax=text&expiry_days=90&content=";
         static const char kMclogsForm[] = "content=";
         std::string body;
