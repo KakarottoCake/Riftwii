@@ -18,6 +18,7 @@
 #include "i18n.hpp"
 #include "log.hpp"
 #include "netplayarm.hpp"
+#include "netwire.hpp"
 #include "netsock.hpp"
 #include "progress.hpp"
 #include "riftwii/hbmsearch.hpp"
@@ -194,12 +195,12 @@ bool confirm_setup(s32 sock, sockaddr_in& peer, SetupPacket final, bool hosting)
             if (now - start >= seconds * kTicksPerSec) return false;
         }
         if (now - last_send >= send_every) {
-            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer), kIosAddressSize);
+            RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer), kIosAddressSize);
             last_send = now;
         }
         sockaddr_in from{};
         socklen_t size = kIosAddressSize;
-        const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &size);
+        const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &size);
         if (got <= 0) usleep(5000);
         if (got != 24 || !same_endpoint(from, peer)) continue;
         const auto peer_role = hosting ? WNET_ROLE_GUEST : WNET_ROLE_HOST;
@@ -230,7 +231,7 @@ void send_to_addr(s32 sock, std::uint32_t ip, std::uint16_t port, const void* da
     dst.sin_family = AF_INET;
     dst.sin_port = htons(port);
     dst.sin_addr.s_addr = htonl(ip);
-    net_sendto(sock, data, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&dst), kIosAddressSize);
+    RoomSend(sock, data, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&dst), kIosAddressSize);
 }
 
 void send_to_watcher(s32 sock, const WiinetWatcherSlot& w, const void* data, std::size_t size) {
@@ -275,7 +276,7 @@ void drain_policy_packets(s32 sock) {
     for (unsigned i = 0; i < 64; ++i) {
         sockaddr_in from{};
         socklen_t flen = kIosAddressSize;
-        if (net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen) <= 0) break;
+        if (RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen) <= 0) break;
     }
 }
 
@@ -404,25 +405,25 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
     while (static_cast<std::uint32_t>(read_tb32() - start_tb) < (kPeerWaitSeconds + 6u) * kTicksPerSec) {
         const std::uint32_t now_tb = read_tb32();
         if (static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 4u) {
-            net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
+            RoomSend(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
                        reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
             SetupPacket hello{};
             hello.role = WNET_ROLE_WATCH;
             hello.phase = 1;
             encode_setup(hello, tx);
-            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
+            RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
             last_send_tb = now_tb;
         }
         sockaddr_in from{};
         socklen_t flen = kIosAddressSize;
-        const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+        const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (got > 0 && same_endpoint(from, host_addr)) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error,
                                             tr("The other console's pack list was cut short."), &out.host_settings);
             if (result == NetPackCheck::Result::Match) {
                 packs_ok = true;
             } else if (result == NetPackCheck::Result::Differs) {
-                net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
+                RoomSend(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
                            reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 IOS_Close(net_fd);
                 net_close(sock);
@@ -442,7 +443,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
                     ack.phase = 2;
                     ack.echo_ts = rp.echo_ts;
                     encode_setup(ack, tx);
-                    net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
+                    RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 } else if (rp.phase == 3) {
                     total_players = rp.total_players;
                     agreed_delay = rp.delay;
@@ -634,7 +635,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     std::uint32_t last_send_tb = start_tb - kTicksPerSec;
     std::uint32_t last_packs_tb = start_tb - kTicksPerSec;
     auto send_packs = [&]() {
-        net_sendto(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
+        RoomSend(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
                    reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
     };
 
@@ -661,11 +662,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         if (cfg.role == WNET_ROLE_HOST &&
             static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 40u) {
             encode_setup(host_sp, tx);
-            net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
+            RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
             send_watchers_setup(sock, watchers, packs, host_sp);
             last_send_tb = now_tb;
         }
-        const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+        const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (cfg.role == WNET_ROLE_HOST && got > 0 &&
             handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp)) {
             usleep(10000);
@@ -746,7 +747,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         ack.phase = 2;
                         ack.echo_ts = rp.echo_ts;
                         encode_setup(ack, tx);
-                        net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
+                        RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                     } else if (rp.phase == 3) {
                         agreed_flags = rp.flags;
                         handshaked = confirm_setup(sock, peer_addr, rp, false);
@@ -781,7 +782,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 go.seed_hi = static_cast<std::uint32_t>(agreed_seed >> 32);
                 go.seed_lo = static_cast<std::uint32_t>(agreed_seed);
                 encode_setup(go, tx);
-                net_sendto(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
+                RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                 for (unsigned wi = 0; wi < WNET_MAX_WATCHERS; ++wi) {
                     if (watchers[wi].active && watchers[wi].packs_ok && watchers[wi].phase2) {
                         send_to_watcher(sock, watchers[wi], tx, sizeof(tx));
@@ -879,7 +880,7 @@ sockaddr_in endpoint(std::uint32_t ip, std::uint16_t port) {
 void send_xfer(s32 sock, sockaddr_in& to, const NetSaveXfer& message) {
     static std::uint8_t buffer[kNetSaveXferMaxBytes] ATTRIBUTE_ALIGN(32);
     const std::size_t size = encode_net_save_xfer(message, buffer);
-    net_sendto(sock, buffer, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize);
+    RoomSend(sock, buffer, static_cast<s32>(size), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize);
 }
 
 NetSaveXfer save_message(NetSaveMsg kind, std::uint32_t print, std::uint32_t size) {
@@ -974,7 +975,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         for (int n = 0; n < kSaveRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
-            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            const s32 got = RoomReceive(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
             if (got <= 0) break;
             any = true;
             NetSaveXfer message;
@@ -1034,7 +1035,7 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
         for (int n = 0; n < kSaveRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
-            const s32 got = net_recvfrom(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            const s32 got = RoomReceive(session.socket, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
             if (got <= 0) break;
             any = true;
             if (!same_endpoint(from, host)) continue;
@@ -1154,7 +1155,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
-                const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+                const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
                 if (got <= 0) {
                     drained = true;
                     break;
@@ -1231,7 +1232,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
-                const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+                const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
                 if (got <= 0) break;
                 if (got != 24) continue;
                 SetupPacket rp{};
@@ -1277,7 +1278,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             for (int n = 0; n < kPolicyRxBatch; ++n) {
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
-                const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+                const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
                 if (got <= 0) break;
                 if (got != 24) continue;
                 SetupPacket rp{};
@@ -1329,7 +1330,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         for (int n = 0; n < kPolicyRxBatch; ++n) {
             sockaddr_in from{};
             socklen_t flen = kIosAddressSize;
-            const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
+            const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
             if (got <= 0) break;
             if (got != 24 || !same_endpoint(from, host_addr)) continue;
             SetupPacket rp{};
@@ -1554,6 +1555,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->max_batch = session.max_batch;
     ctx->peer_ip = session.peer_ip;
     ctx->peer_port = session.peer_port;
+    if (!TakeGameLink(session.peer_ip, session.peer_port, ctx->links[0])) {
+        why = "the room has no key for the other player";
+        return false;
+    }
     ctx->socket = session.socket;
     ctx->net_fd = session.net_fd;
     ctx->kpad_status_bytes = out.kpad_status_bytes;
@@ -1588,6 +1593,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     for (int i = 0; i < 2; ++i) {
         ctx->watcher_ips[i] = session.watcher_ips[i];
         ctx->watcher_ports[i] = session.watcher_ports[i];
+        if (i < session.watcher_count && !TakeGameLink(session.watcher_ips[i], session.watcher_ports[i], ctx->links[i + 1])) {
+            why = "the room has no key for a watcher";
+            return false;
+        }
     }
 
     out.active = true;

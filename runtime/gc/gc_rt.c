@@ -2896,10 +2896,16 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
     }
     net->rx_dgrams++;
     port = net->rx_from[0] & 65535u;
+    if ((uint32_t)result > GC_NET_BYTES + NET_GAME_OVERHEAD) {
+        ++net->rx_refused;
+        return;
+    }
     for (unsigned index = 0; index < play->links; ++index) {
         const struct gc_net_link* peer = &play->peers[index];
         if (net->rx_from[1] != peer->ip || (port && port != peer->port)) continue;
-        if (!gc_net_receive_from(play, index, net->rx_buf, (uint32_t)result)) continue;
+        uint32_t plain = net_game_open(&play->peers[index].protection, net->rx_buf, (uint32_t)result, GC_NET_MAGIC);
+        if (!plain) continue;
+        if (!gc_net_receive_from(play, index, net->rx_buf, plain)) break;
         ++net->rx_frames;
         ++play->current.received;
         play->current.received_bytes += result + 28u;
@@ -2943,6 +2949,8 @@ static void gc_netplay_step(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
             /* Byte 30 holds the sample count in its low five bits and
              * update-number bits above them (gc_net_encode_for). */
             play->advertised = play->ack + (net->tx_buf[30] & 31u);
+            net->tx_len = net_seal(&play->peers[index].protection, net->tx_buf, net->tx_len, sizeof(net->tx_buf));
+            if (!net->tx_len) continue;
             ++play->attempts;
             if (play->lose_every && play->attempts % play->lose_every == 0) continue;  /* test: a lost packet */
             if (gc_netplay_send(ctx, cold, net, play->peers[index].ip, (uint16_t)play->peers[index].port)) {

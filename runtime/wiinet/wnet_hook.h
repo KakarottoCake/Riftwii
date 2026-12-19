@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 #include "rtwnet.h"
+#include "netcrypt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,7 +14,7 @@ extern "C" {
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 168u
+#define RT_WNET_CONTEXT_BYTES 312u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -83,6 +84,7 @@ struct rt_wnet_context {
     uint32_t watcher_ips[WNET_MAX_WATCHERS];
     uint32_t watcher_ports[WNET_MAX_WATCHERS];
     uint32_t unified_bytes;
+    struct net_link links[1 + WNET_MAX_WATCHERS];
 };
 
 struct rt_wnet_di_slot {
@@ -202,8 +204,8 @@ struct wnet_pre_clock {
 
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
-    uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
-    uint8_t rx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
+    uint8_t tx_buf[WNET_MAX_PACKET_BYTES + 32]; /* tag, sequence and DMA alignment */
+    uint8_t rx_buf[WNET_MAX_PACKET_BYTES + 32];
     uint32_t tx_params[16];                /* 64 bytes */
     uint32_t rx_params[8];                 /* 32 bytes */
     uint32_t rx_from[8];                   /* 32 bytes */

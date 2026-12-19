@@ -9,6 +9,7 @@
 #include "gcplugin.hpp"
 #include "portmap.hpp"
 #include "netplayarm.hpp"
+#include "netwire.hpp"
 #include "hidpads.hpp"
 #include "i18n.hpp"
 #include "gcrealcard.hpp"
@@ -341,7 +342,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         address.sin_addr.s_addr = htonl(settings.peers[index].ip);
     }
     auto send = [&](const auto& packet, unsigned size, sockaddr_in& address) {
-        net_sendto(launch.bba_socket, &packet, size, 0, reinterpret_cast<sockaddr*>(&address), kIosAddressSize);
+        RoomSend(launch.bba_socket, &packet, size, 0, reinterpret_cast<sockaddr*>(&address), kIosAddressSize);
     };
     struct Packet {
         uint32_t magic = 0x52574241;
@@ -415,7 +416,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     u64 packs_sent = 0;
     unsigned packs_matched = 0;
     auto send_packs = [&](sockaddr_in& address) {
-        net_sendto(launch.bba_socket, packs.datagram.data(), packs.datagram.size(), 0,
+        RoomSend(launch.bba_socket, packs.datagram.data(), packs.datagram.size(), 0,
                    reinterpret_cast<sockaddr*>(&address), kIosAddressSize);
     };
     uint8_t raw[kNetPackBytes];
@@ -471,7 +472,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         sockaddr_in from{};
         socklen_t length = kIosAddressSize;
-        const int got = net_recvfrom(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        const int got = RoomReceive(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from),
+                                    &length, host && all_started);
         // A guest whose release reply was lost is already in the game. Its
         // repeated input proves delivery too. Do not acknowledge that input:
         // the game needs the retransmission once it takes over this socket.
@@ -708,6 +710,10 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         fields[2] = partners[index].first;
         fields[3] = partners[index].seats;
         fields[4] = partners[index].session;
+        net_link link{};
+        if (!TakeGameLink(fields[0], fields[1], link)) return 0;
+        auto* keys = reinterpret_cast<uint8_t*>(options + GC_NET_KEYS);
+        std::memcpy(keys + index * sizeof(link), &link, sizeof(link));
     }
     options[GC_NET_TRAVEL] = outgoing.delay;
     options[GC_NET_SLACK] = slack;

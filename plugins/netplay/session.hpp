@@ -5,6 +5,7 @@
 #include "riftwii/netlobby.hpp"
 #include "riftwii/plugin_netplay.h"
 #include "rwpruntime.hpp"
+#include "netcrypt.h"
 
 namespace riftwii::lobby {
 
@@ -30,6 +31,18 @@ struct Nearby {
 enum class Page { Hub, Join, Connecting, Room, Starting, Ready };
 
 struct Session {
+#ifdef RT_TEST_BUILD
+    uint16_t test_port = 0;
+#endif
+    rwp_net_crypto crypto{};
+    uint8_t secret[32]{};
+    struct Channel {
+        Endpoint endpoint;
+        net_link link{};
+        Packet welcome;
+    } channels[3];
+    Channel* channel(Endpoint target);
+    void prune();
     Page page = Page::Hub;
     Room room;
     Packet identity;

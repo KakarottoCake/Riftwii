@@ -60,6 +60,9 @@
 #include "faulthook.hpp"
 #include "shothook.hpp"
 #include "wiinethook.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "netwire.hpp"
+#endif
 #include "vsdhook.hpp"
 #include "rtwlog.h"
 #include "wpadhook.hpp"
@@ -852,6 +855,9 @@ bool verify_sd_replacement(const sdio::Card& card, const SdReplacement& r, std::
 // (g_card_live_for_log is defined with g_extras, above.)
 void release_card_and_log() {
     if (!g_card_live_for_log) return;
+#ifdef RIFTWII_TEST_BUILD
+    LogRoomSetup();
+#endif
     if (LaunchMusicPlaying()) logf("Menu music: plays on until the game starts\n");
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();

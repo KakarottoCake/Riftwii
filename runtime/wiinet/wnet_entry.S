@@ -364,4 +364,4 @@ wnet_native_drop_addr:
     .globl wnet_context_data
 wnet_context_data:
     .long 0x52574E58
-    .fill 41, 4, 0
+    .fill 77, 4, 0

@@ -109,6 +109,9 @@ void Session::forward() {
 }
 
 void Session::wait() {
+#ifdef RT_TEST_BUILD
+    if (test_port) return;
+#endif
     rwp_draw commands[2]{};
     commands[0].kind = RWP_DRAW_BACKGROUND;
     commands[0].alpha = 255;
@@ -126,6 +129,7 @@ void Session::wait() {
 }
 
 void Session::init(const rwp_netplay_request& request) {
+    crypto = request.crypto;
     identity.cube = request.cube;
     identity.revision = request.revision;
     identity.mods.set(request.mods);
@@ -141,6 +145,11 @@ void Session::init(const rwp_netplay_request& request) {
 bool Session::open(bool create, bool watch) {
     online = downloads_off = false;
     wait();
+#ifdef RT_TEST_BUILD
+    // Autorun has no screen to service a background job.
+    if (test_port) network(this);
+    else
+#endif
     if (host().background_start(network, this) == 0) wait();
     if (downloads_off) {
         error = tr("Netplay needs the network. Turn on Settings > Online > Downloads.");
@@ -151,6 +160,7 @@ bool Session::open(bool create, bool watch) {
         return false;
     }
     hosting = create;
+    for (auto& item : channels) item = {};
     announce_failed = heard_room = false;
     attempt = 0;
     // The host takes the room port and guests the ones after it. When a
@@ -159,6 +169,16 @@ bool Session::open(bool create, bool watch) {
     // port, and rooms on the home network announce theirs.
     port = create ? room_port : room_port + 1;
     socket = -1;
+#ifdef RT_TEST_BUILD
+    if (test_port) {
+        port = test_port;
+        socket = host().udp_open(port);
+        if (socket < 0) {
+            error = "Could not open the requested room port.";
+            return false;
+        }
+    } else
+#endif
     for (; port < discovery_port; ++port) {
         socket = host().udp_open(port);
         if (socket >= 0) break;
@@ -182,7 +202,11 @@ bool Session::open(bool create, bool watch) {
         external[0] = 0;
         map_ticket = 0;
         forwarded = rechecked = looked_up = false;
-        mapped = host().background_start(map_port, this) == 0;
+#ifdef RT_TEST_BUILD
+        // The local test pair does not need a router rule.
+        if (!test_port)
+#endif
+            mapped = host().background_start(map_port, this) == 0;
         published.clear();
         codes.publish({self.ip.get(), port}, published);
         page = Page::Room;
@@ -202,15 +226,38 @@ void Session::connect(Endpoint endpoint) {
     host().log("Connecting to a room at %u.%u.x.x port %u.", static_cast<unsigned>(endpoint.ip >> 24),
                static_cast<unsigned>((endpoint.ip >> 16) & 0xffu), static_cast<unsigned>(endpoint.port));
     server = endpoint;
+    crypto.generate(secret, identity.public_key);
     attempt = 0;
     page = Page::Connecting;
     last_host = host().milliseconds();
     last_send = last_host - 1000;
 }
 
+Session::Channel* Session::channel(Endpoint target) {
+    for (auto& item : channels) {
+        if (item.endpoint.ip == target.ip && item.endpoint.port == target.port) return &item;
+    }
+    return nullptr;
+}
+
+void Session::prune() {
+    for (auto& item : channels) {
+        if (item.endpoint.ip && room.find(item.endpoint.ip, item.endpoint.port) < 0) item = {};
+    }
+}
+
 void Session::send(Packet packet, Type type, Endpoint target) {
     packet.type = type;
-    host().udp_send(socket, target.ip, target.port, &packet, sizeof(packet));
+    if (type <= Type::Refuse) {
+        host().udp_send(socket, target.ip, target.port, &packet, sizeof(packet));
+        return;
+    }
+    auto* peer = channel(target);
+    if (!peer) return;
+    uint8_t wire[sizeof(Packet) + NET_OVERHEAD];
+    std::memcpy(wire, &packet, sizeof(packet));
+    const auto bytes = crypto.seal(&peer->link, wire, sizeof(packet), sizeof(wire));
+    if (bytes) host().udp_send(socket, target.ip, target.port, wire, bytes);
 }
 
 bool Session::save() {
@@ -258,25 +305,32 @@ void Session::call_off(uint32_t now, const char* why) {
 void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     if (hosting) {
         if (packet.type == Type::Hello && (page == Page::Room || page == Page::Starting)) {
-            if (page == Page::Starting) {
-                // An admitted member whose Welcome was lost can ask again;
-                // new members wait until startup ends.
-                const int admitted = room.find(sender.ip, sender.port);
-                if (admitted < 0) return;
-                Packet welcome = room.roster;
-                welcome.recipient = admitted;
-                send(welcome, Type::Welcome, sender);
+            // Never replace an admitted link on an unauthenticated Hello.
+            // A retry needs the original transcript, not today's roster.
+            if (auto* peer = channel(sender)) {
+                send(peer->welcome, Type::Welcome, sender);
                 return;
             }
+            if (page == Page::Starting) return;
             const Reason reason = room.join(packet, sender.ip, sender.port, now);
             if (reason != Reason::Ok) {
                 packet.reason = reason;
                 send(packet, Type::Refuse, sender);
                 return;
             }
-            Packet welcome = room.roster;
-            welcome.recipient = room.find(sender.ip, sender.port);
-            send(welcome, Type::Welcome, sender);
+            const int admitted = room.find(sender.ip, sender.port);
+            for (auto& peer : channels) {
+                if (peer.endpoint.ip) continue;
+                peer.welcome = room.roster;
+                peer.welcome.type = Type::Welcome;
+                peer.welcome.recipient = admitted;
+                crypto.generate(secret, peer.welcome.public_key);
+                if (!crypto.derive(&peer.link, secret, &packet, &peer.welcome, true)) break;
+                peer.endpoint = sender;
+                send(peer.welcome, Type::Welcome, sender);
+                return;
+            }
+            room.remove(admitted);
             return;
         }
         const int index = room.find(sender.ip, sender.port);
@@ -284,6 +338,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
             packet.members[packet.recipient].token.get() != room.roster.members[index].token.get()) return;
         if (packet.type == Type::Leave && (page == Page::Room || page == Page::Starting)) {
             room.remove(index);
+            prune();
             // Every console already saved the old player list, so even a
             // room that is still playable starts over from the room.
             if (page == Page::Starting) call_off(now, tr("A player left, so the game did not start."));
@@ -310,6 +365,8 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         packet.members[packet.recipient].seats != identity.members[0].seats) return;
     if (page == Page::Connecting) {
         if (packet.type != Type::Welcome) return;
+        if (!crypto.derive(&channels[0].link, secret, &identity, &packet, false)) return;
+        channels[0].endpoint = server;
         page = Page::Room;
         room.roster = packet;
     }
@@ -348,12 +405,31 @@ void Session::pump(uint32_t now) {
     const int source = browse ? discovery : socket;
     // A busy LAN must not starve input. One extra byte spots truncated packets.
     for (unsigned attempt = 0; source >= 0 && attempt < 12; ++attempt) {
-        struct { Packet packet; uint8_t extra; } buffer;
+        uint8_t buffer[sizeof(Packet) + NET_OVERHEAD + 1];
         Endpoint sender;
-        const int size = host().udp_receive(source, &sender.ip, &sender.port, &buffer, sizeof(buffer));
+        const int size = host().udp_receive(source, &sender.ip, &sender.port, buffer, sizeof(buffer));
         if (size <= 0) break;
-        Packet& packet = buffer.packet;
-        if (!valid(packet, size) || !sender.ip) continue;
+        if (!sender.ip) continue;
+        const bool protected_packet = size == sizeof(Packet) + NET_OVERHEAD;
+        if (protected_packet) {
+            bool verified = false;
+            for (auto& peer : channels) {
+                if (peer.endpoint.ip != sender.ip || (sender.port && peer.endpoint.port != sender.port)) continue;
+                if (!crypto.open(&peer.link, buffer, size)) continue;
+                sender = peer.endpoint;
+                verified = true;
+                break;
+            }
+            if (!verified) continue;
+        } else if (size != sizeof(Packet)) continue;
+        Packet packet;
+        std::memcpy(&packet, buffer, sizeof(packet));
+        if (!valid(packet, sizeof(packet)) || protected_packet != (packet.type > Type::Refuse)) continue;
+        if (!protected_packet && !browse) {
+            if (hosting && packet.type != Type::Hello) continue;
+            if (!hosting && (page != Page::Connecting ||
+                             (packet.type != Type::Welcome && packet.type != Type::Refuse))) continue;
+        }
         if (!sender.port) sender.port = packet.members[hosting ? packet.recipient : 0].port.get();
         if (!browse) {
             receive(packet, sender, now);
@@ -395,7 +471,10 @@ void Session::pump(uint32_t now) {
         return;
     }
     const bool starting = page == Page::Starting;
-    if (!starting) room.expire(now);
+    if (!starting) {
+        room.expire(now);
+        prune();
+    }
     if (starting && room.ready()) {
         page = Page::Ready;
         started = now;
@@ -435,6 +514,16 @@ void Session::pump(uint32_t now) {
 }
 
 void Session::leave(bool launch) {
+    for (const auto& peer : channels) {
+        if (peer.link.rejected) host().log("The room dropped %u packets that failed verification or arrived late.",
+                                           static_cast<unsigned>(peer.link.rejected));
+    }
+    if (launch) {
+        for (unsigned index = 0; index < 3; ++index) {
+            const auto& peer = channels[index];
+            crypto.install(index, peer.endpoint.ip, peer.endpoint.port, &peer.link);
+        }
+    }
     if (!launch && socket >= 0) {
         if (hosting) {
             Packet message = room.roster;

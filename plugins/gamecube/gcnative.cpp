@@ -4129,6 +4129,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->links = options[GC_NET_LINKS];
             for (unsigned index = 0; index < play->links; ++index) {
                 auto& peer = play->peers[index];
+                const auto* keys = reinterpret_cast<const uint8_t*>(options + GC_NET_KEYS);
+                std::memcpy(&peer.protection, keys + index * sizeof(net_link), sizeof(net_link));
                 const auto* fields = options + GC_NET_PEERS + index * 5;
                 peer.ip = fields[0];
                 peer.port = fields[1];

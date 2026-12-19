@@ -403,7 +403,7 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
      * newer ACK arrives. This also suppresses unchanged read counters. */
     gc_net_outgoing_sample(play, link, SLOT(play->ack), &previous);
     if (count > GC_NET_BATCH) count = GC_NET_BATCH;
-    gc_net_put_word(packet, 0x52574241u);
+    gc_net_put_word(packet, GC_NET_MAGIC);
     packet[4] = 2;
     packet[5] = GC_NET_INPUT;
     gc_net_put_word(packet + 8, play->links ? play->peers[link].session : play->session);

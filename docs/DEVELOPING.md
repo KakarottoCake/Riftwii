@@ -127,13 +127,21 @@ Two scripts on the card drive a run without hands on a controller:
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
   `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
   path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
-  `launch`, `channelread <16-digit-title>` (reads a channel's program,
+  `launch`, `room host [local-port]`, `room join <host-ip>:<host-port> [local-port]`,
+  `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
   `channelboot <16-digit-title>` (reads them and starts the channel),
   `returncopy <sd:/folder> <16-digit-title>` (copies the return channel
   and the IOS it starts on from the Wii's own NAND, where both must be
   installed, into that emulated NAND, as a launch from it does; it fills
   in an existing emulated NAND and does not make a new one).
+  For a two-player test, select the same game on both cards first (`disc`,
+  `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
+  on one and `room join <host-ip>:53801 53802` on the other. Start the
+  host first. The default local ports are 53790 and 53791. Use matching
+  test plugins. The room saves `netplay.txt`, passes keys in memory and
+  launches automatically. The test room skips router setup; the game
+  launch still uses the normal network settings.
   `test_channel_layout` checks the channel's SD header overlay using
   synthetic one- and two-partition tables, without changing a game image.
   `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`

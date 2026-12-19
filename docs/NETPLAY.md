@@ -131,8 +131,8 @@ the answer is kept only if it is one dotted public address
 
 A `netplay.txt` only steers a launch that came from a room. One left on
 the card by an earlier session is ignored, with a line in `boot.log`, so a
-later plain Play is never netplay by surprise. The test build's autorun
-still reads a file put there by hand.
+later plain Play is never netplay by surprise. A file alone cannot start
+a protected session: the room also hands over keys in memory.
 
 GameCube netplay runs through its own `gcnet` add-on (`gcnet.<version>.rwp`,
 next to the other plugins in `apps/riftwii/plugins/`), while normal GameCube
@@ -141,15 +141,36 @@ external memory cards, Broadband Adapter LAN play, Triforce arcade, and
 multi-program or bonus-disc launches) are omitted from `gcnet` and refused
 cleanly if requested ([PLUGINS.md](PLUGINS.md#the-gcnet-plugin)).
 
+## What the room protects
+
+The host and each guest or watcher make a fresh key when they meet
+(X25519, then HKDF-SHA256 over the shared secret and both messages).
+From then on, RiftWii encrypts and checks each message with
+ChaCha20-Poly1305 before reading it. This includes the room controls,
+pack checks, saves, settings, controller input and acknowledgments.
+There is no unprotected fallback. Use the same build on every console.
+
+Each direction counts sends separately, including retries. The room,
+setup and game use separate ranges. A bad tag cannot move the count
+forward. A duplicate or an older packet is dropped like a lost packet;
+the sender repeats anything still needed. In play the count replaces
+the fixed first four bytes and the check adds 16 bytes. Room and setup
+messages keep their whole header and add 20 bytes instead.
+
+Only play with people you trust. Discovery, the first greeting and
+reply, and refusals are public. They can reveal names, addresses and
+game details. There is no identity check against someone who intercepts
+and replaces the initial exchange. People on the network can still see
+packet sizes and timing, delay traffic or block it. A guest can read
+the save sent to them. The keys do not go in `netplay.txt`.
+
 ## Playing by address
 
 Use matching builds, the same game and revision, a single ISO or RVZ and
 equal memory card sizes. The host sends its game save to each guest, up to
 eight chunks per request. Setup times out after 90 seconds without progress.
-The host repeats the final settings until every guest confirms. Only play
-with people you trust: the connection is not encrypted or authenticated.
-The room writes `sd:/riftwii/netplay.txt` on each console; the test
-build's autorun also reads one written by hand. Example host:
+The host repeats the final settings until every guest confirms.
+The room writes `sd:/riftwii/netplay.txt` on each console. Example host:
 
 ```text
 role host
@@ -416,7 +437,7 @@ collide. The full comparison also checks the three generator words verbatim,
 the main loop counter (801d3a54, incremented at 800059dc–800059e4),
 separate running 32-bit input and disc digests, the completion count and
 an independent 32-bit digest of both streams in order. This gives each
-history two lanes, not cryptographic authentication. The input header is
+history two lanes, separate from the packet's authentication tag. The decoded input header is
 32 bytes, plus 32 when it carries a checkpoint digest, which repeats until
 replaced. A host stop is verdict 2;
 the guest also checks locally so a missing verdict cannot allow progress.

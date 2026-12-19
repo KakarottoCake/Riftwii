@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <network.h>
+#include "netcrypt.h"
+#include "riftwii/plugin_netplay.h"
+
+namespace riftwii::wii {
+rwp_net_crypto RoomCrypto();
+#ifdef RIFTWII_TEST_BUILD
+void LogRoomSetup();
+#endif
+bool TakeGameLink(uint32_t ip, uint16_t port, net_link& result);
+s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length);
+s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* address, socklen_t* length,
+                bool cube_input = false);
+}

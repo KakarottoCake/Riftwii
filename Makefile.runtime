@@ -282,6 +282,9 @@ WNETSRC  := runtime/wiinet
 WNETOUT  := $(OUT)/wiinet
 WNETBLOB := $(OUT)/riftwii_wnet.bin
 WNETOBJS := $(WNETOUT)/wnet_entry.o $(WNETOUT)/wnet_hook.o $(WNETOUT)/rtwnet.o
+WNETOBJS += $(OUT)/netcrypt.o
+GCNETOBJS += $(OUT)/netcrypt.o
+GCNETRVZOBJS += $(OUT)/netcrypt.o
 
 # The game crash blob (runtime/fault): __OSUnhandledException hooked, the
 # crash written to the NAND through the IPC registers.
@@ -849,6 +852,9 @@ $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 
 $(WNETOUT):
 	@mkdir -p $(WNETOUT)
+
+$(OUT)/netcrypt.o: runtime/netcrypt.c runtime/netcrypt.h | $(OUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h | $(WNETOUT)
 	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<

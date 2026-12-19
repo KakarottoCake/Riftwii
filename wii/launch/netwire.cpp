@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "netwire.hpp"
+
+#include <cstring>
+#include "entropy.hpp"
+#include "gc_netplay.h"
+#include "log.hpp"
+#include "riftwii/netkeys.hpp"
+#include "riftwii/netplaypacks.hpp"
+
+namespace riftwii::wii {
+namespace {
+
+// Only the room that just closed can supply launch keys. Never put them
+// in the settings file, which survives a reboot and can be copied.
+struct Peer {
+    uint32_t ip;
+    uint16_t port;
+    net_link setup, game;
+};
+Peer peers[3];
+
+void generate(uint8_t* secret, uint8_t* public_key) {
+    EntropyTake(secret, 32);
+    NetPublic(secret, public_key);
+}
+
+void install(unsigned slot, uint32_t ip, uint16_t port, const net_link* link) {
+    if (slot >= 3 || !ip || !link->direction) return;
+    Peer& peer = peers[slot];
+    peer.ip = ip;
+    peer.port = port;
+    std::memcpy(peer.setup.key, link->key, 32);
+    peer.setup.direction = NET_SETUP + (link->direction & 1);
+    peer.game = peer.setup;
+    peer.game.direction = NET_GAME + (link->direction & 1);
+}
+
+Peer* find(uint32_t ip, uint16_t port) {
+    for (auto& peer : peers) {
+        if (peer.ip && peer.ip == ip && peer.port == port) return &peer;
+    }
+    return nullptr;
+}
+}  // namespace
+
+rwp_net_crypto RoomCrypto() {
+    for (auto& peer : peers) peer = {};
+    return {generate, NetDerive, net_seal, net_open, install};
+}
+
+#ifdef RIFTWII_TEST_BUILD
+// On Wii the final handoff happens after the SD log has closed.
+void LogRoomSetup() {
+    for (const auto& peer : peers) {
+        if (!peer.setup.received) continue;
+        logf("Netplay: verified setup through packet %u and rejected %u late or invalid packets.\n",
+             static_cast<unsigned>(peer.setup.received), static_cast<unsigned>(peer.setup.rejected));
+    }
+}
+#endif
+
+bool TakeGameLink(uint32_t ip, uint16_t port, net_link& result) {
+    auto* peer = find(ip, port);
+    if (!peer || !peer->game.direction) return false;
+    result = peer->game;
+    logf("Netplay: verified setup through packet %u and rejected %u late or invalid packets.\n",
+         static_cast<unsigned>(peer->setup.received), static_cast<unsigned>(peer->setup.rejected));
+    peer->game = {};
+    return true;
+}
+
+s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length) {
+    const auto& target = *reinterpret_cast<sockaddr_in*>(address);
+    auto* peer = find(ntohl(target.sin_addr.s_addr), ntohs(target.sin_port));
+    if (!peer || size <= 0 || size > static_cast<s32>(kNetPackBytes)) return -1;
+    alignas(32) uint8_t wire[kNetPackBytes + NET_OVERHEAD];
+    std::memcpy(wire, data, size);
+    const auto bytes = net_seal(&peer->setup, wire, size, sizeof(wire));
+    if (!bytes) return -1;
+    return net_sendto(socket, wire, bytes, flags, address, length);
+}
+
+s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* address, socklen_t* length,
+                bool cube_input) {
+    alignas(32) uint8_t wire[kNetPackBytes + NET_OVERHEAD + 1];
+    const s32 got = net_recvfrom(socket, wire, sizeof(wire), flags, address, length);
+    if (got <= 0) return got;
+    if (got > capacity + NET_OVERHEAD || got >= static_cast<s32>(sizeof(wire))) return 0;
+    auto& from = *reinterpret_cast<sockaddr_in*>(address);
+    for (auto& peer : peers) {
+        if (!peer.ip || peer.ip != ntohl(from.sin_addr.s_addr)) continue;
+        if (from.sin_port && ntohs(from.sin_port) != peer.port) continue;
+        auto bytes = net_open(&peer.setup, wire, got);
+        // GameCube may already be sending input when its last setup reply
+        // was lost. Preserve that receive counter for the in-game blob.
+        if (!bytes && cube_input && got <= capacity + NET_GAME_OVERHEAD)
+            bytes = net_game_open(&peer.game, wire, got, GC_NET_MAGIC);
+        if (!bytes) continue;
+        from.sin_port = htons(peer.port);
+        std::memcpy(data, wire, bytes);
+        return bytes;
+    }
+    return 0;
+}
+
+}  // namespace riftwii::wii

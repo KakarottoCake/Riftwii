@@ -41,6 +41,7 @@ struct Packet {
     uint8_t fresh = 0;
     uint8_t count = 1, recipient = 0, free = 3;
     Member members[max_members]{};
+    uint8_t public_key[32]{};  // Hello and Welcome only
 };
 
 bool valid(const Packet& packet, unsigned bytes);

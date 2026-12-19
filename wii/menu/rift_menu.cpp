@@ -49,6 +49,7 @@
 #include "libwiigui/gui.h"
 #include "transition.hpp"
 #include "netplayarm.hpp"
+#include "netwire.hpp"
 #include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
@@ -18364,6 +18365,7 @@ static bool OpenNetplay(const FrontendState& state)
 {
 	using namespace riftwii;
 	rwp_netplay_request request{};
+	request.crypto = wii::RoomCrypto();
 	request.size = sizeof(request);
 	request.cube = SelectedGcGame(state) != nullptr;
 	request.revision = state.game_revision;

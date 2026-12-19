@@ -3,11 +3,13 @@
 #ifndef RIFTWII_GC_NETPLAY_H
 #define RIFTWII_GC_NETPLAY_H
 #include <stdint.h>
+#include "../netcrypt.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define GC_NET_WINDOW 32u
+#define GC_NET_MAGIC 0x52574241u
 #define GC_NET_BATCH 24u
 #define GC_NET_BYTES (64u + GC_NET_BATCH * 53u)
 #define GC_NET_HELLO 1u
@@ -31,7 +33,7 @@ static inline uint32_t gc_net_word(const uint8_t* src) {
  * any controller data. The game still decodes and checks the full payload. */
 static inline int gc_net_input_header(const uint8_t* packet, uint32_t size, uint32_t session,
                                       uint32_t sender, uint32_t delay) {
-    return size >= 32u && size <= GC_NET_BYTES && gc_net_word(packet) == 0x52574241u &&
+    return size >= 32u && size <= GC_NET_BYTES && gc_net_word(packet) == GC_NET_MAGIC &&
            packet[4] == 2 && packet[5] == GC_NET_INPUT && (uint32_t)packet[6] * 256 + packet[7] == size - 8 &&
            gc_net_word(packet + 8) == session && (packet[28] & 3u) == sender && (packet[29] & 15u) == delay &&
            (packet[31] & 3u) <= (sender == GC_NET_HOST ? 2u : 1u);
@@ -40,7 +42,8 @@ static inline int gc_net_input_header(const uint8_t* packet, uint32_t size, uint
 enum gc_net_option {
     GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG,
     GC_NET_FIRST, GC_NET_SEATS, GC_NET_TOTAL, GC_NET_LINKS, GC_NET_SLACK, GC_NET_PEERS,
-    GC_NET_OPTIONS = GC_NET_PEERS + 3 * 5
+    GC_NET_KEYS = GC_NET_PEERS + 3 * 5,
+    GC_NET_OPTIONS = GC_NET_KEYS + 3 * sizeof(struct net_link) / sizeof(uint32_t)
 };
 
 struct gc_net_pad {
@@ -74,7 +77,8 @@ struct gc_net_report {
     char message[32];
 };
 
-    struct gc_net_link {
+struct gc_net_link {
+    struct net_link protection;
     uint32_t ip, port, first, seats, session;
     uint32_t frame_mod;
     uint32_t received, ack, checkpoint, hash, verdict;

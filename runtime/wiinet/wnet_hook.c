@@ -222,12 +222,14 @@ static int wnet_in_outage(const struct rt_wnet_context* c, struct rt_wnet_state*
 }
 
 static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len, uint32_t frame,
-                             uint32_t dst_ip, uint32_t dst_port) {
+                             uint32_t dst_ip, uint32_t dst_port, unsigned link) {
     uint32_t i;
     if (len == 0u || len > WNET_MAX_PACKET_BYTES) return;
     if (wnet_in_outage(c, st, frame)) return;
     ++st->total_tx_attempts;
     if (c->loss_mod != 0u && (st->total_tx_attempts % c->loss_mod) == 0u) return;
+    len = net_seal(&c->links[link], st->tx_buf, len, sizeof(st->tx_buf));
+    if (!len) return;
 
     for (i = 0u; i < 16u; ++i) st->tx_params[i] = 0u;
     st->tx_params[0] = (uint32_t)c->socket;
@@ -258,7 +260,7 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
 }
 
 static void wnet_udp_send(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len, uint32_t frame) {
-    wnet_udp_send_to(c, st, len, frame, c->peer_ip, c->peer_port);
+    wnet_udp_send_to(c, st, len, frame, c->peer_ip, c->peer_port, 0);
 }
 
 static void wnet_handle_watch_ack(struct rt_wnet_state* st, uint32_t ack_frame, uint16_t ack_port) {
@@ -284,18 +286,25 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     struct wnet_rx_info rx;
     uint32_t ack_frame;
     uint16_t ack_port;
-    if (c->role == WNET_ROLE_HOST && wnet_decode_watch_ack(st->rx_buf, len, &ack_frame, &ack_port)) {
-        wnet_handle_watch_ack(st, ack_frame, ack_port);
+    const uint16_t port = (uint16_t)st->rx_from[0];
+    for (unsigned index = 0; index < c->watcher_count && index < WNET_MAX_WATCHERS; ++index) {
+        if (!wnet_peer_endpoint_matches(c->watcher_ips[index], c->watcher_ports[index], st->rx_from[1], port))
+            continue;
+        size_t plain = net_game_open(&c->links[index + 1], st->rx_buf, len, WNET_MAGIC_INPUT);
+        if (!plain) continue;
+        if (wnet_decode_watch_ack(st->rx_buf, plain, &ack_frame, &ack_port))
+            wnet_handle_watch_ack(st, ack_frame, c->watcher_ports[index]);
         return;
     }
-    if (!wnet_peer_endpoint_matches(c->peer_ip, (uint16_t)c->peer_port, st->rx_from[1],
-                                    (uint16_t)(st->rx_from[0] & 0xFFFFu)))
-        return;
+    if (!wnet_peer_endpoint_matches(c->peer_ip, c->peer_port, st->rx_from[1], port)) return;
+    len = net_game_open(&c->links[0], st->rx_buf, len, WNET_MAGIC_INPUT);
+    if (!len) return;
     if (c->role == WNET_ROLE_WATCH &&
         (len < 16u || st->rx_buf[13] != 0u || st->rx_buf[14] != st->sync.map.total_players)) {
         return;
     }
     if (!wnet_decode_packet(&st->sync, st->rx_buf, len, &rx)) return;
+    st->sync.rx_bytes += NET_GAME_OVERHEAD;
     if (rx.stop_requested) st->stopped = 1u;
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, &rx.ckpt);
 }
@@ -317,12 +326,12 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
         st->vec[0] = (uint32_t)(uintptr_t)st->rx_params;
         st->vec[1] = 8u;
         st->vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
-        st->vec[3] = WNET_MAX_PACKET_BYTES;
+        st->vec[3] = sizeof(st->rx_buf);
         st->vec[4] = (uint32_t)(uintptr_t)st->rx_from;
         st->vec[5] = 8u;
 
         wnet_flush(st->rx_params, 8u);
-        wnet_invalidate(st->rx_buf, WNET_MAX_PACKET_BYTES);
+        wnet_invalidate(st->rx_buf, sizeof(st->rx_buf));
         /* Flush, not invalidate: IOS reads the length byte of the from
          * buffer; invalidating would drop the CPU's write and leave 0 in
          * RAM, and IOS never completes the receive. */
@@ -332,7 +341,7 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
         wnet_invalidate(st->rx_buf, (uint32_t)res);
         /* Drop stale lines now, before reading what IOS wrote. */
         wnet_invalidate(st->rx_from, 32u);
-        if ((uint32_t)res <= WNET_MAX_PACKET_BYTES) {
+        if ((uint32_t)res <= WNET_MAX_PACKET_BYTES + NET_GAME_OVERHEAD) {
             wnet_handle_rx_packet(c, st, (size_t)res);
         }
     }
@@ -396,7 +405,7 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
 static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame,
                                     const struct wnet_ckpt* ckpt, int stop_flag) {
     if (!wnet_wait_net_done(st)) return;
-    const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), ckpt, stop_flag);
+    const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, WNET_MAX_PACKET_BYTES, ckpt, stop_flag);
     if (n > 0u) wnet_udp_send(c, st, n, frame);
 }
 
@@ -617,9 +626,9 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
         }
         if (!wnet_wait_net_done(st)) return;
         ck = wnet_watch_checkpoint(st, w->ack_frame);
-        n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, sizeof(st->tx_buf), ck, stop_flag);
+        n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, WNET_MAX_PACKET_BYTES, ck, stop_flag);
         if (n > 0u) {
-            wnet_udp_send_to(c, st, n, agreed_frame, w->ip, w->port);
+            wnet_udp_send_to(c, st, n, agreed_frame, w->ip, w->port, i + 1);
             w->last_tx_tb = now_tb;
         }
     }

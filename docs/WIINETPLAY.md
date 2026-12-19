@@ -81,6 +81,13 @@ Wii netplay mirrors RiftWii's GameCube lockstep architecture (`docs/NETPLAY.md`)
 
 ### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
 
+The [room exchange](NETPLAY.md#what-the-room-protects) gives each player
+and watcher a separate link to the host. Setup and save transfers use
+that key too. In the game, a send number takes the place of `WNI1` and
+a 16-byte tag protects the rest, including stops, checkpoints and watcher
+replies. The receiver checks the tag and rejects old sends before decoding.
+The file alone has no key. Packet sizes and timing remain visible.
+
 Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
 - `role host` | `role guest`
 - `port <local_udp_port>` (default `53800` for host, `53801` for guest)

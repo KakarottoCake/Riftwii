@@ -491,7 +491,51 @@ struct LaunchCleanup {
 
 static LaunchCleanup g_launch;
 
+#ifdef RT_TEST_BUILD
+static int autorun(rwp_netplay_request& request) {
+    constexpr uint32_t timeout = 120000;
+    constexpr uint32_t announce_go = 3000;
+    const bool hosting = !request.host_ip;
+    Session session;
+    session.init(request);
+    session.test_port = request.local_port;
+    if (!session.open(hosting, false)) {
+        host().log("The room could not open: %s", session.error);
+        return RWP_LAUNCH_FAILED;
+    }
+    if (!hosting) session.connect({request.host_ip, request.host_port});
+    const uint32_t began = host().milliseconds();
+    bool joined = false;
+    while (!session.error && !session.notice) {
+        const uint32_t now = host().milliseconds();
+        if (now - began >= timeout) break;
+        session.pump(now);
+        if (!joined && session.channels[0].endpoint.ip) {
+            host().log("The second player joined the room.");
+            joined = true;
+        }
+        // Wait for an authenticated reply before pressing Start.
+        if (hosting && session.page == Page::Room && session.channels[0].link.received) session.start(now);
+        if (session.page == Page::Ready && now - session.started >= announce_go) {
+            host().log("Both players agreed on keys and confirmed the start.");
+            request.start = 1;
+            break;
+        }
+        request.pause_frame();
+    }
+    if (!request.start) {
+        const char* reason = session.error ? session.error : session.notice;
+        host().log("The room stopped: %s", reason ? reason : "Timed out waiting for the other player.");
+    }
+    session.leave(request.start);
+    return RWP_LAUNCH_DONE;
+}
+#endif
+
 int run(rwp_netplay_request& request) {
+#ifdef RT_TEST_BUILD
+    if (request.pause_frame) return autorun(request);
+#endif
     rwp_screen_info info{};
     if (host().screen_open(&info) != 0) return RWP_LAUNCH_FAILED;
     g_launch.screen_open = true;

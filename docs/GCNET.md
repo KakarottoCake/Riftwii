@@ -8,6 +8,14 @@ wiring it into a running game yet.
 
 ## Plain overview
 
+The adapter traffic described here is separate from [controller-sync
+netplay](NETPLAY.md#what-the-room-protects). In a netplay room, each
+guest has a separate key with the host. The memory card and setup are
+encrypted, as are inputs and checkpoints. The game replaces the fixed
+`RWBA` word with a send number and adds a 16-byte tag. It drops bad or
+old packets before reading input. This does not encrypt LAN adapter
+frames or hide packet sizes and timing.
+
 A few GameCube games could plug into an Ethernet network through a small
 adapter snapped into the bottom of the console (Serial Port 1, or SP1).
 On the Wii, there is no GameCube Broadband Adapter port or hardware, but
