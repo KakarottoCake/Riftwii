@@ -1373,6 +1373,11 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
     out.kpad_unified = unified.status_bytes >= 56 ? unified.address : 0;
+    out.wpad_motor = find_wpad_control_motor(text).address;
+    if (out.wpad_motor == 0) {
+        logf("Wii netplay: the game's rumble call (WPADControlMotor) was not found, so a guest's Wii Remote may "
+             "rumble for another player.\n");
+    }
     // A synchronous load may never reach the next controller read. Only
     // hold callbacks when the clock hooks can release stale reads.
     const bool hold_reads = session.di_hold && session.clock_sync && wsyms.retrace_count_addr &&
@@ -1537,7 +1542,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
-    } sites[10] = {
+    } sites[11] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
@@ -1556,6 +1561,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          false, false, false, 0, 1},
         {hook.load_done, h.hook_loaddone, h.replay_loaddone, h.continue_loaddone, "mDvd load finished", false, false,
          false, false, 0, 1},
+        {hook.wpad_motor, h.hook_motor, h.replay_motor, h.continue_motor, "WPADControlMotor", false, false, false,
+         false, 0, 1},
     };
 
     for (Site& s : sites) {
@@ -1687,6 +1694,19 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             logf("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
     }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
+    if (hook.wpad_motor != 0) {
+        bool motor_hooked = false;
+        for (const Site& s : sites) {
+            if (s.branch && s.function == hook.wpad_motor) motor_hooked = true;
+        }
+        if (motor_hooked)
+            logf("Wii netplay: rumble goes to the Wii Remote of the player it is for (WPADControlMotor at 0x%08x).\n",
+                 hook.wpad_motor);
+        else
+            logf("Wii netplay: WPADControlMotor at 0x%08x could not be hooked, so a guest's Wii Remote may rumble "
+                 "for another player.\n",
+                 hook.wpad_motor);
+    }
     bool load_hold = false;
     for (const Site& s : sites) {
         if (s.branch && (s.function == hook.async_end || s.function == hook.load_done)) load_hold = true;

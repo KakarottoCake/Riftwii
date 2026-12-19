@@ -61,6 +61,9 @@ struct WiinetHook {
     bool kpad_takes_error = false;
     std::uint32_t wpad_probe = 0;
     std::uint32_t kpad_unified = 0;
+    // WPADControlMotor, so each seat's rumble reaches the Wii Remote that
+    // plays it (wnet_on_motor); 0 when the game has none we know.
+    std::uint32_t wpad_motor = 0;
     std::uint32_t ioctl_async = 0;
     std::uint32_t ioctlv_async = 0;
     std::uint32_t os_get_time = 0;
@@ -83,7 +86,9 @@ struct WiinetHook {
     std::uint8_t policy = 0;
 };
 
-constexpr std::uint32_t kWiinetVeneerCount = 9;
+// One per hook site (install_wiinet_hook's list), should netplay ever be
+// placed through veneers.
+constexpr std::uint32_t kWiinetVeneerCount = 11;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.
