@@ -5,7 +5,10 @@ through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
 through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
-537303496). Real Wiis and internet connections remain untested. Games
+537303496). On December 18, Mario Party 6 between a real Wii and Dolphin
+stayed in step from start to end over Wi-Fi (see `slack` below); two real
+Wiis together, four consoles on real hardware and internet connections
+remain untested. Games
 without a recognized update loop can now try the standard GameCube
 controller routines; the paired tests below list how far each got.
 Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
@@ -157,12 +160,13 @@ delay added on top of the measured travel time L, with the total capped
 at 12 frames: delay D = min(L + slack, 12). With 10 frames of travel and
 `slack 8`, D is 12, so only two frames of the slack apply. The slack is the
 room a late or lost packet has before both games pause: a console waits at
-most a third of it before sending (each packet carries 1 + (D - L) / 3
-updates) and keeps the other two thirds for Wi-Fi hiccups. More slack is
+most a third of it before sending (it sends every 1 + (D - L) / 3 updates,
+in whole updates, and each packet also repeats any samples not yet
+acknowledged) and keeps the other two thirds for Wi-Fi hiccups. More slack is
 smoother but the controls answer later. On a home network the default gives
 a delay of 5 frames (about 83 ms) and about 30 packets a second each way;
 `slack 2` feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests
-take the host's value. (Earlier builds sent D - L + 1 updates per packet,
+take the host's value. (Earlier builds sent every D - L + 1 updates,
 about 12 packets a second: the batching used up the whole slack, so any hiccup
 paused the game, as a real Wii to Dolphin Mario Party 6 game over Wi-Fi
 showed.)
@@ -254,10 +258,12 @@ One minute of simulated 60 Hz play on the same lossless link, counting
 packets per second / bytes per second, rounded. The moving test changed
 one stick byte every update on both sides (`.local/rates.cpp`, 3,600
 updates with all checkpoints compared). That run used nine frames of
-slack; the default is now four (about 30 packets a second since the send pace keeps two thirds of the slack free), see `slack`
-above.
+slack and the send period of the time (every D - L + 1 updates); the
+"after" columns were measured before 071791cc4, which sends every
+1 + (D - L) / 3 updates, so the same slack now gives at least about 15
+packets a second, and the default four about 30 (see `slack` above).
 
-| Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
+| Direction | Idle before (39d6dd8de) | Idle after (before 071791cc4) | Moving before | Moving after (before 071791cc4) |
 | --- | ---: | ---: | ---: | ---: |
 | Host to guest | 32 / 2,974 | 8 / 518 | 62 / 5,884 | 8 / 752 |
 | Guest to host | 31 / 2,882 | 7 / 458 | 61 / 5,792 | 7 / 692 |
@@ -445,6 +451,11 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 4. Internet play, regional latency, adaptive delay, timeouts and long sessions.
 
 ## Open problems
+
+**Real hardware:** one real Wii against Dolphin (Mario Party 6, December
+18) stayed in step; it stuttered over Wi-Fi until 071791cc4 kept two thirds
+of the slack for late packets. Two real Wiis, four consoles and internet
+play still need testing.
 
 **Milestone 1 is mostly there.** Two consoles stayed in step through the
 opening, a board, a practice round and a full minigame, and the
