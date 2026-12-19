@@ -112,6 +112,26 @@ void Derive(const char* label, unsigned char out[kPoolBytes]) {
     br_sha256_out(&hash, out);
 }
 
+// The card, for seedfile::replace.
+class CardSeedStore final : public seedfile::Store {
+public:
+    bool exists(const char* path) override {
+        FILE* f = std::fopen(path, "rb");
+        if (!f) return false;
+        std::fclose(f);
+        return true;
+    }
+    bool write(const char* path, const std::uint8_t* data, std::size_t size) override {
+        FILE* f = std::fopen(path, "wb");
+        if (!f) return false;
+        bool ok = std::fwrite(data, 1, size, f) == size;
+        ok = std::fflush(f) == 0 && ok;
+        return std::fclose(f) == 0 && ok;
+    }
+    bool rename(const char* from, const char* to) override { return std::rename(from, to) == 0; }
+    bool remove(const char* path) override { return std::remove(path) == 0; }
+};
+
 // Writes the next seed file, made from the pool by Derive("seed file")
 // under g_lock: not the pool itself, so what the card holds says nothing
 // about the seedings already given out. Called without g_lock (the GUI
@@ -124,21 +144,8 @@ void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
-        bool written = false;
-        if (FILE* f = std::fopen(kSeedTemp, "wb")) {
-            bool ok = std::fwrite(bytes, 1, count, f) == count;
-            ok = std::fflush(f) == 0 && ok;
-            written = std::fclose(f) == 0 && ok;
-        }
-        if (!written) {
-            std::remove(kSeedTemp);  // the old seed file is untouched
-        } else if (std::rename(kSeedTemp, kSeedFile) != 0) {
-            // FAT may refuse to rename over a file. The old one is removed
-            // only now that the new one is whole, and the temp file is the
-            // seed while the card has no other (StirStart reads it then).
-            std::remove(kSeedFile);
-            if (std::rename(kSeedTemp, kSeedFile) != 0) std::remove(kSeedTemp);
-        }
+        CardSeedStore store;
+        seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count);
         std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);

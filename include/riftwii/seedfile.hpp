@@ -44,4 +44,40 @@ inline bool decode(const std::uint8_t* data, std::size_t size, std::uint8_t seed
     return true;
 }
 
+// The card operations the seed file's replacement needs, so the order of
+// them can be tested with failures. `write` makes a whole file (open,
+// write, flush, close) or says it did not; a failed one may leave a
+// partial file behind.
+class Store {
+public:
+    virtual ~Store() = default;
+    virtual bool exists(const char* path) = 0;
+    virtual bool write(const char* path, const std::uint8_t* data, std::size_t size) = 0;
+    virtual bool rename(const char* from, const char* to) = 0;
+    virtual bool remove(const char* path) = 0;
+};
+
+// Replaces `seed` with `data` through `temp`, never leaving the card
+// without a complete seed in one of them. When `seed` is missing and a
+// `temp` is there (a stop between the remove and the rename, recovered at
+// start), that one is promoted first and left alone if it cannot be;
+// writing over it could destroy the only seed. A complete `temp` is never
+// removed once `seed` is gone. True when `seed` holds the new data.
+inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
+                    std::size_t size) {
+    if (!store.exists(seed) && store.exists(temp) && !store.rename(temp, seed)) return false;
+    if (!store.write(temp, data, size)) {
+        store.remove(temp);  // `seed` is whole (or nothing was there to lose)
+        return false;
+    }
+    if (store.rename(temp, seed)) return true;
+    // FAT may refuse to rename over a file: remove the old one, now that
+    // the new one is whole, and rename again.
+    if (!store.remove(seed)) {
+        store.remove(temp);  // `seed` is still whole
+        return false;
+    }
+    return store.rename(temp, seed);  // on failure `temp` stays: it is the seed
+}
+
 }  // namespace riftwii::seedfile
