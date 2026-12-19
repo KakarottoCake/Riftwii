@@ -57,15 +57,36 @@ public:
     virtual bool remove(const char* path) = 0;
 };
 
+// What start-up found on the card.
+enum class Primary { Missing, Valid, Invalid, Unreadable };
+struct StartState {
+    Primary primary = Primary::Valid;  // the seed file: absent, whole, bad, or not readable (an I/O error)
+    bool temp_valid = false;           // the temp file was read and is a whole seed
+    // A whole temp seed stands in for a seed file that isn't one.
+    bool recovered() const { return temp_valid && primary != Primary::Valid; }
+};
+
+// Whether this start may write a new seed file. A seed file that could not
+// be read at all may be a marked one: it is not replaced by an unmarked
+// seed (`qualifying` false) on the strength of a read that may have been a
+// passing error.
+inline bool refresh_allowed(const StartState& state, bool qualifying) {
+    return qualifying || state.primary != Primary::Unreadable;
+}
+
 // Replaces `seed` with `data` through `temp`, never leaving the card
-// without a complete seed in one of them. When `seed` is missing and a
-// `temp` is there (a stop between the remove and the rename, recovered at
-// start), that one is promoted first and left alone if it cannot be;
-// writing over it could destroy the only seed. A complete `temp` is never
-// removed once `seed` is gone. True when `seed` holds the new data.
+// without a complete seed in one of them. When start-up recovered the seed
+// from `temp` (`recovered`: the seed file is missing, invalid or
+// unreadable), that one is promoted first, in place of whatever the seed
+// file is, and left alone if it cannot be; writing over it could destroy
+// the only seed. A complete `temp` is never removed once `seed` is gone.
+// True when `seed` holds the new data.
 inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
-                    std::size_t size) {
-    if (!store.exists(seed) && store.exists(temp) && !store.rename(temp, seed)) return false;
+                    std::size_t size, bool recovered = false) {
+    if (recovered) {
+        if (store.exists(seed) && !store.remove(seed)) return false;  // `temp` stays
+        if (!store.rename(temp, seed)) return false;                   // `temp` stays
+    }
     if (!store.write(temp, data, size)) {
         store.remove(temp);  // `seed` is whole (or nothing was there to lose)
         return false;

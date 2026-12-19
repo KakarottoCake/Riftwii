@@ -56,9 +56,9 @@ public:
     }
 };
 
-bool replace_seed(FakeCard& card) {
+bool replace_seed(FakeCard& card, bool recovered = false) {
     static const std::uint8_t data[] = {'n', 'e', 'w'};
-    return replace(card, "seed", "tmp", data, sizeof(data));
+    return replace(card, "seed", "tmp", data, sizeof(data), recovered);
 }
 
 void replacement() {
@@ -105,7 +105,7 @@ void replacement() {
     {
         FakeCard card;
         card.files["tmp"] = "old";
-        EXPECT(replace_seed(card) && card.files["seed"] == "new" && !card.files.count("tmp"));
+        EXPECT(replace_seed(card, true) && card.files["seed"] == "new" && !card.files.count("tmp"));
     }
     // ... and when the promotion fails, nothing is written over the temp.
     {
@@ -113,14 +113,51 @@ void replacement() {
         card.files["tmp"] = "old";
         card.fail_rename = {1};
         card.fail_write = true;
-        EXPECT(!replace_seed(card) && card.files["tmp"] == "old" && !card.files.count("seed") && card.whole());
+        EXPECT(!replace_seed(card, true) && card.files["tmp"] == "old" && !card.files.count("seed") && card.whole());
     }
     // After the promotion, a failed write leaves the promoted seed whole.
     {
         FakeCard card;
         card.files["tmp"] = "old";
         card.fail_write = true;
-        EXPECT(!replace_seed(card) && card.files["seed"] == "old" && card.whole());
+        EXPECT(!replace_seed(card, true) && card.files["seed"] == "old" && card.whole());
+    }
+    // An invalid seed file with a whole temp recovered at start: the temp
+    // is promoted over it, so a failed write cannot lose the only seed.
+    {
+        FakeCard card;
+        card.files["seed"] = "bad";
+        card.files["tmp"] = "old";
+        card.fail_write = true;
+        EXPECT(!replace_seed(card, true) && card.files["seed"] == "old" && card.whole());
+    }
+    // ... and when the invalid file cannot be removed, the temp stays whole.
+    {
+        FakeCard card;
+        card.files["seed"] = "bad";
+        card.files["tmp"] = "old";
+        card.fail_remove_seed = true;
+        card.fail_write = true;
+        EXPECT(!replace_seed(card, true) && card.files["tmp"] == "old" && card.whole());
+    }
+    // The start's states: recovery needs a whole temp and no whole seed
+    // file; a seed file that could not be read is not replaced by an
+    // unmarked seed, but is by a marked one.
+    {
+        StartState state;
+        EXPECT(!state.recovered());
+        state.temp_valid = true;
+        EXPECT(!state.recovered());  // the seed file is whole
+        for (const Primary primary : {Primary::Missing, Primary::Invalid, Primary::Unreadable}) {
+            state.primary = primary;
+            EXPECT(state.recovered());
+        }
+        state.primary = Primary::Unreadable;
+        EXPECT(!refresh_allowed(state, false) && refresh_allowed(state, true));
+        for (const Primary primary : {Primary::Missing, Primary::Invalid, Primary::Valid}) {
+            state.primary = primary;
+            EXPECT(refresh_allowed(state, false) && refresh_allowed(state, true));
+        }
     }
     // Neither file (a first start): a failed write leaves nothing to lose.
     {

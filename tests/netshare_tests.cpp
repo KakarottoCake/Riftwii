@@ -1132,6 +1132,7 @@ void smb_signing() {
         char data[4] = {};
         EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
         EXPECT(server.signed_requests >= 6 && server.unsigned_requests == 0);
+        EXPECT(client.signing_active());  // the loader's session, which the launch follows
         // The game goes on signing its reads with the session's key.
         server.socket = 7;
         StreamHandle handle;
@@ -1150,6 +1151,7 @@ void smb_signing() {
         Entry entry;
         EXPECT(client.stat("game.iso", entry, error));
         EXPECT(server.signed_requests == 0 && server.unsigned_requests > 0);
+        EXPECT(!client.signing_active());
         server.socket = 7;
         StreamHandle handle;
         EXPECT(client.hand_off("game.iso", handle, error));
@@ -1174,18 +1176,22 @@ void smb_signing() {
         {true, false, false, true, true, "without a signature", ConnectFailure::Signing},
         {true, false, false, false, false, "random numbers", ConnectFailure::RandomSource},
     };
+    // A guest login on purpose has no user name; a login with one that the
+    // server calls guest is another matter (below).
+    const Address guest_address = parsed("smb://host/Games");
     for (const Case& test : cases) {
         Server server;
         server.require_signing = true;
         server.key_exchange = true;
         server.challenge = test.challenge;
         server.guest = test.guest;
+        if (test.guest) server.password.clear();  // the login has no user name
         server.corrupt_signature = test.corrupt;
         server.unsigned_replies = test.unsigned_replies;
         server.has_random = test.random;
         Client client(server);
         std::string error;
-        EXPECT(!client.connect(address, error));
+        EXPECT(!client.connect(test.guest ? guest_address : address, error));
         EXPECT(error.find(test.explanation) != std::string::npos);
         EXPECT(client.connect_failure() == test.kind);
     }
@@ -1196,9 +1202,27 @@ void smb_signing() {
     samba.lenient_guest = true;
     samba.challenge = true;
     samba.guest = true;
+    samba.password.clear();
     Client samba_client(samba);
     std::string samba_error;
-    EXPECT(samba_client.connect(address, samba_error));
+    EXPECT(samba_client.connect(guest_address, samba_error));
+
+    // A login with a user name and a session key, signing required, whose
+    // final reply is flagged guest and unsigned: refused as signing's, with
+    // no TREE_CONNECT, not taken as a reason to stop signing.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.guest = true;
+        server.lenient_guest = true;
+        Client client(server);
+        EXPECT(!client.connect(address, samba_error));
+        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+        EXPECT(client.signing_failed() && server.tree_connects == 0);
+        EXPECT(samba_error.find("marked a login with a user name as guest") != std::string::npos);
+    }
 
 
     std::string error;
@@ -1304,7 +1328,7 @@ void smb_signing() {
     }
 
     // Only ISOs in the root, every header READ reply badly signed: the scan
-    // fails as signing's, not "0 games found". Unsigned, the same share
+    // fails as signing's, not "0 games found". With a valid signature, the same share
     // just skips the file.
     for (const bool corrupt : {true, false}) {
         Server server;
@@ -1549,10 +1573,11 @@ void smb_signing() {
         server.challenge = true;
         server.require_signing = true;
         server.guest = true;
+        server.password.clear();
         server.refused_command = 3;
         server.refused_status = 0xc00000cc;
         Client client(server);
-        EXPECT(!client.connect(address, error));
+        EXPECT(!client.connect(parsed("smb://host/Games"), error));
         EXPECT(error.find("share name was not found") != std::string::npos);
         EXPECT(error.find("signing") == std::string::npos);
         EXPECT(client.connect_failure() == ConnectFailure::ShareNotFound);

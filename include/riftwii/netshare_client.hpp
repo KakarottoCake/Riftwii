@@ -91,6 +91,9 @@ public:
               std::size_t length, std::string& error) override;
     void disconnect() override;
     bool signing_failed() const override;
+    // Whether this connection signs its requests (SMB signing, #715): the
+    // loader's session, which a launch must not hand over unsigned.
+    bool signing_active() const;
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this
