@@ -82,7 +82,8 @@ contains theirs names them in its file header, and
   including read-only WAD title-key decryption through IOS
   (read as documentation); Dolphin and libogc also for timed network waits
   used by the in-game read deadline, and Dolphin for how the Wii Remote extension's
-  encryption key is used (the Pro Controller translator). **libwbfs** by Kwiirk and contributors: the
+  encryption key is used (the Pro Controller translator), and Dolphin and libogc for how the
+  GameCube Broadband Adapter behaves (the adapter model for LAN play). **libwbfs** by Kwiirk and contributors: the
   WBFS drive layout. **Friivolution** by december: the launch argument
   other loaders pass (both read as documentation, nothing copied).
 - **naari3's Mario Kart Arcade GP2 decompilation** and **Dolphin**'s

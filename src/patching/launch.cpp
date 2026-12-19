@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/launch.hpp"
 #include "riftwii/cheats.hpp"
+#include "riftwii/gclan.hpp"
 #include "riftwii/gxpatches.hpp"
 
 #include "riftwii/checkedalloc.hpp"
@@ -559,6 +560,14 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
+        text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
+    if (!game.gc_lan_host.empty()) {
+        GcLanTarget target;
+        std::string ignored;
+        if (parse_gc_lan_host(game.gc_lan_host, target, ignored))
+            text += "*riftwii*\tgclanhost\t" + format_gc_lan_host(target) + "\n";
+    }
     std::set<std::string> saved_packs;
     for (const LaunchPackage& p : packages) {
         // Only this game's packs: the file is per game ID, and another
@@ -689,6 +698,12 @@ void LaunchModel::restore(const std::string& text) {
                 game.gc_speed = value == "60" ? "60" : "50";
             } else if (key == "gcvolume") {
                 game.gc_volume = value == "3" || value == "6" ? value : "off";
+            } else if (key == "gclan") {
+                game.gc_lan = (value == "lan" || value == "host" || value == "join") ? value : "off";
+            } else if (key == "gclanhost") {
+                GcLanTarget target;
+                std::string ignored;
+                game.gc_lan_host = parse_gc_lan_host(value, target, ignored) ? format_gc_lan_host(target) : std::string();
             }
             continue;
         }

@@ -1418,6 +1418,35 @@ void TestSettingsSdGames() {
     EXPECT_EQ(s.sd_games, "on");
 }
 
+// Settings > Games on a USB drive: usb_games = on|off, on its own line,
+// apart from the SD card's.
+void TestSettingsUsbGames() {
+    LoaderSettings s;
+    EXPECT_EQ(s.usb_games, "on");
+    s.parse("usb_games = off\n");
+    EXPECT_EQ(s.usb_games, "off");
+    EXPECT_EQ(s.sd_games, "on");
+    EXPECT_TRUE(s.serialize().find("usb_games = off\n") != std::string::npos);
+    s.parse("usb_games = maybe\n");
+    EXPECT_EQ(s.usb_games, "off");
+    s.parse("usb_games = on\n");
+    EXPECT_EQ(s.usb_games, "on");
+    // Games from = USB with the drive off would list nothing: All, in
+    // either order. GameCube stays (network shares can hold those).
+    LoaderSettings usbFirst;
+    usbFirst.parse("usb_games = off\nhome_source = usb\n");
+    EXPECT_EQ(usbFirst.home_source, "all");
+    LoaderSettings sourceFirst;
+    sourceFirst.parse("home_source = usb\nusb_games = off\n");
+    EXPECT_EQ(sourceFirst.home_source, "all");
+    LoaderSettings gamecube;
+    gamecube.parse("home_source = gamecube\nusb_games = off\n");
+    EXPECT_EQ(gamecube.home_source, "gamecube");
+    LoaderSettings kept;
+    kept.parse("home_source = usb\n");
+    EXPECT_EQ(kept.home_source, "usb");
+}
+
 // The menu's music settings: menu_music and launch_music (Music while the
 // menu is open, and whether it plays on under a launch or fades out).
 void TestSettingsMusic() {
@@ -1675,6 +1704,15 @@ void TestPackFolders() {
     EXPECT_TRUE(pack_folders(settings, {"usb:/"}) == std::vector<std::string>({
         "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution"}));
     EXPECT_TRUE(settings_after_reset(settings).pack_folder == settings.pack_folder);
+    // Games on a USB drive set to Don't look: no folder on a drive, even a
+    // mounted one or the chosen one; a chosen SD folder stays.
+    LoaderSettings usbOff;
+    usbOff.parse("usb_games = off\npack_folder = usb:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/", "usb2:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    usbOff.parse("pack_folder = sd:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution", "sd:/mods/riivolution"}));
 
     const std::vector<std::string> bad = {
         "../mods", "/mods", "mods", "sd:mods", "sd:/", "usb:/", "ntfs:/mods", "usb0:/mods",
@@ -4407,6 +4445,7 @@ int main() {
     TestSettings();
     TestPackFolders();
     TestSettingsSdGames();
+    TestSettingsUsbGames();
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();

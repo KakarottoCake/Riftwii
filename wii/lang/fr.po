@@ -1215,8 +1215,8 @@ msgstr "Rapport trop volumineux : certaines parties ont été omises."
 msgid "Report sent"
 msgstr "Rapport envoyé"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
-msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
+msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien."
 
 msgid "RiftWii crashed last time"
 msgstr "RiftWii a planté la dernière fois"
@@ -3885,6 +3885,9 @@ msgstr "Le jeu n’a pas pu être préparé"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "Le WAD est peut-être endommagé, ou la carte SD pleine ou verrouillée. Vérifiez le fichier et l’espace libre, puis réessayez. Détails dans sd:/riftwii/session.log."
 
+msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
+msgstr "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié."
+
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Service ES de Dolphin (GPL-2.0-or-later) et wiibrew // lecture de la clé de titre d'un WAD par IOS sans écrire sur la console. Consultés comme documentation ; aucun code ni clé copiés."
 
@@ -6197,3 +6200,126 @@ msgstr "Les sons du menu Wii seront utilisés au prochain démarrage de RiftWii.
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
+
+msgid "Checking your network..."
+msgstr "Vérification du réseau..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami."
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez."
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "Impossible de trouver « {1} ». Vérifiez l'adresse de l'hôte et votre connexion Internet."
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "Impossible d'ouvrir le port UDP {1} pour le jeu en LAN. Réessayez."
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "Impossible d'ouvrir le service réseau Wii pour le jeu en LAN. Réessayez."
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "Impossible d'ouvrir la connexion réseau pour le jeu en LAN. Réessayez."
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "Impossible de préparer la connexion réseau pour le jeu en LAN. Réessayez."
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "Saisissez l'adresse IP ou le nom d'hôte dans Jeu en LAN avant de démarrer."
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "Saisissez l'adresse IP ou le nom d'hôte dans Options > Jeu en LAN avant de démarrer."
+
+msgid "Enter the host's IP address or name."
+msgstr "Saisissez l'adresse IP ou le nom de l'hôte."
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "Trouvez et jouez avec d'autres Wii sur le même réseau local."
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver)."
+
+msgid "Host IP address or name"
+msgstr "Adresse IP ou nom d'hôte"
+
+msgid "Host over the internet"
+msgstr "Héberger sur Internet"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "Adresse d'hôte invalide. Utilisez une adresse IP ou un nom, avec :port en option."
+
+msgid "Join over the internet"
+msgstr "Rejoindre sur Internet"
+
+msgid "Join: {1}"
+msgstr "Rejoindre : {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "Le jeu en LAN a besoin d'une carte mémoire sur la carte SD. Changez Carte mémoire ou désactivez le jeu en LAN."
+
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "Le jeu en LAN n'a pas pu être préparé pour ce jeu. Désactivez le jeu en LAN pour y jouer."
+
+msgid "LAN play"
+msgstr "Jeu en LAN"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "Jouez en LAN sur GameCube : Non, sur le réseau local, ou Hébergez ou Rejoignez des amis sur Internet."
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "Jouez seul ou en écran partagé sans l'adaptateur haut débit."
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "La Wii n'a pas pu se connecter au réseau. Vérifiez vos paramètres Internet et réessayez."
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "La Wii n'a pas obtenu d'adresse IP. Vérifiez votre connexion réseau et réessayez."
+
+msgid "The host address is too long."
+msgstr "L'adresse d'hôte est trop longue."
+
+msgid "The port number must be between 1 and 65535."
+msgstr "Le numéro de port doit être compris entre 1 et 65535."
+
+msgid "This network"
+msgstr "Ce réseau"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii)."
+
+msgid "Games on a USB drive"
+msgstr "Jeux sur un disque USB"
+
+msgid "Whether a USB drive is looked for."
+msgstr "Si un disque USB est recherché."
+
+msgid "Skip the USB drive for a faster start: nothing on it is used."
+msgstr "Ignore le disque USB pour démarrer plus vite : rien sur lui n'est utilisé."
+
+msgid "Show games from a USB drive on Home."
+msgstr "Affiche à l'accueil les jeux d'un disque USB."
+
+msgid "Show only GameCube games from the SD card and network shares because USB game search is off."
+msgstr "Affiche seulement les jeux GameCube de la carte SD et des partages réseau, car la recherche sur USB est désactivée."
+
+msgid "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again."
+msgstr "Aucun jeu trouvé. Aucun disque USB n'est recherché (Paramètres > Supports > Jeux sur un disque USB). Placez vos jeux (WBFS, ISO ou RVZ) dans wbfs ou games sur la carte SD, puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux."
+
+msgid "Show only GameCube games on network shares because SD and USB game search are off."
+msgstr "Affiche seulement les jeux GameCube des partages réseau, car la recherche sur SD et USB est désactivée."
+
+msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
+msgstr "Un jeu GameCube se met dans son propre dossier, en sd:/games/<son ID>/game.iso."
+
+msgid "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "Aucun jeu n'est recherché sur la carte SD ni sur un disque USB : dans Paramètres > Supports, Jeux sur la carte SD et Jeux sur un disque USB sont tous deux sur Ne pas chercher."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > Jeux sur un disque USB est sur Les chercher."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games."
+msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > {3} est sur Les chercher et Paramètres > Accueil > Jeux depuis est sur Tous les jeux."
+
+msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
+msgstr "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher."

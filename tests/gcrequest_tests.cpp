@@ -330,6 +330,22 @@ static void test_refusals() {
         f.request.way_back_kind = RWP_GC_WAY_BACK_HBC + 1;
         EXPECT_FALSE(f.check(why));
     }
+    // The Broadband Adapter socket and /dev/net/ip/top handle must both be open or both closed.
+    {
+        Fixture f;
+        f.request.bba_socket = 3;
+        f.request.bba_net_fd = -1;
+        EXPECT_FALSE(f.check(why));
+        f.request.bba_socket = -1;
+        f.request.bba_net_fd = 4;
+        EXPECT_FALSE(f.check(why));
+        f.request.bba_socket = 3;
+        f.request.bba_net_fd = 4;
+        EXPECT_TRUE(f.check(why));
+        f.request.bba_socket = -1;
+        f.request.bba_net_fd = -1;
+        EXPECT_TRUE(f.check(why));
+    }
     // A second disc: its USB pieces with their count, and only with its path.
     {
         const rwp_fragment pieces[2] = {{100, 8}, {300, 8}};

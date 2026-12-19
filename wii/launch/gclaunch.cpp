@@ -734,9 +734,13 @@ struct GcScanCounts {
 };
 
 // Raw directory walkers bound corrupt chains and directory sizes, so a
-// damaged SD directory cannot trap libfat's readdir here.
-bool list_gc_directory(const std::string& path, std::vector<VolumeEntry>& out, std::string& error) {
+// damaged SD directory cannot trap libfat's readdir here. `card`: the SD
+// scan's own view of the card (ScanGcImages), which lists its folders
+// instead.
+bool list_gc_directory(const std::string& path, std::vector<VolumeEntry>& out, std::string& error,
+                       const ImageVolume* card = nullptr) {
     if (GcImageOnUsb(path)) return list_usb_folder(path, out, &error);
+    if (card && path.compare(0, 4, "sd:/") == 0) return card->list(path.substr(3), out, error);
     std::vector<Fat32Entry> entries;
     bool missing = false;
     if (!list_sd_directory(path, entries, missing, error)) return false;
@@ -753,11 +757,12 @@ constexpr std::size_t kMaxGcImages = 4000;
 
 void scan_gc_directory(const std::string& directory, bool nested, bool report_other_files,
                        const std::vector<ImageGame>& listed, std::vector<ImageGame>& found,
-                       SkippedGcFiles& skipped, CisoFinds* ciso, GcScanCounts& counts, bool (*stop)()) {
+                       SkippedGcFiles& skipped, CisoFinds* ciso, GcScanCounts& counts, bool (*stop)(),
+                       const ImageVolume* card) {
     if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
     std::string error;
-    if (!list_gc_directory(directory, entries, error)) {
+    if (!list_gc_directory(directory, entries, error, card)) {
         if (!error.empty() && error.find("no such ") == std::string::npos)
             skipped.note(directory, "the folder cannot be read: " + error);
         return;
@@ -769,7 +774,8 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
         std::string path;
         if (!join_game_path(directory, entry.name, path)) continue;
         if (entry.is_directory) {
-            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, counts, stop);
+            if (nested)
+                scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, counts, stop, card);
             continue;
         }
         if (is_gc_image_name(entry.name)) {
@@ -888,12 +894,13 @@ bool gc_folder_walked(const std::vector<std::string>& walked, const std::string&
 // image named as Nintendont names them (game.iso): a player's games
 // copied to "game1" were missing from Home with no line in the log.
 std::vector<std::string> gc_top_folders_with_games(const std::string& device,
-                                                   const std::vector<std::string>& walked, bool (*stop)()) {
+                                                   const std::vector<std::string>& walked, bool (*stop)(),
+                                                   const ImageVolume* card) {
     constexpr std::size_t kSubfoldersProbed = 4;
     std::vector<std::string> out;
     std::vector<VolumeEntry> top;
     std::string error;
-    if (!list_gc_directory(device + ":/", top, error)) return out;
+    if (!list_gc_directory(device + ":/", top, error, card)) return out;
     for (const VolumeEntry& folder : top) {
         if (stop && stop()) return out;
         if (!folder.is_directory || !gc_scan_probes_top_folder(folder.name)) continue;
@@ -901,7 +908,7 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
         if (!join_game_path(device + ":", folder.name, directory)) continue;
         if (gc_folder_walked(walked, directory)) continue;
         std::vector<VolumeEntry> games;
-        if (!list_gc_directory(directory, games, error)) continue;
+        if (!list_gc_directory(directory, games, error, card)) continue;
         std::size_t probed = 0;
         bool holds_games = false;
         for (const VolumeEntry& game : games) {
@@ -910,7 +917,7 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
             if (!game.is_directory || !join_game_path(directory, game.name, path)) continue;
             ++probed;
             std::vector<VolumeEntry> files;
-            if (!list_gc_directory(path, files, error)) continue;
+            if (!list_gc_directory(path, files, error, card)) continue;
             holds_games = std::any_of(files.begin(), files.end(), [](const VolumeEntry& file) {
                 return !file.is_directory && is_gc_game_folder_image_name(file.name);
             });
@@ -921,26 +928,26 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
 }
 
 void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso,
-                    GcScanCounts& counts, bool (*stop)() = nullptr) {
+                    GcScanCounts& counts, bool (*stop)() = nullptr, const ImageVolume* card = nullptr) {
     SkippedGcFiles skipped;
     std::vector<ImageGame> found;
     std::vector<std::string> walked = {device + ":/games", device + ":/wbfs"};
-    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, counts, stop);
-    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, counts, stop);
+    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, counts, stop, card);
+    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, counts, stop, card);
     for (const std::string& folder : game_folders_on(Settings(), device)) {
         if (stop && stop()) return;
         const std::string directory = device + ":" + folder;
         if (gc_folder_walked(walked, directory)) continue;
         walked.push_back(directory);
-        scan_gc_directory(directory, true, false, out, found, skipped, ciso, counts, stop);
+        scan_gc_directory(directory, true, false, out, found, skipped, ciso, counts, stop, card);
     }
     if (stop && stop()) return;
-    for (const std::string& directory : gc_top_folders_with_games(device, walked, stop)) {
+    for (const std::string& directory : gc_top_folders_with_games(device, walked, stop, card)) {
         if (stop && stop()) return;
         logf("%s scan: %s holds GameCube game folders (<game>/game.iso), so it is looked in as games is\n",
              device == "sd" ? "SD" : "USB", directory.c_str());
         walked.push_back(directory);
-        scan_gc_directory(directory, true, true, out, found, skipped, ciso, counts, stop);
+        scan_gc_directory(directory, true, true, out, found, skipped, ciso, counts, stop, card);
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
@@ -982,11 +989,30 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     return true;
 }
 
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card) {
     forget_sd_layout();
     const u64 started = gettime();
+    // The folders through the SD scan's view of the card when it is the
+    // FAT32 volume the images are read from here (a card with several
+    // partitions could differ): its Wii scan has just listed them, wbfs's
+    // game folders above all, which then come from its listings instead of
+    // a second read of each (some 3.5 ms a folder on a Wii's SD card).
+    std::uint64_t card_start = 0, own_start = 0;
+    std::string error;
+    if (card && !card->fat32_start(card_start)) {
+        logf("SD scan: the card is %s, so the GameCube scan lists its folders again\n", card->kind());
+        card = nullptr;
+    } else if (card && !sd_volume_start(own_start, error)) {
+        logf("SD scan: the GameCube scan lists the card's folders again: %s\n", error.c_str());
+        card = nullptr;
+    } else if (card && card_start != own_start) {
+        logf("SD scan: the games' partition (block %llu) is not the one GameCube images are read from (block %llu), "
+             "so the GameCube scan lists its folders again\n",
+             static_cast<unsigned long long>(card_start), static_cast<unsigned long long>(own_start));
+        card = nullptr;
+    }
     GcScanCounts counts;
-    scan_gc_images("sd", out, ciso, counts);
+    scan_gc_images("sd", out, ciso, counts, nullptr, card);
     finish_gc_scan(ImageDevice::Sd, out, counts, started);
 }
 
@@ -1273,6 +1299,17 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              (game.video_mode == "global" ? console.video_mode : game.video_mode).c_str(), console.wii_video.c_str());
         image.vi_width = gc_vi_width(gc_picture_width(game, console));
         image.volume_boost_db = gc_volume_boost_db(game);
+        // The page's choice when it sent one (a profile's), else the game's.
+        const bool lanFromPage = extras.game_id == image.id && !extras.gc_lan.empty();
+        image.lan_mode = lanFromPage ? extras.gc_lan : game.gc_lan;
+        image.lan_host = lanFromPage ? extras.gc_lan_host : game.gc_lan_host;
+        if (image.lan_mode != "off") {
+            if (image.lan_mode == "join") {
+                logf("GameCube: LAN play set to join over the internet (host %s)\n", image.lan_host.c_str());
+            } else {
+                logf("GameCube: LAN play set to %s\n", image.lan_mode.c_str());
+            }
+        }
         // The Wii's screen position (Wii Settings > Screen > Screen
         // Position), as a Wii game gets it. A GameCube game reads its own
         // from the SRAM, which nothing on a Wii sets.

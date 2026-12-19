@@ -66,6 +66,8 @@ Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key d
 
 doldecomp/ogws, libogc and Dolphin // controller reconnection and saved player numbers, read as documentation; no code copied.
 
+Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.
+
 Mario Party 4 community decompilation // GameCube font encoding behavior, read as documentation only.
 
 OGWS community decompilation // Wii sequence envelopes, volume controls and pan, read as documentation only.

@@ -340,6 +340,7 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
+int32_t HostIosClose(int32_t fd) { return IOS_Close(fd); }
 
 void HostReadSram(rwp_sram* out) {
     syssram* sram = __SYS_LockSram();
@@ -536,10 +537,11 @@ const rwp_host kHost = {
     pluginhost::SdFreeKib,
     pluginscreen::AskRisky,
     HostZstdDecompressDict,
+    HostIosClose,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 66 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 67 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 

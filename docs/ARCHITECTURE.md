@@ -37,7 +37,7 @@ below names the files that own it.
 | Memory limits: the heap never enters memory a launch overwrites | `wii/core/memlimits.cpp` |
 | Launches another loader asks for (`--launch` arguments, no menu; `docs/HEADLESS.md`) | `wii/launch/headless.cpp`, `src/patching/launchargs.cpp` |
 | Screenshots: the menu's, and importing the ones games left on the NAND as PNGs | `wii/menu/screenshot.cpp`, `src/data/shotfile.cpp`, `src/art/pngencode.cpp` (a PNG writer with its own deflate) |
-| Problem reports: gathered, sent to dpaste.com (paste.rs when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
+| Problem reports: gathered, sent to dpaste.com (mclo.gs, then paste.c-net.org, when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
 
 Everything the menu decides is plain data (`LaunchModel`, the per-game
 choices file) and host-tested; the screens only draw and read the pads.
@@ -434,7 +434,10 @@ instructions, not by per-game addresses: `DVDLow*`, `PADRead`,
 `OSGetProgressiveMode`, `OSGetLanguage`, `VIConfigure` and
 `GXSetProjection`. Each found function is branched to the blob; one not
 found leaves its feature off, with a `boot.log` line. Then it places the
-blob, usually under the FST, and its data buffers in MEM2 (see Memory), checks
+blob's small front (about 2.7 KB: a far jump for each entry point the game
+branches to, and the replay slots) usually under the FST, and the blob's
+code, its context and its data buffers in MEM2 (see Memory and
+[GCMEM2.md](GCMEM2.md)), checks
 that the game's own stack top and ArenaLo (found in `__init_registers`
 and `OSInit`, `src/patching/gclayout.cpp`) stay under the arena's top,
 opens `/dev/sdio/slot0` and `/dev/es`
@@ -996,11 +999,12 @@ The menu reserves no pool in the game's memory map (see [MEMORY.md](MEMORY.md#sh
 | Top of the game's MEM2 arena, code builds | The slim pad code and state and any available crash recorder stay below the resident and virtual SD staging areas. The ordinary code-build resident is staged at the top and copied to the arena's bottom at handover. Code builds keep no screenshots or Wii Remote log, and crash recording only without the resident runtime. When the menu saw a Wii U Pro Controller, the Pro Controller translator alone (about 9 KB of code and state) goes below the crash recorder, through the Wii Remote log's low-memory slots (`0x80002440`–`0x80002470`), or is left out where it doesn't fit, where a code in the list writes into its memory, or where the game's MEM2 set-up isn't a known shape. boot.log gives the reason, except where the log ends before the plan (a virtual SD card on the SD card, or the game-time runtime reading the SD card): it then says only that the translator was wanted, and the rest is on screen. After the codes' run before the game its memory and the MEM2 arena's end are checked as the pad code's are; a change takes its IOS_IoctlvAsync hook back out through the code ledger (owner `Translator`). The crash blob now follows the same staging limits as the pad blob. Where a code in the list writes into the pad code's memory (a large code build's table, as Project M EX Remix's at 0x935ce558), the adapter's own build is taken instead and the other USB pads are left out (`plan_pad_hook`; `fetch_pad_build` copies that build as a spare when a code writes near MEM2's top), so the check after the codes' run doesn't take every pad hook out. |
 | Top of the game's MEM2 arena, Twilight Princess | Only data: resident payload, RVZ state and buffers, optional SD pass-through state, pad state (including the controller stand-in, calibration and Reset block), screenshot state, crash state, then Wii Remote log state. Code stays at MEM1's arena top, with no veneers in the cheat list. Every reservation lowers `0x80003128`, leaves `0x80003124` unchanged and refuses to go below `0x91100000` or into the loader's live memory. The game keeps `0x90000000`–`0x91100000` for itself regardless of its arena start (`game_keeps_mem2_bottom`). |
 | `0x90000000`–`0x91000000` | A GameCube game's ARAM (in a GameCube game only) |
-| `0x91000000`–`0x91200000` | A GameCube game's memory card image |
-| `0x91200000`–`0x91300000` | A GameCube game's data buffers: the SD bounce buffer, the I/O worker's stack and staging buffer, the disc audio ring, the trace record, the Wii Remotes' state, the crash screen (its card and the strip of glyphs the register dump is made from) and the disc runs (and an RVZ's reader) |
-| `0x91300000`–`0x91500000` | A GameCube game from an RVZ: Zstandard's workspace, a group as stored, and two decoded groups (about 430 KB with 128 KiB chunks) |
-| `0x91500000`–`0x92D00000` | A GameCube game's restart (Reset): the table of what MEM1 gets back, then MEM1's pieces as they were at the jump (the game's sections, BI2, the FST, low memory: about 4 MB for Super Mario Eclipse), and the 4 KB stack the blob puts them back on at the top |
-| Above the GameCube arena, usually below the FST | The GameCube blob and its context, the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`). Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
+| `0x91000000`–`0x91200000` | A GameCube game's memory card image (to `0x92061000` for the largest card, with its dirty-sector bitmap and its list of file pieces) |
+| After the memory card, about 75 KB (90 KB from an RVZ) | The GameCube blob's body: its code, the assembly behind the front's jumps and its context (`plan_gc_mem2` in `src/patching/gclayout.cpp`). The game's own OSInit leaves BAT4 alone, so MEM2 still runs code; checked in Dolphin, still to be checked on a Wii |
+| After the body, 1 MB | A GameCube game's data buffers: the SD bounce buffer, the I/O worker's stack and staging buffer, the disc audio ring, the trace record, the Wii Remotes' state, the crash screen (its card and the strip of glyphs the register dump is made from) and the disc runs (and an RVZ's reader) |
+| After the data buffers, 2 MB | A GameCube game from an RVZ: Zstandard's workspace, a group as stored, and two decoded groups (about 430 KB with 128 KiB chunks) |
+| From there to `0x92D00000` | A GameCube game's restart (Reset): the table of what MEM1 gets back, then MEM1's pieces as they were at the jump (the game's sections, BI2, the FST, low memory: about 4 MB for Super Mario Eclipse), and the 4 KB stack the blob puts them back on at the top |
+| Above the GameCube arena, usually below the FST | The GameCube blob's front (its far jumps into the body, its replay and continue slots, and the 32 bytes the game's own ARStartDMA transfers into, which the hardware needs in MEM1), the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`). Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
 | Below the GameCube arena for games that overwrite MEM1's top | The same resident pieces, packed above the higher of the game's original ArenaLo and stack top. The new ArenaLo is after them. BI2 goes just below the FST if its startup arguments move ArenaHi |
 | The top 384 KiB of the loader's MEM2 (below `0x933E0000` under IOS58), once a plugin is used | The plugin arena: the loaded plugins' images, `.bss` and state (`wii/core/plugins.cpp`, [PLUGINS.md](PLUGINS.md)); arena 2's high end is lowered under it, and given back when the plugins shut down at the menu's close. A GameCube launch loads the `gamecube` plugin there after that, and its code runs from there to the jump, above everything the launch writes in MEM2 (it checks) |
 | `0x933E0000` and up | IOS |
@@ -1193,6 +1197,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
 | `sd:/riftwii/homelist.txt` | The games Home found the last time it read the drives, one a line (`src/data/homelist.cpp`). Home shows them at once at the next start and replaces each drive's as that drive is read again; rewritten only when the games changed. Safe to delete |
 | `sd:/riftwii/imagecache.txt` | The headers of Wii images without an ID in their name and GameCube images, matched by path, size and last-written time (`src/data/imagecache.cpp`). GameCube RVZ files are checked for playability every scan. Plain GameCube images are checked before hiding duplicates, choosing a game or starting it. Only changes to the list cause a write. Safe to delete |
+| `sd:/riftwii/channelchecks.txt` | For each channel on the Wii that GameTDB's title list does not name: whether it stays off Home and why, matched by its title ID and a digest of its TMD (`src/data/channelchecks.cpp`). Look for games again ignores it; only changes cause a write. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |
@@ -1204,6 +1209,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/sd.raw` (or `usb:/riftwii/sd.raw`) | The virtual SD card's image, for code builds inside it |
 | `sd:/riftwii/<image>.pieces` | Where a scattered image on the SD card lies (`sd.raw.pieces`), written at its launch for the in-game blob to read a page at a time; rewritten when the image moves. Safe to delete |
 | `sd:/riftwii/codebuilds.txt` | Code builds picked by hand on the Mods page |
+| `sd:/riftwii/vsdbuilds.txt` | The code builds found inside each virtual SD card on the SD card, matched by each of the image's files' size and last-written time (`src/data/vsdbuildcache.cpp`), so a start opens only the images that changed. Look for games again opens them all. Rewritten only when an image was added, changed or removed. Safe to delete |
 | `sd:/riftwii/covers/`, `screenshots/` | Cover art as textures; screenshots (menu and games) |
 | `sd:/riftwii/rvz/` | RVZ group tables the runtime reads |
 | `sd:/riftwii/update.txt` | The last update check |

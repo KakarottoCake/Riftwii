@@ -229,6 +229,9 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         scan_drive_folders("sd", files, visited, stop);
     }
     if (stop && stop()) return 0;
+    // No WADs: the emulated NAND they would go into is not looked up (its
+    // settings file is read from the card), and nothing is merged.
+    if (files.empty()) return 0;
     if (!usb) std::sort(files.begin(), files.end());
     const SharedNandLookup nand = look_up_channel_nand();
     const std::string folder = wad_nand_folder(nand);

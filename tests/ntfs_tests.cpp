@@ -619,6 +619,8 @@ void test_partitions() {
         std::unique_ptr<ImageVolume> vol;
         EXPECT_TRUE(riftwii::mount_image_volume(v.reader(), vol, error));
         EXPECT_TRUE(vol && std::string(vol->kind()) == "NTFS");
+        std::uint64_t start = 7;
+        EXPECT_FALSE(vol && vol->fat32_start(start));  // only FAT32 says where it starts
         VolumeFile f;
         if (vol) {
             EXPECT_TRUE(vol->lookup("/games/Big.iso", f, error));
@@ -660,6 +662,9 @@ void test_partitions() {
         EXPECT_TRUE(riftwii::mount_image_volume(img.reader(), vol, error));
         EXPECT_TRUE(vol && std::string(vol->kind()) == "FAT32");
         if (vol) {
+            std::uint64_t start = 7;
+            EXPECT_TRUE(vol->fat32_start(start));
+            EXPECT_EQ(start, 0u);
             std::vector<VolumeEntry> es;
             EXPECT_TRUE(vol->list("/", es, error));
             EXPECT_EQ(joined(names(es)), "HELLO.TXT");
@@ -688,6 +693,11 @@ void test_partitions() {
         // Asking for a folder only the FAT32 one has picks it instead.
         EXPECT_TRUE(riftwii::mount_image_volume(v.reader(), vol, error, {"nothing"}));
         EXPECT_TRUE(vol && std::string(vol->kind()) == "FAT32");
+        // Its boot sector's block, which the GameCube scan compares with its
+        // own reader's before sharing the listings (gclaunch.cpp).
+        std::uint64_t start = 0;
+        EXPECT_TRUE(vol && vol->fat32_start(start));
+        EXPECT_EQ(start, 64u);
 
         // The notes name each partition and the one used (issue 92: a log
         // that shows a drive's other partitions).

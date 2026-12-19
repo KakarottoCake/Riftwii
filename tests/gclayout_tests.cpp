@@ -20,6 +20,25 @@ using namespace riftwii;
 
 namespace {
 
+void packs_the_body_before_the_buffers_and_restart() {
+    const auto iso = plan_gc_mem2(0x20020C, 0x12601, false);
+    EXPECT_EQ(iso.body, 0x91200220u);
+    EXPECT_EQ(iso.data, iso.body + 0x12620u);
+    EXPECT_EQ(iso.restart, iso.data + kGcMem2DataMax);
+    EXPECT_EQ(iso.restart + iso.restart_bytes, kGcRestartEnd);
+
+    const auto rvz = plan_gc_mem2(0x1061000, 0x18000, true);
+    EXPECT_EQ(rvz.body, 0x92061000u);
+    EXPECT_EQ(rvz.cache, rvz.data + kGcMem2DataMax);
+    EXPECT_EQ(rvz.restart, rvz.cache + kGcRvzCacheMax);
+    EXPECT_TRUE(rvz.restart_bytes > kGcRestartStackBytes);
+    EXPECT_EQ(rvz.restart + rvz.restart_bytes, kGcRestartEnd);
+    EXPECT_EQ(plan_gc_mem2(0, 0, false).body, 0u);
+    EXPECT_EQ(plan_gc_mem2(0xFFFFFFFFu, 32, false).body, 0u);
+    EXPECT_EQ(plan_gc_mem2(32, 0xFFFFFFFFu, true).body, 0u);
+    EXPECT_EQ(plan_gc_mem2(0x01A00000, 32, true).body, 0u);
+}
+
 // A game's text, word by word.
 struct Text {
     std::map<std::uint32_t, std::uint32_t> words;
@@ -374,6 +393,7 @@ void unhandled_exception_search_skips_a_match_without_a_start() {
 }
 
 int main() {
+    packs_the_body_before_the_buffers_and_restart();
     finds_a_stack_at_the_top_of_mem1();
     finds_a_stack_after_the_sections();
     finds_an_addi_lower_half();

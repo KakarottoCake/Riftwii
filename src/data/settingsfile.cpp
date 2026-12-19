@@ -205,6 +205,8 @@ void LoaderSettings::parse(const std::string& text) {
             if (value == "auto" || value == "off" || value == "on" || value == "demo") gc_adapter = value;
         } else if (key == "sd_games") {
             if (value == "on" || value == "off") sd_games = value;
+        } else if (key == "usb_games") {
+            if (value == "on" || value == "off") usb_games = value;
         } else if (key == "saves_every_game") {
             if (value == "nand" || value == "emunand") saves_every_game = value;
         } else if (key == "emunand_folder") {
@@ -248,6 +250,10 @@ void LoaderSettings::parse(const std::string& text) {
             other[key] = value;
         }
     }
+    // Games from can't name a drive that isn't looked at (a file edited by
+    // hand, in either key order): Home would list nothing from anywhere.
+    // Settings resets it the same way when a drive row is turned off.
+    if (usb_games == "off" && home_source == "usb") home_source = "all";
 }
 
 std::string LoaderSettings::serialize() const {
@@ -305,6 +311,7 @@ std::string LoaderSettings::serialize() const {
     s += "usb_input = " + usb_input + "\n";
     s += "gc_adapter = " + gc_adapter + "\n";
     s += "sd_games = " + sd_games + "\n";
+    s += "usb_games = " + usb_games + "\n";
     s += "saves_every_game = " + saves_every_game + "\n";
     s += "emunand_folder = " + emunand_folder + "\n";
     s += "emunand_keeps = " + emunand_keeps + "\n";
@@ -381,18 +388,25 @@ std::vector<std::string> pack_folders(const LoaderSettings& settings, const std:
     };
     add("sd:/riivolution");
     add("sd:/apps/riivolution");
-    for (const std::string& root : usb_roots) {
-        const std::string device = usb_path_device(root);
-        if (!is_usb_path(device + "/")) continue;
-        add(device + "/riivolution");
-        add(device + "/apps/riivolution");
+    // Games on a USB drive set to Don't look: nothing on a drive is used,
+    // even one still mounted from before the change (packs, network packs'
+    // server files, a chosen folder on it).
+    const bool usb_off = settings.usb_games == "off";
+    if (!usb_off) {
+        for (const std::string& root : usb_roots) {
+            const std::string device = usb_path_device(root);
+            if (!is_usb_path(device + "/")) continue;
+            add(device + "/riivolution");
+            add(device + "/apps/riivolution");
+        }
     }
     // The chosen folder comes after the usual ones: a pack named by its file
     // name alone (a launch file, another loader's xml=) still finds the one
     // in sd:/riivolution, and a big folder that fills the list of packs
     // leaves out its own last packs rather than the usual folders'.
     LoaderSettings checked;
-    if (set_pack_folder(checked, settings.pack_folder) && !checked.pack_folder.empty()) add(checked.pack_folder);
+    const bool chosen = set_pack_folder(checked, settings.pack_folder) && !checked.pack_folder.empty();
+    if (chosen && !(usb_off && is_usb_path(checked.pack_folder))) add(checked.pack_folder);
     return folders;
 }
 
