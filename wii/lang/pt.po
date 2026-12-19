@@ -6555,8 +6555,8 @@ msgstr "Seu save de {1} no SD fica como está. O save do jogo online fica no car
 msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
 msgstr "Mantido como o save de {1} no cartão SD. O RiftWii o usa quando você é o anfitrião deste jogo online, e quando os Saves do jogo estão em 'SD, a partir do save do Wii'."
 
-msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
-msgstr "Não foi possível manter o save: {1}. O save do jogo online fica no cartão SD até seu próximo jogo online."
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "Não foi possível manter o save. O save do jogo online fica no cartão SD até seu próximo jogo online. Veja o session.log para detalhes."
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Aperte A para voltar o save deste jogo no SD a como estava. O save atual fica antes como backup."
@@ -6564,11 +6564,14 @@ msgstr "Aperte A para voltar o save deste jogo no SD a como estava. O save atual
 msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
 msgstr "Seu save no SD volta a como estava em {1}. Seu save atual fica antes como cópia, para você poder voltar a ele."
 
-msgid "The save could not be restored: {1}"
-msgstr "Não foi possível restaurar o save: {1}"
+msgid "The save could not be restored. See session.log for details."
+msgstr "Não foi possível restaurar o save. Veja o session.log para detalhes."
 
 msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
 msgstr "Volta o save deste jogo no SD a um anterior: o que um save do jogo online ou um download substituiu."
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "Este save tem backups demais. Apague alguns antigos num computador primeiro."
 
 msgid "Getting the host's save"
 msgstr "Recebendo o save do anfitrião"

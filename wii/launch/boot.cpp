@@ -5432,8 +5432,8 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
     if (ask_after && !ask.empty()) {
         const std::string text = netplay_ask_text(probe.tmd.title_id);
         FILE* f = std::fopen(ask.c_str(), "wb");
-        const bool written = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (f != nullptr && std::fclose(f) != 0) logf("Netplay save: %s could not be closed\n", ask.c_str());
+        bool written = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (f != nullptr && std::fclose(f) != 0) written = false;
         if (written)
             logf("Netplay save: after the game, the Home screen asks whether to keep this save\n");
         else

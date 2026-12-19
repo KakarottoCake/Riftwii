@@ -6555,8 +6555,8 @@ msgstr "Il tuo salvataggio SD di {1} resta com'è. Il salvataggio del gioco in r
 msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
 msgstr "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando ospiti questo gioco in rete, e quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii'."
 
-msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
-msgstr "Impossibile tenere il salvataggio: {1}. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete."
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "Impossibile tenere il salvataggio. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete. Dettagli in session.log."
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Premi A per riportare il salvataggio SD di questo gioco com'era allora. Il salvataggio attuale resta prima come copia di sicurezza."
@@ -6564,11 +6564,14 @@ msgstr "Premi A per riportare il salvataggio SD di questo gioco com'era allora. 
 msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
 msgstr "Il tuo salvataggio SD torna com'era il {1}. Quello attuale resta prima come copia, così puoi tornarci."
 
-msgid "The save could not be restored: {1}"
-msgstr "Impossibile ripristinare il salvataggio: {1}"
+msgid "The save could not be restored. See session.log for details."
+msgstr "Impossibile ripristinare il salvataggio. Dettagli in session.log."
 
 msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
 msgstr "Riporta il salvataggio SD di questo gioco a uno precedente: quello sostituito da un salvataggio in rete o da un download."
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "Questo salvataggio ha troppe copie di sicurezza. Eliminane alcune vecchie su un computer prima."
 
 msgid "Getting the host's save"
 msgstr "Ricezione del salvataggio dell'host"

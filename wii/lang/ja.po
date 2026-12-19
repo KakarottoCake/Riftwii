@@ -6555,8 +6555,8 @@ msgstr "{1}のSDのセーブデータはそのままです。ネットプレイ�
 msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
 msgstr "{1}のセーブデータとしてSDカードに残しました。このゲームのネットプレイでホストになるときと、ゲームのセーブが「SD (Wiiのセーブから)」のときに使います。"
 
-msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
-msgstr "セーブデータを残せませんでした：{1}。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。"
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "セーブデータを残せませんでした。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。くわしくはsession.logを見てください。"
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Aを押すと、このゲームのSDのセーブデータをそのときの状態に戻します。今のセーブデータは先にバックアップとして残ります。"
@@ -6564,11 +6564,14 @@ msgstr "Aを押すと、このゲームのSDのセーブデータをそのとき
 msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
 msgstr "SDのセーブデータを{1}の状態に戻します。今のセーブデータは先にコピーとして残るので、あとで戻せます。"
 
-msgid "The save could not be restored: {1}"
-msgstr "セーブデータを戻せませんでした：{1}"
+msgid "The save could not be restored. See session.log for details."
+msgstr "セーブデータを戻せませんでした。くわしくはsession.logを見てください。"
 
 msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
 msgstr "このゲームのSDのセーブデータを前のものに戻します。ネットプレイのセーブデータやダウンロードで置き換えられたものです。"
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "このセーブデータはバックアップが多すぎます。先にパソコンで古いものを消してください。"
 
 msgid "Getting the host's save"
 msgstr "ホストのセーブデータを受け取っています"

@@ -6555,8 +6555,8 @@ msgstr "{1}의 SD 세이브 데이터는 그대로입니다. 넷플레이 세이
 msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
 msgstr "{1}의 세이브 데이터로 SD 카드에 남겼습니다. 이 게임을 넷플레이 호스트로 할 때와, 게임의 저장이 'SD, Wii 세이브에서'일 때 사용합니다."
 
-msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
-msgstr "세이브 데이터를 남기지 못했습니다: {1}. 넷플레이 세이브 데이터는 다음 넷플레이까지 SD 카드에 남습니다."
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "세이브 데이터를 남기지 못했습니다. 넷플레이 세이브 데이터는 다음 넷플레이까지 SD 카드에 남습니다. 자세한 내용은 session.log를 보세요."
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "A를 누르면 이 게임의 SD 세이브 데이터를 그때 상태로 되돌립니다. 지금 세이브 데이터는 먼저 백업으로 남습니다."
@@ -6564,11 +6564,14 @@ msgstr "A를 누르면 이 게임의 SD 세이브 데이터를 그때 상태로 
 msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
 msgstr "SD 세이브 데이터가 {1}의 상태로 돌아갑니다. 지금 세이브 데이터는 먼저 복사본으로 남아 다시 돌아올 수 있습니다."
 
-msgid "The save could not be restored: {1}"
-msgstr "세이브 데이터를 되돌리지 못했습니다: {1}"
+msgid "The save could not be restored. See session.log for details."
+msgstr "세이브 데이터를 되돌리지 못했습니다. 자세한 내용은 session.log를 보세요."
 
 msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
 msgstr "이 게임의 SD 세이브 데이터를 이전 것으로 되돌립니다. 넷플레이 세이브 데이터나 다운로드가 바꾼 세이브입니다."
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "이 세이브 데이터는 백업이 너무 많습니다. 먼저 컴퓨터에서 오래된 것을 지우세요."
 
 msgid "Getting the host's save"
 msgstr "호스트의 세이브 데이터를 받는 중"

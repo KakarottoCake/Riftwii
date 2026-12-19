@@ -6200,8 +6200,11 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	}
 	std::string error;
 	if (backup.empty() || !MakeFolders(titleDir)) {
-		error = "the save folder " + titleDir + " could not be made";
-	} else if (riftwii::save_publish(data, target, backup, true, ops, error)) {
+		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
+		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+		return;
+	}
+	if (riftwii::save_publish(data, target, backup, true, ops, error)) {
 		if (PathThere(backup))
 			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
 		else
@@ -6211,7 +6214,7 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		return;
 	}
 	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
-	ShowPopup(title, tr("The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game.", {error}), tr("OK"));
+	ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
 }
 
 static void AskAboutNetplaySavesOnce(const FrontendState& state)
@@ -13037,15 +13040,19 @@ static void MenuRestoreWiiSave(FrontendState& state)
 		const std::string target = b.titleDir + "/data";
 		const std::string keep = riftwii::save_backup_path(b.titleDir, SaveBackupStamp(), ops.exists);
 		std::string error;
-		if (keep.empty()) error = "no free backup name";
-		else if (riftwii::save_publish(b.titleDir + "/" + b.backup.name, target, keep, true, ops, error)) {
+		if (keep.empty()) {
+			logf("Saves: no free backup name in %s\n", b.titleDir.c_str());
+			ShowPopup(tr("Restore an older save"), tr("This save has too many backups. Delete some old ones on a computer first."), tr("OK"));
+			return false;
+		}
+		if (riftwii::save_publish(b.titleDir + "/" + b.backup.name, target, keep, true, ops, error)) {
 			logf("Saves: %s's SD save restored from %s; the one it replaced is %s\n", state.game_id.c_str(),
 				b.backup.name.c_str(), keep.c_str());
 			ShowPopup(tr("Restore an older save"), tr("Done."), tr("OK"));
 			return true;
 		}
 		logf("Saves: restoring %s for %s failed: %s\n", b.backup.name.c_str(), state.game_id.c_str(), error.c_str());
-		ShowPopup(tr("Restore an older save"), tr("The save could not be restored: {1}", {error}), tr("OK"));
+		ShowPopup(tr("Restore an older save"), tr("The save could not be restored. See session.log for details."), tr("OK"));
 		return false;
 	};
 	RunRowPage(tr("Restore an older save"), GameTitle(state), rows, note, act, nullptr, 56);
@@ -13068,7 +13075,7 @@ static void MenuWiiSaves(FrontendState& state)
 	// i + 1 is kModes[i]).
 	constexpr int kGetRow = 0;
 	// Restore an older save last, when the game's SD folder has backups.
-	const bool canRestore = !kept && !WiiSaveBackups(state.game_id).empty();
+	bool canRestore = !kept && !WiiSaveBackups(state.game_id).empty();
 	const int restoreRow = kModeCount + 1;
 	std::vector<FlowRow> rows(kModeCount + 1 + (canRestore ? 1 : 0));
 	for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
@@ -13109,6 +13116,14 @@ static void MenuWiiSaves(FrontendState& state)
 	RunRowPage(tr("Save location"), GameTitle(state), rows, note, [&](int pickedRow, const PageAside& aside) {
 		if (pickedRow == kGetRow) {
 			aside([&] { MenuGetSave(state); });
+			// A download that replaced a save leaves a backup: offer it now.
+			if (!kept && !canRestore && !WiiSaveBackups(state.game_id).empty()) {
+				canRestore = true;
+				FlowRow row;
+				row.kind = FlowRow::Kind::Action;
+				row.label = tr("Restore an older save");
+				rows.push_back(row);
+			}
 			return false;
 		}
 		if (canRestore && pickedRow == restoreRow) {

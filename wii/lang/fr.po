@@ -6555,8 +6555,8 @@ msgstr "Votre sauvegarde SD de {1} reste telle quelle. La sauvegarde du jeu en r
 msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
 msgstr "Gardée comme sauvegarde de {1} sur la carte SD. RiftWii l'utilise quand vous êtes l'hôte de ce jeu en réseau, et quand les Sauvegardes du jeu sont sur 'SD, depuis sauvegarde Wii'."
 
-msgid "The save could not be kept: {1}. The netplay save stays on the SD card until your next netplay game."
-msgstr "La sauvegarde n'a pas pu être gardée : {1}. La sauvegarde du jeu en réseau reste sur la carte SD jusqu'à votre prochaine partie en réseau."
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "La sauvegarde n'a pas pu être gardée. La sauvegarde du jeu en réseau reste sur la carte SD jusqu'à votre prochaine partie en réseau. Détails dans session.log."
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Appuyez sur A pour remettre la sauvegarde SD de ce jeu comme elle était alors. La sauvegarde actuelle est d'abord gardée en copie de secours."
@@ -6564,11 +6564,14 @@ msgstr "Appuyez sur A pour remettre la sauvegarde SD de ce jeu comme elle était
 msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
 msgstr "Votre sauvegarde SD revient à son état du {1}. Votre sauvegarde actuelle est d'abord gardée en copie, pour pouvoir y revenir."
 
-msgid "The save could not be restored: {1}"
-msgstr "La sauvegarde n'a pas pu être rétablie : {1}"
+msgid "The save could not be restored. See session.log for details."
+msgstr "La sauvegarde n'a pas pu être rétablie. Détails dans session.log."
 
 msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
 msgstr "Remet la sauvegarde SD de ce jeu à une plus ancienne : celle qu'une sauvegarde de jeu en réseau ou un téléchargement a remplacée."
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "Cette sauvegarde a trop de copies de secours. Supprimez-en d'anciennes sur un ordinateur d'abord."
 
 msgid "Getting the host's save"
 msgstr "Réception de la sauvegarde de l'hôte"

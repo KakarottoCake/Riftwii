@@ -402,10 +402,12 @@ bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::st
 }
 
 bool DeleteNetplaySave(const std::string& folder) {
-    if (folder.compare(0, 25, "sd:/riftwii/netplay/save/") != 0 || folder.size() <= 25 ||
-        folder.find('/', 25) != std::string::npos)
-        return false;
-    return remove_tree(folder);
+    // Only a game's own folder (six letters and digits): never "." or "..".
+    if (folder.size() <= 25 || folder != NetplaySaveFolder(folder.substr(25))) return false;
+    remove_tree(folder);
+    // Gone only when the card says so: a card that can't be read isn't.
+    struct stat st;
+    return stat(folder.c_str(), &st) != 0 && errno == ENOENT;
 }
 
 }  // namespace riftwii::wii
