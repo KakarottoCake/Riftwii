@@ -118,7 +118,7 @@ void save_choice() {
     LaunchModel again;
     again.restore(model.save());
     EXPECT_EQ(again.save_mode, std::string("emunand"));
-    EXPECT_TRUE(needs_launch_pipeline(false, "emunand"));
+    EXPECT_TRUE(needs_launch_pipeline(false, "emunand", false));
 
     SaveOverride o = resolve_save_override("emunand", "", "RMCE01", "sd:/nands/01");
     EXPECT_EQ(o.dir, std::string("sd:/nands/01"));

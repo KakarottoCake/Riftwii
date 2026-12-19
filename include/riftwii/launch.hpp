@@ -52,8 +52,7 @@ bool same_disc_identity(const DiscIdentity& left, const DiscIdentity& right);
 // the save redirect through the direct boot path.
 // Downloadable content installed for the game (Install WAD files) needs it
 // too: the resident runtime serves it.
-bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_mode,
-                           bool has_installed_dlc = false);
+bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_mode, bool has_installed_dlc);
 
 // The save mode a launch uses: a game's own choice, or for "global"
 // (the game follows Settings) Settings' choice for every game, which is

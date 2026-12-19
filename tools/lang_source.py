@@ -1849,7 +1849,7 @@ T = {
     "Installed {1} of {2}. They are on Home now.": ("Instalados {1} de {2}. Ya están en Inicio.", "{2}個中{1}個をインストールしました。ホームに表示されています。", "Instalados {1} de {2}. Já estão no Início.", "Installati {1} di {2}. Ora sono nella Home."),
     "Install {1} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.": ("¿Instalar {1} archivo(s) WAD de contenido descargable en sd:/private/wii/data? La propia Wii no cambia.", "{1}個の追加コンテンツのWADファイルをsd:/private/wii/dataにインストールしますか？Wii本体は変わりません。", "Instalar {1} arquivo(s) WAD de conteúdo adicional em sd:/private/wii/data? O próprio Wii não muda.", "Installare {1} file WAD di contenuti aggiuntivi in sd:/private/wii/data? La Wii stessa non cambia."),
     "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.": ("¿Instalar {1} archivo(s) WAD en {2} y {3} archivo(s) WAD de contenido descargable en sd:/private/wii/data? La propia Wii no cambia.", "{1}個のWADファイルを{2}に、{3}個の追加コンテンツのWADファイルをsd:/private/wii/dataにインストールしますか？Wii本体は変わりません。", "Instalar {1} arquivo(s) WAD em {2} e {3} arquivo(s) WAD de conteúdo adicional em sd:/private/wii/data? O próprio Wii não muda.", "Installare {1} file WAD in {2} e {3} file WAD di contenuti aggiuntivi in sd:/private/wii/data? La Wii stessa non cambia."),
-    "Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home.": ("Instalados {1} archivo(s) WAD de contenido descargable. Sus canciones y otros extras funcionan en su juego cuando lo inicias desde RiftWii; no se añade nada a Inicio.", "{1}個の追加コンテンツのWADファイルをインストールしました。曲などの追加要素は、RiftWiiからゲームを起動すると使えます。ホームには何も追加されません。", "Instalados {1} arquivo(s) WAD de conteúdo adicional. As músicas e outros extras funcionam no jogo quando você o inicia pelo RiftWii; nada é adicionado ao Início.", "Installati {1} file WAD di contenuti aggiuntivi. Le canzoni e gli altri extra funzionano nel loro gioco quando lo avvii da RiftWii; nella Home non viene aggiunto nulla."),
+    "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own.": ("Instalados {1} archivo(s) WAD de contenido descargable. Se ofrecen a su juego cuando se inicia desde RiftWii, salvo que un paquete de mods traiga el suyo.", "{1}個の追加コンテンツのWADファイルをインストールしました。RiftWiiからゲームを起動すると使えるようになります（MODパックに専用のものがある場合を除く）。", "Instalados {1} arquivo(s) WAD de conteúdo adicional. Eles são oferecidos ao jogo quando ele inicia pelo RiftWii, exceto se um pacote de mods trouxer o seu.", "Installati {1} file WAD di contenuti aggiuntivi. Vengono offerti al loro gioco quando parte da RiftWii, salvo che un pacchetto di mod porti i propri."),
     "Not installed: {1}. The reasons are in sd:/riftwii/session.log.": ("Sin instalar: {1}. Los motivos están en sd:/riftwii/session.log.", "インストールされなかったもの: {1}。理由はsd:/riftwii/session.logにあります。", "Não instalados: {1}. Os motivos estão em sd:/riftwii/session.log.", "Non installati: {1}. I motivi sono in sd:/riftwii/session.log."),
     "The emulated NAND folder can't be used: {1}": ("No se puede usar la carpeta de la NAND emulada: {1}", "エミュレートNANDのフォルダを使えません: {1}", "A pasta da NAND emulada não pode ser usada: {1}", "La cartella della NAND emulata non si può usare: {1}"),
     "Wii channels": ("Canales Wii", "Wiiチャンネル", "Canais Wii", "Canali Wii"),
@@ -3602,8 +3602,8 @@ KO = {
         "추가 콘텐츠 WAD 파일 {1}개를 sd:/private/wii/data에 설치할까요? Wii 본체는 바뀌지 않습니다.",
     "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.":
         "WAD 파일 {1}개를 {2}에, 추가 콘텐츠 WAD 파일 {3}개를 sd:/private/wii/data에 설치할까요? Wii 본체는 바뀌지 않습니다.",
-    "Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home.":
-        "추가 콘텐츠 WAD 파일 {1}개를 설치했습니다. 노래 등 추가 요소는 RiftWii에서 게임을 시작하면 사용할 수 있습니다. 홈에는 아무것도 추가되지 않습니다.",
+    "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own.":
+        "추가 콘텐츠 WAD 파일 {1}개를 설치했습니다. RiftWii에서 게임을 시작하면 게임에 제공됩니다(모드 팩에 자체 콘텐츠가 있으면 제외).",
     "Not installed: {1}. The reasons are in sd:/riftwii/session.log.":
         "설치되지 않음: {1}. 이유는 sd:/riftwii/session.log에 있습니다.",
     "The emulated NAND folder can't be used: {1}":
@@ -5302,8 +5302,8 @@ FR = {
         "Installer {1} fichier(s) WAD de contenu téléchargeable dans sd:/private/wii/data ? La Wii elle-même ne change pas.",
     "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed.":
         "Installer {1} fichier(s) WAD dans {2}, et {3} fichier(s) WAD de contenu téléchargeable dans sd:/private/wii/data ? La Wii elle-même ne change pas.",
-    "Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home.":
-        "{1} fichier(s) WAD de contenu téléchargeable installé(s). Leurs chansons et autres extras fonctionnent dans leur jeu quand vous le lancez depuis RiftWii ; rien n'est ajouté à l'Accueil.",
+    "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own.":
+        "{1} fichier(s) WAD de contenu téléchargeable installé(s). Ils sont proposés à leur jeu quand il démarre depuis RiftWii, sauf si un pack de mods apporte le sien.",
     "Not installed: {1}. The reasons are in sd:/riftwii/session.log.":
         "Non installés : {1}. Les raisons sont dans sd:/riftwii/session.log.",
     "The emulated NAND folder can't be used: {1}":

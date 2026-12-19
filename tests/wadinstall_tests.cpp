@@ -71,7 +71,7 @@ std::vector<std::uint8_t> make_wad(std::uint8_t seed, bool shared = false) {
             const std::string name = "Test Game";
             for (std::size_t c = 0; c < name.size(); ++c) content[0x40 + 0x1C + 84 + c * 2 + 1] = name[c];
         }
-        const std::size_t at = 0x1E4 + i * 36;
+        const std::size_t at = 0x1E4 + n * 36;
         put(tmd, at, i + 0x10, 4);
         put(tmd, at + 4, i, 2);
         put(tmd, at + 6, shared && i == 2 ? 0x8001 : 1, 2);
@@ -374,10 +374,11 @@ extern "C" int __wrap_rename(const char* from, const char* to) {
 }
 #endif
 
-// A made-up downloadable-content WAD (title 00010005 "aBJE"): `count`
-// contents of type 0x4001, no program. Index i holds bytes seed + i.
+// A made-up downloadable-content WAD (title 00010005 "aBJE", TMD version
+// `version`): `count` contents of type 0x4001 from index `first`, no
+// program. Index n holds 0x45 + n bytes of seed + n.
 constexpr std::uint64_t kDlcTitle = 0x0001000561424A45ull;
-std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count) {
+std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count, unsigned first = 0, unsigned version = 0) {
     std::vector<std::uint8_t> ticket(kTicketBytes);
     put(ticket, 0, 0x10001, 4);
     put(ticket, 0x1DC, kDlcTitle, 8);
@@ -388,9 +389,11 @@ std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count) {
     put(tmd, 0, 0x10001, 4);
     put(tmd, 0x18C, kDlcTitle, 8);
     put(tmd, 0x1DE, count, 2);
+    put(tmd, 0x1DC, version, 2);
     put(tmd, 0x1E0, 0xFFFF, 2);
     std::vector<std::uint8_t> data;
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned n = 0; n < count; ++n) {
+        const unsigned i = first + n;
         std::vector<std::uint8_t> content(0x45 + i, static_cast<std::uint8_t>(seed + i));
         const std::size_t at = 0x1E4 + i * 36;
         put(tmd, at, 0x200 + i, 4);
@@ -475,26 +478,87 @@ void test_dlc_install() {
     CHECK(!fs::exists(folder + ".riftwii-stage"));
     CHECK(find_installed_dlc("ABCE01").empty());
 
-    // A newer WAD replaces an earlier install whole.
+    // Songs come as many WADs for one title: a second one adds to the
+    // first, both sets stay, and the TMD lists them all.
+    const auto bytes_of = [](unsigned index, std::uint8_t seed) {
+        return std::vector<std::uint8_t>(0x45 + index, static_cast<std::uint8_t>(seed + index));
+    };
+    const auto listed = [&](unsigned expected) {
+        const auto tmd = read(folder + "/title.tmd");
+        return tmd.size() == 0x1E4 + expected * 36 && ((tmd[0x1DE] << 8) | tmd[0x1DF]) == static_cast<int>(expected);
+    };
     write("sd:/wad/songs.wad", make_dlc_wad(10, 3));
     CHECK(install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
-    write("sd:/wad/songs.wad", make_dlc_wad(70, 2));
-    CHECK(install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
-    CHECK(read(folder + "/000.bin") == std::vector<std::uint8_t>(0x45, 70));
-    CHECK(!fs::exists(folder + "/002.bin"));
+    write("sd:/wad/more.wad", make_dlc_wad(10, 2, 5));  // indexes 5 and 6
+    CHECK(install_dlc_wad("sd:/wad/more.wad", kCommonKey, {}, code, error, plenty));
+    for (unsigned i : {0u, 1u, 2u, 5u, 6u}) {
+        char name[16];
+        std::snprintf(name, sizeof name, "/%03u.bin", i);
+        CHECK(read(folder + name) == bytes_of(i, 10));
+    }
+    CHECK(listed(5));
     CHECK(!fs::exists(folder + ".riftwii-old"));
-
-    // An interrupted one: a half stage and the earlier copy set aside.
-    fs::rename(folder, folder + ".riftwii-old");
-    write(folder + ".riftwii-stage/000.bin", {1, 2, 3});
-    CHECK(find_installed_dlc("ABCE01").empty());
-    write("sd:/wad/songs.wad", broken);
-    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
-    CHECK(read(folder + "/000.bin") == std::vector<std::uint8_t>(0x45, 70));  // brought back
     CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    // The same WAD again changes nothing, its TMD stays byte for byte.
+    const auto merged_tmd = read(folder + "/title.tmd");
+    CHECK(install_dlc_wad("sd:/wad/more.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/title.tmd") == merged_tmd);
+    CHECK(std::distance(fs::directory_iterator(folder), fs::directory_iterator()) == 7);
+    // One with the same version and other bytes for an index already
+    // there does not replace it (the installed TMD lists more).
+    write("sd:/wad/other.wad", make_dlc_wad(70, 2));
+    CHECK(install_dlc_wad("sd:/wad/other.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 10));
+    CHECK(listed(5));
+    // A newer version does, and what it doesn't list stays.
+    write("sd:/wad/other.wad", make_dlc_wad(70, 2, 0, 1));
+    CHECK(install_dlc_wad("sd:/wad/other.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 70));
+    CHECK(read(folder + "/002.bin") == bytes_of(2, 10));
+    CHECK(read(folder + "/006.bin") == bytes_of(6, 10));
+    CHECK(listed(5));
+    {
+        const auto tmd = read(folder + "/title.tmd");
+        CHECK(tmd[0x1DD] == 1);  // the newer TMD leads
+    }
+    // A failed second install leaves the first as it was.
+    write("sd:/wad/songs.wad", broken);
+    const auto before = read(folder + "/title.tmd");
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/title.tmd") == before);
+    CHECK(read(folder + "/005.bin") == bytes_of(5, 10));
+
+    // A power cut between the renames: the earlier copy was set aside and
+    // some of its files had moved into the unfinished stage. The launch's
+    // lookup puts it back, files and all.
+    fs::rename(folder, folder + ".riftwii-old");
+    fs::create_directories(folder + ".riftwii-stage");
+    fs::rename(folder + ".riftwii-old/005.bin", folder + ".riftwii-stage/005.bin");
+    write(folder + ".riftwii-stage/007.bin", {1, 2, 3});
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    CHECK(read(folder + "/005.bin") == bytes_of(5, 10));
+    CHECK(!fs::exists(folder + "/007.bin"));
+    CHECK(read(folder + "/title.tmd") == before);
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    // Cut after the stage was whole (it has the marker): it is finished.
+    fs::rename(folder, folder + ".riftwii-stage");
+    write(folder + ".riftwii-old/000.bin", {4});
+    write(folder + ".riftwii-old/" + kInstalledDlcMarker, {4});
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 70));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    // A set-aside folder without RiftWii's marker is never brought back.
+    fs::remove_all(folder);
+    write(folder + ".riftwii-old/000.bin", {4});
+    CHECK(find_installed_dlc("ABCE01").empty());
+    CHECK(!fs::exists(folder));
+    fs::remove_all(folder + ".riftwii-old");
 
     // Not enough room: nothing is written.
     fs::remove_all(folder);
+    fs::remove_all(folder + ".riftwii-stage");
     write("sd:/wad/songs.wad", make_dlc_wad(10, 3));
     const auto tight = [](std::uint64_t& bytes) {
         bytes = 1024;

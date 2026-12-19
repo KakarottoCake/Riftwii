@@ -141,7 +141,13 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
             }
         }
     }
-    if (!wad_content_places(layout, result.tmd, result.places, error)) return false;
+    if (!wad_content_places(layout, result.tmd, result.places, error)) {
+        // Every installable WAD the public tools know stores every content
+        // its TMD lists, back to back. Only the Wii Menu's SD backups
+        // ("Bk" WADs, encrypted for one console) leave some out.
+        if (dlc) error += ": the WAD holds fewer contents than its TMD lists, which RiftWii can't install";
+        return false;
+    }
     Sha1 hash;
     hash.update(header, sizeof header);
     hash.update(result.ticket.data(), result.ticket.size());

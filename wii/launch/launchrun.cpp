@@ -592,6 +592,21 @@ static std::vector<std::string> InstalledDlcFor(const std::string& game_id, cons
     return find_installed_dlc(id);
 }
 
+// The card is kept for the runtime after the probe, unless the game page's
+// Saves keep the save on the SD card: d2x's NAND emulation needs the card
+// to itself for that, and installed content must never change where the
+// save goes. Then d2x keeps the card and UseInstalledDlc says so.
+static void KeepCardForInstalledDlc(Session& s, const std::vector<std::string>& installed) {
+    if (installed.empty()) return;
+    if (!s.own_saves_dir.empty() && !s.own_saves_on_usb) {
+        logf("DLC: the Saves choice keeps this game's save on the SD card, so the card is left to it: the content "
+             "installed in %s is served only if RiftWii ends up keeping that save itself\n", kInstalledDlcRoot);
+        return;
+    }
+    s.sd_in_use = true;
+    s.sd_after_probe = true;
+}
+
 // With no picked pack's <dlc>, the installed folders are served exactly as
 // a pack's <dlc external="/"> would serve them, limited to those folders.
 // A pack's own <dlc> wins. d2x's NAND emulation on the card leaves it no
@@ -618,6 +633,7 @@ static void UseInstalledDlc(const Session& s, const std::vector<std::string>& in
     options.dlc_dir = "sd:/";
     options.dlc_titles = installed;
     options.dlc_installed = true;
+    options.resident_for_installed_dlc_only = !options.install_resident;
     options.install_resident = true;
     logf("DLC: no picked pack has downloadable content, so the content installed in %s (%s) is served\n",
          kInstalledDlcRoot, names.c_str());
@@ -638,10 +654,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
                        !CurrentLaunchExtras().code_builds.empty();
     const std::vector<std::string> installed_dlc = InstalledDlcFor(game_id, source);
-    if (!installed_dlc.empty()) {
-        s.sd_in_use = true;
-        s.sd_after_probe = true;
-    }
+    KeepCardForInstalledDlc(s, installed_dlc);
     if (!s.ensure_probe(error)) return false;
     if (mod.has_source_identity && !same_disc_identity(mod.source_identity, s.probe.header.identity())) {
         error = "disc changed since preflight; recompile the selected packages";
@@ -890,10 +903,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     s.sd_in_use = !packages.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     s.sd_after_probe = packages_need_sd(packages) || !CurrentLaunchExtras().code_builds.empty();
     const std::vector<std::string> installed_dlc = InstalledDlcFor(game_id, source);
-    if (!installed_dlc.empty()) {
-        s.sd_in_use = true;
-        s.sd_after_probe = true;
-    }
+    KeepCardForInstalledDlc(s, installed_dlc);
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
     if (!compile_packages(packages, s.probe, s.partition, mod, error)) return false;

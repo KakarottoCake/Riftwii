@@ -5609,7 +5609,7 @@ static bool InstallWads()
 	if (installed != 0) summary = tr("Installed {1} of {2}. They are on Home now.", {std::to_string(installed), std::to_string(channel_count)});
 	if (dlc_installed != 0) {
 		if (!summary.empty()) summary += " ";
-		summary += tr("Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home.",
+		summary += tr("Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own.",
 			{std::to_string(dlc_installed)});
 	}
 	if (!failed.empty()) {
@@ -20306,7 +20306,7 @@ static int MenuHome(FrontendState& state)
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state),
-					!riftwii::wii::find_installed_dlc(state.game_id).empty())) {
+					!riftwii::wii::SelectedSource(state).game.gamecube && !riftwii::wii::find_installed_dlc(state.game_id).empty())) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
 				// cIOS reload and F9 happen after the GUI exits; compilation

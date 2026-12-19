@@ -1107,12 +1107,19 @@ layout a pack's `<dlc>` uses (below): `<NNN>.bin` files, the WAD's
 whole install. The files are written to `<code>.riftwii-stage` first and
 the folder only takes its own name once everything is in it, so a
 failed or interrupted install never leaves a folder that looks complete;
-an earlier install of the same title is kept until the new one is whole.
+an earlier install of the same title is kept until the new one is whole,
+and one cut off by a power cut is put back in order the next time the
+game starts or a WAD of that title is installed. Songs often come as
+many WADs for one title: each one adds its contents to what is already
+installed, and the title's `title.tmd` lists them all (where two WADs
+differ on one content, the one with the newer title version wins).
 RiftWii checks the card's free space first and uses the same keys as for
 channels. A `<code>` folder RiftWii did not install there (the game's
 own song backups, or a pack's files) is never written over: the install
-stops and says so. A downloadable-content WAD in a `wiiware` folder is
-skipped, with a line in the log saying to install it this way.
+stops and says so. A WAD must hold every content its TMD lists (the Wii
+Menu's own SD backups don't, and can't be installed this way).
+Downloadable-content WADs in a `wiiware` folder are skipped, with one
+line in the log saying how many and to install them this way.
 
 When you start the game from RiftWii, from the disc, a USB drive or the
 SD card, its installed content is served to it automatically, as a pack's
@@ -1125,7 +1132,10 @@ in the third). A picked pack's own `<dlc>` still works and wins: the
 installed content is then not used for that launch, and `boot.log` says
 so. With the Saves choice that has d2x keep the save on the SD card, the
 card is d2x's while the game runs, so the game starts without the
-installed content and `boot.log` says why.
+installed content and `boot.log` says why. Installed content never stops
+a game from starting: whatever would (a damaged folder, a game that
+checks its own code, a picked code mod or replacement program) is
+written to `boot.log` and the game starts without it.
 
 For a game the Wii Menu moved to the SD card, RiftWii looks in
 `sd:/private/wii/title/<code>/content.bin`. If it can read that copy,

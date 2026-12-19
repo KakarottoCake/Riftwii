@@ -2211,8 +2211,8 @@ msgstr "Installer {1} fichier(s) WAD de contenu téléchargeable dans sd:/privat
 msgid "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed."
 msgstr "Installer {1} fichier(s) WAD dans {2}, et {3} fichier(s) WAD de contenu téléchargeable dans sd:/private/wii/data ? La Wii elle-même ne change pas."
 
-msgid "Installed {1} downloadable content WAD file(s). Their songs and other extras work in their game when you start it from RiftWii; nothing is added to Home."
-msgstr "{1} fichier(s) WAD de contenu téléchargeable installé(s). Leurs chansons et autres extras fonctionnent dans leur jeu quand vous le lancez depuis RiftWii ; rien n'est ajouté à l'Accueil."
+msgid "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own."
+msgstr "{1} fichier(s) WAD de contenu téléchargeable installé(s). Ils sont proposés à leur jeu quand il démarre depuis RiftWii, sauf si un pack de mods apporte le sien."
 
 msgid "Not installed: {1}. The reasons are in sd:/riftwii/session.log."
 msgstr "Non installés : {1}. Les raisons sont dans sd:/riftwii/session.log."

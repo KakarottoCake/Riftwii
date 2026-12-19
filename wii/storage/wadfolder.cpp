@@ -248,6 +248,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
     mkdir("sd:/riftwii", 0777);
     mkdir(kCache, 0777);
     std::vector<NandChannel> found;
+    unsigned dlc_wads = 0;  // downloadable content: counted once per scan
     for (const std::string& path : files) {
         if (stop && stop()) return unreadable;
         std::string error;
@@ -260,9 +261,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         }
         if (wad_is_dlc(metadata)) {
             // Songs and other extras are no game of their own: no Home tile.
-            logf("WiiWare folder: %s is downloadable content for a game (%s), not a game: install it with Settings > "
-                 "Games > Manage emulated NAND > Install WAD files from sd:/wad.\n",
-                 path.c_str(), dlc_title_code(metadata.tmd.title_id).c_str());
+            ++dlc_wads;
             continue;
         }
         const ChannelClass kind = classify_channel(metadata.tmd.title_id);
@@ -313,6 +312,9 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         if (!try_push_back(found, std::move(channel))) break;
     }
     logf("WiiWare folder: %u WAD games found on %s.\n", static_cast<unsigned>(found.size()), usb ? "the USB partitions" : "the SD card");
+    if (dlc_wads != 0)
+        logf("WiiWare folder: %u WAD(s) of downloadable content left out (not games); Settings > Games > Manage "
+             "emulated NAND > Install WAD files installs them from sd:/wad.\n", dlc_wads);
     merge_wad_channels(out, found);
     return unreadable;
 }

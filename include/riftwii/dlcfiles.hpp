@@ -56,13 +56,24 @@ constexpr const char* kInstalledDlcMarker = "riftwii-dlc.txt";
 std::string dlc_content_file_name(std::uint16_t index, std::uint32_t id);
 
 // Whether downloadable-content title `code` belongs to the game `game_id`
-// (its ID4 or ID6). The game asks for its titles with its own code's first
-// letter in lower case (sZJE for SZJE). A game with more content than one
-// title holds (a title lists at most 512, and Rock Band's songs run past
-// that) asks for further titles that differ in the third letter only, so
-// those are the game's too: same first letter in either case, same second
-// and fourth.
+// (its ID4 or ID6): the first letter in either case, the second and fourth
+// the same, the third free. This matches Rock Band 3's own requests: from
+// its disc (SZBE) it asks for all 26 codes sZAE to sZZE at once. A game
+// only asks for codes it knows, so a folder this rule matches is served
+// only if the game asks for it. The one place the rule lives.
 bool dlc_title_for_game(const std::string& game_id, const std::string& code);
+
+// Rock Band's songs come as many WADs for one title, each with its own
+// contents, so a second install adds to the first instead of replacing it.
+// The two TMDs (RSA-2048 signed, as WADs carry them) are merged into
+// `out`: the base is the one with the higher title version, or on a tie the
+// one listing more contents, or on a tie the incoming one; the other's
+// records for indexes the base lacks are added, all in index order, with
+// the count raised. When nothing is added, `out` is the base byte for byte
+// (its signature still matches). False with `error` for TMDs of different
+// titles, a damaged TMD, or more than 512 contents together.
+bool merge_dlc_tmds(const std::vector<std::uint8_t>& installed, const std::vector<std::uint8_t>& incoming,
+                    std::vector<std::uint8_t>& out, std::string& error);
 
 // One folder of kInstalledDlcRoot as the launch finds it.
 struct InstalledDlcFolder {
