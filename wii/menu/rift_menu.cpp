@@ -10427,6 +10427,7 @@ static int MenuSource(FrontendState& state)
 				// covers and the profiles' pictures are looked for again once
 				// both are in.
 				g_forgetPicturesAfterScan = true;
+				riftwii::wii::RelistVsdCodeBuilds();
 				StartScan();
 				riftwii::wii::ForgetAppIcons();
 				riftwii::wii::RescanHomebrewApps();
@@ -24544,6 +24545,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 				case kRescan:
 					WaitForDriveScan(noteTxt);
+					riftwii::wii::RelistVsdCodeBuilds();
 					// Halted GUI: no tile can retain an icon that this frees.
 					riftwii::wii::ForgetAppIcons();
 					riftwii::wii::RescanHomebrewApps();

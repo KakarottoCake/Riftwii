@@ -1208,6 +1208,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/sd.raw` (or `usb:/riftwii/sd.raw`) | The virtual SD card's image, for code builds inside it |
 | `sd:/riftwii/<image>.pieces` | Where a scattered image on the SD card lies (`sd.raw.pieces`), written at its launch for the in-game blob to read a page at a time; rewritten when the image moves. Safe to delete |
 | `sd:/riftwii/codebuilds.txt` | Code builds picked by hand on the Mods page |
+| `sd:/riftwii/vsdbuilds.txt` | The code builds found inside each virtual SD card on the SD card, matched by each of the image's files' size and last-written time (`src/data/vsdbuildcache.cpp`), so a start opens only the images that changed. Look for games again opens them all. Rewritten only when an image was added, changed or removed. Safe to delete |
 | `sd:/riftwii/covers/`, `screenshots/` | Cover art as textures; screenshots (menu and games) |
 | `sd:/riftwii/rvz/` | RVZ group tables the runtime reads |
 | `sd:/riftwii/update.txt` | The last update check |
