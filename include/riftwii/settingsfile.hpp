@@ -77,6 +77,7 @@ struct LoaderSettings {
     // everything on the SD card: the start skips the USB search, which waits
     // up to 10 s for a drive, and nothing on a drive is used.
     std::string usb_games = "on";
+    bool phone_probe = false;
     // Wii saves (#487). Where every game whose own page says "Default"
     // saves: nand (the Wii's own), emunand (the emulated NAND below).
     std::string saves_every_game = "nand";

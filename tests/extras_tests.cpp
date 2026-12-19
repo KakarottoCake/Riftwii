@@ -1422,6 +1422,12 @@ void TestSettingsSdGames() {
 // apart from the SD card's.
 void TestSettingsUsbGames() {
     LoaderSettings s;
+    EXPECT_TRUE(!s.phone_probe);
+    s.parse("phone_probe = on\n");
+    EXPECT_TRUE(s.phone_probe);
+    EXPECT_TRUE(s.serialize().find("phone_probe = on\n") != std::string::npos);
+    s.parse("phone_probe = invalid\n");
+    EXPECT_TRUE(!s.phone_probe);
     EXPECT_EQ(s.usb_games, "on");
     s.parse("usb_games = off\n");
     EXPECT_EQ(s.usb_games, "off");

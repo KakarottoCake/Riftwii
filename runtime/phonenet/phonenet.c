@@ -10,6 +10,8 @@ typedef struct {
     void *user;
     unsigned protocol, serial, elapsed, sequence;
     unsigned sent, received, queued, cursor;
+    uint32_t local, resolver;
+    uint8_t peer[6];
     uint16_t phy[32], medium, receive;
     uint8_t address[6], station[6], multicast[8], spacing[3];
     uint8_t monitor, gpio, internal, software, configured, link, ready;
@@ -22,6 +24,65 @@ static unsigned get16(const uint8_t *bytes) {
 
 static unsigned get32(const uint8_t *bytes) {
     return get16(bytes) | get16(bytes + 2) << 16;
+}
+
+// IOS lists composite devices by interface. Only use endpoints from a
+// single adjacent control/data pair in the first configuration.
+int phone_detect(const uint8_t *config, unsigned length, phone_interface *result) {
+    if (length < 9 || length > 1024 || config[0] != 9 || config[1] != 2 ||
+        get16(config + 2) != length || config[5] != 1) return 0;
+    phone_interface found = {0};
+    enum { OTHER, CONTROL, DATA } role = OTHER;
+    unsigned remaining = 0;
+    unsigned interfaces = 0;
+    for (unsigned pos = 9; pos < length;) {
+        const uint8_t *item = config + pos;
+        if (length - pos < 2 || item[0] < 2 || item[0] > length - pos) return 0;
+        pos += item[0];
+        if (item[1] == 4) {
+            if (item[0] < 9 || remaining) return 0;
+            role = OTHER;
+            if (!item[3]) ++interfaces;
+            remaining = item[4];
+            int rndis = (item[5] == 0xe0 && item[6] == 1 && item[7] == 3) ||
+                        (item[5] == 2 && item[6] == 2 && item[7] == 255);
+            int ncm = item[5] == 2 && item[6] == 13 && !item[7];
+            int ecm = item[5] == 2 && item[6] == 6 && !item[7];
+            if (rndis || ncm || ecm) {
+                if (found.data || item[2] == 255 || item[3] || remaining != 1) return 0;
+                found.protocol = ncm ? PHONE_NCM : PHONE_RNDIS;
+                if (ecm) found.protocol = PHONE_ECM;
+                found.control = item[2];
+                found.data = item[2] + 1;
+                role = CONTROL;
+            } else if (found.data && item[2] == found.data && item[5] == 10 &&
+                       item[3] == (found.protocol != PHONE_RNDIS)) {
+                if (remaining != 2 || found.bulk_in) return 0;
+                role = DATA;
+            }
+        } else if (item[1] == 0x24 && role == CONTROL) {
+            if (item[0] < 3) return 0;
+            if (item[2] == 6 && (item[0] != 5 || item[3] != found.control || item[4] != found.data)) return 0;
+            if (item[2] == 15 && item[0] >= 13 && get16(item + 8) >= FRAME) found.mac_string = item[3];
+        } else if (item[1] == 5) {
+            if (!remaining || item[0] < 7) return 0;
+            --remaining;
+            unsigned endpoint = item[2];
+            if (!(endpoint & 15) || (endpoint & 0x70)) return 0;
+            if (role == CONTROL) {
+                if (!(endpoint & 128) || item[3] != 3 || get16(item + 4) < 8) return 0;
+                found.interrupt_in = endpoint;
+            } else if (role == DATA) {
+                if (item[3] != 2 || endpoint == found.interrupt_in || !get16(item + 4)) return 0;
+                if (endpoint & 128) found.bulk_in = endpoint;
+                else found.bulk_out = endpoint;
+            }
+        }
+    }
+    if (remaining || interfaces != config[4] || !found.interrupt_in || !found.bulk_in || !found.bulk_out ||
+        (found.protocol != PHONE_RNDIS && !found.mac_string)) return 0;
+    *result = found;
+    return 1;
 }
 
 static void put16(uint8_t *bytes, unsigned value) {
@@ -57,7 +118,11 @@ static void flush(Phone *phone) {
 static void link_state(Phone *phone, int connected) {
     phone->link = connected != 0;
     phone->phy[1] = connected ? 0x782d : 0x7809;
-    if (!connected) flush(phone);
+    if (!connected) {
+        phone->local = 0;
+        phone->resolver = 0;
+        flush(phone);
+    }
 }
 
 static void reset_phy(Phone *phone) {
@@ -77,8 +142,9 @@ static int notification(Phone *phone) {
     int count = phone->usb(phone->user, 0x81, 0, 0, 0, 0, event, sizeof(event));
     if (count <= 0) return count;
     if (count < 8 || count > 16) return -1;
-    if (phone->protocol == PHONE_NCM) {
-        if (event[0] == 0xa1 && event[1] == 0) link_state(phone, get16(event + 2) == 1);
+    if (phone->protocol != PHONE_RNDIS) {
+        if (event[0] != 0xa1 || get16(event + 6) > (unsigned)count - 8) return -1;
+        if (event[1] == 0) link_state(phone, get16(event + 2) == 1);
         return 0;
     }
     return get32(event) == 1 || (event[0] == 0xa1 && event[1] == 1);
@@ -91,6 +157,7 @@ static int rndis_reply(Phone *phone) {
     unsigned size = get32(reply + 4);
     if (size < 16 || size > (unsigned)count) return -1;
     if (get32(reply) != 7) return (int)size;
+    if (size < 20) return -1;
     unsigned status = get32(reply + 8);
     if (status == 0x4001000b || status == 0x4001000c) link_state(phone, status == 0x4001000b);
     return 0;
@@ -141,15 +208,20 @@ static int start_rndis(Phone *phone) {
     if (!rndis(phone, 2, 0, 0) || !rndis(phone, 4, 0x01010102, 6)) return 0;
     copy(phone->address, phone->command, 6);
     if (!rndis(phone, 4, 0x10106, 4) || get32(phone->command) < 1500) return 0;
-    if (!rndis(phone, 4, MEDIA, 4)) return 0;
+    // Some phones only report carrier after the packet filter is enabled.
+    if (!rndis(phone, 5, FILTER, 0) || !rndis(phone, 4, MEDIA, 4)) return 0;
     link_state(phone, get32(phone->command) == 0);
-    return rndis(phone, 5, FILTER, 0);
+    return 1;
 }
 
-static int start_ncm(Phone *phone) {
+static int enable_data(Phone *phone) {
+    return control(phone, 1, 11, 1, 1, 0) == 0 &&
+           control(phone, 0x21, 0x43, 0x0e, 0, 0) == 0 && notification(phone) >= 0;
+}
+
+static int start_cdc(Phone *phone) {
     uint8_t *params = phone->command;
-    // Control 0, data 1, MAC string 3, NTB16 without CRC. Reject layouts
-    // our fixed four-byte alignment cannot send.
+    // The USB callback maps logical interfaces 0/1 and MAC string 3.
     if (control(phone, 0x80, 6, 0x303, 0x409, 26) != 26 || params[0] != 26 || params[1] != 3) return 0;
     for (unsigned digit = 0; digit < 12; ++digit) {
         unsigned code = get16(params + 2 + digit * 2);
@@ -159,13 +231,14 @@ static int start_ncm(Phone *phone) {
         unsigned slot = digit / 2;
         phone->address[slot] = (uint8_t)(phone->address[slot] * 16 + code);
     }
+    if (phone->protocol == PHONE_ECM) return enable_data(phone);
+    // NTB16 without CRC. Reject layouts our four-byte alignment cannot send.
     if (control(phone, 0xa1, 0x80, 0, 0, 28) != 28 || get16(params) != 28 ||
         !(get16(params + 2) & 1) || get32(params + 4) < BLOCK || get32(params + 16) < FRAME + 28 ||
         get16(params + 20) != 4 || get16(params + 22) != 0 || get16(params + 24) != 4) return 0;
     if (control(phone, 0x21, 0x84, 0, 0, 0) != 0) return 0;
     put32(params, BLOCK);
-    return control(phone, 0x21, 0x86, 0, 0, 4) == 4 && control(phone, 1, 11, 1, 1, 0) == 0 &&
-           control(phone, 0x21, 0x43, 0x0e, 0, 0) == 0 && notification(phone) >= 0;
+    return control(phone, 0x21, 0x86, 0, 0, 4) == 4 && enable_data(phone);
 }
 
 unsigned phone_size(void) {
@@ -180,8 +253,8 @@ int phone_start(void *memory, unsigned protocol, phone_usb transfer, void *user)
     phone->protocol = protocol;
     phone->internal = 1;
     reset_phy(phone);
-    if (protocol > PHONE_NCM || !transfer || control(phone, 0, 9, 1, 0, 0) != 0) return -1;
-    if (!(protocol == PHONE_NCM ? start_ncm(phone) : start_rndis(phone))) return -1;
+    if (protocol > PHONE_ECM || !transfer || control(phone, 0, 9, 1, 0, 0) != 0) return -1;
+    if (!(protocol == PHONE_RNDIS ? start_rndis(phone) : start_cdc(phone))) return -1;
     copy(phone->station, phone->address, 6);
     phone->ready = 1;
     return 0;
@@ -290,6 +363,9 @@ static int disconnected(Phone *phone) {
 
 static int transmit(Phone *phone, unsigned size) {
     uint8_t *packet = phone->outgoing;
+    if (phone->protocol == PHONE_ECM) {
+        return phone->usb(phone->user, 3, 0, 0, 0, 0, packet + 44, size) == (int)size;
+    }
     unsigned header = phone->protocol == PHONE_NCM ? 28 : 44;
     clear(packet, header);
     if (phone->protocol == PHONE_NCM) {
@@ -405,6 +481,26 @@ static int decode(Phone *phone) {
     return 1;
 }
 
+static int receive_frames(Phone *phone) {
+    if (phone->queued) return (int)(phone->queued - phone->cursor);
+    if (!phone->link || !phone->configured || !(phone->receive & 0x80)) return 0;
+    unsigned room = BLOCK - phone->received;
+    int count = phone->usb(phone->user, 0x82, 0, 0, 0, 0, phone->incoming + phone->received, room);
+    if (count < 0 || (unsigned)count > room) return disconnected(phone);
+    if (!count) return 0;
+    if (phone->protocol == PHONE_ECM) {
+        if (!enqueue(phone, phone->incoming, count)) return -1;
+        return (int)phone->queued;
+    }
+    phone->received += count;
+    if (!decode(phone)) {
+        phone->received = 0;
+        phone->queued = 0;
+        return -1;
+    }
+    return (int)phone->queued;
+}
+
 int phone_poll(void *memory, unsigned elapsed_ms) {
     Phone *phone = memory;
     if (!phone->ready) return -1;
@@ -417,19 +513,7 @@ int phone_poll(void *memory, unsigned elapsed_ms) {
             if (!rndis(phone, 8, 0, 0)) return disconnected(phone);
         }
     }
-    if (phone->queued) return (int)(phone->queued - phone->cursor);
-    if (!phone->link || !phone->configured || !(phone->receive & 0x80)) return 0;
-    unsigned room = BLOCK - phone->received;
-    int count = phone->usb(phone->user, 0x82, 0, 0, 0, 0, phone->incoming + phone->received, room);
-    if (count < 0 || (unsigned)count > room) return disconnected(phone);
-    if (!count) return 0;
-    phone->received += count;
-    if (!decode(phone)) {
-        phone->received = 0;
-        phone->queued = 0;
-        return -1;
-    }
-    return (int)phone->queued;
+    return receive_frames(phone);
 }
 
 int phone_read(void *memory, uint8_t *data, unsigned capacity) {
@@ -442,4 +526,242 @@ int phone_read(void *memory, uint8_t *data, unsigned capacity) {
         phone->queued = 0;
     }
     return (int)count;
+}
+
+void phone_stop(void *memory) {
+    Phone *phone = memory;
+    if (phone->ready) {
+        if (phone->protocol == PHONE_RNDIS) {
+            // HALT has no completion message.
+            put32(phone->command, 3);
+            put32(phone->command + 4, 12);
+            put32(phone->command + 8, ++phone->serial);
+            control(phone, 0x21, 0, 0, 0, 12);
+        } else {
+            control(phone, 1, 11, 0, 1, 0);
+        }
+    }
+    clear(memory, sizeof(Phone));
+}
+
+static unsigned network16(const uint8_t *bytes) {
+    return (unsigned)bytes[0] << 8 | bytes[1];
+}
+
+static unsigned checksum(const uint8_t *bytes, unsigned length, unsigned sum) {
+    for (unsigned pos = 0; pos + 1 < length; pos += 2) sum += network16(bytes + pos);
+    if (length & 1) sum += (unsigned)bytes[length - 1] << 8;
+    while (sum >> 16) sum = (sum & 65535) + (sum >> 16);
+    return sum ^ 65535;
+}
+
+typedef struct {
+    uint32_t id, offered, server, resolver;
+} Lease;
+
+static void put_network16(uint8_t *bytes, unsigned value) {
+    bytes[0] = value >> 8;
+    bytes[1] = (uint8_t)value;
+}
+
+static uint8_t *outgoing_frame(Phone *phone) {
+    return phone->outgoing + (phone->protocol == PHONE_NCM ? 28 : 44);
+}
+
+static uint8_t *udp_request(Phone *phone, unsigned source, unsigned destination, unsigned length) {
+    // IPv4 permits a zero UDP checksum. Addresses are opaque four-byte values.
+    uint8_t *frame = outgoing_frame(phone);
+    uint8_t *ip = frame + 14;
+    uint8_t *udp = ip + 20;
+    clear(frame, 42 + length);
+    if (phone->local) {
+        copy(frame, phone->peer, 6);
+    } else {
+        for (unsigned pos = 0; pos < 6; ++pos) frame[pos] = 255;
+    }
+    copy(frame + 6, phone->address, 6);
+    frame[12] = 8;
+    ip[0] = 0x45;
+    put_network16(ip + 2, 28 + length);
+    ip[8] = 64;
+    ip[9] = 17;
+    put32(ip + 12, phone->local);
+    put32(ip + 16, phone->local ? phone->resolver : 0xffffffffu);
+    put_network16(ip + 10, checksum(ip, 20, 0));
+    put_network16(udp, source);
+    put_network16(udp + 2, destination);
+    put_network16(udp + 4, length + 8);
+    return udp + 8;
+}
+
+static int broadcast(Phone *phone, const Lease *lease) {
+    uint8_t *boot = udp_request(phone, 68, 67, 300);
+    boot[0] = 1;
+    boot[1] = 1;
+    boot[2] = 6;
+    put32(boot + 4, lease->id);
+    boot[10] = 128;
+    copy(boot + 28, phone->address, 6);
+    put32(boot + 236, 0x63538263);
+    boot[240] = 53;
+    boot[241] = 1;
+    boot[242] = lease->offered ? 3 : 1;
+    unsigned end = 243;
+    if (lease->offered) {
+        boot[243] = 50;
+        boot[244] = 4;
+        put32(boot + 245, lease->offered);
+        boot[249] = 54;
+        boot[250] = 4;
+        put32(boot + 251, lease->server);
+        end = 255;
+    }
+    boot[end] = 55;
+    boot[end + 1] = 1;
+    boot[end + 2] = 6;
+    boot[end + 3] = 255;
+    return transmit(phone, 342);
+}
+
+static unsigned udp_reply(const uint8_t *frame, unsigned length, unsigned source, unsigned destination) {
+    if (length < 42 || network16(frame + 12) != 0x0800) return 0;
+    const uint8_t *ip = frame + 14;
+    const uint8_t *udp = ip + 20;
+    unsigned size = network16(udp + 4);
+    if (ip[0] != 0x45 || ip[9] != 17 || (network16(ip + 6) & 0x3fff) || checksum(ip, 20, 0) ||
+        network16(ip + 2) != size + 20 || size + 34 > length || size < 8 ||
+        network16(udp) != source || network16(udp + 2) != destination) return 0;
+    if (network16(udp + 6) && checksum(ip + 12, size + 8, 17 + size)) return 0;
+    return size - 8;
+}
+
+static int accept_reply(const Phone *phone, Lease *lease, const uint8_t *frame, unsigned length) {
+    unsigned end = udp_reply(frame, length, 67, 68);
+    if (end < 241) return 0;
+    const uint8_t *boot = frame + 42;
+    if (boot[0] != 2 || boot[1] != 1 || boot[2] != 6 || get32(boot + 4) != lease->id ||
+        get32(boot + 236) != 0x63538263 || !boot[16] || boot[16] >= 224) return 0;
+    for (unsigned pos = 0; pos < 6; ++pos) {
+        if (boot[28 + pos] != phone->address[pos]) return 0;
+    }
+    unsigned type = 0, server = 0, resolver = 0;
+    for (unsigned pos = 240; pos < end;) {
+        unsigned option = boot[pos++];
+        if (!option) continue;
+        if (option == 255) {
+            if (!server) return 0;
+            if (lease->offered) {
+                if (type != 5 || server != lease->server || get32(boot + 16) != lease->offered) return 0;
+                lease->resolver = resolver;
+                return 1;
+            }
+            if (type != 2) return 0;
+            lease->offered = get32(boot + 16);
+            lease->server = server;
+            return 1;
+        }
+        if (pos == end) return 0;
+        unsigned bytes = boot[pos++];
+        if (bytes > end - pos) return 0;
+        if (option == 6) {
+            if (bytes < 4 || bytes % 4 || resolver || !boot[pos] || boot[pos] >= 224) return 0;
+            resolver = get32(boot + pos);
+        } else if (option == 53) {
+            if (type || bytes != 1) return 0;
+            type = boot[pos];
+        } else if (option == 54) {
+            if (server || bytes != 4) return 0;
+            server = get32(boot + pos);
+        }
+        pos += bytes;
+    }
+    return 0;
+}
+
+int phone_lease(void *memory, uint32_t transaction, uint8_t address[4]) {
+    Phone *phone = memory;
+    clear(address, 4);
+    if (!phone->ready) return -1;
+    // A CDC speed notification may precede carrier, or RNDIS may still be
+    // enabling traffic. Give link indications a bounded chance to arrive.
+    for (unsigned attempt = 0; !phone->link && attempt < 3; ++attempt) {
+        int event = notification(phone);
+        if (event < 0 || (event && rndis_reply(phone) < 0)) return disconnected(phone);
+    }
+    if (!phone->link) return -1;
+    Lease lease = {transaction, 0, 0, 0};
+    phone->local = 0;
+    phone->resolver = 0;
+    flush(phone);
+    phone->configured = 1;
+    phone->receive = 0x80;
+    if (!broadcast(phone, &lease)) return disconnected(phone);
+    // Limit unrelated traffic as well as silent transfers. Walk the existing
+    // validated ASIX queue, skipping any final zero-length padding entry.
+    for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        if (receive_frames(phone) < 0) return disconnected(phone);
+        for (unsigned pos = 0; pos + 4 <= phone->queued;) {
+            unsigned length = get16(phone->queue + pos);
+            if (!length || length > phone->queued - pos - 4) break;
+            int requested = lease.offered != 0;
+            if (accept_reply(phone, &lease, phone->queue + pos + 4, length)) {
+                if (requested) {
+                    // On a point-to-point tether the phone is the only peer.
+                    copy(phone->peer, phone->queue + pos + 10, 6);
+                    phone->local = lease.offered;
+                    phone->resolver = lease.resolver;
+                    put32(address, lease.offered);
+                    phone->queued = 0;
+                    return 1;
+                }
+                if (!broadcast(phone, &lease)) return disconnected(phone);
+                break;
+            }
+            pos += 4 + ((length + 1) & ~1u);
+        }
+        phone->queued = 0;
+    }
+    return 0;
+}
+
+static int answer_arp(Phone *phone, const uint8_t *frame, unsigned length) {
+    if (length < 42 || network16(frame + 12) != 0x0806 || network16(frame + 14) != 1 ||
+        network16(frame + 16) != 0x0800 || network16(frame + 18) != 0x0604 ||
+        network16(frame + 20) != 1 || get32(frame + 38) != phone->local) return 1;
+    uint8_t *reply = outgoing_frame(phone);
+    clear(reply, 60);
+    copy(reply, frame + 22, 6);
+    copy(reply + 6, phone->address, 6);
+    copy(reply + 12, frame + 12, 8);
+    reply[21] = 2;
+    copy(reply + 22, phone->address, 6);
+    put32(reply + 28, phone->local);
+    copy(reply + 32, frame + 22, 10);
+    return transmit(phone, 60);
+}
+
+int phone_dns(void *memory, uint8_t *message, unsigned length, unsigned capacity) {
+    Phone *phone = memory;
+    if (!phone->ready || !phone->link || !phone->resolver || length < 12 || length > 512 || length > capacity) return -1;
+    unsigned port = 49152 + (get16(message) & 16383);
+    copy(udp_request(phone, port, 53, length), message, length);
+    if (!transmit(phone, 42 + length)) return disconnected(phone);
+    for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        if (receive_frames(phone) < 0) return disconnected(phone);
+        unsigned queued = phone->queued;
+        phone->queued = 0;
+        for (unsigned pos = 0; pos + 4 <= queued;) {
+            unsigned bytes = get16(phone->queue + pos);
+            if (!bytes || bytes > queued - pos - 4) break;
+            const uint8_t *frame = phone->queue + pos + 4;
+            if (!answer_arp(phone, frame, bytes)) return disconnected(phone);
+            unsigned size = udp_reply(frame, bytes, 53, port);
+            if (size >= 12 && size <= 512 && size <= capacity && get32(frame + 26) == phone->resolver &&
+                get32(frame + 30) == phone->local && get16(frame + 42) == get16(message)) {
+                return copy(message, frame + 42, size);
+            }
+            pos += 4 + ((bytes + 1) & ~1u);
+        }
+    }
+    return 0;
 }

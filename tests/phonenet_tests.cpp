@@ -51,6 +51,10 @@ struct Cable {
             reply.resize(52);
             put(reply, 36, 4096);
             break;
+        case 3:
+            CHECK(length == 12);
+            reply.clear();
+            return;
         case 4:
             CHECK(length == 28);
             reply.resize(24);
@@ -203,6 +207,136 @@ Bytes adapter(unsigned size, uint8_t fill) {
     return data;
 }
 
+void detection() {
+    Bytes config{
+        9,2,53,0,2,1,0,128,50, 9,4,3,0,1,224,1,3,0,
+        5,36,6,3,4, 7,5,0x85,3,8,0,8,
+        9,4,4,0,2,10,0,0,0, 7,5,6,2,0,2,0, 7,5,0x87,2,0,2,0
+    };
+    phone_interface layout{};
+    CHECK(phone_detect(config.data(), config.size(), &layout));
+    CHECK(layout.protocol == PHONE_RNDIS && layout.control == 3 && layout.data == 4);
+    CHECK(layout.interrupt_in == 0x85 && layout.bulk_out == 6 && layout.bulk_in == 0x87);
+    for (unsigned length = 0; length < config.size(); ++length) {
+        CHECK(!phone_detect(config.data(), length, &layout));
+    }
+    for (unsigned offset : {9, 14, 22, 23, 25, 32, 35, 39, 41, 48}) {
+        Bytes bad = config;
+        bad[offset] = 0;
+        CHECK(!phone_detect(bad.data(), bad.size(), &layout));
+    }
+    config[14] = 2;
+    config[15] = 13;
+    config[16] = 0;
+    config[33] = 1;
+    config.insert(config.begin() + 30, {9,4,4,0,0,10,0,1,0});
+    config[2] = config.size();
+    CHECK(!phone_detect(config.data(), config.size(), &layout));
+    config.insert(config.begin() + 18, {13,36,15,7,0,0,0,0,0xea,5,0,0,0});
+    config[2] = config.size();
+    CHECK(phone_detect(config.data(), config.size(), &layout));
+    CHECK(layout.protocol == PHONE_NCM && layout.mac_string == 7);
+    config[15] = 6;
+    CHECK(phone_detect(config.data(), config.size(), &layout) && layout.protocol == PHONE_ECM);
+}
+
+void leases(unsigned protocol) {
+    Cable cable;
+    CHECK(phone_start(cable.memory, protocol, Cable::usb, &cable) == 0);
+    uint8_t assigned[4]{};
+    constexpr unsigned transaction = 0x12345678;
+    CHECK(phone_lease(cable.memory, transaction, assigned) == 0);
+    CHECK(cable.sent.size() == 1);
+    Bytes offer = cable.sent.front();
+    const unsigned header = offer.size() - 342;
+    const unsigned boot = header + 42;
+    CHECK(offer.size() == boot + 300 && offer[boot + 242] == 1);
+    std::swap(offer[boot - 7], offer[boot - 5]);
+    offer[boot] = 2;
+    put(offer, boot + 16, 0x0200000a);
+    offer[boot + 242] = 2;
+    offer[boot + 243] = 54;
+    offer[boot + 244] = 4;
+    put(offer, boot + 245, 0x0100000a);
+    offer[boot + 249] = 255;
+    Bytes ack = offer;
+    ack[boot + 242] = 5;
+    ack[boot + 249] = 6;
+    ack[boot + 250] = 4;
+    put(ack, boot + 251, 0x0100000a);
+    ack[boot + 255] = 255;
+    for (unsigned offset : {4, 28, 236, 241, 244, 249}) {
+        Bytes bad = offer;
+        bad[boot + offset] ^= 0xff;
+        cable.incoming.push_back(bad);
+    }
+    Bytes truncated = offer;
+    truncated[boot - 3] = 0;
+    cable.incoming.push_back(truncated);
+    cable.incoming.push_back(offer);
+    Bytes stale = ack;
+    stale[boot + 245] ^= 1;
+    cable.incoming.push_back(stale);
+    Bytes bad_dns = ack;
+    bad_dns[boot + 250] = 255;
+    cable.incoming.push_back(bad_dns);
+    cable.incoming.push_back(ack);
+    CHECK(phone_lease(cable.memory, transaction, assigned) == 1);
+    CHECK(cable.incoming.empty() && cable.sent.size() == 3);
+    CHECK(cable.sent.back()[boot + 242] == 3 && assigned[0] == 10 && assigned[3] == 2);
+    Bytes query(512);
+    query[0] = 17;
+    CHECK(phone_dns(cable.memory, query.data(), 11, query.size()) < 0);
+    CHECK(phone_dns(cable.memory, query.data(), 29, query.size()) == 0);
+    Bytes response = cable.sent.back();
+    CHECK(response.size() == boot + 29 && response[boot - 5] == 53);
+    // Swapping the IPv4 addresses preserves the header checksum.
+    std::swap_ranges(response.begin() + boot - 16, response.begin() + boot - 12, response.begin() + boot - 12);
+    std::swap_ranges(response.begin() + boot - 8, response.begin() + boot - 6, response.begin() + boot - 6);
+    response[boot + 2] = 128;
+    Bytes wrong = response;
+    wrong[boot] ^= 1;
+    cable.incoming.push_back(wrong);
+    wrong = response;
+    wrong[boot - 1] = 1;
+    cable.incoming.push_back(wrong);
+    Bytes arp = response;
+    const Bytes request{8,6,0,1,8,0,6,4,0,1};
+    std::copy(request.begin(), request.end(), arp.begin() + header + 12);
+    put(arp, header + 38, 0x0200000a);
+    cable.incoming.push_back(arp);
+    cable.incoming.push_back(response);
+    CHECK(phone_dns(cable.memory, query.data(), 29, query.size()) == 29);
+    CHECK(query[2] == 128 && cable.incoming.empty());
+    CHECK(cable.sent.back().size() == header + 60 && cable.sent.back()[header + 21] == 2);
+    cable.lost = true;
+    CHECK(phone_lease(cable.memory, transaction, assigned) < 0 && !assigned[0]);
+    CHECK(phone_dns(cable.memory, query.data(), 29, query.size()) < 0);
+    cable.lost = false;
+    CHECK(phone_lease(cable.memory, transaction, assigned) < 0);
+    CHECK(phone_start(cable.memory, protocol, Cable::usb, &cable) == 0);
+    cable.incoming.push_back(offer);
+    CHECK(phone_lease(cable.memory, transaction, assigned) == 0 && !assigned[0]);
+    phone_stop(cable.memory);
+    CHECK(phone_poll(cable.memory, 0) < 0);
+}
+
+void late_carrier() {
+    Cable cable;
+    cable.delay = 1;
+    CHECK(phone_start(cable.memory, PHONE_NCM, Cable::usb, &cable) == 0);
+    uint8_t assigned[4]{};
+    CHECK(phone_lease(cable.memory, 42, assigned) == 0);
+    CHECK(cable.interrupts == 2 && cable.sent.size() == 1);
+    cable.notice = 0;
+    CHECK(phone_poll(cable.memory, 1) == 0);
+    CHECK(phone_lease(cable.memory, 43, assigned) < 0);
+    CHECK(cable.interrupts == 6 && cable.sent.size() == 1);
+    cable.notice = 1;
+    CHECK(phone_lease(cable.memory, 44, assigned) == 0);
+    CHECK(cable.sent.size() == 2);
+}
+
 void exercise(unsigned protocol) {
     Cable cable;
     void *memory = cable.memory;
@@ -278,11 +412,22 @@ void exercise(unsigned protocol) {
 } // namespace
 
 int main() {
+    detection();
+    late_carrier();
+    leases(PHONE_RNDIS);
+    leases(PHONE_NCM);
+    leases(PHONE_ECM);
     exercise(PHONE_RNDIS);
     exercise(PHONE_NCM);
     Cable silent;
     silent.delay = 100;
     CHECK(phone_start(silent.memory, PHONE_RNDIS, Cable::usb, &silent) < 0);
     CHECK(silent.interrupts == 8);
+    Cable truncated;
+    CHECK(phone_start(truncated.memory, PHONE_RNDIS, Cable::usb, &truncated) == 0);
+    truncated.reply.resize(16);
+    put(truncated.reply, 0, 7);
+    put(truncated.reply, 4, 16);
+    CHECK(phone_poll(truncated.memory, 0) < 0);
     return 0;
 }

@@ -1,9 +1,88 @@
 # Can an Android phone replace the Wii LAN adapter?
 
-**Not by plugging it in. A prototype is doable with caveats.** The Wii
-looks for a particular Ethernet adapter. A phone speaks a different USB
-language. Changing the name or numbers the Wii sees would not make the
-phone understand the adapter's commands.
+**Not yet. RiftWii can test a USB phone connection without installing
+anything. It cannot use that connection for downloads or games.** The
+test is built into both DOLs and off by default. It asks the phone for an
+address and tries a name lookup through the phone. It does not change Wii
+Internet settings, install an IOS or write to the running IOS.
+
+## Try the built-in test on a Wii
+
+1. Start with the usual SD files and the normal IOS58 menu. With RiftWii
+   closed, add `phone_probe = on` to `sd:/riftwii/settings.txt` on its own
+   line. Remove the line or set it to `off` to disable the test.
+2. Leave drives and hubs disconnected. Use a data cable, unlock the phone,
+   turn on USB tethering and wait for it to reconnect. The phone may use
+   mobile data. Choose **Test network** in RiftWii's settings.
+3. Check the `Phone:` lines in `sd:/riftwii/session.log` before restarting.
+   Look for the interface type, an assigned address (only its first two
+   numbers are shown), then a DNS answer for `example.com`. Check the
+   connected-device list on the phone too. The menu's normal test runs
+   **after** this and still reports the Wii connection, not the phone.
+   A successful menu test on Wi-Fi is not evidence of tethering.
+4. Test again with tethering off, unplug during a test, then reconnect,
+   wait and repeat **Test network**. Check that the menu responds and a
+   new address is confirmed. If a previous transfer is still outstanding,
+   unplug to let IOS finish it and retry. If it never finishes, restart
+   RiftWii. Record phone model, Android version, port and `Phone:` lines.
+   Test both ports, then check normal drive and controller use separately.
+
+## What the no-install path does
+
+The [PowerPC probe](../wii/online/phoneprobe.cpp) uses IOS58's ordinary
+USB service (`/dev/usb/ven` through libogc). It runs only on request,
+not during startup, background retries, a game launch or an IOS reload.
+It leaves normal network selection alone. Neither Wii nor GameCube netplay,
+game sockets, RiftWFC nor the Wii Menu use this path. There is no TCP
+connection or general socket provider here. Downloads would need a TCP
+stack and integration with the menu's socket and TLS code. Games use
+separate socket paths that would still need their own solution.
+
+Why not change IOS at startup? The existing NAND helper changes one known
+word after checking protection, the instruction and the readback. That
+doesn't establish a place to run a driver, a verified entry into the wired
+service, or a way to stop its users and synchronize ARM caches. None was
+identified for even IOS58 revision 6176, let alone every reload target.
+The earlier Gecko success below put the translator **in the emulator**,
+not in IOS. Installing a d2x module is outside this no-install design.
+
+The [phone code](../runtime/phonenet/phonenet.c) looks for one adjacent
+control/data pair in configuration 1, not a brand. It checks up to 1,024
+descriptor bytes, the CDC union when present, interrupt IN and both bulk
+endpoints. RNDIS uses data alternate 0; NCM and ECM require alternate 1,
+a MAC string (English language ID) and an Ethernet segment of at least
+1,514 bytes. NCM supports only the block layout described below. The probe
+uses a single IOS handle for the pair. Phones that require separate handles,
+other configurations or other layouts are unverified. ECM is tested only
+with synthetic frames, not every USB packet-boundary case.
+
+The probe sends DHCP Discover and Request, matches the offer and confirmation
+to the transaction and device, then sends one IPv4 DNS question to the
+advertised resolver through the phone's Ethernet address. It can answer ARP
+requests for the assigned address. This assumes a direct two-device link.
+It does not renew the address or keep the link running. It attempts RNDIS
+halt or switches CDC data back to idle on normal exit. It scans at most
+eight entries, waits up to 900 ms per submitted transfer and shares a
+five-second budget across transfers. These are not deadlines on IOS's
+own synchronous initialization, listing, open or close calls. A late
+completion owns a single fixed staging buffer until it returns. There is
+no forced cancellation or automatic reconnection. Physical unplug and
+handoff timing still need hardware tests.
+
+### Direct Gecko test (no translator in the emulator)
+
+A small standalone DOL reloaded IOS58 revision 6176 and called the same
+`ProbePhone` as the menu, with Gecko's `--usb-phone` and read-only NAND.
+Both traces said `translated=false`. Both found interfaces 0 and 1 and
+logged `Phone: the phone assigned 10.0.x.x for this test only.` RNDIS
+exchanged two 386-byte packets each way; NCM exchanged two 370-byte
+packets each way. The next exchange was 115 bytes each way on RNDIS and
+99 on NCM. Both logged `Phone: no usable DNS answer arrived through the
+phone.` Traffic alone is not a successful lookup. This was not a full
+menu launch, a real phone, an IOS patch or a demonstration of Internet
+access. Gecko has no ECM phone model in this setup.
+
+## Earlier research and lab plans
 
 The best chance of helping games as well as RiftWii is to translate inside
 IOS, the system software running on the Wii's second processor. The hard
@@ -20,7 +99,7 @@ by Ethernet to the router or a Wi-Fi bridge avoids changing IOS altogether.
 The phone might share mobile data instead of Wi-Fi, and may put another
 router between players. A Wi-Fi 7 label alone says nothing about pauses.
 
-## What to try on the Wii
+### Additional hardware comparisons
 
 1. **See what the phone offers.** Start from SD with the normal IOS58 menu,
    `Games on a USB drive` enabled, no drive or hub, and a data cable.
@@ -216,10 +295,10 @@ and [ports and listing](https://github.com/wiidev/d2x-cios/blob/33ad1ee/source/e
 
 ### 5. What can be tested without a Wii?
 
-Neither inspected emulator has a ready-made tethered phone. Our Gecko
+Neither stock emulator had a ready-made tethered phone. Our Gecko
 test fork runs IOS on an emulated Starlet. Its high-speed USB controller
 originally supported a simulated drive. The `usb-lan` experiment below
-adds an alternative Ethernet adapter, not a phone. Its older USB controller
+first added an Ethernet adapter, then the two phone models in phase 2. Its older USB controller
 model is still incomplete.
 Source: Gecko's `crates/gecko/src/hollywood/starlet/`, see
 `lle/modules/ehci/{schedule,drive,storage}.rs`, `lle/modules/usb.rs` and
@@ -495,7 +574,7 @@ keepalive, message framing) or NCM (NTH16/NDP16 blocks) to the phone. The
 USB side is one callback, so host tests, Gecko and a future IOS module all
 drive the same code. The caller owns its memory (`phone_size()` bytes).
 
-- Size, built for the Starlet (`arm-none-eabi-gcc -Os -mthumb`): **3,607
+- Original phase-2 size, built for the Starlet (`arm-none-eabi-gcc -Os -mthumb`): **3,607
   bytes of code, no data**.
 - `tests/phonenet_tests.cpp` replays the 113 requests and round-trips
   frames both ways for both phone kinds, including frames split across
@@ -519,7 +598,7 @@ read-only NAND), for each kind of phone:
 This is Gecko, not a Wii: a real phone's quirks (Android's RNDIS host
 checks, power, reconnects) and real-hardware timing are still untested.
 
-### Next
+### Original proposal (superseded by the no-install test above)
 
 1. Capture a real phone of each kind (descriptor dumps, phase 0's scan)
    and check the pretend phones against them.

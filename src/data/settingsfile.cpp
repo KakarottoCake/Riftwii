@@ -205,6 +205,8 @@ void LoaderSettings::parse(const std::string& text) {
             if (value == "auto" || value == "off" || value == "on" || value == "demo") gc_adapter = value;
         } else if (key == "sd_games") {
             if (value == "on" || value == "off") sd_games = value;
+        } else if (key == "phone_probe") {
+            phone_probe = value == "on";
         } else if (key == "usb_games") {
             if (value == "on" || value == "off") usb_games = value;
         } else if (key == "saves_every_game") {
@@ -312,6 +314,7 @@ std::string LoaderSettings::serialize() const {
     s += "gc_adapter = " + gc_adapter + "\n";
     s += "sd_games = " + sd_games + "\n";
     s += "usb_games = " + usb_games + "\n";
+    if (phone_probe) s += "phone_probe = on\n";
     s += "saves_every_game = " + saves_every_game + "\n";
     s += "emunand_folder = " + emunand_folder + "\n";
     s += "emunand_keeps = " + emunand_keeps + "\n";
