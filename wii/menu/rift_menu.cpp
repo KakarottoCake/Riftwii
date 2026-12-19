@@ -6203,6 +6203,10 @@ static int PickInterruptedChannelUpdate(const std::string& body, const std::stri
 			break;
 		}
 		if (exit.Clicked()) break;
+		// The tiles now ignore an A for a tile the player hasn't seen lit,
+		// so an Exit left selected by a pointer that dropped out must not
+		// take that A instead and close RiftWii.
+		ClearStaleButtons({&exit.button});
 		ResumeGui();
 	}
 	mainWindow->Remove(&window);
