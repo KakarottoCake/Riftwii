@@ -81,7 +81,10 @@ private:
     bool add(NetSaveKind kind, std::string_view path, std::size_t size, std::string& error);
 
     std::vector<std::uint8_t> out_;
-    std::string last_;
+    // The last path added, kept in place: a valid path is at most
+    // kNetSavePathBytes, so recording it never asks for memory.
+    char last_[kNetSavePathBytes] = {};
+    std::size_t last_size_ = 0;
     NetSaveKind last_kind_ = NetSaveKind::Folder;
     std::size_t entries_ = 0;
 };

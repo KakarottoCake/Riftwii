@@ -13,9 +13,17 @@ static void gc_net_put_word(uint8_t* dest, uint32_t value) {
     dest[3] = value;
 }
 
+/* Updates between sends. The delay's spare frames (delay minus travel)
+ * are the room a late packet has before both games pause, so a sample
+ * waits for company at most a third of them and the other two thirds are
+ * kept for Wi-Fi hiccups and a lost packet's repeat in the next send.
+ * Batching them all away left no room at all: a real Wii to Dolphin
+ * Mario Party 6 game over Wi-Fi stuttered at slack 4 (one send every 5
+ * updates). Normal (slack 4) now sends every 2 updates, about 30 small
+ * packets a second; Smooth (slack 8) every 3 with 6 frames to spare. */
 uint32_t gc_net_period(uint32_t delay, uint32_t latency) {
     if (latency >= delay) return 1;
-    return delay - latency + 1;
+    return 1 + (delay - latency) / 3u;
 }
 
 uint32_t gc_net_targets(uint32_t sample, uint32_t effective, uint32_t old_delay,

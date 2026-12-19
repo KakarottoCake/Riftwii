@@ -5,7 +5,10 @@ through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
 through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
-537303496). Real Wiis and internet connections remain untested. Games
+537303496). On December 18, Mario Party 6 between a real Wii and Dolphin
+stayed in step from start to end over Wi-Fi (see `slack` below); two real
+Wiis together, four consoles on real hardware and internet connections
+remain untested. Games
 without a recognized update loop can now try the standard GameCube
 controller routines; the paired tests below list how far each got.
 Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
@@ -114,6 +117,18 @@ Room codes say "Coming soon": they need RiftWii's meeting service. Until
 then a friend outside the home network joins by the host's public address;
 the host's router is asked to open the port (UPnP).
 
+When the router doesn't open it (UPnP off, as on many Xfinity gateways),
+the address card shows **Set up internet play**. Its guide shows the UDP
+port and this Wii's local address to forward in the router's settings,
+then offers **Check again** (asks the router once more, say after UPnP was
+turned on) and **I've forwarded it** (for routers that never answer). After
+the second, the card shows the public address marked "If the port is
+forwarded". When the router didn't give that address, the room looks it up
+once: `https://api4.ipify.org/`, then `https://ipv4.icanhazip.com/` if the
+first fails. Those sites only learn the address the request comes from;
+the answer is kept only if it is one dotted public address
+(`public_ipv4`), and the log shows its first two numbers.
+
 A `netplay.txt` only steers a launch that came from a room. One left on
 the card by an earlier session is ignored, with a line in `boot.log`, so a
 later plain Play is never netplay by surprise. The test build's autorun
@@ -154,14 +169,19 @@ seats 1
 
 The host can add `slack N` (1 to 9, default 4): the frames of controller
 delay added on top of the measured travel time L, with the total capped
-at 12 frames: delay D = min(L + slack, 12), and each packet carries
-D - L + 1 updates. With 10 frames of travel and `slack 8`, D is 12, so only
-two frames of the slack apply. Each extra frame lets a
-packet carry one more update, so more slack sends fewer packets but the
-controls answer later. On a home network the default gives a delay of
-5 frames (about 83 ms) and about 12 packets a second each way; `slack 2`
-feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests take the
-host's value.
+at 12 frames: delay D = min(L + slack, 12). With 10 frames of travel and
+`slack 8`, D is 12, so only two frames of the slack apply. The slack is the
+room a late or lost packet has before both games pause: a console waits at
+most a third of it before sending (it sends every 1 + (D - L) / 3 updates,
+in whole updates, and each packet also repeats any samples not yet
+acknowledged) and keeps the other two thirds for Wi-Fi hiccups. More slack is
+smoother but the controls answer later. On a home network the default gives
+a delay of 5 frames (about 83 ms) and about 30 packets a second each way;
+`slack 2` feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests
+take the host's value. (Earlier builds sent every D - L + 1 updates,
+about 12 packets a second: the batching used up the whole slack, so any hiccup
+paused the game, as a real Wii to Dolphin Mario Party 6 game over Wi-Fi
+showed.)
 
 Replace the addresses and UDP ports with the other console's. List one
 `peer` per guest on the host (up to three). Guests list just the host.
@@ -250,10 +270,12 @@ One minute of simulated 60 Hz play on the same lossless link, counting
 packets per second / bytes per second, rounded. The moving test changed
 one stick byte every update on both sides (`.local/rates.cpp`, 3,600
 updates with all checkpoints compared). That run used nine frames of
-slack; the default is now four (about 12 packets a second), see `slack`
-above.
+slack and the send period of the time (every D - L + 1 updates); the
+"after" columns were measured before 071791cc4, which sends every
+1 + (D - L) / 3 updates, so the same slack now gives at least about 15
+packets a second, and the default four about 30 (see `slack` above).
 
-| Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
+| Direction | Idle before (39d6dd8de) | Idle after (before 071791cc4) | Moving before | Moving after (before 071791cc4) |
 | --- | ---: | ---: | ---: | ---: |
 | Host to guest | 32 / 2,974 | 8 / 518 | 62 / 5,884 | 8 / 752 |
 | Guest to host | 31 / 2,882 | 7 / 458 | 61 / 5,792 | 7 / 692 |
@@ -368,8 +390,10 @@ version 1), 3 for controller data (version 2; version 1 controller packets
 are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use
-D = min(L + slack, 12), period k = D - L + 1. The first unsent sample must
-leave after at most k - 1 more samples. Send changes immediately with one
+D = min(L + slack, 12), period k = 1 + (D - L) / 3. The first unsent sample must
+leave after at most k - 1 more samples, leaving two thirds of D - L for late
+packets. While the game waits at the gate for input, the console looks for
+it every 2 ms. Send changes immediately with one
 frame or less to spare. Lost packets and missed deadlines stall the game;
 no prediction. Frame numbers start at one. The initial delay is neutral.
 Repeat unacknowledged
@@ -439,6 +463,11 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 4. Internet play, regional latency, adaptive delay, timeouts and long sessions.
 
 ## Open problems
+
+**Real hardware:** one real Wii against Dolphin (Mario Party 6, December
+18) stayed in step; it stuttered over Wi-Fi until 071791cc4 kept two thirds
+of the slack for late packets. Two real Wiis, four consoles and internet
+play still need testing.
 
 **Milestone 1 is mostly there.** Two consoles stayed in step through the
 opening, a board, a practice round and a full minigame, and the

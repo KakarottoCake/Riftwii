@@ -7,7 +7,28 @@
 
 using namespace riftwii::lobby;
 
+static void test_public_ipv4() {
+    uint32_t ip = 0;
+    assert(public_ipv4("203.0.113.7\n", 12, ip) && ip == 0xCB007107u);
+    assert(public_ipv4("  8.8.4.4 ", 10, ip) && ip == 0x08080404u);
+    // Addresses friends on the internet can't reach are refused.
+    for (const char* text : {"10.1.2.3", "192.168.1.20", "172.16.0.1", "172.31.255.255", "100.64.0.1",
+                             "127.0.0.1", "169.254.3.4", "0.1.2.3", "224.0.0.1", "255.255.255.255"}) {
+        assert(!public_ipv4(text, static_cast<unsigned>(std::strlen(text)), ip));
+    }
+    assert(public_ipv4("172.32.0.1", 10, ip) && public_ipv4("100.128.0.1", 11, ip));
+    // Anything that isn't one dotted address is refused.
+    for (const char* text : {"", "1.2.3", "1.2.3.4.5", "256.1.1.1", "1.2.3.4x", "0001.2.3.4", "a.b.c.d",
+                             "2601:58b::1", "<html>1.2.3.4</html>"}) {
+        assert(!public_ipv4(text, static_cast<unsigned>(std::strlen(text)), ip));
+    }
+    const std::string long_answer(70, ' ');
+    assert(!public_ipv4((long_answer + "8.8.8.8").c_str(), 77, ip));
+    assert(!public_ipv4(nullptr, 4, ip));
+}
+
 int main() {
+    test_public_ipv4();
     Room room;
     Packet& host = room.roster;
     std::strcpy(host.game, "ABCD01");
@@ -85,11 +106,11 @@ int main() {
     assert(room.join(hello, remote + 3, 53835, 200) == Reason::Ok);
     assert(room.join(hello, remote + 4, 53836, 200) == Reason::Full);
     assert(playable(host));
-    // Wii: Normal keeps the tuned minimum delay, Smooth adds 4 frames.
+    // Wii: the room's Controls go through as they are (Normal 4, Smooth 8).
     host.slack = 4;
-    assert(config(host, 53830, 0, 0).slack == 0);
-    host.slack = 8;
     assert(config(host, 53830, 0, 0).slack == 4);
+    host.slack = 8;
+    assert(config(host, 53830, 0, 0).slack == 8);
     // A Wii room's "Save: Fresh" reaches netplay.txt; GameCube rooms
     // can't have it (they always start from the host's memory card).
     const auto lines = [](const riftwii::NetplayConfig& settings) {

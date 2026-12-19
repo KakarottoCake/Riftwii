@@ -6453,9 +6453,6 @@ msgstr "Questa Wii"
 msgid "Type the host's address"
 msgstr "Scrivi l'indirizzo dell'host"
 
-msgid "Home network only"
-msgstr "Solo rete locale"
-
 msgid "Host a room"
 msgstr "Crea stanza"
 
@@ -6533,3 +6530,33 @@ msgstr "Ricezione del salvataggio dell'host"
 
 msgid "Getting the host's save ({1}%)"
 msgstr "Ricezione del salvataggio dell'host ({1}%)"
+
+msgid "Checking the router..."
+msgstr "Controllo del router..."
+
+msgid "If the port is forwarded"
+msgstr "Se la porta è inoltrata"
+
+msgid "Set up internet play"
+msgstr "Configura il gioco via Internet"
+
+msgid "Play over the internet"
+msgstr "Giocare via Internet"
+
+msgid "The router still didn't open the port."
+msgstr "Il router non ha ancora aperto la porta."
+
+msgid "Your router didn't open the port for netplay by itself."
+msgstr "Il router non ha aperto da solo la porta per il gioco in rete."
+
+msgid "In your router's settings, forward this port to this Wii:"
+msgstr "Nelle impostazioni del router, inoltra questa porta a questa Wii:"
+
+msgid "UDP port"
+msgstr "Porta UDP"
+
+msgid "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves."
+msgstr "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, che lascia ai giochi aprire la porta da soli."
+
+msgid "I've forwarded it"
+msgstr "L'ho inoltrata"

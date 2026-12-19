@@ -3,6 +3,7 @@
 #include "riftwii/netplaysave.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "riftwii/checkedalloc.hpp"
@@ -48,10 +49,15 @@ const char* order_problem(std::string_view last, bool have_last, bool last_folde
     return "is in a folder the save doesn't list first";
 }
 
+// The message names at most kNetSavePathBytes of the path, so a long
+// invalid one (the writer checks paths only here) can't grow it: like every
+// other message, it stays a small allocation of known size.
 std::string named(const char* what, std::string_view path, const char* problem) {
+    const bool cut = path.size() > kNetSavePathBytes;
     std::string text = what;
     text += " \"";
-    text.append(path.data(), path.size());
+    text.append(path.data(), cut ? kNetSavePathBytes : path.size());
+    if (cut) text += "...";
     text += "\" ";
     text += problem;
     text += '.';
@@ -59,11 +65,8 @@ std::string named(const char* what, std::string_view path, const char* problem) 
 }
 
 // A name as an SD card compares it: upper and lower case are one.
-std::string fold_case(std::string_view name) {
-    std::string folded(name);
-    for (char& c : folded)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return folded;
+char fold_char(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
 }  // namespace
@@ -129,8 +132,9 @@ bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t siz
         error = named(what, path, "has a name netplay can't send");
         return false;
     }
-    const bool last_folder = !last_.empty() && last_kind_ == NetSaveKind::Folder;
-    if (const char* problem = order_problem(last_, !last_.empty(), last_folder, path)) {
+    const std::string_view last(last_, last_size_);
+    const bool last_folder = !last.empty() && last_kind_ == NetSaveKind::Folder;
+    if (const char* problem = order_problem(last, !last.empty(), last_folder, path)) {
         error = named(what, path, problem);
         return false;
     }
@@ -156,7 +160,8 @@ bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t siz
     out_.push_back(static_cast<std::uint8_t>(path.size()));
     out_.insert(out_.end(), path.begin(), path.end());
     if (kind == NetSaveKind::File) put_word(out_, static_cast<std::uint32_t>(size));
-    last_.assign(path.data(), path.size());
+    std::memcpy(last_, path.data(), path.size());  // net_save_path_ok bounds it
+    last_size_ = path.size();
     last_kind_ = kind;
     ++entries_;
     return true;
@@ -233,9 +238,12 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
     const std::uint8_t* end = bytes + size;
     std::string_view last;
     bool last_folder = false;
-    // Every path as an SD card sees it, to find two it would keep as one.
-    std::vector<std::string> folded;
-    if (!try_reserve(folded, count)) {
+    // Every path as an SD card sees it, to find two it would keep as one:
+    // the folded names one after another in a single checked buffer, at
+    // most kNetSavePathBytes each.
+    std::vector<char> folded_names;
+    std::vector<std::string_view> folded;
+    if (!try_reserve(folded_names, count * kNetSavePathBytes) || !try_reserve(folded, count)) {
         error = "There's no room in memory to check the host's save.";
         return false;
     }
@@ -255,7 +263,10 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         }
         last = entry.path;
         last_folder = entry.kind == NetSaveKind::Folder;
-        folded.push_back(fold_case(entry.path));
+        // The reserve above keeps every name in place while others are added.
+        const std::size_t start = folded_names.size();
+        for (const char c : entry.path) folded_names.push_back(fold_char(c));
+        folded.emplace_back(folded_names.data() + start, entry.path.size());
     }
     if (at != end) {
         error = "The host's save has extra bytes after its last file.";
@@ -381,8 +392,12 @@ NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::str
     const bool same = offered_ && message.print == print_ && message.size == size_;
     if (!same) {
         // A first offer, or a host that now offers another save (it
-        // started again): this one starts from nothing.
-        if (message.kind == NetSaveMsg::Done) return Step::Nothing;
+        // started again): this one starts from nothing. Only an offer
+        // starts a transfer: a stray chunk or Done of another save (an
+        // earlier launch's, late) must not throw away the one accepted.
+        // The host sends chunks only after this console's status shows it
+        // has the offer, so none of the right save's comes first.
+        if (message.kind != NetSaveMsg::Offer) return Step::Nothing;
         offered_ = true;
         done_ = false;
         failures_ = 0;

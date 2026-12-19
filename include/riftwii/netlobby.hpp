@@ -48,6 +48,11 @@ unsigned players(const Packet& packet);
 unsigned watching(const Packet& packet);
 bool playable(const Packet& packet);
 std::string address(uint32_t ip, unsigned port = 0);
+// The public IPv4 address in an address-lookup site's answer: a dotted
+// address, perhaps with spaces or a line break around it, at most 64 bytes.
+// False for anything else, and for an address friends on the internet
+// couldn't reach (private, shared, loopback, link-local, multicast).
+bool public_ipv4(const char* text, unsigned length, uint32_t& ip);
 NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip, uint16_t host_port);
 
 struct Room {

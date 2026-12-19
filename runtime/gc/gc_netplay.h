@@ -225,10 +225,11 @@ static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
 }
 
 /* Slack: the frames of controller delay added on top of the travel time.
- * Each one lets a datagram carry one more update, so more slack sends fewer
- * packets but makes the controls feel later. The host picks it (`slack` in
+ * They absorb late packets, and a third of them lets a datagram carry more
+ * updates, so more slack is smoother but makes the controls feel later. The host picks it (`slack` in
  * netplay.txt) and sends it to every guest, so all consoles agree. Four is a
- * balance: about 12 packets a second and 4 frames (67 ms) more delay. */
+ * balance: 4 frames (67 ms) more delay, about 30 packets a second
+ * (gc_net_period keeps two thirds of the slack for late packets). */
 #define GC_NET_SLACK_DEFAULT 4u
 #define GC_NET_SLACK_MAX 9u
 

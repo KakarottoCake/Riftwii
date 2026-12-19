@@ -15,6 +15,7 @@ _wnet_blob_start:
     .long wnet_hook_scfind - _wnet_blob_start, wnet_replay_scfind - _wnet_blob_start, wnet_continue_scfind - _wnet_blob_start
     .long wnet_hook_asyncend - _wnet_blob_start, wnet_replay_asyncend - _wnet_blob_start, wnet_continue_asyncend - _wnet_blob_start
     .long wnet_hook_loaddone - _wnet_blob_start, wnet_replay_loaddone - _wnet_blob_start, wnet_continue_loaddone - _wnet_blob_start
+    .long wnet_hook_motor - _wnet_blob_start, wnet_replay_motor - _wnet_blob_start, wnet_continue_motor - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -52,6 +53,24 @@ wnet_hook_probe:
 2:  mflr 3
     addi 3, 3, wnet_context_data - 2b
     bl wnet_on_probe
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* void WPADControlMotor(chan, command):
+ * Calls wnet_on_motor(ctx, chan, command). */
+    .globl wnet_hook_motor
+wnet_hook_motor:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 5, 4
+    mr 4, 3
+    bl 4f
+4:  mflr 3
+    addi 3, 3, wnet_context_data - 4b
+    bl wnet_on_motor
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
@@ -324,6 +343,7 @@ wnet_continue_\name:
     WNET_REPLAY scfind
     WNET_REPLAY asyncend
     WNET_REPLAY loaddone
+    WNET_REPLAY motor
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

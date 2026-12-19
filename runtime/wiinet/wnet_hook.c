@@ -33,6 +33,8 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
                      uint32_t caller_lr);
 int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type);
 int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count);
+void wnet_replay_motor(int32_t chan, uint32_t command);
+void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
@@ -72,15 +74,11 @@ static uint32_t wnet_msr(void) {
     return msr;
 }
 
-/* Whether this call is inside an interrupt handler's callback. The SDK gives
- * such a callback its own OSContext (0x800000D4), while code running on a
- * thread keeps the thread's own context. Early-SDK games such as Mario Party 8
- * run their main loop with interrupts off (MSR EE=0), so MSR alone cannot tell
- * the two apart (runtime/rtleave.h). */
+/* Whether this call is inside an interrupt handler or its callback
+ * (wnet_interrupt_context; runtime/rtleave.h has the context side). */
 static int wnet_in_interrupt_context(void) {
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
-    const uint32_t running = os[0xE4u / 4u];
-    return running == 0u || os[0xD4u / 4u] != running;
+    return wnet_interrupt_context(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr());
 }
 
 static uint32_t wnet_irq_off(void) {
@@ -888,6 +886,25 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
         wnet_unified_sample(status, c->unified_bytes, seat);
     }
     return 1;
+}
+
+/* The game rumbles a channel, which netplay made a seat: the rumble goes to
+ * the Wii Remote that plays that seat on this console, and a seat another
+ * console plays rumbles nothing here. Without this a guest playing as
+ * player 2 holds Wii Remote 1, so player 1's rumble shook it (testers on two
+ * real Wiis, New Super Mario Bros. Wii). WPADControlMotor returns nothing and
+ * takes no callback, so dropping a call leaves the game nothing to wait for. */
+void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command) {
+    struct wnet_seat_map map;
+    uint32_t phys;
+    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        wnet_replay_motor(chan, command);
+        return;
+    }
+    if (chan < 0 || !wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start)) return;
+    phys = wnet_seat_to_phys(&map, (uint32_t)chan);
+    if (phys == 0xFFu) return;
+    wnet_replay_motor((int32_t)phys, command);
 }
 
 /* A free hand-over slot for a read (or a held load mark) that will

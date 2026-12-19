@@ -45,6 +45,11 @@ struct Session {
     // the first announcement heard while looking for rooms.
     bool announce_failed = false, heard_room = false;
     char external[32]{};
+    // Internet play when the router didn't open the port itself
+    // (session.cpp): `forwarded` once the host says the port is forwarded
+    // by hand, then the public address comes from an address lookup when
+    // the router gave none; `rechecked` after "Check again".
+    bool forwarded = false, rechecked = false, looked_up = false;
     uint32_t last_send = 0, last_host = 0, started = 0, attempt = 0;
     const char* error = nullptr;   // shown, then the room closes
     const char* notice = nullptr;  // shown, and the room stays
@@ -60,6 +65,8 @@ struct Session {
     void send(Packet packet, Type type, Endpoint target);
     void receive(Packet& packet, Endpoint sender, uint32_t now);
     void wait();
+    void recheck();
+    void forward();
 };
 
 int run(rwp_netplay_request& request);

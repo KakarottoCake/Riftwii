@@ -88,11 +88,11 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
 - `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
-- `delay <frames>` sets the host's base delay (default 9; 0 chooses at least 9 based on round-trip time).
-- `slack <frames>` adds extra frames to the host's base delay, up to 16 frames total. The guest uses the host's result.
-- `batch <frames>` (maximum idle frames held before sending, normally 8)
+- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. The guest uses the host's result.
+- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
+- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so the oldest idle frame waits at most a third of the frames the delay has to spare after the one-way trip (`wiinet_batch`), keeping two thirds for Wi-Fi hiccups: delay 5 on a home network sends idle frames in twos. Eight left a frame or two, so any hiccup paused both games.
 - `save host` | `save fresh`: the save every console starts from (section 6). The room writes `save fresh` on every console when the host picks **Saves: Fresh**; the host's save is the default.
-- Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
+- Test switches (for determinism/desync verification): `loss <N>` (drop every Nth packet sent), `outage <FRAME> <FRAMES>` (from update FRAME on, send and receive nothing for FRAMES frames' worth of clock time, about 1/60 s each; the timer runs out even if the game stalls meanwhile), `fault <TYPE> <FRAME>`, `rng <ADDR>...` (up to four game words, in hex, compared at each checkpoint)
 
 Before handing control to the game (while IOS stays alive via `preserve_current_ios = true`, after `NetStopForLaunch`), the loader runs `NetStart`, binds a nonblocking (`kIosNonBlock = 4`) UDP socket, opens `/dev/net/ip/top` (`net_fd`), exchanges `WNNP` setup packets with the peer to agree on `(total_players, host_seats, guest_seats, delay, batch, clock_seed, ticks_per_frame)`, and measures RTT. It logs plain-English seat instructions (and displays `ProgressNote` on the launch screen when available), e.g.:
 `You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.`
@@ -104,6 +104,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
   - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
   - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
   - `SCFindByteArrayItem` (`find_sc_find_byte_array`): under netplay returns a fixed 22 zero bytes for SYSCONF item 12 (`IPL.NIK`, the console owner nickname) so games that hash the nickname into their random seed agree on every console; other items and lengths pass through. If the function is not found, one log line says the nickname may still split.
+- **Rumble and speaker**: `WPADControlMotor` (`find_wpad_control_motor`) is hooked so a seat's rumble goes to the Wii Remote that plays it (`wnet_seat_to_phys`); a seat played on another console rumbles nothing here. The speaker is turned off on every console for a netplay game (`gx_speaker_off`, the game page's **Wii Remote speaker: Off**): it is set up and fed per channel, and its callbacks name the channel, so a guest's remote played player 1's sounds. Routing it like rumble needs the speaker calls found and their callbacks wrapped.
 - **Controller gate**: A repeated channel normally advances only after a TV refresh. After all four channels have been read, another channel-zero read from the caller that started the sweep also advances, even without a refresh. A separate HOME watcher does not trigger this exception.
 - **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
   - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
@@ -117,7 +118,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
 Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
 - **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
 - **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
-- **Pointer & accelerometer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons every frame.
+- **Pointer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons and the accelerometer every frame. Games detect a shake from the accelerometer's change between frames (New Super Mario Bros. Wii: the up-down reading changing by 0.28 g or more four frames running), so a repeated frame hid every shake.
 - **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
 - **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
 

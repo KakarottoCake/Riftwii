@@ -13647,7 +13647,6 @@ T.update({
     'Can\'t look for rooms here. Type the host\'s address.': ('No se pueden buscar salas aquí. Escribe la dirección del anfitrión.', 'ここでは部屋を探せません。ホストのアドレスを入力してください。', 'Não é possível procurar salas aqui. Digite o endereço do anfitrião.', 'Impossibile cercare stanze qui. Scrivi l\'indirizzo dell\'host.'),
     "This Wii": ('Esta Wii', 'このWii', 'Este Wii', 'Questa Wii'),
     "Type the host's address": ('Escribe la dirección del anfitrión', 'ホストのアドレスを入力', 'Digite o endereço do anfitrião', "Scrivi l'indirizzo dell'host"),
-    "Home network only": ('Solo en la red local', 'ホームネットワークのみ', 'Só na rede local', 'Solo rete locale'),
     "Host a room": ('Crear sala', '部屋を作る', 'Criar sala', 'Crea stanza'),
     "Join a room": ('Unirse a una sala', '部屋に入る', 'Entrar em uma sala', 'Entra in una stanza'),
     "Leave room": ('Salir de la sala', '部屋を出る', 'Sair da sala', 'Esci dalla stanza'),
@@ -13710,7 +13709,6 @@ KO.update({
     'Can\'t look for rooms here. Type the host\'s address.': '여기서는 방을 찾을 수 없습니다. 호스트 주소를 입력하세요.',
     "This Wii": '이 Wii',
     "Type the host's address": '호스트 주소 입력',
-    "Home network only": '홈 네트워크 전용',
     "Host a room": '방 만들기',
     "Join a room": '방 참가',
     "Leave room": '방 나가기',
@@ -13773,7 +13771,6 @@ FR.update({
     'Can\'t look for rooms here. Type the host\'s address.': 'Impossible de chercher des salons ici. Saisissez l’adresse de l’hôte.',
     "This Wii": 'Cette Wii',
     "Type the host's address": 'Saisissez l’adresse de l’hôte',
-    "Home network only": 'Réseau local uniquement',
     "Host a room": 'Créer un salon',
     "Join a room": 'Rejoindre un salon',
     "Leave room": 'Quitter le salon',
@@ -13819,6 +13816,46 @@ FR.update({
     "Sending your save to the other consoles": 'Envoi de votre sauvegarde aux autres consoles',
     "Getting the host's save": "Réception de la sauvegarde de l'hôte",
     "Getting the host's save ({1}%)": "Réception de la sauvegarde de l'hôte ({1}%)",
+})
+
+
+# The netplay room's guide to internet play when the router doesn't open
+# the port itself (plugins/netplay/netmenu.cpp, port_guide).
+T.update({
+    "Checking the router...": ('Comprobando el router...', 'ルーターを確認しています...', 'Verificando o roteador...', 'Controllo del router...'),
+    "If the port is forwarded": ('Si el puerto está redirigido', 'ポートを転送している場合', 'Se a porta estiver redirecionada', 'Se la porta è inoltrata'),
+    "Set up internet play": ('Configurar juego por Internet', 'インターネットで遊ぶ設定', 'Configurar jogo pela internet', 'Configura il gioco via Internet'),
+    "Play over the internet": ('Jugar por Internet', 'インターネットで遊ぶ', 'Jogar pela internet', 'Giocare via Internet'),
+    "The router still didn't open the port.": ('El router sigue sin abrir el puerto.', 'ルーターはまだポートを開いていません。', 'O roteador ainda não abriu a porta.', 'Il router non ha ancora aperto la porta.'),
+    "Your router didn't open the port for netplay by itself.": ('Tu router no abrió solo el puerto para la partida en red.', 'ルーターがネットプレイ用のポートを自動で開きませんでした。', 'Seu roteador não abriu sozinho a porta do jogo em rede.', 'Il router non ha aperto da solo la porta per il gioco in rete.'),
+    "In your router's settings, forward this port to this Wii:": ('En los ajustes del router, redirige este puerto a esta Wii:', 'ルーターの設定で、このポートをこのWiiに転送してください:', 'Nas configurações do roteador, redirecione esta porta para este Wii:', 'Nelle impostazioni del router, inoltra questa porta a questa Wii:'),
+    "UDP port": ('Puerto UDP', 'UDPポート', 'Porta UDP', 'Porta UDP'),
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": ('Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UPnP, que deja que los juegos abran el puerto solos.', 'たいてい「ポート転送」「ファイアウォール」「詳細設定」にあります。または、ゲームが自分でポートを開けるUPnPをオンにしてください。', 'Costuma ficar em Redirecionamento de portas, Firewall ou Avançado. Ou ative o UPnP, que deixa os jogos abrirem a porta sozinhos.', "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, che lascia ai giochi aprire la porta da soli."),
+    "I've forwarded it": ('Ya lo he redirigido', '転送しました', 'Já redirecionei', "L'ho inoltrata"),
+})
+KO.update({
+    "Checking the router...": '공유기를 확인하는 중...',
+    "If the port is forwarded": '포트를 포워딩한 경우',
+    "Set up internet play": '인터넷 플레이 설정',
+    "Play over the internet": '인터넷으로 플레이',
+    "The router still didn't open the port.": '공유기가 아직 포트를 열지 않았습니다.',
+    "Your router didn't open the port for netplay by itself.": '공유기가 넷플레이 포트를 자동으로 열지 않았습니다.',
+    "In your router's settings, forward this port to this Wii:": '공유기 설정에서 이 포트를 이 Wii로 포워딩하세요:',
+    "UDP port": 'UDP 포트',
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": '보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다. 또는 게임이 직접 포트를 열 수 있는 UPnP를 켜세요.',
+    "I've forwarded it": '포워딩했습니다',
+})
+FR.update({
+    "Checking the router...": 'Vérification du routeur...',
+    "If the port is forwarded": 'Si le port est redirigé',
+    "Set up internet play": 'Configurer le jeu par Internet',
+    "Play over the internet": 'Jouer par Internet',
+    "The router still didn't open the port.": "Le routeur n'a toujours pas ouvert le port.",
+    "Your router didn't open the port for netplay by itself.": "Votre routeur n'a pas ouvert seul le port du jeu en réseau.",
+    "In your router's settings, forward this port to this Wii:": 'Dans les réglages du routeur, redirigez ce port vers cette Wii :',
+    "UDP port": 'Port UDP',
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez l'UPnP, qui laisse les jeux ouvrir le port eux-mêmes.",
+    "I've forwarded it": "C'est fait",
 })
 
 

@@ -297,7 +297,10 @@ int main(int argc, char** argv) {
         sender.latency = latency;
         sender.delay = gc_net_delay(latency, GC_NET_SLACK_DEFAULT);
         const unsigned period = gc_net_period(sender.delay, latency);
-        CHECK(period == (latency + GC_NET_SLACK_DEFAULT <= 12 ? GC_NET_SLACK_DEFAULT + 1 : 13 - latency));
+        const unsigned spare = sender.delay > latency ? sender.delay - latency : 0;
+        CHECK(period == 1 + spare / 3);
+        /* Two thirds of the spare frames stay free for a late packet. */
+        CHECK(3 * (period - 1) <= spare);
         unsigned packets = 0;
         for (unsigned frame = 1; frame <= 121; ++frame) {
             CHECK(gc_net_sample_input(&sender));
@@ -305,12 +308,13 @@ int main(int argc, char** argv) {
                 ++packets;
                 sender.advertised = sender.ack = sender.sampled;
             }
-            CHECK(sender.sampled - sender.advertised <= sender.delay - latency);
+            CHECK(sender.sampled - sender.advertised <= period - 1);
         }
         CHECK(packets == 1 + 120 / period);
         sender.live.data[0] = 1;
         CHECK(gc_net_sample_input(&sender));
-        if (period <= 2) CHECK(gc_net_due(&sender, 0));
+        /* A changed button goes at once when no spare frame is left to wait in. */
+        if (period == 1 || sender.delay <= latency + 1) CHECK(gc_net_due(&sender, 0));
     }
     for (unsigned previous : {4u, 5u}) {
         unsigned next = previous + 1;
@@ -481,8 +485,8 @@ int main(int argc, char** argv) {
             // Drop one batch and retry on the worker's timeout.
             if (frame == 5) {
                 host.advertised = host.sampled;
-                CHECK(!gc_net_ready(&guest));
-                CHECK(gc_net_due(&host, 4050000));
+                CHECK(guest.received < host.sampled);  // the dropped samples are missing
+                CHECK(gc_net_due(&host, (gc_net_period(host.delay, host.latency) + 3) * 1012500u));  // the repeat timer
                 size = gc_net_encode(&host, packet);
             }
             CHECK(gc_net_receive(&guest, packet, size));

@@ -167,13 +167,35 @@ void test_setup_config() {
     assert(wiinet_seats_match(config, 2, 4));
     assert(!wiinet_seats_match(config, 3, 0));
     assert(!wiinet_seats_match(config, 0, 2));
-    assert(wiinet_delay(config, 10) == WNET_DEFAULT_DELAY + 3);
+    /* The delay follows the trip one way plus the slack, like GameCube
+     * netplay: a home network (one update each way) with slack 3 gives 4. */
+    assert(wiinet_delay(config, 10) == 1 + 3);
+    assert(wiinet_delay(config, 0) == 1 + 3);
     assert(parse("role host\nlocal 1\ndelay 5"));
     assert(config.local_count == 1 && wiinet_delay(config, 150) == 5);
     assert(!wiinet_seats_match(config, 2, 0));
+    /* No slack line: Normal's 4. 150 ms there and back is 75 ms, 5 updates. */
+    assert(parse("role host\nlocal 1"));
+    assert(config.delay == 0 && wiinet_delay(config, 20) == 1 + 4);
+    assert(wiinet_delay(config, 150) == 5 + 4);
     assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
-    assert(config.local_count == 2 && wiinet_delay(config, 160) == 14);
+    assert(config.local_count == 2 && wiinet_delay(config, 160) == 5 + 2);
     assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    assert(parse("role host\nslack 8"));
+    assert(wiinet_delay(config, 20) == 1 + 8);
+    /* Idle batching keeps two thirds of the spare frames for late packets:
+     * delay 9 over a home network (one update each way) waits at most 2. */
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 3);
+    assert(riftwii::wiinet_batch(2, WNET_DEFAULT_DELAY, 20) == 2);
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 9, 150) == 1 + (9 - 5) / 3);
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 2, 500) == 1);
+    assert(riftwii::wiinet_batch(0, 12, 0) == 1);
+    for (unsigned delay = 1; delay <= WNET_MAX_DELAY; ++delay) {
+        for (unsigned rtt = 0; rtt <= 400; rtt += 10) {
+            const unsigned batch = riftwii::wiinet_batch(WNET_DEFAULT_BATCH, static_cast<std::uint8_t>(delay), rtt);
+            assert(batch >= 1 && batch <= WNET_DEFAULT_BATCH);
+        }
+    }
     assert(!parse("role guest\nseats 257"));
     assert(!parse("role guest\nseats 2\nplayers 2"));
     assert(!parse("role host\nslack -1"));
@@ -461,7 +483,8 @@ void test_lockstep_exchange_and_loss() {
         assert(hs->seats[1].hold == gs->seats[1].hold);
     }
 
-    /* Active frames: verify 2nd-frame pointer/accel cadence and reads_completed sync. */
+    /* Active frames: verify the 2nd-frame pointer cadence, the accelerometer
+     * every frame, and reads_completed sync. */
     for (uint32_t f = 128; f < 136; ++f) {
         wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
         h_in[0].dev_type = WNET_DEV_CORE;
@@ -493,6 +516,9 @@ void test_lockstep_exchange_and_loss() {
         assert(gs != nullptr && hs != nullptr);
         assert(gs->seats[0].hold == hs->seats[0].hold);
         assert(gs->seats[0].pos_x == hs->seats[0].pos_x);
+        /* The accelerometer is never held: a shake is its change between frames. */
+        assert(hs->seats[0].acc_y == static_cast<int8_t>(-32 + (f - 128) * 4));
+        assert(gs->seats[0].acc_y == hs->seats[0].acc_y);
         /* On odd frame 129, pointer held frame 128's quantized value on both consoles. */
         if (f == 129) {
             assert(hs->seats[0].pos_x == 128 * 3);
@@ -988,6 +1014,21 @@ void test_packet_peer_range() {
     assert(slot != nullptr && slot->remote_ready && slot->seats[1].hold == 0x0100u);
 }
 
+void test_interrupt_context() {
+    constexpr uint32_t kThread = 0x805d4ed8u;
+    constexpr uint32_t kHandlerContext = 0x806f7650u;
+    // Thread code, interrupts on or (Mario Party 8's main loop) off.
+    assert(!wnet_interrupt_context(kThread, kThread, 0xB032u));
+    assert(!wnet_interrupt_context(kThread, kThread, 0x3032u));
+    // An interrupt's callback, in the context the SDK made for it.
+    assert(wnet_interrupt_context(kThread, kHandlerContext, 0x3032u));
+    // The dispatcher before that context exists: RI clear (Mario Strikers
+    // Charged's crash record showed MSR 0x1030 there).
+    assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
+    // No thread running yet.
+    assert(wnet_interrupt_context(0u, 0u, 0xB032u));
+}
+
 void test_peer_endpoints() {
     constexpr uint32_t kPeerIp = 0x0A000002u;
     constexpr uint32_t kOtherIp = 0x0A000003u;
@@ -1029,6 +1070,7 @@ int main() {
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();
+    test_interrupt_context();
     test_peer_endpoints();
     test_packet_peer_range();
     test_probe_before_kpad();
