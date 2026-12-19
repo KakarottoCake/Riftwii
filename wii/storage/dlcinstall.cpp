@@ -206,8 +206,18 @@ void recover_title_folder(const std::string& target) {
             if (std::rename(stage.c_str(), target.c_str()) == 0)
                 logf("DLC install: %s was finished from an install that was interrupted.\n", target.c_str());
         } else if (old_whole) {
-            for (const std::string& name : folder_files(stage)) {
-                if (!exists(old + "/" + name)) std::rename((stage + "/" + name).c_str(), (old + "/" + name).c_str());
+            // Only the files its own TMD lists go back: new contents the
+            // stage held are not the earlier install's.
+            std::vector<std::uint8_t> tmd_bytes;
+            TmdContents listed;
+            std::string ignored;
+            if (read_small_file(old + "/title.tmd", kMaxTmdBytes, tmd_bytes) &&
+                parse_tmd_contents(tmd_bytes.data(), tmd_bytes.size(), listed, ignored)) {
+                for (const TmdContent& content : listed.contents) {
+                    const std::string name = dlc_content_file_name(content.index, content.id);
+                    if (!exists(old + "/" + name) && is_file(stage + "/" + name))
+                        std::rename((stage + "/" + name).c_str(), (old + "/" + name).c_str());
+                }
             }
             clear_flat_folder(stage);
             if (std::rename(old.c_str(), target.c_str()) == 0)

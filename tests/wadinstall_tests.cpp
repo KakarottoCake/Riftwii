@@ -71,7 +71,7 @@ std::vector<std::uint8_t> make_wad(std::uint8_t seed, bool shared = false) {
             const std::string name = "Test Game";
             for (std::size_t c = 0; c < name.size(); ++c) content[0x40 + 0x1C + 84 + c * 2 + 1] = name[c];
         }
-        const std::size_t at = 0x1E4 + n * 36;
+        const std::size_t at = 0x1E4 + i * 36;
         put(tmd, at, i + 0x10, 4);
         put(tmd, at + 4, i, 2);
         put(tmd, at + 6, shared && i == 2 ? 0x8001 : 1, 2);
@@ -395,7 +395,7 @@ std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count, unsign
     for (unsigned n = 0; n < count; ++n) {
         const unsigned i = first + n;
         std::vector<std::uint8_t> content(0x45 + i, static_cast<std::uint8_t>(seed + i));
-        const std::size_t at = 0x1E4 + i * 36;
+        const std::size_t at = 0x1E4 + n * 36;
         put(tmd, at, 0x200 + i, 4);
         put(tmd, at + 4, i, 2);
         put(tmd, at + 6, 0x4001, 2);
@@ -522,8 +522,11 @@ void test_dlc_install() {
         const auto tmd = read(folder + "/title.tmd");
         CHECK(tmd[0x1DD] == 1);  // the newer TMD leads
     }
-    // A failed second install leaves the first as it was.
-    write("sd:/wad/songs.wad", broken);
+    // A failed second install leaves the first as it was. (Its damaged
+    // content must be one the merge uses: new indexes.)
+    auto broken_more = make_dlc_wad(10, 2, 8);
+    broken_more[broken_more.size() - 64] ^= 1;
+    write("sd:/wad/songs.wad", broken_more);
     const auto before = read(folder + "/title.tmd");
     CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
     CHECK(read(folder + "/title.tmd") == before);

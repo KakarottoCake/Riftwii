@@ -153,7 +153,7 @@ static void TestInstalledForGame() {
 static std::vector<std::uint8_t> MadeUpTmd(std::uint64_t title, unsigned version, std::vector<unsigned> indexes,
                                            std::uint8_t mark) {
     std::vector<std::uint8_t> tmd(0x1E4 + indexes.size() * 36, 0);
-    tmd[2] = 1;
+    tmd[1] = 1;  // RSA-2048 signature type 0x00010001
     tmd[3] = 1;
     for (int b = 0; b < 8; ++b) tmd[0x18C + b] = static_cast<std::uint8_t>(title >> (56 - 8 * b));
     tmd[0x1DD] = static_cast<std::uint8_t>(version);
@@ -174,23 +174,23 @@ static void TestTmdMerge() {
     // Both sets, in index order, the leader's header.
     const auto a = MadeUpTmd(title, 0, {0, 1, 2}, 1);
     const auto b = MadeUpTmd(title, 0, {5, 6}, 2);
-    EXPECT_TRUE(merge_dlc_tmds(a, b, out, error));
+    EXPECT_TRUE(riftwii::merge_dlc_tmds(a, b, out, error));
     EXPECT_TRUE(out.size() == 0x1E4 + 5 * 36 && out[0x1DF] == 5);
     for (unsigned i = 0; i < 5; ++i) EXPECT_TRUE(out[0x1E4 + i * 36 + 5] == (i < 3 ? i : i + 2));
     // Nothing new: the leader byte for byte (the newer one, or the one
     // listing more).
-    EXPECT_TRUE(merge_dlc_tmds(out, b, out, error));
+    EXPECT_TRUE(riftwii::merge_dlc_tmds(out, b, out, error));
     EXPECT_TRUE(out.size() == 0x1E4 + 5 * 36);
     const auto newer = MadeUpTmd(title, 1, {0}, 3);
     std::vector<std::uint8_t> merged;
-    EXPECT_TRUE(merge_dlc_tmds(a, newer, merged, error));
+    EXPECT_TRUE(riftwii::merge_dlc_tmds(a, newer, merged, error));
     EXPECT_TRUE(merged[0x1DD] == 1 && merged[0x1DF] == 3 && merged[0x1E4 + 16] == 3 && merged[0x1E4 + 36 + 16] == 1);
     const auto same = MadeUpTmd(title, 0, {0, 1, 2}, 9);
-    EXPECT_TRUE(merge_dlc_tmds(a, same, merged, error) && merged == same);  // a tie: the incoming one
+    EXPECT_TRUE(riftwii::merge_dlc_tmds(a, same, merged, error) && merged == same);  // a tie: the incoming one
     // Another title (aBJE and ABJE share a folder on the card): refused.
-    EXPECT_FALSE(merge_dlc_tmds(a, MadeUpTmd(0x0001000541424A45ull, 0, {7}, 1), merged, error));
+    EXPECT_FALSE(riftwii::merge_dlc_tmds(a, MadeUpTmd(0x0001000541424A45ull, 0, {7}, 1), merged, error));
     EXPECT_TRUE(error.find("another title") != std::string::npos);
-    EXPECT_FALSE(merge_dlc_tmds(std::vector<std::uint8_t>(0x10), b, merged, error));
+    EXPECT_FALSE(riftwii::merge_dlc_tmds(std::vector<std::uint8_t>(0x10), b, merged, error));
 }
 
 int main() {
