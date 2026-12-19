@@ -4,8 +4,10 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "d2xnandemu.hpp"
+#include "riftwii/nandlist.hpp"
 #include "usbcatalog.hpp"
 
 // Saves on the SD card for a game started on d2x, kept by d2x's own NAND
@@ -56,5 +58,16 @@ bool prepare_d2x_saves(const ImageGame& game, const std::string& dir, bool clone
 // Wii with no save gets the empty folder. False, with `why`, when it could not
 // be done (the launch goes on; the folder is then left as it was).
 bool SeedCtgprSdSave(const std::string& game_id, std::string& why);
+
+// For Wii netplay's save bundle (netsavepack.cpp), under the menu's IOS
+// with the NAND permission session the caller holds: a NAND file's bytes,
+// and the names in a NAND folder (NotThere for a file or nothing there).
+bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open,
+                      std::string& why);
+NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& names, std::uint32_t& count);
+// The same, but only "not found" is NotThere: a refusal is Failed, with the
+// ISFS code in `error`.
+NandList ListNandSaveFolderStrict(const std::string& path, std::vector<std::string>& names, std::uint32_t& count,
+                                  std::int32_t& error);
 
 }  // namespace riftwii::wii

@@ -8,7 +8,7 @@
     .section .text.gc_entry, "ax", @progbits
     .globl _gc_blob_start
 _gc_blob_start:
-    .long 0x52574744, 15, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
+    .long 0x52574744, 16, _gc_blob_end - _gc_blob_start, gc_context_data - _gc_blob_start
     .long front_hook_read - _gc_blob_start, front_hook_seek - _gc_blob_start
     .long front_hook_disk_id - _gc_blob_start, front_hook_inquiry - _gc_blob_start
     .long front_hook_cb_r3 - _gc_blob_start, front_hook_audio_status - _gc_blob_start
@@ -36,18 +36,58 @@ _gc_blob_start:
     .long front_hook_hot_reset - _gc_blob_start
     /* The word after front_di_common is 0: the DI start slots are the loader's own MEM1 piece (gc_layout.h). */
     .long gc_alarm_ogc - _gc_blob_start, front_di_common - _gc_blob_start, 0
+#if GC_PROGRAMS
     .long front_hook_boot_dol - _gc_blob_start, front_replay_boot_dol - _gc_blob_start
     .long front_continue_boot_dol - _gc_blob_start
+#else
+    .long 0, 0, 0
+#endif
     .long front_hook_stop_motor - _gc_blob_start
     .long front_hook_si_probe - _gc_blob_start, front_replay_si_probe - _gc_blob_start
     .long front_continue_si_probe - _gc_blob_start
+#if GC_PROGRAMS
     .long front_hook_program - _gc_blob_start, front_replay_program - _gc_blob_start
     .long front_continue_program - _gc_blob_start, gc_program_saved - _gc_blob_start
+#else
+    .long 0, 0, 0, 0
+#endif
     .long front_replay_fatal - _gc_blob_start, front_continue_fatal - _gc_blob_start
+#if GC_TRIFORCE
     .long gc_tri_table - _gc_blob_start
+#else
+    .long 0
+#endif
+#if GC_PROGRAMS
     .long front_hook_tgc_start - _gc_blob_start, front_replay_tgc_start - _gc_blob_start
     .long front_continue_tgc_start - _gc_blob_start
+#else
+    .long 0, 0, 0
+#endif
     .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
+#if GC_NETPLAY
+    .long front_hook_net_frame - _gc_blob_start, front_replay_net_frame - _gc_blob_start, front_continue_net_frame - _gc_blob_start
+    .long front_hook_net_clock - _gc_blob_start
+    .long front_hook_net_tick - _gc_blob_start
+    .long front_hook_net_poll - _gc_blob_start
+    .long front_hook_net_push - _gc_blob_start
+    .long front_hook_net_periodic_pad - _gc_blob_start
+    .long front_hook_net_periodic_read - _gc_blob_start
+    .long front_hook_net_periodic_push - _gc_blob_start
+    .long gc_replay_net_periodic_read - _gc_blob_start
+    .long gc_replay_net_periodic_push - _gc_blob_start
+    .long gc_replay_net_periodic_registration - _gc_blob_start
+    .long front_hook_net_periodic_queue - _gc_blob_start
+    .long front_replay_net_periodic_queue - _gc_blob_start
+    .long front_continue_net_periodic_queue - _gc_blob_start
+    .long front_hook_net_retrace - _gc_blob_start
+    .long front_hook_net_retrace2 - _gc_blob_start
+#else
+    .long 0, 0, 0
+    .long 0
+    .long 0
+    .long 0
+    .long 0
+#endif
 
 /* The assembler groups the front's header and tables (0), replay slots
  * (1) and veneers (2) before the body (3). Each veneer starts as four
@@ -85,9 +125,27 @@ front_continue_\name:
     .irp name,load_queued,load_alloc,load_callbacks,load_callbacks_done
     GC_FRONT \name, gc_hook_\name
     .endr
-    .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,boot_dol,si_probe,program,tgc_start
+    .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,si_probe
     GC_FRONT \name, gc_hook_\name, gc_replay_\name
     .endr
+#if GC_PROGRAMS
+    .irp name,boot_dol,program,tgc_start
+    GC_FRONT \name, gc_hook_\name, gc_replay_\name
+    .endr
+#endif
+#if GC_NETPLAY
+    GC_FRONT net_frame, gc_hook_net_frame, gc_replay_net_frame
+    GC_FRONT net_clock, gc_hook_net_clock
+    GC_FRONT net_tick, gc_hook_net_tick
+    GC_FRONT net_poll, gc_hook_net_poll
+    GC_FRONT net_push, gc_hook_net_push
+    GC_FRONT net_periodic_pad, gc_hook_net_periodic_pad
+    GC_FRONT net_periodic_read, gc_hook_net_periodic_read
+    GC_FRONT net_periodic_push, gc_hook_net_periodic_push
+    GC_FRONT net_periodic_queue, gc_hook_net_periodic_queue, gc_replay_net_periodic_queue
+    GC_FRONT net_retrace, gc_hook_net_retrace0
+    GC_FRONT net_retrace2, gc_hook_net_retrace2
+#endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
  * and r12 in the crash report. Save both before the far jump, leaving
@@ -242,6 +300,267 @@ gc_hook_ai_dma:
     mtlr 0
     addi 1, 1, 0x20
     b gc_replay_ai_dma
+
+#if GC_NETPLAY
+gc_hook_net_tick:
+    mflr 4
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mtlr 4
+    b gc_net_tick
+
+/* __DVDPushWaitingQueue(priority, block): the context goes in r5. */
+gc_hook_net_push:
+    mflr 0
+    bl 1f
+1:  mflr 5
+    addi 5, 5, gc_context_data - 1b
+    mtlr 0
+    b gc_net_push
+
+/* OSSetPeriodicAlarm(alarm, start, period, handler): the real alarm keeps
+ * running the game's handler in real time. Note the registration (its
+ * thread and the times to resolve), then make the original call through a
+ * loader-written far jump with the arguments unchanged. r3..r10 are saved
+ * across the C call because the start and period are 64-bit pairs. */
+gc_hook_net_periodic_pad:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mr 4, 9
+    bl gc_net_periodic_pad
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    b gc_replay_net_periodic_registration
+
+/* Replaces the game's `bl` to the function its periodic pad handler uses
+ * to read the controllers (Melee's HSD_PadRenewRawStatus, or a split
+ * read helper such as Kirby Air Ride's). gc_net_periodic_read_begin
+ * admits the next shared update if its agreed input is ready and says
+ * whether the original call should run: always for a split read helper,
+ * only after an admission when that one function also pushes the queue. */
+gc_hook_net_periodic_read:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 2f
+2:  mflr 3
+    addi 3, 3, gc_context_data - 2b
+    bl gc_net_periodic_read_begin
+    cmpwi 3, 0
+    beq 3f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    bl gc_replay_net_periodic_read
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+3:  li 3, 0
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+
+/* Replaces the handler's `bl` to a separate raw-queue push function when
+ * the pad read is another call: run the push only after an admission. */
+gc_hook_net_periodic_push:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    bl 4f
+4:  mflr 3
+    addi 3, 3, gc_context_data - 4b
+    bl gc_net_periodic_push_allowed
+    cmpwi 3, 0
+    beq 5f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    bl gc_replay_net_periodic_push
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+5:  li 3, 0
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+
+    .balign 16
+    .globl gc_replay_net_periodic_read
+gc_replay_net_periodic_read:
+    .space 16
+    .balign 16
+    .globl gc_replay_net_periodic_push
+gc_replay_net_periodic_push:
+    .space 16
+    .balign 16
+    .globl gc_replay_net_periodic_registration
+gc_replay_net_periodic_registration:
+    .space 16
+
+/* HSD_PadGetRawQueueCount: notes when the handler's queued pad sample has
+ * been consumed (count 0), so the next shared update waits for the game's
+ * own step instead of racing ahead of it. Returns the count unchanged.
+ * The scanner matches the function's shape, not its signature: the first
+ * argument registers are kept across gc_irq_off for a game whose queue
+ * count function takes a pointer. */
+gc_hook_net_periodic_queue:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x18(1)
+    stw 4, 0x1c(1)
+    /* Keep the alarm from adding a sample between the count and pacing. */
+    bl gc_irq_off
+    stw 3, 0x10(1)
+    lwz 3, 0x18(1)
+    lwz 4, 0x1c(1)
+    bl gc_replay_net_periodic_queue
+    mr 4, 3
+    bl 6f
+6:  mflr 3
+    addi 3, 3, gc_context_data - 6b
+    bl gc_net_periodic_queue_result
+    stw 3, 0x14(1)
+    lwz 3, 0x10(1)
+    bl gc_irq_restore
+    lwz 3, 0x14(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+    .balign 16
+    .globl gc_replay_net_periodic_queue
+gc_replay_net_periodic_queue:
+    .space 16
+
+gc_hook_net_poll:
+    mflr 0
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mtlr 0
+    b gc_net_poll
+
+gc_hook_net_clock:
+    mflr 4
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mtlr 4
+    b gc_net_clock
+
+/* A game's VI retrace callback (pre or post), called from the SDK's own
+ * interrupt handler in interrupt context as callback(field). The handler's
+ * `mtlr r12; blrl` is replaced by a call here. gc_net_retrace returns the
+ * callback to run, or 0 when this field is not this console's agreed update,
+ * and leaves the callback's argument in r3: the SDK's own count (saved
+ * here) until the first agreed update, the agreed update number after it. The callback
+ * pointer comes from the game's small-data slot, since r12 is gone by the
+ * time the veneer reaches this body. */
+gc_hook_net_retrace0:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    li 4, 0
+    addi 5, 1, 0x08
+    bl gc_net_retrace
+    b gc_net_retrace_tail
+
+gc_hook_net_retrace2:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    bl 2f
+2:  mflr 3
+    addi 3, 3, gc_context_data - 2b
+    li 4, 1
+    addi 5, 1, 0x08
+    bl gc_net_retrace
+
+gc_net_retrace_tail:
+    mr 12, 3
+    cmpwi 12, 0
+    lwz 3, 0x08(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    beq 3f
+    mtctr 12
+    bctr
+3:  blr
+
+gc_hook_net_frame:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    bl gc_net_frame
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+gc_replay_net_frame:
+    .space 16
+#endif
 
 /* u32 PADRead(PADStatus status[4]): the original through its replay
  * slot, then gc_on_pad_read(ctx, status, its result). */
@@ -469,6 +788,7 @@ gc_hook_reset_system:
 gc_replay_reset_system:
     .space 16  /* loader-written jump to the MEM1 replay */
 
+#if GC_PROGRAMS
 /* __OSBootDolSimple(doloffset, restartCode, regionStart, regionEnd,
  * argsUseDefault, argc, argv), where the SDK's OSExec and its restart into
  * another program both end: gc_on_boot_dol(ctx, args) gets the seven (the
@@ -603,6 +923,7 @@ gc_replay_program:
     .globl gc_program_saved
 gc_program_saved:
     .fill GC_PROGRAM_SAVED_BYTES / 4, 4, 0
+#endif
 
 /* The SDK's reset routine(code << 3), in place of the write to PI's reset
  * register: gc_on_hot_reset(ctx, code) restarts the game and never
@@ -913,6 +1234,7 @@ gc_exi_table:
     GC_EXI_ENTRY 10
     .subsection 3
 
+#if GC_TRIFORCE
 /* A Triforce arcade game's replaced SDK functions (gc_tri.h): the same
  * four-word hook as the EXI ones, but gc_tri_common hands gc_on_tri(ctx,
  * fn, args) the game's r3..r10 in args[0..7] (SITransfer has seven
@@ -1014,6 +1336,7 @@ gc_tri_table:
     GC_TRI_ENTRY 13
     GC_TRI_ENTRY 14
     .subsection 3
+#endif
 
 /* Cooperative I/O continuation. The switch is an ordinary ABI call:
  * volatile registers belong to its caller; r14-r31, CR and LR survive.

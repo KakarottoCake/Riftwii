@@ -1,0 +1,506 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* In-game Wii netplay blob header, context, and state layout. */
+#pragma once
+
+#include <stdint.h>
+#include "rtwnet.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
+#define RT_WNET_VERSION 1u
+#define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
+#define RT_WNET_CONTEXT_BYTES 168u
+
+#define RT_WNET_FLAG_ACTIVE 0x01u
+#define RT_WNET_FLAG_LOW_BW 0x02u
+#define RT_WNET_FLAG_CLOCK 0x04u
+#define RT_WNET_FLAG_DI_HOLD 0x08u
+
+#define RT_WNET_DI_SLOTS 32u
+#define RT_WNET_CKPT_INTERVAL 60u
+
+struct rt_wnet_header {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t size;
+    uint32_t context_offset;
+
+    uint32_t hook_kpad, replay_kpad, continue_kpad;
+    uint32_t hook_probe, replay_probe, continue_probe;
+    uint32_t hook_unified, replay_unified, continue_unified;
+    uint32_t hook_ioctl, replay_ioctl, continue_ioctl;
+    uint32_t hook_ostime, replay_ostime, continue_ostime;
+    uint32_t hook_ostick, replay_ostick, continue_ostick;
+    uint32_t hook_ossystime, replay_ossystime, continue_ossystime;
+    uint32_t hook_scfind, replay_scfind, continue_scfind;
+    uint32_t hook_asyncend, replay_asyncend, continue_asyncend;
+    uint32_t hook_loaddone, replay_loaddone, continue_loaddone;
+    uint32_t hook_motor, replay_motor, continue_motor;
+
+    uint32_t complete_net;
+    uint32_t complete_di;
+};
+
+struct rt_wnet_context {
+    uint32_t magic;             /* RT_WNET_CONTEXT_MAGIC */
+    uint32_t state;             /* MEM2 state pointer */
+    uint32_t flags;             /* RT_WNET_FLAG_* */
+    uint32_t role;              /* WNET_ROLE_HOST / WNET_ROLE_GUEST */
+    uint32_t total_players;     /* 2..4 */
+    uint32_t local_count;       /* 1..4 */
+    uint32_t local_start;       /* 0 for host, host_count for guest */
+    uint32_t delay;             /* lockstep delay in frames */
+    uint32_t max_batch;         /* max idle frames batched before send */
+    uint32_t peer_ip;           /* IPv4 address (host order, matching Dolphin/libogc) */
+    uint32_t peer_port;         /* UDP port (host order) */
+    int32_t socket;             /* bound nonblocking UDP socket */
+    int32_t net_fd;             /* /dev/net/ip/top fd */
+    uint32_t kpad_status_bytes; /* 132, 176, 192, ... */
+    uint32_t kpad_takes_error;  /* 1 if internal KPADRead takes err+takes_err */
+    uint32_t ioctlv_async;      /* game's IOS_IoctlvAsync for /dev/net/ip/top */
+    uint32_t retrace_count_ptr; /* address of VI retraceCount word, 0 if unavailable */
+    uint32_t ticks_per_frame;   /* timebase ticks per frame (60750000 / 60 = 1012500) */
+    uint32_t clock_seed_hi;     /* agreed 64-bit OSGetTime seed high word */
+    uint32_t clock_seed_lo;     /* agreed 64-bit OSGetTime seed low word */
+    uint32_t rng_addrs[4];      /* optional watched game RNG words for 60-frame checkpoints */
+    uint32_t fault_type;        /* 0 none, 1 RNG bias, 2 hold read extra frame */
+    uint32_t fault_frame;       /* frame to trigger test fault */
+    uint32_t loss_mod;          /* discard every Nth TX packet when != 0 */
+    uint32_t outage_frame;      /* drop TX/RX starting at frame */
+    uint32_t outage_frames;     /* outage duration in frames */
+    uint32_t complete_net;      /* wnet_complete_net code address */
+    uint32_t complete_di;       /* wnet_complete_di code address */
+    uint32_t kpad_connect;
+    uint32_t kpad_stride;
+    uint32_t extension_table;
+    uint32_t extension_offset;
+    uint32_t local_port;
+    uint32_t watcher_count;
+    uint32_t watcher_ips[WNET_MAX_WATCHERS];
+    uint32_t watcher_ports[WNET_MAX_WATCHERS];
+    uint32_t unified_bytes;
+};
+
+struct rt_wnet_di_slot {
+    uint8_t state; /* 0=free, 1=inflight, 2=held */
+    uint8_t pad[3];
+    int32_t result;
+    uint32_t cb;
+    uint32_t arg;
+    uint32_t done_frame;
+    uint32_t seq; /* start order: reads go back oldest first */
+};
+
+/* A busy wait on the clock with clock sync on: the game's clock is frame
+ * time and moves only at an update, and Excite Truck's loading screen waits
+ * for it to move without reading the controllers, so it waited forever. Once
+ * the game thread has read the clock this many times since the last update,
+ * the read itself makes the next update (after the next retrace). A normal
+ * frame reads the clock a few dozen times at most; the count, not the
+ * retraces, picks the read, so both consoles make that update at the same
+ * point in the game's code, and the time stays frame time. */
+#define WNET_CLOCK_SPIN_READS 1000u
+
+/* The game thread asking whether a background job is done (Super Mario
+ * Galaxy and Galaxy 2's FunctionAsyncExecutor::isEnd, polled every frame while its
+ * start-up archives load on another thread). How many updates the job takes
+ * depends on each console's spare time, so the real answer can turn true at
+ * different updates. Each job the game asks about gets a slot in the order it
+ * first asks, the same on every console as long as the answers match; this
+ * console marks the slot once it has seen the job done, the mark travels in
+ * the input (wnet_agreed_reads), and the answer is yes only at the update
+ * every console's mark has reached. A yes frees the slot; it is taken again
+ * only once the agreed marks show it clear, so an old mark can't answer for
+ * a new job. More jobs than slots wait for one to free. Asking again about
+ * a job after its yes takes a slot again and waits one more agreement (one
+ * netplay delay). The answer also waits for this console's own job, which a
+ * watching console needs: its agreed marks are the players', and it sends
+ * none of its own, so it remembers an agreement it saw until its own job is
+ * done instead of losing it when the players clear their marks. */
+#define WNET_ASYNC_SLOTS 8u
+#define WNET_ASYNC_WATCH_SHIFT 8u
+static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                         int local_done, uint32_t agreed_mask, int watcher) {
+    uint32_t i, slot = WNET_ASYNC_SLOTS, bit, watch_bits;
+    if (name == 0u) return local_done;
+    watch_bits = *local_mask >> WNET_ASYNC_WATCH_SHIFT;
+    for (i = 0u; i < WNET_ASYNC_SLOTS; ++i) {
+        if (names[i] == name) {
+            slot = i;
+            break;
+        }
+        if (slot == WNET_ASYNC_SLOTS && names[i] == 0u && (agreed_mask & (1u << i)) == 0u &&
+            (!watcher || (watch_bits & (1u << i)) == 0u))
+            slot = i;
+    }
+    if (slot == WNET_ASYNC_SLOTS) return 0;
+    bit = 1u << slot;
+    names[slot] = name;
+    if (local_done) *local_mask |= bit;
+    if (watcher && (agreed_mask & bit) != 0u) *local_mask |= bit << WNET_ASYNC_WATCH_SHIFT;
+    if (!local_done) return 0;
+    if ((agreed_mask & bit) == 0u && (!watcher || (watch_bits & bit) == 0u)) return 0;
+    names[slot] = 0u;
+    *local_mask &= ~(bit | (bit << WNET_ASYNC_WATCH_SHIFT));
+    return 1;
+}
+
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                    int local_done, uint32_t agreed_mask) {
+    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 0);
+}
+
+static inline int wnet_async_answer_watch(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+                                          int local_done, uint32_t agreed_mask) {
+    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 1);
+}
+
+/* A clock read with interrupts off that must stay real: the clock wrapper
+ * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * alarm code calls), and the plain read the wrapper makes next, which *inner
+ * marks. */
+static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
+    if (!outer && !*inner) return 0;
+    *inner = outer;
+    return 1;
+}
+
+/* The clock and disc-hold hooks that can actually run after installation,
+ * as the two policy bits every console must share. The alarm wrapper must
+ * install for clock release: without it the SDK's alarm reads the plain
+ * clock hook with interrupts off and would get shared netplay time. Holding
+ * disc reads also needs its ioctl hook, and a clock hook to release them. */
+static inline uint32_t wnet_effective_policy(uint32_t flags, int wrapper_installed, int hold_installed) {
+    uint32_t policy = flags & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!wrapper_installed) policy &= ~(RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD);
+    if (!hold_installed) policy &= ~RT_WNET_FLAG_DI_HOLD;
+    return policy;
+}
+
+static inline int wnet_clock_read_updates(uint32_t* reads) {
+    if (++*reads < WNET_CLOCK_SPIN_READS) return 0;
+    *reads = 0u;
+    return 1;
+}
+
+struct wnet_music_span {
+    uint32_t start_word;
+    uint32_t bytes;
+};
+
+#define RT_WNET_MUSIC_SPANS 512u
+
+#define WNET_PRE_CLOCK_SLOTS 8u
+struct wnet_pre_clock {
+    uint32_t thread; /* OSThread address, 0 for a free slot */
+    uint32_t reads;
+};
+
+struct rt_wnet_state {
+    /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
+    uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
+    uint8_t rx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
+    uint32_t tx_params[16];                /* 64 bytes */
+    uint32_t rx_params[8];                 /* 32 bytes */
+    uint32_t rx_from[8];                   /* 32 bytes */
+    uint32_t vec[16];                      /* 64 bytes (IOSIoctlVec pairs) */
+
+    struct wnet_sync sync;
+    struct wnet_frame_slot cur_slot;
+    struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
+
+    uint32_t initialized;
+    uint32_t gate_started;
+    uint32_t stopped;
+    uint32_t desynced;
+    uint32_t cur_frame;
+    uint32_t main_thread;
+    uint32_t chan_seen_mask;
+    uint32_t gate_vi;
+    uint32_t last_gate_tb;
+    uint32_t ticks_per_sec;
+    uint32_t in_sampler;
+    uint32_t in_wnet;
+
+    /* Nonblocking async IOS_IoctlvAsync completion state. */
+    volatile uint32_t net_done;
+    volatile int32_t net_res;
+
+    /* /dev/di completion tracking (count-in-the-input rule). */
+    uint32_t local_reads_completed;
+    uint32_t reads_released;
+    uint32_t reads_started;
+    struct rt_wnet_di_slot di_slots[RT_WNET_DI_SLOTS];
+
+    /* Checkpoints and diagnostics (readable live from Dolphin memory). */
+    uint32_t ckpt_checked;
+    uint32_t last_ckpt_frame;
+    uint32_t last_local_digest;
+    uint32_t last_peer_digest;
+    uint32_t desync_frame;
+    uint32_t desync_local[WNET_CKPT_WORDS];
+    uint32_t desync_peer[WNET_CKPT_WORDS];
+    struct wnet_ckpt pending_local_ckpt;
+    uint32_t has_pending_local_ckpt;
+    struct wnet_ckpt pending_peer_ckpt;
+    uint32_t has_pending_peer_ckpt;
+    struct wnet_ckpt last_local_ckpt;
+    uint32_t has_last_local_ckpt;
+
+    /* Bandwidth & stall counters. */
+    uint32_t bw_window_start_frame;
+    uint32_t bw_tx_pkts_prev;
+    uint32_t bw_tx_bytes_prev;
+    uint32_t bw_rx_pkts_prev;
+    uint32_t bw_rx_bytes_prev;
+    uint32_t last_tx_pps;
+    uint32_t last_tx_bps;
+    uint32_t last_rx_pps;
+    uint32_t last_rx_bps;
+    uint32_t stall_count;
+    uint32_t total_tx_attempts;
+    uint32_t fault_injected;
+    uint32_t outage_start_tb;
+    uint8_t announced[WNET_MAX_SEATS];
+    struct wnet_watch_peer watchers[WNET_MAX_WATCHERS];
+    uint32_t watch_last_ack_tb;
+    /* Test harnesses only (written from outside through Dolphin): non-zero
+     * holds the game at the gate before that frame, past the dead-peer
+     * timeout, so two consoles can be compared at exactly the same frame.
+     * Zero lets it go on. Nothing on a console writes it. */
+    volatile uint32_t test_hold;
+    uint32_t sweep_caller;
+    uint32_t clock_reads;      /* game-thread clock reads since the last update */
+    uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
+    uint32_t spin_last_frame;  /* the frame of the latest one */
+    uint32_t wnet_thread;      /* the thread in_wnet belongs to (its clock reads are netplay's own) */
+    /* Clock reads before the first update, one count per thread (kept
+     * through wnet_init_state): each read moves that thread's clock one fixed
+     * step, so how the threads take turns can't change what any of them
+     * sees. After the first update only background threads keep stepping
+     * per read; the game thread follows the agreed updates. */
+    struct wnet_pre_clock pre_clock[WNET_PRE_CLOCK_SLOTS];
+    /* Set by the clock wrapper (the SDK's __OSGetSystemTime) called with
+     * interrupts off, which is the alarm code: the plain read it makes next
+     * stays real too, as the alarm interrupt checks against the real clock. */
+    uint32_t sys_inner;
+    /* The game's background jobs it asks about (wnet_async_answer), and
+     * which of them this console has seen done. */
+    uint32_t async_names[WNET_ASYNC_SLOTS];
+    /* Watching consoles keep the agreements they saw while their own job was
+     * not done yet in the next eight bits, so their later completion can
+     * still answer yes; this mask is not sent by a watcher. */
+    uint32_t async_local;
+    struct wnet_ckpt previous_local_ckpt;
+    struct wnet_ckpt next_peer_ckpt;
+    /* The game's WPAD connect and extension callbacks for a guest's own
+     * physical channels, saved when netplay mutes their native events. */
+    uint32_t native_connect_cb[WNET_MAX_SEATS];
+    uint32_t native_ext_cb[WNET_MAX_SEATS];
+    /* Filled by the loader from the final disc file table. Keep this last. */
+    uint32_t music_count;
+    struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
+};
+
+/* The virtual seats before the first controller sweep: every seat the
+ * session owns starts connected in the neutral rest pose, the same frame
+ * 0 the first KPADRead would show. A game that polls WPADProbe before
+ * KPADRead would otherwise see the physical controller result (none on a
+ * watch-only console) and stop before the gate ever starts. */
+static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
+    for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
+        struct wnet_seat_input* in = &slot->seats[seat];
+        for (uint32_t i = 0; i < sizeof(*in); ++i) ((uint8_t*)in)[i] = 0;
+        if (seat < total_players) {
+            in->dev_type = WNET_DEV_CORE;
+            in->wpad_err = 0;
+            in->acc_y = -32;
+        } else {
+            in->dev_type = WNET_DEV_NONE;
+            in->wpad_err = -1;
+        }
+    }
+}
+
+static inline int32_t wnet_probe_seat(const struct wnet_frame_slot* slot, uint32_t total_players, int32_t chan,
+                                      uint32_t* type) {
+    const struct wnet_seat_input* seat;
+    if (chan < 0 || chan >= (int32_t)total_players) return -1; /* WPAD_ERR_NO_CONTROLLER */
+    seat = &slot->seats[chan];
+    if (seat->dev_type == WNET_DEV_NONE || seat->wpad_err != 0) {
+        return (int32_t)seat->wpad_err != 0 ? (int32_t)seat->wpad_err : -1;
+    }
+    if (type != 0) *type = (uint32_t)seat->dev_type;
+    return 0;
+}
+
+/* Two checkpoints can fall in the 64-frame input history. A retry for
+ * the earlier one must neither evict the later one nor replace it. */
+static inline void wnet_receive_checkpoint(struct rt_wnet_state* state, const struct wnet_ckpt* checkpoint) {
+    const uint32_t next = state->last_ckpt_frame + RT_WNET_CKPT_INTERVAL;
+    if (checkpoint->frame == next) {
+        state->pending_peer_ckpt = *checkpoint;
+        state->has_pending_peer_ckpt = 1u;
+    } else if (checkpoint->frame == next + RT_WNET_CKPT_INTERVAL) {
+        state->next_peer_ckpt = *checkpoint;
+    }
+}
+
+static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {
+    if (ack == WNET_NO_FRAME) ack = 0u;
+    if (state->previous_local_ckpt.frame > ack) return &state->previous_local_ckpt;
+    if (state->has_last_local_ckpt && state->last_local_ckpt.frame > ack) return &state->last_local_ckpt;
+    return 0;
+}
+
+/* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
+ * 104 counts per g and different axes (rtdeliver_put_acc). */
+static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
+    wnet_put_be16(status, seat->hold);
+    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * 104 / 32));
+    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * 104 / 32));
+    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * 104 / 32));
+    status[40] = seat->dev_type;
+    if (seat->dev_type == WNET_DEV_CLASSIC) {
+        wnet_put_be16(status + 42, seat->cl_hold);
+        wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
+        wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
+        wnet_put_be16(status + 48, (uint16_t)(int16_t)seat->rstick_x);
+        wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
+        status[52] = seat->l_trig;
+        status[53] = seat->r_trig;
+        status[bytes - 2] = 7;
+    } else {
+        status[bytes - 2] = seat->dev_type == WNET_DEV_FREESTYLE ? 4 : 1;
+    }
+}
+
+/* Music follows the sound hardware, not the controller gate. One extra
+ * refill must not count as the other console finishing a scene load. Wii
+ * disc offsets are in words; sizes and the last DMA block are in bytes. */
+static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t start_word, uint32_t bytes) {
+    if (bytes == 0u) return 0;
+    for (uint32_t index = 0; index < state->music_count; ++index) {
+        const struct wnet_music_span* span = &state->music[index];
+        if (start_word < span->start_word || bytes > span->bytes) continue;
+        if (start_word - span->start_word <= (span->bytes - bytes) / 4u) return 1;
+    }
+    return 0;
+}
+
+static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) {
+    uint32_t i;
+    if (id != 12u || dst == 0 || len != 22u) return 0;
+    for (i = 0u; i < len; ++i) dst[i] = 0u;
+    return 1;
+}
+
+/* The scheduler can change floating-point ownership while IOS runs. Restore
+ * only external interrupts, never the old permission to use those registers. */
+#define RT_WNET_MSR_EE 0x8000u
+#define RT_WNET_MSR_RI 0x0002u
+
+/* Whether code runs inside an interrupt handler rather than on a thread,
+ * from the running thread (0x800000E4), the current OSContext (0x800000D4)
+ * and the MSR. The SDK gives an interrupt's callback a context of its own,
+ * while thread code keeps the thread's, so MSR EE alone can't tell them
+ * apart: Mario Party 8 runs its main loop with interrupts off. But the
+ * interrupt dispatcher runs before that context is made, and the processor
+ * clears MSR RI on every exception, which the SDK's handlers leave clear
+ * while thread code always has it set. Mario Strikers Charged's dispatcher
+ * reads the system clock for each interrupt; taken for the game thread's
+ * read, it ran an update (and the Wii Remote read's floating point) inside
+ * the handler, where the FPU is off, and the game stopped on its crash
+ * screen. */
+static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
+    return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
+}
+static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
+    return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
+}
+
+/* Galaxy 2 can start another complete controller sweep before the next
+ * retrace after a network wait, and Excite Truck's menus go round their loop
+ * (one controller sweep and one step of the menu each time) two or three
+ * times in some retraces. Each such sweep is a new update, so the game takes
+ * the same steps on both consoles; the gate first waits for the retrace, so
+ * there is at most one update per retrace (wnet_on_kpad). A separate HOME
+ * watcher (Mario Kart Wii) reading channel zero again is not the start of
+ * another sweep. */
+static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
+    const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
+    return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+}
+
+/* The start-up read count of `thread`, adding it when `add` and a slot is
+ * free; 0 when it isn't listed (a thread that never read the clock before
+ * the first update, or every slot taken: it keeps the real clock). */
+static inline uint32_t* wnet_pre_clock_reads(struct wnet_pre_clock* slots, uint32_t thread, int add) {
+    uint32_t i;
+    for (i = 0u; i < WNET_PRE_CLOCK_SLOTS; ++i) {
+        if (slots[i].thread == thread) return &slots[i].reads;
+        if (slots[i].thread == 0u) {
+            if (!add) return 0;
+            slots[i].thread = thread;
+            return &slots[i].reads;
+        }
+    }
+    return 0;
+}
+
+/* Each start-up read advances the thread by 1/256 of a frame. */
+static inline uint64_t wnet_pre_gate_time(uint32_t reads, uint32_t ticks_per_frame) {
+    const uint32_t step = ticks_per_frame >= 256u ? ticks_per_frame / 256u : 1u;
+    return (uint64_t)reads * step;
+}
+
+/* Frame time, ticks past the seed: a TV refresh is 1001/60000 s (59.94 Hz),
+ * not 1/60, and games that count frames from the clock expect that (Excite
+ * Truck's race asks for one physics step per 16,683 us and runs none on a
+ * frame that comes short, then waits on the clock without reading the
+ * controllers). */
+static inline uint64_t wnet_frame_time(uint32_t frame, uint32_t ticks_per_frame) {
+    /* x / 1000 in 32-bit steps (a 64-bit division would bring in libgcc's
+     * __udivdi3, about 1 KB of the blob): the high word, then the rest 16
+     * bits at a time, each step's dividend under 1000 << 16. */
+    const uint64_t x = (uint64_t)frame * ticks_per_frame * 1001u;
+    const uint32_t hi = (uint32_t)(x >> 32), lo = (uint32_t)x;
+    uint32_t rem = hi % 1000u, t, q1, q0;
+    t = (rem << 16) | (lo >> 16);
+    q1 = t / 1000u;
+    t = ((t % 1000u) << 16) | (lo & 0xFFFFu);
+    q0 = t / 1000u;
+    return ((uint64_t)(hi / 1000u) << 32) | (q1 << 16) | q0;
+}
+
+/* Reserve one frame for start-up. New Super Mario Bros. Wii can poll a
+ * different number of times before the first update, then seed its random
+ * numbers from the clock. Don't add that local count to every update. If
+ * start-up took longer, hold the last reading until frame time catches up
+ * rather than letting an elapsed-time subtraction wrap. */
+static inline uint64_t wnet_game_time(uint64_t startup, uint64_t elapsed, uint32_t ticks_per_frame) {
+    const uint64_t agreed = ticks_per_frame + elapsed;
+    return agreed < startup ? startup : agreed;
+}
+
+/* IOS can report no source port (0) in a received address; the address
+ * still identifies the peer. */
+static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_port, uint32_t from_ip,
+                                             uint16_t from_port) {
+    return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
+}
+
+/* A watcher acknowledgement with source port 0 names its port inside the
+ * packet instead. */
+static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
+    return src_port != 0u ? src_port : ack_port;
+}
+
+#ifdef __cplusplus
+}
+#endif

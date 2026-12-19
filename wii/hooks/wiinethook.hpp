@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "riftwii/blobstate.hpp"
+#include "riftwii/codeledger.hpp"
+#include "riftwii/netplaypacks.hpp"
+#include "riftwii/dol.hpp"
+#include "riftwii/fst.hpp"
+#include "riftwii/patch.hpp"
+
+#include "portmap.hpp"
+#include "riftwii/wiinetconfig.hpp"
+
+namespace riftwii::wii {
+
+using riftwii::NetPackCheck;
+using riftwii::WiinetConfig;
+
+struct WiinetSession {
+    bool active = false;
+    std::int32_t socket = -1;
+    std::int32_t net_fd = -1;
+    std::uint8_t role = 1;
+    std::uint8_t total_players = 2;
+    std::uint8_t local_count = 1;
+    std::uint8_t local_start = 0;
+    std::uint8_t delay = 9;
+    std::uint8_t max_batch = 8;
+    bool low_bw = true;
+    bool clock_sync = true;
+    bool di_hold = true;
+    std::uint32_t peer_ip = 0;
+    std::uint16_t peer_port = 0;
+    std::uint32_t clock_seed_hi = 0;
+    std::uint32_t clock_seed_lo = 0;
+    std::uint32_t rtt_ms = 0;
+    std::uint32_t rng_addrs[4] = {};
+    std::uint32_t fault_type = 0;
+    std::uint32_t fault_frame = 0;
+    std::uint32_t loss_mod = 0;
+    std::uint32_t outage_frame = 0;
+    std::uint32_t outage_frames = 0;
+    std::uint16_t local_port = 0;
+    std::uint8_t watcher_count = 0;
+    std::uint32_t watcher_ips[2] = {};
+    std::uint16_t watcher_ports[2] = {};
+    std::string seat_note;
+    std::string seat_note_tr;
+    PortMap port_map;
+};
+
+struct WiinetHook {
+    bool active = false;
+    std::uint32_t kpad_read = 0;
+    std::uint32_t kpad_status_bytes = 0;
+    bool kpad_takes_error = false;
+    std::uint32_t wpad_probe = 0;
+    std::uint32_t kpad_unified = 0;
+    // WPADControlMotor, so each seat's rumble reaches the Wii Remote that
+    // plays it (wnet_on_motor); 0 when the game has none we know.
+    std::uint32_t wpad_motor = 0;
+    std::uint32_t ioctl_async = 0;
+    std::uint32_t ioctlv_async = 0;
+    std::uint32_t os_get_time = 0;
+    std::uint32_t os_get_tick = 0;
+    std::uint32_t os_get_system_time = 0;
+    std::uint32_t retrace_count_addr = 0;
+    std::uint32_t sc_find = 0;
+    std::uint32_t async_end = 0;
+    std::uint32_t load_done = 0;
+
+    std::uint32_t code_base = 0;
+    std::uint32_t code_bytes = 0;
+    std::uint32_t state_base = 0;
+    std::uint32_t state_bytes = 0;
+    std::uint32_t new_arena1_hi = 0;
+    std::uint32_t new_arena2_lo = 0;
+    std::uint32_t veneer = 0;
+    std::uint32_t new_arena2_hi = 0;
+    // RT_WNET_FLAG_CLOCK / RT_WNET_FLAG_DI_HOLD that actually installed.
+    std::uint8_t policy = 0;
+};
+
+// One per hook site (install_wiinet_hook's list), should netplay ever be
+// placed through veneers.
+constexpr std::uint32_t kWiinetVeneerCount = 11;
+
+// Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
+// returns true; malformed file returns false with an explanation in `error`.
+bool read_wiinet_config(WiinetConfig& out, std::string& error);
+
+// Starts network, opens UDP socket + /dev/net/ip/top, performs WNS1 handshake
+// and RTT probe with the peer, and fills `session.seat_note`.
+// Before agreeing, each console sends the other its mod pack list
+// (riftwii/netplaypacks.hpp) and refuses, with `error` saying what
+// differs, when the two lists don't match.
+bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, WiinetSession& out, std::string& error);
+void close_wiinet_session(WiinetSession& session);
+
+// Right after the setup, before the game loads (riftwii/netplaysave.hpp):
+// the host sends `bundle`, the save its game is about to use, to its guest
+// and watchers, and goes on once every one has it. A watcher that stops
+// answering is left out of the session; a guest that does fails the launch.
+// What the launch screen says while the host sends: the game's SD save as
+// it was, a copy of the Wii's save just made, no save anywhere, or the
+// room's Fresh.
+enum class HostSaveNote { SdSave, CopiedFromWii, NoSaveYet, Fresh };
+bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& bundle, HostSaveNote note,
+                      std::string& error);
+// A guest's or watcher's side: `bundle` gets the host's save. `copy` is
+// last session's (empty for none): taken instead of a transfer when it is
+// the same save.
+bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& copy,
+                         std::vector<std::uint8_t>& bundle, std::string& error);
+
+// After hooks are installed, exchanges each console's effective clock and
+// disc-read policy (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD); a launch
+// continues only when every console agrees, otherwise both log and the
+// launch error say why. The host checks its guest and all connected watchers.
+bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, std::string& error);
+
+// Plans placement and resolves game hooks for the loaded DOL.
+bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
+                      std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
+                      std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
+                      WiinetHook& out, std::string& why, const BlobHookPlacement& placement = {});
+
+void set_wiinet_music(const WiinetHook& hook, const Fst& fst);
+bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);
+
+}  // namespace riftwii::wii

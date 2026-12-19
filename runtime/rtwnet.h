@@ -1,0 +1,238 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Freestanding Wii netplay lockstep core, quantization, seat mapping, and packet codec. */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define WNET_MAX_SEATS 4u
+#define WNET_RING_FRAMES 64u
+#define WNET_MAX_DELAY 16u
+#define WNET_MAX_BATCH 16u
+#define WNET_DEFAULT_DELAY 9u
+#define WNET_DEFAULT_BATCH 8u
+#define WNET_NO_FRAME 0xFFFFFFFFu
+
+#define WNET_MAGIC_SETUP 0x574E5331u /* "WNS1" */
+#define WNET_MAGIC_INPUT 0x574E4931u /* "WNI1" */
+
+#define WNET_ROLE_HOST 1u
+#define WNET_ROLE_GUEST 2u
+#define WNET_ROLE_WATCH 3u
+#define WNET_MAX_WATCHERS 2u
+
+#define WNET_DEV_CORE 0u
+#define WNET_DEV_FREESTYLE 1u
+#define WNET_DEV_CLASSIC 2u
+#define WNET_DEV_NONE 0xFFu
+
+#define WNET_FLAG_LOW_BW 0x01u /* enable every-2nd-frame pointer/acc + RLE + batching */
+
+/* Each update's input carries one word for loads: the disc reads this
+ * console has finished (low 24 bits) and which of the game's background
+ * jobs it has seen done (top 8 bits, one per slot; wnet_async_answer). The
+ * agreed word is the lower read count and the jobs every console has seen
+ * done. */
+#define WNET_READS_MASK 0x00FFFFFFu
+static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
+    const uint32_t ra = a & WNET_READS_MASK, rb = b & WNET_READS_MASK;
+    return (ra < rb ? ra : rb) | (a & b & ~WNET_READS_MASK);
+}
+
+#define WNET_PKT_CKPT 0x01u
+#define WNET_PKT_STOP 0x02u
+#define WNET_PKT_WATCH_ACK 0x04u
+
+#define WNET_MAX_PACKET_BYTES 512u
+#define WNET_CKPT_WORDS 4u
+
+/* KPADStatus offsets (matches runtime/pad/pad_hook.c and Revolution SDK). */
+#define WNET_KPAD_HOLD 0x00u
+#define WNET_KPAD_TRIG 0x04u
+#define WNET_KPAD_RELEASE 0x08u
+#define WNET_KPAD_ACC_X 0x0Cu
+#define WNET_KPAD_ACC_Y 0x10u
+#define WNET_KPAD_ACC_Z 0x14u
+#define WNET_KPAD_ACC_VALUE 0x18u
+#define WNET_KPAD_ACC_SPEED 0x1Cu
+#define WNET_KPAD_POS_X 0x20u
+#define WNET_KPAD_POS_Y 0x24u
+#define WNET_KPAD_HORIZON_X 0x34u
+#define WNET_KPAD_HORIZON_Y 0x38u
+#define WNET_KPAD_VERTICAL_X 0x54u
+#define WNET_KPAD_VERTICAL_Y 0x58u
+#define WNET_KPAD_DEV_TYPE 0x5Cu
+#define WNET_KPAD_WPAD_ERR 0x5Du
+#define WNET_KPAD_DPD_VALID 0x5Eu
+#define WNET_KPAD_DATA_FORMAT 0x5Fu
+#define WNET_KPAD_FS_STICK_X 0x60u
+#define WNET_KPAD_FS_STICK_Y 0x64u
+#define WNET_KPAD_FS_ACC_X 0x68u
+#define WNET_KPAD_FS_ACC_Y 0x6Cu
+#define WNET_KPAD_FS_ACC_Z 0x70u
+#define WNET_KPAD_FS_ACC_VALUE 0x74u
+#define WNET_KPAD_FS_ACC_SPEED 0x78u
+#define WNET_KPAD_CL_HOLD 0x60u
+#define WNET_KPAD_CL_TRIG 0x64u
+#define WNET_KPAD_CL_RELEASE 0x68u
+#define WNET_KPAD_CL_AXES 0x6Cu
+#define WNET_KPAD_EX_END 0x84u
+/* The 2006 KPAD (a 136-byte status: Excite Truck, Marvel: Ultimate Alliance)
+ * has the device type as a whole word at 0x5C, the pointer flag at 0x84, the
+ * error at 0x85 and no data format; everything else is where the later ones
+ * have it (runtime/pad/pad_hook.c). */
+#define WNET_KPAD_2006_BYTES 136u
+#define WNET_KPAD_2006_DPD_VALID 0x84u
+#define WNET_KPAD_2006_WPAD_ERR 0x85u
+
+/* Synced and quantized controller snapshot for one seat on one frame (24 bytes). */
+struct wnet_seat_input {
+    uint16_t hold;      /* Wii Remote buttons */
+    uint16_t cl_hold;   /* Classic Controller buttons (dev_type == WNET_DEV_CLASSIC) */
+    int16_t pos_x;      /* 10-bit signed [-511..511], units of 1/256 */
+    int16_t pos_y;      /* 10-bit signed [-511..511], units of 1/256 */
+    int8_t acc_x;       /* 8-bit signed [-127..127], units of 1/32 g */
+    int8_t acc_y;
+    int8_t acc_z;
+    int8_t stick_x;     /* Nunchuk stick or Classic left stick [-127..127] */
+    int8_t stick_y;
+    int8_t rstick_x;    /* Classic right stick [-127..127] */
+    int8_t rstick_y;
+    uint8_t l_trig;     /* Classic L trigger [0..255] */
+    uint8_t r_trig;     /* Classic R trigger [0..255] */
+    uint8_t dev_type;   /* WNET_DEV_* */
+    int8_t wpad_err;    /* 0 connected, -1 no controller, -2 not ready */
+    int8_t dpd_valid;   /* 0..2 */
+    uint8_t reserved[4];
+};
+
+struct wnet_seat_map {
+    uint8_t role;         /* WNET_ROLE_HOST or WNET_ROLE_GUEST */
+    uint8_t total_players;/* 2..4 */
+    uint8_t local_count;  /* 1..4 */
+    uint8_t local_start;  /* 0 for host, host_count for guest */
+};
+
+struct wnet_frame_slot {
+    uint32_t frame;
+    uint32_t local_ready;
+    uint32_t remote_ready;
+    uint32_t local_reads;
+    uint32_t remote_reads;
+    struct wnet_seat_input seats[WNET_MAX_SEATS];
+};
+
+struct wnet_ckpt {
+    uint32_t frame;
+    uint32_t digest;
+    uint32_t words[WNET_CKPT_WORDS];
+};
+
+struct wnet_rx_info {
+    uint32_t base_frame;
+    uint32_t end_frame;
+    uint32_t ack_frame;
+    uint32_t remote_reads;
+    uint8_t flags;
+    uint8_t ckpt_valid;
+    uint8_t stop_requested;
+    struct wnet_ckpt ckpt;
+};
+
+struct wnet_sync {
+    struct wnet_seat_map map;
+    uint8_t delay;
+    uint8_t max_batch;
+    uint8_t flags;
+    uint8_t pad0;
+
+    uint32_t latest_local_frame;   /* highest target frame sampled locally (WNET_NO_FRAME before first) */
+    uint32_t last_sent_frame;      /* highest target frame included in a sent packet */
+    uint32_t peer_ack_frame;       /* highest contiguous frame peer has acked (WNET_NO_FRAME initially) */
+    uint32_t remote_recv_frame;    /* highest contiguous frame received from peer */
+    uint32_t peer_reads_completed; /* highest peer reads_completed observed */
+    uint32_t latest_local_reads;
+
+    uint32_t tx_packets;
+    uint32_t tx_bytes;
+    uint32_t rx_packets;
+    uint32_t rx_bytes;
+
+    struct wnet_seat_input prev_decoded_tx; /* cache not used for packets; ring stores exact history */
+    struct wnet_frame_slot ring[WNET_RING_FRAMES];
+};
+
+/* IEEE-754 big-endian/host-word integer quantization (no FPU dependency). */
+int32_t wnet_float_bits_to_fixed(uint32_t bits, int32_t scale, int32_t min_q, int32_t max_q);
+uint32_t wnet_fixed_to_float_bits(int32_t q, uint32_t scale);
+
+int16_t wnet_quantize_pos(uint32_t float_bits);
+uint32_t wnet_dequantize_pos(int16_t q);
+int8_t wnet_quantize_acc(uint32_t float_bits);
+uint32_t wnet_dequantize_acc(int8_t q);
+int8_t wnet_quantize_stick(uint32_t float_bits);
+uint32_t wnet_dequantize_stick(int8_t q);
+uint8_t wnet_quantize_trig(uint32_t float_bits);
+uint32_t wnet_dequantize_trig(uint8_t q);
+
+/* Seat mapping and player-facing controller prompt. */
+int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_players,
+                       uint32_t local_count, uint32_t local_start);
+int wnet_seat_is_local(const struct wnet_seat_map* map, uint32_t seat);
+uint32_t wnet_seat_to_phys(const struct wnet_seat_map* map, uint32_t seat);
+int wnet_phys_is_allowed(const struct wnet_seat_map* map, uint32_t phys_chan);
+size_t wnet_format_seat_note(const struct wnet_seat_map* map, char* buf, size_t cap);
+
+/* Big-endian memory helpers for KPADStatus bytes (same on Wii PPC and host tests). */
+uint32_t wnet_be32(const uint8_t* p);
+void wnet_put_be32(uint8_t* p, uint32_t v);
+uint16_t wnet_be16(const uint8_t* p);
+void wnet_put_be16(uint8_t* p, uint16_t v);
+
+/* Convert raw KPADStatus <-> quantized wnet_seat_input symmetrically. */
+void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
+                        int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out);
+int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
+                           uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err);
+
+/* Sync ring and packet encoding/decoding. */
+void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32_t delay,
+                    uint32_t max_batch, uint32_t flags);
+int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
+                           const struct wnet_seat_input local_inputs[WNET_MAX_SEATS], uint32_t reads_completed);
+int wnet_sync_frame_ready(const struct wnet_sync* s, uint32_t frame);
+const struct wnet_frame_slot* wnet_sync_get_slot(const struct wnet_sync* s, uint32_t frame);
+int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int has_ckpt);
+
+struct wnet_watch_peer {
+    uint32_t ip;
+    uint16_t port;
+    uint8_t active;
+    uint8_t dropped;
+    uint32_t ack_frame;       /* highest contiguous frame confirmed by watcher */
+    uint32_t last_sent_frame; /* highest agreed frame sent to watcher */
+    uint32_t last_tx_tb;      /* timebase ticks when host last sent to watcher */
+    uint32_t last_rx_tb;      /* timebase ticks when host last heard from watcher */
+};
+
+size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
+                          const struct wnet_ckpt* ckpt, int stop_flag);
+int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
+
+void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay);
+int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,
+                           uint32_t now_tb, uint32_t ticks_per_frame);
+size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
+                                uint8_t* out, size_t cap, const struct wnet_ckpt* ckpt, int stop_flag);
+int wnet_decode_watch_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
+size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* out, size_t cap);
+int wnet_decode_watch_ack(const uint8_t* in, size_t len, uint32_t* out_ack_frame, uint16_t* out_port);
+
+#ifdef __cplusplus
+}
+#endif

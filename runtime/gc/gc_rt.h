@@ -25,7 +25,7 @@
 #include "gc_load.h"
 
 #define GC_RT_MAGIC 0x52574744u          /* "RWGD" */
-#define GC_RT_VERSION 15u                /* also in gc_entry.S's header */
+#define GC_RT_VERSION 16u                /* also in gc_entry.S's header */
 #define GC_RT_CONTEXT_MAGIC 0x52574743u  /* "RWGC" */
 
 /* The way back owns its IPC memory even when storage DMA is quarantined. */
@@ -137,6 +137,15 @@ struct gc_rt_header {
     uint32_t veneers;
     uint32_t front_bytes;
     uint32_t fatal_report;
+    uint32_t hook_net_frame, replay_net_frame, continue_net_frame, hook_net_clock, hook_net_tick;
+    uint32_t hook_net_poll, hook_net_push;
+#if GC_NETPLAY
+    uint32_t hook_net_periodic_pad;
+    uint32_t hook_net_periodic_read, hook_net_periodic_push;
+    uint32_t replay_net_periodic_read, replay_net_periodic_push, replay_net_periodic_registration;
+    uint32_t hook_net_periodic_queue, replay_net_periodic_queue, continue_net_periodic_queue;
+    uint32_t hook_net_retrace, hook_net_retrace2;
+#endif
 };
 
 /* libogc. A game built on libogc (Sonic Riders Tournament Edition, a
@@ -270,6 +279,19 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TR_DISC_STOPS (GC_TR_CRASH_R1 + 1)
 #define GC_TR_DISC_DICVR (GC_TR_CRASH_R1 + 2)
 #define GC_TR_DISC_STEP (GC_TR_CRASH_R1 + 3)
+/* LAN play's records (GC_TRACE_BBA) reuse seven crash-only words: what
+ * the game sent through the adapter, what IOS refused, what came in and
+ * reached the game, what came in and was turned away, the last IOS error,
+ * the adapter's state, and frames dropped while the network was down. The
+ * log ends when the game starts, so on a real Wii this is the only way to
+ * tell "never sent", "IOS refused" and "nothing arrived" apart. */
+#define GC_TR_BBA_TX GC_TR_CRASH_R1
+#define GC_TR_BBA_TX_DROPPED (GC_TR_CRASH_R1 + 1)
+#define GC_TR_BBA_RX (GC_TR_CRASH_R1 + 2)
+#define GC_TR_BBA_RX_REFUSED (GC_TR_CRASH_R1 + 3)
+#define GC_TR_BBA_LAST_ERROR (GC_TR_CRASH_R1 + 4)
+#define GC_TR_BBA_STATE (GC_TR_CRASH_R1 + 5) /* bit 0: adapter ready; bit 1: socket open */
+#define GC_TR_BBA_DOWN_DROPS (GC_TR_CRASH_R1 + 6)
 /* Heartbeats after a stream request reuse six crash-only words. */
 #define GC_TR_STREAM_START GC_TR_CRASH_R1
 #define GC_TR_STREAM_LENGTH (GC_TR_CRASH_R1 + 1)
@@ -294,6 +316,7 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TRACE_HID 14u    /* crash_r1 overlay: VID/PID, diagnostic, result, pad slot */
 #define GC_TRACE_PROGRAM 15u /* a program the game loaded itself starts (gc_programs.h) */
 #define GC_TRACE_STREAM 16u /* a heartbeat with disc audio diagnostics */
+#define GC_TRACE_BBA 17u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 /* The last records of the trace go round; the others stay. */
 #define GC_TRACE_RING 16u
 
@@ -414,7 +437,8 @@ GC_FLAG_CHECK(gc_flags_single_bits, GC_FLAG_IS_BIT(GC_FLAG_PRESS) &&
 /* A stopped game's crash record remains available to problem reports
  * without making normal play wait for diagnostic SD writes. */
 static inline int gc_trace_allowed(uint32_t flags, uint32_t where) {
-    return where == GC_TRACE_FATAL || where == GC_TRACE_HID || (flags & GC_FLAG_TRACE_GAMEPLAY) != 0;
+    return where == GC_TRACE_FATAL || where == GC_TRACE_HID || where == GC_TRACE_BBA ||
+           (flags & GC_FLAG_TRACE_GAMEPLAY) != 0;
 }
 
 /* The callers of GXSetProjection that gc_on_projection notes for the
@@ -834,6 +858,8 @@ struct gc_rt_cold {
     int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
     uint32_t bba_ip;                /* this Wii's IPv4 address */
     uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
+    uint32_t bba_trace_beats;       /* heartbeats since the last LAN record (GC_TRACE_BBA) */
+    uint32_t bba_traced_sum;        /* the counts that record held, summed (0: none written) */
     /* EXILock's callback from a caller refused because channel 0 was
      * taken, called when it's free again (0: none waiting). */
     uint32_t bba_unlock_callback;  /* the adapter's EXILock that was refused */

@@ -45,7 +45,7 @@ EXCLUDES	:=	vendor-libgui/source/demo.cpp vendor-libgui/source/menu.cpp vendor-l
 # DOL; the host tests still build these (CMakeLists.txt).
 EXCLUDES	+=	src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcload.cpp src/patching/gcaram.cpp \
 				src/patching/gcfont.cpp src/data/gccontrols.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp \
-				src/patching/gcprograms.cpp src/patching/gcmempatch.cpp
+				src/patching/gcprograms.cpp src/patching/gcmempatch.cpp src/patching/gcnetsearch.cpp
 # read_package's stream overload is for the host tests; with it, or with
 # pugixml's own stream functions (PUGIXML_NO_STL below), libstdc++'s locale
 # and iostream code (over 500 KiB) would be linked into the DOL.
@@ -69,7 +69,7 @@ EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppac
 # The app store's list and rules live in the appstore plugin
 # (Makefile.plugin's appstore_SRC, docs/APPSTORE.md), loaded only while the
 # store is open. The host tests still build them (CMakeLists.txt).
-EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp
+EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp src/net/netlobby.cpp src/net/netplayconfig.cpp
 # The USB controller layouts' text is the host build's only: the Wii keeps
 # it in the start-up stash (builtinpads.zst below,
 # wii/controllers/builtinpadstash.cpp).
@@ -77,7 +77,7 @@ EXCLUDES	+=	src/data/builtinpads_text.cpp
 # The host and theme kit paint the flat box from these arrays. The Wii
 # gets the same pixels from the start-up stash, like the 3D box below.
 EXCLUDES	+=	src/art/disccase_data.cpp
-INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
+INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/wiinet runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
 				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
 				build-runtime
@@ -230,7 +230,7 @@ BINFILES	:=	$(filter-out disc_case3d.png,$(BINFILES))
 # (riftwii_gc*) are the gamecube plugin's (plugins/gamecube/gcblobs.S),
 # and the pad builds (riftwii_pad*) the pads plugin's (plugins/pads), not
 # the DOL's; the DOL keeps the pad builds' sizes (riftwii_pad_sizes.h).
-BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
+BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bin riftwii_wnet.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
 # the heap's after the start. The GPL's text and the credits (credits.cpp),

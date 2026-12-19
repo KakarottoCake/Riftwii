@@ -3,6 +3,21 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Give guests this address: {1}"
+msgstr "ゲストにこのアドレスを教えてください：{1}"
+
+msgid "Watching only. All controller ports are off."
+msgstr "見るだけです。すべてのコントローラーポートはオフです。"
+
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "見るだけです。すべてのWiiリモコンはオフです。"
+
+msgid "You are player {1}. Use controller port 1. The other ports are off."
+msgstr "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。"
+
+msgid "You are players {1}. Use controller ports {2}. The other ports are off."
+msgstr "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。"
+
 msgid "Player numbers"
 msgstr "プレイヤー番号"
 
@@ -6159,6 +6174,9 @@ msgstr "USBの検索は前のリクエストを待っています。後でもう
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // USBストレージのリクエスト管理とインターフェースの参考。"
 
+msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
+msgstr "MrBean35000vr と Chadderz の netslug-wii：ネットワークでゲームを同期する方法。"
+
 msgid "# Code in RiftWii"
 msgstr "# RiftWiiに含まれるコード"
 
@@ -6317,3 +6335,276 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
+
+msgid "Netplay"
+msgstr "ネットプレイ"
+
+msgid "To play Melee online, use Melee Unlocked."
+msgstr "Meleeをオンラインで遊ぶには、Melee Unlockedを使ってください。"
+
+msgid "RiftWii's netplay doesn't support Melee."
+msgstr "RiftWiiのネットプレイはMeleeに対応していません。"
+
+msgid "To play Mario Kart Wii online, use RiftWFC."
+msgstr "Mario Kart Wiiをオンラインで遊ぶには、RiftWFCを使ってください。"
+
+msgid "RiftWii's netplay doesn't support Mario Kart Wii."
+msgstr "RiftWiiのネットプレイはMario Kart Wiiに対応していません。"
+
+msgid "Type here"
+msgstr "ここに入力"
+
+msgid "Play a game with other Wiis on your network."
+msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。"
+
+msgid "Host"
+msgstr "ホスト"
+
+msgid "This Wii's address"
+msgstr "このWiiのアドレス"
+
+msgid "Checking the network..."
+msgstr "ネットワークを確認しています..."
+
+msgid "Not connected to the network. Check the Wii's Internet settings."
+msgstr "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "Host address"
+msgstr "ホストのアドレス"
+
+msgid "Controllers on this Wii"
+msgstr "このWiiのコントローラー"
+
+msgid "Watch only"
+msgstr "見るだけ"
+
+msgid "The other console's pack list was cut short."
+msgstr "相手の本体のパック一覧は途中までしか届きませんでした。"
+
+msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
+msgstr "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。"
+
+msgid "Could not remove netplay.txt. Check the SD card."
+msgstr "netplay.txtを削除できませんでした。SDカードを確認してください。"
+
+msgid "Allow watchers"
+msgstr "観戦を許可"
+
+msgid "Coming soon"
+msgstr "近日公開"
+
+msgid "Connect"
+msgstr "接続"
+
+msgid "Connecting..."
+msgstr "接続中..."
+
+msgid "Controller"
+msgstr "コントローラー"
+
+msgid "Could not reach the host."
+msgstr "ホストに接続できませんでした。"
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "IPアドレスと1から65535までのポートを入力してください。"
+
+msgid "Everyone's ready"
+msgstr "準備完了"
+
+msgid "Rooms on your home network"
+msgstr "ホームネットワークの部屋"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "このWiiで部屋を作ります。友だちが参加します。"
+
+msgid "Play in a friend's room."
+msgstr "友だちの部屋で遊びます。"
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "友だちのゲームを観戦します。コントローラーはオフのままです。"
+
+msgid "Looking for rooms..."
+msgstr "部屋を探しています..."
+
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "ネットプレイのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
+
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "ネットプレイにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。"
+
+msgid "A player left, so the game did not start."
+msgstr "プレイヤーが抜けたため、ゲームは始まりませんでした。"
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "応答しないプレイヤーがいたため、ゲームは始まりませんでした。もう一度試してください。"
+
+msgid "Getting everyone ready..."
+msgstr "みんなの準備をしています..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "ここでは部屋を探せません。ホストのアドレスを入力してください。"
+
+msgid "This Wii"
+msgstr "このWii"
+
+msgid "Type the host's address"
+msgstr "ホストのアドレスを入力"
+
+msgid "Host a room"
+msgstr "部屋を作る"
+
+msgid "Join a room"
+msgstr "部屋に入る"
+
+msgid "Leave room"
+msgstr "部屋を出る"
+
+msgid "Leave the other controllers off."
+msgstr "ほかのコントローラーはオフにしてください。"
+
+msgid "Netplay room"
+msgstr "ネットプレイの部屋"
+
+msgid "Quick"
+msgstr "速い"
+
+msgid "Room code"
+msgstr "部屋コード"
+
+msgid "Room codes need RiftWii's meeting service; use the host address for now."
+msgstr "部屋コードにはRiftWiiのマッチングサービスが必要です。今はホストのアドレスを使ってください。"
+
+msgid "Same game / Same mods"
+msgstr "同じゲームとMOD"
+
+msgid "Smooth"
+msgstr "なめらか"
+
+msgid "Start game"
+msgstr "ゲーム開始"
+
+msgid "The host turned off watching."
+msgstr "ホストが観戦をオフにしました。"
+
+msgid "The room is full."
+msgstr "部屋がいっぱいです。"
+
+msgid "Turn off all controllers."
+msgstr "すべてのコントローラーをオフにしてください。"
+
+msgid "Use the same game and revision as the host."
+msgstr "ホストと同じゲームとバージョンを使ってください。"
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "ホストと同じバージョンのRiftWiiを使ってください。"
+
+msgid "Waiting for players"
+msgstr "プレイヤー待ち"
+
+msgid "Waiting for the host to start"
+msgstr "ホストの開始待ち"
+
+msgid "Watch"
+msgstr "観戦する"
+
+msgid "Watchers"
+msgstr "観戦者"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "ホストとMODまたはチートが違います。"
+
+msgid "Fresh"
+msgstr "新規"
+
+msgid "Host's"
+msgstr "ホストのもの"
+
+msgid "Sending your SD save to the other consoles"
+msgstr "SDのセーブデータをほかの本体に送っています"
+
+msgid "Copied your Wii save to the SD card; sending it"
+msgstr "WiiのセーブデータをSDにコピーしました。送っています"
+
+msgid "This game has no save yet: everyone starts fresh"
+msgstr "このゲームにはセーブデータがありません。全員が最初から始めます"
+
+msgid "Everyone starts a fresh save (the room's choice)"
+msgstr "全員が新しいセーブデータで始めます（ルームの設定）"
+
+msgid "Keep your netplay save?"
+msgstr "ネットプレイのセーブデータを残しますか？"
+
+msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "{1}をネットプレイで、ホストのセーブデータのコピーで遊びました。そのセーブデータをこのゲームのものとしてSDカードに残しますか？それとも消しますか？"
+
+msgid "Replace this game's SD save?"
+msgstr "このゲームのSDのセーブデータを置き換えますか？"
+
+msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1}にはすでにSDカードにセーブデータがあります。ネットプレイのセーブデータで置き換えますか？前のセーブデータはバックアップとして残り、ゲームのセーブのページで戻せます。"
+
+msgid "Don't replace"
+msgstr "置き換えない"
+
+msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
+msgstr "{1}のSDのセーブデータはそのままです。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。"
+
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
+msgstr "{1}のセーブデータとしてSDカードに残しました。このゲームのネットプレイでホストになるときと、ゲームのセーブが「SD (Wiiのセーブから)」のときに使います。"
+
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "セーブデータを残せませんでした。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。くわしくはsession.logを見てください。"
+
+msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
+msgstr "Aを押すと、このゲームのSDのセーブデータをそのときの状態に戻します。今のセーブデータは先にバックアップとして残ります。"
+
+msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
+msgstr "SDのセーブデータを{1}の状態に戻します。今のセーブデータは先にコピーとして残るので、あとで戻せます。"
+
+msgid "The save could not be restored. See session.log for details."
+msgstr "セーブデータを戻せませんでした。くわしくはsession.logを見てください。"
+
+msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
+msgstr "このゲームのSDのセーブデータを前のものに戻します。ネットプレイのセーブデータやダウンロードで置き換えられたものです。"
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "このセーブデータはバックアップが多すぎます。先にパソコンで古いものを消してください。"
+
+msgid "Getting the host's save"
+msgstr "ホストのセーブデータを受け取っています"
+
+msgid "Getting the host's save ({1}%)"
+msgstr "ホストのセーブデータを受け取っています（{1}%）"
+
+msgid "Checking the router..."
+msgstr "ルーターを確認しています..."
+
+msgid "If the port is forwarded"
+msgstr "ポートを転送している場合"
+
+msgid "Set up internet play"
+msgstr "インターネットで遊ぶ設定"
+
+msgid "Play over the internet"
+msgstr "インターネットで遊ぶ"
+
+msgid "The router still didn't open the port."
+msgstr "ルーターはまだポートを開いていません。"
+
+msgid "Your router didn't open the port for netplay by itself."
+msgstr "ルーターがネットプレイ用のポートを自動で開きませんでした。"
+
+msgid "In your router's settings, forward this port to this Wii:"
+msgstr "ルーターの設定で、このポートをこのWiiに転送してください:"
+
+msgid "UDP port"
+msgstr "UDPポート"
+
+msgid "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves."
+msgstr "たいてい「ポート転送」「ファイアウォール」「詳細設定」にあります。または、ゲームが自分でポートを開けるUPnPをオンにしてください。"
+
+msgid "I've forwarded it"
+msgstr "転送しました"

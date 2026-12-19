@@ -1,5 +1,8 @@
 # Credits
 
+- **netslug-wii** by MrBean35000vr and Chadderz: controller sync, disc timing
+  and shared randomness as design references for GameCube netplay.
+
 RiftWii stands on a lot of other people's work. Code that follows or
 contains theirs names them in its file header, and
 [NOTICE.md](NOTICE.md) lists each piece: what it is, where it came from

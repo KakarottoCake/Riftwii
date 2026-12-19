@@ -1,0 +1,174 @@
+# Wii Netplay by Controller Sync
+
+## Current status
+
+New Super Mario Bros. Wii (USA) reached World 1-1 in an earlier two-Dolphin
+run (see Step 3: 422 checkpoints, no mismatch). The local screenshot names
+were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
+`nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
+`nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
+
+Super Mario Galaxy 2 (USA, SB4E01) reached Sky Station Galaxy in Co-Star
+mode on two Dolphins starting with empty saves. The host moved Mario with
+the Nunchuk and the guest brought him coins. Both screens showed both
+pointers. **The game is not fully in step.** The two consoles sometimes
+showed different animation phases and enemy positions even though none of
+the 1,878 checkpoints reported a mismatch. This was not a real Wii test.
+
+### Galaxy 2 evidence (December 15, 2026)
+
+Each name below refers to the host and guest screenshots in `.local/shots/`
+(`_h.png` and `_g.png`). In the Sky Station run the bridge saved the last
+rendered image when each console reached the requested controller update.
+That is not necessarily the same rendered frame.
+
+- Earlier runs: `gal_files` shows both pointers at file select; `gal_run`
+  shows Mario leaning over the Luma in the opening book.
+- `gal_road27` (34115): different shots of Bowser. Both later reached the
+  Launch Star (`gal_fly26`, 89314) and chose the same mission (`gal_mission26`, 92830).
+- `gal_idle26` (98449): both show the Co-Star instructions. Only the guest
+  pressed A to dismiss them (`gal_costar26`, 99926). Its pointer swept over
+  Star Bits while Mario stood still. `gal_grab26` (101521) shows three on
+  the host versus two on the guest; both reached five in `gal_move26` (101639).
+- `gal_collect26` (106019), `gal_deliver26` (107743) and `gal_carry26`
+  (107880): the guest picked up coins while Mario slept. `gal_finish26`
+  (108092) shows Mario farther along the path with two coins on both screens.
+- `gal_finalSky` (112692): three coins, five Star Bits and matching pointers,
+  but the enemy near the sign is in different places. At update 112695 both
+  reported `ckpt=1878`, `ldig=2888428702`, `lrd=10100`, `stop=0`, `desync=0`.
+  The loader logged `rng 0x00000000`. The separately sampled word at
+  `0x80a55d8c` differed (`0x6acc4b69` vs `0x39f91703`); it is not a verified
+  game-state check.
+
+In a separate Sky Station run, both consoles waited before updates 92896,
+93016 and 93137 (`held_<update>_{h,g}.png`). The host showed one Star Bit
+and the guest two at all three stops, even though the current and previous
+controller inputs matched. This was not just a difference in picture timing.
+After the loader started clearing netplay memory, a trace still showed two
+full controller sweeps on the host versus one on the guest at update 10.
+Both had finished 11 reads per channel at update 9 and finished 13 versus
+12 at update 10. A network wait had left the next sweep in the same TV
+refresh. The gate now counts that sweep separately. A full Sky Station
+retest is still needed before calling the game synchronized.
+
+The loader logged `MEM1 16192 B, MEM2 9824 B`. At 60 updates per second,
+each console sent 8 packets and 254 payload bytes per second while idle
+(110790). During stick movement, pointer sweeps and guest A presses (110916),
+the host sent 20 packets / 666 bytes and the guest 18 packets / 596 bytes
+per second. These are individual 60-update samples, not averages. Pointer
+sampling stayed at every other update. Stills cannot establish smoothness.
+This run used the reconnect-test DOL and legacy configuration. The shared
+setup keys were checked by host tests, not through the new setup screen.
+
+Keep both remotes active. At update 21463 in a separate run, the guest's
+remote disconnected and the guest missed the host's confirmation click
+(`gal_ten_{h,g}.png`). Reconnecting restored both pointers but did not undo
+the missed click (`gal_eleven_{h,g}.png`, update 24274). All 404 checkpoints
+still matched. Without a detected random seed the checks cover selected
+inputs and disc counts, not the game's screen or state.
+
+## Design overview
+
+Wii netplay mirrors RiftWii's GameCube lockstep architecture (`docs/NETPLAY.md`): both consoles run the exact same game program in lockstep, exchange quantized controller inputs each frame over UDP (`/dev/net/ip/top`), never predict or roll back, stall cleanly on packet loss, hold asynchronous disc completions until the agreed frame, and stop both consoles with a mismatch report if periodic state checkpoints diverge.
+
+### 1. In-game blob (`runtime/wiinet/`, prefix `wnet_`)
+
+- **Freestanding PIC C + entry trampolines**: Built with `-Os -mcpu=750 -msdata=none -ffreestanding -nostdlib -fno-builtin -flto=auto`, linked at two bases (`0x00000000` and `0x12340000`) to verify position independence, and checked for empty `.rodata`/`.data`/`.bss` as well as strict size caps in `tools/check_ingame_mem1.py`.
+- **Small footprint**:
+  - Code blob (`riftwii_wnet.bin`): placed either below `arena1_hi` (target `<= 12 KiB`) or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
+  - State block in MEM2 (`struct wnet_state`, target `<= 16 KiB`): ring buffer of 32 synced frame slots (`4` seats each), TX/RX 32-byte-aligned DMA buffers for `/dev/net/ip/top`, 16 small held `/dev/di` reply descriptors (zero disc staging buffer), and recent checkpoint/frame history for desync dumps.
+- **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
+
+### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
+
+Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
+- `role host` | `role guest`
+- `port <local_udp_port>` (default `53800` for host, `53801` for guest)
+- `peer <ip>:<port>`
+- `players <total>` (2..4, default 2)
+- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
+- `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
+- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. The guest uses the host's result.
+- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
+- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so the oldest idle frame waits at most a third of the frames the delay has to spare after the one-way trip (`wiinet_batch`), keeping two thirds for Wi-Fi hiccups: delay 5 on a home network sends idle frames in twos. Eight left a frame or two, so any hiccup paused both games.
+- `save host` | `save fresh`: the save every console starts from (section 6). The room writes `save fresh` on every console when the host picks **Saves: Fresh**; the host's save is the default.
+- Test switches (for determinism/desync verification): `loss <N>` (drop every Nth packet sent), `outage <FRAME> <FRAMES>` (from update FRAME on, send and receive nothing for FRAMES frames' worth of clock time, about 1/60 s each; the timer runs out even if the game stalls meanwhile), `fault <TYPE> <FRAME>`, `rng <ADDR>...` (up to four game words, in hex, compared at each checkpoint)
+
+Before handing control to the game (while IOS stays alive via `preserve_current_ios = true`, after `NetStopForLaunch`), the loader runs `NetStart`, binds a nonblocking (`kIosNonBlock = 4`) UDP socket, opens `/dev/net/ip/top` (`net_fd`), exchanges `WNNP` setup packets with the peer to agree on `(total_players, host_seats, guest_seats, delay, batch, clock_seed, ticks_per_frame)`, and measures RTT. It logs plain-English seat instructions (and displays `ProgressNote` on the launch screen when available), e.g.:
+`You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.`
+
+### 3. Frame gate and controller sync
+
+- **Generic hook sites** (found dynamically via `hbmsearch.hpp` / `symsearch.hpp`, never hardcoded per game):
+  - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
+  - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
+  - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
+  - `SCFindByteArrayItem` (`find_sc_find_byte_array`): under netplay returns a fixed 22 zero bytes for SYSCONF item 12 (`IPL.NIK`, the console owner nickname) so games that hash the nickname into their random seed agree on every console; other items and lengths pass through. If the function is not found, one log line says the nickname may still split.
+- **Rumble and speaker**: `WPADControlMotor` (`find_wpad_control_motor`) is hooked so a seat's rumble goes to the Wii Remote that plays it (`wnet_seat_to_phys`); a seat played on another console rumbles nothing here. The speaker is turned off on every console for a netplay game (`gx_speaker_off`, the game page's **Wii Remote speaker: Off**): it is set up and fed per channel, and its callbacks name the channel, so a guest's remote played player 1's sounds. Routing it like rumble needs the speaker calls found and their callbacks wrapped.
+- **Controller gate**: A repeated channel normally advances only after a TV refresh. After all four channels have been read, another channel-zero read from the caller that started the sweep also advances, even without a refresh. A separate HOME watcher does not trigger this exception.
+- **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
+  - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
+  - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`
+  - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`); `acc_value`, `acc_speed`, `horizon`, `acc_vertical` derived identically on both consoles from the quantized vector
+  - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
+  - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
+
+### 4. Wire format and bandwidth optimization
+
+Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
+- **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
+- **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
+- **Pointer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons and the accelerometer every frame. Games detect a shake from the accelerometer's change between frames (New Super Mario Bros. Wii: the up-down reading changing by 0.28 g or more four frames running), so a repeated frame hid every shake.
+- **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
+- **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
+
+### 5. Determinism, disc IPC hold, and checkpoints
+
+- **Shared virtual clock**: Before the first controller update, each thread advances its own clock by 1/256 of a frame per read. After that, the game thread gets the shared seed plus one frame for startup and the agreed elapsed frame time. If startup ran longer, the clock holds its last reading until frame time catches up. Adding each console's startup reads to every update made New Super Mario Bros. Wii choose different random seeds. Background threads that read during startup keep advancing per read as well as per frame. Interrupts and alarms keep hardware time.
+- **Disc read completion hold**: Hooks `IOS_IoctlAsync` (chained cleanly after `resident` if active). `/dev/di` read (`0x71`) completion callbacks are intercepted in the blob (no large staging copy because IOS DMA writes directly to the game's buffer), incrementing `local_completed_reads`. The callback is delivered at the `KPADRead` gate once `released_reads < min(completed_reads_per_seat)`, and auto-unblocked after 4 VI retraces without a gate if the main thread blocks in a synchronous load wait.
+- **Clock reads with interrupts off**: these stay on the shared clock too (Super Mario Galaxy 2 times its music beat from one). Only the SDK's alarm path keeps the real clock: the clock wrapper `__OSGetSystemTime`, which `OSSetAlarm` calls with interrupts off, and the plain read it makes next (`wnet_clock_alarm_read`), because the alarm interrupt checks against the real clock.
+- **Background loads**: a game that loads on another thread and asks from the game thread each frame whether the job is done can see "done" at different updates on the two consoles, because the job's speed depends on each console's spare time. For Super Mario Galaxy and Super Mario Galaxy 2 netplay hooks that check (`FunctionAsyncExecutor::isEnd`, found by its instruction shape in `find_async_end`; checked on the US releases of both games, where it matches exactly once and, in Galaxy 2, at the address the earlier game-ID table used. Other regions use the same engine but have not been checked). Each job takes one of 8 slots in the order the game first asks about it, a console marks the slot once it has seen the job done, and the marks travel in the top 8 bits of each update's finished-reads word (`wnet_agreed_reads`; reads keep the low 24 bits). The answer is "done" from the update both consoles' marks have reached (`wnet_async_answer`). New Super Mario Bros. Wii polls its loads inline (its disc library's done byte), so there is no check to hook; instead netplay hooks the step where the loader thread marks a load finished (`find_load_done`, checked on the US release, 0x8016b4d0) and hands that mark to the game through the same hand-over as the disc reads (`wnet_on_load_done`), so it reaches the game at the same update on every console. Without it the title demos started their levels at different updates and split after a few minutes (two Geckos).
+- **Checkpoints**: Every 60 updates the consoles compare watched random seeds, or the frame, buttons, pointer X and stick axes when no seed is known. Both paths include disc counts. A mismatch stops play and leaves both sets of values in memory.
+
+### 6. Saves: everyone starts from the host's save
+
+Two consoles that read different saves split at the game's first look at them: New Super Mario Bros. Wii with different saves goes to the world map on one console and a new game's opening on the other. So every console starts from the host's save.
+
+- **The host** plays on the game's SD save, never on the Wii's own: its **Saves** folder on the SD card, or, when Saves leave the save on the Wii, the game's *SD, from Wii save* folder (`sd:/riftwii/saves/<GAME ID>/clone`). A folder that exists is used as it is, even an empty one (then everyone starts fresh); a missing folder (or a copy cut short) first gets the Wii's save copied in, except with Saves set to *SD, fresh start*, where it stays empty (`CopyNetSaveInto` in `wii/storage/netsavepack.cpp`), and the launch stops with the room it needs when the SD card is short of it. The launch screen says which. After the setup and before the game loads, it packs that save (`PackSdSave` / `PackNandSave` in `wii/storage/netsavepack.cpp`) and sends it to the guest and the watchers.
+- **A guest or watcher** plays on a copy of it in `sd:/riftwii/netplay/save/<GAME ID>`, served by the resident runtime's save redirect whatever its own Saves choice is. The folder is replaced at each netplay launch as a guest or watcher (the new copy is written beside it first, so a write that fails leaves the last one as it was; only a card whose free space is under the new copy's size plus a 1 MB reserve removes the old one first, and then a failed write leaves none); a watcher that can't install it is left out at the setup check, as one that stops answering is; the console's own save, on the Wii or the SD card, isn't opened.
+- **After the game:** a console whose player played on the copy (a guest, or anyone in a Fresh room; not a watcher) leaves `sd:/riftwii/netplay/save/<GAME ID>.ask` beside it, holding the title ID. The first Home screen after the game asks once: **Keep** (the safe button: A and B press it) moves the copy into the game's *SD, from Wii save* folder, the save a netplay host plays on; **Delete** removes it. When that folder already has a save, RiftWii asks before replacing it and keeps the old one beside it as `data.before-<date>-<n>`, as **Get a save** does; the game's **Saves** page then shows **Restore an older save**, which swaps a backup back in and keeps the save in use as a backup in turn. **Don't replace** leaves the copy where it is until the next netplay game. The note, its folder names and the backup list are in `include/riftwii/netsavekeep.hpp` (host tests: `netsavekeep_tests`).
+- **The bundle** (`include/riftwii/netplaysave.hpp`): the save folder's files and folders in a fixed order, with names checked (12 characters, 64 for a whole path, at most 1,024 entries and 16 MB) and FAT-hidden entries left out. Its fingerprint is FNV over the whole bundle.
+- **The transfer** ("RWSX" messages on the netplay socket: Offer, Status, Data, Done): the host offers the size and fingerprint. A guest whose copy from last session packs to the same fingerprint says so and nothing is sent. Otherwise the host sends 1,200-byte chunks, up to 32 ahead of what the guest reports, and sends again from the guest's offset after a quarter second without progress. The guest checks the whole bundle on arrival and asks once more if it is damaged. A guest that stops answering for 30 seconds fails the launch; a watcher is dropped from the session instead. A 2.9 MB Mario Kart Wii save took about 2 seconds between two Dolphins on one PC.
+- **Saves: Fresh** (the room's choice, `save fresh` in `netplay.txt`): everyone, the host too, starts with no save in their netplay folder, and the host's real save is left alone.
+- **Not shared:** a pack that keeps its own saves (each console plays on its own, with a log line), and console settings such as SYSCONF (TV shape, language), which come next and need their own redirect entry, since the resident only redirects `/title/<type>/<id>/data`.
+- **Refused, on every console alike:** a code build inside a disc image, a pack whose program can't be hooked, and games that check their own code (MetaFortress). A host whose save is on the USB drive is asked to pick another Saves choice. Every netplay console skips d2x's NAND emulation for saves: the host's save is read, and a guest's folder filled, after d2x would have started.
+- **Saving during play:** each console writes its own copy (the host its SD save, a guest its netplay folder) when the game saves, from the same inputs. In Dolphin, a New Super Mario Bros. Wii quick save used up on both consoles and a lost life left the two files byte-identical, with no checkpoint mismatch. Netplay doesn't hold save-write completions the way it holds disc reads, so a slow SD card on a real console is still a risk to check.
+
+Dolphin, 18 Dec, New Super Mario Bros. Wii, host with a World 1 quick save and guest with a finished World 9 save: before this, the two file selects showed different files and the consoles reached different maps; with it, both showed the host's file and reached the same map and World 1-1. With `save fresh` both started from "save data has been created", and both real saves were unchanged afterwards.
+
+---
+
+## Progress log
+
+- **2026-12-15 (Step 1)**:
+  - Host test suite built and passed (`260/260` tests).
+  - Wii `TEST=1` DOL built cleanly (`riftwii.dol`).
+  - Dumped `SMNE01` (NSMBW, 3,491,808 bytes) and `RMCE01` (MKWii, 2,749,248 bytes) `main.dol` via Dolphin `autorun` and verified all generic finders (`find_kpad_read`, `find_wpad_probe`, `find_kpad_unified`, `find_ipc_symbols`, `find_ipc_api`, `OSGetTime`/`OSGetTick`/`__OSGetSystemTime`, `VIWaitForRetrace` `retraceCount`).
+  - Discovered MKWii has a secondary same-frame `KPADRead` caller (`0x8000781c` HOME watcher) after `CoreControllerMgr` (`0x802161a4`), motivating the `VI retraceCount` + `chan_seen_mask` gate guard.
+- **2026-12-15 (Step 2 — verified in Dolphin)**:
+  - Enabled `clock_sync` (`OSGetTime`/`OSGetTick`) and `di_hold` by default in `WiinetConfig` (`wii/hooks/wiinethook.hpp`), widened `find_os_get_time` scan window (`k <= 24` in `src/patching/wiinetsearch.cpp`), expanded `RT_WNET_DI_SLOTS` to `32` with IRQ-safe slot claim/release and a 24-frame safety cap (`runtime/wiinet/wnet_hook.h/.c`), and deferred same-frame checkpoint emission until `frame` enters the ready window.
+  - Verified host tests (`261/261` passed, `ctest --test-dir build-host -j8 --output-on-failure`) and both `make -f Makefile.wii` and `make -f Makefile.wii TEST=1` builds (`riftwii_wnet.bin` 15,552 B MEM1, `rt_wnet_state` 9,824 B MEM2, zero new warnings).
+  - Re-tested two-Dolphin `SMNE01` (NSMBW) lockstep co-op using frame-timed navigation and single bulk state reads (`task-496`):
+    - Host `autorun.log`: `Wii netplay: connected (RTT ~11 ms, delay 8 frames, batch 7, clock on, di_hold on)`, `You are player 1. Use Wii Remote 1; it plays as player 1. Other Wii Remotes are turned off.`, `blob 15552 bytes at 0x817f0e00, state 9824 bytes at 0x90000ba0 (MEM1 15552 B, MEM2 9824 B); KPADRead 0x801ed3c0/176, WPADProbe 0x801e0f40, retrace 0x8042a86c, OSGetTime 0x801b5fb0, OSGetTick 0x801b5fa0`.
+    - Visually verified PNG screenshots (`nsmbw_14_world_1_1_idle_h/g.png` at `H frame=5812 / G frame=5813`, `lrd=506/505`, clock `597`: Luigi left, Mario right identically on both; `nsmbw_15_mario_moved_h/g.png` at `frame=5967/5968`, clock `593`: host-only input moves Mario onto the `?` block while Luigi stays back on both; `nsmbw_16_luigi_moved_h/g.png` at `frame=6134/6135`, clock `590`: guest-only input moves Luigi under the `?` block while Mario stands right on both; `nsmbw_17_both_moved_h/g.png` at `frame=6236/6237`, clock `587`, `ckpt=103`, `desync=0`, `lrd=537/537`: Luigi hits the `?` block (`100` score, coin `01`) while Mario moves left toward the sign identically on both screens).
+    - Earlier run (`task-390`) showed an intermittent P1/P2 spawn order difference (`16_luigi_moved_h/g.png`) when unhooked `__OSGetSystemTime`/pre-gate `OSGetTick` RNG calls were still possible; Step 3 hooks `__OSGetSystemTime` and adds watched NSMBW RNG words + 5-minute verification.
+- **2026-12-15 (Step 3 — RNG checkpointing, full clock hook, fault & 5-minute NSMBW run)**:
+  - Fixed `displaceable()` in `src/patching/hook.cpp` so PPC XFX instructions (`mftb`, `mfspr`, `mtspr`) do not misinterpret SPR/TBR field `12` (`mftb r3`) as GPR `r12`, enabling the `OSGetTick` (`0x801b5fa0`) hook cleanly.
+  - Added `__OSGetSystemTime` (`hook_ossystime`) trampoline in `runtime/wiinet/wnet_entry.S` / `wnet_hook.h` / `wiinethook.cpp` (`kWiinetVeneerCount = 7`) so direct callers (such as NSMBW `0x800b2e70 -> 0x800d9784`) receive the synced shared clock on the game thread.
+  - Added generic `EGG::Random` / LCG seed discovery (`find_lcg_rng_seed` in `src/patching/wiinetsearch.cpp`), dynamically finding NSMBW's global RNG seed `0x80429f44` (`mRnd`) and placing it in `ctx->rng_addrs[0]`. Also fixed `wnet_in_outage()` in `runtime/wiinet/wnet_hook.c` to measure outage duration by hardware timebase ticks rather than `cur_frame` so simulated outages recover cleanly after stalling.
+  - Fault injection test (`fault 1 240`, `task-621`): host caught mismatch at frame `240` (`desync=1`, `dl[0]=0x09b6753a`, `dp[0]=0x09b7753b`) and stopped both consoles cleanly (`guest stop=1`).
+  - 5-minute NSMBW stability test (`--duration 300`, `outage 8500 30`, `task-672`): reached World 1-1 (`frame 6559`) and stayed in step through `frame 25372`/`25373` (`422` checkpoints, `0` desyncs, `rng=0x19bc4fc4`, `ldig=0x2c0e6815`, survived the 30-frame outage at frame 8500). Visually verified `nsmbw_14_world_1_1_idle_h/g.png`, `nsmbw_17_both_moved_h/g.png` (`Everyone Lost!`), and `nsmbw_18_longrun_end_h/g.png` (`Mario x04` in bubble over `?` block, `Luigi x05` by castle path, clock `390`, score `00000200`) match identically on both screens.
+- **2026-12-15 (Step 4 — bandwidth measurement and tuning)**:
+  - **Before optimization** (`delay 8, batch 7`, immediate flush on background DI read count change, 2-frame stall retransmit, `task-672`): `IDLE_BW` in World 1-1 measured `12 pkt/s, 318 B/s` (`task-629` with `loss 9`: `15 pkt/s, 391 B/s`), active movement `11-35 pkt/s, 201-990 B/s`, cumulative to frame `6555`: `1,431 packets / 37,165 bytes`.
+  - **Optimization**: stopped early packet flushing on background DI read-count increments under `WNET_FLAG_LOW_BW` (`runtime/rtwnet.c`, keeping immediate flush on controller input changes), relaxed stall retransmit backoff to 4 frame-times (`runtime/wiinet/wnet_hook.c`), and raised default cadence to `delay 9, batch 8` (`runtime/rtwnet.h`, `wii/hooks/wiinethook.hpp`).
+  - **After optimization** (`task-720`, with `OSGetTick`, `__OSGetSystemTime`, and `OSGetTime` all hooked `['0x4963afb8', '0x4963afe8', '0x4963af38']`): `IDLE_BW` dropped to **`8 pkt/s, 254 B/s`** TX & RX on both consoles (`8 pkt/s, 184-254 B/s` during light World 1 play, `31-32 pkt/s, 905-913 B/s` during rapid button mashing), cumulative to frame `6555`: **`957 packets / 27,126 bytes`** (`-33%` packets, `-27%` bytes). Unit tests in `tests/wiinetplay_tests.cpp` (`wiinetplay` and `hook` targets) pass after edits.

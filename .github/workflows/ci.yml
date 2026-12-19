@@ -252,8 +252,10 @@ jobs:
             --blob build-runtime/riftwii_vsd.bin \
             --plugin build-plugins/selftest.rwp \
             --plugin build-plugins/gamecube.rwp \
+            --plugin build-plugins/gcnet.rwp \
             --plugin build-plugins/ctgpr.rwp \
             --plugin build-plugins/pads.rwp \
+            --plugin build-plugins/netplay.rwp \
             --plugin build-plugins/appstore.rwp \
             --plugin build-plugins/mp3.rwp \
             $baseline --json-out size-report.json > size-report.md

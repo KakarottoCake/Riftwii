@@ -660,6 +660,11 @@ bool NetFailed() { return in_retry_pause(); }
 
 unsigned NetRecoveries() { return g_recoveries; }
 
+std::uint32_t NetLocalIp() {
+    if (!g_up) return 0;
+    return net_gethostip();
+}
+
 bool NetRetryDue() { return g_had_trouble && !g_up && !in_retry_pause(); }
 
 bool NetDown() { return g_had_trouble && !g_up; }

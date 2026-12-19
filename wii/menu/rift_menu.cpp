@@ -48,6 +48,7 @@
 
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "netplayarm.hpp"
 #include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
@@ -175,6 +176,10 @@
 #include "riftwii/settingsfile.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/gamepage.hpp"
+#include "riftwii/plugin_netplay.h"
+#include "riftwii/netplaypacks.hpp"
+#include "textfile.hpp"
+#include "umsdev.hpp"
 #include "gamefiles.hpp"
 #include "riftwii/textlines.hpp"
 #include <network.h>
@@ -199,6 +204,9 @@
 #include "riftwii/sdhotplug.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/timetext.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "riftwii/saveinstall.hpp"
+#include "netsavepack.hpp"
 
 namespace transition = riftwii::wii::transition;
 
@@ -6060,6 +6068,174 @@ static void ShowGcCardOffOnce(const FrontendState& state)
 		logf("GameCube: the memory card warning at %s could not be marked as seen.\n", path.c_str());
 }
 
+// After a Wii netplay game played on a copy of the host's save (a guest,
+// or anyone in a Fresh room), asked once on the first Home screen: keep
+// that save as the game's SD save, or delete it (riftwii/netsavekeep.hpp).
+// Keep puts it in the game's "SD, from Wii save" folder, the save a netplay
+// host plays on; a save already there is kept beside it as a backup, after
+// asking, and the game's Saves page can bring it back.
+static std::string NetplaySaveGameName(const FrontendState& state, const std::string& id)
+{
+	for (const auto* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const auto& game : catalog->games) {
+			if (!game.gamecube && game.id == id) return GameName(game);
+		}
+	}
+	return riftwii::game_page_name(riftwii::wii::Settings(), id, riftwii::wii::GameDisplayName(id, id));
+}
+
+static bool PathThere(const std::string& path)
+{
+	struct stat st;
+	return stat(path.c_str(), &st) == 0;
+}
+
+// Whether a save folder holds anything (hidden files too: a clone marker
+// means a copy that was cut short, which is still the player's).
+static bool FolderHasEntries(const std::string& dir)
+{
+	DIR* d = opendir(dir.c_str());
+	if (!d) return false;
+	bool any = false;
+	while (dirent* e = readdir(d)) {
+		const std::string name = e->d_name;
+		if (name != "." && name != "..") {
+			any = true;
+			break;
+		}
+	}
+	closedir(d);
+	return any;
+}
+
+static bool MakeFolders(const std::string& path)
+{
+	for (std::size_t i = path.find('/'); i != std::string::npos; i = path.find('/', i + 1)) {
+		if (i == 0 || path[i - 1] == ':') continue;
+		const std::string parent = path.substr(0, i);
+		if (mkdir(parent.c_str(), 0777) != 0 && errno != EEXIST) return false;
+	}
+	return mkdir(path.c_str(), 0777) == 0 || errno == EEXIST;
+}
+
+static std::string SaveBackupStamp()
+{
+	const time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	char stamp[32];
+	riftwii::format_time(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local);
+	return stamp;
+}
+
+static riftwii::SavePublishOps SdSaveMoves()
+{
+	riftwii::SavePublishOps ops;
+	ops.exists = [](const std::string& p) { return PathThere(p); };
+	ops.move = [](const std::string& from, const std::string& to) { return std::rename(from.c_str(), to.c_str()) == 0; };
+	return ops;
+}
+
+// One game's question, then its note goes.
+static void AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
+{
+	std::string text;
+	if (FILE* f = std::fopen(askPath.c_str(), "rb")) {
+		char buf[64];
+		const std::size_t got = std::fread(buf, 1, sizeof(buf) - 1, f);
+		std::fclose(f);
+		text.assign(buf, got);
+	}
+	std::uint64_t titleId = 0;
+	const std::string folder = riftwii::wii::NetplaySaveFolder(id);
+	const bool noted = riftwii::netplay_ask_read(text, titleId);
+	const std::string data = folder + riftwii::save_title_dir(titleId) + "/data";
+	// Asked once: the note goes whatever the answer.
+	if (unlink(askPath.c_str()) != 0) {
+		logf("Netplay save: the note %s could not be removed, so this question isn't asked\n", askPath.c_str());
+		return;
+	}
+	if (!noted || folder.empty()) {
+		logf("Netplay save: the note %s couldn't be read\n", askPath.c_str());
+		return;
+	}
+	if (!FolderHasEntries(data)) {
+		logf("Netplay save: the netplay copy for %s holds no save, so nothing to keep\n", id.c_str());
+		return;
+	}
+	const std::string game = FlatCappedChars(NetplaySaveGameName(state, id), 60);
+	const std::string title = tr("Keep your netplay save?");
+	const int keepOrDelete = ShowPopupSafeFirst(title,
+		tr("You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
+		tr("Keep"), tr("Delete"));
+	if (keepOrDelete == 1) {
+		if (riftwii::wii::DeleteNetplaySave(folder))
+			logf("Netplay save: the copy for %s was deleted\n", id.c_str());
+		else
+			logf("Netplay save: the copy for %s could not be deleted (%s)\n", id.c_str(), folder.c_str());
+		return;
+	}
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	const std::string titleDir = sd.dir + riftwii::save_title_dir(titleId);
+	const std::string target = titleDir + "/data";
+	const riftwii::SavePublishOps ops = SdSaveMoves();
+	std::string backup;
+	if (PathThere(target) && !FolderHasEntries(target)) {
+		// An empty folder is no save: nothing to keep as a backup.
+		rmdir(target.c_str());
+	}
+	if (PathThere(target)) {
+		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
+			tr("{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
+			tr("Don't replace"), tr("Replace")) != 1) {
+			logf("Netplay save: %s keeps its SD save; the netplay copy stays in %s until the next netplay game\n",
+				id.c_str(), folder.c_str());
+			ShowPopup(title, tr("Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game.", {game}), tr("OK"));
+			return;
+		}
+		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
+	} else {
+		// save_publish wants a free backup name even when there is nothing to keep.
+		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
+	}
+	std::string error;
+	if (backup.empty() || !MakeFolders(titleDir)) {
+		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
+		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+		return;
+	}
+	if (riftwii::save_publish(data, target, backup, true, ops, error)) {
+		if (PathThere(backup))
+			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
+		else
+			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
+		riftwii::wii::DeleteNetplaySave(folder);
+		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'.", {game}), tr("OK"));
+		return;
+	}
+	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
+	ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+}
+
+static void AskAboutNetplaySavesOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir("sd:/riftwii/netplay/save");
+	if (!dir) return;
+	std::vector<std::string> ids;
+	// Capped in case the SD card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096 || ids.size() >= 16) break;
+		const std::string id = riftwii::netplay_ask_game(entry->d_name);
+		if (!id.empty()) ids.push_back(id);
+	}
+	closedir(dir);
+	for (const std::string& id : ids) AskAboutNetplaySave(state, id, riftwii::netplay_ask_path(id));
+}
+
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
 // file): counted in the folders RiftWii reads. The game scan and the mod
 // folders skip them; this only suggests dot_clean. "Don't show again"
@@ -6793,8 +6969,9 @@ static void LendPluginScreenHelpers()
 	hooks.popup_safe_first = [](const std::string& title, const std::string& body, const std::string& safe,
 		const std::string& risky) { return ShowPopupSafeFirst(title, body, safe, risky); };
 	hooks.search = [](std::string& text,
-		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed) {
-		return AskSearch(text, typed, tr("Search apps"));
+		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed,
+		const std::string& title) {
+		return AskSearch(text, typed, title);
 	};
 	riftwii::wii::pluginscreen::SetHooks(hooks);
 }
@@ -6845,7 +7022,8 @@ static bool ReadHomebrewTitlesNow()
 // labels are translated when the player's catalog knows them; otherwise
 // the author's text is shown as written.
 static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& rows,
-	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0)
+	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0,
+	const std::function<bool()>& tick = nullptr)
 {
 	const PageBounds page = wide ? WidePageBounds() : PageBounds{};
 	GuiText titleTxt(title.c_str(), 30, skin::kInk);
@@ -6885,6 +7063,7 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+		if (tick && tick()) list.Refresh();
 		const int focused = list.Selected();
 		if (focused >= 0 && static_cast<std::size_t>(focused) < help.size())
 			noteTxt.SetText(help[static_cast<std::size_t>(focused)].c_str());
@@ -7182,6 +7361,21 @@ static void MenuNetworkShares()
 		}
 		return !build();
 	});
+}
+
+static const char* const kNetplayPath = "sd:/riftwii/netplay.txt";
+
+static bool RemoveNetplayFiles()
+{
+	riftwii::wii::DisarmNetplay();
+	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
+		const std::string path = std::string(kNetplayPath) + suffix;
+		if (std::remove(path.c_str()) != 0 && errno != ENOENT) {
+			logf("Netplay: could not remove %s.\n", path.c_str());
+			return false;
+		}
+	}
+	return true;
 }
 
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
@@ -9655,6 +9849,7 @@ static int MenuSource(FrontendState& state)
 		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending) {
 			ShowSdWriteNoticeOnce();
 			ShowGcCardOffOnce(state);
+			AskAboutNetplaySavesOnce(state);
 		}
 		if (!g_scanning && grid.Channels()) {
 			const auto& apps = riftwii::wii::HomebrewApps();
@@ -11252,7 +11447,7 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiimmfi") return "Wiimmfi";
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
-	if (v == "riftwii") return "RiftWii";
+	if (v == "riftwii") return "RiftWFC";
 	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
@@ -12815,6 +13010,83 @@ static std::string SaveNoteFor(const FrontendState& state, bool read_again = fal
 		return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {folder});
 	return SaveNote(state.model, state.game_id, read_again);
 }
+// The older saves kept in the game's "SD, from Wii save" folder (a netplay
+// save kept over it, or a downloaded one), beside its data folder: each
+// row's title folder and backup, newest first.
+struct WiiSaveBackupRow {
+	std::string titleDir;
+	riftwii::SaveBackup backup;
+};
+
+static std::vector<WiiSaveBackupRow> WiiSaveBackups(const std::string& id)
+{
+	std::vector<WiiSaveBackupRow> found;
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	if (sd.dir.empty()) return found;
+	for (const std::uint32_t type : {riftwii::kSaveDiscTitle, riftwii::kSaveDiscChannelTitle}) {
+		const std::string titleDir = sd.dir + riftwii::save_wii_title_path(id, type);
+		DIR* d = opendir(titleDir.c_str());
+		if (!d) continue;
+		std::vector<std::string> names;
+		unsigned seen = 0;
+		while (dirent* e = readdir(d)) {
+			if (++seen > 2000) break;
+			names.push_back(e->d_name);
+		}
+		closedir(d);
+		for (const riftwii::SaveBackup& b : riftwii::save_backups(names)) found.push_back(WiiSaveBackupRow{titleDir, b});
+	}
+	std::sort(found.begin(), found.end(), [](const WiiSaveBackupRow& a, const WiiSaveBackupRow& b) {
+		return a.backup.stamp != b.backup.stamp ? a.backup.stamp > b.backup.stamp : a.backup.serial > b.backup.serial;
+	});
+	if (found.size() > 50) found.resize(50);
+	return found;
+}
+
+// Picking one puts it back as the save in use; the save in use becomes a
+// backup in turn, so a restore can be undone the same way.
+static void MenuRestoreWiiSave(FrontendState& state)
+{
+	const std::vector<WiiSaveBackupRow> backups = WiiSaveBackups(state.game_id);
+	if (backups.empty()) return;
+	std::vector<FlowRow> rows;
+	for (const WiiSaveBackupRow& b : backups) {
+		FlowRow row;
+		row.kind = FlowRow::Kind::Action;
+		row.label = riftwii::save_backup_date(b.backup.stamp);
+		rows.push_back(row);
+	}
+	const auto note = [&](int) -> std::string {
+		return tr("Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.");
+	};
+	const auto act = [&](int row, const PageAside&) {
+		const WiiSaveBackupRow& b = backups[static_cast<std::size_t>(row)];
+		const std::string when = riftwii::save_backup_date(b.backup.stamp);
+		if (ShowPopup(tr("Restore this save?"),
+			tr("Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.", {when}),
+			tr("Restore"), tr("Cancel")) != 0) return false;
+		const riftwii::SavePublishOps ops = SdSaveMoves();
+		const std::string target = b.titleDir + "/data";
+		const std::string keep = riftwii::save_backup_path(b.titleDir, SaveBackupStamp(), ops.exists);
+		std::string error;
+		if (keep.empty()) {
+			logf("Saves: no free backup name in %s\n", b.titleDir.c_str());
+			ShowPopup(tr("Restore an older save"), tr("This save has too many backups. Delete some old ones on a computer first."), tr("OK"));
+			return false;
+		}
+		if (riftwii::save_publish(b.titleDir + "/" + b.backup.name, target, keep, true, ops, error)) {
+			logf("Saves: %s's SD save restored from %s; the one it replaced is %s\n", state.game_id.c_str(),
+				b.backup.name.c_str(), keep.c_str());
+			ShowPopup(tr("Restore an older save"), tr("Done."), tr("OK"));
+			return true;
+		}
+		logf("Saves: restoring %s for %s failed: %s\n", b.backup.name.c_str(), state.game_id.c_str(), error.c_str());
+		ShowPopup(tr("Restore an older save"), tr("The save could not be restored. See session.log for details."), tr("OK"));
+		return false;
+	};
+	RunRowPage(tr("Restore an older save"), GameTitle(state), rows, note, act, nullptr, 56);
+}
+
 // Where new Wii saves go. The tile opens this page instead of cycling:
 // the current choice is lit, A picks it and stays, B leaves it unchanged.
 // Saves already made stay where they are.
@@ -12831,9 +13103,13 @@ static void MenuWiiSaves(FrontendState& state)
 	// Get a save first, where it is seen; the locations under it (row
 	// i + 1 is kModes[i]).
 	constexpr int kGetRow = 0;
-	std::vector<FlowRow> rows(kModeCount + 1);
+	// Restore an older save last, when the game's SD folder has backups.
+	bool canRestore = !kept && !WiiSaveBackups(state.game_id).empty();
+	const int restoreRow = kModeCount + 1;
+	std::vector<FlowRow> rows(kModeCount + 1 + (canRestore ? 1 : 0));
 	for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
 	rows[kGetRow].label = tr("Get a save");
+	if (canRestore) rows[static_cast<std::size_t>(restoreRow)].label = tr("Restore an older save");
 	for (int i = 0; i < kModeCount; ++i) {
 		rows[static_cast<std::size_t>(i + 1)].label = SaveValue(kModes[i]);
 		rows[static_cast<std::size_t>(i + 1)].dim = kept;
@@ -12857,6 +13133,8 @@ static void MenuWiiSaves(FrontendState& state)
 	if (!kept) SharedNandFor(state.game_id, true);
 	const auto note = [&](int row) -> std::string {
 		if (row == kGetRow) return tr("Download a save for this game. The current save is backed up first.");
+		if (canRestore && row == restoreRow)
+			return tr("Put this game's SD save back to an older one: the save a netplay save or a download replaced.");
 		if (!ctgprFolder.empty())
 			return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {ctgprFolder});
 		if (kept) return tr("This pack keeps its own saves. Turn it off to choose here.");
@@ -12867,6 +13145,18 @@ static void MenuWiiSaves(FrontendState& state)
 	RunRowPage(tr("Save location"), GameTitle(state), rows, note, [&](int pickedRow, const PageAside& aside) {
 		if (pickedRow == kGetRow) {
 			aside([&] { MenuGetSave(state); });
+			// A download that replaced a save leaves a backup: offer it now.
+			if (!kept && !canRestore && !WiiSaveBackups(state.game_id).empty()) {
+				canRestore = true;
+				FlowRow row;
+				row.kind = FlowRow::Kind::Action;
+				row.label = tr("Restore an older save");
+				rows.push_back(row);
+			}
+			return false;
+		}
+		if (canRestore && pickedRow == restoreRow) {
+			aside([&] { MenuRestoreWiiSave(state); });
 			return false;
 		}
 		if (kept) return false;
@@ -18071,7 +18361,92 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	return changed;
 }
 
-enum class GameTile { Play, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
+// Games whose players already have a better way to play online, so
+// the Netplay tile points there instead of opening a room. Super Smash
+// Bros. Melee (GAL*): its players use Melee Unlocked, and RiftWii's
+// netplay doesn't keep its matches in step (it reads the controllers
+// from a timer of its own). Mario Kart Wii (RMC*, all regions): its own
+// online play is through RiftWFC, and two consoles with different saves
+// and settings go different ways in its menus.
+struct NetplayElsewhereGame {
+	const char* id_prefix;
+	bool cube;
+	const char* hint;
+	const char* popup;
+};
+
+static const NetplayElsewhereGame kNetplayElsewhere[] = {
+	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftWii's netplay doesn't support Melee."},
+	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftWii's netplay doesn't support Mario Kart Wii."},
+};
+
+static const NetplayElsewhereGame* NetplayElsewhere(const FrontendState& state)
+{
+	const bool cube = SelectedGcGame(state) != nullptr;
+	for (const auto& game : kNetplayElsewhere) {
+		if (game.cube == cube && state.game_id.rfind(game.id_prefix, 0) == 0) return &game;
+	}
+	return nullptr;
+}
+
+static bool OpenNetplay(const FrontendState& state)
+{
+	using namespace riftwii;
+	rwp_netplay_request request{};
+	request.size = sizeof(request);
+	request.cube = SelectedGcGame(state) != nullptr;
+	request.revision = state.game_revision;
+	std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
+	std::snprintf(request.title, sizeof(request.title), "%s", GameOwnTitle(state).c_str());
+	std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+	// IPL.NIK is ten big-endian UTF-16 characters and a length. The lobby
+	// accepts printable ASCII names only, never half a character.
+	u16 nickname[11]{};
+	if (CONF_GetLength("IPL.NIK") == sizeof(nickname) && CONF_Get("IPL.NIK", nickname, sizeof(nickname)) >= 0) {
+		for (unsigned index = 0; index < 10 && nickname[index]; ++index) {
+			if (nickname[index] < 32 || nickname[index] > 126) break;
+			request.nickname[index] = static_cast<char>(nickname[index]);
+		}
+	}
+	if (!request.nickname[0]) std::strcpy(request.nickname, "Wii");
+
+	// File layout and the assembled code bytes are only known after the
+	// launch planner runs. Its full pack check still runs before play.
+	NetPackList packs;
+	for (const auto& selection : state.model.selections()) {
+		std::string xml;
+		const auto& path = selection.xml_sd_path;
+		const bool read = is_usb_path(path) ? wii::read_usb_text(path, xml) : wii::ReadWholeFile(path, xml);
+		if (!read) {
+			logf("Netplay: could not read the pack XML %s\n", path.c_str());
+			HaltGui();
+			ShowPopup(tr("Netplay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
+			ResumeGui();
+			return false;
+		}
+		net_pack_add(packs, selection, net_pack_hash(xml));
+	}
+	for (const auto& pack : state.model.packages) {
+		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
+	}
+	if (state.model.game.cheats) {
+		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	}
+	request.mods = net_pack_list_print(packs);
+	std::string message;
+	const int result = wii::plugin::Launch("netplay", &request, sizeof(request), message);
+	wii::plugin::ShutdownAll("the netplay menu closed");
+	if (result != RWP_LAUNCH_DONE && !message.empty()) {
+		HaltGui();
+		ShowPopup(tr("Netplay"), message, tr("OK"));
+		ResumeGui();
+	}
+	const bool start = result == RWP_LAUNCH_DONE && request.start;
+	if (start) wii::ArmNetplay();
+	return start;
+}
+
+enum class GameTile { Play, Netplay, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
 
 // The game page's tiles: Play first and largest, the mods beside it, then
 // what is changed most (cheats, saves), then the rest; the favourite
@@ -18100,7 +18475,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		t.icon = icon;
 		t.on = on;
 		t.primary = kind == GameTile::Play;
-		t.opensPage = kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
+		t.opensPage = kind == GameTile::Netplay || kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
 			kind == GameTile::Options || kind == GameTile::About;
 		tiles.push_back(t);
 		what.push_back(kind);
@@ -18169,11 +18544,17 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		addCover();
 		return;
 	}
-	const int playWidth = 252 + (tilesWidth - kTilesW) / 2;
+	const bool netplay = !toBuild && !state.use_share && !cheatsLocked && state.game_id.size() == 6;
+	const int playWidth = netplay ? (tilesWidth - 20) * 38 / 100 : 252 + (tilesWidth - kTilesW) / 2;
+	const int modsX = netplay ? tilesX + (tilesWidth - 20) * 72 / 100 + 20 : tilesX + playWidth + 12;
+	if (netplay) playValue.clear();
 	add(GameTile::Play, tilesX, kTilesTop, playWidth, 84, play, playValue, &skin::iconPlay, false);
+	if (netplay)
+		add(GameTile::Netplay, tilesX + playWidth + 10, kTilesTop, modsX - tilesX - playWidth - 20, 84,
+			tr("Netplay"), "", nullptr, false);
 	// "On" alone: the tile is narrow ("1 switched on" was cut to "1 switc..."),
 	// and Play beside it says how many.
-	add(GameTile::Mods, tilesX + playWidth + 12, kTilesTop, tilesWidth - playWidth - 12, 84, tr("Mods"),
+	add(GameTile::Mods, modsX, kTilesTop, page.right - modsX, 84, tr("Mods"),
 		shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("On"),
 		&skin::iconMods, enabled != 0);
 	add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
@@ -19624,6 +20005,7 @@ static int MenuHome(FrontendState& state)
 	// banner, which plays on: it only shows if a check keeps the player on
 	// it (the status says why); a launch goes from the banner to its own
 	// screen.
+	bool openRoom = false;
 	bool bannerHeld = false;
 	if (g_startOnOpen) {
 		g_startOnOpen = false;
@@ -19990,6 +20372,11 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
+				case GameTile::Netplay: {
+					const NetplayElsewhereGame* elsewhere = NetplayElsewhere(state);
+					say(elsewhere ? tr(elsewhere->hint) : tr("Play a game with other Wiis on your network."));
+					break;
+				}
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -20023,7 +20410,11 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play) {
+			const NetplayElsewhereGame* elsewhere = tile == GameTile::Netplay ? NetplayElsewhere(state) : nullptr;
+			if (elsewhere) {
+				ShowPopup(tr("Netplay"), std::string(tr(elsewhere->popup)) + " " + tr(elsewhere->hint), tr("OK"));
+			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
+				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
 				if (hero.HasArt()) MenuCoverCloseup(state.game_id, PageCoverName(state));
@@ -20227,7 +20618,7 @@ static int MenuHome(FrontendState& state)
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {
 				// Back: stays on the page (a game just made stays made)
-			} else if (!LaunchNote(state).empty() && !state.warning_shown) {
+			} else if (!openRoom && !LaunchNote(state).empty() && !state.warning_shown) {
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
@@ -20261,6 +20652,26 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
+			} else if (!RemoveNetplayFiles() && openRoom) {
+				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
+			} else if (openRoom && ![&]() {
+				// The room starts the game on every Wii at once, so a note
+				// before playing (an RVZ image, low memory) is read here, once,
+				// and the room opens on the same press.
+				// Titled Netplay, not "Before you play": a tester took the
+				// same popup Play shows for a press of Play.
+				if (!LaunchNote(state).empty() && !state.warning_shown) {
+					state.warning_shown = true;
+					ShowPopup(tr("Netplay"), LaunchNote(state), tr("OK"));
+				}
+				mainWindow->Remove(&w);
+				ResumeGui();
+				const bool start = OpenNetplay(state);
+				HaltGui();
+				mainWindow->Append(&w);
+				return start;
+			}()) {
+				RemoveNetplayFiles();
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
@@ -20303,6 +20714,12 @@ static int MenuHome(FrontendState& state)
 		} else if (dumpBtn.GetState() == STATE::CLICKED) {
 			menu = MENU_DUMP;
 		}
+		// A room that started a launch which was then called off (the mods
+		// could not be prepared, the player went back) leaves nothing armed
+		// for a later launch.
+		if (openRoom && startHandled && menu != MENU_LAUNCH && menu != MENU_BOOT && riftwii::wii::NetplayArmed())
+			RemoveNetplayFiles();
+		if (startHandled && startBtn.button.GetState() != STATE::CLICKED) openRoom = false;
 		if (bannerHeld && startHandled) {
 			// Start handled: staying on the page, it comes in now (the
 			// launch screen takes the banner's place itself; Play on the

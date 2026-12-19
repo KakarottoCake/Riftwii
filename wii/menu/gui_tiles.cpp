@@ -249,6 +249,7 @@ void GuiTiles::Draw() {
     }
     pressScale = riftwii::wii::transition::PressScale(pressElapsed);
     const int lit = hover >= 0 ? hover : (AnyPointer() || !keysActive ? -1 : focus);
+    litShown = lit;
     for (int i = 0; i < Count(); ++i) {
         const TileSpec& s = (*tiles)[i];
         float& l = lift[i];
@@ -352,7 +353,12 @@ void GuiTiles::Update(GuiTrigger* t) {
             soundOver->Play();
         }
     }
-    if (a) {
+    // Only a tile the player sees lit. The focus outlives the pointer
+    // passing over a tile, but isn't drawn while the pointer is on the
+    // screen; a real Wii Remote's pointer drops out for a frame now and
+    // then, and its A pressed that unseen tile (a tester's Netplay press
+    // went to Play).
+    if (a && litShown == focus) {
         clicked = focus;
         pressedTile = focus;
         pressElapsed = 0;

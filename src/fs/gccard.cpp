@@ -753,6 +753,17 @@ std::string gc_card_path(const std::string& game_id, bool shared) {
     return "sd:/riftwii/gc/cards/" + file + ".raw";
 }
 
+GcSessionCard gc_session_card(const std::string& game_id, const std::string& selected, bool guest) {
+    if (guest) return {"sd:/riftwii/gc/test/guest.tmp", true, false};
+    const auto own = gc_card_path(game_id, false);
+    return {own, false, selected != own};
+}
+
+bool gc_session_card_fits(std::uint32_t advertised, std::uint32_t capacity) {
+    constexpr std::uint32_t bytes_per_mbit = 0x20000;
+    return advertised == capacity && advertised % bytes_per_mbit == 0 && known_size(advertised / bytes_per_mbit);
+}
+
 std::string gc_card_off_path(const std::string& game_id) {
     if (game_id.size() != 6) return {};
     std::string path = kGcCardOffDirectory + gc_card_id_stem(game_id);

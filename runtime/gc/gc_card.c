@@ -3,9 +3,10 @@
 /* The memory card in slot A (gc_card.h). Same rules as the rest of the
  * blob: no globals, no constant data, no library calls. */
 #include "gc_card.h"
+#include "gc_rt.h"
+#if GC_BBA
 #include "gc_bba.h"
 #include "gc_bbanet.h"
-#include "gc_rt.h"
 
 GC_FLAG_CHECK(gc_bba_fn_match,
               GC_BBA_FN_IMM == GC_EXI_IMM &&
@@ -20,6 +21,7 @@ GC_FLAG_CHECK(gc_bba_fn_match,
               GC_BBA_FN_ATTACH == GC_EXI_ATTACH &&
               GC_BBA_FN_GET_ID == GC_EXI_GET_ID,
               "gc_bba.h EXI function indices must match gc_card.h");
+#endif
 
 #define GC_EXI_READ 0u
 #define GC_EXI_WRITE 1u
@@ -155,6 +157,7 @@ static uint32_t card_dma(struct gc_rt_context* ctx, struct gc_card* card, uint32
     return 1;
 }
 
+#if GC_REAL_CARD
 /* --- The real card in slot B, seen as slot A (card->real_slot_b) ---------
  * Each EXI call the game makes for slot A's card is carried out on channel
  * 1's registers at once, the way the SDK's own functions program them, and
@@ -283,7 +286,9 @@ static uint32_t real_id(struct gc_card* card) {
     if (!ok) return 0;
     return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | bytes[3];
 }
+#endif /* GC_REAL_CARD */
 
+#if GC_BBA
 static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold);
 
 /* The memory card's side of EXI channel 0 while a Broadband Adapter shares
@@ -333,7 +338,24 @@ static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* co
         bba_alarm(ctx, cold);
     }
 }
+#else
+static int chan0_bba_selected(const struct gc_rt_cold* cold) {
+    (void)cold;
+    return 0;
+}
+static int chan0_card_lock(struct gc_rt_cold* cold, struct gc_card* card, uint32_t callback) {
+    (void)cold;
+    (void)callback;
+    card->locked = 1;
+    return 1;
+}
+static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
+    (void)ctx;
+    (void)cold;
+}
+#endif
 
+#if GC_REAL_CARD
 static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uint32_t fn, uint32_t a0, uint32_t a1,
                             uint32_t a2, uint32_t a3, uint32_t a4, uint32_t* pass) {
     const uint32_t chan = a0;
@@ -392,7 +414,9 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     if (fn == GC_EXI_PROBE_EX) return real_present() ? 1u : 0xFFFFFFFFu;
     return (uint32_t)real_present();  /* probe and attach */
 }
+#endif /* GC_REAL_CARD */
 
+#if GC_BBA
 static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
     /* The look and the set with interrupts off: some callers run with them
      * on (the card's unlock, the I/O worker's kick), and an interrupt
@@ -552,6 +576,7 @@ static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     gc_irq_restore(msr);
     return result;
 }
+#endif /* GC_BBA */
 
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass) {
@@ -559,6 +584,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     struct gc_rt_cold* cold = gc_cold(ctx);
     const uint32_t chan = a0;
     *pass = 1;
+#if GC_BBA
     if (cold->bba != 0u) {
         struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
         if (cold->bba_ready == 0u) {
@@ -615,7 +641,10 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
             gc_irq_restore(msr);
         }
     }
+#endif
+#if GC_REAL_CARD
     if (card != 0 && card->real_slot_b) return real_on_exi(ctx, card, fn, a0, a1, a2, a3, a4, pass);
+#endif
     if (card == 0 || chan != 0) return 0;  /* slot B and the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
         if (a1 != 0) return 0;  /* the clock and SRAM (device 1), the rest of channel 0 */
@@ -678,6 +707,7 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
     card->alarm_set = 0;
     card->tc_callback = 0;
     if (tc) ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);
+#if GC_REAL_CARD
     if (card->real_wait) {
         /* The real card in slot B: its program or erase is done when it
          * raises its interrupt; until then, look again shortly. */
@@ -698,6 +728,7 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
             card->real_timeouts++;  /* the game's own timeout reports it */
         }
     }
+#endif
     if (card->exi_pending) {
         /* The game's handler, as EXISetExiCallback left it in channel 0's block. */
         const uint32_t exi = card->ecb ? *(const uint32_t*)(uintptr_t)card->ecb : 0;
@@ -707,6 +738,7 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
     (void)ctx;
 }
 
+#if GC_BBA
 void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
     struct gc_rt_cold* cold = gc_cold(ctx);
     struct gc_card* card = card_of(ctx);
@@ -769,6 +801,7 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
         cold->bba_irq_pending = 0u;
     }
 }
+#endif /* GC_BBA */
 
 /* Look up only the first sector of an actual write, even when most of the
  * card's pieces are clean. Physical sectors can be in any order. */

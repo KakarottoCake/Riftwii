@@ -306,6 +306,50 @@ missing (the launch fails with the add-on sentence and the log line
 back), and the arena check of stage (a) for each (`is the heap's again`).
 Only a Wii shows the timing, the SD card's hand-over and the d2x cases.
 
+## The gcnet plugin
+
+GameCube netplay lives in its own plugin, `gcnet`, built from the same
+`plugins/gamecube/` sources as `gamecube` with `-DGC_NETPLAY=1`
+(`Makefile.plugin`). Keeping netplay in the main `gamecube` plugin pushed
+it to 388,928 bytes (release) / 391,584 bytes (TEST) of the 384 KiB
+(393,216-byte) MEM2 arena, leaving no room for per-game netplay fixes.
+
+`wii/launch/gcplugin.cpp` chooses the plugin at launch time: it loads
+`gcnet` when netplay is active (`NetplayArmed` / `NetplayFileUsable` and
+`sd:/riftwii/netplay.txt`), and `gamecube` for every other GameCube
+launch, logging which add-on was chosen as a plain sentence.
+
+- **`gamecube` (`GC_NETPLAY=0`):** everything GameCube games use except
+  netplay. Omits `gcnetsearch.cpp`, the netplay hooks and card sync in
+  `gcnative.cpp`, and `gc_netplay.o` / netplay runtime paths in
+  `riftwii_gc.{zst}` and `riftwii_gc_rvz.{zst}`. Refuses any request with
+  a netplay role set.
+- **`gcnet` (`GC_NETPLAY=1`):** GameCube netplay (`gcnetsearch.cpp`,
+  netplay patching and card sync, `riftwii_gc_net.zst` and
+  `riftwii_gc_net_rvz.zst` with `gc_netplay.o`). To leave room in the
+  arena, it omits features that a netplay launch cannot use and already
+  refuses: Broadband Adapter LAN play (`gclan.cpp`, `gc_bba.c`,
+  `gc_bbanet.c`, `gc_bbadhcp.c`), Triforce arcade (`gctriforce.cpp`,
+  `gc_tri.c`), real and external memory cards (`real_*` in `gc_card.c`),
+  and TGC bonus discs / multi-program switching (`gctgc.cpp`,
+  `gcprograms.cpp`). Asking for any of them during netplay fails cleanly
+  before the game starts, never half patched.
+
+Measured sizes against the single-plugin baseline (arena limit 393,216 bytes):
+
+| Plugin | Build | File (`.rwp`) | Image | `.bss` | Relocs | Arena used | Arena free |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gamecube` (before) | Release | 415,164 | 388,192 | 720 | 2,237 | 388,928 | 4,288 |
+| `gamecube` (before) | TEST | 417,940 | 390,848 | 720 | 2,247 | 391,584 | 1,632 |
+| `gamecube` (after) | Release | 380,900 | 354,624 | 720 | 2,179 | 355,360 | 37,856 |
+| `gamecube` (after) | TEST | 383,948 | 357,600 | 720 | 2,185 | 358,336 | 34,880 |
+| `gcnet` (after) | Release | 335,964 | 313,024 | 720 | 1,901 | 313,760 | 79,456 |
+| `gcnet` (after) | TEST | 338,708 | 315,744 | 720 | 1,903 | 316,480 | 76,736 |
+
+`tools/make_release_zip.py` and `tools/make_update_pack.py` require
+`gcnet` alongside `gamecube`, and CI tracks `gcnet.rwp` in
+`tools/size_report.py`.
+
 ## The ctgpr plugin
 
 The native CTGP-R launch ([CTGPR.md](CTGPR.md)) builds its plan in the
@@ -662,6 +706,40 @@ count it allocates for is capped by the list's rules.
 | Out of the DOL | `Makefile.wii`: `src/net/applist.cpp` and `src/net/appcatalog.cpp` in `EXCLUDES` |
 | Its text | `tr("...")` in `plugins/appstore/`, translated through `translate`; `tools/lang_source.py` checks them with the menu's |
 | Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it beside `gamecube`, `ctgpr` and `pads` |
+
+## The netplay plugin
+
+The Netplay rooms (docs/NETPLAY.md, "Playing from the menu") are a plugin
+with a screen of its own, built like the appstore one. Its `launch` takes
+`rwp_netplay_request` (`include/riftwii/plugin_netplay.h`: the game, its
+title, revision and kind, the build, the console's nickname and the mods
+fingerprint) and sets `start` when the room started the game. The menu
+(`OpenNetplay` in `wii/menu/rift_menu.cpp`) then calls
+`plugin::ShutdownAll` and, on a start, arms `netplay.txt` for that launch
+(`wii/launch/netplayarm.cpp`).
+
+It adds a network group at the table's end (check
+`RWP_HOST_HAS(host, milliseconds)`):
+
+| Entries | What they do |
+| --- | --- |
+| `udp_open`, `udp_close`, `udp_send`, `udp_receive`, `udp_broadcast` | A non-blocking UDP socket on a port; broadcast finds rooms on the home network |
+| `net_local_ip` | This console's address, for the room card |
+| `port_open_upnp`, `port_close_upnp` | Ask the router to open the room's port only while an open plugin socket is bound to it; opening returns a ticket that closing or detaching must present |
+| `milliseconds` | A clock for pings, timeouts and the start countdown |
+
+The room messages (hello, welcome, refusal, roster, ping, start and its
+acknowledgement) are `src/net/netlobby.cpp`, host-tested in
+`tests/netlobby_tests.cpp`; the file the room writes goes through
+`src/net/netplayconfig.cpp`, the one reader and writer of `netplay.txt`
+(`tests/netplayconfig_tests.cpp`).
+
+| Piece | Where |
+| --- | --- |
+| The plugin | `plugins/netplay/`: `session.cpp` (the sockets, the room's messages, saving `netplay.txt`), `netmenu.cpp` (the pages) |
+| Its own copies | `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp` (`Makefile.plugin`'s `netplay_SRC`; in `Makefile.wii`'s `EXCLUDES`) |
+| The host side | The network entries in `wii/core/plugins.cpp` |
+| Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it with the others |
 
 ## 1. Goals and non-goals
 

@@ -16,6 +16,7 @@
 #include "riftwii/fst.hpp"
 #include "riftwii/gameconfig.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
@@ -187,6 +188,12 @@ struct BootOptions {
     // RiftWii's into the game (no runtime, packs, codes, online server,
     // in-game extras or Return to RiftWii): CTGP-R hooks the same places.
     std::shared_ptr<const CtgpLaunchPlan> ctgpr;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices compiled (net_pack_add) and the patched files' fingerprint
+    // (CompiledMod::files_print). boot_game adds the codes and the memory
+    // patches.
+    NetPackList netplay_packs;
+    std::uint32_t netplay_files = 2166136261u;
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged

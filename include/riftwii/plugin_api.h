@@ -363,8 +363,9 @@ typedef struct rwp_host {
      * changes, `typed(text, ...)` fills `line` (shown beside the entry:
      * "12 apps"), `matches` (names shown above the keys, one a line) and
      * `next` (the characters that still lead somewhere, the other keys
-     * dimmed; empty for all). 1 when the player confirmed, 0 when they
-     * backed out. */
+     * dimmed; empty when none does). With no `typed`, every key works (a
+     * plain entry, such as an address). 1 when the player confirmed, 0
+     * when they backed out. */
     int32_t (*ask_search)(char* text, uint32_t bytes,
                           void (*typed)(const char* text, char* line, uint32_t line_bytes, char* matches,
                                         uint32_t matches_bytes, char* next, uint32_t next_bytes, void* arg),
@@ -426,6 +427,22 @@ typedef struct rwp_host {
      * an fd ios_open gave: 0 or IOS's negative error. For a launch that
      * fails after opening one, so the menu isn't left holding it. */
     int32_t (*ios_close)(int32_t fd);
+
+    /* Lobby endpoints are in host order. Receive never waits. The router
+     * calls block: run them on the network thread, not in screen_frame. */
+    int32_t (*udp_open)(uint16_t port);
+    void (*udp_close)(int32_t socket);
+    int32_t (*udp_send)(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes);
+    int32_t (*udp_receive)(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity);
+    int32_t (*udp_broadcast)(int32_t socket, uint16_t port, const void* data, uint32_t bytes);
+    uint32_t (*net_local_ip)(void);
+    /* port_open_upnp asks the router to forward `port` only while the plugin
+     * has an open UDP socket bound to it, and returns a ticket for the
+     * mapping (0 when none opened). port_close_upnp closes (handoff 0) or
+     * detaches (handoff nonzero) only the mapping opened with that ticket. */
+    uint32_t (*port_open_upnp)(uint16_t port, char* external, uint32_t capacity);
+    void (*port_close_upnp)(uint32_t ticket, uint32_t handoff);
+    uint32_t (*milliseconds)(void);
 } rwp_host;
 
 /* What a plugin gives RiftWii: a constant table in its image, found by

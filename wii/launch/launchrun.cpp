@@ -4,6 +4,8 @@
 #include "launchsession.hpp"
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
+#include "netplayarm.hpp"
+#include "wiinethook.hpp"
 #include "progress.hpp"
 #include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
@@ -51,6 +53,35 @@
 #include "wfsdrive.hpp"
 
 namespace riftwii::wii {
+
+// A Wii netplay launch (sd:/riftwii/netplay.txt): every console plays on
+// the host's save (boot.cpp's netplay save steps), which the host reads and
+// a guest's folder gets during the setup, after d2x's NAND emulation would
+// have started. So d2x keeps no save for netplay, and only a host sharing
+// its own save reads this console's.
+struct NetplaySaveUse {
+    std::uint8_t role = 0;  // 1 host, 2 guest, 3 watcher; 0 for no netplay
+    bool fresh = false;     // the room's Save: Fresh (no console's save)
+    bool any() const { return role != 0; }
+    bool reads_own() const { return role == 1 && !fresh; }
+};
+
+// Reading the file uses up the room's arm (netplayarm.hpp), so it is armed
+// again for boot_game's own read; a launch the room didn't arm is no netplay.
+static NetplaySaveUse NetplaySaves() {
+    NetplaySaveUse use;
+    if (!NetplayArmed()) return use;
+    WiinetConfig cfg;
+    std::string error;
+    const bool read = read_wiinet_config(cfg, error);
+    ArmNetplay();
+    if (read && cfg.enabled) {
+        use.role = cfg.role;
+        use.fresh = cfg.fresh_save;
+    }
+    return use;
+}
+
 namespace {
 
 std::string basename_of(const std::string& disc_path);
@@ -248,6 +279,7 @@ bool Session::ensure_probe(std::string& error) {
     const bool storage_goes =
         source.kind != LaunchSource::Kind::Disc || (usb_packs && MenuCiosSlot() == 0) || plugins_off_sd;
     if (storage_goes && !pads_plugin) pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
+    const NetplaySaveUse netplay = NetplaySaves();
     if (source.kind != LaunchSource::Kind::Disc) {
         bool active = false;
         // Saves on the SD card kept by d2x (wii/storage/d2xsave.hpp): the
@@ -255,12 +287,22 @@ bool Session::ensure_probe(std::string& error) {
         // for an RVZ on the card (RiftWii reads it from the card while
         // the game runs) or a game whose title ID is not known.
         bool d2x_ready = false;
-        // Dolphin's own IOS has no d2x to keep a folder on the USB drive.
-        if (own_saves_on_usb && running_in_dolphin()) {
+        if (netplay.any() && !own_saves_dir.empty()) {
+            // A guest's or watcher's own save, and a Fresh host's, isn't
+            // used; a host sharing its save must be able to read it.
+            if (netplay.reads_own() && own_saves_on_usb) {
+                error = "Saves: netplay can't share a save kept on the USB drive. Pick another Saves choice for the "
+                        "game.";
+                return false;
+            }
+            logf("Saves: RiftWii's own save code, not d2x's NAND emulation: %s\n",
+                 netplay.reads_own() ? "netplay shares this save during its setup, after d2x would have started"
+                                     : "netplay plays on a throwaway save on the SD card, not this console's");
+        } else if (own_saves_on_usb && running_in_dolphin()) {
+            // Dolphin's own IOS has no d2x to keep a folder on the USB drive.
             error = "Saves: the emulated NAND on the USB drive needs d2x's NAND emulation, which Dolphin does not have";
             return false;
-        }
-        if (!own_saves_dir.empty() && !running_in_dolphin()) {
+        } else if (!own_saves_dir.empty() && !running_in_dolphin()) {
             std::string why;
             if (source.game.title_id == 0) why = "the game's title ID is not known";
             // On the USB drive (#487) the SD card stays RiftWii's: packs,
@@ -386,7 +428,7 @@ bool Session::ensure_probe(std::string& error) {
     } else {
         // A disc's saves go through RiftWii's own save code, which keeps
         // them on the SD card only (#487).
-        if (own_saves_on_usb) {
+        if (own_saves_on_usb && (!netplay.any() || netplay.reads_own())) {
             error = "Saves: the emulated NAND on the USB drive is for games started from the SD card or the USB drive; "
                     "choose another save location on this disc's page";
             return false;
@@ -625,6 +667,8 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.savegame_clone = xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
+    options.netplay_packs = std::move(mod.netplay_packs);
+    options.netplay_files = mod.files_print;
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
@@ -898,6 +942,8 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.savegame_dir=dir; options.savegame_clone=xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
+    options.netplay_packs = std::move(mod.netplay_packs);
+    options.netplay_files = mod.files_print;
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
