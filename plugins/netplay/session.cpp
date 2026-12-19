@@ -461,9 +461,12 @@ void Session::leave(bool launch) {
         } else if (host().background_start(unmap_port, this) == 0) {
             wait();
         } else {
-            // No background job free: remove the router's rule here rather
-            // than keep its ticket, which would refuse the next room's.
-            unmap_port(this);
+            // No background job could start: let the ticket go without
+            // asking the router (that would stall the menu on its HTTP
+            // requests), so the next room's mapping isn't refused. The
+            // router's rule stays until it lapses or the next mapping.
+            host().port_close_upnp(map_ticket, 1);
+            map_ticket = 0;
         }
         mapped = false;
     }
