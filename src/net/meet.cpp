@@ -172,6 +172,11 @@ bool is_private_ipv4(std::uint32_t ip) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
 }
 
+bool usable_public(const Addr& addr) {
+    const std::uint32_t first = addr.ip >> 24;
+    return addr.port != 0 && first != 0 && first != 127 && first < 224;
+}
+
 std::string log_ip(std::uint32_t ip) {
     return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFFu) + ".x.x";
 }
@@ -373,6 +378,8 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     token_ = m.token;
     member_id_ = m.member_id;
     public_ = m.pub;
+    max_players_ = m.kind == kCreated ? m.max_players : 0;
+    opened_path_count_ = 0;
     // The server's interval, kept to something sane whatever it says.
     std::uint32_t every_s = m.keepalive_s;
     if (every_s == 0) every_s = 10;
@@ -430,10 +437,13 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     }
     if (gone_.test(in.id)) return;
     if (in.pair == Secret{}) return;  // a live entry always has its pair's secret
+    // Never this Wii itself, nor an address nothing should be sent to.
+    if (!usable_public(in.pub) || in.pub == public_) return;
     PeerEntry entry = in;
     // A member's local address is its own claim: punched only behind the
     // same public address, only if private and with a port.
-    if ((entry.flags & kPeerSameNat) == 0 || !is_private_ipv4(entry.local.ip) || entry.local.port == 0)
+    if ((entry.flags & kPeerSameNat) == 0 || !is_private_ipv4(entry.local.ip) || entry.local.port == 0 ||
+        entry.local.ip == request_.local.ip)
         entry.local = Addr{};
     if (Member* known = find_mutable(entry.id)) {
         const bool moved = known->entry.pub != entry.pub || known->entry.local != entry.local;
@@ -476,7 +486,6 @@ void Client::on_peer(const Message& m, std::uint32_t now_ms) {
 }
 
 void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, Sink& sink) {
-    (void)now_ms;
     if (m.code != code_) return;
     Member* member = find_mutable(m.member_id);
     if (member == nullptr || m.pair != member->entry.pair) return;
@@ -496,6 +505,9 @@ void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, 
         member->gave_up = false;
         member->path = from;
         opened_.set(member->entry.id);
+        last_open_ms_ = now_ms;
+        if (opened_path_count_ < opened_paths_.size())
+            opened_paths_[opened_path_count_++] = OpenedPath{member->entry.id, from, member->entry.pair};
     }
 }
 

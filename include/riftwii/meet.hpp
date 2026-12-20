@@ -92,6 +92,11 @@ std::string format_room_code(const Code& code);
 // 10/8, 172.16/12, 192.168/16 or 169.254/16: the only local addresses the
 // server passes on, and the only ones a console punches.
 bool is_private_ipv4(std::uint32_t ip);
+// An address a console may send to as a member's public one: not
+// 0.0.0.0, loopback, multicast, reserved or broadcast (224/3), and with a
+// port. A hostile server could otherwise aim Punches, and the game's
+// traffic, at this Wii itself or at nowhere.
+bool usable_public(const Addr& addr);
 // "203.0.x.x": the first two numbers only, as RiftWii's logs show addresses.
 std::string log_ip(std::uint32_t ip);
 
@@ -166,6 +171,14 @@ inline constexpr std::uint32_t kRequestGiveUpMs = 6000;  // the server is down o
 inline constexpr std::uint32_t kPunchEveryMs = 100;
 inline constexpr std::uint32_t kPunchForMs = 5000;
 
+// A path that opened, kept after its member leaves the room (a joiner
+// leaves as its game starts): the host's launch sends to it once more.
+struct OpenedPath {
+    std::uint8_t id = 0;
+    Addr path{};
+    Secret pair{};
+};
+
 // One other member of the room, as this console sees it.
 struct Member {
     PeerEntry entry{};
@@ -214,6 +227,15 @@ public:
     std::size_t connected_count() const { return opened_.count(); }
     // Members that never answered a Punch and are still in the room.
     std::size_t unreachable_count() const;
+    // Seats in the room as the server gave them (Created).
+    std::uint8_t max_players() const { return max_players_; }
+    std::size_t opened_path_count() const { return opened_path_count_; }
+    const OpenedPath& opened_path(std::size_t i) const { return opened_paths_[i]; }
+    // Whether a path opened less than `ms` ago: PROTOCOL.md asks a console
+    // to keep answering Punch for 2 s after that before it hands over.
+    bool opened_within(std::uint32_t now_ms, std::uint32_t ms) const {
+        return opened_path_count_ != 0 && now_ms - last_open_ms_ < ms;
+    }
 
 private:
     void send_request(std::uint32_t now_ms, Sink& sink);
@@ -252,6 +274,10 @@ private:
     std::bitset<256> opened_;  // ids whose path opened
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
+    std::uint8_t max_players_ = 0;
+    std::array<OpenedPath, kMaxPeers> opened_paths_{};
+    std::size_t opened_path_count_ = 0;
+    std::uint32_t last_open_ms_ = 0;
 };
 
 }  // namespace riftwii::meet

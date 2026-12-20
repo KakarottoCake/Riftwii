@@ -194,6 +194,16 @@ void TestCodes() {
     EXPECT_FALSE(is_private_ipv4(ip4(8, 8, 8, 8)));
     EXPECT_FALSE(is_private_ipv4(ip4(100, 64, 0, 1)));  // carrier-grade NAT space is not a LAN
     EXPECT_EQ(log_ip(ip4(203, 0, 113, 5)), std::string("203.0.x.x"));
+
+    EXPECT_TRUE(usable_public(Addr{ip4(203, 0, 113, 5), 53780}));
+    EXPECT_TRUE(usable_public(Addr{ip4(192, 168, 1, 2), 53780}));  // a server on the same LAN sees private ones
+    EXPECT_FALSE(usable_public(Addr{ip4(203, 0, 113, 5), 0}));
+    EXPECT_FALSE(usable_public(Addr{0, 53780}));
+    EXPECT_FALSE(usable_public(Addr{ip4(0, 1, 2, 3), 53780}));
+    EXPECT_FALSE(usable_public(Addr{ip4(127, 0, 0, 1), 53780}));
+    EXPECT_FALSE(usable_public(Addr{ip4(224, 0, 0, 1), 53780}));
+    EXPECT_FALSE(usable_public(Addr{ip4(240, 0, 0, 1), 53780}));
+    EXPECT_FALSE(usable_public(Addr{0xFFFFFFFFu, 53780}));
 }
 
 void TestDecodeReference() {
@@ -391,6 +401,10 @@ void TestJoinFlow() {
     EXPECT_TRUE(c.find(0)->open);
     EXPECT_TRUE(c.find(0)->path == kHostPublic);
     EXPECT_EQ(c.connected_count(), 1u);
+    EXPECT_EQ(c.opened_path_count(), 1u);
+    EXPECT_TRUE(c.opened_path(0).path == kHostPublic);
+    EXPECT_TRUE(c.opened_within(1160 + 1999, 2000));
+    EXPECT_FALSE(c.opened_within(1160 + 2000, 2000));
 
     // Peer 2 punches us from its LAN address: answered there, and open.
     Datagram from2;
@@ -454,6 +468,8 @@ void TestHostRoster() {
     EXPECT_TRUE(c.state() == Client::State::in_room);
     EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
     EXPECT_EQ(c.member_count(), 0u);
+    EXPECT_EQ(c.max_players(), 8);
+    EXPECT_FALSE(c.opened_within(10, 2000));
 
     // A Room list at generation 5: the Joined vector's list as a Room. Its
     // host entry is this console itself and is skipped; member 2 is added.
@@ -535,6 +551,40 @@ void TestHostileLocal() {
     EXPECT_TRUE(sink.count_to(kPeer2Public, kPunch) <= 51u);
 }
 
+// Entries whose public address is nowhere, loopback, broadcast or this
+// Wii's own are dropped: nothing is ever sent there.
+void TestHostilePublic() {
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART42QX", code));
+    const std::uint8_t bad[][6] = {
+        {0, 0, 0, 0, 0xD2, 0x14},          // 0.0.0.0:53780
+        {127, 0, 0, 1, 0xD2, 0x14},        // loopback
+        {255, 255, 255, 255, 0xD2, 0x14},  // broadcast
+        {198, 51, 100, 9, 0, 0},           // port 0
+        {198, 51, 100, 7, 0x9C, 0x42},     // this Wii's own public address (40002)
+    };
+    for (const auto& addr : bad) {
+        ListSink sink;
+        Client c(kServer, lan_request(), test_nonce());
+        c.join(code, 0, sink);
+        Bytes joined = bytes_of(vec::kJoined);
+        std::memcpy(joined.data() + 70, addr, 6);  // member 2's public address
+        feed(c, joined, kServer, 10, sink);
+        EXPECT_TRUE(c.state() == Client::State::in_room);
+        EXPECT_TRUE(c.find(0) != nullptr);
+        EXPECT_TRUE(c.find(2) == nullptr);
+    }
+    // A same-NAT local hint that is this Wii's own LAN address is dropped.
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    c.join(code, 0, sink);
+    Bytes joined = bytes_of(vec::kJoined);
+    const std::uint8_t own_lan[4] = {192, 168, 1, 30};
+    std::memcpy(joined.data() + 76, own_lan, 4);
+    feed(c, joined, kServer, 10, sink);
+    EXPECT_TRUE(c.find(2) != nullptr && c.find(2)->entry.local == Addr{});
+}
+
 }  // namespace
 
 int main() {
@@ -546,6 +596,7 @@ int main() {
     TestRefusedAndSilent();
     TestHostRoster();
     TestHostileLocal();
+    TestHostilePublic();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
