@@ -37,7 +37,11 @@ SettingsRead each_line(const std::string& path, Take take, std::string& error) {
     if (file == nullptr) {
         // No file, a parent that is not a folder, or no such drive (a usb:
         // path with no drive mounted): all mean there is no file to read.
-        if (errno == ENOENT || errno == ENOTDIR || errno == ENODEV) return SettingsRead::Missing;
+        // devkitPPC's file layer reports a drive name it doesn't know as
+        // ENOSYS, not ENODEV: Home reads these settings before it looks at
+        // the USB drive, so without ENOSYS players with WADs on the SD
+        // card and no settings file there saw them left out (tester, 2612-970).
+        if (errno == ENOENT || errno == ENOTDIR || errno == ENODEV || errno == ENOSYS) return SettingsRead::Missing;
         error = "the other loader's settings file could not be opened";
         return SettingsRead::Unreadable;
     }
