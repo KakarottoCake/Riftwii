@@ -309,7 +309,6 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
     uint32_t prev_cl = 0u;
     int32_t dx = 0, dy = 0, dz = 0;
     uint32_t mag2, mag256, spd2, spd256;
-    uint32_t hxy2, hxy256;
 
     if (kpad_status == 0 || kpad_status_bytes < WNET_KPAD_EX_END) {
         if (out_err != 0) *out_err = -1;
@@ -353,24 +352,20 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
     wnet_put_be32(kpad_status + WNET_KPAD_POS_X, wnet_dequantize_pos(cur->pos_x));
     wnet_put_be32(kpad_status + WNET_KPAD_POS_Y, wnet_dequantize_pos(cur->pos_y));
 
-    /* Deterministic horizon (x, y) & vertical (x, y) from quantized acceleration. */
-    hxy2 = (uint32_t)((int32_t)cur->acc_x * cur->acc_x + (int32_t)cur->acc_y * cur->acc_y);
-    hxy256 = wnet_isqrt32(hxy2 * 64u);
-    if (hxy256 > 0u) {
-        const int32_t hx = (-(int32_t)cur->acc_x * 2048) / (int32_t)hxy256;
-        const int32_t hy = (-(int32_t)cur->acc_y * 2048) / (int32_t)hxy256;
-        wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(hy, 256u));
-        wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(-hx, 256u));
-    } else {
-        wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_X, WNET_FLOAT_ONE);
-        wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_Y, 0u);
-    }
+    /* Horizon and distance describe the sensor bar, not gravity. We send
+     * pointer position only, so use KPAD's no-bar defaults (SMNE01). */
+    wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_X, WNET_FLOAT_ONE);
+    wnet_put_be32(kpad_status + WNET_KPAD_DIST, WNET_FLOAT_ONE);
 
     if (mag256 > 0u) {
-        const int32_t vx = ((int32_t)cur->acc_z * 2048) / (int32_t)mag256;
-        const int32_t vy = (-(int32_t)cur->acc_y * 2048) / (int32_t)mag256;
-        wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_X, wnet_fixed_to_float_bits(vy, 256u));
-        wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_Y, wnet_fixed_to_float_bits(vx, 256u));
+        /* KPAD's settled pitch uses the whole XY projection, even when
+         * rolled onto an edge. Raising the remote's nose gives negative Y. */
+        const uint32_t planar2 = mag2 - (uint32_t)((int32_t)cur->acc_z * cur->acc_z);
+        const uint32_t planar256 = wnet_isqrt32(planar2 * 64u);
+        const int32_t vertical_x = (int32_t)(planar256 * 256u / mag256);
+        const int32_t vertical_y = -(int32_t)cur->acc_z * 2048 / (int32_t)mag256;
+        wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_X, wnet_fixed_to_float_bits(vertical_x, 256u));
+        wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_Y, wnet_fixed_to_float_bits(vertical_y, 256u));
     } else {
         wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_X, WNET_FLOAT_ONE);
         wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_Y, 0u);

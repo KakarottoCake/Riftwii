@@ -262,6 +262,43 @@ void test_quantization() {
     assert(wnet_quantize_trig(float_bits(-0.5f)) == 0);
 }
 
+void test_kpad_tilt() {
+    // Settled SMNE01 readings without a sensor bar, rounded to the wire's 1/32 g.
+    struct Pose {
+        int8_t acc_x, acc_y, acc_z;
+        float magnitude, vertical_x, vertical_y;
+    };
+    const Pose poses[] = {
+        {0, -32, 0, 1.0f, 1.0f, 0.0f},
+        {-32, 0, 0, 1.0f, 1.0f, 0.0f},
+        {32, 0, 0, 1.0f, 1.0f, 0.0f},
+        {0, -28, 13, 0.9724f, 0.9097f, -0.4153f},
+        {0, -28, -13, 0.9724f, 0.9097f, 0.4153f},
+        {-10, -26, 13, 0.9540f, 0.9060f, -0.4233f},
+        {0, 0, 32, 1.0f, 0.0f, -1.0f},
+        {0, 0, -32, 1.0f, 0.0f, 1.0f},
+        {0, 0, 0, 0.0f, 1.0f, 0.0f},
+    };
+    for (uint32_t size : {132u, WNET_KPAD_2006_BYTES, 176u, 192u}) {
+        for (const Pose& pose : poses) {
+            wnet_seat_input input{};
+            input.acc_x = pose.acc_x;
+            input.acc_y = pose.acc_y;
+            input.acc_z = pose.acc_z;
+            uint8_t status[192];
+            assert(wnet_input_to_kpad(&input, &input, status, size, nullptr) == 1);
+            const auto field = [&](uint32_t offset) { return bits_float(wnet_be32(status + offset)); };
+            assert(std::fabs(field(WNET_KPAD_ACC_VALUE) - pose.magnitude) < 0.016f);
+            assert(field(WNET_KPAD_ACC_SPEED) == 0.0f);
+            assert(field(WNET_KPAD_HORIZON_X) == 1.0f);
+            assert(field(WNET_KPAD_HORIZON_Y) == 0.0f);
+            assert(field(WNET_KPAD_DIST) == 1.0f);
+            assert(std::fabs(field(WNET_KPAD_VERTICAL_X) - pose.vertical_x) < 0.016f);
+            assert(std::fabs(field(WNET_KPAD_VERTICAL_Y) - pose.vertical_y) < 0.016f);
+        }
+    }
+}
+
 void test_kpad_roundtrip_symmetry() {
     uint8_t raw[176];
     std::memset(raw, 0, sizeof(raw));
@@ -1055,6 +1092,7 @@ int main() {
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();
+    test_kpad_tilt();
     test_kpad_roundtrip_symmetry();
     test_kpad_2006_layout();
     test_seat_map();

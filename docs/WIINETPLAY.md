@@ -116,7 +116,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
 - **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
   - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
   - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`
-  - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`); `acc_value`, `acc_speed`, `horizon`, `acc_vertical` derived identically on both consoles from the quantized vector
+  - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`); `acc_value`, `acc_speed` and `acc_vertical` derived identically on both consoles from the quantized vector, with the formulas checked against New Super Mario Bros. Wii's own KPAD in Dolphin (`acc_vertical` is the length of the X-Y part over the whole vector, and minus Z over the whole vector, so raising the remote's nose gives a negative Y; a sign the other way inverted tilt, as two testers found on 2612-970). `horizon` and `dist` come from the sensor bar, not gravity, so they get KPAD's no-bar values (1, 0) and 1
   - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
   - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
 
