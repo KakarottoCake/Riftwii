@@ -335,8 +335,12 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `src/net/gclan.cpp` (host-tested in `tests/gclan_tests.cpp`) and
     resolved before launch in `wii/launch/gcplugin.cpp` using
     `ResolveServer` / `net_gethostbyname` (never inside the game).
-    "Host" shows a pre-launch screen with this Wii's home IP and port
-    `53780` forwarding instructions (never fetches public IP online). Both
+    "Join" also takes a room code (Stage 5). "Host" shows a pre-launch
+    room screen with a room code from the meeting server and how many
+    friends are ready; the port `53780` forwarding instructions with this
+    Wii's home IP are the fallback, shown when there is no room or a friend
+    can't connect directly. Asking for a room means the meeting server sees
+    the host's public address (RiftWii itself still never looks it up). Both
     Wi-Fi and USB Ethernet go through the same IOS `/dev/net/ip/top`
     driver. In `TEST=1` builds, `sd:/riftwii/gc/test/bba` still
     overrides the setting (`port`, `peer`, `mac`); release builds ignore
@@ -473,20 +477,33 @@ hardware before adding a TCP/UDP gateway behind the exact same
   connect without router port forwarding. Part 1 (#794): Host over the
   internet gets a room code from `meet.riftwii.com` and Join takes the
   code (client in `src/net/meet.cpp`, Wii side in
-  `wii/online/meetsession.cpp`). A code join trusts the meeting server's
-  introduction of the host's address (the pair secret only proves the
-  Punch came from the member the server named); typing the host's address
-  is the path that trusts no server. Nothing is encrypted: the room token
-  and the pair secret can be read by anyone on the network path. The
-  token only lets its holder send Keepalive and Leave for that member
-  (a host's Leave closes the room). A Punch with a spoofed source can only
-  make a console send its small Punch replies to that address, and a
-  console drops any Punch without the matching pair secret. A later server
-  idea: a separate leave token, so the keepalive token alone can't close
-  a room. The code is kept in the same setting
-  as an address (`gc_lan_host`): a build older than this one reads a saved
-  code as a host name, which fails its lookup and says so, and does
-  nothing else.
+  `wii/online/meetsession.cpp`).
+  - **Trust:** a code join trusts the meeting server's introduction of the
+    host's address. A join by address doesn't use the meeting server at
+    all; a host name still goes through DNS (`ResolveServer`), so only a
+    typed IP address trusts no server.
+  - **Nothing is encrypted:** the room token and the pair secret can be
+    read by anyone on the network path. The token only lets its holder
+    send Keepalive and Leave for that member (a host's Leave closes the
+    room). Someone on the path who has read the pair secret can send a
+    Punch with a spoofed source: the client then marks that path open, and
+    the join may treat it as the host's and start with it. Without the
+    secret, a spoofed Punch can only make a console send its small Punch
+    replies to that address, and a Punch without the matching secret is
+    dropped. A later server idea: a separate leave token, so the
+    keepalive token alone can't close a room.
+  - **Older builds:** the code is kept in the same setting as an address
+    (`gc_lan_host`). A build older than this one reads a saved code such
+    as `M3GB-3AUC` as a host name; if a DNS server answers for it, that
+    build would join whatever address came back. Before joining on an
+    older build, replace a saved code with the host's address.
+  - **What the menu does:** choosing "Host over the internet" contacts
+    `meet.riftwii.com` (the game's ID and revision, and this Wii's address)
+    as soon as the room screen opens, before Start or Cancel; that is the
+    design Ishtar asked for. A joiner's meeting-server address comes from
+    the menu's lookup before the launch, so a headless or autorun launch
+    with a saved code can't join: use the host's address there, or launch
+    through the menu.
 - **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
