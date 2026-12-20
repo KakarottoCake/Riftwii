@@ -168,6 +168,12 @@ void forget_host_paths() {
 // Counts host rooms: only the paths of the latest one are ever used, so a
 // launch never sends to an earlier room's friends.
 std::uint32_t g_host_attempt = 0;
+// When the last host attempt was backed out of while its Create had no reply
+// yet (0: none). A reply to it can still arrive on the next attempt's socket
+// (same port), and Created names neither the attempt nor the room's public
+// flag, so the next Create waits kStaleReplyQuietMs and drops what has queued.
+std::uint32_t g_unanswered_create_ms = 0;
+constexpr std::uint32_t kStaleReplyQuietMs = 3000;
 
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
@@ -358,14 +364,44 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     open_failed_ = false;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
+    server_ip_ = server.ip;
+    create_pending_ = false;
+    if (g_unanswered_create_ms != 0) {
+        const std::uint32_t ready = g_unanswered_create_ms + kStaleReplyQuietMs;
+        if (static_cast<std::int32_t>(now_ms() - ready) < 0) {
+            // Status shows "Getting a room code..." until Pump sends the Create.
+            create_after_ms_ = ready;
+            create_pending_ = true;
+            logf("Meeting server: the last room request had no answer yet, so this one waits a few seconds.\n");
+            return true;
+        }
+    }
+    StartCreate();
+    return true;
+}
+
+// Sends the Create, after throwing away what already waits on the socket: a
+// late reply to an earlier attempt must not be taken for this room's.
+void MeetHostRoom::StartCreate() {
+    std::uint8_t buf[meet::kMaxDatagram + 1];
+    for (int i = 0; i < 64; ++i) {
+        sockaddr_in from{};
+        socklen_t from_len = sizeof(from);
+        if (net_recvfrom(sock_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len) <= 0) break;
+    }
+    create_pending_ = false;
+    g_unanswered_create_ms = 0;
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
-    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server.ip).c_str());
-    return true;
+    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server_ip_).c_str());
 }
 
 void MeetHostRoom::Pump() {
     if (sock_ < 0 || !client_) return;
+    if (create_pending_) {
+        if (static_cast<std::int32_t>(now_ms() - create_after_ms_) < 0) return;
+        StartCreate();
+    }
     pump_socket(sock_, *client_);
     const meet::Client& c = *client_;
     if (c.state() != logged_state_) {
@@ -459,6 +495,8 @@ void MeetHostRoom::Close() {
 void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
+            // A Create sent and not answered yet: its reply may still come.
+            if (client_->state() == meet::Client::State::asking) g_unanswered_create_ms = now_ms() | 1u;
             SocketSink sink(sock_);
             client_->leave(sink);
         }

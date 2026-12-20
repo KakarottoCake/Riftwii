@@ -19110,6 +19110,15 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						game = beforePress;
 						logf("Game settings: %s reset not saved, options put back: %s\n", state.game_id.c_str(), error.c_str());
 						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					} else if (ref.what == RowRef::What::GcLan || ref.what == RowRef::What::GcLanPublic) {
+						// Public must not look withdrawn while the card still keeps it (the next
+						// Host would list the room): put LAN play and Room back, and say so in a
+						// popup the row help cannot replace.
+						game.gc_lan = beforePress.gc_lan;
+						game.gc_lan_host = beforePress.gc_lan_host;
+						game.gc_lan_public = beforePress.gc_lan_public;
+						logf("Game settings: %s LAN play change not saved, put back: %s\n", state.game_id.c_str(), error.c_str());
+						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
 					} else {
 						say(error);
 					}

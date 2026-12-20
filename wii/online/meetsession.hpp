@@ -75,8 +75,12 @@ public:
 
 private:
     void Leave();
+    void StartCreate();
 
     std::int32_t sock_ = -1;
+    std::uint32_t server_ip_ = 0;
+    std::uint32_t create_after_ms_ = 0;
+    bool create_pending_ = false;  // Create not sent yet: an earlier attempt's reply may still be on its way
     std::uint32_t attempt_ = 0;  // which room this is (g_host_attempt)
     meet::PathSlot* table_ = nullptr;  // MEM2, every opened path by member id
     std::optional<meet::Client> client_;
