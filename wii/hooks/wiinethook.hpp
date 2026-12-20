@@ -75,6 +75,10 @@ struct WiinetHook {
     std::uint32_t wpad_can_stream = 0;
     std::uint32_t wpad_speaker_enabled = 0;
     bool speaker_routed = false;
+    // The speaker hooks' places in the code ledger (-1: none), linked so a
+    // code that writes over one takes all of them out (boot.cpp then turns
+    // the speaker off, as when they were never found).
+    int speaker_ledger[4] = {-1, -1, -1, -1};
 
     bool speaker_planned() const {
         return wpad_speaker_control != 0 && wpad_send_stream != 0 && wpad_can_stream != 0;

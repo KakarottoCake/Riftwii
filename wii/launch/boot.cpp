@@ -4574,7 +4574,32 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  "codes' run before the game; its hook is taken back out\n");
             code_ledger.mappings_needed_by_extras = mappings_without_translator;
         }
-        keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
+        const AfterCodes after_codes = keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
+        // Netplay's speaker hooks go in and out together (install_wiinet_hook).
+        // If a code wrote over one, they are all out now and the game would
+        // feed a guest's remote player 1's sounds again: the speaker goes off
+        // instead, as when the hooks were never found. Where the code wrote
+        // over WPADControlSpeaker itself, its word stays.
+        if (extras.wiinet.speaker_routed) {
+            bool all_ours = true;
+            for (const int index : extras.wiinet.speaker_ledger) {
+                if (index >= 0 && !after_codes.settled.ours(index)) all_ours = false;
+            }
+            const int control_index = extras.wiinet.speaker_ledger[0];
+            const bool control_rewritten =
+                control_index >= 0 && (after_codes.settled.rewritten & (std::uint64_t{1} << control_index)) != 0;
+            if (!all_ours) {
+                extras.wiinet.speaker_routed = false;
+                if (!control_rewritten) {
+                    const std::uint32_t control = extras.wiinet.wpad_speaker_control;
+                    store32(control, 0x4E800020u);  // blr: WPADControlSpeaker returns at once
+                    DCFlushRange(reinterpret_cast<void*>(control & ~31u), 32);
+                    ICInvalidateRange(reinterpret_cast<void*>(control & ~31u), 32);
+                }
+                logf("Wii netplay: a code changed a Wii Remote speaker function before the game, so the speaker "
+                     "is off for this game.\n");
+            }
+        }
     }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and

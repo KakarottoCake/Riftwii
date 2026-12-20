@@ -107,6 +107,10 @@ void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t 
                 logf("%s: The router refused to open UDP port %u because of a port rule (UPnP error %u).\n",
                      scope, port, result.upnp_error_code);
             }
+        } else if (result.upnp_outcome == gcrouter::AddOutcome::RetryPermanent) {
+            logf("%s: The router only opens ports for good, so RiftWii did not open UDP port %u: it would stay open "
+                 "after the game (UPnP error 725).\n",
+                 scope, port);
         } else if (result.upnp_error_code != 0) {
             logf("%s: The router rejected opening UDP port %u (UPnP error %u).\n",
                  scope, port, result.upnp_error_code);
@@ -195,14 +199,12 @@ bool PortMap::try_upnp(PortMapResult& result) {
     int status = 0;
     if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) return false;
     unsigned code = 0;
-    auto outcome = gcrouter::classify_add_reply(status, response, code);
-    if (outcome == gcrouter::AddOutcome::RetryPermanent) {
-        if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_, 0), response, status)) {
-            return false;
-        }
-        outcome = gcrouter::classify_add_reply(status, response, code);
-        if (outcome == gcrouter::AddOutcome::RetryPermanent) outcome = gcrouter::AddOutcome::Failed;
-    }
+    // A router that only takes forwards that never expire (UPnP error 725)
+    // gets none: the launch lets go of the forward (detach) so the game keeps
+    // it, and a permanent one would stay open to this address after the
+    // session, for whatever device has it next (CodeRabbit on #799). The
+    // player forwards the port by hand instead.
+    const auto outcome = gcrouter::classify_add_reply(status, response, code);
     if (outcome == gcrouter::AddOutcome::CheckExisting) {
         result.upnp_outcome = outcome;
         result.upnp_error_code = code;

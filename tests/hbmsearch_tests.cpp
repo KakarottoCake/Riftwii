@@ -2218,7 +2218,7 @@ std::uint32_t put_can_stream(Section& t, const CanStreamOpts& o) {
 
 std::uint32_t put_is_speaker_enabled(Section& t, std::uint32_t table_hi, std::int32_t table_lo,
                                      std::int32_t offset, bool add_compare = false, bool add_store = false,
-                                     bool return_wrong = false) {
+                                     bool return_wrong = false, bool overwrite_r3 = false) {
     const std::uint32_t addr = t.here();
     t.put(stwu_r1(16));
     t.put(kMflrR0);
@@ -2232,6 +2232,7 @@ std::uint32_t put_is_speaker_enabled(Section& t, std::uint32_t table_hi, std::in
     t.put(lwz(31, 31, offset));
     if (add_compare) t.put(cmpwi(31, 0));
     t.put(mr(3, return_wrong ? 4 : 31));
+    if (overwrite_r3) t.put(li(3, 0));  // returns 0, not the word it loaded
     t.put(lwz(31, 1, 12));
     t.put(lwz(0, 1, 20));
     t.put(0x7C0803A6u);  // mtlr r0
@@ -2376,16 +2377,17 @@ void TestWpadSpeakerFinders() {
     }
     {
         // WPADIsSpeakerEnabled near-misses: wrong offset, wrong table, compare,
-        // non-stack store, wrong return register, lr_saved_before_frame, duplicate.
+        // non-stack store, wrong return register, lr_saved_before_frame, the
+        // word put in r3 and then overwritten, duplicate.
         riftwii::WpadControlSpeaker ctrl;
         ctrl.address = 0x801E1E20u;
         ctrl.block_table = kTableAddr;
         ctrl.enabled_offset = 2108;
-        for (int kind = 0; kind < 6; ++kind) {
+        for (int kind = 0; kind < 7; ++kind) {
             Section t{0x801E1D00, {}};
             if (kind == 5) t.put(kMflrR0);
             put_is_speaker_enabled(t, 0x803Au, kind == 1 ? -7000 : -7376, kind == 0 ? 2104 : 2108,
-                                   kind == 2, kind == 3, kind == 4);
+                                   kind == 2, kind == 3, kind == 4, kind == 6);
             EXPECT_EQ(riftwii::find_wpad_is_speaker_enabled({t.range()}, ctrl), 0u);
         }
         Section t{0x801E1D00, {}};

@@ -870,8 +870,12 @@ GcRandomStir find_gc_random_stir(const std::vector<CodeRange>& text) {
         return 0;
     };
     // The stir calls rand() near its start (Soulcalibur II: its first block).
+    // The scan ends at the stir's return: a call after it is the next
+    // function's, and a helper that only moves the flag must not count as a
+    // stir, or the fallback would take out the call the wait depends on.
     auto stir_rand_word = [&](std::uint32_t stir) -> std::uint32_t {
         for (std::uint32_t at = stir; code.has(at) && at - stir < 0x100; at += 4) {
+            if (code.at(at) == 0x4E800020u) break;  // blr
             if (const std::uint32_t callee = bl_target(at, code.at(at)))
                 if (const std::uint32_t word = sdk_rand_word(callee)) return word;
         }

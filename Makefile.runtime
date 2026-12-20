@@ -856,10 +856,10 @@ $(WNETOUT):
 $(OUT)/netcrypt.o: runtime/netcrypt.c runtime/netcrypt.h | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h | $(WNETOUT)
+$(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h $(WNETSRC)/wnet_layout.h | $(WNETOUT)
 	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
 
-$(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h runtime/rtwnet.h | $(WNETOUT)
+$(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h $(WNETSRC)/wnet_layout.h runtime/rtwnet.h | $(WNETOUT)
 	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
 
 $(WNETOUT)/rtwnet.o: runtime/rtwnet.c runtime/rtwnet.h | $(WNETOUT)

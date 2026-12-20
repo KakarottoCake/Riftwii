@@ -1217,11 +1217,12 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
             if ((op == 36 || op == 37 || op == 38 || op == 39 || op == 44 || op == 45) && a != 1)
                 has_non_stack_store = true;
             bool load_hit = false;
+            bool r3_set_here = false;
             if ((op == 32 || op == 34 || op == 40) && block >= 0 && static_cast<int>(a) == block) {
                 if (op == 32 && simm(insn) == control.enabled_offset) {
                     loaded_enabled = true;
                     result_reg = static_cast<int>(d);
-                    if (d == 3) returned_enabled = true;
+                    if (d == 3) r3_set_here = true;
                     load_hit = true;
                 } else {
                     has_other_block_load = true;
@@ -1230,7 +1231,7 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
             // `mr r3, rResult` returns the loaded speaker-enabled word.
             const bool is_mr = op == 31 && ((insn >> 1) & 0x3FFu) == 444 && (insn & 1u) == 0 &&
                                static_cast<int>(d) == rb;
-            if (is_mr && a == 3 && result_reg >= 0 && static_cast<int>(d) == result_reg) returned_enabled = true;
+            if (is_mr && a == 3 && result_reg >= 0 && static_cast<int>(d) == result_reg) r3_set_here = true;
 
             regs.step(k);
             if (indexes)
@@ -1243,6 +1244,13 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
             if (result_reg >= 0 && !load_hit && regs.clobbers(k, static_cast<unsigned>(result_reg)) &&
                 !epilogue_restore(r.bytes, k, end))
                 result_reg = -1;
+            // The getter returns the word only if r3 still holds it when the
+            // function leaves: anything that writes r3 afterwards (`li r3,0`)
+            // means it returns something else.
+            if (r3_set_here)
+                returned_enabled = true;
+            else if (regs.clobbers(k, 3u))
+                returned_enabled = false;
         }
         if (!(has_block && loaded_enabled && returned_enabled && !has_compare && !has_non_stack_store &&
               !has_other_block_load))

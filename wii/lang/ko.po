@@ -6558,8 +6558,8 @@ msgstr "바꾸지 않기"
 msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
 msgstr "{1}의 SD 세이브 데이터는 그대로입니다. 넷플레이 세이브 데이터는 다음 넷플레이까지 SD 카드에 남습니다."
 
-msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when you host this game in netplay, and when the game's Saves is 'SD, from Wii save'."
-msgstr "{1}의 세이브 데이터로 SD 카드에 남겼습니다. 이 게임을 넷플레이 호스트로 할 때와, 게임의 저장이 'SD, Wii 세이브에서'일 때 사용합니다."
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'."
+msgstr "{1}의 세이브 데이터로 SD 카드에 남겼습니다. 게임의 저장이 'SD, Wii 세이브에서'일 때와, 저장이 'Wii 본체'일 때 이 게임을 넷플레이 호스트로 하면 사용합니다."
 
 msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
 msgstr "세이브 데이터를 남기지 못했습니다. 넷플레이 세이브 데이터는 다음 넷플레이까지 SD 카드에 남습니다. 자세한 내용은 session.log를 보세요."

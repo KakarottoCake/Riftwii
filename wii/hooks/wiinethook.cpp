@@ -1754,6 +1754,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     unsigned veneers = 0;
     const unsigned initial_hooks = ledger.hook_count;
     unsigned clock_hooks = 0, ioctl_hooks = 0, speaker_hooks = 0;
+    int speaker_ledger[4] = {-1, -1, -1, -1};
     unsigned speaker_ledger_start = ledger.hook_count;
     bool speaker_ledger_marked = false;
     bool wrapper_installed = false;
@@ -1796,8 +1797,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         }
         const std::uint32_t first = *reinterpret_cast<const std::uint32_t*>(s.function);
         const bool chained = s.chained_word != 0;
-        if (ledger.add_hook(CodeOwner::Screenshots, s.function, first, branch,
-                            chained ? hook.code_base + s.replay : 0, s.chained_word, s.chained_words) < 0) {
+        const int ledger_index = ledger.add_hook(CodeOwner::Screenshots, s.function, first, branch,
+                                                 chained ? hook.code_base + s.replay : 0, s.chained_word,
+                                                 s.chained_words);
+        if (ledger_index < 0) {
             if (s.required) {
                 why = "no CodeLedger room for " + std::string(s.name);
                 ledger.hook_count = initial_hooks;
@@ -1812,11 +1815,12 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             if (s.alarm_wrapper) wrapper_installed = true;
         }
         if (s.hold_ioctl) ++ioctl_hooks;
-        if (s.speaker) ++speaker_hooks;
+        if (s.speaker) speaker_ledger[speaker_hooks++] = ledger_index;
     }
     // Speaker hooks are all-or-nothing so we never route setup without stream
     // sends (or vice versa); boot.cpp falls back to gx_speaker_off otherwise.
     hook.speaker_routed = false;
+    for (int& index : hook.speaker_ledger) index = -1;
     if (speaker_wanted > 0 && speaker_hooks < speaker_wanted) {
         for (Site& s : sites) {
             if (s.speaker) s.branch = 0;
@@ -1826,6 +1830,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
              "to off.\n");
     } else if (speaker_wanted > 0) {
         hook.speaker_routed = true;
+        // Routing only works whole: a code that writes over one speaker
+        // hook in the codes' run before the game takes the others out with
+        // it (settle_after_codes), and boot.cpp then turns the speaker off.
+        for (unsigned i = 0; i < speaker_hooks; ++i) {
+            hook.speaker_ledger[i] = speaker_ledger[i];
+            for (unsigned j = 0; j < speaker_hooks; ++j) {
+                if (i != j) ledger.require(speaker_ledger[i], speaker_ledger[j]);
+            }
+        }
     }
     // Publish only after both required branches and ledger entries fit.
     ledger.require(initial_hooks, initial_hooks + 1);

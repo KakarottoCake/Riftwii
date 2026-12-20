@@ -304,6 +304,11 @@ static int random_stir() {
     put(call(stir + 4, rand_fn));
     put(0x4E800020);
     const uint32_t other = put(0x4E800020);  // a function that draws nothing
+    // A helper that returns at once, right before a function that does draw:
+    // that call is the next function's, not the helper's.
+    const uint32_t helper = put(0x4E800020);
+    put(call(helper + 4, rand_fn));
+    put(0x4E800020);
     auto add_loop = [&](uint32_t callee) {
         put(0x881D0711);  // lbz r0,0x711(r29)
         put(0x7C190774);  // extsb r25,r0
@@ -317,6 +322,9 @@ static int random_stir() {
     riftwii::GcRandomStir found = find();
     CHECK(found.branch == site + 24 && found.wait == site + 4 && found.rand_word == 0xFFFF8548u);
     add_loop(other);  // a wait that stirs nothing is left alone
+    found = find();
+    CHECK(found.branch == site + 24);
+    add_loop(helper);  // nor one whose helper only sits before a function that draws
     found = find();
     CHECK(found.branch == site + 24);
     add_loop(stir);  // two stirring loops: not unique
