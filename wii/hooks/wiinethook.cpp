@@ -277,18 +277,21 @@ void drain_policy_packets(s32 sock) {
     for (unsigned i = 0; i < 64; ++i) {
         sockaddr_in from{};
         socklen_t flen = kIosAddressSize;
-        if (RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen) <= 0) break;
+        // Stop when the socket is empty, not at a dropped datagram (0).
+        if (RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen) < 0) break;
     }
 }
 
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
     logf("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s, "
-         "load holding %s, host's language and TV shape %s; the other console: clock sync %s, disc read holding %s, "
-         "load holding %s, host's language and TV shape %s).\n",
+         "load holding %s, host's language and TV shape %s, host's music beat %s; the other console: clock sync %s, "
+         "disc read holding %s, load holding %s, host's language and TV shape %s, host's music beat %s).\n",
          (local & RT_WNET_FLAG_CLOCK) ? "on" : "off", (local & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
          (local & kPolicyLoadHold) ? "on" : "off", (local & kWiinetPolicySettings) ? "yes" : "no",
+         (local & kPolicyBeat) ? "yes" : "no",
          (other & RT_WNET_FLAG_CLOCK) ? "on" : "off", (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
-         (other & kPolicyLoadHold) ? "on" : "off", (other & kWiinetPolicySettings) ? "yes" : "no");
+         (other & kPolicyLoadHold) ? "on" : "off", (other & kWiinetPolicySettings) ? "yes" : "no",
+         (other & kPolicyBeat) ? "yes" : "no");
 }
 
 struct PolicyPeer {
@@ -1157,7 +1160,9 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 sockaddr_in from{};
                 socklen_t flen = kIosAddressSize;
                 const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
-                if (got <= 0) {
+                // A dropped datagram (0) isn't an empty socket: a watcher's
+                // offer may still be queued behind it.
+                if (got < 0) {
                     drained = true;
                     break;
                 }

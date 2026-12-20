@@ -11450,6 +11450,31 @@ static const std::set<std::string>& AppliedCheatNames(const FrontendState& state
 	return saved == g.cheat_picks.end() ? none : saved->second;
 }
 
+// File layout and the assembled code bytes are only known after the launch
+// planner runs, so the room compares XMLs, code builds and cheat names; the
+// planner's full pack check still runs before play.
+bool riftwii::wii::NetplayPackList(const FrontendState& state, NetPackList& packs, std::string& unreadable)
+{
+	packs = NetPackList{};
+	for (const auto& selection : state.model.selections()) {
+		std::string xml;
+		const auto& path = selection.xml_sd_path;
+		const bool read = is_usb_path(path) ? wii::read_usb_text(path, xml) : wii::ReadWholeFile(path, xml);
+		if (!read) {
+			unreadable = path;
+			return false;
+		}
+		net_pack_add(packs, selection, net_pack_hash(xml));
+	}
+	for (const auto& pack : state.model.packages) {
+		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
+	}
+	if (state.model.game.cheats) {
+		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	}
+	return true;
+}
+
 static std::string CheatsValue(const riftwii::GameSettings& g, const std::set<std::string>& picked)
 {
 	if (!g.cheats) return tr("Off");
@@ -18383,27 +18408,14 @@ static bool OpenNetplay(const FrontendState& state)
 	}
 	if (!request.nickname[0]) std::strcpy(request.nickname, "Wii");
 
-	// File layout and the assembled code bytes are only known after the
-	// launch planner runs. Its full pack check still runs before play.
 	NetPackList packs;
-	for (const auto& selection : state.model.selections()) {
-		std::string xml;
-		const auto& path = selection.xml_sd_path;
-		const bool read = is_usb_path(path) ? wii::read_usb_text(path, xml) : wii::ReadWholeFile(path, xml);
-		if (!read) {
-			logf("Netplay: could not read the pack XML %s\n", path.c_str());
-			HaltGui();
-			ShowPopup(tr("Netplay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
-			ResumeGui();
-			return false;
-		}
-		net_pack_add(packs, selection, net_pack_hash(xml));
-	}
-	for (const auto& pack : state.model.packages) {
-		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
-	}
-	if (state.model.game.cheats) {
-		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	std::string unreadable;
+	if (!riftwii::wii::NetplayPackList(state, packs, unreadable)) {
+		logf("Netplay: could not read the pack XML %s\n", unreadable.c_str());
+		HaltGui();
+		ShowPopup(tr("Netplay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
+		ResumeGui();
+		return false;
 	}
 	request.mods = net_pack_list_print(packs);
 	std::string message;

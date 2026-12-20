@@ -13,6 +13,9 @@ void LogRoomSetup();
 #endif
 bool TakeGameLink(uint32_t ip, uint16_t port, net_link& result);
 s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length);
+// Below 0: nothing left to read (or a socket error). 0: a datagram was read
+// but dropped (too long, not from a room peer, or failed its check); keep
+// reading. Above 0: the bytes of a checked datagram.
 s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* address, socklen_t* length,
                 bool cube_input = false);
 }

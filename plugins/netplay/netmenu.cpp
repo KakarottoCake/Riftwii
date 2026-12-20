@@ -487,6 +487,10 @@ struct LaunchCleanup {
     bool screen_open = false;
     Screen* screen = nullptr;
     void* screen_raw = nullptr;
+    // The test build's headless room (autorun), placed in raw memory for the
+    // same reason as the screen: the escape path closes its sockets.
+    Session* session = nullptr;
+    void* session_raw = nullptr;
 };
 
 static LaunchCleanup g_launch;
@@ -496,12 +500,22 @@ static int autorun(rwp_netplay_request& request) {
     constexpr uint32_t timeout = 120000;
     constexpr uint32_t announce_go = 3000;
     const bool hosting = !request.host_ip;
-    Session session;
+    void* const raw = host().mem1_alloc(sizeof(Session));
+    if (raw == nullptr) return RWP_LAUNCH_NO_MEMORY;
+    g_launch.session_raw = raw;
+    Session& session = *new (raw) Session();
+    g_launch.session = &session;
+    const auto finish = [&](int result) {
+        session.~Session();
+        host().mem1_free(raw);
+        g_launch = LaunchCleanup{};
+        return result;
+    };
     session.init(request);
     session.test_port = request.local_port;
     if (!session.open(hosting, false)) {
         host().log("The room could not open: %s", session.error);
-        return RWP_LAUNCH_FAILED;
+        return finish(RWP_LAUNCH_FAILED);
     }
     if (!hosting) session.connect({request.host_ip, request.host_port});
     const uint32_t began = host().milliseconds();
@@ -528,7 +542,7 @@ static int autorun(rwp_netplay_request& request) {
         host().log("The room stopped: %s", reason ? reason : "Timed out waiting for the other player.");
     }
     session.leave(request.start);
-    return RWP_LAUNCH_DONE;
+    return finish(RWP_LAUNCH_DONE);
 }
 #endif
 
@@ -578,11 +592,14 @@ static int32_t launch(const void* raw, uint32_t bytes) {
         // Back from escape(): close the screen's session and screen, then
         // give back every heap block and stream the launch still held.
         if (riftwii::lobby::g_launch.screen != nullptr) riftwii::lobby::g_launch.screen->abandon();
+        if (riftwii::lobby::g_launch.session != nullptr) riftwii::lobby::g_launch.session->leave(false);
         if (riftwii::lobby::g_launch.screen_open) riftwii::plugin::host().screen_close();
         (void)riftwii::plugin::close_open_streams();
         (void)riftwii::plugin::free_tracked_blocks();
         if (riftwii::lobby::g_launch.screen_raw != nullptr)
             riftwii::plugin::host().mem1_free(riftwii::lobby::g_launch.screen_raw);
+        if (riftwii::lobby::g_launch.session_raw != nullptr)
+            riftwii::plugin::host().mem1_free(riftwii::lobby::g_launch.session_raw);
         riftwii::plugin::host().mem1_free(track);
         riftwii::lobby::g_launch = riftwii::lobby::LaunchCleanup{};
         const riftwii::plugin::Escape taken = riftwii::plugin::escape_taken();

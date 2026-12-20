@@ -87,6 +87,15 @@ bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::st
     request.cube = cube;
     request.revision = state.game_revision;
     request.pause_frame = [] { usleep(10000); };
+    // The same mod fingerprint the Netplay page sends, so a console that
+    // opened its room from the menu accepts this one (CodeRabbit on #799).
+    NetPackList packs;
+    std::string unreadable;
+    if (!NetplayPackList(state, packs, unreadable)) {
+        error = "The pack XML " + unreadable + " can't be read.";
+        return false;
+    }
+    request.mods = net_pack_list_print(packs);
     std::strcpy(request.nickname, role.c_str());
     std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
     std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
