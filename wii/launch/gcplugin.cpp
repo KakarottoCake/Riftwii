@@ -247,42 +247,28 @@ BbaTestSettings read_bba_test_settings(const char* path) {
 #endif
 
 // Binds `sock` to UDP `port`. A joiner asks for none (0): it gets an
-// explicit one from 49152-65535 (a few tries, in case one is taken), so
-// the in-game recovery can bind the same port again after a drop without
-// relying on IOS saying which port it chose; only if all of them fail does
-// IOS pick (port stays 0, read back with bound_udp_port).
+// explicit one from 49152-65535 (eight tries, in case one is taken), never
+// one IOS picks, so the in-game recovery binds the same port again after a
+// drop. If every try fails the bind fails and LAN play does not start;
+// `port` then holds the last port tried, for the message.
 s32 bind_udp(s32 sock, std::uint32_t& port) {
     const bool any = port == 0;
     s32 rc = -1;
-    for (unsigned attempt = 0; attempt < (any ? 5u : 1u); ++attempt) {
+    for (unsigned attempt = 0; attempt < (any ? 8u : 1u); ++attempt) {
         std::uint32_t tried = port;
-        if (any) tried = attempt < 4 ? 49152u + static_cast<std::uint32_t>((gettime() >> 4) + attempt * 7919u) % 16384u : 0u;
+        if (any) tried = 49152u + static_cast<std::uint32_t>((gettime() >> 4) + attempt * 7919u) % 16384u;
         sockaddr_in bind_addr{};
         bind_addr.sin_len = sizeof(bind_addr);
         bind_addr.sin_family = AF_INET;
         bind_addr.sin_port = htons(static_cast<u16>(tried));
         bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
         rc = net_bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr));
-        if (rc >= 0) {
+        if (rc >= 0 || attempt + 1 == (any ? 8u : 1u)) {
             port = tried;
-            return rc;
+            if (rc >= 0) return rc;
         }
     }
     return rc;
-}
-
-// The UDP port `sock` is bound to, or 0 when IOS doesn't say.
-std::uint32_t bound_udp_port(s32 sock) {
-    sockaddr_in bound{};
-    socklen_t bound_len = sizeof(bound);
-    const s32 rc = net_getsockname(sock, reinterpret_cast<sockaddr*>(&bound), &bound_len);
-    const std::uint32_t port = rc >= 0 ? ntohs(bound.sin_port) : 0u;
-    if (port == 0) {
-        logf("GameCube: Broadband Adapter could not read the UDP port it was given (%d); a reconnect will use a new "
-             "one.\n",
-             static_cast<int>(rc));
-    }
-    return port;
 }
 
 // When LAN play is selected (or the test switch is set in a test build),
@@ -461,11 +447,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         net_started = false;
         return fail_net(tr("Could not open UDP port {1} for LAN play. Try again.", {std::to_string(bind_port)}));
     }
-    // The in-game recovery binds bba_local_port again after a drop, so it
-    // must be the real port: with 0 it would come back on a new port, and
-    // the host (or a router path opened through the meeting server) would
-    // not know it. Only when bind_udp fell back to IOS's choice.
-    if (bind_port == 0) bind_port = bound_udp_port(sock);
+    // bind_port is now the real, non-zero port: the in-game recovery binds
+    // bba_local_port again after a drop, and the host (or a router path
+    // opened through the meeting server) knows only this one.
 
     // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
     constexpr u32 kIosNonBlock = 4u;
