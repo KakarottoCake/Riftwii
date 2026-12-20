@@ -148,7 +148,9 @@ bool parse_room_code(const std::string& text, Code& out) {
     Code code{};
     std::size_t n = 0;
     for (char c : text) {
-        if (c == '-' || c == ' ') continue;
+        // Dashes and spaces are for reading; a tab comes from a paste or a
+        // keyboard that adds one.
+        if (c == '-' || c == ' ' || c == '\t') continue;
         if (n == kCodeLen) return false;
         if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
         if (!code_char(c)) return false;

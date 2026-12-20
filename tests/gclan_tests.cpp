@@ -106,6 +106,16 @@ void TestRoomCodes() {
     EXPECT_TRUE(t.is_room_code);
     EXPECT_TRUE(riftwii::parse_gc_lan_host("KART 42QX", t, err));
     EXPECT_EQ(t.host, std::string("KART-42QX"));
+    // What a player types around a code: stray spaces and tabs, any case,
+    // the dash or not. The saved text is the clean form.
+    for (const char* typed : {" kart-42qx", "KART 42QX  ", "\t k a r t 4 2 q x \t", "Kart42Qx"}) {
+        EXPECT_TRUE(riftwii::parse_gc_lan_host(typed, t, err));
+        EXPECT_TRUE(t.is_room_code);
+        EXPECT_EQ(riftwii::format_gc_lan_host(t), std::string("KART-42QX"));
+    }
+    // An address keeps its strictness: padding around it is still refused
+    // (the cases above), only a code ignores spaces, tabs and dashes.
+    EXPECT_FALSE(riftwii::parse_gc_lan_host("   ", t, err));
     // Not codes: an ordinary name, a code-like name with a port or a dot,
     // and symbols outside the alphabet.
     EXPECT_TRUE(riftwii::parse_gc_lan_host("kart42qx:53780", t, err));

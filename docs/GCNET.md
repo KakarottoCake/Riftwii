@@ -503,6 +503,16 @@ hardware before adding a TCP/UDP gateway behind the exact same
     the menu's lookup before the launch, so a headless or autorun launch
     with a saved code can't join: use the host's address there, or launch
     through the menu.
+  - **Public rooms:** the game's **Room** setting (shown under LAN play
+    when it is Host over the internet) is Unlisted by default. Public sets
+    the Create's public flag, so the room is listed on riftwii.com/rooms and
+    in the Discord bot (the list shows the code, game and seats, never an
+    address). The meeting server fixes the flag when the room is created and
+    has no message to change it later, so it is a setting rather than a
+    choice on the room screen; the screen's first line says "Public room
+    code" or "Unlisted room code", and a public room says that anyone can
+    join. A friend types the code with any case, with or without the dash,
+    and with spaces or tabs around or inside it.
 - **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
