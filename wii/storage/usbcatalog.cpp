@@ -170,11 +170,16 @@ public:
         if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
         size_ = entry.size;
         entry_ = entry;
+        // Kept across reconnect: the group table and header were read over a
+        // signed session, so the game's must be too (#751 review).
+        if (client_->signing_active()) signed_once_ = true;
         return true;
     }
 
     // Whether the loader's own session signs (SMB signing, #715).
     bool signing() const { return client_ && client_->signing_active(); }
+    // Whether reconnect found the server no longer signing after it had.
+    bool signing_lost() const { return signing_lost_; }
 
     // For after the network was stopped under the connection: its socket is
     // gone, and its number may already be a new socket's, so it is
@@ -191,6 +196,13 @@ public:
         if (!NetStart(error, true) || !connect(error)) return false;
         if (!netshare::same_file(opened, entry_)) {
             error = "the file changed on the share since it was opened";
+            return false;
+        }
+        // The image's header and group table came over a signing session: an
+        // unsigned replacement must not stand in for it.
+        if (signed_once_ && !signing()) {
+            signing_lost_ = true;
+            error = "the share stopped signing since the file was opened";
             return false;
         }
         return true;
@@ -215,6 +227,8 @@ private:
     netshare::Game game_;
     std::uint64_t size_ = 0;
     netshare::Entry entry_;
+    bool signed_once_ = false;   // a session of this image required signing
+    bool signing_lost_ = false;  // and reconnect found a session that did not
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
 };
@@ -2689,6 +2703,11 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
 // opened again for the group table and the apploader's reads.
 bool share_reconnect_for_launch(std::string& error) {
     if (g_rvz_share->reconnect(error)) return true;
+    if (g_rvz_share->signing_lost()) {
+        error = std::string("RVZ: ") +
+                tr("this SMB server required signing when the game was opened but does not now, so the game was not started");
+        return false;
+    }
     error = "RVZ: the network share could not be reached again: " + error;
     return false;
 }

@@ -62,6 +62,7 @@ enum class Primary { Missing, Valid, Invalid, Unreadable };
 struct StartState {
     Primary primary = Primary::Valid;  // the seed file: absent, whole, bad, or not readable (an I/O error)
     bool temp_valid = false;           // the temp file was read and is a whole seed
+    bool temp_unreadable = false;      // the temp file is there but could not be read (an I/O error)
     // A whole temp seed stands in for a seed file that isn't one.
     bool recovered() const { return temp_valid && primary != Primary::Valid; }
 };
@@ -69,9 +70,13 @@ struct StartState {
 // Whether this start may write a new seed file. A seed file that could not
 // be read at all may be a marked one: it is not replaced by an unmarked
 // seed (`qualifying` false) on the strength of a read that may have been a
-// passing error.
+// passing error. The same for a temp file that could not be read while the
+// seed file is no whole seed: it may be the only marked one, and writing the
+// next seed there would replace it (#751 review).
 inline bool refresh_allowed(const StartState& state, bool qualifying) {
-    return qualifying || state.primary != Primary::Unreadable;
+    if (qualifying) return true;
+    if (state.primary == Primary::Unreadable) return false;
+    return !(state.temp_unreadable && state.primary != Primary::Valid);
 }
 
 // Replaces `seed` with `data` through `temp`, never leaving the card

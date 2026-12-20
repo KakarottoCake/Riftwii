@@ -196,6 +196,30 @@ void replacement() {
             EXPECT(refresh_allowed(state, false) && refresh_allowed(state, true));
         }
     }
+    // A temp file that could not be read (not one that is absent) while the
+    // seed file is no whole seed may be the only marked seed: an unmarked
+    // seed is not written over it, a marked one may be; with a whole seed
+    // file it is only scratch.
+    {
+        StartState state;
+        state.temp_unreadable = true;
+        for (const Primary primary : {Primary::Missing, Primary::Invalid, Primary::Unreadable}) {
+            state.primary = primary;
+            EXPECT(!refresh_allowed(state, false) && refresh_allowed(state, true));
+        }
+        state.primary = Primary::Valid;
+        EXPECT(refresh_allowed(state, false) && refresh_allowed(state, true));
+        // Absent or invalid (read fine, not a seed): scratch space, as before.
+        state = StartState{};
+        state.primary = Primary::Missing;
+        EXPECT(refresh_allowed(state, false));
+        // A refresh that went through leaves no unreadable temp behind.
+        FakeCard card;
+        card.files["seed"] = "old";
+        state.primary = Primary::Valid;
+        state.temp_unreadable = true;
+        EXPECT(refresh(card, state) && !state.temp_unreadable);
+    }
     // Neither file (a first start): a failed write leaves nothing to lose.
     {
         FakeCard card;

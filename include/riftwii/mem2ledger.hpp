@@ -38,6 +38,7 @@ enum class Mem2Part : std::uint8_t {
     Downloads,
     GameCubeSaveImport,
     CrashRecorder,
+    MeetingRoom,
     MemoryLog,
     TestBuild,
     Count,

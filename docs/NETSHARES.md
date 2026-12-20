@@ -174,7 +174,11 @@ The settings file is not added to problem reports.
     exchange's random key, then the session key and the signing key.
     The seed file only helps once a pool seeded this way has written it.
     The `RWQ1` mark is new with this change, so no earlier RiftWii
-    release wrote a marked seed file.
+    release wrote a marked seed file. Going back to an older release
+    rewrites the seed file as 32 bytes, which drops the mark: the next start
+    of this one still mixes the seed in, but counts it as a source only once
+    a boot with a Wii Remote or console source has written a marked one
+    again.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.

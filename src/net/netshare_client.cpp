@@ -1004,6 +1004,29 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     out.write_time = entry.write_time;
     out.change_time = entry.change_time;
     out.max_read = state.max_read;
+    // The version of the file the handle names (#751 review): the stat above
+    // went by path, and another file may have taken the path since.
+    if (state.smb) {
+        // The handoff's own CREATE reply, still in usmb2's buffer: the same
+        // fields stat() reads (size at 40, times at 16 and 24 from byte 8).
+        const std::uint8_t* attributes = state.smb->buf + 8;
+        out.size = little64(attributes + 40);
+        out.write_time = little64(attributes + 16);
+        out.change_time = little64(attributes + 24);
+    } else {
+        unfs4_attr attributes{};
+        state.exchange.begin();
+        if (rift_nfs_fstat(state.nfs, handle, &attributes) != 0 || state.exchange.failed ||
+            attributes.type != NF4REG) {
+            std::free(handle);
+            out = StreamHandle{};
+            error = "the NFS file information could not be read from the opened file";
+            return false;
+        }
+        out.size = attributes.size;
+        out.write_time = static_cast<std::uint64_t>(attributes.mtime);
+        out.change_time = 0;
+    }
     if (state.smb) {
         // usmb2 counts message IDs itself and keeps the session ID as the
         // server sent it, little-endian bytes in a native word: read them

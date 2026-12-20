@@ -14,3 +14,9 @@ struct unfs4_context* rift_nfs_context(int fd) {
     nfs->gid = 65534;
     return nfs;
 }
+
+// GETATTR on an opened file's handle (the XDR opaque unfs4_open returned),
+// for the file that handle names rather than whatever the path says now.
+int rift_nfs_fstat(struct unfs4_context* nfs, uint8_t* fh, struct unfs4_attr* attributes) {
+    return unfs4_getattr(nfs, put_fh(nfs, unfs4_cmd_hdr(nfs), fh), attributes);
+}

@@ -52,6 +52,7 @@ int rift_smb_tree(struct usmb2_context* smb, const char* unc);
 // than upstream's small, in-place ASCII/UTF-16 directory buffer.
 int rift_smb_directory(struct usmb2_context* smb, uint8_t* handle, uint8_t* data, int capacity);
 struct unfs4_context* rift_nfs_context(int fd);
+int rift_nfs_fstat(struct unfs4_context* nfs, uint8_t* fh, struct unfs4_attr* attributes);
 
 #ifdef __cplusplus
 }
