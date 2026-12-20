@@ -69,7 +69,12 @@ void pump_socket(std::int32_t sock, meet::Client& client) {
 // apart by, the Created for its Create and the replies to its Punches. New
 // for every attempt, as the clock moves on.
 std::array<std::uint8_t, 8> make_nonce(std::int32_t sock) {
-    const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40);
+    // A count of calls in the top bytes too, so two attempts differ even if
+    // the clock read the same.
+    static std::uint32_t calls = 0;
+    ++calls;
+    const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40) ^
+                            (static_cast<std::uint64_t>(calls) << 48);
     std::array<std::uint8_t, 8> nonce{};
     for (std::size_t i = 0; i < nonce.size(); ++i) nonce[i] = static_cast<std::uint8_t>(t >> (8 * i));
     return nonce;
@@ -381,9 +386,9 @@ void MeetHostRoom::Pump() {
                  listed_ ? "public" : "unlisted", static_cast<unsigned>(c.max_players()),
                  meet::log_ip(c.public_addr().ip).c_str());
         } else if (c.state() == meet::Client::State::failed) {
-            logf("Meeting server: no room (%s %u).\n",
+            logf("Meeting server: no room (%s %u; %u room replies not for this request).\n",
                  c.failure() == meet::Client::Failure::no_answer ? "no answer" : "refused, error",
-                 static_cast<unsigned>(c.error_reason()));
+                 static_cast<unsigned>(c.error_reason()), static_cast<unsigned>(c.dropped_created()));
         } else if (c.state() == meet::Client::State::closed) {
             logf("Meeting server: the server closed the room (reason %u).\n",
                  static_cast<unsigned>(c.closed_reason()));

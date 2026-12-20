@@ -245,6 +245,9 @@ public:
     Failure failure() const { return failure_; }
     std::uint8_t error_reason() const { return error_reason_; }  // Error's reason when refused
     std::uint8_t closed_reason() const { return closed_reason_; }
+    // Created replies dropped as not this attempt's (another nonce, the
+    // other public flag, or none): for the log when no room comes.
+    std::uint8_t dropped_created() const { return dropped_created_; }
     const Code& code() const { return code_; }
     std::uint8_t member_id() const { return member_id_; }
     Addr public_addr() const { return public_; }
@@ -298,6 +301,7 @@ private:
     Failure failure_ = Failure::none;
     std::uint8_t error_reason_ = 0;
     std::uint8_t closed_reason_ = 0;
+    std::uint8_t dropped_created_ = 0;
     std::uint8_t asked_kind_ = 0;  // kCreate or kJoin
     std::array<std::uint8_t, kCookieLen> cookie_{};
     std::uint32_t asked_ms_ = 0;

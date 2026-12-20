@@ -382,9 +382,12 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
             // (same port, other nonce, maybe the other public flag) or a
             // version 1 server's (no nonce) is dropped, and this one waits.
             const std::uint8_t want_flags = request_.is_public ? kCreatePublic : 0;
-            if (state_ == State::asking && asked_kind_ == kCreate && m.member_id == 0 && m.has_nonce &&
-                m.nonce == nonce_ && m.created_flags == want_flags)
+            if (state_ != State::asking || asked_kind_ != kCreate || m.member_id != 0) return;
+            if (m.has_nonce && m.nonce == nonce_ && m.created_flags == want_flags) {
                 enter_room(m, now_ms);
+            } else if (dropped_created_ != 0xFF) {
+                ++dropped_created_;
+            }
             return;
         }
         case kJoined:

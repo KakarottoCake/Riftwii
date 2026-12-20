@@ -801,8 +801,6 @@ void TestHostilePublic() {
     EXPECT_TRUE(c.find(2) != nullptr && c.find(2)->entry.local == Addr{});
 }
 
-}  // namespace
-
 // A host takes only the Created for the Create in flight: same nonce, same
 // public flag. An earlier attempt's reply can reach the next attempt's
 // socket (same port), and a version 1 server's reply names no attempt.
@@ -829,7 +827,7 @@ void TestCreatedForThisAttempt() {
         EXPECT_TRUE(std::memcmp(sink.sent.back().d.bytes.data() + 44, test_nonce().data(), 8) == 0);
     }
 
-    // CodeRabbit's case on #828: an earlier attempt asked for a public room
+    // An earlier attempt asked for a public room
     // (its nonce other_nonce()); this one, unlisted. The old Public Created
     // arrives first and is ignored; the right one is taken.
     {
@@ -840,6 +838,7 @@ void TestCreatedForThisAttempt() {
         std::memcpy(stale.data() + 44, old.data(), old.size());
         feed(c, stale, kServer, 10, sink);
         EXPECT_TRUE(c.state() == Client::State::asking);
+        EXPECT_EQ(c.dropped_created(), 1);
         feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 20, sink);
         EXPECT_TRUE(c.state() == Client::State::in_room);
         EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
@@ -879,6 +878,7 @@ void TestCreatedForThisAttempt() {
         c.create(0, quiet);
         feed(c, bytes_of(vec::kCreated), kServer, 10, quiet);
         EXPECT_TRUE(c.state() == Client::State::asking);
+        EXPECT_EQ(c.dropped_created(), 1);
         for (std::uint32_t t = 50; t <= 7000; t += 50) c.tick(t, quiet);
         EXPECT_TRUE(c.failure() == Client::Failure::no_answer);
     }
@@ -910,6 +910,8 @@ void TestCreatedForThisAttempt() {
     cut = relength(cut);
     EXPECT_FALSE(decode(cut.data(), cut.size(), m));
 }
+
+}  // namespace
 
 int main() {
     TestCodes();
