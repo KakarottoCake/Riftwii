@@ -150,7 +150,7 @@ public:
 // card mid-write (NEW-02).
 void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
     if (!seedfile::refresh_allowed(g_seed_state, qualifying)) {
-        logf("TLS: the card's seed file could not be read, so it is kept as it is\n");
+        logf("TLS: the card's seed file or its temp file could not be read, so they are kept as they are\n");
         std::memset(next, 0, kPoolBytes);
         return;
     }
@@ -261,6 +261,8 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
             if (primary) {
                 g_seed_state.primary = errno == ENOENT ? seedfile::Primary::Missing
                                                        : seedfile::Primary::Unreadable;
+            } else if (errno != ENOENT) {
+                g_seed_state.temp_unreadable = true;  // there, but could not be opened
             }
             continue;
         }
@@ -275,6 +277,7 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
                 : failed ? seedfile::Primary::Unreadable : seedfile::Primary::Invalid;
         } else {
             g_seed_state.temp_valid = whole;
+            g_seed_state.temp_unreadable = failed;
         }
         had = whole;
     }
