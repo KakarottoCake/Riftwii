@@ -706,6 +706,11 @@ public:
     std::uint64_t change_time = 0x01DB5A1F2C3D4E60ull;
     std::uint64_t nfs_mtime = 1765000000ull;
     unsigned pending_sent = 0;
+    // Another file takes the path at the Nth CREATE (SMB) or GETATTR (NFS)
+    // from now: its reply is the new file's.
+    unsigned replace_at_create = 0;
+    unsigned replace_at_getattr = 0;
+    unsigned getattrs = 0;
     bool proof_ok = true;           // the AUTHENTICATE's NTProofStr was right
     std::uint32_t challenge_flags = 0;  // NegotiateFlags in the CHALLENGE; 0: the usual ones
     std::string target_name;        // the CHALLENGE's TargetName (the domain), ASCII
@@ -912,6 +917,7 @@ public:
         }
         if (command == 5) {
             ++creates;
+            if (replace_at_create != 0 && creates == replace_at_create) write_time += 10000000ull;
             little(reply, body + 24, write_time, 8);
             little(reply, body + 32, change_time, 8);
             little(reply, body + 48, 0x100000011ull, 8);
@@ -1025,6 +1031,8 @@ public:
                 break;
             case 9:
                 at += 12;
+                ++getattrs;
+                if (replace_at_getattr != 0 && getattrs == replace_at_getattr) nfs_mtime += 1;
                 append_attrs(reply, 1, nfs_mtime);
                 if (bad_attributes) big32(reply, reply.size() - 28, 20);
                 break;
@@ -1148,6 +1156,26 @@ void file_versions() {
             EXPECT(handle.size == opened.size && !same_file(opened, handle));
             Entry later;
             EXPECT(loader.stat("game.iso", later, error) && !same_file(opened, later));
+        }
+        // Replaced between the loader's stat and the open (same size): the
+        // hand-off reports the file it opened, not the one it stat'ed.
+        {
+            Client game(server);
+            EXPECT(game.connect(address, error));
+            Entry before;
+            EXPECT(game.stat("game.iso", before, error));  // the path-based look
+            // The hand-off's own stat still sees the old file, the open
+            // (SMB's second CREATE, NFS's handle GETATTR) the new one.
+            server.replace_at_create = smb ? server.creates + 2 : 0;
+            server.replace_at_getattr = smb ? 0 : server.getattrs + 2;
+            server.socket = 9;
+            StreamHandle handle;
+            EXPECT(game.hand_off("game.iso", handle, error));
+            server.replace_at_create = server.replace_at_getattr = 0;
+            Entry now;
+            EXPECT(loader.stat("game.iso", now, error));
+            EXPECT(same_file(now, handle));  // the opened file is the one now at the path
+            EXPECT(!same_file(before, handle));
         }
         // SMB: a file copied in with its old write time kept still has a
         // new ChangeTime.
