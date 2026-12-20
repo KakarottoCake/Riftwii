@@ -36,4 +36,12 @@ std::uint32_t find_async_end(const std::vector<CodeRange>& text);
 // on the US release). 0 when the shape is missing or appears more than once.
 std::uint32_t find_load_done(const std::vector<CodeRange>& text);
 
+struct MusicBeatSite {
+    std::uint32_t store = 0;
+    std::int16_t tempo_offset = 0;
+    std::int16_t beat_offset = 0;
+};
+
+MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
+
 }  // namespace riftwii

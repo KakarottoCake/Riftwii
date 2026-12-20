@@ -109,6 +109,7 @@ void test_watch_packet_codec() {
         h_in[0].acc_y = -32;
         h_in[0].hold = (f >= 20 && f <= 25) ? static_cast<uint16_t>(0x0800u) : 0u;
         h_in[0].stick_x = (f >= 22) ? static_cast<int8_t>(60) : 0;
+        h_in[0].music = f == 17 ? 0x00640281u : 0x00640000u;
         h_in[1].dev_type = WNET_DEV_CORE;
         h_in[1].acc_y = -32;
         g_in[0].dev_type = WNET_DEV_CLASSIC;
@@ -120,6 +121,7 @@ void test_watch_packet_codec() {
         const uint32_t g_reads = f >= 24 ? 5u : 3u;
         step_players(host, guest, f, h_in, g_in, h_reads, g_reads);
         assert(wnet_sync_frame_ready(&host, f));
+        assert(wnet_sync_get_slot(&guest, f)->seats[0].music == h_in[0].music);
 
         if (wnet_watch_should_send(&host, &wp, f, f * tpf, tpf)) {
             const size_t n = wnet_encode_watch_packet(&host, &wp, f, pkt, sizeof(pkt), nullptr, 0);

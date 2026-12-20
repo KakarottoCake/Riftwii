@@ -464,6 +464,37 @@ std::uint32_t find_load_done(const std::vector<CodeRange>& text) {
     return find_one_shape(text, kLoadDoneShape, sizeof(kLoadDoneShape) / sizeof(kLoadDoneShape[0]));
 }
 
+MusicBeatSite find_music_beat(const std::vector<CodeRange>& text) {
+    // updateBgmInfo: tempo with a 120 fallback, then three byte queries.
+    // Intercept the last store, just before the game's replay check.
+    constexpr ShapeWord shape[] = {
+        {0x9421fff0, kExact}, {0x7c0802a6, kExact}, {0x90010014, kExact},
+        {0x806d0000, kKeepRegisters}, {0x48000001, kCallOnly}, {0x5460043f, kExact},
+        {0xb06d0000, kKeepRegisters}, {0x4082000c, kExact}, {0x38000078, kExact},
+        {0xb00d0000, kKeepRegisters},
+        {0x806d0000, kKeepRegisters}, {0x48000001, kCallOnly}, {0x986d0000, kKeepRegisters},
+        {0x806d0000, kKeepRegisters}, {0x48000001, kCallOnly}, {0x986d0000, kKeepRegisters},
+        {0x806d0000, kKeepRegisters}, {0x48000001, kCallOnly}, {0x986d0000, kKeepRegisters},
+        {0x48000001, kCallOnly}, {0x2c030000, kExact}, {0x41820024, kExact},
+    };
+    const auto start = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (!start) return {};
+    for (const auto& range : text) {
+        if (start < range.address || start - range.address >= range.size) continue;
+        const auto displacement = [&](unsigned index) {
+            std::uint32_t word = 0;
+            read_u32(range, start - range.address + index * 4, word);
+            return static_cast<std::int16_t>(word);
+        };
+        const auto tempo = displacement(6);
+        const auto beat = displacement(12);
+        if ((tempo & 1) || displacement(9) != tempo || displacement(15) != beat + 1 ||
+            displacement(18) != beat + 2) return {};
+        return {start + 18 * 4, tempo, beat};
+    }
+    return {};
+}
+
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
                                            std::uint32_t dol_entry) {

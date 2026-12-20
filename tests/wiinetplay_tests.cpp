@@ -878,6 +878,56 @@ void test_async_end_finder() {
     assert(riftwii::find_async_end(text) == 0u);
 }
 
+void test_music_beat_finder() {
+    const uint32_t words[] = {
+        0x9421fff0, 0x7c0802a6, 0x90010014, 0x806d1234, 0x48001001, 0x5460043f,
+        0xb06dff80, 0x4082000c, 0x38000078, 0xb00dff80, 0x806d1234, 0x48002001,
+        0x986d0081, 0x806d1234, 0x48003001, 0x986d0082, 0x806d1234, 0x48004001,
+        0x986d0083, 0x48005001, 0x2c030000, 0x41820024,
+    };
+    uint8_t code[sizeof(words)];
+    for (size_t index = 0; index < sizeof(words) / 4; ++index) {
+        wnet_put_be32(code + 4 * index, words[index]);
+    }
+    const riftwii::CodeRange range{0x80401000u, code, sizeof(code)};
+    const auto site = riftwii::find_music_beat({range});
+    assert(site.store == 0x80401048u && site.tempo_offset == -128 && site.beat_offset == 129);
+    assert(!riftwii::find_music_beat({range, range}).store);
+    wnet_put_be32(code + 15 * 4, 0x986d0084);
+    assert(!riftwii::find_music_beat({range}).store);
+}
+
+void test_music_history() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 3, 8, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&guest, &guest_map, 3, 8, WNET_FLAG_LOW_BW);
+    wnet_seat_input input[WNET_MAX_SEATS]{};
+    input[0].acc_y = -32;
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info received{};
+    const uint32_t samples[] = {0x01230000, 0x01230000, 0x01230000, 0x01230281, 0x01230000};
+    for (uint32_t frame = 3; frame < 8; ++frame) {
+        input[0].music = samples[frame - 3];
+        assert(wnet_sync_record_local(&host, frame, input, 0));
+        const size_t bytes = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+        // Lose every packet except the final resend. Two identical updates
+        // cost one run byte; each music change costs two headers and a word.
+        if (frame != 7) continue;
+        assert(bytes == 16 + 3 * 6 + 1);
+        assert(!wnet_decode_packet(&guest, packet, bytes - 1, &received));
+        assert(!wnet_sync_get_slot(&guest, 3));
+        assert(wnet_decode_packet(&guest, packet, bytes, &received));
+    }
+    for (uint32_t frame = 0; frame < 8; ++frame) {
+        const uint32_t expected = frame < 3 ? 0 : samples[frame - 3];
+        assert(wnet_sync_get_slot(&host, frame)->seats[0].music == expected);
+        assert(wnet_sync_get_slot(&guest, frame)->seats[0].music == expected);
+    }
+}
+
 void test_load_done_finder() {
     std::vector<uint8_t> code(0x400, 0);
     auto put = [&](std::size_t at, uint32_t word) {
@@ -1067,6 +1117,8 @@ int main() {
     test_finder_patterns();
     test_async_end_finder();
     test_load_done_finder();
+    test_music_beat_finder();
+    test_music_history();
     test_nickname_item();
     test_music_reads();
     test_interrupt_restore();

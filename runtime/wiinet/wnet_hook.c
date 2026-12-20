@@ -504,7 +504,24 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
             out[phys].acc_y = -32;
         }
     }
+    out[0].music = st->pending_music;
+    st->pending_music = 0u;
     st->in_sampler = 0u;
+}
+
+/* The audio queries already consumed local sequence events. Replace only
+ * their game-facing results, before the game's replay override. */
+void wnet_on_beat(struct rt_wnet_context* context, uint8_t* small_data) {
+    struct rt_wnet_state* state = (struct rt_wnet_state*)(uintptr_t)context->state;
+    uint16_t* tempo = (uint16_t*)(small_data + state->tempo_offset);
+    uint8_t* beat = small_data + state->beat_offset;
+    const uint32_t agreed = state->cur_slot.seats[0].music;
+    if (context->role == WNET_ROLE_HOST) {
+        state->pending_music = ((uint32_t)*tempo << 16) | ((uint32_t)beat[0] << 8) | beat[1];
+    }
+    *tempo = agreed ? (uint16_t)(agreed >> 16) : 120u;
+    beat[0] = (uint8_t)(agreed >> 8);
+    beat[1] = (uint8_t)agreed;
 }
 
 uint32_t wnet_native_drop_addr(void);

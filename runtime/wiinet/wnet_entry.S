@@ -16,6 +16,7 @@ _wnet_blob_start:
     .long wnet_hook_asyncend - _wnet_blob_start, wnet_replay_asyncend - _wnet_blob_start, wnet_continue_asyncend - _wnet_blob_start
     .long wnet_hook_loaddone - _wnet_blob_start, wnet_replay_loaddone - _wnet_blob_start, wnet_continue_loaddone - _wnet_blob_start
     .long wnet_hook_motor - _wnet_blob_start, wnet_replay_motor - _wnet_blob_start, wnet_continue_motor - _wnet_blob_start
+    .long wnet_hook_beat - _wnet_blob_start, wnet_replay_beat - _wnet_blob_start, wnet_continue_beat - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -333,6 +334,20 @@ wnet_continue_\name:
     bctr
     .endm
 
+/* Preserve the fourth audio query for the displaced store. The enclosing
+ * function saved LR and calls the replay check immediately afterwards. */
+wnet_hook_beat:
+    stwu 1, -0x20(1)
+    stw 3, 0x10(1)
+    mr 4, 13
+    bl 1f
+1:  mflr 3
+    addi 3, 3, wnet_context_data - 1b
+    bl wnet_on_beat
+    lwz 3, 0x10(1)
+    addi 1, 1, 0x20
+    b wnet_replay_beat
+    WNET_REPLAY beat
     WNET_REPLAY kpad
     WNET_REPLAY probe
     WNET_REPLAY unified

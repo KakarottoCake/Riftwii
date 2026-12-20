@@ -2244,7 +2244,8 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             resident != nullptr ? resident->entries[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
         const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
-                              *ctx.wiinet, known_ioctl, known_ioctlv, patches, out.wiinet, why,
+                              *ctx.wiinet, known_ioctl, known_ioctlv, patches,
+                              game_shares_music_beat(g_extras.game_id), out.wiinet, why,
                               hook_placement(0))) {
             logf("Wii netplay: off: %s\n", why.c_str());
         }

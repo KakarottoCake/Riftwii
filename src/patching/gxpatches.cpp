@@ -286,6 +286,10 @@ bool game_needs_runtime_code_in_mem2(const std::string& id) { return id_is(id, "
 // MEM2 than it gets from a disc.
 bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
 
+// New Super Mario Bros. Wii makes enemies hop to music that keeps playing
+// while a console waits for inputs. Give gameplay the host's beat instead.
+bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN"); }
+
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin
 // (2611-362, around frame 4990), writes through 0x800d37c0 and 0x80021b04

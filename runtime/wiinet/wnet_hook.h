@@ -41,6 +41,7 @@ struct rt_wnet_header {
     uint32_t hook_asyncend, replay_asyncend, continue_asyncend;
     uint32_t hook_loaddone, replay_loaddone, continue_loaddone;
     uint32_t hook_motor, replay_motor, continue_motor;
+    uint32_t hook_beat, replay_beat, continue_beat;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -303,8 +304,11 @@ struct rt_wnet_state {
      * physical channels, saved when netplay mutes their native events. */
     uint32_t native_connect_cb[WNET_MAX_SEATS];
     uint32_t native_ext_cb[WNET_MAX_SEATS];
+    uint32_t pending_music;
     /* Filled by the loader from the final disc file table. Keep this last. */
     uint32_t music_count;
+    int16_t tempo_offset;
+    int16_t beat_offset;
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
 };
 

@@ -10,6 +10,7 @@
 #define WNET_CH_POS 0x02u
 #define WNET_CH_ACC 0x04u
 #define WNET_CH_EXT 0x08u
+#define WNET_CH_MUSIC 0x10u
 
 #define WNET_FLOAT_ONE 0x3F800000u
 #define WNET_FLOAT_MINUS_ONE 0xBF800000u
@@ -456,12 +457,10 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     }
 }
 
+static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev);
+
 static int wnet_seat_equal(const struct wnet_seat_input* a, const struct wnet_seat_input* b) {
-    return a->hold == b->hold && a->cl_hold == b->cl_hold && a->pos_x == b->pos_x && a->pos_y == b->pos_y &&
-           a->acc_x == b->acc_x && a->acc_y == b->acc_y && a->acc_z == b->acc_z &&
-           a->stick_x == b->stick_x && a->stick_y == b->stick_y && a->rstick_x == b->rstick_x &&
-           a->rstick_y == b->rstick_y && a->l_trig == b->l_trig && a->r_trig == b->r_trig &&
-           a->dev_type == b->dev_type && a->wpad_err == b->wpad_err && a->dpd_valid == b->dpd_valid;
+    return seat_diff_mask(a, b) == 0u;
 }
 
 int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
@@ -550,6 +549,7 @@ int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int 
 static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev) {
     uint8_t m = 0u;
     if (cur->hold != prev->hold) m |= WNET_CH_BTN;
+    if (cur->music != prev->music) m |= WNET_CH_MUSIC;
     if (cur->pos_x != prev->pos_x || cur->pos_y != prev->pos_y || cur->dpd_valid != prev->dpd_valid)
         m |= WNET_CH_POS;
     if (cur->acc_x != prev->acc_x || cur->acc_y != prev->acc_y || cur->acc_z != prev->acc_z) m |= WNET_CH_ACC;
@@ -568,6 +568,11 @@ static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wn
 static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c) {
     if (at >= cap) return cap + 1u;
     out[at++] = mask;
+    if (mask & WNET_CH_MUSIC) {
+        if (at + 4u > cap) return cap + 1u;
+        wnet_put_be32(out + at, c->music);
+        at += 4u;
+    }
     if (mask & WNET_CH_BTN) {
         if (at + 2u > cap) return cap + 1u;
         wnet_put_be16(out + at, c->hold);
@@ -617,6 +622,11 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
     uint8_t mask;
     if (at >= len) return len + 1u;
     mask = in[at++];
+    if (mask & WNET_CH_MUSIC) {
+        if (at + 4u > len) return len + 1u;
+        c->music = wnet_be32(in + at);
+        at += 4u;
+    }
     if (mask & WNET_CH_BTN) {
         if (at + 2u > len) return len + 1u;
         c->hold = wnet_be16(in + at);

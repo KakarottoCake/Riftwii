@@ -76,6 +76,7 @@ struct WiinetHook {
     std::uint32_t sc_find = 0;
     std::uint32_t async_end = 0;
     std::uint32_t load_done = 0;
+    std::uint32_t beat_store = 0;
 
     std::uint32_t code_base = 0;
     std::uint32_t code_bytes = 0;
@@ -91,7 +92,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 11;
+constexpr std::uint32_t kWiinetVeneerCount = 12;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.
@@ -139,7 +140,7 @@ void note_host_tv_shape(bool host_widescreen);
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
-                      WiinetHook& out, std::string& why, const BlobHookPlacement& placement = {});
+                      bool share_beat, WiinetHook& out, std::string& why, const BlobHookPlacement& placement = {});
 
 void set_wiinet_music(const WiinetHook& hook, const Fst& fst);
 bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);

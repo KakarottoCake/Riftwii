@@ -249,8 +249,9 @@ constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPo
 // job check or New Super Mario Bros. Wii's load mark) went in. One console
 // without it would see its loads finish at its own pace.
 constexpr std::uint32_t kPolicyLoadHold = 0x10u;
+constexpr std::uint32_t kPolicyBeat = 0x40u;
 constexpr std::uint32_t kPolicyMask =
-    RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold | kWiinetPolicySettings;
+    RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold | kWiinetPolicySettings | kPolicyBeat;
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicySettingsError[] =
     "Wii netplay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
@@ -1386,7 +1387,7 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
-                      WiinetHook& out, std::string& why, const BlobHookPlacement& placement) {
+                      bool share_beat, WiinetHook& out, std::string& why, const BlobHookPlacement& placement) {
     out = WiinetHook{};
     if (!session.active) return true;
     const rt_wnet_header& h = header();
@@ -1535,6 +1536,14 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // state at 0x90000ba0 did), which left netplay off: each Wii played on
     // its own Wii Remote (grantendo on #799).
     std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
+    if (share_beat) {
+        const MusicBeatSite beat = find_music_beat(text);
+        out.beat_store = beat.store;
+        auto* state = reinterpret_cast<rt_wnet_state*>(out.state_base);
+        state->tempo_offset = beat.tempo_offset;
+        state->beat_offset = beat.beat_offset;
+        if (!beat.store) logf("Wii netplay: the music beat stays local because no unique update matched.\n");
+    }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     std::memcpy(reinterpret_cast<void*>(out.code_base), riftwii_wnet_bin, h.size);
     rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(out.code_base + h.context_offset);
@@ -1624,7 +1633,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
-    } sites[11] = {
+    } sites[kWiinetVeneerCount] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
@@ -1644,6 +1653,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.load_done, h.hook_loaddone, h.replay_loaddone, h.continue_loaddone, "mDvd load finished", false, false,
          false, false, 0, 1},
         {hook.wpad_motor, h.hook_motor, h.replay_motor, h.continue_motor, "WPADControlMotor", false, false, false,
+         false, 0, 1},
+        {hook.beat_store, h.hook_beat, h.replay_beat, h.continue_beat, "music beat", false, false, false,
          false, 0, 1},
     };
 
@@ -1794,12 +1805,19 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     // load hold only then; the background-job answer needs no disc hold.
     const bool reads_held = (policy & RT_WNET_FLAG_DI_HOLD) != 0u;
     bool load_hold = false;
+    bool beat_shared = false;
     for (const Site& s : sites) {
         if (!s.branch) continue;
         if (s.function == hook.async_end) load_hold = true;
+        if (s.function == hook.beat_store) beat_shared = true;
         if (s.function == hook.load_done && reads_held) load_hold = true;
     }
-    hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u));
+    if (beat_shared)
+        logf("Wii netplay: every console uses the host's music beat for gameplay.\n");
+    else if (hook.beat_store)
+        logf("Wii netplay: the music beat stays local because the update hook could not be installed.\n");
+    hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u) |
+                                            (beat_shared ? kPolicyBeat : 0u));
     return true;
 }
 

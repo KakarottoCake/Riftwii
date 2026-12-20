@@ -113,7 +113,7 @@ struct wnet_seat_input {
     uint8_t dev_type;   /* WNET_DEV_* */
     int8_t wpad_err;    /* 0 connected, -1 no controller, -2 not ready */
     int8_t dpd_valid;   /* 0..2 */
-    uint8_t reserved[4];
+    uint32_t music;     /* Seat zero: tempo, beat and accent, high to low. */
 };
 
 struct wnet_seat_map {
