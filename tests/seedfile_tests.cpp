@@ -23,6 +23,7 @@ class FakeCard final : public Store {
 public:
     std::map<std::string, std::string> files;
     std::set<std::string> unreadable;
+    std::set<std::string> bad_after_write;  // a file that reads with an error once it is written
     std::set<int> fail_rename;  // 1-based
     std::set<std::string> fail_remove;
     bool fail_write = false;
@@ -45,6 +46,7 @@ public:
             return false;
         }
         unreadable.erase(path);  // a file made anew reads again
+        if (bad_after_write.count(path)) unreadable.insert(path);
         files[path].assign(reinterpret_cast<const char*>(data), size);
         if (corrupt_write) files[path][0] ^= 1;
         return true;
@@ -59,11 +61,12 @@ public:
     }
     bool remove(const char* path) override {
         if (fail_remove.count(path)) return false;
+        unreadable.erase(path);
         return files.erase(path) != 0;
     }
 };
 
-const Paths kPaths = {"seed", "tmp", "new"};
+const Paths kPaths = {"seed", "tmp", "new", "alt"};
 
 std::string file_of(std::uint8_t first, bool marked) {
     std::uint8_t seed[kSeedBytes];
@@ -211,6 +214,39 @@ void replacement() {
         EXPECT(!card.files.count("new") && card.files.size() == 1);
         card.unreadable.clear();
         EXPECT(run(card, kNewPlain) == Refresh::Kept);  // the marked seed is kept, as it should be
+    }
+    // An unreadable seed.new that may hold the only marked seed is never
+    // written into or removed while no whole marked seed exists: a marked
+    // refresh stages to seed.alt, and seed.new survives a staging write that
+    // fails and one whose re-read fails.
+    for (const char* failure : {"write", "reread"}) {
+        FakeCard card;
+        card.files["seed"] = kOldPlain;
+        card.files["new"] = kOldMarked;
+        card.unreadable.insert("new");
+        if (std::string(failure) == "write") card.fail_write = true; else card.bad_after_write.insert("alt");
+        EXPECT(run(card, kNewMarked) == Refresh::Failed);
+        EXPECT(card.files["new"] == kOldMarked && card.unreadable.count("new") && card.files["seed"] == kOldPlain);
+        EXPECT(!card.files.count("alt"));
+        // Seed file gone as well: the same.
+        card.files.erase("seed");
+        EXPECT(run(card, kNewMarked) == Refresh::Failed && card.files["new"] == kOldMarked && !card.files.count("seed"));
+    }
+    // ... and when it works, the marked seed comes in through seed.alt, and
+    // only then is the unreadable seed.new removed.
+    {
+        FakeCard card;
+        card.files["new"] = kOldMarked;
+        card.unreadable.insert("new");
+        EXPECT(run(card, kNewMarked) == Refresh::Written && card.files["seed"] == kNewMarked);
+        EXPECT(!card.files.count("new") && !card.files.count("alt") && card.files.size() == 1);
+    }
+    // An unmarked refresh leaves seed.new and seed.alt alone.
+    {
+        FakeCard card;
+        card.files["new"] = kOldMarked;
+        card.unreadable.insert("new");
+        EXPECT(run(card, kNewPlain) == Refresh::Kept && card.files["new"] == kOldMarked && !card.files.count("alt"));
     }
     // An unreadable seed.tmp or seed.new beside a whole marked seed file is
     // removed (the way out), and an unmarked refresh is then still Kept

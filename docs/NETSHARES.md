@@ -155,10 +155,10 @@ The settings file is not added to problem reports.
     guess, so an unmarked file, an old one or one made from the clock
     and the console's ID alone, is stirred in but doesn't count as a
     source; a refresh is written to `seed.new`, re-read and renamed
-    over; the start takes the best whole seed of `seed.bin`, `seed.tmp`
-    and `seed.new`, a marked one before an unmarked one, and a marked or
+    over; the start takes the best whole seed of `seed.bin`, `seed.tmp`,
+    `seed.new` and `seed.alt` (the second staging name, used while `seed.new` is unreadable and no whole marked seed exists, so that file is never written into or removed before then), a marked one before an unmarked one, and a marked or
     unreadable file is never overwritten or deleted before a whole marked
-    one has been written and re-read; an unreadable `seed.tmp` or `seed.new` is removed once `seed.bin` is a whole marked seed, and until then keeps unmarked refreshes from replacing anything), the console's
+    one has been written and re-read; an unreadable `seed.tmp`, `seed.new` or `seed.alt` is removed once `seed.bin` is a whole marked seed, and until then keeps unmarked refreshes from replacing anything), the console's
     network connections and paired Wii Remotes (the two settings that
     count as sources), its nickname (stirred in, but guessable, so not a
     source), its ID and the clock, and stirred with the Wii Remotes'

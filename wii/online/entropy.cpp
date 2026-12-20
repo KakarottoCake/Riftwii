@@ -38,7 +38,9 @@ constexpr const char* kSeedTemp = "sd:/riftwii/seed.tmp";
 // file, so a short write or a failed close never costs the card a seed
 // (seedfile.hpp's one rule).
 constexpr const char* kSeedStaging = "sd:/riftwii/seed.new";
-constexpr seedfile::Paths kSeedPaths = {kSeedFile, kSeedTemp, kSeedStaging};
+// A second staging name, for when seed.new cannot be read (seedfile.hpp).
+constexpr const char* kSeedAlt = "sd:/riftwii/seed.alt";
+constexpr seedfile::Paths kSeedPaths = {kSeedFile, kSeedTemp, kSeedStaging, kSeedAlt};
 constexpr std::size_t kPoolBytes = 32;
 
 // The GUI thread stirs in the Remotes every frame while a download thread

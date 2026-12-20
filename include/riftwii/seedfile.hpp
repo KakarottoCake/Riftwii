@@ -68,6 +68,7 @@ struct Paths {
     const char* seed;
     const char* temp;
     const char* staging;
+    const char* alt;  // a second staging name, for when `staging` cannot be read
 };
 
 enum class Kind { Absent, Plain, Marked, Invalid, Unreadable };
@@ -118,13 +119,13 @@ inline bool whole_kind(Kind kind) { return kind == Kind::Marked || kind == Kind:
 // one before an unmarked one whichever file holds it (the seed file first
 // among equals). False when none is whole.
 inline bool load(Store& store, const Paths& paths, std::uint8_t seed[kSeedBytes], bool& qualifying) {
-    const char* names[3] = {paths.seed, paths.temp, paths.staging};
-    Inspected found[3];
-    for (int i = 0; i < 3; ++i) found[i] = inspect(store, names[i]);
+    const char* names[4] = {paths.seed, paths.temp, paths.staging, paths.alt};
+    Inspected found[4];
+    for (int i = 0; i < 4; ++i) found[i] = inspect(store, names[i]);
     qualifying = false;
     bool had = false;
     for (const Kind want : {Kind::Marked, Kind::Plain}) {
-        for (int i = 0; i < 3 && !had; ++i) {
+        for (int i = 0; i < 4 && !had; ++i) {
             if (found[i].kind != want) continue;
             std::memcpy(seed, found[i].seed, kSeedBytes);
             qualifying = want == Kind::Marked;
@@ -138,84 +139,100 @@ inline bool load(Store& store, const Paths& paths, std::uint8_t seed[kSeedBytes]
 enum class Refresh { Written, Kept, Failed };
 
 // Replaces the seed with `data` (`size` bytes as encode() made them): the
-// new seed goes to `staging`, is re-read, and only then replaces the seed
-// file, so a failure at any step leaves the files that were there. An
-// unmarked new seed is not promoted while any file is marked or unreadable
-// (Kept). A whole marked file left in `temp` or `staging` that is better
-// than the seed file is promoted first. Once the seed file is a whole marked
-// one, an unreadable `temp` or `staging` file is removed: that is the way
-// out of a card that keeps a file unreadable; until then (an unmarked seed
-// file) an unreadable one keeps unmarked refreshes Kept, and a marked
-// refresh clears it. When the last rename fails the staged seed stays, a
-// whole file the next start reads.
+// new seed goes to `staging` (to `alt` while `staging` cannot be read and no
+// whole marked seed exists, so that file is never written into, truncated or
+// removed before then), is re-read, and only then replaces the seed file, so
+// a failure at any step leaves the files that were there. An unmarked new
+// seed is not promoted while any file is marked or unreadable (Kept). A whole
+// marked file left in `temp`, `staging` or `alt` that is better than the seed
+// file is promoted first. Once the seed file is a whole marked one, an
+// unreadable `temp`, `staging` or `alt` file is removed: that is the way out
+// of a card that keeps a file unreadable; until then an unreadable one keeps
+// unmarked refreshes Kept, and a marked refresh stages around it. When the
+// last rename fails the staged seed stays, a whole file the next start reads.
 inline Refresh refresh(Store& store, const Paths& paths, const std::uint8_t* data, std::size_t size) {
     std::uint8_t unused[kSeedBytes] = {};
     Wipe wipe_unused(unused, sizeof(unused));
     bool new_marked = false;
     if (!decode(data, size, unused, new_marked)) return Refresh::Failed;
     Inspected seed = inspect(store, paths.seed);
-    Inspected temp = inspect(store, paths.temp);
-    Inspected staging = inspect(store, paths.staging);
+    Inspected others[3] = {inspect(store, paths.temp), inspect(store, paths.staging), inspect(store, paths.alt)};
+    const char* const other_names[3] = {paths.temp, paths.staging, paths.alt};
     Wipe wipe_seed(seed.seed, sizeof(seed.seed));
-    Wipe wipe_temp(temp.seed, sizeof(temp.seed));
-    Wipe wipe_staging(staging.seed, sizeof(staging.seed));
+    struct OthersWipe {
+        Inspected* list;
+        ~OthersWipe() {
+            for (int i = 0; i < 3; ++i) std::memset(list[i].seed, 0, sizeof(list[i].seed));
+        }
+    } wipe_all{others};
+    Inspected& temp = others[0];
+    Inspected& staging = others[1];
+    Inspected& alt = others[2];
 
     // Puts a whole file in place of the seed file, which goes first.
-    const auto promote = [&](const char* from, Kind from_kind) {
+    const auto promote = [&](int index, Kind from_kind) {
         if (seed.kind != Kind::Absent) {
             if (seed.kind == Kind::Unreadable && from_kind != Kind::Marked) return false;
             if (!store.remove(paths.seed)) return false;  // `from` stays, the seed file too
         }
         seed.kind = Kind::Absent;
-        if (!store.rename(from, paths.seed)) return false;  // `from` stays, a whole seed
+        if (!store.rename(other_names[index], paths.seed)) return false;  // it stays, a whole seed
         seed.kind = from_kind;
+        others[index].kind = Kind::Absent;
         return true;
     };
-    if (temp.kind == Kind::Marked && seed.kind != Kind::Marked) {
-        if (!promote(paths.temp, Kind::Marked)) return Refresh::Failed;
-        temp.kind = Kind::Absent;
-    } else if (staging.kind == Kind::Marked && seed.kind != Kind::Marked) {
-        if (!promote(paths.staging, Kind::Marked)) return Refresh::Failed;
-        staging.kind = Kind::Absent;
-    } else if (seed.kind == Kind::Absent || seed.kind == Kind::Invalid) {
+    for (int i = 0; i < 3 && seed.kind != Kind::Marked; ++i) {
+        if (others[i].kind == Kind::Marked && !promote(i, Kind::Marked)) return Refresh::Failed;
+    }
+    if (seed.kind == Kind::Absent || seed.kind == Kind::Invalid) {
         // No whole seed file: a plain one left beside it stands in.
-        const bool from_temp = temp.kind == Kind::Plain;
-        if (from_temp || staging.kind == Kind::Plain) {
-            if (!promote(from_temp ? paths.temp : paths.staging, Kind::Plain)) return Refresh::Failed;
-            (from_temp ? temp : staging).kind = Kind::Absent;
+        for (int i = 0; i < 3; ++i) {
+            if (others[i].kind != Kind::Plain) continue;
+            if (!promote(i, Kind::Plain)) return Refresh::Failed;
+            break;
         }
     }
     // A whole marked seed file is in place: a file beside it that cannot be
     // read is no longer the only copy of anything, so it goes.
-    if (seed.kind == Kind::Marked) {
-        if (temp.kind == Kind::Unreadable && store.remove(paths.temp)) temp.kind = Kind::Absent;
-        if (staging.kind == Kind::Unreadable && store.remove(paths.staging)) staging.kind = Kind::Absent;
-    }
+    const auto drop_unreadable = [&]() {
+        if (seed.kind != Kind::Marked) return;
+        for (int i = 0; i < 3; ++i) {
+            if (others[i].kind == Kind::Unreadable && store.remove(other_names[i])) others[i].kind = Kind::Absent;
+        }
+    };
+    drop_unreadable();
 
     // An unmarked seed does not replace a marked or unreadable file, nor is
     // it written beside an unreadable staging file.
-    if (!new_marked && (protected_kind(seed.kind) || protected_kind(temp.kind) || staging.kind == Kind::Unreadable)) {
+    if (!new_marked && (protected_kind(seed.kind) || protected_kind(temp.kind) ||
+                        staging.kind == Kind::Unreadable || alt.kind == Kind::Unreadable)) {
         return Refresh::Kept;
     }
+    // Where to stage: never into an unreadable file.
+    const char* target = staging.kind != Kind::Unreadable ? paths.staging
+                         : alt.kind != Kind::Unreadable ? paths.alt : nullptr;
+    if (!target) return Refresh::Kept;
 
     std::uint8_t back[kMaxFileBytes + 1] = {};
     Wipe wipe_back(back, sizeof(back));
     std::size_t got = 0;
-    const bool staged = store.write(paths.staging, data, size) &&
-                        store.read(paths.staging, back, sizeof(back), got) == ReadResult::Ok &&
+    const bool staged = store.write(target, data, size) &&
+                        store.read(target, back, sizeof(back), got) == ReadResult::Ok &&
                         got == size && std::memcmp(back, data, size) == 0;
     if (!staged) {
-        store.remove(paths.staging);  // ours; the other files are untouched
+        store.remove(target);  // ours (it was not unreadable); the other files are untouched
         return Refresh::Failed;
     }
     // A whole seed (marked, when the file it replaces was) exists elsewhere
     // now, so the seed file may go.
     if (seed.kind != Kind::Absent && !store.remove(paths.seed)) {
-        store.remove(paths.staging);
+        store.remove(target);
         return Refresh::Failed;
     }
-    if (!store.rename(paths.staging, paths.seed)) return Refresh::Failed;  // staging stays, whole
+    if (!store.rename(target, paths.seed)) return Refresh::Failed;  // the staged file stays, whole
+    seed.kind = new_marked ? Kind::Marked : Kind::Plain;
     if (temp.kind != Kind::Absent && (new_marked || !protected_kind(temp.kind))) store.remove(paths.temp);
+    drop_unreadable();  // an unreadable staging file the marked seed made unneeded
     return Refresh::Written;
 }
 
