@@ -539,20 +539,20 @@ void TestPunchThenClosed() {
     c.join(code, 0, sink);
     feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
     EXPECT_TRUE(c.find(0) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(0) == nullptr);
+    EXPECT_FALSE(c.opened_path_of(0).has_value());
     Datagram punch;
     encode_punch(code, 0, false, c.find(0)->entry.pair, std::array<std::uint8_t, 8>{4, 4, 4, 4, 4, 4, 4, 4}, punch);
     c.receive(punch.bytes.data(), punch.size, kHostPublic, 20, sink);
     feed(c, bytes_of(vec::kClosed), kServer, 21, sink);
     EXPECT_TRUE(c.state() == Client::State::closed);
-    EXPECT_TRUE(c.opened_path_of(0) != nullptr && c.opened_path_of(0)->path == kHostPublic);
+    EXPECT_TRUE(c.opened_path_of(0) == kHostPublic);
 }
 
 // A room whose 7 other seats fill, then turn over: a full list that drops
-// member 1 and adds member 8 keeps 8 (the absent one goes first). Member
-// 1's path is kept although it left: a joiner leaves once its path is open,
-// and the host's launch must reach it. Only past 16 paths does the
-// oldest-opened one go.
+// member 1 and adds member 8 keeps 8 (the absent one goes first). Every
+// path is kept although its member left (a joiner leaves once its path is
+// open, and the host's launch must reach it): with the per-id table, for
+// all 255 joiners a room can ever have.
 Bytes room_list(const Code& code, std::uint16_t gen, std::uint8_t first, std::uint8_t last) {
     Bytes b = {'R', 'W', 'B', 'A', 1, kRoom, 0, 0};
     b.insert(b.end(), code.begin(), code.end());
@@ -578,9 +578,15 @@ void punch_from(Client& c, std::uint8_t id, std::uint32_t now, Sink& sink) {
     c.receive(d.bytes.data(), d.size, Addr{ip4(198, 51, 100, id), static_cast<std::uint16_t>(40000 + id)}, now, sink);
 }
 
+std::optional<Addr> joiner_path(std::uint8_t id) {
+    return Addr{ip4(198, 51, 100, id), static_cast<std::uint16_t>(40000 + id)};
+}
+
 void TestRosterTurnsOver() {
+    std::vector<PathSlot> table(kPathSlots, PathSlot{});
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
+    c.attach_path_table(table.data());
     c.create(0, sink);
     feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
@@ -588,44 +594,79 @@ void TestRosterTurnsOver() {
     EXPECT_EQ(c.member_count(), 7u);
     for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
     EXPECT_EQ(c.opened_path_count(), 7u);
-    EXPECT_EQ(c.connected_count(), 7u);
 
     feed(c, room_list(c.code(), 2, 2, 8), kServer, 40, sink);
     EXPECT_EQ(c.member_count(), 7u);
     EXPECT_TRUE(c.find(1) == nullptr);
     EXPECT_TRUE(c.find(8) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(1) != nullptr);
-
     punch_from(c, 8, 50, sink);
     EXPECT_EQ(c.opened_path_count(), 8u);
-    EXPECT_TRUE(c.opened_path_of(8) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(8)->path == (Addr{ip4(198, 51, 100, 8), 40008}));
-    EXPECT_TRUE(c.opened_path_of(1) != nullptr);  // the departed joiner's path survives
-    EXPECT_TRUE(c.opened_path_of(1)->path == (Addr{ip4(198, 51, 100, 1), 40001}));
-    for (std::uint8_t id = 2; id <= 7; ++id) EXPECT_TRUE(c.opened_path_of(id) != nullptr);
-    EXPECT_EQ(c.connected_count(), 8u);
+    EXPECT_TRUE(c.opened_path_of(1) == joiner_path(1));  // the departed joiner's path survives
+    EXPECT_TRUE(c.opened_path_of(8) == joiner_path(8));
 
-    // Member 1 listed again (a list had only left it out): its path takes
-    // the place of its earlier one, not a second entry.
+    // Member 1 listed again (a list had only left it out): its own slot,
+    // not a second path.
     feed(c, room_list(c.code(), 3, 1, 7), kServer, 60, sink);
-    EXPECT_TRUE(c.find(1) != nullptr && !c.find(1)->open);
     punch_from(c, 1, 70, sink);
     EXPECT_EQ(c.opened_path_count(), 8u);
-    EXPECT_TRUE(c.opened_path(7).id == 1);  // now the newest
 
-    // Guests 9..17 come and go: 17 paths opened, the table keeps the 16
-    // newest, so the oldest-opened (member 2) is the one that went.
+    // Guests 9..24 come and go, seven at a time: all 24 paths are kept.
     std::uint16_t gen = 4;
-    for (std::uint8_t id = 9; id <= 17; ++id) {
-        feed(c, room_list(c.code(), gen++, static_cast<std::uint8_t>(id - 6), id), kServer, 80 + id, sink);
-        punch_from(c, id, 80 + id, sink);
-        EXPECT_TRUE(c.opened_path_of(id) != nullptr);
+    std::uint32_t now = 80;
+    const auto turn_over = [&](unsigned last) {
+        for (unsigned id = 9; id <= last; ++id) {
+            const std::uint8_t first = static_cast<std::uint8_t>(id - 6);
+            feed(c, room_list(c.code(), gen++, first, static_cast<std::uint8_t>(id)), kServer, ++now, sink);
+            punch_from(c, static_cast<std::uint8_t>(id), ++now, sink);
+        }
+    };
+    turn_over(24);
+    EXPECT_EQ(c.opened_path_count(), 24u);
+    bool all = true;
+    for (unsigned id = 1; id <= 24; ++id) all = all && c.opened_path_of(static_cast<std::uint8_t>(id)) == joiner_path(static_cast<std::uint8_t>(id));
+    EXPECT_TRUE(all);
+
+    // A fresh room run to its last id, 255: every joiner's path is there.
+    Client full(kServer, lan_request(), test_nonce());
+    full.attach_path_table(table.data());
+    full.create(0, sink);
+    feed(full, bytes_of(vec::kCreated), kServer, 10, sink);
+    EXPECT_EQ(full.opened_path_count(), 0u);  // the table is cleared for the new room
+    feed(full, room_list(full.code(), 1, 1, 7), kServer, 20, sink);
+    for (std::uint8_t id = 1; id <= 7; ++id) punch_from(full, id, 30, sink);
+    gen = 2;
+    for (unsigned id = 8; id <= 255; ++id) {
+        feed(full, room_list(full.code(), gen++, static_cast<std::uint8_t>(id - 6), static_cast<std::uint8_t>(id)), kServer, ++now, sink);
+        punch_from(full, static_cast<std::uint8_t>(id), ++now, sink);
+    }
+    EXPECT_EQ(full.opened_path_count(), 255u);
+    all = true;
+    for (unsigned id = 1; id <= 255; ++id) all = all && full.opened_path_of(static_cast<std::uint8_t>(id)) == joiner_path(static_cast<std::uint8_t>(id));
+    EXPECT_TRUE(all);
+    EXPECT_TRUE(full.opened_path(0).id == 1 && full.opened_path(254).id == 255);
+}
+
+// Without a table (no MEM2 for it): the last 16 paths, oldest out first,
+// a member listed again taking its own entry.
+void TestPathsWithoutTable() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    c.create(0, sink);
+    feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
+    for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
+    feed(c, room_list(c.code(), 2, 1, 7), kServer, 35, sink);
+    std::uint16_t gen = 3;
+    std::uint32_t now = 40;
+    for (unsigned id = 8; id <= 17; ++id) {
+        feed(c, room_list(c.code(), gen++, static_cast<std::uint8_t>(id - 6), static_cast<std::uint8_t>(id)), kServer, ++now, sink);
+        punch_from(c, static_cast<std::uint8_t>(id), ++now, sink);
     }
     EXPECT_EQ(c.opened_path_count(), kMaxOpenedPaths);
-    EXPECT_TRUE(c.opened_path_of(2) == nullptr);
-    EXPECT_TRUE(c.opened_path_of(3) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(1) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(8) != nullptr);
+    EXPECT_FALSE(c.opened_path_of(1).has_value());
+    EXPECT_TRUE(c.opened_path_of(2) == joiner_path(2));
+    EXPECT_TRUE(c.opened_path_of(17) == joiner_path(17));
+    EXPECT_TRUE(c.opened_path(15).id == 17);
 }
 
 // A same-NAT entry whose local address is not private: the server should
@@ -696,6 +737,7 @@ int main() {
     TestRefusedAndSilent();
     TestHostRoster();
     TestRosterTurnsOver();
+    TestPathsWithoutTable();
     TestPunchThenClosed();
     TestHostileLocal();
     TestHostilePublic();

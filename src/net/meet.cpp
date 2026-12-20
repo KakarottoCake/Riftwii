@@ -172,6 +172,22 @@ bool is_private_ipv4(std::uint32_t ip) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
 }
 
+void write_path_slot(PathSlot& slot, const Addr& path) {
+    slot.bytes[0] = static_cast<std::uint8_t>(path.ip >> 24);
+    slot.bytes[1] = static_cast<std::uint8_t>(path.ip >> 16);
+    slot.bytes[2] = static_cast<std::uint8_t>(path.ip >> 8);
+    slot.bytes[3] = static_cast<std::uint8_t>(path.ip);
+    slot.bytes[4] = static_cast<std::uint8_t>(path.port >> 8);
+    slot.bytes[5] = static_cast<std::uint8_t>(path.port);
+}
+
+bool read_path_slot(const PathSlot& slot, Addr& path) {
+    path.ip = (static_cast<std::uint32_t>(slot.bytes[0]) << 24) | (static_cast<std::uint32_t>(slot.bytes[1]) << 16) |
+              (static_cast<std::uint32_t>(slot.bytes[2]) << 8) | slot.bytes[3];
+    path.port = static_cast<std::uint16_t>((slot.bytes[4] << 8) | slot.bytes[5]);
+    return path.ip != 0 || path.port != 0;
+}
+
 bool usable_public(const Addr& addr) {
     const std::uint32_t first = addr.ip >> 24;
     return addr.port != 0 && first != 0 && first != 127 && first < 224;
@@ -380,6 +396,7 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     public_ = m.pub;
     max_players_ = m.kind == kCreated ? m.max_players : 0;
     opened_path_count_ = 0;
+    if (table_ != nullptr) std::memset(table_, 0, kPathSlots * sizeof(PathSlot));
     // The server's interval, kept to something sane whatever it says.
     std::uint32_t every_s = m.keepalive_s;
     if (every_s == 0) every_s = 10;
@@ -507,15 +524,22 @@ void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, 
         member->path = from;
         opened_.set(member->entry.id);
         last_open_ms_ = now_ms;
-        keep_opened(OpenedPath{member->entry.id, from, member->entry.pair});
+        keep_opened(OpenedPath{member->entry.id, from});
     }
 }
 
 // Kept for the room's whole life, whether or not the member is still in
-// it: a path replaces the earlier one of the same id (a member listed again
-// after a list left it out), else goes at the end; when all
-// kMaxOpenedPaths are taken, the oldest-opened one makes room.
+// it. With a table, in the member's own slot. Without one, a path replaces
+// the earlier one of the same id (a member listed again after a list left
+// it out), else goes at the end; when all kMaxOpenedPaths are taken, the
+// oldest-opened one makes room.
 void Client::keep_opened(const OpenedPath& path) {
+    if (table_ != nullptr) {
+        Addr before;
+        if (!read_path_slot(table_[path.id], before)) ++opened_path_count_;
+        write_path_slot(table_[path.id], path.path);
+        return;
+    }
     std::size_t drop = opened_path_count_;
     for (std::size_t i = 0; i < opened_path_count_; ++i) {
         if (opened_paths_[i].id == path.id) drop = i;
@@ -528,11 +552,25 @@ void Client::keep_opened(const OpenedPath& path) {
     opened_paths_[opened_path_count_++] = path;
 }
 
-const OpenedPath* Client::opened_path_of(std::uint8_t id) const {
-    for (std::size_t i = 0; i < opened_path_count_; ++i) {
-        if (opened_paths_[i].id == id) return &opened_paths_[i];
+OpenedPath Client::opened_path(std::size_t i) const {
+    if (table_ == nullptr) return i < opened_path_count_ ? opened_paths_[i] : OpenedPath{};
+    for (std::size_t id = 0; id < kPathSlots; ++id) {
+        Addr path;
+        if (read_path_slot(table_[id], path) && i-- == 0) return OpenedPath{static_cast<std::uint8_t>(id), path};
     }
-    return nullptr;
+    return OpenedPath{};
+}
+
+std::optional<Addr> Client::opened_path_of(std::uint8_t id) const {
+    if (table_ != nullptr) {
+        Addr path;
+        if (read_path_slot(table_[id], path)) return path;
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < opened_path_count_; ++i) {
+        if (opened_paths_[i].id == id) return opened_paths_[i].path;
+    }
+    return std::nullopt;
 }
 
 void Client::punch_members(std::uint32_t now_ms, Sink& sink) {

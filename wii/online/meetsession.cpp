@@ -19,6 +19,7 @@
 #include "ios_reload.hpp"
 #include "netsock.hpp"
 #include "progress.hpp"
+#include "skin.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -119,19 +120,54 @@ bool cancel_held() {
     return false;
 }
 
+// A host room's table of paths, one slot per member id (meet::PathSlot):
+// 1536 bytes of MEM2, so every friend that ever connected is reached again
+// at the launch, however many came and went.
+constexpr std::size_t kPathTableBytes = meet::kPathSlots * sizeof(meet::PathSlot);
+
+meet::PathSlot* take_path_table() {
+    u8* block = skin::Mem2Alloc(kPathTableBytes, skin::Mem2Part::MeetingRoom);
+    if (block == nullptr) {
+        logf("Meeting server: no MEM2 for the room's path table; the launch reaches the last %u friends only.\n",
+             static_cast<unsigned>(meet::kMaxOpenedPaths));
+        return nullptr;
+    }
+    std::memset(block, 0, kPathTableBytes);
+    return reinterpret_cast<meet::PathSlot*>(block);
+}
+
+void give_back(meet::PathSlot*& table) {
+    if (table == nullptr) return;
+    skin::Mem2Release(reinterpret_cast<u8*>(table), kPathTableBytes);
+    table = nullptr;
+}
+
 // The paths a host's room opened, for that host's launch to send to once
 // more from the game's socket (MeetHostReopenPaths). Only the addresses:
 // the joiner's game drops what comes, so the datagram only has to leave
-// through the host's router. 148 bytes of .bss, kept until the next
-// launch or room.
+// through the host's router. The room's MEM2 table moves here at Finish;
+// without one, the last 16 paths are copied into `fallback`. 120 bytes of
+// .bss. The table is given back at the next room (or Cancel), never during
+// a launch, whose MEM2 is the game's next.
 struct HostPaths {
     std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
-    std::array<meet::Addr, meet::kMaxOpenedPaths> paths{};
+    meet::PathSlot* table = nullptr;
+    std::array<meet::PathSlot, meet::kMaxOpenedPaths> fallback{};
     std::size_t count = 0;
     std::uint32_t saved_ms = 0;
 };
 HostPaths g_host_paths;
+
+// The meeting server's address as the menu found it before a code join
+// (MeetWarmUp), so the launch never waits on a name lookup of its own.
+meet::Addr g_warm_server{};
+std::uint32_t g_warm_ms = 0;
+
+void forget_host_paths() {
+    give_back(g_host_paths.table);
+    g_host_paths = HostPaths{};
+}
 // Counts host rooms: only the paths of the latest one are ever used, so a
 // launch never sends to an earlier room's friends.
 std::uint32_t g_host_attempt = 0;
@@ -175,8 +211,11 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
         ProgressNote(tr("Joining the room... Hold B to stop."), "Joining the room... Hold B to stop.");
     else
         ProgressNote(tr("Joining the room..."), "Joining the room...");
-    meet::Addr server;
-    if (!find_server(server)) {
+    // Only the address the menu found: a lookup here could take longer than
+    // the whole join is allowed to.
+    const meet::Addr server = g_warm_server;
+    if (server.ip == 0 || now_ms() - g_warm_ms > 10u * 60u * 1000u) {
+        logf("Meeting server: no address from the menu's lookup, so the room is not joined.\n");
         player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
         return false;
     }
@@ -221,9 +260,9 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
             // The host's Punch may have come in the same batch as Closed,
             // before the check below saw the path open: it is kept.
             if (!opened) {
-                if (const meet::OpenedPath* kept = client.opened_path_of(0)) {
+                if (const std::optional<meet::Addr> kept = client.opened_path_of(0)) {
                     opened = true;
-                    host = kept->path;
+                    host = *kept;
                     logf("Meeting server: a direct path to the host is open, at %s%s.\n", meet::log_ip(host.ip).c_str(),
                          meet::is_private_ipv4(host.ip) ? " (same home network)" : "");
                 }
@@ -272,7 +311,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan_ip_text) {
     Close();
     attempt_ = ++g_host_attempt;
-    g_host_paths = HostPaths{};
+    forget_host_paths();
     lan_ip_text_ = lan_ip_text;
     open_failed_ = true;
     meet::Addr server;
@@ -300,6 +339,8 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     sock_ = sock;
     open_failed_ = false;
     client_.emplace(server, request, make_nonce(sock));
+    table_ = take_path_table();
+    client_->attach_path_table(table_);
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
     logf("Meeting server: asking %s for a room.\n", meet::log_ip(server.ip).c_str());
@@ -372,11 +413,17 @@ void MeetHostRoom::Finish() {
             usleep(10000);
             pump_socket(sock_, *client_);
         }
-        g_host_paths = HostPaths{};
+        forget_host_paths();
         g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
-        for (std::size_t i = 0; i < g_host_paths.count; ++i) g_host_paths.paths[i] = client_->opened_path(i).path;
+        if (table_ != nullptr) {
+            g_host_paths.table = table_;  // the launch's now
+            table_ = nullptr;
+        } else {
+            for (std::size_t i = 0; i < g_host_paths.count; ++i)
+                meet::write_path_slot(g_host_paths.fallback[i], client_->opened_path(i).path);
+        }
         g_host_paths.saved_ms = now_ms();
     }
     Leave();
@@ -385,7 +432,7 @@ void MeetHostRoom::Finish() {
 
 void MeetHostRoom::Close() {
     // Backed out: this room's paths are never sent to.
-    if (attempt_ != 0 && g_host_paths.attempt == attempt_) g_host_paths = HostPaths{};
+    if (attempt_ != 0 && g_host_paths.attempt == attempt_) forget_host_paths();
     Leave();
 }
 
@@ -399,35 +446,47 @@ void MeetHostRoom::Leave() {
         sock_ = -1;
     }
     client_.reset();
+    give_back(table_);  // still this room's (Finish hands it on)
 }
 
 void MeetHostReopenPaths(std::int32_t sock) {
-    HostPaths saved = g_host_paths;
-    g_host_paths = HostPaths{};
+    // Used once: the table itself is given back at the next room.
+    const HostPaths& saved = g_host_paths;
+    const std::size_t count = saved.count;
+    const bool fresh = saved.attempt == g_host_attempt && now_ms() - saved.saved_ms <= 5u * 60u * 1000u;
+    g_host_paths.count = 0;
+    g_host_paths.attempt = 0;
     // Only for the launch right after the room: older paths have long
     // closed in the routers.
-    if (saved.count == 0 || saved.attempt != g_host_attempt || now_ms() - saved.saved_ms > 5u * 60u * 1000u) return;
+    if (count == 0 || !fresh) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};
+    meet::Datagram d;
+    meet::encode_punch(saved.code, 0, true, meet::Secret{}, no_nonce, d);
+    const meet::PathSlot* slots = saved.table != nullptr ? saved.table : saved.fallback.data();
+    const std::size_t slot_count = saved.table != nullptr ? meet::kPathSlots : count;
     for (int round = 0; round < 3; ++round) {
-        for (std::size_t i = 0; i < saved.count; ++i) {
-            meet::Datagram d;
-            meet::encode_punch(saved.code, 0, true, meet::Secret{}, no_nonce, d);
-            sink.send(saved.paths[i], d);
+        for (std::size_t i = 0; i < slot_count; ++i) {
+            meet::Addr path;
+            if (meet::read_path_slot(slots[i], path)) sink.send(path, d);
         }
     }
     logf("Meeting server: the game's socket sent to the %u friend(s) of the room, so this router lets them in.\n",
-         static_cast<unsigned>(saved.count));
+         static_cast<unsigned>(count));
 }
 
 bool MeetWarmUp() {
+    g_warm_server = meet::Addr{};
     std::string error;
     if (!NetStart(error, true)) {
         logf("Meeting server: the network did not start before the launch (%s).\n", error.c_str());
         return false;
     }
     meet::Addr server;
-    return find_server(server);
+    if (!find_server(server)) return false;
+    g_warm_server = server;
+    g_warm_ms = now_ms();
+    return true;
 }
 
 }  // namespace riftwii::wii

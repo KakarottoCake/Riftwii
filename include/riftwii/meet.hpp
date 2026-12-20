@@ -18,6 +18,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace riftwii::meet {
@@ -33,9 +34,12 @@ inline constexpr std::size_t kTokenLen = 16;
 inline constexpr std::size_t kGameIdLen = 6;
 inline constexpr std::size_t kPeerBytes = 22;
 inline constexpr std::size_t kMaxPeers = 7;  // a room holds 8, the receiver is not listed
-// Paths a host keeps for its launch: every guest whose path opened, also
-// after it left the room (a joiner leaves once its path is open), so 7
-// seats turning over twice; past that the oldest-opened path goes.
+// Paths a console keeps for the room's whole life, also after their
+// member leaves (a joiner leaves once its path is open, and the host's
+// launch must reach it). Exact with a PathTable attached: one slot per
+// member id (0-255, never reused in a room). Without one, the last
+// kMaxOpenedPaths opened, the oldest going first.
+inline constexpr std::size_t kPathSlots = 256;
 inline constexpr std::size_t kMaxOpenedPaths = 16;
 inline constexpr std::size_t kSecretLen = 8;
 // No 0, 1, I or O: 32 symbols, so 8 make 40 bits.
@@ -180,8 +184,17 @@ inline constexpr std::uint32_t kPunchForMs = 5000;
 struct OpenedPath {
     std::uint8_t id = 0;
     Addr path{};
-    Secret pair{};
 };
+
+// One member id's path, packed: IPv4 then port, big-endian; all zero when
+// none opened. kPathSlots of them (1536 bytes) make a PathTable, which the
+// caller allocates (the Wii puts it in MEM2) and zeroes.
+struct PathSlot {
+    std::uint8_t bytes[6];
+};
+static_assert(sizeof(PathSlot) == 6, "PathSlot is packed");
+void write_path_slot(PathSlot& slot, const Addr& path);
+bool read_path_slot(const PathSlot& slot, Addr& path);  // false when empty
 
 // One other member of the room, as this console sees it.
 struct Member {
@@ -233,11 +246,18 @@ public:
     std::size_t unreachable_count() const;
     // Seats in the room as the server gave them (Created).
     std::uint8_t max_players() const { return max_players_; }
+    // Before create or join: `slots` (kPathSlots, zeroed, kept by the caller
+    // while the client lives) holds every opened path, one per member id.
+    // nullptr (the default) keeps the last kMaxOpenedPaths instead.
+    void attach_path_table(PathSlot* slots) { table_ = slots; }
+    bool has_path_table() const { return table_ != nullptr; }
     std::size_t opened_path_count() const { return opened_path_count_; }
-    const OpenedPath& opened_path(std::size_t i) const { return opened_paths_[i]; }
-    // The path that opened to member `id`, kept after it leaves; nullptr if
-    // none did (or 16 later ones pushed it out, keep_opened).
-    const OpenedPath* opened_path_of(std::uint8_t id) const;
+    // The `i`th kept path (0 <= i < opened_path_count()), by member id with a
+    // table, else oldest first.
+    OpenedPath opened_path(std::size_t i) const;
+    // The path that opened to member `id`, kept after it leaves; nothing if
+    // none did (or, without a table, 16 later ones pushed it out).
+    std::optional<Addr> opened_path_of(std::uint8_t id) const;
     // Whether a path opened less than `ms` ago: PROTOCOL.md asks a console
     // to keep answering Punch for 2 s after that before it hands over.
     bool opened_within(std::uint32_t now_ms, std::uint32_t ms) const {
@@ -283,7 +303,8 @@ private:
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
     std::uint8_t max_players_ = 0;
-    std::array<OpenedPath, kMaxOpenedPaths> opened_paths_{};
+    PathSlot* table_ = nullptr;
+    std::array<OpenedPath, kMaxOpenedPaths> opened_paths_{};  // without a table
     std::size_t opened_path_count_ = 0;
     std::uint32_t last_open_ms_ = 0;
 };

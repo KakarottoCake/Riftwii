@@ -36,8 +36,9 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 void MeetHostReopenPaths(std::int32_t sock);
 
 // Before a launch that joins by room code, from the menu (with a box up):
-// starts the network and looks up the meeting server, so the launch finds
-// its address at once (NetServer names are kept for ten minutes).
+// starts the network and looks up the meeting server, which MeetJoinRoom
+// then uses (for ten minutes). False when it can't be found: the launch
+// would fail at once, so the menu says so instead.
 bool MeetWarmUp();
 
 // A host's room, while its pre-launch screen waits for friends: its own
@@ -75,6 +76,7 @@ private:
 
     std::int32_t sock_ = -1;
     std::uint32_t attempt_ = 0;  // which room this is (g_host_attempt)
+    meet::PathSlot* table_ = nullptr;  // MEM2, every opened path by member id
     std::optional<meet::Client> client_;
     std::string lan_ip_text_;
     bool open_failed_ = false;
