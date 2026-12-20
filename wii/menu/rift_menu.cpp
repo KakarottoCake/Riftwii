@@ -14749,11 +14749,19 @@ static bool ReadyGcLanStart(FrontendState& state)
 				return false;
 			}
 			if (parsed.is_room_code) {
-				PopupBox waitBox(tr("Join over the internet"), tr("Finding the meeting server..."));
-				ResumeGui();
-				riftwii::wii::NetStopMenuRetry();
-				riftwii::wii::MeetWarmUp();
-				HaltGui();
+				bool found = false;
+				{
+					PopupBox waitBox(tr("Join over the internet"), tr("Finding the meeting server..."));
+					ResumeGui();
+					riftwii::wii::NetStopMenuRetry();
+					found = riftwii::wii::MeetWarmUp();
+					HaltGui();
+				}
+				if (!found) {
+					ShowPopup(tr("Join over the internet"),
+						tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."), tr("OK"));
+					return false;
+				}
 			}
 		}
 	}
