@@ -3360,8 +3360,8 @@ msgstr "Vous avez désactivé l'avis « RVZ est expérimental » qui précède u
 msgid "The RVZ note comes before RVZ games again."
 msgstr "L'avis RVZ précède de nouveau les jeux RVZ."
 
-msgid "this SMB server required signing when the game was opened but does not now, so the game was not started"
-msgstr "ce serveur SMB exigeait la signature à l'ouverture du jeu mais ne l'exige plus, donc le jeu n'a pas été lancé"
+msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
+msgstr "ce serveur SMB signait à l'ouverture du jeu mais ne signe plus, donc le jeu n'a pas été lancé"
 
 msgid "Channel background"
 msgstr "Fond des chaînes"

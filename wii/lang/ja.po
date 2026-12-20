@@ -3360,8 +3360,8 @@ msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表
 msgid "The RVZ note comes before RVZ games again."
 msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
 
-msgid "this SMB server required signing when the game was opened but does not now, so the game was not started"
-msgstr "このSMBサーバーはゲームを開いたときは署名を必要としましたが、今は必要としないため、ゲームは起動しませんでした"
+msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
+msgstr "このSMBサーバーはゲームを開いたときは署名を使っていましたが、今は使っていないため、ゲームは起動しませんでした"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"
