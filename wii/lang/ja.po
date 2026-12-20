@@ -6294,8 +6294,11 @@ msgstr "ホストがすでにゲームを始めたため、ルームは閉じて
 msgid "Finding the meeting server..."
 msgstr "マッチングサーバーを探しています..."
 
-msgid "Friends choose Join over the internet and enter this code. Nobody can join after you press Start."
-msgstr "友だちは「インターネットで参加」を選んでこのコードを入力します。スタートを押した後は参加できません。"
+msgid "Friends choose Join over the internet and enter this code."
+msgstr "友だちは「インターネットで参加」を選んでこのコードを入力します。"
+
+msgid "Nobody can join after you press Start."
+msgstr "スタートを押した後は参加できません。"
 
 msgid "Friends ready: {1}"
 msgstr "準備できた友だち: {1}"

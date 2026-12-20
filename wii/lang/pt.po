@@ -6294,8 +6294,11 @@ msgstr "O anfitrião já começou o jogo, então a sala está fechada. Peça ao 
 msgid "Finding the meeting server..."
 msgstr "Procurando o servidor de encontro..."
 
-msgid "Friends choose Join over the internet and enter this code. Nobody can join after you press Start."
-msgstr "Os amigos escolhem Entrar pela internet e digitam este código. Ninguém entra depois de Iniciar."
+msgid "Friends choose Join over the internet and enter this code."
+msgstr "Os amigos escolhem Entrar pela internet e digitam este código."
+
+msgid "Nobody can join after you press Start."
+msgstr "Ninguém entra depois de Iniciar."
 
 msgid "Friends ready: {1}"
 msgstr "Amigos prontos: {1}"

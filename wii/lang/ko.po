@@ -6294,8 +6294,11 @@ msgstr "호스트가 이미 게임을 시작해서 방이 닫혔습니다. 호�
 msgid "Finding the meeting server..."
 msgstr "매칭 서버를 찾는 중..."
 
-msgid "Friends choose Join over the internet and enter this code. Nobody can join after you press Start."
-msgstr "친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다. 시작을 누른 뒤에는 참가할 수 없습니다."
+msgid "Friends choose Join over the internet and enter this code."
+msgstr "친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다."
+
+msgid "Nobody can join after you press Start."
+msgstr "시작을 누른 뒤에는 참가할 수 없습니다."
 
 msgid "Friends ready: {1}"
 msgstr "준비된 친구: {1}"

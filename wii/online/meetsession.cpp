@@ -407,7 +407,8 @@ std::string MeetHostRoom::Status() const {
     if (c.unreachable_count() > 0) {
         text += std::string(tr("A friend could not connect directly.")) + "\n" + port_forward_hint(lan_ip_text_);
     } else {
-        text += tr("Friends choose Join over the internet and enter this code. Nobody can join after you press Start.");
+        text += std::string(tr("Friends choose Join over the internet and enter this code.")) + "\n" +
+                tr("Nobody can join after you press Start.");
     }
     text += "\n" + tr("Friends ready: {1}", {std::to_string(c.connected_count())});
     return text;

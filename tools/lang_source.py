@@ -13483,13 +13483,21 @@ _GC_LAN = {
         "매칭 서버를 찾는 중...",
         "Recherche du serveur de rencontre...",
     ),
-    "Friends choose Join over the internet and enter this code. Nobody can join after you press Start.": (
-        "Tus amigos eligen Unirse por internet e introducen este código. Nadie puede unirse después de Empezar.",
-        "友だちは「インターネットで参加」を選んでこのコードを入力します。スタートを押した後は参加できません。",
-        "Os amigos escolhem Entrar pela internet e digitam este código. Ninguém entra depois de Iniciar.",
-        "Gli amici scelgono Partecipa su internet e inseriscono il codice. Dopo Avvia nessuno può entrare.",
-        "친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다. 시작을 누른 뒤에는 참가할 수 없습니다.",
-        "Vos amis choisissent Rejoindre sur Internet et saisissent ce code. Personne ne peut entrer après Démarrer.",
+    "Friends choose Join over the internet and enter this code.": (
+        "Tus amigos eligen Unirse por internet e introducen este código.",
+        "友だちは「インターネットで参加」を選んでこのコードを入力します。",
+        "Os amigos escolhem Entrar pela internet e digitam este código.",
+        "Gli amici scelgono Partecipa su internet e inseriscono il codice.",
+        "친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다.",
+        "Vos amis choisissent Rejoindre sur Internet et saisissent ce code.",
+    ),
+    "Nobody can join after you press Start.": (
+        "Nadie puede unirse después de Empezar.",
+        "スタートを押した後は参加できません。",
+        "Ninguém entra depois de Iniciar.",
+        "Dopo Avvia nessuno può entrare.",
+        "시작을 누른 뒤에는 참가할 수 없습니다.",
+        "Personne ne peut entrer après Démarrer.",
     ),
     "Friends ready: {1}": (
         "Amigos listos: {1}",
