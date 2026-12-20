@@ -476,7 +476,14 @@ hardware before adding a TCP/UDP gateway behind the exact same
   `wii/online/meetsession.cpp`). A code join trusts the meeting server's
   introduction of the host's address (the pair secret only proves the
   Punch came from the member the server named); typing the host's address
-  is the path that trusts no server. The code is kept in the same setting
+  is the path that trusts no server. Nothing is encrypted: the room token
+  and the pair secret can be read by anyone on the network path. The
+  token only lets its holder send Keepalive and Leave for that member
+  (a host's Leave closes the room). A Punch with a spoofed source can only
+  make a console send its small Punch replies to that address, and a
+  console drops any Punch without the matching pair secret. A later server
+  idea: a separate leave token, so the keepalive token alone can't close
+  a room. The code is kept in the same setting
   as an address (`gc_lan_host`): a build older than this one reads a saved
   code as a host name, which fails its lookup and says so, and does
   nothing else.
