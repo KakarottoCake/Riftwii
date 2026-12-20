@@ -528,6 +528,81 @@ void TestHostRoster() {
     EXPECT_EQ(c.closed_reason(), 1);
 }
 
+// The host's Punch and its Closed in one batch (it pressed Start just as
+// the path opened): the room is closed, and the path to the host is still
+// there for the joiner to use (meetsession.cpp reads it after Closed).
+void TestPunchThenClosed() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART42QX", code));
+    c.join(code, 0, sink);
+    feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
+    EXPECT_TRUE(c.find(0) != nullptr);
+    EXPECT_TRUE(c.opened_path_of(0) == nullptr);
+    Datagram punch;
+    encode_punch(code, 0, false, c.find(0)->entry.pair, std::array<std::uint8_t, 8>{4, 4, 4, 4, 4, 4, 4, 4}, punch);
+    c.receive(punch.bytes.data(), punch.size, kHostPublic, 20, sink);
+    feed(c, bytes_of(vec::kClosed), kServer, 21, sink);
+    EXPECT_TRUE(c.state() == Client::State::closed);
+    EXPECT_TRUE(c.opened_path_of(0) != nullptr && c.opened_path_of(0)->path == kHostPublic);
+}
+
+// A room whose 7 other seats fill, then turn over: a full list that drops
+// member 1 and adds member 8 keeps 8 (the absent one goes first), and 8's
+// path is kept in place of 1's, since the table holds only 7.
+Bytes room_list(const Code& code, std::uint16_t gen, std::uint8_t first, std::uint8_t last) {
+    Bytes b = {'R', 'W', 'B', 'A', 1, kRoom, 0, 0};
+    b.insert(b.end(), code.begin(), code.end());
+    b.push_back(static_cast<std::uint8_t>(gen >> 8));
+    b.push_back(static_cast<std::uint8_t>(gen));
+    b.push_back(static_cast<std::uint8_t>(last - first + 1));
+    for (unsigned id = first; id <= last; ++id) {
+        const std::uint16_t port = static_cast<std::uint16_t>(40000 + id);
+        const std::uint8_t entry[22] = {static_cast<std::uint8_t>(id), 0, 198, 51, 100, static_cast<std::uint8_t>(id),
+                                        static_cast<std::uint8_t>(port >> 8), static_cast<std::uint8_t>(port),
+                                        0, 0, 0, 0, 0, 0,
+                                        static_cast<std::uint8_t>(id), 1, 2, 3, 4, 5, 6, 7};
+        b.insert(b.end(), entry, entry + 22);
+    }
+    b[7] = static_cast<std::uint8_t>(b.size() - 8);
+    return b;
+}
+
+void punch_from(Client& c, std::uint8_t id, std::uint32_t now, Sink& sink) {
+    const Secret pair = {id, 1, 2, 3, 4, 5, 6, 7};
+    Datagram d;
+    encode_punch(c.code(), id, false, pair, std::array<std::uint8_t, 8>{}, d);
+    c.receive(d.bytes.data(), d.size, Addr{ip4(198, 51, 100, id), static_cast<std::uint16_t>(40000 + id)}, now, sink);
+}
+
+void TestRosterTurnsOver() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    c.create(0, sink);
+    feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+    feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
+    EXPECT_EQ(c.member_count(), 7u);
+    for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
+    EXPECT_EQ(c.opened_path_count(), 7u);
+    EXPECT_EQ(c.connected_count(), 7u);
+
+    feed(c, room_list(c.code(), 2, 2, 8), kServer, 40, sink);
+    EXPECT_EQ(c.member_count(), 7u);
+    EXPECT_TRUE(c.find(1) == nullptr);
+    EXPECT_TRUE(c.find(8) != nullptr);
+    EXPECT_TRUE(c.opened_path_of(1) != nullptr);  // kept while the table has room
+
+    punch_from(c, 8, 50, sink);
+    EXPECT_EQ(c.opened_path_count(), 7u);
+    EXPECT_TRUE(c.opened_path_of(8) != nullptr);
+    EXPECT_TRUE(c.opened_path_of(8)->path == (Addr{ip4(198, 51, 100, 8), 40008}));
+    EXPECT_TRUE(c.opened_path_of(1) == nullptr);  // the departed one made room
+    for (std::uint8_t id = 2; id <= 7; ++id) EXPECT_TRUE(c.opened_path_of(id) != nullptr);
+    EXPECT_EQ(c.connected_count(), 8u);
+}
+
 // A same-NAT entry whose local address is not private: the server should
 // never send it, and the console never punches it.
 void TestHostileLocal() {
@@ -595,6 +670,8 @@ int main() {
     TestJoinFlow();
     TestRefusedAndSilent();
     TestHostRoster();
+    TestRosterTurnsOver();
+    TestPunchThenClosed();
     TestHostileLocal();
     TestHostilePublic();
     if (g_failures != 0) {

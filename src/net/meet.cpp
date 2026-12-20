@@ -465,8 +465,8 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
 
 void Client::on_room(const Message& m, std::uint32_t now_ms) {
     if (newer_gen(snap_gen_, m.gen)) return;  // older than the last full list
-    for (std::uint8_t i = 0; i < m.peer_count; ++i) apply_entry(m.peers[i], now_ms);
-    // Absence proves a member left only when no newer change was seen.
+    // Absence proves a member left only when no newer change was seen. Those
+    // go first, so a full table has room for the list's new members.
     if (!newer_gen(max_gen_, m.gen)) {
         for (std::size_t i = member_count_; i-- > 0;) {
             bool listed = false;
@@ -474,6 +474,7 @@ void Client::on_room(const Message& m, std::uint32_t now_ms) {
             if (!listed) remove_member(members_[i].entry.id);
         }
     }
+    for (std::uint8_t i = 0; i < m.peer_count; ++i) apply_entry(m.peers[i], now_ms);
     snap_gen_ = m.gen;
     if (newer_gen(m.gen, max_gen_)) max_gen_ = m.gen;
 }
@@ -506,9 +507,37 @@ void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, 
         member->path = from;
         opened_.set(member->entry.id);
         last_open_ms_ = now_ms;
-        if (opened_path_count_ < opened_paths_.size())
-            opened_paths_[opened_path_count_++] = OpenedPath{member->entry.id, from, member->entry.pair};
+        keep_opened(OpenedPath{member->entry.id, from, member->entry.pair});
     }
+}
+
+// The table holds 7, ids are never reused, and members come and go: a path
+// replaces the earlier one of the same id, else goes at the end; when the
+// table is full, the oldest path whose member has left makes room. The
+// members present are at most 7, so one of the 7 has always left.
+void Client::keep_opened(const OpenedPath& path) {
+    std::size_t drop = opened_path_count_;
+    for (std::size_t i = 0; i < opened_path_count_; ++i) {
+        if (opened_paths_[i].id == path.id) drop = i;
+    }
+    if (drop == opened_path_count_ && opened_path_count_ == opened_paths_.size()) {
+        for (std::size_t i = 0; i < opened_path_count_ && drop == opened_path_count_; ++i) {
+            if (find(opened_paths_[i].id) == nullptr) drop = i;
+        }
+        if (drop == opened_path_count_) return;  // cannot happen (see above)
+    }
+    if (drop < opened_path_count_) {
+        for (std::size_t i = drop; i + 1 < opened_path_count_; ++i) opened_paths_[i] = opened_paths_[i + 1];
+        --opened_path_count_;
+    }
+    opened_paths_[opened_path_count_++] = path;
+}
+
+const OpenedPath* Client::opened_path_of(std::uint8_t id) const {
+    for (std::size_t i = 0; i < opened_path_count_; ++i) {
+        if (opened_paths_[i].id == id) return &opened_paths_[i];
+    }
+    return nullptr;
 }
 
 void Client::punch_members(std::uint32_t now_ms, Sink& sink) {

@@ -231,6 +231,9 @@ public:
     std::uint8_t max_players() const { return max_players_; }
     std::size_t opened_path_count() const { return opened_path_count_; }
     const OpenedPath& opened_path(std::size_t i) const { return opened_paths_[i]; }
+    // The path that opened to member `id`, kept after it leaves; nullptr if
+    // none did (or it was pushed out by later ones, keep_opened).
+    const OpenedPath* opened_path_of(std::uint8_t id) const;
     // Whether a path opened less than `ms` ago: PROTOCOL.md asks a console
     // to keep answering Punch for 2 s after that before it hands over.
     bool opened_within(std::uint32_t now_ms, std::uint32_t ms) const {
@@ -246,6 +249,7 @@ private:
     void on_peer(const Message& m, std::uint32_t now_ms);
     void on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, Sink& sink);
     void punch_members(std::uint32_t now_ms, Sink& sink);
+    void keep_opened(const OpenedPath& path);
     Member* find_mutable(std::uint8_t id);
     void fail(Failure why, std::uint8_t reason);
 
