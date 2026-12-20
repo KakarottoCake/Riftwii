@@ -64,8 +64,10 @@ void pump_socket(std::int32_t sock, meet::Client& client) {
     client.tick(now_ms(), sink);
 }
 
-// Not a secret (the pair secret is what proves a Punch): only something
-// this console's replies can be told apart by.
+// Not a secret (the server's cookie and the pair secret are what prove a
+// request and a Punch): only something this attempt's replies can be told
+// apart by, the Created for its Create and the replies to its Punches. New
+// for every attempt, as the clock moves on.
 std::array<std::uint8_t, 8> make_nonce(std::int32_t sock) {
     const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40);
     std::array<std::uint8_t, 8> nonce{};
@@ -168,12 +170,6 @@ void forget_host_paths() {
 // Counts host rooms: only the paths of the latest one are ever used, so a
 // launch never sends to an earlier room's friends.
 std::uint32_t g_host_attempt = 0;
-// When the last host attempt was backed out of while its Create had no reply
-// yet (0: none). A reply to it can still arrive on the next attempt's socket
-// (same port), and Created names neither the attempt nor the room's public
-// flag, so the next Create waits kStaleReplyQuietMs and drops what has queued.
-std::uint32_t g_unanswered_create_ms = 0;
-constexpr std::uint32_t kStaleReplyQuietMs = 3000;
 
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
@@ -365,44 +361,17 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
     server_ip_ = server.ip;
-    create_pending_ = false;
-    if (g_unanswered_create_ms != 0) {
-        // Unsigned elapsed time stays right across now_ms()'s wrap.
-        const std::uint32_t elapsed = now_ms() - g_unanswered_create_ms;
-        if (elapsed < kStaleReplyQuietMs) {
-            // Status shows "Getting a room code..." until Pump sends the Create.
-            create_after_ms_ = now_ms() + (kStaleReplyQuietMs - elapsed);
-            create_pending_ = true;
-            logf("Meeting server: the last room request had no answer yet, so this one waits a few seconds.\n");
-            return true;
-        }
-    }
-    StartCreate();
-    return true;
-}
-
-// Sends the Create, after throwing away what already waits on the socket: a
-// late reply to an earlier attempt must not be taken for this room's.
-void MeetHostRoom::StartCreate() {
-    std::uint8_t buf[meet::kMaxDatagram + 1];
-    for (int i = 0; i < 64; ++i) {
-        sockaddr_in from{};
-        socklen_t from_len = sizeof(from);
-        if (net_recvfrom(sock_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len) <= 0) break;
-    }
-    create_pending_ = false;
-    g_unanswered_create_ms = 0;
+    // A late reply to an earlier attempt (same port) can still come: the
+    // client takes only the Created that echoes this attempt's nonce and
+    // public flag (protocol version 2), so it is sent at once.
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
     logf("Meeting server: asking %s for a room.\n", meet::log_ip(server_ip_).c_str());
+    return true;
 }
 
 void MeetHostRoom::Pump() {
     if (sock_ < 0 || !client_) return;
-    if (create_pending_) {
-        if (static_cast<std::int32_t>(now_ms() - create_after_ms_) < 0) return;
-        StartCreate();
-    }
     pump_socket(sock_, *client_);
     const meet::Client& c = *client_;
     if (c.state() != logged_state_) {
@@ -496,12 +465,6 @@ void MeetHostRoom::Close() {
 void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
-            // A Create sent and not answered yet: its reply may still come.
-            // (A Create that timed out with no answer counts too: its reply can still be on the way.)
-            if (client_->state() == meet::Client::State::asking ||
-                (client_->state() == meet::Client::State::failed &&
-                 client_->failure() == meet::Client::Failure::no_answer))
-                g_unanswered_create_ms = now_ms() | 1u;
             SocketSink sink(sock_);
             client_->leave(sink);
         }

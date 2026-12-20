@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The meeting server's client (riftwii/meet.hpp). The byte vectors were
 // made by RiftWii/riftwii-meet's own encoder (proto.Encode, merged main
-// 848335e) from synthetic values, so the two sides agree on the wire.
+// 848335e; Create and the two long Created at main 229c404, protocol
+// version 2) from synthetic values, so the two sides agree on the wire.
 #include "riftwii/meet.hpp"
 
 #include <cstring>
@@ -21,12 +22,28 @@ const std::uint8_t kChallenge[] = {
     0x52,0x57,0x42,0x41,0x01,0x1a,0x00,0x10,0xa0,0xa1,0xa2,0xa3,
     0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xab,0xac,0xad,0xae,0xaf,
 };
-// Created, 44 bytes
+// Created, 44 bytes: a version 1 server's, with no nonce
 const std::uint8_t kCreated[] = {
     0x52,0x57,0x42,0x41,0x01,0x11,0x00,0x24,0x4b,0x41,0x52,0x54,
     0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
     0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x00,0x08,0x00,0x1e,
     0x00,0x0a,0xcb,0x00,0x71,0x05,0xd2,0x14,
+};
+// Created, 53 bytes: the long form, nonce 71..78, an unlisted room
+const std::uint8_t kCreatedUnlisted[] = {
+    0x52,0x57,0x42,0x41,0x01,0x11,0x00,0x2d,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x00,0x08,0x00,0x1e,
+    0x00,0x0a,0xcb,0x00,0x71,0x05,0xd2,0x14,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,0x00,
+};
+// Created, 53 bytes: the same for a public room
+const std::uint8_t kCreatedPublic[] = {
+    0x52,0x57,0x42,0x41,0x01,0x11,0x00,0x2d,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x00,0x08,0x00,0x1e,
+    0x00,0x0a,0xcb,0x00,0x71,0x05,0xd2,0x14,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,0x01,
 };
 // Joined, 90 bytes
 const std::uint8_t kJoined[] = {
@@ -75,12 +92,13 @@ const std::uint8_t kPunchReply[] = {
     0x34,0x32,0x51,0x58,0x00,0x01,0x51,0x52,0x53,0x54,0x55,0x56,
     0x57,0x58,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,
 };
-// Create, 44 bytes
+// Create, 52 bytes (nonce 71..78)
 const std::uint8_t kCreate[] = {
-    0x52,0x57,0x42,0x41,0x01,0x10,0x00,0x24,0xa0,0xa1,0xa2,0xa3,
+    0x52,0x57,0x42,0x41,0x01,0x10,0x00,0x2c,0xa0,0xa1,0xa2,0xa3,
     0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xab,0xac,0xad,0xae,0xaf,
     0x01,0x47,0x4d,0x34,0x45,0x30,0x31,0x01,0x08,0x00,0x00,0x00,
-    0x00,0xc0,0xa8,0x01,0x1e,0xd2,0x14,0x01,
+    0x00,0xc0,0xa8,0x01,0x1e,0xd2,0x14,0x01,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,
 };
 // Join, 50 bytes
 const std::uint8_t kJoin[] = {
@@ -232,6 +250,19 @@ void TestDecodeReference() {
     EXPECT_EQ(m.timeout_s, 30);
     EXPECT_EQ(m.keepalive_s, 10);
     EXPECT_TRUE(m.pub == kHostPublic);
+    EXPECT_FALSE(m.has_nonce);
+
+    b = bytes_of(vec::kCreatedPublic);
+    EXPECT_TRUE(decode(b.data(), b.size(), m));
+    EXPECT_EQ(format_room_code(m.code), std::string("KART-42QX"));
+    EXPECT_TRUE(m.pub == kHostPublic);
+    EXPECT_TRUE(m.has_nonce);
+    EXPECT_TRUE(m.nonce == test_nonce());
+    EXPECT_EQ(m.created_flags, kCreatePublic);
+    b = bytes_of(vec::kCreatedUnlisted);
+    EXPECT_TRUE(decode(b.data(), b.size(), m));
+    EXPECT_TRUE(m.has_nonce);
+    EXPECT_EQ(m.created_flags, 0);
 
     b = bytes_of(vec::kJoined);
     EXPECT_TRUE(decode(b.data(), b.size(), m));
@@ -332,7 +363,7 @@ void TestEncodeReference() {
     Datagram d;
     RoomRequest create = lan_request();
     create.is_public = true;
-    encode_create(cookie, create, d);
+    encode_create(cookie, create, test_nonce(), d);
     EXPECT_TRUE(same(d, bytes_of(vec::kCreate)));
 
     RoomRequest join = lan_request();
@@ -352,7 +383,7 @@ void TestEncodeReference() {
     // A public or portless local address is never reported.
     RoomRequest odd = lan_request();
     odd.local = Addr{ip4(8, 8, 8, 8), 53780};
-    encode_create(cookie, odd, d);
+    encode_create(cookie, odd, test_nonce(), d);
     EXPECT_EQ(d.bytes[8 + 16 + 1 + 6 + 1 + 1 + 4], 0);
     EXPECT_EQ(d.bytes[8 + 16 + 1 + 6 + 1 + 1 + 4 + 5], 0);
 }
@@ -474,7 +505,7 @@ void TestHostRoster() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
     c.create(0, sink);
-    feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
     EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
     EXPECT_EQ(c.member_count(), 0u);
@@ -632,7 +663,7 @@ void TestRosterTurnsOver() {
     Client c(kServer, lan_request(), test_nonce());
     c.attach_path_table(table.data());
     c.create(0, sink);
-    feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
     EXPECT_EQ(c.member_count(), 7u);
@@ -674,7 +705,7 @@ void TestRosterTurnsOver() {
     Client full(kServer, lan_request(), test_nonce());
     full.attach_path_table(table.data());
     full.create(0, sink);
-    feed(full, bytes_of(vec::kCreated), kServer, 10, sink);
+    feed(full, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_EQ(full.opened_path_count(), 0u);  // the table is cleared for the new room
     feed(full, room_list(full.code(), 1, 1, 7), kServer, 20, sink);
     for (std::uint8_t id = 1; id <= 7; ++id) punch_from(full, id, 30, sink);
@@ -697,7 +728,7 @@ void TestPathsWithoutTable() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
     c.create(0, sink);
-    feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_FALSE(c.has_path_table());
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
     for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
@@ -772,6 +803,114 @@ void TestHostilePublic() {
 
 }  // namespace
 
+// A host takes only the Created for the Create in flight: same nonce, same
+// public flag. An earlier attempt's reply can reach the next attempt's
+// socket (same port), and a version 1 server's reply names no attempt.
+Bytes relength(Bytes b) {
+    b[6] = static_cast<std::uint8_t>((b.size() - kHeaderBytes) >> 8);
+    b[7] = static_cast<std::uint8_t>(b.size() - kHeaderBytes);
+    return b;
+}
+
+std::array<std::uint8_t, 8> other_nonce() {
+    std::array<std::uint8_t, 8> n = test_nonce();
+    n[7] ^= 0xFF;
+    return n;
+}
+
+void TestCreatedForThisAttempt() {
+    ListSink sink;
+
+    // The Create sent carries this attempt's nonce.
+    {
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, sink);
+        EXPECT_EQ(sink.sent.back().d.size, 52u);
+        EXPECT_TRUE(std::memcmp(sink.sent.back().d.bytes.data() + 44, test_nonce().data(), 8) == 0);
+    }
+
+    // CodeRabbit's case on #828: an earlier attempt asked for a public room
+    // (its nonce other_nonce()); this one, unlisted. The old Public Created
+    // arrives first and is ignored; the right one is taken.
+    {
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, sink);
+        Bytes stale = bytes_of(vec::kCreatedPublic);
+        const auto old = other_nonce();
+        std::memcpy(stale.data() + 44, old.data(), old.size());
+        feed(c, stale, kServer, 10, sink);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+        feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 20, sink);
+        EXPECT_TRUE(c.state() == Client::State::in_room);
+        EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
+    }
+
+    // The same with the old reply unlisted and this attempt public.
+    {
+        RoomRequest pub = lan_request();
+        pub.is_public = true;
+        Client c(kServer, pub, test_nonce());
+        c.create(0, sink);
+        Bytes stale = bytes_of(vec::kCreatedUnlisted);
+        const auto old = other_nonce();
+        std::memcpy(stale.data() + 44, old.data(), old.size());
+        feed(c, stale, kServer, 10, sink);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+        // Right nonce, wrong flag: not this request's room either.
+        feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 15, sink);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+        feed(c, bytes_of(vec::kCreatedPublic), kServer, 20, sink);
+        EXPECT_TRUE(c.state() == Client::State::in_room);
+    }
+
+    // Right nonce, wrong flag the other way round.
+    {
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, sink);
+        feed(c, bytes_of(vec::kCreatedPublic), kServer, 10, sink);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+    }
+
+    // A version 1 server's Created (no nonce) is never taken: the attempt
+    // runs out as no answer, as against a server that drops the long Create.
+    {
+        ListSink quiet;
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, quiet);
+        feed(c, bytes_of(vec::kCreated), kServer, 10, quiet);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+        for (std::uint32_t t = 50; t <= 7000; t += 50) c.tick(t, quiet);
+        EXPECT_TRUE(c.failure() == Client::Failure::no_answer);
+    }
+
+    // A Created after the room is up changes nothing.
+    {
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, sink);
+        feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
+        Bytes again = bytes_of(vec::kCreatedUnlisted);
+        again[8] = '9';  // another code
+        feed(c, again, kServer, 20, sink);
+        EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
+    }
+
+    // Decoding: only 44 or 53 bytes, and no unknown flag bit.
+    Message m;
+    Bytes unknown = bytes_of(vec::kCreatedPublic);
+    unknown.back() = 0x03;
+    EXPECT_FALSE(decode(unknown.data(), unknown.size(), m));
+    for (std::size_t extra : {1u, 7u, 8u, 10u}) {
+        Bytes b = bytes_of(vec::kCreated);
+        b.insert(b.end(), extra, 0);
+        b = relength(b);
+        EXPECT_FALSE(decode(b.data(), b.size(), m));
+    }
+    Bytes cut = bytes_of(vec::kCreatedPublic);
+    cut.pop_back();
+    cut = relength(cut);
+    EXPECT_FALSE(decode(cut.data(), cut.size(), m));
+}
+
 int main() {
     TestCodes();
     TestDecodeReference();
@@ -786,6 +925,7 @@ int main() {
     TestReplyAfterClosed();
     TestHostileLocal();
     TestHostilePublic();
+    TestCreatedForThisAttempt();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

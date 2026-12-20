@@ -41,6 +41,10 @@ inline constexpr std::size_t kMaxPeers = 7;  // a room holds 8, the receiver is 
 // joiner needs; a host can't keep its friends' paths without it.
 inline constexpr std::size_t kPathSlots = 256;
 inline constexpr std::size_t kSecretLen = 8;
+inline constexpr std::size_t kNonceLen = 8;
+// Create's and Created's flags byte (protocol version 2): bit 0, a public
+// room. No other bit is defined.
+inline constexpr std::uint8_t kCreatePublic = 1;
 // No 0, 1, I or O: 32 symbols, so 8 make 40 bits.
 inline constexpr const char kCodeAlphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -133,7 +137,11 @@ struct Message {
     std::uint8_t reason = 0;    // Error and Closed
     std::uint8_t punch_flags = 0;  // Punch: bit 0, this is the reply
     Secret pair{};
-    std::array<std::uint8_t, 8> nonce{};
+    // Punch: the starter's nonce. Created: the nonce of the Create it
+    // answers, when `has_nonce` (a version 1 server sends none).
+    std::array<std::uint8_t, kNonceLen> nonce{};
+    bool has_nonce = false;
+    std::uint8_t created_flags = 0;  // Created with a nonce: kCreatePublic or 0
 };
 
 struct Datagram {
@@ -156,7 +164,11 @@ struct RoomRequest {
     Addr local{};                  // this console's LAN address and port, or zero
     bool is_public = false;        // Create only: list the room on the website
 };
-void encode_create(const std::array<std::uint8_t, kCookieLen>& cookie, const RoomRequest& request, Datagram& out);
+// Create carries `nonce` (protocol version 2): the server echoes it in
+// Created, with the room's public flag, so a late reply to an earlier
+// attempt on the same port is never taken for this one's.
+void encode_create(const std::array<std::uint8_t, kCookieLen>& cookie, const RoomRequest& request,
+                   const std::array<std::uint8_t, kNonceLen>& nonce, Datagram& out);
 void encode_join(const std::array<std::uint8_t, kCookieLen>& cookie, const Code& code, const RoomRequest& request,
                  Datagram& out);
 // Keepalive and Leave share their fields.
@@ -214,8 +226,10 @@ public:
     enum class State { idle, asking, in_room, failed, closed };
     enum class Failure { none, no_answer, refused };
 
-    // `server` is the meeting server's address; `nonce` goes in every
-    // Punch this console starts, to recognise the replies.
+    // `server` is the meeting server's address; `nonce`, new for every
+    // attempt, goes in the Create (only the Created that echoes it, with
+    // the request's public flag, is taken) and in every Punch this console
+    // starts, to recognise the replies.
     Client(const Addr& server, const RoomRequest& request, const std::array<std::uint8_t, 8>& nonce);
 
     void create(std::uint32_t now_ms, Sink& sink);
