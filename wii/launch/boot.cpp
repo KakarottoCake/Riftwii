@@ -4266,16 +4266,17 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         unsigned changed = gx_game_patches(probe.header.game_id, dol, loaded_spans, gx, own_executable);
         if (di::frag_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
             changed += gx_sd_card_patches(probe.header.game_id, loaded_spans, gx);
-        // Wii netplay turns the Wii Remote speaker off on every console.
-        // Netplay moves each player's buttons and rumble to the right
-        // remote, but the speaker is set up and fed per channel with
-        // callbacks that name the channel, so a guest's own remote played
-        // player 1's sounds. Every console gets the same switch, so the
-        // games stay alike.
-        if (wiinet.active && !g_extras.speaker_off) {
+        // Wii netplay routes each player's Wii Remote speaker sound to that
+        // player's own remote. When the game's speaker functions were not all
+        // found, fall back to turning the speaker off on every console so no
+        // remote plays another player's sounds.
+        if (wiinet.active && !g_extras.speaker_off && !extras.wiinet.speaker_planned()) {
             g_extras.speaker_off = true;
-            logf("Wii netplay: the Wii Remote speaker is off for this game, so no remote plays another player's "
-                 "sounds.\n");
+            logf("Wii netplay: not all Wii Remote speaker functions were found, so the Wii Remote speaker is off for "
+                 "this game.\n");
+        }
+        if (wiinet.active && g_extras.speaker_off) {
+            extras.wiinet.clear_speaker_hooks();
         }
         if (probe.header.game_id.size() >= 4)
             changed += apply_game_preferences(probe.header.game_id[3], loaded_spans, gx, plain_code_build);
@@ -4389,6 +4390,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
         return false;
+    }
+    if (wiinet.active && extras.wiinet.active && !g_extras.speaker_off && !extras.wiinet.speaker_routed &&
+        !options.ctgpr && !plain_code_build && allow_game_patch(GamePatchKind::Speaker, "Wii Remote speaker")) {
+        GxReport gx;
+        if (gx_speaker_off(loaded_spans, gx)) sync_loaded();
+        for (const std::string& note : gx.notes) logf("Game fixes: %s\n", note.c_str());
     }
     if (wiinet.active && extras.wiinet.active) {
         // Each console says whether its game sees the host's language and

@@ -1140,6 +1140,36 @@ void test_peer_endpoints() {
     assert(wnet_watch_ack_port(0u, 0u) == 0u);
 }
 
+void test_speaker_callback_slots() {
+    static_assert(sizeof(rt_wnet_context) == RT_WNET_CONTEXT_BYTES, "rt_wnet_context size mismatch");
+    uint32_t cbs[WNET_MAX_SEATS] = {};
+    uint8_t seats[WNET_MAX_SEATS] = {};
+
+    // Guest owns seats 1 and 2 on physical remotes 0 and 1.
+    wnet_speaker_save(cbs, seats, 0u, 1u, 0x80270720u);
+    wnet_speaker_save(cbs, seats, 1u, 2u, 0x80270830u);
+
+    // Taking clears the slot before the game callback runs, so a nested
+    // ON -> PLAY callback can save its next callback without being wiped.
+    int32_t seat = -1;
+    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0x80270720u);
+    assert(seat == 1);
+    assert(cbs[0] == 0u);
+    wnet_speaker_save(cbs, seats, 0u, 1u, 0x80270830u);
+    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0x80270830u);
+    assert(seat == 1);
+    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0u);
+
+    // Physical channel 1 stays untouched by channel 0's callbacks.
+    assert(wnet_speaker_take(cbs, seats, 1, &seat) == 0x80270830u);
+    assert(seat == 2);
+
+    // Out-of-range physical channels are ignored safely.
+    wnet_speaker_save(cbs, seats, WNET_MAX_SEATS, 3u, 0x80270920u);
+    assert(wnet_speaker_take(cbs, seats, -1, &seat) == 0u);
+    assert(wnet_speaker_take(cbs, seats, (int32_t)WNET_MAX_SEATS, &seat) == 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -1170,6 +1200,7 @@ int main() {
     test_interrupt_restore();
     test_interrupt_context();
     test_peer_endpoints();
+    test_speaker_callback_slots();
     test_packet_peer_range();
     test_probe_before_kpad();
     std::printf("wiinetplay_tests: all checks passed\n");

@@ -2062,10 +2062,344 @@ void TestWpadControlMotor() {
     }
 }
 
+std::uint32_t rlwinm(std::uint32_t a, std::uint32_t s, std::uint32_t sh, std::uint32_t mb, std::uint32_t me) {
+    return (21u << 26) | (s << 21) | (a << 16) | (sh << 11) | (mb << 6) | (me << 1);
+}
+std::uint32_t mtctr(std::uint32_t s) { return 0x7C0903A6u | (s << 21); }
+
+// Emit a minimal _savegpr helper (`stw r25,-28(r11); blr`) so RegTrack
+// recognizes prologues that call the compiler's register-save helper.
+std::uint32_t put_savegpr_helper(Section& t) {
+    const std::uint32_t addr = t.here();
+    t.put(stw(25, 11, -28));
+    t.put(kBlr);
+    return addr;
+}
+
+// Synthetic WPADControlSpeaker with configurable table, speakerEnabled
+// offset, and optional single-word sabotage for near-miss tests.
+struct SpeakerCtrlOpts {
+    std::uint32_t table_hi = 0x803Au;
+    std::int32_t table_lo = -7376;  // 0x8039e330
+    std::int32_t enabled_offset = 2108;
+    std::uint32_t savegpr = 0;
+    bool speaker_reg = true;
+    bool report_enable = true;
+    bool report_mute = true;
+    bool cmp_neg1 = true;
+    bool li_neg2 = true;
+    bool cmd_zero = true;
+    bool call_cb = true;
+    bool wrong_cb_reg = false;
+    bool wrong_index_reg = false;
+};
+
+std::uint32_t put_control_speaker(Section& t, const SpeakerCtrlOpts& o) {
+    const std::uint32_t addr = t.here();
+    t.put(stwu_r1(1536));
+    t.put(kMflrR0);
+    t.put(stw(0, 1, 1540));
+    if (o.savegpr != 0) {
+        t.put(addi(11, 1, 1536));
+        t.put(bl(t.here(), o.savegpr));
+    }
+    t.put(lis(6, o.table_hi));
+    t.put(kSlwiR0R3By2);
+    t.put(addi(6, 6, o.table_lo));
+    t.put(mr(27, 3));
+    t.put(lwzx(31, 6, o.wrong_index_reg ? 7 : 0));
+    t.put(mr(25, 4));
+    t.put(mr(28, 5));
+    t.put(lwz(29, 31, o.enabled_offset));
+    t.put(lwz(26, 31, 2236));
+    t.put(lwz(30, 31, 2268));
+    if (o.cmp_neg1) t.put(cmpwi(26, -1));
+    if (o.li_neg2) t.put(li(26, -2));
+    if (o.cmd_zero) t.put(cmpwi(25, 0));
+    t.put(cmpwi(29, 0));
+    if (o.report_enable) t.put(li(12, 0x14));
+    if (o.speaker_reg) {
+        t.put(lis(3, 0x04A2u));
+        t.put(addi(5, 3, 8));
+    }
+    if (o.report_mute) t.put(li(12, 0x19));
+    if (o.call_cb) {
+        t.put(mr(12, o.wrong_cb_reg ? 27 : 28));
+        t.put(mtctr(12));
+        t.put(kBctrl);
+    }
+    t.put(lwz(0, 1, 1540));
+    t.put(0x7C0803A6u);  // mtlr r0
+    t.put(addi(1, 1, 1536));
+    t.put(kBlr);
+    return addr;
+}
+
+struct SendStreamOpts {
+    std::uint32_t table_hi = 0x803Au;
+    std::int32_t table_lo = -7376;
+    std::uint32_t busy_helper = 0;
+    bool len_shift = true;
+    bool wrong_len_reg = false;
+    bool report_24 = true;
+    bool payload_21 = true;
+    bool cmp_neg1 = true;
+    bool ret_neg1 = true;
+    bool ret_neg2 = true;
+};
+
+std::uint32_t put_send_stream(Section& t, const SendStreamOpts& o) {
+    const std::uint32_t addr = t.here();
+    t.put(stwu_r1(128));
+    t.put(kMflrR0);
+    t.put(lis(6, o.table_hi));
+    t.put(kSlwiR0R3By2);
+    t.put(addi(6, 6, o.table_lo));
+    t.put(mr(26, 3));
+    t.put(lwzx(31, 6, 0));
+    t.put(mr(27, 4));
+    t.put(mr(28, 5));
+    t.put(lwz(30, 31, 2236));
+    if (o.cmp_neg1) t.put(cmpwi(30, -1));
+    if (o.ret_neg1) t.put(li(3, -1));
+    if (o.busy_helper != 0) {
+        t.put(mr(3, 26));
+        t.put(bl(t.here(), o.busy_helper));
+        t.put(cmpwi(3, 0));
+    }
+    if (o.ret_neg2) t.put(li(3, -2));
+    if (o.len_shift) t.put(rlwinm(6, o.wrong_len_reg ? 27 : 28, 3, 24, 28));
+    if (o.report_24) t.put(li(3, 24));
+    if (o.payload_21) t.put(li(7, 21));
+    t.put(li(3, 0));
+    t.put(addi(1, 1, 128));
+    t.put(kBlr);
+    return addr;
+}
+
+struct CanStreamOpts {
+    std::uint32_t table_hi = 0x803Au;
+    std::int32_t table_lo = -7376;
+    std::uint32_t busy_helper = 0;
+    bool inlined_busy = false;
+    bool cmp_neg1 = true;
+    bool ret_zero = true;
+    bool ret_one = true;
+    bool ret_error = false;
+};
+
+std::uint32_t put_can_stream(Section& t, const CanStreamOpts& o) {
+    const std::uint32_t addr = t.here();
+    t.put(stwu_r1(32));
+    t.put(kMflrR0);
+    t.put(lis(4, o.table_hi));
+    t.put(kSlwiR0R3By2);
+    t.put(addi(4, 4, o.table_lo));
+    t.put(mr(29, 3));
+    t.put(lwzx(31, 4, 0));
+    t.put(lwz(30, 31, 2236));
+    if (o.cmp_neg1) t.put(cmpwi(30, -1));
+    if (o.busy_helper != 0) {
+        t.put(mr(3, 29));
+        t.put(bl(t.here(), o.busy_helper));
+        t.put(cmpwi(3, 0));
+    } else if (o.inlined_busy) {
+        t.put(cmplwi(28, 255));
+        t.put(cmpwi(24, 21));
+        t.put(cmplwi(4, 10));
+    }
+    if (o.ret_zero) t.put(li(3, 0));
+    if (o.ret_one) t.put(li(3, 1));
+    if (o.ret_error) t.put(li(3, -2));
+    t.put(addi(1, 1, 32));
+    t.put(kBlr);
+    return addr;
+}
+
+std::uint32_t put_is_speaker_enabled(Section& t, std::uint32_t table_hi, std::int32_t table_lo,
+                                     std::int32_t offset, bool add_compare = false, bool add_store = false,
+                                     bool return_wrong = false) {
+    const std::uint32_t addr = t.here();
+    t.put(stwu_r1(16));
+    t.put(kMflrR0);
+    t.put(lis(4, table_hi));
+    t.put(stw(0, 1, 20));
+    t.put(kSlwiR0R3By2);
+    t.put(addi(4, 4, table_lo));
+    t.put(stw(31, 1, 12));
+    t.put(lwzx(31, 4, 0));
+    if (add_store) t.put(stw(29, 31, offset));
+    t.put(lwz(31, 31, offset));
+    if (add_compare) t.put(cmpwi(31, 0));
+    t.put(mr(3, return_wrong ? 4 : 31));
+    t.put(lwz(31, 1, 12));
+    t.put(lwz(0, 1, 20));
+    t.put(0x7C0803A6u);  // mtlr r0
+    t.put(addi(1, 1, 16));
+    t.put(kBlr);
+    return addr;
+}
+
+void TestWpadSpeakerFinders() {
+    constexpr std::uint32_t kTableAddr = 0x8039E330u;
+    {
+        // Full speaker family: WPADControlSpeaker, WPADSendStreamData,
+        // WPADCanSendStreamData, WPADIsSpeakerEnabled, plus a sibling getter
+        // (WPADIsDpdEnabled at offset 2104) that must not confuse the enabled finder.
+        Section t{0x801E1D00, {}};
+        const std::uint32_t savegpr = put_savegpr_helper(t);
+        const std::uint32_t busy = t.here();
+        t.put(stwu_r1(48));
+        t.put(li(3, 0));
+        t.put(addi(1, 1, 48));
+        t.put(kBlr);
+
+        const std::uint32_t dpd_enabled = put_is_speaker_enabled(t, 0x803Au, -7376, 2104);
+        (void)dpd_enabled;
+        const std::uint32_t spk_enabled = put_is_speaker_enabled(t, 0x803Au, -7376, 2108);
+        SpeakerCtrlOpts co;
+        co.savegpr = savegpr;
+        const std::uint32_t spk_ctrl = put_control_speaker(t, co);
+        SendStreamOpts so;
+        so.busy_helper = busy;
+        const std::uint32_t send_stream = put_send_stream(t, so);
+        CanStreamOpts cao;
+        cao.busy_helper = busy;
+        const std::uint32_t can_stream = put_can_stream(t, cao);
+
+        const std::vector<riftwii::CodeRange> text = {t.range()};
+        const riftwii::WpadControlSpeaker ctrl = riftwii::find_wpad_control_speaker(text);
+        EXPECT_EQ(ctrl.address, spk_ctrl);
+        EXPECT_EQ(ctrl.block_table, kTableAddr);
+        EXPECT_EQ(ctrl.enabled_offset, 2108);
+
+        const riftwii::WpadSendStream send = riftwii::find_wpad_send_stream_data(text);
+        EXPECT_EQ(send.address, send_stream);
+        EXPECT_EQ(send.block_table, kTableAddr);
+        EXPECT_EQ(send.busy_helper, busy);
+
+        EXPECT_EQ(riftwii::find_wpad_can_send_stream_data(text, send), can_stream);
+        EXPECT_EQ(riftwii::find_wpad_is_speaker_enabled(text, ctrl), spk_enabled);
+    }
+    {
+        // WPADControlSpeaker near-misses must all be refused.
+        for (int kind = 0; kind < 10; ++kind) {
+            Section t{0x801E1E00, {}};
+            SpeakerCtrlOpts o;
+            if (kind == 0) o.speaker_reg = false;
+            if (kind == 1) o.report_enable = false;
+            if (kind == 2) o.report_mute = false;
+            if (kind == 3) o.cmp_neg1 = false;
+            if (kind == 4) o.li_neg2 = false;
+            if (kind == 5) o.cmd_zero = false;
+            if (kind == 6) o.call_cb = false;
+            if (kind == 7) o.wrong_cb_reg = true;
+            if (kind == 8) o.wrong_index_reg = true;
+            if (kind == 9) t.put(kMflrR0);  // lr_saved_before_frame
+            put_control_speaker(t, o);
+            EXPECT_EQ(riftwii::find_wpad_control_speaker({t.range()}).address, 0u);
+        }
+        // Duplicate WPADControlSpeaker: refused.
+        Section t{0x801E1E00, {}};
+        put_control_speaker(t, SpeakerCtrlOpts{});
+        put_control_speaker(t, SpeakerCtrlOpts{});
+        EXPECT_EQ(riftwii::find_wpad_control_speaker({t.range()}).address, 0u);
+    }
+    {
+        // WPADSendStreamData near-misses must all be refused.
+        for (int kind = 0; kind < 8; ++kind) {
+            Section t{0x801E3600, {}};
+            SendStreamOpts o;
+            if (kind == 0) o.len_shift = false;
+            if (kind == 1) o.wrong_len_reg = true;
+            if (kind == 2) o.report_24 = false;
+            if (kind == 3) o.payload_21 = false;
+            if (kind == 4) o.cmp_neg1 = false;
+            if (kind == 5) o.ret_neg1 = false;
+            if (kind == 6) o.ret_neg2 = false;
+            if (kind == 7) t.put(kMflrR0);  // lr_saved_before_frame
+            put_send_stream(t, o);
+            EXPECT_EQ(riftwii::find_wpad_send_stream_data({t.range()}).address, 0u);
+        }
+        // Duplicate WPADSendStreamData: refused.
+        Section t{0x801E3600, {}};
+        put_send_stream(t, SendStreamOpts{});
+        put_send_stream(t, SendStreamOpts{});
+        EXPECT_EQ(riftwii::find_wpad_send_stream_data({t.range()}).address, 0u);
+    }
+    {
+        // WPADCanSendStreamData: inlined busy check fallback works when send has no busy_helper.
+        Section t{0x801E3500, {}};
+        const std::uint32_t send_addr = put_send_stream(t, SendStreamOpts{});
+        CanStreamOpts cao;
+        cao.inlined_busy = true;
+        const std::uint32_t can_addr = put_can_stream(t, cao);
+        const std::vector<riftwii::CodeRange> text = {t.range()};
+        const riftwii::WpadSendStream send = riftwii::find_wpad_send_stream_data(text);
+        EXPECT_EQ(send.address, send_addr);
+        EXPECT_EQ(send.busy_helper, 0u);
+        EXPECT_EQ(riftwii::find_wpad_can_send_stream_data(text, send), can_addr);
+    }
+    {
+        // WPADCanSendStreamData near-misses: returning error, missing -1 check,
+        // wrong helper, wrong table, lr_saved_before_frame, duplicate.
+        for (int kind = 0; kind < 6; ++kind) {
+            Section t{0x801E3400, {}};
+            const std::uint32_t busy = t.here();
+            t.put(stwu_r1(48));
+            t.put(li(3, 0));
+            t.put(addi(1, 1, 48));
+            t.put(kBlr);
+            const std::uint32_t other = t.here();
+            t.put(stwu_r1(48));
+            t.put(li(3, 0));
+            t.put(addi(1, 1, 48));
+            t.put(kBlr);
+
+            SendStreamOpts so;
+            so.busy_helper = busy;
+            put_send_stream(t, so);
+
+            CanStreamOpts cao;
+            cao.busy_helper = (kind == 2) ? other : busy;
+            if (kind == 0) cao.ret_error = true;
+            if (kind == 1) cao.cmp_neg1 = false;
+            if (kind == 3) cao.table_lo = -7000;
+            if (kind == 4) cao.ret_one = false;
+            if (kind == 5) t.put(kMflrR0);
+            put_can_stream(t, cao);
+
+            const std::vector<riftwii::CodeRange> text = {t.range()};
+            const riftwii::WpadSendStream send = riftwii::find_wpad_send_stream_data(text);
+            EXPECT_EQ(riftwii::find_wpad_can_send_stream_data(text, send), 0u);
+        }
+    }
+    {
+        // WPADIsSpeakerEnabled near-misses: wrong offset, wrong table, compare,
+        // non-stack store, wrong return register, lr_saved_before_frame, duplicate.
+        riftwii::WpadControlSpeaker ctrl;
+        ctrl.address = 0x801E1E20u;
+        ctrl.block_table = kTableAddr;
+        ctrl.enabled_offset = 2108;
+        for (int kind = 0; kind < 6; ++kind) {
+            Section t{0x801E1D00, {}};
+            if (kind == 5) t.put(kMflrR0);
+            put_is_speaker_enabled(t, 0x803Au, kind == 1 ? -7000 : -7376, kind == 0 ? 2104 : 2108,
+                                   kind == 2, kind == 3, kind == 4);
+            EXPECT_EQ(riftwii::find_wpad_is_speaker_enabled({t.range()}, ctrl), 0u);
+        }
+        Section t{0x801E1D00, {}};
+        put_is_speaker_enabled(t, 0x803Au, -7376, 2108);
+        put_is_speaker_enabled(t, 0x803Au, -7376, 2108);
+        EXPECT_EQ(riftwii::find_wpad_is_speaker_enabled({t.range()}, ctrl), 0u);
+    }
+}
+
 }  // namespace
 
 int main() {
     TestWpadControlMotor();
+    TestWpadSpeakerFinders();
     TestWpadGetInfoLater();
     TestWpadGetInfoBlocking();
     TestWpadGetInfoAsyncLater();

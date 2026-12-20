@@ -41,9 +41,14 @@ struct rt_wnet_header {
     uint32_t hook_loaddone, replay_loaddone, continue_loaddone;
     uint32_t hook_motor, replay_motor, continue_motor;
     uint32_t hook_beat, replay_beat, continue_beat;
+    uint32_t hook_spkctrl, replay_spkctrl, continue_spkctrl;
+    uint32_t hook_sendstream, replay_sendstream, continue_sendstream;
+    uint32_t hook_canstream, replay_canstream, continue_canstream;
+    uint32_t hook_spkenabled, replay_spkenabled, continue_spkenabled;
 
     uint32_t complete_net;
     uint32_t complete_di;
+    uint32_t complete_speaker;
 };
 
 struct rt_wnet_context {
@@ -87,6 +92,9 @@ struct rt_wnet_context {
     struct net_link links[1 + WNET_MAX_WATCHERS];
     uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
     uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
+    uint32_t complete_speaker;            /* wnet_complete_speaker code address */
+    uint32_t speaker_cb[WNET_MAX_SEATS];  /* saved game WPADControlSpeaker cb per phys chan */
+    uint8_t speaker_seat[WNET_MAX_SEATS]; /* saved seat per phys chan for speaker_cb */
 };
 
 struct rt_wnet_di_slot {
@@ -521,6 +529,28 @@ static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_por
  * packet instead. */
 static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
     return src_port != 0u ? src_port : ack_port;
+}
+
+/* Remember a game's WPADControlSpeaker callback and seat for a physical
+ * remote channel, and take them back when the real callback fires. Taking
+ * clears the slot before the game's callback runs, so a callback that starts
+ * the next speaker command (e.g. ON -> PLAY) can store its own callback
+ * without the outer wrapper clearing it afterwards. */
+static inline void wnet_speaker_save(uint32_t cb_slots[WNET_MAX_SEATS], uint8_t seat_slots[WNET_MAX_SEATS],
+                                     uint32_t phys, uint32_t seat, uint32_t cb) {
+    if (phys >= WNET_MAX_SEATS) return;
+    cb_slots[phys] = cb;
+    seat_slots[phys] = (uint8_t)seat;
+}
+
+static inline uint32_t wnet_speaker_take(uint32_t cb_slots[WNET_MAX_SEATS], const uint8_t seat_slots[WNET_MAX_SEATS],
+                                         int32_t phys, int32_t* seat_out) {
+    uint32_t cb;
+    if (phys < 0 || phys >= (int32_t)WNET_MAX_SEATS) return 0u;
+    cb = cb_slots[phys];
+    cb_slots[phys] = 0u;
+    if (seat_out != 0) *seat_out = (int32_t)seat_slots[phys];
+    return cb;
 }
 
 #ifdef __cplusplus

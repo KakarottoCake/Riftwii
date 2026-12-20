@@ -1472,6 +1472,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         logf("Wii netplay: the game's rumble call (WPADControlMotor) was not found, so a guest's Wii Remote may "
              "rumble for another player.\n");
     }
+    {
+        const WpadControlSpeaker spk_ctrl = find_wpad_control_speaker(text);
+        const WpadSendStream spk_send = find_wpad_send_stream_data(text);
+        const std::uint32_t spk_can = find_wpad_can_send_stream_data(text, spk_send);
+        const std::uint32_t spk_enabled = find_wpad_is_speaker_enabled(text, spk_ctrl);
+        if (spk_ctrl.address != 0 && spk_send.address != 0 && spk_can != 0) {
+            out.wpad_speaker_control = spk_ctrl.address;
+            out.wpad_send_stream = spk_send.address;
+            out.wpad_can_stream = spk_can;
+            out.wpad_speaker_enabled = spk_enabled;
+        }
+    }
     // A synchronous load may never reach the next controller read. Only
     // hold callbacks when the clock hooks can release stale reads.
     const bool hold_reads = session.di_hold && session.clock_sync && wsyms.retrace_count_addr &&
@@ -1609,6 +1621,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->outage_frames = session.outage_frames;
     ctx->complete_net = out.code_base + h.complete_net;
     ctx->complete_di = out.code_base + h.complete_di;
+    ctx->complete_speaker = out.code_base + h.complete_speaker;
 
     const KpadConnect connect = find_kpad_connect(text, kpad.address);
     if (connect.address != 0) {
@@ -1654,33 +1667,50 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         bool clock_release;
         bool hold_ioctl;
         bool alarm_wrapper;
+        bool speaker;
         std::uint32_t chained_word;
         std::uint8_t chained_words;
         std::uint32_t branch = 0;
     } sites[kWiinetVeneerCount] = {
-        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, 0, 1},
-        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false, 0, 1},
+        {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, false, false, false, false, 0,
+         1},
+        {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false,
+         false, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
-         false, 0, 1},
-        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, true,
-         0, 1},
-        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, false,
-         0, 1},
-        {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime",
-         false, true, false, false, 0, 1},
-        {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false,
-         false, 0, 1},
-        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, false,
-         0, 1},
-        {hook.async_end, h.hook_asyncend, h.replay_asyncend, h.continue_asyncend, "FunctionAsyncExecutor::isEnd", false,
-         false, false, false, 0, 1},
-        {hook.load_done, h.hook_loaddone, h.replay_loaddone, h.continue_loaddone, "mDvd load finished", false, false,
          false, false, 0, 1},
+        {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, true,
+         false, 0, 1},
+        {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, true, false, false,
+         false, 0, 1},
+        {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime",
+         false, true, false, false, false, 0, 1},
+        {hook.sc_find, h.hook_scfind, h.replay_scfind, h.continue_scfind, "SCFindByteArrayItem", false, false, false,
+         false, false, 0, 1},
+        {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, false, true, false,
+         false, 0, 1},
+        {hook.async_end, h.hook_asyncend, h.replay_asyncend, h.continue_asyncend, "FunctionAsyncExecutor::isEnd", false,
+         false, false, false, false, 0, 1},
+        {hook.load_done, h.hook_loaddone, h.replay_loaddone, h.continue_loaddone, "mDvd load finished", false, false,
+         false, false, false, 0, 1},
         {hook.wpad_motor, h.hook_motor, h.replay_motor, h.continue_motor, "WPADControlMotor", false, false, false,
-         false, 0, 1},
-        {hook.beat_store, h.hook_beat, h.replay_beat, h.continue_beat, "music beat", false, false, false,
-         false, 0, 1},
+         false, false, 0, 1},
+        {hook.beat_store, h.hook_beat, h.replay_beat, h.continue_beat, "music beat", false, false, false, false, false,
+         0, 1},
+        // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
+        {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
+         false, false, false, true, 0, 1},
+        {hook.wpad_send_stream, h.hook_sendstream, h.replay_sendstream, h.continue_sendstream, "WPADSendStreamData",
+         false, false, false, false, true, 0, 1},
+        {hook.wpad_can_stream, h.hook_canstream, h.replay_canstream, h.continue_canstream, "WPADCanSendStreamData",
+         false, false, false, false, true, 0, 1},
+        {hook.wpad_speaker_enabled, h.hook_spkenabled, h.replay_spkenabled, h.continue_spkenabled,
+         "WPADIsSpeakerEnabled", false, false, false, false, true, 0, 1},
     };
+
+    unsigned speaker_wanted = 0;
+    for (const Site& s : sites) {
+        if (s.speaker && s.function != 0) ++speaker_wanted;
+    }
 
     for (Site& s : sites) {
         if (s.function == 0) continue;
@@ -1723,9 +1753,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     sync_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
     const unsigned initial_hooks = ledger.hook_count;
-    unsigned clock_hooks = 0, ioctl_hooks = 0;
+    unsigned clock_hooks = 0, ioctl_hooks = 0, speaker_hooks = 0;
+    unsigned speaker_ledger_start = ledger.hook_count;
+    bool speaker_ledger_marked = false;
     bool wrapper_installed = false;
     for (Site& s : sites) {
+        if (s.speaker && !speaker_ledger_marked) {
+            speaker_ledger_start = ledger.hook_count;
+            speaker_ledger_marked = true;
+        }
         if (s.function == 0) continue;
         /* The alarm wrapper (OSGetTime) must go in for any clock release
          * hook: without it __OSGetSystemTime alone answers the alarm's
@@ -1776,6 +1812,20 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             if (s.alarm_wrapper) wrapper_installed = true;
         }
         if (s.hold_ioctl) ++ioctl_hooks;
+        if (s.speaker) ++speaker_hooks;
+    }
+    // Speaker hooks are all-or-nothing so we never route setup without stream
+    // sends (or vice versa); boot.cpp falls back to gx_speaker_off otherwise.
+    hook.speaker_routed = false;
+    if (speaker_wanted > 0 && speaker_hooks < speaker_wanted) {
+        for (Site& s : sites) {
+            if (s.speaker) s.branch = 0;
+        }
+        ledger.hook_count = speaker_ledger_start;
+        logf("Wii netplay: not all Wii Remote speaker hooks could be installed, so the Wii Remote speaker falls back "
+             "to off.\n");
+    } else if (speaker_wanted > 0) {
+        hook.speaker_routed = true;
     }
     // Publish only after both required branches and ledger entries fit.
     ledger.require(initial_hooks, initial_hooks + 1);
@@ -1823,6 +1873,17 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             logf("Wii netplay: WPADControlMotor at 0x%08x could not be hooked, so a guest's Wii Remote may rumble "
                  "for another player.\n",
                  hook.wpad_motor);
+    }
+    if (hook.speaker_routed) {
+        if (hook.wpad_speaker_enabled != 0)
+            logf("Wii netplay: Wii Remote speaker sound goes to the remote of the player it is for "
+                 "(WPADControlSpeaker 0x%08x, WPADSendStreamData 0x%08x, WPADCanSendStreamData 0x%08x, "
+                 "WPADIsSpeakerEnabled 0x%08x).\n",
+                 hook.wpad_speaker_control, hook.wpad_send_stream, hook.wpad_can_stream, hook.wpad_speaker_enabled);
+        else
+            logf("Wii netplay: Wii Remote speaker sound goes to the remote of the player it is for "
+                 "(WPADControlSpeaker 0x%08x, WPADSendStreamData 0x%08x, WPADCanSendStreamData 0x%08x).\n",
+                 hook.wpad_speaker_control, hook.wpad_send_stream, hook.wpad_can_stream);
     }
     // The loader's finished mark is held only while disc reads are
     // (wnet_on_load_done does nothing without the hold), so it counts as a

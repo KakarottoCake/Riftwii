@@ -23,6 +23,7 @@ typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) ==
 typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                         uint32_t* vec, uint32_t cb, void* arg);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
+typedef void (*wnet_speaker_cb_fn)(int32_t chan, int32_t result);
 
 /* Entry trampolines in wnet_entry.S. */
 int32_t wnet_replay_kpad(int32_t chan, void* status, uint32_t count, int32_t* err, uint32_t takes_error);
@@ -35,6 +36,15 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type);
 int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count);
 void wnet_replay_motor(int32_t chan, uint32_t command);
 void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command);
+int32_t wnet_replay_spkctrl(int32_t chan, uint32_t command, uint32_t cb);
+int32_t wnet_on_speaker_control(struct rt_wnet_context* c, int32_t chan, uint32_t command, uint32_t cb);
+void wnet_on_speaker_done(struct rt_wnet_context* c, int32_t phys, int32_t result);
+int32_t wnet_replay_sendstream(int32_t chan, const void* buf, uint32_t len);
+int32_t wnet_on_send_stream(struct rt_wnet_context* c, int32_t chan, const void* buf, uint32_t len);
+int32_t wnet_replay_canstream(int32_t chan);
+int32_t wnet_on_can_stream(struct rt_wnet_context* c, int32_t chan);
+int32_t wnet_replay_spkenabled(int32_t chan);
+int32_t wnet_on_speaker_enabled(struct rt_wnet_context* c, int32_t chan);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
@@ -930,6 +940,14 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
     return 1;
 }
 
+static __attribute__((noinline)) uint32_t wnet_map_seat(const struct rt_wnet_context* c, int32_t chan) {
+    struct wnet_seat_map map;
+    if (chan < 0 || !wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start)) {
+        return 0xFFu;
+    }
+    return wnet_seat_to_phys(&map, (uint32_t)chan);
+}
+
 /* The game rumbles a channel, which netplay made a seat: the rumble goes to
  * the Wii Remote that plays that seat on this console, and a seat another
  * console plays rumbles nothing here. Without this a guest playing as
@@ -937,16 +955,84 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
  * real Wiis, New Super Mario Bros. Wii). WPADControlMotor returns nothing and
  * takes no callback, so dropping a call leaves the game nothing to wait for. */
 void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command) {
-    struct wnet_seat_map map;
     uint32_t phys;
     if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
         wnet_replay_motor(chan, command);
         return;
     }
-    if (chan < 0 || !wnet_seat_map_init(&map, c->role, c->total_players, c->local_count, c->local_start)) return;
-    phys = wnet_seat_to_phys(&map, (uint32_t)chan);
+    phys = wnet_map_seat(c, chan);
     if (phys == 0xFFu) return;
     wnet_replay_motor((int32_t)phys, command);
+}
+
+/* Route Wii Remote speaker calls per seat, matching rumble. A seat played on
+ * another console answers just as WPAD does when no Wii Remote is connected
+ * on that channel: WPADControlSpeaker invokes cb(seat, -1) synchronously and
+ * returns -1; WPADSendStreamData returns -1; WPADCanSendStreamData and
+ * WPADIsSpeakerEnabled return 0. For a local seat, WPADControlSpeaker passes
+ * our callback wrapper so the game's callback receives the seat back rather
+ * than the physical channel. */
+void wnet_on_speaker_done(struct rt_wnet_context* c, int32_t phys, int32_t result) {
+    uint32_t cb;
+    int32_t seat = phys;
+    if (c == 0) return;
+    {
+        const uint32_t msr = wnet_irq_off();
+        cb = wnet_speaker_take(c->speaker_cb, c->speaker_seat, phys, &seat);
+        wnet_irq_restore(msr);
+    }
+    if (cb != 0u) ((wnet_speaker_cb_fn)(uintptr_t)cb)(seat, result);
+}
+
+int32_t wnet_on_speaker_control(struct rt_wnet_context* c, int32_t chan, uint32_t command, uint32_t cb) {
+    uint32_t phys;
+    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        return wnet_replay_spkctrl(chan, command, cb);
+    }
+    phys = wnet_map_seat(c, chan);
+    if (phys == 0xFFu) {
+        if (cb != 0u) ((wnet_speaker_cb_fn)(uintptr_t)cb)(chan, -1);
+        return -1;
+    }
+    if (cb == 0u) {
+        return wnet_replay_spkctrl((int32_t)phys, command, 0u);
+    }
+    {
+        const uint32_t msr = wnet_irq_off();
+        wnet_speaker_save(c->speaker_cb, c->speaker_seat, phys, (uint32_t)chan, cb);
+        wnet_irq_restore(msr);
+    }
+    return wnet_replay_spkctrl((int32_t)phys, command, c->complete_speaker);
+}
+
+int32_t wnet_on_send_stream(struct rt_wnet_context* c, int32_t chan, const void* buf, uint32_t len) {
+    uint32_t phys;
+    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        return wnet_replay_sendstream(chan, buf, len);
+    }
+    phys = wnet_map_seat(c, chan);
+    if (phys == 0xFFu) return -1;
+    return wnet_replay_sendstream((int32_t)phys, buf, len);
+}
+
+int32_t wnet_on_can_stream(struct rt_wnet_context* c, int32_t chan) {
+    uint32_t phys;
+    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        return wnet_replay_canstream(chan);
+    }
+    phys = wnet_map_seat(c, chan);
+    if (phys == 0xFFu) return 0;
+    return wnet_replay_canstream((int32_t)phys);
+}
+
+int32_t wnet_on_speaker_enabled(struct rt_wnet_context* c, int32_t chan) {
+    uint32_t phys;
+    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        return wnet_replay_spkenabled(chan);
+    }
+    phys = wnet_map_seat(c, chan);
+    if (phys == 0xFFu) return 0;
+    return wnet_replay_spkenabled((int32_t)phys);
 }
 
 /* A free hand-over slot for a read (or a held load mark) that will

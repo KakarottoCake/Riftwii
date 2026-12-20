@@ -67,6 +67,25 @@ struct WiinetHook {
     // WPADControlMotor, so each seat's rumble reaches the Wii Remote that
     // plays it (wnet_on_motor); 0 when the game has none we know.
     std::uint32_t wpad_motor = 0;
+    // Per-channel Wii Remote speaker calls, so each player's speaker sounds
+    // go only to the Wii Remote that plays their seat; all 0 when not all
+    // core calls were found (boot.cpp then falls back to gx_speaker_off).
+    std::uint32_t wpad_speaker_control = 0;
+    std::uint32_t wpad_send_stream = 0;
+    std::uint32_t wpad_can_stream = 0;
+    std::uint32_t wpad_speaker_enabled = 0;
+    bool speaker_routed = false;
+
+    bool speaker_planned() const {
+        return wpad_speaker_control != 0 && wpad_send_stream != 0 && wpad_can_stream != 0;
+    }
+    void clear_speaker_hooks() {
+        wpad_speaker_control = 0;
+        wpad_send_stream = 0;
+        wpad_can_stream = 0;
+        wpad_speaker_enabled = 0;
+        speaker_routed = false;
+    }
     std::uint32_t ioctl_async = 0;
     std::uint32_t ioctlv_async = 0;
     std::uint32_t os_get_time = 0;
@@ -94,7 +113,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 12;
+constexpr std::uint32_t kWiinetVeneerCount = 16;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

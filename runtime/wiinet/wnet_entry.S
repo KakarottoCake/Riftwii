@@ -18,8 +18,13 @@ _wnet_blob_start:
     .long wnet_hook_loaddone - _wnet_blob_start, wnet_replay_loaddone - _wnet_blob_start, wnet_continue_loaddone - _wnet_blob_start
     .long wnet_hook_motor - _wnet_blob_start, wnet_replay_motor - _wnet_blob_start, wnet_continue_motor - _wnet_blob_start
     .long wnet_hook_beat - _wnet_blob_start, wnet_replay_beat - _wnet_blob_start, wnet_continue_beat - _wnet_blob_start
+    .long wnet_hook_spkctrl - _wnet_blob_start, wnet_replay_spkctrl - _wnet_blob_start, wnet_continue_spkctrl - _wnet_blob_start
+    .long wnet_hook_sendstream - _wnet_blob_start, wnet_replay_sendstream - _wnet_blob_start, wnet_continue_sendstream - _wnet_blob_start
+    .long wnet_hook_canstream - _wnet_blob_start, wnet_replay_canstream - _wnet_blob_start, wnet_continue_canstream - _wnet_blob_start
+    .long wnet_hook_spkenabled - _wnet_blob_start, wnet_replay_spkenabled - _wnet_blob_start, wnet_continue_spkenabled - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
+    .long wnet_complete_speaker - _wnet_blob_start
 
 /* s32 KPADRead(chan, status, count, [err, takes_error]):
  * Calls wnet_on_kpad(ctx, chan, status, count, err, caller_lr) directly. */
@@ -73,6 +78,78 @@ wnet_hook_motor:
 4:  mflr 3
     addi 3, 3, wnet_context_data - 4b
     bl wnet_on_motor
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* s32 WPADControlSpeaker(chan, command, cb):
+ * Calls wnet_on_speaker_control(ctx, chan, command, cb). */
+    .globl wnet_hook_spkctrl
+wnet_hook_spkctrl:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 6, 5
+    mr 5, 4
+    mr 4, 3
+    bl 16f
+16: mflr 3
+    addi 3, 3, wnet_context_data - 16b
+    bl wnet_on_speaker_control
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* s32 WPADSendStreamData(chan, buf, len):
+ * Calls wnet_on_send_stream(ctx, chan, buf, len). */
+    .globl wnet_hook_sendstream
+wnet_hook_sendstream:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 6, 5
+    mr 5, 4
+    mr 4, 3
+    bl 17f
+17: mflr 3
+    addi 3, 3, wnet_context_data - 17b
+    bl wnet_on_send_stream
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* BOOL WPADCanSendStreamData(chan):
+ * Calls wnet_on_can_stream(ctx, chan). */
+    .globl wnet_hook_canstream
+wnet_hook_canstream:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 4, 3
+    bl 18f
+18: mflr 3
+    addi 3, 3, wnet_context_data - 18b
+    bl wnet_on_can_stream
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* BOOL WPADIsSpeakerEnabled(chan):
+ * Calls wnet_on_speaker_enabled(ctx, chan). */
+    .globl wnet_hook_spkenabled
+wnet_hook_spkenabled:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 4, 3
+    bl 19f
+19: mflr 3
+    addi 3, 3, wnet_context_data - 19b
+    bl wnet_on_speaker_enabled
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
@@ -319,6 +396,18 @@ wnet_complete_di:
     mtlr 0
     b wnet_on_di_done
 
+/* WPADControlSpeaker completion callback (r3 phys chan, r4 result). */
+    .globl wnet_complete_speaker
+wnet_complete_speaker:
+    mr 5, 4
+    mr 4, 3
+    mflr 0
+    bl 20f
+20: mflr 3
+    addi 3, 3, wnet_context_data - 20b
+    mtlr 0
+    b wnet_on_speaker_done
+
     .macro WNET_REPLAY name
     .balign 16
     .globl wnet_replay_\name
@@ -360,6 +449,10 @@ wnet_hook_beat:
     WNET_REPLAY asyncend
     WNET_REPLAY loaddone
     WNET_REPLAY motor
+    WNET_REPLAY spkctrl
+    WNET_REPLAY sendstream
+    WNET_REPLAY canstream
+    WNET_REPLAY spkenabled
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

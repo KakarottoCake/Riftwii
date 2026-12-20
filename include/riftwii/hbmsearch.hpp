@@ -199,6 +199,53 @@ struct WpadMotor {
 };
 WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text);
 
+// WPADControlSpeaker(chan, command, cb): turns a Wii Remote's speaker on,
+// off, muted, unmuted or ready to play. It indexes WPAD's channel control
+// block table (`slwi rX,r3,2` then `lwzx`), keeps the command and callback
+// (`r4`, `r5`), compares the channel's status with -1 and answers -2 when
+// busy, checks command 0 against the channel's speaker-enabled word, writes
+// to the Wii Remote's speaker register bank (`lis rX,0x04A2`) and sends
+// speaker reports (0x14 enable, 0x19 mute), and calls the callback through
+// CTR on early exits. `block_table` and `enabled_offset` are the control
+// block table and the speaker-enabled word's offset inside each block
+// (used to find WPADIsSpeakerEnabled). All 0 when not unique or unhookable.
+struct WpadControlSpeaker {
+    std::uint32_t address = 0;
+    std::uint32_t block_table = 0;
+    std::int32_t enabled_offset = 0;
+};
+WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text);
+
+// WPADSendStreamData(chan, buf, len): queues a 20-byte speaker ADPCM frame
+// (HID report 0x18, 21 payload bytes) for a channel. It indexes WPAD's
+// channel control block table (`slwi rX,r3,2` then `lwzx`), shifts `len`
+// (r5 or a copy) into the report's upper 5 bits (`rlwinm rA,rLen,3,24,28`),
+// loads report 24 (0x18) and size 21 (0x15), compares the channel status
+// with -1, and returns -1 or -2 on error. `busy_helper` is the per-channel
+// stream-busy helper called right before queueing (0 when inlined). All 0
+// when not unique or unhookable.
+struct WpadSendStream {
+    std::uint32_t address = 0;
+    std::uint32_t block_table = 0;
+    std::uint32_t busy_helper = 0;
+};
+WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text);
+
+// WPADCanSendStreamData(chan): asks whether a channel can accept another
+// speaker stream frame, returning 1 or 0 (never -1 or -2). Found using
+// `send` (from find_wpad_send_stream_data): the unique other function that
+// indexes the same control block table, checks channel status against -1,
+// calls the same `busy_helper` (or checks the inlined stream-busy limits
+// when `busy_helper` is 0), and returns only 0 or 1. 0 when not unique or
+// unhookable.
+std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text, const WpadSendStream& send);
+
+// WPADIsSpeakerEnabled(chan): small framed getter that indexes `control`'s
+// channel control block table (`slwi rX,r3,2` then `lwzx`) and returns the
+// word at `control.enabled_offset` with no comparisons or stores outside
+// its stack frame. 0 when not unique or unhookable (or not linked in).
+std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, const WpadControlSpeaker& control);
+
 // The small-data base the game's start-up code loads into r13 (`lis
 // r13,hi` then `ori` or `addi r13,r13,lo`), within its first 256 words
 // from `entry`; 0 when not found.
