@@ -29,6 +29,17 @@ meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc
 bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomRequest& request, meet::Addr& host,
                   std::string& player_error);
 
+// The host's launch, on the game's socket once it is bound: sends to each
+// friend whose path the room opened, so the host's router lets their
+// traffic in again after the gap of the launch. The joiner's game drops
+// these (RWBA kind 0x1B) without a reply. Nothing without a recent room.
+void MeetHostReopenPaths(std::int32_t sock);
+
+// Before a launch that joins by room code, from the menu (with a box up):
+// starts the network and looks up the meeting server, so the launch finds
+// its address at once (NetServer names are kept for ten minutes).
+bool MeetWarmUp();
+
 // A host's room, while its pre-launch screen waits for friends: its own
 // socket on the port the game will use, so the router keeps the same
 // outside port for the game. Nothing here blocks except Open's name lookup.
@@ -51,6 +62,9 @@ public:
     std::string Status() const;
     // Whether Status changed since the last call.
     bool TakeChanged();
+    // At Start: answers Punch a moment longer if a path has just opened,
+    // keeps the opened paths for MeetHostReopenPaths, then Close.
+    void Finish();
     // Leaves the room (which closes it) and frees the port for the game.
     void Close();
 

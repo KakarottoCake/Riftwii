@@ -11080,7 +11080,7 @@ static bool EditGcLanHost(std::string& host)
 static std::string GcLanChoiceHelp(const char* choice)
 {
 	if (std::strcmp(choice, "lan") == 0) return tr("Find and play with other Wiis on the same home network.");
-	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet. You get a room code to give them.");
+	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet. RiftWii gets a room code for them when it can.");
 	if (std::strcmp(choice, "join") == 0) return tr("Join a friend's room with its code, or connect with their IP address or host name.");
 	return tr("Play by yourself or split-screen without the Broadband Adapter.");
 }
@@ -14705,10 +14705,9 @@ static bool ReadyGcStart(FrontendState& state)
 			// A room code from the meeting server while the box waits; the
 			// port-forward way when there is none (meetsession.hpp).
 			riftwii::wii::MeetHostRoom room;
-			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort), ipText);
-			room.TakeChanged();
 			PopupBox hostBox(tr("Host over the internet"), room.Status(), tr("Start"), tr("Cancel"));
-			ResumeGui();
+			ResumeGui();  // drawn while Open looks the server up
+			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort), ipText);
 			int choice = -1;
 			while (choice < 0) {
 				usleep(20000);
@@ -14719,15 +14718,22 @@ static bool ReadyGcStart(FrontendState& state)
 				choice = hostBox.Poll();
 				if (choice < 0) ResumeGui();
 			}
-			room.Close();
 			if (choice != 0) return false;
+			room.Finish();
 		} else if (lanMode == "join") {
 			riftwii::GcLanTarget parsed;
 			std::string parseError;
 			if (!riftwii::parse_gc_lan_host(state.model.game.gc_lan_host, parsed, parseError)) {
 				ShowPopup(tr("Join over the internet"),
-					tr("Enter the host's IP address or host name in Options > LAN play before starting."), tr("OK"));
+					tr("Enter a room code or the host's address in Options > LAN play before starting."), tr("OK"));
 				return false;
+			}
+			if (parsed.is_room_code) {
+				PopupBox waitBox(tr("Join over the internet"), tr("Finding the meeting server..."));
+				ResumeGui();
+				riftwii::wii::NetStopMenuRetry();
+				riftwii::wii::MeetWarmUp();
+				HaltGui();
 			}
 		}
 	}

@@ -330,7 +330,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         if (!parse_gc_lan_host(image.lan_host, join_target, parse_error)) {
             logf("GameCube: LAN play join target \"%s\" is invalid (%s).\n", image.lan_host.c_str(),
                  parse_error.c_str());
-            error = tr("Enter the host's IP address or host name in LAN play before starting.");
+            error = tr("Enter a room code or the host's address in LAN play before starting.");
             return false;
         }
     }
@@ -464,7 +464,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         meet::Code code{};
         meet::Addr room_host;
         const meet::RoomRequest room = MeetGcLanRequest(image.id, image.disc_rev, host_ip, static_cast<std::uint16_t>(bind_port));
-        if (!meet::parse_room_code(join_target.host, code) || !MeetJoinRoom(sock, code, room, room_host, error)) {
+        const bool code_ok = meet::parse_room_code(join_target.host, code);
+        if (!code_ok) error = tr("Enter a room code or the host's address in LAN play before starting.");
+        if (!code_ok || !MeetJoinRoom(sock, code, room, room_host, error)) {
             net_close(sock);
             NetStop();
             net_started = false;
@@ -473,6 +475,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         request.bba_host_ip = room_host.ip;
         request.bba_peer_port = room_host.port;
     }
+    if (mode == RWP_GC_LAN_HOST) MeetHostReopenPaths(sock);
 
     const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (net_fd < 0) {

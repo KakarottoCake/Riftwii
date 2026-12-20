@@ -6,15 +6,19 @@
 #include "meetsession.hpp"
 
 #include <fcntl.h>
+#include <gccore.h>
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
+#include <wiiuse/wpad.h>
 #include <unistd.h>
 
 #include <cstring>
 
 #include "i18n.hpp"
 #include "log.hpp"
+#include "ios_reload.hpp"
 #include "netsock.hpp"
+#include "progress.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -79,10 +83,38 @@ bool find_server(meet::Addr& server) {
     return true;
 }
 
+// The short port-forward way, for the host's box (its six lines also
+// hold the code).
 std::string port_forward_hint(const std::string& lan_ip_text) {
-    return tr("Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).",
-              {lan_ip_text});
+    return tr("Or forward UDP port 53780 on your router to {1} and give friends your public IP address.", {lan_ip_text});
 }
+
+// B held on a GameCube controller, or on a Wii Remote while their stack
+// still runs (the launch shuts it down before an IOS reload). Held, not
+// pressed: the launch screen's own look at the pads takes the presses.
+bool cancel_held() {
+    PAD_ScanPads();
+    for (int i = 0; i < 4; ++i) {
+        if ((PAD_ButtonsHeld(i) & PAD_BUTTON_B) != 0) return true;
+    }
+    if (wii_remotes_released()) return false;
+    WPAD_ScanPads();
+    for (int i = 0; i < 4; ++i) {
+        if ((WPAD_ButtonsHeld(i) & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B)) != 0) return true;
+    }
+    return false;
+}
+
+// The paths a host's room opened, for that host's launch to send to once
+// more from the game's socket (MeetHostReopenPaths). A few hundred bytes,
+// kept until the next launch or room.
+struct HostPaths {
+    meet::Code code{};
+    std::array<meet::OpenedPath, meet::kMaxPeers> paths{};
+    std::size_t count = 0;
+    std::uint32_t saved_ms = 0;
+};
+HostPaths g_host_paths;
 
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
@@ -118,6 +150,8 @@ meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc
 
 bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomRequest& request, meet::Addr& host,
                   std::string& player_error) {
+    ProgressStage("Joining the LAN play room", 0);
+    ProgressNote(tr("Joining the room... Hold B to stop."), "Joining the room... Hold B to stop.");
     meet::Addr server;
     if (!find_server(server)) {
         player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
@@ -141,6 +175,12 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
         pump_socket(sock, client);
         const std::uint32_t now = now_ms();
         const meet::Client::State state = client.state();
+        if (cancel_held()) {
+            logf("Meeting server: the player stopped joining the room.\n");
+            client.leave(sink);
+            player_error = tr("Joining the room was stopped.");
+            return false;
+        }
         if (state == meet::Client::State::failed) {
             if (client.failure() == meet::Client::Failure::no_answer) {
                 logf("Meeting server: no answer from the server at %s.\n", meet::log_ip(server.ip).c_str());
@@ -152,10 +192,13 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
             }
             return false;
         }
+        // The host closes the room as it starts its game. A path that is
+        // already open stays open: that is a success, not a failure.
         if (state == meet::Client::State::closed) {
-            logf("Meeting server: the room closed while joining (reason %u).\n",
-                 static_cast<unsigned>(client.closed_reason()));
-            player_error = join_refused_text(meet::kErrNoSuchRoom);
+            logf("Meeting server: the room closed while joining (reason %u)%s.\n",
+                 static_cast<unsigned>(client.closed_reason()), opened ? ", after the path to the host opened" : "");
+            if (opened) return true;
+            player_error = tr("The host has already started the game, so the room is closed. Ask the host for a new room.");
             return false;
         }
         if (state == meet::Client::State::in_room) {
@@ -236,7 +279,7 @@ void MeetHostRoom::Pump() {
         logged_state_ = c.state();
         if (c.state() == meet::Client::State::in_room) {
             logf("Meeting server: room ready for %u players (this router's outside address %s).\n",
-                 static_cast<unsigned>(8), meet::log_ip(c.public_addr().ip).c_str());
+                 static_cast<unsigned>(c.max_players()), meet::log_ip(c.public_addr().ip).c_str());
         } else if (c.state() == meet::Client::State::failed) {
             logf("Meeting server: no room (%s %u).\n",
                  c.failure() == meet::Client::Failure::no_answer ? "no answer" : "refused, error",
@@ -254,9 +297,12 @@ void MeetHostRoom::Pump() {
     }
 }
 
+// At most six lines of the box at 16 points (PopupBox::kBodyLines), in
+// every language: the code on a line of its own, then one short sentence.
 std::string MeetHostRoom::Status() const {
+    if (!open_failed_ && !client_) return tr("Getting a room code...");  // before Open
     if (open_failed_ || !client_ || client_->state() == meet::Client::State::failed) {
-        return std::string(tr("Could not get a room code from the meeting server.")) + "\n" +
+        return std::string(tr("No room code: the meeting server could not be reached.")) + "\n" +
                port_forward_hint(lan_ip_text_);
     }
     const meet::Client& c = *client_;
@@ -265,10 +311,13 @@ std::string MeetHostRoom::Status() const {
     if (c.state() == meet::Client::State::closed) {
         return std::string(tr("The meeting server closed the room.")) + "\n" + port_forward_hint(lan_ip_text_);
     }
-    std::string text = tr("Room code: {1}\nFriends choose Join over the internet and enter this code. Press Start once everyone has connected. Connected: {2}",
-                          {meet::format_room_code(c.code()), std::to_string(c.connected_count())});
-    if (c.unreachable_count() > 0)
-        text += std::string("\n") + tr("A friend could not connect directly.") + "\n" + port_forward_hint(lan_ip_text_);
+    std::string text = tr("Room code: {1}", {meet::format_room_code(c.code())}) + "\n";
+    if (c.unreachable_count() > 0) {
+        text += std::string(tr("A friend could not connect directly.")) + "\n" + port_forward_hint(lan_ip_text_);
+    } else {
+        text += tr("Friends choose Join over the internet and enter this code. Nobody can join after you press Start.");
+    }
+    text += "\n" + tr("Friends ready: {1}", {std::to_string(c.connected_count())});
     return text;
 }
 
@@ -277,6 +326,24 @@ bool MeetHostRoom::TakeChanged() {
     if (now == shown_) return false;
     shown_ = std::move(now);
     return true;
+}
+
+void MeetHostRoom::Finish() {
+    if (sock_ >= 0 && client_ && client_->state() == meet::Client::State::in_room) {
+        // A friend whose path opened a moment ago may still be waiting for
+        // this Wii's answer to its Punch (PROTOCOL.md: 2 s).
+        const std::uint32_t started = now_ms();
+        while (client_->opened_within(now_ms(), 2000) && now_ms() - started < 2000) {
+            usleep(10000);
+            pump_socket(sock_, *client_);
+        }
+        g_host_paths = HostPaths{};
+        g_host_paths.code = client_->code();
+        g_host_paths.count = client_->opened_path_count();
+        for (std::size_t i = 0; i < g_host_paths.count; ++i) g_host_paths.paths[i] = client_->opened_path(i);
+        g_host_paths.saved_ms = now_ms();
+    }
+    Close();
 }
 
 void MeetHostRoom::Close() {
@@ -289,6 +356,35 @@ void MeetHostRoom::Close() {
         sock_ = -1;
     }
     client_.reset();
+}
+
+void MeetHostReopenPaths(std::int32_t sock) {
+    HostPaths saved = g_host_paths;
+    g_host_paths = HostPaths{};
+    // Only for the launch right after the room: older paths have long
+    // closed in the routers.
+    if (saved.count == 0 || now_ms() - saved.saved_ms > 5u * 60u * 1000u) return;
+    SocketSink sink(sock);
+    const std::array<std::uint8_t, 8> no_nonce{};
+    for (int round = 0; round < 3; ++round) {
+        for (std::size_t i = 0; i < saved.count; ++i) {
+            meet::Datagram d;
+            meet::encode_punch(saved.code, 0, true, saved.paths[i].pair, no_nonce, d);
+            sink.send(saved.paths[i].path, d);
+        }
+    }
+    logf("Meeting server: the game's socket sent to the %u friend(s) of the room, so this router lets them in.\n",
+         static_cast<unsigned>(saved.count));
+}
+
+bool MeetWarmUp() {
+    std::string error;
+    if (!NetStart(error, true)) {
+        logf("Meeting server: the network did not start before the launch (%s).\n", error.c_str());
+        return false;
+    }
+    meet::Addr server;
+    return find_server(server);
 }
 
 }  // namespace riftwii::wii
