@@ -1371,14 +1371,27 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
+// Files streamed at the sound and video hardware's pace: music (.brstm) and
+// movies (Mobiclip .mo, THP). Their reads are left out of the shared read
+// count, so each console reads them as its own playback needs. Kirby's
+// Return to Dream Land's opening movie counted otherwise: the host read it
+// one held read every two seconds while the guest's player never started.
+static bool is_wiinet_stream_file(const std::string& name) {
+    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp"};
+    for (const char* suffix : kSuffixes) {
+        const std::size_t length = std::strlen(suffix);
+        if (name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0) return true;
+    }
+    return false;
+}
+
 void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
     auto* state = reinterpret_cast<rt_wnet_state*>(hook.state_base);
     for (const FstEntry& file : fst.entries()) {
-        if (file.is_directory || file.name.size() < 6 ||
-            strcasecmp(file.name.c_str() + file.name.size() - 6, ".brstm") != 0) continue;
+        if (file.is_directory || !is_wiinet_stream_file(file.name)) continue;
         if (!file.size || file.size > UINT32_MAX - 31u || (file.offset & 3u) || file.offset / 4 > UINT32_MAX) continue;
         if (state->music_count == RT_WNET_MUSIC_SPANS) {
-            logf("Wii netplay: the remaining music files will wait with game loads because the list is full.\n");
+            logf("Wii netplay: the remaining music and movie files will wait with game loads because the list is full.\n");
             break;
         }
         auto& span = state->music[state->music_count++];
@@ -1386,7 +1399,8 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
         span.bytes = (file.size + 31u) & ~31u;
     }
     DCFlushRange(state, hook.state_bytes);
-    logf("Wii netplay: %u music files can play without waiting for the other console.\n", state->music_count);
+    logf("Wii netplay: %u music and movie files can play without waiting for the other console.\n",
+         state->music_count);
 }
 
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
@@ -1475,6 +1489,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
     out.os_get_system_time = session.clock_sync ? wsyms.os_get_system_time : 0u;
     out.retrace_count_addr = wsyms.retrace_count_addr;
+    out.retrace_queue_addr = wsyms.retrace_queue_addr;
+    out.os_sleep_thread = wsyms.os_sleep_thread;
     out.sc_find = wsyms.sc_find_byte_array;
     if (out.sc_find == 0) {
         logf("Wii netplay: the game's console nickname lookup was not found, so a game that reads the owner "
@@ -1579,6 +1595,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->kpad_takes_error = out.kpad_takes_error ? 1u : 0u;
     ctx->ioctlv_async = out.ioctlv_async;
     ctx->retrace_count_ptr = out.retrace_count_addr;
+    ctx->retrace_queue = out.retrace_queue_addr;
+    ctx->os_sleep_thread = out.os_sleep_thread;
     ctx->ticks_per_frame = kTicksPerFrame;
     ctx->clock_seed_hi = session.clock_seed_hi;
     ctx->clock_seed_lo = session.clock_seed_lo;
@@ -1617,10 +1635,11 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
     logf("Wii netplay: blob %u bytes at 0x%08x, state %u bytes at 0x%08x (MEM1 %u B, MEM2 %u B); "
-         "KPADRead 0x%08x/%u, WPADProbe 0x%08x, retrace 0x%08x, OSGetTime 0x%08x, OSGetTick 0x%08x, "
-         "OSGetSysTime 0x%08x, rng 0x%08x, SCFind 0x%08x\n",
+         "KPADRead 0x%08x/%u, WPADProbe 0x%08x, retrace 0x%08x (queue 0x%08x, sleep 0x%08x), "
+         "OSGetTime 0x%08x, OSGetTick 0x%08x, OSGetSysTime 0x%08x, rng 0x%08x, SCFind 0x%08x\n",
          h.size, out.code_base, out.state_bytes, out.state_base, mem1_bytes, mem2_bytes,
          out.kpad_read, out.kpad_status_bytes, out.wpad_probe, out.retrace_count_addr,
+         out.retrace_queue_addr, out.os_sleep_thread,
          out.os_get_time, out.os_get_tick, out.os_get_system_time, ctx->rng_addrs[0], out.sc_find);
     return true;
 }

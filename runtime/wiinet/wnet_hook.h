@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "rtwnet.h"
 #include "netcrypt.h"
+#include "wnet_layout.h" /* RT_WNET_CONTEXT_MAGIC, RT_WNET_CONTEXT_BYTES */
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,8 +14,6 @@ extern "C" {
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
-#define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 312u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -86,6 +85,8 @@ struct rt_wnet_context {
     uint32_t watcher_ports[WNET_MAX_WATCHERS];
     uint32_t unified_bytes;
     struct net_link links[1 + WNET_MAX_WATCHERS];
+    uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
+    uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
 };
 
 struct rt_wnet_di_slot {
@@ -386,7 +387,8 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
     }
 }
 
-/* Music follows the sound hardware, not the controller gate. One extra
+/* Music and movies follow the sound and video hardware, not the controller
+ * gate (the loader lists their files, set_wiinet_music). One extra
  * refill must not count as the other console finishing a scene load. Wii
  * disc offsets are in words; sizes and the last DMA block are in bytes. */
 static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t start_word, uint32_t bytes) {
@@ -425,6 +427,20 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
  * screen. */
 static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
     return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
+}
+
+/* Whether a clock read may hand held disc reads back to the game
+ * (wnet_release_stale_di), which runs the game's disc callbacks right there.
+ * Thread code and an interrupt's callback in the context the SDK made for it
+ * may, as the SDK runs those callbacks from an interrupt. The alarm
+ * interrupt reads the clock before it makes that context, with MSR RI still
+ * clear: a floating-point instruction there is a fault the SDK can't
+ * recover from. Kirby's Return to Dream Land copies a finished read with
+ * floating-point loads and stopped on its crash screen ("Non-recoverable
+ * Exception 7") on both consoles when the first scene after the title
+ * screen loaded while every thread slept. */
+static inline int wnet_clock_may_hand_over(uint32_t msr) {
+    return (msr & RT_WNET_MSR_RI) != 0u;
 }
 static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
     return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);

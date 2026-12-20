@@ -1114,6 +1114,14 @@ void test_interrupt_context() {
     assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
     // No thread running yet.
     assert(wnet_interrupt_context(0u, 0u, 0xB032u));
+
+    // Held disc reads go back from thread code (interrupts on or off) and
+    // from an interrupt's callback in its own context, never from the alarm
+    // interrupt's clock read before that context exists (Kirby's Return to
+    // Dream Land's crash record: MSR 0x1030 at the fault).
+    assert(wnet_clock_may_hand_over(0xB032u));
+    assert(wnet_clock_may_hand_over(0x3032u));
+    assert(!wnet_clock_may_hand_over(0x1030u));
 }
 
 void test_peer_endpoints() {

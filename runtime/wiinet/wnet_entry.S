@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Wii netplay blob header and PowerPC trampolines (wnet_hook.h). */
+#include "wnet_layout.h"
     .section .text.wnet_entry, "ax", @progbits
     .globl _wnet_blob_start
 _wnet_blob_start:
@@ -378,5 +379,5 @@ wnet_native_drop_addr:
     .balign 32
     .globl wnet_context_data
 wnet_context_data:
-    .long 0x52574E58
-    .fill 77, 4, 0
+    .long RT_WNET_CONTEXT_MAGIC
+    .fill RT_WNET_CONTEXT_BYTES / 4 - 1, 4, 0

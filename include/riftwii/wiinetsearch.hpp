@@ -14,13 +14,16 @@ struct WiinetGameSymbols {
     std::uint32_t os_get_system_time = 0;
     std::uint32_t os_get_time = 0;
     std::uint32_t retrace_count_addr = 0;
+    std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
+    std::uint32_t os_sleep_thread = 0;     // set with the two above
     std::uint32_t rng_seed = 0;
     std::uint32_t sc_find_byte_array = 0;
 };
 
 // Finds OSGetTick, __OSGetSystemTime, OSGetTime, VI's sdata retraceCount
-// word, the game RNG seed and the SDK's SCFindByteArrayItem by Revolution
-// SDK instruction structure.
+// word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
+// game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
+// instruction structure.
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
                                            std::uint32_t dol_entry);

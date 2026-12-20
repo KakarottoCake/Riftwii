@@ -88,7 +88,8 @@ std::uint32_t find_os_get_time(const std::vector<CodeRange>& text, std::uint32_t
 }
 
 std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32_t sleep_thread,
-                                 std::uint32_t r13_base) {
+                                 std::uint32_t r13_base, std::uint32_t& retrace_queue) {
+    retrace_queue = 0;
     if (sleep_thread == 0 || r13_base == 0) return 0;
     for (const CodeRange& r : text) {
         for (std::size_t off = 8; off + 20 <= r.size; off += 4) {
@@ -125,6 +126,9 @@ std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32
             const unsigned cmp_a = (w_cmp >> 16) & 31u;
             const unsigned cmp_b = (w_cmp >> 11) & 31u;
             if (!((cmp_a == loaded1 && cmp_b == loaded2) || (cmp_a == loaded2 && cmp_b == loaded1))) continue;
+            // The addi gives the thread queue the retrace interrupt wakes.
+            const std::int16_t d2 = static_cast<std::int16_t>(w_addi & 0xFFFFu);
+            retrace_queue = r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(d2));
             return r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(d1));
         }
     }
@@ -504,7 +508,8 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.os_get_time = find_os_get_time(text, out.os_get_system_time);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
-    out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13);
+    out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
+    if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;

@@ -279,6 +279,32 @@ in the way:
   waits until `retrace_done`, the update whose callbacks have run, equals
   the current one.
 
+**Kirby's Return to Dream Land through its title loop (December 20).** Two
+d2x Dolphins (the disc image is too big for a Gecko card) ran the title
+screen and its demo movies, in step through update 32,880 (548 checks).
+Three things were in the way, all on the Wii side:
+
+- Both consoles stopped on the game's crash screen ("Non-recoverable
+  Exception 7") as the first scene after the title loaded. Every thread
+  slept, the alarm interrupt read the clock, and the clock hook handed the
+  held disc read back right there, before the interrupt had made its own
+  context (MSR RI still clear). The game's callback copies the read with
+  floating-point loads, a fault the SDK can't recover from at that point.
+  The clock hook now hands reads back only with RI set
+  (`wnet_clock_may_hand_over`).
+- Its movies (Mobiclip `.mo` in `mov/`) counted as shared reads: the
+  host read its opening movie one held read every two seconds, the
+  guest's player never started. Movies (`.mo`, `.thp`) now play at each
+  console's own pace like `.brstm` music (`set_wiinet_music`).
+- Netplay's wait for the next retrace was a busy loop at the game
+  thread's priority. The guest's game thread read the controller again
+  before each retrace during the movie, so the movie thread below it
+  never ran. The wait now sleeps on the queue the game's own
+  `VIWaitForRetrace` sleeps on (found with the retrace counter). Growing
+  the netplay context for those two addresses also showed that the
+  blob's assembly kept its own copy of the context size: both now read
+  `runtime/wiinet/wnet_layout.h`.
+
 An earlier table measured the same seven games on a saved 9:04 AM build
 that predates the last read and status fixes; it no longer applies.
 

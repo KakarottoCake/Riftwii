@@ -798,8 +798,24 @@ static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
 
 /* Wait until the next retrace after the last update (or a frame's time when
  * the game has no retrace counter). */
+typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
+
 static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
-    if (c->retrace_count_ptr != 0u) {
+    if (c->retrace_count_ptr != 0u && c->retrace_queue != 0u && c->os_sleep_thread != 0u &&
+        !wnet_in_interrupt_context()) {
+        /* Sleep on the queue the retrace interrupt wakes, as the game's
+         * own VIWaitForRetrace does (interrupts off around the check, so
+         * the wakeup can't fall between it and the sleep). A busy wait at
+         * the game thread's priority starves the threads below it:
+         * Kirby's Return to Dream Land's movie player stopped on the
+         * guest, whose game thread read the controller again before
+         * every retrace during the opening movie. */
+        const uint32_t msr = wnet_irq_off();
+        while (wnet_read_vi_retrace(c) == st->gate_vi) {
+            ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
+        }
+        wnet_irq_restore(msr);
+    } else if (c->retrace_count_ptr != 0u) {
         while (wnet_read_vi_retrace(c) == st->gate_vi) {
         }
     } else {
@@ -1053,7 +1069,7 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
     uint64_t startup;
-    wnet_release_stale_di(c, st);
+    if (wnet_clock_may_hand_over(wnet_msr())) wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
     th = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     /* Only the thread inside netplay's own code (the controller sampler
