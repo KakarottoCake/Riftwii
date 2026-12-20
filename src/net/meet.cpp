@@ -511,21 +511,16 @@ void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, 
     }
 }
 
-// The table holds 7, ids are never reused, and members come and go: a path
-// replaces the earlier one of the same id, else goes at the end; when the
-// table is full, the oldest path whose member has left makes room. The
-// members present are at most 7, so one of the 7 has always left.
+// Kept for the room's whole life, whether or not the member is still in
+// it: a path replaces the earlier one of the same id (a member listed again
+// after a list left it out), else goes at the end; when all
+// kMaxOpenedPaths are taken, the oldest-opened one makes room.
 void Client::keep_opened(const OpenedPath& path) {
     std::size_t drop = opened_path_count_;
     for (std::size_t i = 0; i < opened_path_count_; ++i) {
         if (opened_paths_[i].id == path.id) drop = i;
     }
-    if (drop == opened_path_count_ && opened_path_count_ == opened_paths_.size()) {
-        for (std::size_t i = 0; i < opened_path_count_ && drop == opened_path_count_; ++i) {
-            if (find(opened_paths_[i].id) == nullptr) drop = i;
-        }
-        if (drop == opened_path_count_) return;  // cannot happen (see above)
-    }
+    if (drop == opened_path_count_ && opened_path_count_ == opened_paths_.size()) drop = 0;
     if (drop < opened_path_count_) {
         for (std::size_t i = drop; i + 1 < opened_path_count_; ++i) opened_paths_[i] = opened_paths_[i + 1];
         --opened_path_count_;

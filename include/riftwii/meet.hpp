@@ -33,6 +33,10 @@ inline constexpr std::size_t kTokenLen = 16;
 inline constexpr std::size_t kGameIdLen = 6;
 inline constexpr std::size_t kPeerBytes = 22;
 inline constexpr std::size_t kMaxPeers = 7;  // a room holds 8, the receiver is not listed
+// Paths a host keeps for its launch: every guest whose path opened, also
+// after it left the room (a joiner leaves once its path is open), so 7
+// seats turning over twice; past that the oldest-opened path goes.
+inline constexpr std::size_t kMaxOpenedPaths = 16;
 inline constexpr std::size_t kSecretLen = 8;
 // No 0, 1, I or O: 32 symbols, so 8 make 40 bits.
 inline constexpr const char kCodeAlphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -232,7 +236,7 @@ public:
     std::size_t opened_path_count() const { return opened_path_count_; }
     const OpenedPath& opened_path(std::size_t i) const { return opened_paths_[i]; }
     // The path that opened to member `id`, kept after it leaves; nullptr if
-    // none did (or it was pushed out by later ones, keep_opened).
+    // none did (or 16 later ones pushed it out, keep_opened).
     const OpenedPath* opened_path_of(std::uint8_t id) const;
     // Whether a path opened less than `ms` ago: PROTOCOL.md asks a console
     // to keep answering Punch for 2 s after that before it hands over.
@@ -279,7 +283,7 @@ private:
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
     std::uint8_t max_players_ = 0;
-    std::array<OpenedPath, kMaxPeers> opened_paths_{};
+    std::array<OpenedPath, kMaxOpenedPaths> opened_paths_{};
     std::size_t opened_path_count_ = 0;
     std::uint32_t last_open_ms_ = 0;
 };

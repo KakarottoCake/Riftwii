@@ -549,8 +549,10 @@ void TestPunchThenClosed() {
 }
 
 // A room whose 7 other seats fill, then turn over: a full list that drops
-// member 1 and adds member 8 keeps 8 (the absent one goes first), and 8's
-// path is kept in place of 1's, since the table holds only 7.
+// member 1 and adds member 8 keeps 8 (the absent one goes first). Member
+// 1's path is kept although it left: a joiner leaves once its path is open,
+// and the host's launch must reach it. Only past 16 paths does the
+// oldest-opened one go.
 Bytes room_list(const Code& code, std::uint16_t gen, std::uint8_t first, std::uint8_t last) {
     Bytes b = {'R', 'W', 'B', 'A', 1, kRoom, 0, 0};
     b.insert(b.end(), code.begin(), code.end());
@@ -592,15 +594,38 @@ void TestRosterTurnsOver() {
     EXPECT_EQ(c.member_count(), 7u);
     EXPECT_TRUE(c.find(1) == nullptr);
     EXPECT_TRUE(c.find(8) != nullptr);
-    EXPECT_TRUE(c.opened_path_of(1) != nullptr);  // kept while the table has room
+    EXPECT_TRUE(c.opened_path_of(1) != nullptr);
 
     punch_from(c, 8, 50, sink);
-    EXPECT_EQ(c.opened_path_count(), 7u);
+    EXPECT_EQ(c.opened_path_count(), 8u);
     EXPECT_TRUE(c.opened_path_of(8) != nullptr);
     EXPECT_TRUE(c.opened_path_of(8)->path == (Addr{ip4(198, 51, 100, 8), 40008}));
-    EXPECT_TRUE(c.opened_path_of(1) == nullptr);  // the departed one made room
+    EXPECT_TRUE(c.opened_path_of(1) != nullptr);  // the departed joiner's path survives
+    EXPECT_TRUE(c.opened_path_of(1)->path == (Addr{ip4(198, 51, 100, 1), 40001}));
     for (std::uint8_t id = 2; id <= 7; ++id) EXPECT_TRUE(c.opened_path_of(id) != nullptr);
     EXPECT_EQ(c.connected_count(), 8u);
+
+    // Member 1 listed again (a list had only left it out): its path takes
+    // the place of its earlier one, not a second entry.
+    feed(c, room_list(c.code(), 3, 1, 7), kServer, 60, sink);
+    EXPECT_TRUE(c.find(1) != nullptr && !c.find(1)->open);
+    punch_from(c, 1, 70, sink);
+    EXPECT_EQ(c.opened_path_count(), 8u);
+    EXPECT_TRUE(c.opened_path(7).id == 1);  // now the newest
+
+    // Guests 9..17 come and go: 17 paths opened, the table keeps the 16
+    // newest, so the oldest-opened (member 2) is the one that went.
+    std::uint16_t gen = 4;
+    for (std::uint8_t id = 9; id <= 17; ++id) {
+        feed(c, room_list(c.code(), gen++, static_cast<std::uint8_t>(id - 6), id), kServer, 80 + id, sink);
+        punch_from(c, id, 80 + id, sink);
+        EXPECT_TRUE(c.opened_path_of(id) != nullptr);
+    }
+    EXPECT_EQ(c.opened_path_count(), kMaxOpenedPaths);
+    EXPECT_TRUE(c.opened_path_of(2) == nullptr);
+    EXPECT_TRUE(c.opened_path_of(3) != nullptr);
+    EXPECT_TRUE(c.opened_path_of(1) != nullptr);
+    EXPECT_TRUE(c.opened_path_of(8) != nullptr);
 }
 
 // A same-NAT entry whose local address is not private: the server should

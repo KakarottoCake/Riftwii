@@ -120,12 +120,14 @@ bool cancel_held() {
 }
 
 // The paths a host's room opened, for that host's launch to send to once
-// more from the game's socket (MeetHostReopenPaths). A few hundred bytes,
-// kept until the next launch or room.
+// more from the game's socket (MeetHostReopenPaths). Only the addresses:
+// the joiner's game drops what comes, so the datagram only has to leave
+// through the host's router. 148 bytes of .bss, kept until the next
+// launch or room.
 struct HostPaths {
     std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
-    std::array<meet::OpenedPath, meet::kMaxPeers> paths{};
+    std::array<meet::Addr, meet::kMaxOpenedPaths> paths{};
     std::size_t count = 0;
     std::uint32_t saved_ms = 0;
 };
@@ -374,7 +376,7 @@ void MeetHostRoom::Finish() {
         g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
-        for (std::size_t i = 0; i < g_host_paths.count; ++i) g_host_paths.paths[i] = client_->opened_path(i);
+        for (std::size_t i = 0; i < g_host_paths.count; ++i) g_host_paths.paths[i] = client_->opened_path(i).path;
         g_host_paths.saved_ms = now_ms();
     }
     Leave();
@@ -410,8 +412,8 @@ void MeetHostReopenPaths(std::int32_t sock) {
     for (int round = 0; round < 3; ++round) {
         for (std::size_t i = 0; i < saved.count; ++i) {
             meet::Datagram d;
-            meet::encode_punch(saved.code, 0, true, saved.paths[i].pair, no_nonce, d);
-            sink.send(saved.paths[i].path, d);
+            meet::encode_punch(saved.code, 0, true, meet::Secret{}, no_nonce, d);
+            sink.send(saved.paths[i], d);
         }
     }
     logf("Meeting server: the game's socket sent to the %u friend(s) of the room, so this router lets them in.\n",
