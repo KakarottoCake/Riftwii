@@ -119,4 +119,13 @@ std::string format_gc_lan_host(const GcLanTarget& target) {
     return target.host + ":" + std::to_string(target.port);
 }
 
+std::string gc_lan_target_for_log(const std::string& text) {
+    GcLanTarget target;
+    std::string error;
+    if (parse_gc_lan_host(text, target, error)) return target.is_room_code ? "a room code" : format_gc_lan_host(target);
+    if (text.find('.') == std::string::npos && text.find(':') == std::string::npos)
+        return "an entry that isn't a room code or an address";
+    return text;
+}
+
 }  // namespace riftwii

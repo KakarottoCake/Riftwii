@@ -38,4 +38,10 @@ bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& e
 // Canonical string form of a parsed target (omits ":port" unless has_port).
 std::string format_gc_lan_host(const GcLanTarget& target);
 
+// The saved Join target as a log may show it: never a room code. "a room
+// code" for one; for text that isn't a valid target and has no dot or
+// colon (a mistyped code, most likely), "an entry that isn't a room code
+// or an address"; otherwise the address as typed.
+std::string gc_lan_target_for_log(const std::string& text);
+
 }  // namespace riftwii

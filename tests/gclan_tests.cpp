@@ -116,6 +116,11 @@ void TestRoomCodes() {
     EXPECT_FALSE(t.is_room_code);
     EXPECT_TRUE(riftwii::parse_gc_lan_host("192.168.1.42", t, err));
     EXPECT_FALSE(t.is_room_code);
+
+    // Logs never show a code, nor a mistyped one.
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("kart-42qx"), std::string("a room code"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("KART-42Q!"), std::string("an entry that isn't a room code or an address"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.1.42:53780"));
 }
 
 int main() {

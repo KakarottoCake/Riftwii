@@ -328,8 +328,8 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (mode == RWP_GC_LAN_JOIN) {
         std::string parse_error;
         if (!parse_gc_lan_host(image.lan_host, join_target, parse_error)) {
-            logf("GameCube: LAN play join target \"%s\" is invalid (%s).\n", image.lan_host.c_str(),
-                 parse_error.c_str());
+            logf("GameCube: LAN play join target (%s) is invalid (%s).\n",
+                 gc_lan_target_for_log(image.lan_host).c_str(), parse_error.c_str());
             error = tr("Enter a room code or the host's address in LAN play before starting.");
             return false;
         }
