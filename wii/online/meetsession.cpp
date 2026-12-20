@@ -89,9 +89,23 @@ std::string port_forward_hint(const std::string& lan_ip_text) {
     return tr("Or forward UDP port 53780 on your router to {1} and give friends your public IP address.", {lan_ip_text});
 }
 
-// B held on a GameCube controller, or on a Wii Remote while their stack
-// still runs (the launch shuts it down before an IOS reload). Held, not
-// pressed: the launch screen's own look at the pads takes the presses.
+// Whether B can stop the join: a GameCube controller in a Wii's own port,
+// or a Wii Remote while their stack still runs (the launch shuts it down
+// before an IOS reload). A USB GameCube adapter is already stopped by
+// then, so with only that the note leaves B out and the join ends by
+// itself (15 s at most).
+bool can_cancel() {
+    if ((PAD_ScanPads() & 0xFu) != 0) return true;
+    if (wii_remotes_released()) return false;
+    for (int i = 0; i < 4; ++i) {
+        u32 type = 0;
+        if (WPAD_Probe(i, &type) == WPAD_ERR_NONE) return true;
+    }
+    return false;
+}
+
+// B held on either of those. Held, not pressed: the launch screen's own
+// look at the pads takes the presses.
 bool cancel_held() {
     PAD_ScanPads();
     for (int i = 0; i < 4; ++i) {
@@ -109,12 +123,16 @@ bool cancel_held() {
 // more from the game's socket (MeetHostReopenPaths). A few hundred bytes,
 // kept until the next launch or room.
 struct HostPaths {
+    std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
     std::array<meet::OpenedPath, meet::kMaxPeers> paths{};
     std::size_t count = 0;
     std::uint32_t saved_ms = 0;
 };
 HostPaths g_host_paths;
+// Counts host rooms: only the paths of the latest one are ever used, so a
+// launch never sends to an earlier room's friends.
+std::uint32_t g_host_attempt = 0;
 
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
@@ -150,8 +168,11 @@ meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc
 
 bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomRequest& request, meet::Addr& host,
                   std::string& player_error) {
-    ProgressStage("Joining the LAN play room", 0);
-    ProgressNote(tr("Joining the room... Hold B to stop."), "Joining the room... Hold B to stop.");
+    ProgressStage(tr("Joining the LAN play room"), "Joining the LAN play room", 0);
+    if (can_cancel())
+        ProgressNote(tr("Joining the room... Hold B to stop."), "Joining the room... Hold B to stop.");
+    else
+        ProgressNote(tr("Joining the room..."), "Joining the room...");
     meet::Addr server;
     if (!find_server(server)) {
         player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
@@ -195,6 +216,16 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
         // The host closes the room as it starts its game. A path that is
         // already open stays open: that is a success, not a failure.
         if (state == meet::Client::State::closed) {
+            // The host's Punch may have come in the same batch as Closed,
+            // before the check below saw the path open: it is kept.
+            if (!opened) {
+                if (const meet::OpenedPath* kept = client.opened_path_of(0)) {
+                    opened = true;
+                    host = kept->path;
+                    logf("Meeting server: a direct path to the host is open, at %s%s.\n", meet::log_ip(host.ip).c_str(),
+                         meet::is_private_ipv4(host.ip) ? " (same home network)" : "");
+                }
+            }
             logf("Meeting server: the room closed while joining (reason %u)%s.\n",
                  static_cast<unsigned>(client.closed_reason()), opened ? ", after the path to the host opened" : "");
             if (opened) return true;
@@ -238,6 +269,8 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 
 bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan_ip_text) {
     Close();
+    attempt_ = ++g_host_attempt;
+    g_host_paths = HostPaths{};
     lan_ip_text_ = lan_ip_text;
     open_failed_ = true;
     meet::Addr server;
@@ -338,15 +371,23 @@ void MeetHostRoom::Finish() {
             pump_socket(sock_, *client_);
         }
         g_host_paths = HostPaths{};
+        g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
         for (std::size_t i = 0; i < g_host_paths.count; ++i) g_host_paths.paths[i] = client_->opened_path(i);
         g_host_paths.saved_ms = now_ms();
     }
-    Close();
+    Leave();
+    attempt_ = 0;  // done: the paths are the launch's now, not this room's to forget
 }
 
 void MeetHostRoom::Close() {
+    // Backed out: this room's paths are never sent to.
+    if (attempt_ != 0 && g_host_paths.attempt == attempt_) g_host_paths = HostPaths{};
+    Leave();
+}
+
+void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
             SocketSink sink(sock_);
@@ -363,7 +404,7 @@ void MeetHostReopenPaths(std::int32_t sock) {
     g_host_paths = HostPaths{};
     // Only for the launch right after the room: older paths have long
     // closed in the routers.
-    if (saved.count == 0 || now_ms() - saved.saved_ms > 5u * 60u * 1000u) return;
+    if (saved.count == 0 || saved.attempt != g_host_attempt || now_ms() - saved.saved_ms > 5u * 60u * 1000u) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};
     for (int round = 0; round < 3; ++round) {

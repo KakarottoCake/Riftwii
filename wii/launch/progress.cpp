@@ -328,6 +328,12 @@ void ProgressStage(const char* stage, int percent) {
     if (g_xfb && g_percent <= 60) GuiScriptLaunchShot(g_percent, g_xfb, g_stride * 2, g_screen_height);
 }
 
+void ProgressStage(const char* stage, const char* english, int percent) {
+    char drawn[sizeof(g_stage)];
+    if (!ToConsoleFont(stage, drawn, sizeof(drawn))) ToConsoleFont(english, drawn, sizeof(drawn));
+    ProgressStage(drawn, percent);
+}
+
 void ProgressNote(const char* note, const char* english) {
     if (!g_xfb || !ConsoleDeferred()) return;
     // The row above the label, inside the themed card under the box

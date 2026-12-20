@@ -14682,6 +14682,18 @@ static bool ReadyGcStart(FrontendState& state)
 				'A' + slot);
 		}
 	}
+	if (!ShowGcControlsOnce(state)) return false;
+	MakeGcCrashCard(*game);
+	return true;
+}
+
+// LAN play's last step before a launch, after every other question (so a
+// host's room is only finished for a launch that goes ahead): the host's
+// room code screen, or a joiner's meeting-server lookup.
+static bool ReadyGcLanStart(FrontendState& state)
+{
+	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
+	if (!game) return true;
 	bool lanSwitchOverride = false;
 #ifdef RIFTWII_TEST_BUILD
 	struct stat bbaSt;
@@ -14726,7 +14738,7 @@ static bool ReadyGcStart(FrontendState& state)
 				choice = hostBox.Poll();
 				if (choice < 0) ResumeGui();
 			}
-			if (choice != 0) return false;
+			if (choice != 0) return false;  // Cancel: the room is left as `room` goes
 			room.Finish();
 		} else if (lanMode == "join") {
 			riftwii::GcLanTarget parsed;
@@ -14745,8 +14757,6 @@ static bool ReadyGcStart(FrontendState& state)
 			}
 		}
 	}
-	if (!ShowGcControlsOnce(state)) return false;
-	MakeGcCrashCard(*game);
 	return true;
 }
 
@@ -20297,6 +20307,8 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
+			} else if (!ReadyGcLanStart(state)) {
+				// Cancel on the host's room screen: stays on the page.
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {

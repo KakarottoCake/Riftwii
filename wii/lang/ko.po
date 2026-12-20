@@ -6273,6 +6273,12 @@ msgstr "방 코드: {1}"
 msgid "A friend could not connect directly."
 msgstr "직접 연결하지 못한 친구가 있습니다."
 
+msgid "Joining the LAN play room"
+msgstr "LAN 플레이 방에 참가하는 중"
+
+msgid "Joining the room..."
+msgstr "방에 참가하는 중..."
+
 msgid "Joining the room... Hold B to stop."
 msgstr "방에 참가하는 중... B를 길게 누르면 멈춥니다."
 

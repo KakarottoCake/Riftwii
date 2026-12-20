@@ -6273,6 +6273,12 @@ msgstr "Código de sala: {1}"
 msgid "A friend could not connect directly."
 msgstr "Un amigo no pudo conectarse directamente."
 
+msgid "Joining the LAN play room"
+msgstr "Uniéndose a la sala de juego LAN"
+
+msgid "Joining the room..."
+msgstr "Uniéndose a la sala..."
+
 msgid "Joining the room... Hold B to stop."
 msgstr "Uniéndose a la sala... Mantén B para parar."
 

@@ -6273,6 +6273,12 @@ msgstr "Codice stanza: {1}"
 msgid "A friend could not connect directly."
 msgstr "Un amico non è riuscito a collegarsi direttamente."
 
+msgid "Joining the LAN play room"
+msgstr "Ingresso nella stanza del gioco LAN"
+
+msgid "Joining the room..."
+msgstr "Ingresso nella stanza..."
+
 msgid "Joining the room... Hold B to stop."
 msgstr "Ingresso nella stanza... Tieni premuto B per fermare."
 

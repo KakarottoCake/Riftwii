@@ -62,14 +62,19 @@ public:
     std::string Status() const;
     // Whether Status changed since the last call.
     bool TakeChanged();
-    // At Start: answers Punch a moment longer if a path has just opened,
-    // keeps the opened paths for MeetHostReopenPaths, then Close.
+    // Right before the launch is committed (after every other question):
+    // answers Punch a moment longer if a path has just opened, keeps the
+    // opened paths for MeetHostReopenPaths, then leaves the room.
     void Finish();
-    // Leaves the room (which closes it) and frees the port for the game.
+    // Backing out: leaves the room (which closes it), frees the port and
+    // forgets this room's paths, so no launch sends to them.
     void Close();
 
 private:
+    void Leave();
+
     std::int32_t sock_ = -1;
+    std::uint32_t attempt_ = 0;  // which room this is (g_host_attempt)
     std::optional<meet::Client> client_;
     std::string lan_ip_text_;
     bool open_failed_ = false;

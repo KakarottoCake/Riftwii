@@ -6273,6 +6273,12 @@ msgstr "ルームコード: {1}"
 msgid "A friend could not connect directly."
 msgstr "直接つながれなかった友だちがいます。"
 
+msgid "Joining the LAN play room"
+msgstr "LANプレイのルームに参加しています"
+
+msgid "Joining the room..."
+msgstr "ルームに参加しています..."
+
 msgid "Joining the room... Hold B to stop."
 msgstr "ルームに参加しています...Bを長押しで中止します。"
 

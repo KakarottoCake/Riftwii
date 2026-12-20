@@ -13427,6 +13427,22 @@ _GC_LAN = {
         "직접 연결하지 못한 친구가 있습니다.",
         "Un ami n'a pas pu se connecter directement.",
     ),
+    "Joining the LAN play room": (
+        "Uniéndose a la sala de juego LAN",
+        "LANプレイのルームに参加しています",
+        "Entrando na sala de jogo LAN",
+        "Ingresso nella stanza del gioco LAN",
+        "LAN 플레이 방에 참가하는 중",
+        "Connexion à la salle de jeu LAN",
+    ),
+    "Joining the room...": (
+        "Uniéndose a la sala...",
+        "ルームに参加しています...",
+        "Entrando na sala...",
+        "Ingresso nella stanza...",
+        "방에 참가하는 중...",
+        "Connexion à la salle...",
+    ),
     "Joining the room... Hold B to stop.": (
         "Uniéndose a la sala... Mantén B para parar.",
         "ルームに参加しています...Bを長押しで中止します。",
