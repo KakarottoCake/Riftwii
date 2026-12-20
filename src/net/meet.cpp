@@ -395,7 +395,13 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
                 enter_room(m, now_ms);
             return;
         case kError:
-            if (state_ == State::asking && m.for_kind == asked_kind_) fail(Failure::refused, m.reason);
+            // The server refuses only a request that carried its cookie
+            // (riftwii-meet answers any other with a Challenge), so an Error
+            // before this attempt's Challenge is an earlier attempt's, late
+            // on the same port: dropped. Error names no attempt, so one that
+            // comes later still counts (PROTOCOL.md's known limit).
+            if (state_ == State::asking && m.for_kind == asked_kind_ && cookie_ != decltype(cookie_){})
+                fail(Failure::refused, m.reason);
             return;
         case kPeer:
             if (state_ == State::in_room && m.code == code_) on_peer(m, now_ms);

@@ -479,6 +479,10 @@ void TestRefusedAndSilent() {
     Code code{};
     EXPECT_TRUE(parse_room_code("KART42QX", code));
     refused.join(code, 0, sink);
+    // Before the Challenge an Error is an earlier attempt's: not this one's.
+    feed(refused, bytes_of(vec::kError), kServer, 5, sink);
+    EXPECT_TRUE(refused.state() == Client::State::asking);
+    feed(refused, bytes_of(vec::kChallenge), kServer, 8, sink);
     feed(refused, bytes_of(vec::kError), kServer, 10, sink);
     EXPECT_TRUE(refused.state() == Client::State::failed);
     EXPECT_TRUE(refused.failure() == Client::Failure::refused);
@@ -487,6 +491,7 @@ void TestRefusedAndSilent() {
     // An Error for the other request kind is not ours.
     Client create(kServer, lan_request(), test_nonce());
     create.create(0, sink);
+    feed(create, bytes_of(vec::kChallenge), kServer, 5, sink);
     feed(create, bytes_of(vec::kError), kServer, 10, sink);
     EXPECT_TRUE(create.state() == Client::State::asking);
 
@@ -881,6 +886,23 @@ void TestCreatedForThisAttempt() {
         EXPECT_EQ(c.dropped_created(), 1);
         for (std::uint32_t t = 50; t <= 7000; t += 50) c.tick(t, quiet);
         EXPECT_TRUE(c.failure() == Client::Failure::no_answer);
+    }
+
+    // Backed out and opened again on the same port: the earlier attempt's
+    // Error for its Create arrives before this attempt's Challenge and is
+    // dropped; this attempt's room still comes.
+    {
+        Client c(kServer, lan_request(), test_nonce());
+        c.create(0, sink);
+        Bytes old_error = bytes_of(vec::kError);
+        old_error[8] = kCreate;
+        old_error[9] = kErrRateLimited;
+        feed(c, old_error, kServer, 5, sink);
+        EXPECT_TRUE(c.state() == Client::State::asking);
+        feed(c, bytes_of(vec::kChallenge), kServer, 8, sink);
+        EXPECT_EQ(sink.sent.back().d.bytes[5], kCreate);
+        feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
+        EXPECT_TRUE(c.state() == Client::State::in_room);
     }
 
     // A Created after the room is up changes nothing.
