@@ -184,8 +184,12 @@ void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>&
             continue;
         } else {
             // The installed copy's folder, when the WAD could be prepared
-            // there: only an emulated NAND on the SD card can be.
-            if (existing->emu_nand.compare(0, 4, "sd:/") == 0) channel.emu_nand = existing->emu_nand;
+            // there: only an emulated NAND on the SD card can be. Its save is
+            // there, so the launch's second settings lookup leaves it alone.
+            if (existing->emu_nand.compare(0, 4, "sd:/") == 0) {
+                channel.emu_nand = existing->emu_nand;
+                channel.emu_nand_recheck = false;
+            }
             *existing = std::move(channel);
         }
     }
