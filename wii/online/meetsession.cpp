@@ -273,7 +273,8 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
                          meet::is_private_ipv4(host.ip) ? " (same home network)" : "");
                 }
             }
-            if (!opened && now - closed_at < kLateReplyMs) continue;
+            // Never past the join's own limit.
+            if (!opened && now - closed_at < kLateReplyMs && now - started < kGiveUpMs) continue;
             logf("Meeting server: the room closed while joining (reason %u)%s.\n",
                  static_cast<unsigned>(client.closed_reason()), opened ? ", after the path to the host opened" : "");
             if (opened) return true;
