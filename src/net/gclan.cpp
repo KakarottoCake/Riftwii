@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gclan.hpp"
 
+#include "riftwii/meet.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -79,6 +81,13 @@ bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& e
     if (text.size() > kGcLanMaxAddress) {
         error = "The host address is too long.";
         return false;
+    }
+    meet::Code code{};
+    if (text.find_first_of(".:") == std::string::npos && meet::parse_room_code(text, code)) {
+        out.host = meet::format_room_code(code);
+        out.is_room_code = true;
+        error.clear();
+        return true;
     }
     const std::size_t colon = text.find(':');
     std::string host = text;
