@@ -64,6 +64,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_POS_Y 0x24u
 #define WNET_KPAD_HORIZON_X 0x34u
 #define WNET_KPAD_HORIZON_Y 0x38u
+#define WNET_KPAD_DIST 0x48u
 #define WNET_KPAD_VERTICAL_X 0x54u
 #define WNET_KPAD_VERTICAL_Y 0x58u
 #define WNET_KPAD_DEV_TYPE 0x5Cu
