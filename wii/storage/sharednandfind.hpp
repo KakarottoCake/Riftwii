@@ -26,6 +26,11 @@ struct SharedNandLookup {
     // names is unknown, so nothing may fall back to another folder in its
     // place.
     bool unread = false;
+    // No settings file was found, and a place one may be is on a drive that
+    // isn't mounted yet (Home reads the SD card before the USB drive): the
+    // folder is the default for now, and should be looked up again once the
+    // drive has been read.
+    bool drive_unchecked = false;
 };
 
 // Reads the settings without logging (the game page shows the result).

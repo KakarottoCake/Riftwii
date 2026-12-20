@@ -7249,7 +7249,8 @@ static bool RunEmulatedNandCopy(const std::string& folder, const std::string& de
 	// WADs go into (wad_nand_folder): a copy anywhere else (the USB drive,
 	// another folder on the card) is not promised there.
 	const riftwii::wii::SharedNandLookup channels = riftwii::wii::look_up_channel_nand();
-	const bool forHome = destination == riftwii::wii::wad_nand_folder(channels);
+	// Not while the USB drive is unread: its settings may name another folder.
+	const bool forHome = !channels.drive_unchecked && destination == riftwii::wii::wad_nand_folder(channels);
 	const std::string result = ok
 		? (forHome ? tr("Copied to {1}. Home shows it after the drives are read again.", {destination})
 		           : tr("Copied to {1}.", {destination}))
@@ -10770,6 +10771,12 @@ static ChannelCopies CopiesOf(const FrontendState& state) {
 	if (!channel.wad_path.empty()) {
 		copies.emu = true;
 		copies.folder = channel.emu_nand;
+		// Chosen before the USB drive was read: show the folder preparing
+		// the WAD will pick (prepare_wad_channel looks the settings up again).
+		if (channel.emu_nand_recheck) {
+			const std::string now = riftwii::wii::wad_nand_folder(riftwii::wii::look_up_channel_nand());
+			if (!now.empty()) copies.folder = now;
+		}
 		return copies;
 	}
 	for (const riftwii::wii::NandChannel& other : state.channels) {
@@ -10810,9 +10817,10 @@ static void CycleChannelNand(FrontendState& state) {
 }
 
 static std::string ChannelBootNote(const FrontendState& state) {
-	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
-		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {state.channels[state.channel_index].emu_nand});
+	// CopiesOf gives a WAD's folder as preparing it will pick it.
 	const ChannelCopies copies = CopiesOf(state);
+	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
+		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {copies.folder});
 	if (!copies.wii && !copies.emu)
 		return tr("No copy of this channel has its program data. Install it on the Wii or in the emulated NAND.");
 	const std::string& source = state.model.game.nand_source;
