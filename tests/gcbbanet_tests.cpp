@@ -746,10 +746,34 @@ void TestAdaptivePollBackoffAndHubSlots() {
     EXPECT_EQ(mask, 2u);
 }
 
+// A meeting-server Punch (RWBA kind 0x1B, 34 bytes) that reaches the game's
+// socket after the menu handed it over: gc_rt.c's receive loop reads the
+// kind and only acts on hello (1), frame (0) and bundle (2); every other
+// kind goes to its last branch, which counts it in rx_refused and sends
+// nothing. That branch can't run on the host (it is the IOS worker), so
+// this checks what it relies on: the kind is read as 0x1B and no decoder
+// takes the datagram for one of its own.
+void TestMeetingPunchIsNotOurs() {
+    uint8_t punch[34] = {'R', 'W', 'B', 'A', 1, 0x1B, 0, 26};
+    std::memcpy(punch + 8, "KART42QX", 8);
+    EXPECT_EQ(gc_bbanet_kind(punch, sizeof(punch)), 0x1B);
+    const uint8_t* frame = nullptr;
+    uint32_t frame_len = 0;
+    EXPECT_EQ(gc_bbanet_decode(punch, sizeof(punch), &frame, &frame_len), 0);
+    const uint8_t* frames[GC_BBA_NET_BUNDLE_MAX_RX];
+    uint32_t lens[GC_BBA_NET_BUNDLE_MAX_RX];
+    uint32_t count = 99;
+    EXPECT_EQ(gc_bbanet_decode_bundle(punch, sizeof(punch), frames, lens, GC_BBA_NET_BUNDLE_MAX_RX, &count), 0);
+    EXPECT_EQ(count, 0u);
+    struct gc_bbanet_hello hello;
+    EXPECT_EQ(gc_bbanet_decode_hello(punch, sizeof(punch), &hello), 0);
+}
+
 }  // namespace
 
 int main() {
     TestConstantsAndLayout();
+    TestMeetingPunchIsNotOurs();
     TestEncodeDecodeRoundTrip();
     TestEncodeAndDecodeRefusals();
     TestHelloEncodeDecodeAndAccept();
