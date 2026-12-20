@@ -177,6 +177,16 @@ void TestCodes() {
     EXPECT_TRUE(parse_room_code("kart42qx", c));
     EXPECT_EQ(format_room_code(c), std::string("KART-42QX"));
     EXPECT_TRUE(parse_room_code(" kart 42qx ", c));
+    // Every way a friend might type or read out the same code.
+    for (const char* typed : {"kart-42qx", "Kart-42Qx", "KART42QX", "kart 42qx", "  KART - 42QX  ", "k a r t 4 2 q x",
+                              "KA-RT-42-QX", "\tKART\t42QX\t", "KART--42QX"}) {
+        Code again{};
+        EXPECT_TRUE(parse_room_code(typed, again));
+        EXPECT_EQ(format_room_code(again), std::string("KART-42QX"));
+    }
+    EXPECT_TRUE(parse_room_code("KART-42QX-", c));  // a trailing dash is only a separator
+    EXPECT_FALSE(parse_room_code("   ", c));
+    EXPECT_FALSE(parse_room_code("KART\n42QX", c));  // a line break is not a separator
     EXPECT_FALSE(parse_room_code("KART-42Q0", c));  // 0 is not in the alphabet
     EXPECT_FALSE(parse_room_code("KART-42QI", c));
     EXPECT_FALSE(parse_room_code("KART-42O1", c));

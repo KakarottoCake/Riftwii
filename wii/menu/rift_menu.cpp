@@ -10883,7 +10883,7 @@ static bool PrepareWadInMenu(riftwii::wii::NandChannel& channel)
 struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
-		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan,
+		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
 		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
@@ -11671,6 +11671,17 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		lan.value = GcLanName(game.gc_lan, game.gc_lan_host);
 		rows.push_back(lan);
 		refs.push_back({W::GcLan});
+		// Only a host chooses whether its room is listed on riftwii.com/rooms:
+		// the meeting server fixes that when the room is created.
+		if (game.gc_lan == "host") {
+			FlowRow listing;
+			listing.kind = FlowRow::Kind::Option;
+			listing.label = tr("Room");
+			listing.on = game.gc_lan_public == "on";
+			listing.value = listing.on ? tr("Public") : tr("Unlisted");
+			rows.push_back(listing);
+			refs.push_back({W::GcLanPublic});
+		}
 		FlowRow sharp;
 		sharp.kind = FlowRow::Kind::Option;
 		sharp.label = tr("Sharper picture");
@@ -14727,7 +14738,8 @@ static bool ReadyGcLanStart(FrontendState& state)
 			riftwii::wii::MeetHostRoom room;
 			PopupBox hostBox(tr("Host over the internet"), room.Status(), tr("Start"), tr("Cancel"));
 			ResumeGui();  // drawn while Open looks the server up
-			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort), ipText);
+			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort,
+				state.model.game.gc_lan_public == "on"), ipText);
 			int choice = -1;
 			while (choice < 0) {
 				usleep(20000);
@@ -18709,6 +18721,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
+			else if (ref.what == RowRef::What::GcLanPublic)
+				say(tr("Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."));
 			else if (ref.what == RowRef::What::GcSharp)
 				say(tr("Turns off the soft blur some games add."));
 			else if (ref.what == RowRef::What::GcWidth)
@@ -18970,13 +18984,18 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					if (EditGcLanHost(host)) {
 						game.gc_lan = "join";
 						game.gc_lan_host = host;
+						game.gc_lan_public = "off";  // an old Public choice must not come back with Host
 					} else {
 						changed = false;
 					}
 				} else {
 					game.gc_lan = next;
+					// Public belongs to hosting only: leaving Host puts the room back to
+					// Unlisted, so choosing Host again later never lists it unasked.
+					if (next != "host") game.gc_lan_public = "off";
 				}
 			}
+			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
@@ -19023,6 +19042,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					game.gc_progressive = fresh.gc_progressive;
 					game.gc_widescreen = fresh.gc_widescreen;
 					game.gc_lan = fresh.gc_lan;
+					game.gc_lan_public = fresh.gc_lan_public;
 					game.gc_language = fresh.gc_language;
 					game.gc_sharp = fresh.gc_sharp;
 					game.gc_width = fresh.gc_width;
@@ -19089,6 +19109,15 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						// the row help cannot replace.
 						game = beforePress;
 						logf("Game settings: %s reset not saved, options put back: %s\n", state.game_id.c_str(), error.c_str());
+						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					} else if (ref.what == RowRef::What::GcLan || ref.what == RowRef::What::GcLanPublic) {
+						// Public must not look withdrawn while the card still keeps it (the next
+						// Host would list the room): put LAN play and Room back, and say so in a
+						// popup the row help cannot replace.
+						game.gc_lan = beforePress.gc_lan;
+						game.gc_lan_host = beforePress.gc_lan_host;
+						game.gc_lan_public = beforePress.gc_lan_public;
+						logf("Game settings: %s LAN play change not saved, put back: %s\n", state.game_id.c_str(), error.c_str());
 						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
 					} else {
 						say(error);

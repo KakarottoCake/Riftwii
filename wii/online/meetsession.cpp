@@ -168,6 +168,12 @@ void forget_host_paths() {
 // Counts host rooms: only the paths of the latest one are ever used, so a
 // launch never sends to an earlier room's friends.
 std::uint32_t g_host_attempt = 0;
+// When the last host attempt was backed out of while its Create had no reply
+// yet (0: none). A reply to it can still arrive on the next attempt's socket
+// (same port), and Created names neither the attempt nor the room's public
+// flag, so the next Create waits kStaleReplyQuietMs and drops what has queued.
+std::uint32_t g_unanswered_create_ms = 0;
+constexpr std::uint32_t kStaleReplyQuietMs = 3000;
 
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
@@ -190,7 +196,7 @@ std::string join_refused_text(std::uint8_t reason) {
 }  // namespace
 
 meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc_rev, std::uint32_t lan_ip,
-                                   std::uint16_t lan_port) {
+                                   std::uint16_t lan_port, bool listed) {
     meet::RoomRequest request;
     request.mode = meet::kModeLan;
     for (std::size_t i = 0; i < request.game.size(); ++i) request.game[i] = i < game_id.size() ? game_id[i] : '0';
@@ -198,6 +204,7 @@ meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc
     request.max_players = 8;  // the Broadband Adapter games' LAN mode tops out at 8 consoles
     request.pack_hash = 0;
     request.local = meet::Addr{lan_ip, lan_port};
+    request.is_public = listed;
     return request;
 }
 
@@ -321,6 +328,7 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     attempt_ = ++g_host_attempt;
     forget_host_paths();
     lan_ip_text_ = lan_ip_text;
+    listed_ = request.is_public;
     open_failed_ = true;
     no_memory_ = false;
     // Every friend's path, for the launch: without it, no room (the box
@@ -356,21 +364,53 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     open_failed_ = false;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
+    server_ip_ = server.ip;
+    create_pending_ = false;
+    if (g_unanswered_create_ms != 0) {
+        // Unsigned elapsed time stays right across now_ms()'s wrap.
+        const std::uint32_t elapsed = now_ms() - g_unanswered_create_ms;
+        if (elapsed < kStaleReplyQuietMs) {
+            // Status shows "Getting a room code..." until Pump sends the Create.
+            create_after_ms_ = now_ms() + (kStaleReplyQuietMs - elapsed);
+            create_pending_ = true;
+            logf("Meeting server: the last room request had no answer yet, so this one waits a few seconds.\n");
+            return true;
+        }
+    }
+    StartCreate();
+    return true;
+}
+
+// Sends the Create, after throwing away what already waits on the socket: a
+// late reply to an earlier attempt must not be taken for this room's.
+void MeetHostRoom::StartCreate() {
+    std::uint8_t buf[meet::kMaxDatagram + 1];
+    for (int i = 0; i < 64; ++i) {
+        sockaddr_in from{};
+        socklen_t from_len = sizeof(from);
+        if (net_recvfrom(sock_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len) <= 0) break;
+    }
+    create_pending_ = false;
+    g_unanswered_create_ms = 0;
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
-    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server.ip).c_str());
-    return true;
+    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server_ip_).c_str());
 }
 
 void MeetHostRoom::Pump() {
     if (sock_ < 0 || !client_) return;
+    if (create_pending_) {
+        if (static_cast<std::int32_t>(now_ms() - create_after_ms_) < 0) return;
+        StartCreate();
+    }
     pump_socket(sock_, *client_);
     const meet::Client& c = *client_;
     if (c.state() != logged_state_) {
         logged_state_ = c.state();
         if (c.state() == meet::Client::State::in_room) {
-            logf("Meeting server: room ready for %u players (this router's outside address %s).\n",
-                 static_cast<unsigned>(c.max_players()), meet::log_ip(c.public_addr().ip).c_str());
+            logf("Meeting server: %s room ready for %u players (this router's outside address %s).\n",
+                 listed_ ? "public" : "unlisted", static_cast<unsigned>(c.max_players()),
+                 meet::log_ip(c.public_addr().ip).c_str());
         } else if (c.state() == meet::Client::State::failed) {
             logf("Meeting server: no room (%s %u).\n",
                  c.failure() == meet::Client::Failure::no_answer ? "no answer" : "refused, error",
@@ -404,11 +444,16 @@ std::string MeetHostRoom::Status() const {
     if (c.state() == meet::Client::State::closed) {
         return std::string(tr("The meeting server closed the room.")) + "\n" + port_forward_hint(lan_ip_text_);
     }
-    std::string text = tr("Room code: {1}", {meet::format_room_code(c.code())}) + "\n";
+    // The code's own line says which kind of room this is (the Room setting),
+    // so a host who forgot it sees it before pressing Start.
+    const std::string shown_code = meet::format_room_code(c.code());
+    std::string text = (listed_ ? tr("Public room code: {1}", {shown_code}) : tr("Unlisted room code: {1}", {shown_code})) + "\n";
     if (c.unreachable_count() > 0) {
         text += std::string(tr("A friend could not connect directly.")) + "\n" + port_forward_hint(lan_ip_text_);
     } else {
-        text += std::string(tr("Friends choose Join over the internet and enter this code.")) + "\n" +
+        // A public room is for strangers too: say so rather than the friends' line.
+        text += std::string(listed_ ? tr("The code is on riftwii.com/rooms, so anyone can join.")
+                                    : tr("Friends choose Join over the internet and enter this code.")) + "\n" +
                 tr("Nobody can join after you press Start.");
     }
     text += "\n" + tr("Friends ready: {1}", {std::to_string(c.connected_count())});
@@ -451,6 +496,12 @@ void MeetHostRoom::Close() {
 void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
+            // A Create sent and not answered yet: its reply may still come.
+            // (A Create that timed out with no answer counts too: its reply can still be on the way.)
+            if (client_->state() == meet::Client::State::asking ||
+                (client_->state() == meet::Client::State::failed &&
+                 client_->failure() == meet::Client::Failure::no_answer))
+                g_unanswered_create_ms = now_ms() | 1u;
             SocketSink sink(sock_);
             client_->leave(sink);
         }

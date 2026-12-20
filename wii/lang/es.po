@@ -6270,8 +6270,26 @@ msgstr "Obteniendo un código de sala..."
 msgid "The meeting server closed the room."
 msgstr "El servidor de encuentro cerró la sala."
 
-msgid "Room code: {1}"
-msgstr "Código de sala: {1}"
+msgid "Public room code: {1}"
+msgstr "Código de sala pública: {1}"
+
+msgid "Unlisted room code: {1}"
+msgstr "Código de sala no listada: {1}"
+
+msgid "The code is on riftwii.com/rooms, so anyone can join."
+msgstr "El código está en riftwii.com/rooms: cualquiera puede unirse."
+
+msgid "Room"
+msgstr "Sala"
+
+msgid "Unlisted"
+msgstr "No listada"
+
+msgid "Public"
+msgstr "Pública"
+
+msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
+msgstr "Pública pone tu sala en riftwii.com/rooms y cualquiera puede unirse. No listada la reserva a los amigos que tengan el código."
 
 msgid "A friend could not connect directly."
 msgstr "Un amigo no pudo conectarse directamente."
@@ -6298,7 +6316,7 @@ msgid "Friends choose Join over the internet and enter this code."
 msgstr "Tus amigos eligen Unirse por internet e introducen este código."
 
 msgid "Nobody can join after you press Start."
-msgstr "Nadie puede unirse después de Empezar."
+msgstr "Nadie puede unirse después de pulsar Jugar."
 
 msgid "Friends ready: {1}"
 msgstr "Amigos listos: {1}"
