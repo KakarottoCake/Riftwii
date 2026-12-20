@@ -6316,7 +6316,7 @@ msgid "Friends choose Join over the internet and enter this code."
 msgstr "Os amigos escolhem Entrar pela internet e digitam este código."
 
 msgid "Nobody can join after you press Start."
-msgstr "Ninguém entra depois de Iniciar."
+msgstr "Ninguém entra depois de Jogar."
 
 msgid "Friends ready: {1}"
 msgstr "Amigos prontos: {1}"
