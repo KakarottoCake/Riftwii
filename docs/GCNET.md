@@ -506,8 +506,10 @@ hardware before adding a TCP/UDP gateway behind the exact same
   - **Public rooms:** the game's **Room** setting (shown under LAN play
     when it is Host over the internet) is Unlisted by default. Public sets
     the Create's public flag, so the room is listed on riftwii.com/rooms and
-    in the Discord bot (the list shows the code, game and seats, never an
-    address). The meeting server fixes the flag when the room is created and
+    in the Discord bot (the meeting server builds the list and never puts an
+    address, name or token in it, only the code, game, revision and seats;
+    see the protocol docs in
+    [RiftWii/riftwii-meet](https://github.com/RiftWii/riftwii-meet)). The meeting server fixes the flag when the room is created and
     has no message to change it later, so it is a setting rather than a
     choice on the room screen; the screen's first line says "Public room
     code" or "Unlisted room code", and a public room says that anyone can

@@ -562,7 +562,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
     if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
         text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
-    if (game.gc_lan_public == "on") text += "*riftwii*\tgclanpublic\ton\n";
+    if (game.gc_lan == "host" && game.gc_lan_public == "on") text += "*riftwii*\tgclanpublic\ton\n";
     if (!game.gc_lan_host.empty()) {
         GcLanTarget target;
         std::string ignored;

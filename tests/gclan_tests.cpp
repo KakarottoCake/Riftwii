@@ -115,6 +115,9 @@ void TestRoomCodes() {
     }
     // An address keeps its strictness: padding around it is still refused
     // (the cases above), only a code ignores spaces, tabs and dashes.
+    EXPECT_FALSE(riftwii::parse_gc_lan_host(" 192.168.1.42", t, err));
+    EXPECT_FALSE(riftwii::parse_gc_lan_host("192.168.1.42 ", t, err));
+    EXPECT_FALSE(riftwii::parse_gc_lan_host("\tplay.example.org\t", t, err));
     EXPECT_FALSE(riftwii::parse_gc_lan_host("   ", t, err));
     // Not codes: an ordinary name, a code-like name with a port or a dot,
     // and symbols outside the alphabet.

@@ -18984,11 +18984,15 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					if (EditGcLanHost(host)) {
 						game.gc_lan = "join";
 						game.gc_lan_host = host;
+						game.gc_lan_public = "off";  // an old Public choice must not come back with Host
 					} else {
 						changed = false;
 					}
 				} else {
 					game.gc_lan = next;
+					// Public belongs to hosting only: leaving Host puts the room back to
+					// Unlisted, so choosing Host again later never lists it unasked.
+					if (next != "host") game.gc_lan_public = "off";
 				}
 			}
 			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
