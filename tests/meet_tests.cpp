@@ -485,7 +485,14 @@ void TestHostRoster() {
     EXPECT_EQ(c.member_count(), 1u);
     EXPECT_TRUE(c.find(0) == nullptr);
 
-    feed(c, bytes_of(vec::kPeerJoin), kServer, 30, sink);  // gen 6: member 4 joins
+    // The reference Peer gives member 4 a carrier-grade NAT address
+    // (100.64.0.9) as its public one: refused. The same with a public one.
+    feed(c, bytes_of(vec::kPeerJoin), kServer, 30, sink);
+    EXPECT_TRUE(c.find(4) == nullptr);
+    Bytes peer_join = bytes_of(vec::kPeerJoin);
+    const std::uint8_t public4[4] = {198, 51, 100, 44};
+    std::memcpy(peer_join.data() + 20, public4, 4);
+    feed(c, peer_join, kServer, 30, sink);  // gen 6: member 4 joins
     EXPECT_EQ(c.member_count(), 2u);
     EXPECT_TRUE(c.find(4) != nullptr);
 
@@ -500,7 +507,7 @@ void TestHostRoster() {
     EXPECT_EQ(c.member_count(), 1u);
 
     // A Peer join no newer than the last full list is ignored.
-    Bytes stale = bytes_of(vec::kPeerJoin);
+    Bytes stale = peer_join;
     stale[16] = 0;
     stale[17] = 5;
     stale[18] = 9;  // a member 9 the list would already show
@@ -724,6 +731,12 @@ void TestHostilePublic() {
         {255, 255, 255, 255, 0xD2, 0x14},  // broadcast
         {198, 51, 100, 9, 0, 0},           // port 0
         {198, 51, 100, 7, 0x9C, 0x42},     // this Wii's own public address (40002)
+        {10, 0, 0, 5, 0xD2, 0x14},         // private, in the public field
+        {172, 16, 4, 1, 0xD2, 0x14},
+        {192, 168, 1, 20, 0xD2, 0x14},
+        {169, 254, 3, 3, 0xD2, 0x14},
+        {100, 64, 0, 9, 0xD2, 0x14},       // carrier-grade NAT
+        {100, 127, 255, 1, 0xD2, 0x14},
     };
     for (const auto& addr : bad) {
         ListSink sink;

@@ -459,8 +459,12 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     }
     if (gone_.test(in.id)) return;
     if (in.pair == Secret{}) return;  // a live entry always has its pair's secret
-    // Never this Wii itself, nor an address nothing should be sent to.
-    if (!usable_public(in.pub) || in.pub == public_) return;
+    // Never this Wii itself, nor an address nothing should be sent to. A
+    // private or carrier-grade NAT address (100.64/10) is no public one:
+    // only the same-NAT local hint below may be private.
+    const std::uint32_t first = in.pub.ip >> 24, second = (in.pub.ip >> 16) & 0xFFu;
+    const bool shared_cgn = first == 100 && second >= 64 && second <= 127;
+    if (!usable_public(in.pub) || in.pub == public_ || is_private_ipv4(in.pub.ip) || shared_cgn) return;
     PeerEntry entry = in;
     // A member's local address is its own claim: punched only behind the
     // same public address, only if private and with a port.
