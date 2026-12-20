@@ -29,9 +29,14 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kSeedFile = "sd:/riftwii/seed.bin";
-// The next seed is written here first and renamed over the seed file, so a
-// short write or a failed close never leaves the card without a whole seed.
+// A seed an interrupted start left here is read like the seed file's and
+// never written by a refresh.
 constexpr const char* kSeedTemp = "sd:/riftwii/seed.tmp";
+// The next seed is written here first, read back and renamed over the seed
+// file, so a short write or a failed close never costs the card a seed
+// (seedfile.hpp's one rule).
+constexpr const char* kSeedStaging = "sd:/riftwii/seed.new";
+constexpr seedfile::Paths kSeedPaths = {kSeedFile, kSeedTemp, kSeedStaging};
 constexpr std::size_t kPoolBytes = 32;
 
 // The GUI thread stirs in the Remotes every frame while a download thread
@@ -55,9 +60,6 @@ bool g_started = false;
 // console's 32-bit ID go in too but don't count: the time is guessable to
 // within seconds and the ID is no secret. Zero means EntropySeeded says no.
 unsigned g_sources = 0;
-// What the start found of the seed file and its temp (seedfile.hpp). Under
-// g_file_lock; a whole refresh makes it plain again.
-seedfile::StartState g_seed_state;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
 // never waits on the card. This one is held across a seeding and its
@@ -124,11 +126,14 @@ void Derive(const char* label, unsigned char out[kPoolBytes]) {
 // The card, for seedfile::replace.
 class CardSeedStore final : public seedfile::Store {
 public:
-    bool exists(const char* path) override {
+    seedfile::ReadResult read(const char* path, std::uint8_t* out, std::size_t capacity, std::size_t& got) override {
+        got = 0;
         FILE* f = std::fopen(path, "rb");
-        if (!f) return false;
+        if (!f) return errno == ENOENT ? seedfile::ReadResult::Absent : seedfile::ReadResult::Error;
+        got = std::fread(out, 1, capacity, f);
+        const bool failed = std::ferror(f) != 0;
         std::fclose(f);
-        return true;
+        return failed ? seedfile::ReadResult::Error : seedfile::ReadResult::Ok;
     }
     bool write(const char* path, const std::uint8_t* data, std::size_t size) override {
         FILE* f = std::fopen(path, "wb");
@@ -149,17 +154,14 @@ public:
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
 void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
-    if (!seedfile::refresh_allowed(g_seed_state, qualifying)) {
-        logf("TLS: the card's seed file or its temp file could not be read, so they are kept as they are\n");
-        std::memset(next, 0, kPoolBytes);
-        return;
-    }
     {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
         CardSeedStore store;
-        seedfile::replace(store, kSeedFile, kSeedTemp, bytes, count, g_seed_state);
+        if (seedfile::refresh(store, kSeedPaths, bytes, count) == seedfile::Refresh::Kept) {
+            logf("TLS: a marked or unreadable seed file is on the card, so it is kept as it is\n");
+        }
         std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);
@@ -246,44 +248,14 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     u32 console = 0;
     if (ES_GetDeviceID(&console) >= 0) Stir("console", &console, sizeof(console));
     settings = StirConsoleSettings();
-    std::uint8_t file[seedfile::kMaxFileBytes + 1];
     std::uint8_t saved[kPoolBytes];
-    bool had = false;
     bool qualifying = false;
-    // The seed file; when it is missing or unreadable, the temp file a
-    // write was renamed from (a stop between the remove and the rename).
-    g_seed_state = seedfile::StartState{};
-    for (const char* name : {kSeedFile, kSeedTemp}) {
-        const bool primary = name == kSeedFile;
-        if (!primary && g_seed_state.primary == seedfile::Primary::Valid) break;
-        FILE* f = std::fopen(name, "rb");
-        if (!f) {
-            if (primary) {
-                g_seed_state.primary = errno == ENOENT ? seedfile::Primary::Missing
-                                                       : seedfile::Primary::Unreadable;
-            } else if (errno != ENOENT) {
-                g_seed_state.temp_unreadable = true;  // there, but could not be opened
-            }
-            continue;
-        }
-        const std::size_t got = std::fread(file, 1, sizeof(file), f);
-        const bool failed = std::ferror(f) != 0;
-        std::fclose(f);
-        // A longer file than this program writes is not one of its own.
-        const bool whole = !failed && got <= seedfile::kMaxFileBytes &&
-                           seedfile::decode(file, got, saved, qualifying);
-        if (primary) {
-            g_seed_state.primary = whole ? seedfile::Primary::Valid
-                : failed ? seedfile::Primary::Unreadable : seedfile::Primary::Invalid;
-        } else {
-            g_seed_state.temp_valid = whole;
-            g_seed_state.temp_unreadable = failed;
-        }
-        had = whole;
-    }
+    // The best whole seed of the seed file, its temp and the staged one: a
+    // marked seed before an unmarked one, whichever file holds it.
+    CardSeedStore store;
+    const bool had = seedfile::load(store, kSeedPaths, saved, qualifying);
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));
-    std::memset(file, 0, sizeof(file));
     Derive("seed file", next);
     // The file is a source only when it was made from one (its mark): a
     // file written from the clock and the console's ID alone adds nothing

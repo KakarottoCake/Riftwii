@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 // The card's random seed file (wii/online/entropy.cpp): 32 bytes of seed,
 // and, only when the pool it came from had at least one source someone
@@ -44,94 +45,157 @@ inline bool decode(const std::uint8_t* data, std::size_t size, std::uint8_t seed
     return true;
 }
 
-// The card operations the seed file's replacement needs, so the order of
-// them can be tested with failures. `write` makes a whole file (open,
-// write, flush, close) or says it did not; a failed one may leave a
-// partial file behind.
+// One rule for the card's seed files (#751 review): a file that is marked
+// or that could not be read is never overwritten or deleted unless a whole
+// marked seed has already been written and read back from somewhere else.
+// Three names take part: the seed file, `temp` (a seed an earlier start
+// left, read at start and never written by a refresh) and `staging`, where
+// every refresh is written and checked before it replaces the seed file.
+enum class ReadResult { Ok, Absent, Error };
+
 class Store {
 public:
     virtual ~Store() = default;
-    virtual bool exists(const char* path) = 0;
+    // Reads up to `capacity` bytes of the file; Absent only when it is not there.
+    virtual ReadResult read(const char* path, std::uint8_t* out, std::size_t capacity, std::size_t& got) = 0;
+    // A whole file (open, write, flush, close) or false; a failure may leave a partial file.
     virtual bool write(const char* path, const std::uint8_t* data, std::size_t size) = 0;
-    virtual bool rename(const char* from, const char* to) = 0;
+    virtual bool rename(const char* from, const char* to) = 0;  // may fail onto an existing file (FAT)
     virtual bool remove(const char* path) = 0;
 };
 
-// What start-up found on the card.
-enum class Primary { Missing, Valid, Invalid, Unreadable };
-struct StartState {
-    Primary primary = Primary::Valid;  // the seed file: absent, whole, bad, or not readable (an I/O error)
-    bool temp_valid = false;           // the temp file was read and is a whole seed
-    bool temp_unreadable = false;      // the temp file is there but could not be read (an I/O error)
-    // A whole temp seed stands in for a seed file that isn't one.
-    bool recovered() const { return temp_valid && primary != Primary::Valid; }
+struct Paths {
+    const char* seed;
+    const char* temp;
+    const char* staging;
 };
 
-// Whether this start may write a new seed file. A seed file that could not
-// be read at all may be a marked one: it is not replaced by an unmarked
-// seed (`qualifying` false) on the strength of a read that may have been a
-// passing error. The same for a temp file that could not be read while the
-// seed file is no whole seed: it may be the only marked one, and writing the
-// next seed there would replace it (#751 review).
-inline bool refresh_allowed(const StartState& state, bool qualifying) {
-    if (qualifying) return true;
-    if (state.primary == Primary::Unreadable) return false;
-    return !(state.temp_unreadable && state.primary != Primary::Valid);
+enum class Kind { Absent, Plain, Marked, Invalid, Unreadable };
+
+struct Inspected {
+    Kind kind = Kind::Absent;
+    std::uint8_t seed[kSeedBytes] = {};
+};
+
+inline Inspected inspect(Store& store, const char* path) {
+    Inspected out;
+    std::uint8_t data[kMaxFileBytes + 1];
+    std::size_t got = 0;
+    switch (store.read(path, data, sizeof(data), got)) {
+    case ReadResult::Absent:
+        return out;
+    case ReadResult::Error:
+        out.kind = Kind::Unreadable;
+        return out;
+    case ReadResult::Ok:
+        break;
+    }
+    bool qualifying = false;
+    // A longer file than this program writes is not one of its own.
+    if (got > kMaxFileBytes || !decode(data, got, out.seed, qualifying)) {
+        out.kind = Kind::Invalid;
+    } else {
+        out.kind = qualifying ? Kind::Marked : Kind::Plain;
+    }
+    std::memset(data, 0, sizeof(data));
+    return out;
 }
 
-// Replaces `seed` with `data` through `temp`, never leaving the card
-// without a complete seed in one of them. When start-up recovered the seed
-// from `temp` (`recovered`: the seed file is missing, invalid or
-// unreadable), that one is promoted first, in place of whatever the seed
-// file is, and left alone if it cannot be; writing over it could destroy
-// the only seed. A complete `temp` is never removed once `seed` is gone.
-// True when `seed` holds the new data.
-// As below, keeping `state` true to what is on the card after each step,
-// so a later refresh starts from where this one left the files: a
-// promoted temp is the seed file from then on, and a temp left as the
-// only whole seed is promoted next time.
-inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
-                    std::size_t size, StartState& state) {
-    if (state.recovered()) {
-        if (store.exists(seed) && !store.remove(seed)) return false;  // `temp` stays
-        state.primary = Primary::Missing;
-        if (!store.rename(temp, seed)) return false;  // `temp` stays, still recovered
-        state = StartState{};
+inline bool protected_kind(Kind kind) { return kind == Kind::Marked || kind == Kind::Unreadable; }
+inline bool whole_kind(Kind kind) { return kind == Kind::Marked || kind == Kind::Plain; }
+
+// What start-up reads: the best whole seed of the three files, a marked
+// one before an unmarked one whichever file holds it (the seed file first
+// among equals). False when none is whole.
+inline bool load(Store& store, const Paths& paths, std::uint8_t seed[kSeedBytes], bool& qualifying) {
+    const char* names[3] = {paths.seed, paths.temp, paths.staging};
+    Inspected found[3];
+    for (int i = 0; i < 3; ++i) found[i] = inspect(store, names[i]);
+    qualifying = false;
+    bool had = false;
+    for (const Kind want : {Kind::Marked, Kind::Plain}) {
+        for (int i = 0; i < 3 && !had; ++i) {
+            if (found[i].kind != want) continue;
+            std::memcpy(seed, found[i].seed, kSeedBytes);
+            qualifying = want == Kind::Marked;
+            had = true;
+        }
     }
-    if (!store.write(temp, data, size)) {
-        store.remove(temp);  // `seed` is whole (or nothing was there to lose)
-        state.temp_valid = false;
-        return false;
-    }
-    if (store.rename(temp, seed)) {
-        state = StartState{};
-        return true;
-    }
-    if (!store.remove(seed)) {
-        store.remove(temp);  // `seed` is still whole
-        state.temp_valid = false;
-        return false;
-    }
-    if (store.rename(temp, seed)) {
-        state = StartState{};
-        return true;
-    }
-    // `temp` stays: it is the seed, promoted at the next refresh.
-    state.primary = Primary::Missing;
-    state.temp_valid = true;
-    return false;
+    for (auto& one : found) std::memset(one.seed, 0, sizeof(one.seed));
+    return had;
 }
 
-// One replacement with no state kept between calls: `recovered` says
-// the temp file is the whole seed that stands in for the seed file.
-inline bool replace(Store& store, const char* seed, const char* temp, const std::uint8_t* data,
-                    std::size_t size, bool recovered = false) {
-    StartState state;
-    if (recovered) {
-        state.primary = Primary::Invalid;
-        state.temp_valid = true;
+enum class Refresh { Written, Kept, Failed };
+
+// Replaces the seed with `data` (`size` bytes as encode() made them): the
+// new seed goes to `staging`, is read back, and only then replaces the seed
+// file, so a failure at any step leaves the files that were there. An
+// unmarked new seed is not promoted while any file is marked or unreadable
+// (Kept). A whole file left in `temp` or `staging` that is better than the
+// seed file (marked against an unmarked or missing one) is promoted first.
+// When the last rename fails the staged seed stays, a whole file the next
+// start reads.
+inline Refresh refresh(Store& store, const Paths& paths, const std::uint8_t* data, std::size_t size) {
+    std::uint8_t unused[kSeedBytes];
+    bool new_marked = false;
+    if (!decode(data, size, unused, new_marked)) return Refresh::Failed;
+    Inspected seed = inspect(store, paths.seed);
+    Inspected temp = inspect(store, paths.temp);
+    Inspected staging = inspect(store, paths.staging);
+
+    // Puts a whole file in place of the seed file, which goes first.
+    const auto promote = [&](const char* from, Kind from_kind) {
+        if (seed.kind != Kind::Absent) {
+            if (seed.kind == Kind::Unreadable && from_kind != Kind::Marked) return false;
+            if (!store.remove(paths.seed)) return false;  // `from` stays, the seed file too
+        }
+        seed.kind = Kind::Absent;
+        if (!store.rename(from, paths.seed)) return false;  // `from` stays, a whole seed
+        seed.kind = from_kind;
+        return true;
+    };
+    if (temp.kind == Kind::Marked && seed.kind != Kind::Marked) {
+        if (!promote(paths.temp, Kind::Marked)) return Refresh::Failed;
+        temp.kind = Kind::Absent;
+    } else if (staging.kind == Kind::Marked && seed.kind != Kind::Marked) {
+        if (!promote(paths.staging, Kind::Marked)) return Refresh::Failed;
+        staging.kind = Kind::Absent;
+    } else if (seed.kind == Kind::Absent || seed.kind == Kind::Invalid) {
+        // No whole seed file: a plain one left beside it stands in.
+        const bool from_temp = temp.kind == Kind::Plain;
+        if (from_temp || staging.kind == Kind::Plain) {
+            if (!promote(from_temp ? paths.temp : paths.staging, Kind::Plain)) return Refresh::Failed;
+            (from_temp ? temp : staging).kind = Kind::Absent;
+        }
     }
-    return replace(store, seed, temp, data, size, state);
+
+    // A marked or unreadable file at the staging name is only written over
+    // once the seed file holds a marked one.
+    if (staging.kind == Kind::Unreadable || (staging.kind == Kind::Marked && seed.kind != Kind::Marked)) {
+        return Refresh::Kept;
+    }
+    // An unmarked seed does not replace a marked or unreadable file.
+    if (!new_marked && (protected_kind(seed.kind) || protected_kind(temp.kind))) return Refresh::Kept;
+
+    std::uint8_t back[kMaxFileBytes + 1];
+    std::size_t got = 0;
+    const bool staged = store.write(paths.staging, data, size) &&
+                        store.read(paths.staging, back, sizeof(back), got) == ReadResult::Ok &&
+                        got == size && std::memcmp(back, data, size) == 0;
+    std::memset(back, 0, sizeof(back));
+    if (!staged) {
+        store.remove(paths.staging);  // ours; the other files are untouched
+        return Refresh::Failed;
+    }
+    // A whole seed (marked, when the file it replaces was) exists elsewhere
+    // now, so the seed file may go.
+    if (seed.kind != Kind::Absent && !store.remove(paths.seed)) {
+        store.remove(paths.staging);
+        return Refresh::Failed;
+    }
+    if (!store.rename(paths.staging, paths.seed)) return Refresh::Failed;  // staging stays, whole
+    if (temp.kind != Kind::Absent && (new_marked || !protected_kind(temp.kind))) store.remove(paths.temp);
+    return Refresh::Written;
 }
 
 }  // namespace riftwii::seedfile
