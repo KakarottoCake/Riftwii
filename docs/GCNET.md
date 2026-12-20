@@ -470,7 +470,16 @@ hardware before adding a TCP/UDP gateway behind the exact same
     destination MAC.
 - **Stage 5 — Meeting server (NAT traversal):** Optional lobby/rendezvous
   protocol using new RWBA packet kinds so players behind strict NATs can
-  connect without router port forwarding.
+  connect without router port forwarding. Part 1 (#794): Host over the
+  internet gets a room code from `meet.riftwii.com` and Join takes the
+  code (client in `src/net/meet.cpp`, Wii side in
+  `wii/online/meetsession.cpp`). A code join trusts the meeting server's
+  introduction of the host's address (the pair secret only proves the
+  Punch came from the member the server named); typing the host's address
+  is the path that trusts no server. The code is kept in the same setting
+  as an address (`gc_lan_host`): a build older than this one reads a saved
+  code as a host name, which fails its lookup and says so, and does
+  nothing else.
 - **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
