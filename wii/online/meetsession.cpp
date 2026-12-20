@@ -128,8 +128,8 @@ constexpr std::size_t kPathTableBytes = meet::kPathSlots * sizeof(meet::PathSlot
 meet::PathSlot* take_path_table() {
     u8* block = skin::Mem2Alloc(kPathTableBytes, skin::Mem2Part::MeetingRoom);
     if (block == nullptr) {
-        logf("Meeting server: no MEM2 for the room's path table; the launch reaches the last %u friends only.\n",
-             static_cast<unsigned>(meet::kMaxOpenedPaths));
+        logf("Meeting server: no MEM2 for the room's path table (%u bytes), so no room is asked for.\n",
+             static_cast<unsigned>(kPathTableBytes));
         return nullptr;
     }
     std::memset(block, 0, kPathTableBytes);
@@ -145,15 +145,13 @@ void give_back(meet::PathSlot*& table) {
 // The paths a host's room opened, for that host's launch to send to once
 // more from the game's socket (MeetHostReopenPaths). Only the addresses:
 // the joiner's game drops what comes, so the datagram only has to leave
-// through the host's router. The room's MEM2 table moves here at Finish;
-// without one, the last 16 paths are copied into `fallback`. 120 bytes of
-// .bss. The table is given back at the next room (or Cancel), never during
+// through the host's router. The room's MEM2 table moves here at Finish
+// (a room never opens without one). 24 bytes of .bss. The table is given back at the next room (or Cancel), never during
 // a launch, whose MEM2 is the game's next.
 struct HostPaths {
     std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
     meet::PathSlot* table = nullptr;
-    std::array<meet::PathSlot, meet::kMaxOpenedPaths> fallback{};
     std::size_t count = 0;
     std::uint32_t saved_ms = 0;
 };
@@ -314,6 +312,14 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     forget_host_paths();
     lan_ip_text_ = lan_ip_text;
     open_failed_ = true;
+    no_memory_ = false;
+    // Every friend's path, for the launch: without it, no room (the box
+    // shows the port-forward way).
+    table_ = take_path_table();
+    if (table_ == nullptr) {
+        no_memory_ = true;
+        return false;
+    }
     meet::Addr server;
     if (!find_server(server)) return false;
     const s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
@@ -339,7 +345,6 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     sock_ = sock;
     open_failed_ = false;
     client_.emplace(server, request, make_nonce(sock));
-    table_ = take_path_table();
     client_->attach_path_table(table_);
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
@@ -377,6 +382,8 @@ void MeetHostRoom::Pump() {
 // every language: the code on a line of its own, then one short sentence.
 std::string MeetHostRoom::Status() const {
     if (!open_failed_ && !client_) return tr("Getting a room code...");  // before Open
+    if (no_memory_)
+        return std::string(tr("No room code: not enough memory.")) + "\n" + port_forward_hint(lan_ip_text_);
     if (open_failed_ || !client_ || client_->state() == meet::Client::State::failed) {
         return std::string(tr("No room code: the meeting server could not be reached.")) + "\n" +
                port_forward_hint(lan_ip_text_);
@@ -417,13 +424,8 @@ void MeetHostRoom::Finish() {
         g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
-        if (table_ != nullptr) {
-            g_host_paths.table = table_;  // the launch's now
-            table_ = nullptr;
-        } else {
-            for (std::size_t i = 0; i < g_host_paths.count; ++i)
-                meet::write_path_slot(g_host_paths.fallback[i], client_->opened_path(i).path);
-        }
+        g_host_paths.table = table_;  // the launch's now
+        table_ = nullptr;
         g_host_paths.saved_ms = now_ms();
     }
     Leave();
@@ -458,17 +460,15 @@ void MeetHostReopenPaths(std::int32_t sock) {
     g_host_paths.attempt = 0;
     // Only for the launch right after the room: older paths have long
     // closed in the routers.
-    if (count == 0 || !fresh) return;
+    if (count == 0 || !fresh || saved.table == nullptr) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};
     meet::Datagram d;
     meet::encode_punch(saved.code, 0, true, meet::Secret{}, no_nonce, d);
-    const meet::PathSlot* slots = saved.table != nullptr ? saved.table : saved.fallback.data();
-    const std::size_t slot_count = saved.table != nullptr ? meet::kPathSlots : count;
     for (int round = 0; round < 3; ++round) {
-        for (std::size_t i = 0; i < slot_count; ++i) {
+        for (std::size_t i = 0; i < meet::kPathSlots; ++i) {
             meet::Addr path;
-            if (meet::read_path_slot(slots[i], path)) sink.send(path, d);
+            if (meet::read_path_slot(saved.table[i], path)) sink.send(path, d);
         }
     }
     logf("Meeting server: the game's socket sent to the %u friend(s) of the room, so this router lets them in.\n",

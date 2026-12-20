@@ -646,27 +646,21 @@ void TestRosterTurnsOver() {
     EXPECT_TRUE(full.opened_path(0).id == 1 && full.opened_path(254).id == 255);
 }
 
-// Without a table (no MEM2 for it): the last 16 paths, oldest out first,
-// a member listed again taking its own entry.
+// Without a table a client keeps only the host's path (a joiner's need):
+// a host's friends' paths are counted as not kept, never half-kept, which
+// is why the Wii's host room doesn't open without one.
 void TestPathsWithoutTable() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
     c.create(0, sink);
     feed(c, bytes_of(vec::kCreated), kServer, 10, sink);
+    EXPECT_FALSE(c.has_path_table());
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
     for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
-    feed(c, room_list(c.code(), 2, 1, 7), kServer, 35, sink);
-    std::uint16_t gen = 3;
-    std::uint32_t now = 40;
-    for (unsigned id = 8; id <= 17; ++id) {
-        feed(c, room_list(c.code(), gen++, static_cast<std::uint8_t>(id - 6), static_cast<std::uint8_t>(id)), kServer, ++now, sink);
-        punch_from(c, static_cast<std::uint8_t>(id), ++now, sink);
-    }
-    EXPECT_EQ(c.opened_path_count(), kMaxOpenedPaths);
+    EXPECT_EQ(c.connected_count(), 7u);
+    EXPECT_EQ(c.opened_path_count(), 0u);
+    EXPECT_EQ(c.untracked_path_count(), 7u);
     EXPECT_FALSE(c.opened_path_of(1).has_value());
-    EXPECT_TRUE(c.opened_path_of(2) == joiner_path(2));
-    EXPECT_TRUE(c.opened_path_of(17) == joiner_path(17));
-    EXPECT_TRUE(c.opened_path(15).id == 17);
 }
 
 // A same-NAT entry whose local address is not private: the server should

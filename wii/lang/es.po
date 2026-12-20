@@ -6258,6 +6258,9 @@ msgstr "No se pudo contactar con el servidor de encuentro. Comprueba tu conexió
 msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
 msgstr "No se pudo conectar directamente con el anfitrión. El anfitrión puede redirigir el puerto UDP 53780 en su router; después podrás unirte con su dirección IP."
 
+msgid "No room code: not enough memory."
+msgstr "Sin código de sala: no hay memoria suficiente."
+
 msgid "No room code: the meeting server could not be reached."
 msgstr "Sin código de sala: no se pudo contactar con el servidor de encuentro."
 

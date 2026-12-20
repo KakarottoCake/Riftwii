@@ -6258,6 +6258,9 @@ msgstr "マッチングサーバーに接続できませんでした。インタ
 msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
 msgstr "ホストに直接接続できませんでした。ホストがルーターのUDPポート53780を転送すれば、ホストのIPアドレスで参加できます。"
 
+msgid "No room code: not enough memory."
+msgstr "ルームコードなし：メモリが足りません。"
+
 msgid "No room code: the meeting server could not be reached."
 msgstr "ルームコードなし：マッチングサーバーに接続できませんでした。"
 

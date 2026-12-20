@@ -6258,6 +6258,9 @@ msgstr "Impossibile raggiungere il server di incontro. Controlla la connessione 
 msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
 msgstr "Impossibile collegarsi direttamente all'host. L'host può inoltrare la porta UDP 53780 sul router, poi potrai partecipare con il suo indirizzo IP."
 
+msgid "No room code: not enough memory."
+msgstr "Nessun codice stanza: memoria insufficiente."
+
 msgid "No room code: the meeting server could not be reached."
 msgstr "Nessun codice stanza: impossibile raggiungere il server di incontro."
 

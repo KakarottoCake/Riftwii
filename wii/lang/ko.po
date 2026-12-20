@@ -6258,6 +6258,9 @@ msgstr "매칭 서버에 연결할 수 없습니다. 인터넷 연결을 확인�
 msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
 msgstr "호스트에 직접 연결할 수 없습니다. 호스트가 공유기에서 UDP 포트 53780을 포트 포워딩하면 호스트의 IP 주소로 참가할 수 있습니다."
 
+msgid "No room code: not enough memory."
+msgstr "방 코드 없음: 메모리가 부족합니다."
+
 msgid "No room code: the meeting server could not be reached."
 msgstr "방 코드 없음: 매칭 서버에 연결할 수 없습니다."
 

@@ -13387,6 +13387,14 @@ _GC_LAN = {
         "호스트에 직접 연결할 수 없습니다. 호스트가 공유기에서 UDP 포트 53780을 포트 포워딩하면 호스트의 IP 주소로 참가할 수 있습니다.",
         "Impossible de se connecter directement à l'hôte. L'hôte peut rediriger le port UDP 53780 sur son routeur ; vous pourrez alors rejoindre avec son adresse IP.",
     ),
+    "No room code: not enough memory.": (
+        "Sin código de sala: no hay memoria suficiente.",
+        "ルームコードなし：メモリが足りません。",
+        "Sem código de sala: memória insuficiente.",
+        "Nessun codice stanza: memoria insufficiente.",
+        "방 코드 없음: 메모리가 부족합니다.",
+        "Pas de code de salle : mémoire insuffisante.",
+    ),
     "No room code: the meeting server could not be reached.": (
         "Sin código de sala: no se pudo contactar con el servidor de encuentro.",
         "ルームコードなし：マッチングサーバーに接続できませんでした。",

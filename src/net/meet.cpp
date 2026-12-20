@@ -396,6 +396,8 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     public_ = m.pub;
     max_players_ = m.kind == kCreated ? m.max_players : 0;
     opened_path_count_ = 0;
+    untracked_paths_ = 0;
+    host_path_ = Addr{};
     if (table_ != nullptr) std::memset(table_, 0, kPathSlots * sizeof(PathSlot));
     // The server's interval, kept to something sane whatever it says.
     std::uint32_t every_s = m.keepalive_s;
@@ -529,31 +531,25 @@ void Client::on_punch(const Message& m, const Addr& from, std::uint32_t now_ms, 
 }
 
 // Kept for the room's whole life, whether or not the member is still in
-// it. With a table, in the member's own slot. Without one, a path replaces
-// the earlier one of the same id (a member listed again after a list left
-// it out), else goes at the end; when all kMaxOpenedPaths are taken, the
-// oldest-opened one makes room.
+// it, in the member's own slot (a member listed again after a list left it
+// out takes its slot again). Without a table, only the host's.
 void Client::keep_opened(const OpenedPath& path) {
+    Addr before;
     if (table_ != nullptr) {
-        Addr before;
         if (!read_path_slot(table_[path.id], before)) ++opened_path_count_;
         write_path_slot(table_[path.id], path.path);
         return;
     }
-    std::size_t drop = opened_path_count_;
-    for (std::size_t i = 0; i < opened_path_count_; ++i) {
-        if (opened_paths_[i].id == path.id) drop = i;
+    if (path.id != 0) {
+        ++untracked_paths_;
+        return;
     }
-    if (drop == opened_path_count_ && opened_path_count_ == opened_paths_.size()) drop = 0;
-    if (drop < opened_path_count_) {
-        for (std::size_t i = drop; i + 1 < opened_path_count_; ++i) opened_paths_[i] = opened_paths_[i + 1];
-        --opened_path_count_;
-    }
-    opened_paths_[opened_path_count_++] = path;
+    if (host_path_ == Addr{}) ++opened_path_count_;
+    host_path_ = path.path;
 }
 
 OpenedPath Client::opened_path(std::size_t i) const {
-    if (table_ == nullptr) return i < opened_path_count_ ? opened_paths_[i] : OpenedPath{};
+    if (table_ == nullptr) return i == 0 && opened_path_count_ != 0 ? OpenedPath{0, host_path_} : OpenedPath{};
     for (std::size_t id = 0; id < kPathSlots; ++id) {
         Addr path;
         if (read_path_slot(table_[id], path) && i-- == 0) return OpenedPath{static_cast<std::uint8_t>(id), path};
@@ -562,14 +558,12 @@ OpenedPath Client::opened_path(std::size_t i) const {
 }
 
 std::optional<Addr> Client::opened_path_of(std::uint8_t id) const {
+    Addr path;
     if (table_ != nullptr) {
-        Addr path;
         if (read_path_slot(table_[id], path)) return path;
         return std::nullopt;
     }
-    for (std::size_t i = 0; i < opened_path_count_; ++i) {
-        if (opened_paths_[i].id == id) return opened_paths_[i].path;
-    }
+    if (id == 0 && opened_path_count_ != 0) return host_path_;
     return std::nullopt;
 }
 

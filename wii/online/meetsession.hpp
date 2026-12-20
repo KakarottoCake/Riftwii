@@ -80,6 +80,7 @@ private:
     std::optional<meet::Client> client_;
     std::string lan_ip_text_;
     bool open_failed_ = false;
+    bool no_memory_ = false;  // no MEM2 for the path table: no room
     std::string shown_;
     // What was last logged, so each change is logged once.
     meet::Client::State logged_state_ = meet::Client::State::idle;
