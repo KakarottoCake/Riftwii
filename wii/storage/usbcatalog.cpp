@@ -147,6 +147,13 @@ std::unique_ptr<RvzImage> g_rvz;
 // still the same one.
 std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
+// And whether the share session that read the headers for it signed: the
+// game must not then be read over an unsigned one after the reload (#751).
+bool g_stub_signed = false;
+std::string signing_lost_error() {
+    return std::string("RVZ: ") +
+           tr("this SMB server required signing when the game was opened but does not now, so the game was not started");
+}
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
 VolumeFile g_rvz_volume_file;
@@ -1196,6 +1203,10 @@ bool same_file_as_stub(std::string& error) {
         error = "the game's file changed during the IOS reload (its disc headers are not the ones d2x was given)";
         return false;
     }
+    if (g_stub_signed && !(g_rvz_share && g_rvz_share->signing())) {
+        error = signing_lost_error();
+        return false;
+    }
     return true;
 }
 
@@ -1216,6 +1227,7 @@ bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::
     RvzStub stub;
     const bool built = build_rvz_stub(*g_rvz, stub, error);
     g_stub_file_bytes = g_rvz_file->size();
+    g_stub_signed = g_rvz_share && g_rvz_share->signing();
     if (built) g_stub_digest = sha1(stub.bytes.data(), stub.bytes.size());
     close_rvz_reads();
     if (!built) {
@@ -2704,8 +2716,7 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
 bool share_reconnect_for_launch(std::string& error) {
     if (g_rvz_share->reconnect(error)) return true;
     if (g_rvz_share->signing_lost()) {
-        error = std::string("RVZ: ") +
-                tr("this SMB server required signing when the game was opened but does not now, so the game was not started");
+        error = signing_lost_error();
         return false;
     }
     error = "RVZ: the network share could not be reached again: " + error;
