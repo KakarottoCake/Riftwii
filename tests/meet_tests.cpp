@@ -548,6 +548,33 @@ void TestPunchThenClosed() {
     EXPECT_TRUE(c.opened_path_of(0) == kHostPublic);
 }
 
+// The host's PunchReply after the server's Closed (they travel different
+// ways): the joiner still takes it, and only from its host.
+void TestReplyAfterClosed() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART42QX", code));
+    c.join(code, 0, sink);
+    feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
+    for (std::uint32_t t = 20; t <= 1100; t += 50) c.tick(t, sink);  // punching the host
+    feed(c, bytes_of(vec::kClosed), kServer, 1120, sink);
+    EXPECT_TRUE(c.state() == Client::State::closed);
+    // Member 2's Punch after Closed is not taken.
+    Datagram from2;
+    encode_punch(code, 2, false, c.find(2)->entry.pair, std::array<std::uint8_t, 8>{}, from2);
+    c.receive(from2.bytes.data(), from2.size, kPeer2Public, 1130, sink);
+    EXPECT_FALSE(c.find(2)->open);
+    // A reply with the wrong secret neither.
+    Bytes wrong = bytes_of(vec::kPunchReply);
+    wrong[18] ^= 0xFF;
+    feed(c, wrong, kHostPublic, 1140, sink);
+    EXPECT_FALSE(c.opened_path_of(0).has_value());
+    feed(c, bytes_of(vec::kPunchReply), kHostPublic, 1150, sink);
+    EXPECT_TRUE(c.opened_path_of(0) == kHostPublic);
+    EXPECT_TRUE(c.state() == Client::State::closed);
+}
+
 // A room whose 7 other seats fill, then turn over: a full list that drops
 // member 1 and adds member 8 keeps 8 (the absent one goes first). Every
 // path is kept although its member left (a joiner leaves once its path is
@@ -733,6 +760,7 @@ int main() {
     TestRosterTurnsOver();
     TestPathsWithoutTable();
     TestPunchThenClosed();
+    TestReplyAfterClosed();
     TestHostileLocal();
     TestHostilePublic();
     if (g_failures != 0) {

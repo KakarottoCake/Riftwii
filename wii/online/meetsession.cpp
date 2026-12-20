@@ -146,14 +146,13 @@ void give_back(meet::PathSlot*& table) {
 // more from the game's socket (MeetHostReopenPaths). Only the addresses:
 // the joiner's game drops what comes, so the datagram only has to leave
 // through the host's router. The room's MEM2 table moves here at Finish
-// (a room never opens without one). 24 bytes of .bss. The table is given back at the next room (or Cancel), never during
+// (a room never opens without one). 20 bytes of .bss. The table is given back at the next room (or Cancel), never during
 // a launch, whose MEM2 is the game's next.
 struct HostPaths {
     std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
     meet::PathSlot* table = nullptr;
     std::size_t count = 0;
-    std::uint32_t saved_ms = 0;
 };
 HostPaths g_host_paths;
 
@@ -230,6 +229,11 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
     bool joined_logged = false;
     std::uint32_t opened_at = 0;
     bool opened = false;
+    // After Closed, the host's PunchReply may still be on its way (it can
+    // come after the server's Closed): taken for a moment more.
+    constexpr std::uint32_t kLateReplyMs = 1000;
+    std::uint32_t closed_at = 0;
+    bool closed_seen = false;
     for (;;) {
         usleep(10000);
         pump_socket(sock, client);
@@ -257,6 +261,10 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
         if (state == meet::Client::State::closed) {
             // The host's Punch may have come in the same batch as Closed,
             // before the check below saw the path open: it is kept.
+            if (!closed_seen) {
+                closed_seen = true;
+                closed_at = now;
+            }
             if (!opened) {
                 if (const std::optional<meet::Addr> kept = client.opened_path_of(0)) {
                     opened = true;
@@ -265,6 +273,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
                          meet::is_private_ipv4(host.ip) ? " (same home network)" : "");
                 }
             }
+            if (!opened && now - closed_at < kLateReplyMs) continue;
             logf("Meeting server: the room closed while joining (reason %u)%s.\n",
                  static_cast<unsigned>(client.closed_reason()), opened ? ", after the path to the host opened" : "");
             if (opened) return true;
@@ -426,7 +435,6 @@ void MeetHostRoom::Finish() {
         g_host_paths.count = client_->opened_path_count();
         g_host_paths.table = table_;  // the launch's now
         table_ = nullptr;
-        g_host_paths.saved_ms = now_ms();
     }
     Leave();
     attempt_ = 0;  // done: the paths are the launch's now, not this room's to forget
@@ -455,11 +463,13 @@ void MeetHostReopenPaths(std::int32_t sock) {
     // Used once: the table itself is given back at the next room.
     const HostPaths& saved = g_host_paths;
     const std::size_t count = saved.count;
-    const bool fresh = saved.attempt == g_host_attempt && now_ms() - saved.saved_ms <= 5u * 60u * 1000u;
+    // Only the latest room's (Cancel forgets a room's paths, Open starts a
+    // new attempt). No age limit: a long wait in the launch doesn't close
+    // them, the joiners' games keep their own routers' ways open with a
+    // Hello every second, and this send opens the host's again.
+    const bool fresh = saved.attempt == g_host_attempt;
     g_host_paths.count = 0;
     g_host_paths.attempt = 0;
-    // Only for the launch right after the room: older paths have long
-    // closed in the routers.
     if (count == 0 || !fresh || saved.table == nullptr) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};

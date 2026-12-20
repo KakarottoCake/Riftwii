@@ -32,7 +32,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 // The host's launch, on the game's socket once it is bound: sends to each
 // friend whose path the room opened, so the host's router lets their
 // traffic in again after the gap of the launch. The joiner's game drops
-// these (RWBA kind 0x1B) without a reply. Nothing without a recent room.
+// these (RWBA kind 0x1B) without a reply. Nothing unless the last room was finished for this launch.
 void MeetHostReopenPaths(std::int32_t sock);
 
 // Before a launch that joins by room code, from the menu (with a box up):

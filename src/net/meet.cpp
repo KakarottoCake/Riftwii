@@ -351,8 +351,11 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
     Message m;
     if (!decode(data, size, m)) return;
     if (from != server_) {
-        // Only members talk to us directly, and only with Punch.
-        if (m.kind == kPunch && state_ == State::in_room) on_punch(m, from, now_ms, sink);
+        // Only members talk to us directly, and only with Punch. After the
+        // room closed, a joiner still takes its host's (the reply can come
+        // after the server's Closed); nothing else.
+        const bool host_after_close = state_ == State::closed && member_id_ != 0 && m.member_id == 0;
+        if (m.kind == kPunch && (state_ == State::in_room || host_after_close)) on_punch(m, from, now_ms, sink);
         return;
     }
     switch (m.kind) {
