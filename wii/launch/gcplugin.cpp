@@ -245,6 +245,20 @@ BbaTestSettings read_bba_test_settings(const char* path) {
 }
 #endif
 
+// The UDP port `sock` is bound to, or 0 when IOS doesn't say.
+std::uint32_t bound_udp_port(s32 sock) {
+    sockaddr_in bound{};
+    socklen_t bound_len = sizeof(bound);
+    const s32 rc = net_getsockname(sock, reinterpret_cast<sockaddr*>(&bound), &bound_len);
+    const std::uint32_t port = rc >= 0 ? ntohs(bound.sin_port) : 0u;
+    if (port == 0) {
+        logf("GameCube: Broadband Adapter could not read the UDP port it was given (%d); a reconnect will use a new "
+             "one.\n",
+             static_cast<int>(rc));
+    }
+    return port;
+}
+
 // When LAN play is selected (or the test switch is set in a test build),
 // brings the Wii's network back up after NetStopForLaunch, resolves the
 // internet host name when joining, opens and binds a nonblocking UDP socket
@@ -426,6 +440,11 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         net_started = false;
         return fail_net(tr("Could not open UDP port {1} for LAN play. Try again.", {std::to_string(bind_port)}));
     }
+    // A joiner asks for any port (0). The in-game recovery binds
+    // bba_local_port again after a drop, so it must be the port IOS really
+    // gave: with 0 it would come back on a new port, and the host (or a
+    // router path opened through the meeting server) would not know it.
+    if (bind_port == 0) bind_port = bound_udp_port(sock);
 
     // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
     constexpr u32 kIosNonBlock = 4u;
