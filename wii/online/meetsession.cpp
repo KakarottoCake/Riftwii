@@ -367,10 +367,11 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     server_ip_ = server.ip;
     create_pending_ = false;
     if (g_unanswered_create_ms != 0) {
-        const std::uint32_t ready = g_unanswered_create_ms + kStaleReplyQuietMs;
-        if (static_cast<std::int32_t>(now_ms() - ready) < 0) {
+        // Unsigned elapsed time stays right across now_ms()'s wrap.
+        const std::uint32_t elapsed = now_ms() - g_unanswered_create_ms;
+        if (elapsed < kStaleReplyQuietMs) {
             // Status shows "Getting a room code..." until Pump sends the Create.
-            create_after_ms_ = ready;
+            create_after_ms_ = now_ms() + (kStaleReplyQuietMs - elapsed);
             create_pending_ = true;
             logf("Meeting server: the last room request had no answer yet, so this one waits a few seconds.\n");
             return true;
@@ -496,7 +497,11 @@ void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
             // A Create sent and not answered yet: its reply may still come.
-            if (client_->state() == meet::Client::State::asking) g_unanswered_create_ms = now_ms() | 1u;
+            // (A Create that timed out with no answer counts too: its reply can still be on the way.)
+            if (client_->state() == meet::Client::State::asking ||
+                (client_->state() == meet::Client::State::failed &&
+                 client_->failure() == meet::Client::Failure::no_answer))
+                g_unanswered_create_ms = now_ms() | 1u;
             SocketSink sink(sock_);
             client_->leave(sink);
         }
