@@ -94,8 +94,38 @@ void TestRefusedAddresses() {
 
 }  // namespace
 
+// Room codes from the meeting server share the Join box with addresses.
+void TestRoomCodes() {
+    riftwii::GcLanTarget t;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("kart-42qx", t, err));
+    EXPECT_TRUE(t.is_room_code);
+    EXPECT_FALSE(t.is_ipv4);
+    EXPECT_EQ(riftwii::format_gc_lan_host(t), std::string("KART-42QX"));
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("KART42QX", t, err));
+    EXPECT_TRUE(t.is_room_code);
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("KART 42QX", t, err));
+    EXPECT_EQ(t.host, std::string("KART-42QX"));
+    // Not codes: an ordinary name, a code-like name with a port or a dot,
+    // and symbols outside the alphabet.
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("kart42qx:53780", t, err));
+    EXPECT_FALSE(t.is_room_code);
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("kart42qx.lan", t, err));
+    EXPECT_FALSE(t.is_room_code);
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("desktop1", t, err));
+    EXPECT_FALSE(t.is_room_code);
+    EXPECT_TRUE(riftwii::parse_gc_lan_host("192.168.1.42", t, err));
+    EXPECT_FALSE(t.is_room_code);
+
+    // Logs never show a code, nor a mistyped one.
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("kart-42qx"), std::string("a room code"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("KART-42Q!"), std::string("an entry that isn't a room code or an address"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.1.42:53780"));
+}
+
 int main() {
     TestValidAddresses();
+    TestRoomCodes();
     TestRefusedAddresses();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;

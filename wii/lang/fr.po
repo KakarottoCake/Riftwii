@@ -6204,8 +6204,8 @@ msgstr "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
 msgid "Checking your network..."
 msgstr "Vérification du réseau..."
 
-msgid "Connect over the internet using your friend's IP address or host name."
-msgstr "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami."
+msgid "Join a friend's room with its code, or connect with their IP address or host name."
+msgstr "Rejoignez la salle d'un ami avec son code, ou connectez-vous avec son adresse IP ou son nom d'hôte."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez."
@@ -6225,11 +6225,11 @@ msgstr "Impossible d'ouvrir la connexion réseau pour le jeu en LAN. Réessayez.
 msgid "Could not prepare the network connection for LAN play. Try again."
 msgstr "Impossible de préparer la connexion réseau pour le jeu en LAN. Réessayez."
 
-msgid "Enter the host's IP address or host name in LAN play before starting."
-msgstr "Saisissez l'adresse IP ou le nom d'hôte dans Jeu en LAN avant de démarrer."
+msgid "Enter a room code or the host's address in LAN play before starting."
+msgstr "Saisissez un code de salle ou l'adresse de l'hôte dans Jeu en LAN avant de démarrer."
 
-msgid "Enter the host's IP address or host name in Options > LAN play before starting."
-msgstr "Saisissez l'adresse IP ou le nom d'hôte dans Options > Jeu en LAN avant de démarrer."
+msgid "Enter a room code or the host's address in Options > LAN play before starting."
+msgstr "Saisissez un code de salle ou l'adresse de l'hôte dans Options > Jeu en LAN avant de démarrer."
 
 msgid "Enter the host's IP address or name."
 msgstr "Saisissez l'adresse IP ou le nom de l'hôte."
@@ -6237,11 +6237,77 @@ msgstr "Saisissez l'adresse IP ou le nom de l'hôte."
 msgid "Find and play with other Wiis on the same home network."
 msgstr "Trouvez et jouez avec d'autres Wii sur le même réseau local."
 
-msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
-msgstr "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver)."
+msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
+msgstr "Ou redirigez le port UDP 53780 de votre routeur vers {1} et donnez votre IP publique à vos amis."
 
-msgid "Host IP address or name"
-msgstr "Adresse IP ou nom d'hôte"
+msgid "Room code or host address"
+msgstr "Code de salle ou adresse de l'hôte"
+
+msgid "No room has that code. Check it with the host. A room closes when its host starts the game."
+msgstr "Aucune salle n'a ce code. Vérifiez-le avec l'hôte. Une salle se ferme quand son hôte lance le jeu."
+
+msgid "That room is full."
+msgstr "Cette salle est pleine."
+
+msgid "That room is for another game or another version of this game."
+msgstr "Cette salle est pour un autre jeu ou une autre version de ce jeu."
+
+msgid "The meeting server is busy. Wait a moment and try again."
+msgstr "Le serveur de rencontre est occupé. Patientez un instant et réessayez."
+
+msgid "The meeting server could not put this Wii in that room (error {1})."
+msgstr "Le serveur de rencontre n'a pas pu mettre cette Wii dans cette salle (erreur {1})."
+
+msgid "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."
+msgstr "Impossible de joindre le serveur de rencontre. Vérifiez votre connexion Internet, ou rejoignez avec l'adresse IP de l'hôte."
+
+msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
+msgstr "Impossible de se connecter directement à l'hôte. L'hôte peut rediriger le port UDP 53780 sur son routeur ; vous pourrez alors rejoindre avec son adresse IP."
+
+msgid "No room code: not enough memory."
+msgstr "Pas de code de salle : mémoire insuffisante."
+
+msgid "No room code: the meeting server could not be reached."
+msgstr "Pas de code de salle : le serveur de rencontre est injoignable."
+
+msgid "Getting a room code..."
+msgstr "Obtention d'un code de salle..."
+
+msgid "The meeting server closed the room."
+msgstr "Le serveur de rencontre a fermé la salle."
+
+msgid "Room code: {1}"
+msgstr "Code de salle : {1}"
+
+msgid "A friend could not connect directly."
+msgstr "Un ami n'a pas pu se connecter directement."
+
+msgid "Joining the LAN play room"
+msgstr "Connexion à la salle de jeu LAN"
+
+msgid "Joining the room..."
+msgstr "Connexion à la salle..."
+
+msgid "Joining the room... Hold B to stop."
+msgstr "Connexion à la salle... Maintenez B pour arrêter."
+
+msgid "Joining the room was stopped."
+msgstr "La connexion à la salle a été arrêtée."
+
+msgid "The host has already started the game, so the room is closed. Ask the host for a new room."
+msgstr "L'hôte a déjà lancé le jeu, la salle est donc fermée. Demandez une nouvelle salle à l'hôte."
+
+msgid "Finding the meeting server..."
+msgstr "Recherche du serveur de rencontre..."
+
+msgid "Friends choose Join over the internet and enter this code."
+msgstr "Vos amis choisissent Rejoindre sur Internet et saisissent ce code."
+
+msgid "Nobody can join after you press Start."
+msgstr "Personne ne peut entrer après Démarrer."
+
+msgid "Friends ready: {1}"
+msgstr "Amis prêts : {1}"
 
 msgid "Host over the internet"
 msgstr "Héberger sur Internet"
@@ -6285,8 +6351,8 @@ msgstr "Le numéro de port doit être compris entre 1 et 65535."
 msgid "This network"
 msgstr "Ce réseau"
 
-msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
-msgstr "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii)."
+msgid "Wait for friends over the internet. RiftWii gets a room code for them when it can."
+msgstr "Attendez vos amis sur Internet. RiftWii obtient un code de salle pour eux quand c'est possible."
 
 msgid "Games on a USB drive"
 msgstr "Jeux sur un disque USB"

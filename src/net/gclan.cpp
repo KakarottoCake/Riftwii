@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gclan.hpp"
 
+#include "riftwii/meet.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -80,6 +82,13 @@ bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& e
         error = "The host address is too long.";
         return false;
     }
+    meet::Code code{};
+    if (text.find_first_of(".:") == std::string::npos && meet::parse_room_code(text, code)) {
+        out.host = meet::format_room_code(code);
+        out.is_room_code = true;
+        error.clear();
+        return true;
+    }
     const std::size_t colon = text.find(':');
     std::string host = text;
     if (colon != std::string::npos) {
@@ -108,6 +117,15 @@ bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& e
 std::string format_gc_lan_host(const GcLanTarget& target) {
     if (!target.has_port) return target.host;
     return target.host + ":" + std::to_string(target.port);
+}
+
+std::string gc_lan_target_for_log(const std::string& text) {
+    GcLanTarget target;
+    std::string error;
+    if (parse_gc_lan_host(text, target, error)) return target.is_room_code ? "a room code" : format_gc_lan_host(target);
+    if (text.find('.') == std::string::npos && text.find(':') == std::string::npos)
+        return "an entry that isn't a room code or an address";
+    return text;
 }
 
 }  // namespace riftwii
