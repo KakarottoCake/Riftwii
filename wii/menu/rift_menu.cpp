@@ -10816,9 +10816,10 @@ static void CycleChannelNand(FrontendState& state) {
 }
 
 static std::string ChannelBootNote(const FrontendState& state) {
-	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
-		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {state.channels[state.channel_index].emu_nand});
+	// CopiesOf gives a WAD's folder as preparing it will pick it.
 	const ChannelCopies copies = CopiesOf(state);
+	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
+		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {copies.folder});
 	if (!copies.wii && !copies.emu)
 		return tr("No copy of this channel has its program data. Install it on the Wii or in the emulated NAND.");
 	const std::string& source = state.model.game.nand_source;
