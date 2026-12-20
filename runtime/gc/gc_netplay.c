@@ -231,7 +231,7 @@ int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes)
 
 /* The first request can already be inside a track. Match the containing
  * file, not a chunk length or an address from one pressing of a disc. */
-int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, int data_files_local) {
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, uint32_t local_files) {
     if (!bytes || size < 12 || fst[0] != 1) return 0;
     const uint32_t count = gc_net_word(fst + 8);
     if (!count || count > size / 12u) return 0;
@@ -260,9 +260,9 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
          * it reads differs; keep THP local by disc file. Sound effects
          * (.dsp) are requested by the sound side during scenes that load
          * other files (Strikers' entrance cutscene), and those requests
-         * land on different updates; keep them local too. .dat files are
-         * local only for games on the list in gcnative.cpp
-         * (gc_net_data_files_local): many games keep level data in them. */
+         * land on different updates; keep them local too. .dat and .afs
+         * files are local only for games on the list in gcnative.cpp
+         * (gc_net_local_files): many games keep level data in them. */
         if (end - begin >= 6u && fst[end - 5] == '.' && (suffix | 0x20000000u) == 0x69647370u) return 1;
         switch (suffix) {
         case 0x2e616478u: /* .adx */
@@ -276,7 +276,9 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
         case 0x2e647370u: /* .dsp */
             return 1;
         case 0x2e646174u: /* .dat */
-            return data_files_local;
+            return (local_files & GC_NET_LOCAL_DAT) != 0;
+        case 0x2e616673u: /* .afs */
+            return (local_files & GC_NET_LOCAL_AFS) != 0;
         default:
             return 0;
         }
@@ -604,6 +606,7 @@ int gc_net_retrace_due(struct gc_netplay* play, uint32_t which) {
     if (!play->sdk_input || !play->frame) return 1;
     if (play->retrace_frame[which] == play->frame) return 0;
     play->retrace_frame[which] = play->frame;
+    play->retrace_done = play->frame;
     return 1;
 }
 

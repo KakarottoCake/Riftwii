@@ -170,11 +170,15 @@ struct gc_netplay {
     /* Small-data slots of the game's two VI retrace callbacks and the
      * agreed update each last ran on. */
     uint32_t retrace_slot[2], retrace_frame[2];
+    /* The agreed update whose retrace callbacks have run: a game loop that
+     * waits for its callback to move a flag (Soulcalibur II) waits for this
+     * instead (gcnative.cpp, find_gc_random_stir). */
+    uint32_t retrace_done;
     /* A blocking loader can finish many reads between input samples. */
     uint32_t recorded;
-    /* Set by the loader for games whose loader threads take .dat files in
-     * a different order on each console (gc_net_data_files_local). */
-    uint32_t data_files_local;
+    /* GC_NET_LOCAL_* kinds of disc file this game's reads leave to each
+     * console, set by the loader from its per-game list (gc_net_local_files). */
+    uint32_t local_files;
     struct gc_net_result { uint32_t offset, bytes, result; } results[4096];
 };
 
@@ -256,7 +260,11 @@ void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint3
 void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_note_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 int gc_net_take_waiter(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
-int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, int data_files_local);
+/* Per-game kinds of disc file read by each console on its own
+ * (gc_netplay.local_files), on top of the media kinds every game has. */
+#define GC_NET_LOCAL_DAT 1u /* .dat */
+#define GC_NET_LOCAL_AFS 2u /* .afs (CRI archives) */
+int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32_t bytes, uint32_t local_files);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_missing_player(const struct gc_netplay* play);
 

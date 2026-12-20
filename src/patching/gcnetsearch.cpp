@@ -850,6 +850,57 @@ GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
     return {};
 }
 
+GcRandomStir find_gc_random_stir(const std::vector<CodeRange>& text) {
+    const Words code(text);
+    // The SDK's rand(): lis rX,0x41c6 and addi ...,12345 between a load and
+    // a store of the same small-data word. Returns that word, or 0.
+    auto sdk_rand_word = [&](std::uint32_t fn) -> std::uint32_t {
+        std::uint32_t load = 0;
+        bool multiplier = false, increment = false;
+        for (std::uint32_t at = fn; code.has(at) && at - fn < 48; at += 4) {
+            const std::uint32_t w = code.at(at);
+            if (w == 0x4E800020u) break;
+            if (!load && (w & 0xFC1F0000u) == 0x800D0000u) load = w;  // lwz rD,d(r13)
+            if ((w & 0xFC1FFFFFu) == 0x3C0041C6u) multiplier = true;   // lis rD,0x41c6
+            if (opcode(w) == 14 && (w & 0xFFFFu) == 0x3039u) increment = true;
+            const bool store_back = (w & 0xFC1F0000u) == 0x900D0000u && load && (w & 0xFFFFu) == (load & 0xFFFFu);
+            if (store_back && multiplier && increment)
+                return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(w & 0xFFFFu)));
+        }
+        return 0;
+    };
+    // The stir calls rand() near its start (Soulcalibur II: its first block).
+    auto stir_rand_word = [&](std::uint32_t stir) -> std::uint32_t {
+        for (std::uint32_t at = stir; code.has(at) && at - stir < 0x100; at += 4) {
+            if (const std::uint32_t callee = bl_target(at, code.at(at)))
+                if (const std::uint32_t word = sdk_rand_word(callee)) return word;
+        }
+        return 0;
+    };
+    GcRandomStir found;
+    unsigned matches = 0;
+    code.each([&](std::uint32_t site, std::uint32_t word) {
+        const std::uint32_t stir = bl_target(site, word);
+        if (!stir || !code.has(site + 4) || (code.at(site + 4) & 0xFFE00000u) != 0x88000000u) return;  // lbz r0,d(rA)
+        for (std::uint32_t at = site + 8; at <= site + 24 && code.has(at + 4); at += 4) {
+            const std::uint32_t w = code.at(at);
+            const std::uint32_t back = 0x41820000u | ((site - (at + 4)) & 0xFFFCu);  // beq site
+            const bool compare = (w & 0xFFFF07FFu) == 0x7C000000u || (w & 0xFFFF07FFu) == 0x7C000040u;  // cmpw/cmplw r0,rB
+            if (compare && code.at(at + 4) == back) {
+                const std::uint32_t rand_word = stir_rand_word(stir);
+                if (!rand_word) return;
+                ++matches;
+                found.branch = at + 4;
+                found.wait = site + 4;
+                found.rand_word = rand_word;
+                return;
+            }
+            if (opcode(w) == 16 || opcode(w) == 18 || opcode(w) == 19) return;
+        }
+    });
+    return matches == 1 ? found : GcRandomStir{};
+}
+
 std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_t pad_read,
                                 std::int32_t pad_enabled_offset, std::uint32_t disable_irq,
                                 std::uint32_t restore_irq) {

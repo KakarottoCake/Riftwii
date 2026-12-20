@@ -867,7 +867,7 @@ static int gc_media_read(const struct gc_netplay* play, uint32_t offset, uint32_
     const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
     const uint32_t size = *(volatile uint32_t*)(uintptr_t)0x8000003cu;
     if (fst < 0x80004000u || fst >= 0x81800000u || size > 0x81800000u - fst) return 0;
-    return gc_net_media_file((const uint8_t*)(uintptr_t)fst, size, offset, length, (int)play->data_files_local);
+    return gc_net_media_file((const uint8_t*)(uintptr_t)fst, size, offset, length, play->local_files);
 }
 #endif
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,

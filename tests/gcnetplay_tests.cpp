@@ -136,10 +136,16 @@ static int music_lane() {
     fst[11] = 2;
     std::memcpy(fst + 24, "level.arc", 10);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
-    /* .dat is shared unless the game is on the per-game list. */
+    /* .dat and .afs are shared unless the game is on the per-game list,
+     * each for its own kind only. */
     std::memcpy(fst + 24, "level.DAT", 10);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
-    CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, 1));
+    CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, GC_NET_LOCAL_DAT));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, GC_NET_LOCAL_AFS));
+    std::memcpy(fst + 24, "movie.AFS", 10);
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
+    CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, GC_NET_LOCAL_DAT));
+    CHECK(gc_net_media_file(fst, sizeof(fst), 352, 32, GC_NET_LOCAL_AFS));
     std::memcpy(fst + 24, "stage.bin", 10);
     gc_net_note_waiter(&console, 352, 32);
     CHECK(!gc_net_media_file(fst, sizeof(fst), 352, 32, 0));
@@ -279,8 +285,48 @@ static int periodic_queue() {
     return 0;
 }
 
+// Soulcalibur II's main loop stirs rand() until a retrace callback moves a flag.
+static int random_stir() {
+    constexpr uint32_t base = 0x80010000u;
+    std::vector<uint8_t> text;
+    auto put = [&](uint32_t word) {
+        const uint32_t address = base + static_cast<uint32_t>(text.size());
+        for (int shift = 24; shift >= 0; shift -= 8) text.push_back(static_cast<uint8_t>(word >> shift));
+        return address;
+    };
+    auto call = [](uint32_t from, uint32_t to) { return 0x48000001u | ((to - from) & 0x03FFFFFCu); };
+    auto find = [&]() { return riftwii::find_gc_random_stir({{base, text.data(), text.size()}}); };
+    // rand(): lis r3,0x41c6; lwz r4,-0x7ab8(r13); addi r0,r3,0x4e6d; mullw r3,r4,r0;
+    // addi r0,r3,0x3039; stw r0,-0x7ab8(r13); blr
+    const uint32_t rand_fn = put(0x3C6041C6);
+    for (uint32_t word : {0x808D8548u, 0x38034E6Du, 0x7C6401D6u, 0x38033039u, 0x900D8548u, 0x4E800020u}) put(word);
+    const uint32_t stir = put(0x7C0802A6);  // mflr r0
+    put(call(stir + 4, rand_fn));
+    put(0x4E800020);
+    const uint32_t other = put(0x4E800020);  // a function that draws nothing
+    auto add_loop = [&](uint32_t callee) {
+        put(0x881D0711);  // lbz r0,0x711(r29)
+        put(0x7C190774);  // extsb r25,r0
+        const uint32_t site = base + static_cast<uint32_t>(text.size());
+        put(call(site, callee));
+        for (uint32_t word : {0x881D0711u, 0x98010008u, 0x88010008u, 0x7C000774u, 0x7C00C800u}) put(word);
+        put(0x4182FFE8);  // beq site
+        return site;
+    };
+    const uint32_t site = add_loop(stir);
+    riftwii::GcRandomStir found = find();
+    CHECK(found.branch == site + 24 && found.wait == site + 4 && found.rand_word == 0xFFFF8548u);
+    add_loop(other);  // a wait that stirs nothing is left alone
+    found = find();
+    CHECK(found.branch == site + 24);
+    add_loop(stir);  // two stirring loops: not unique
+    CHECK(find().branch == 0);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::strcmp(argv[1], "periodic-queue") == 0) return periodic_queue();
+    CHECK(random_stir() == 0);
     CHECK(agreed_history() == 0);
     CHECK(queued_results() == 0);
     CHECK(music_lane() == 0);
@@ -1220,8 +1266,11 @@ int main(int argc, char** argv) {
         CHECK(gc_net_retrace_due(&play, 0) == 0);
         CHECK(gc_net_retrace_due(&play, 1) == 1);
         CHECK(gc_net_retrace_due(&play, 1) == 0);
+        CHECK(play.retrace_done == 3);
         play.frame = 4;
+        CHECK(play.retrace_done == 3);  // update 4's callbacks haven't run yet
         CHECK(gc_net_retrace_due(&play, 0) == 1);
+        CHECK(play.retrace_done == 4);
         CHECK(gc_net_retrace_due(&play, 0) == 0);
         CHECK(gc_net_retrace_due(&play, 2) == 0);
     }

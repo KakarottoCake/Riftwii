@@ -230,8 +230,10 @@ traffic, and a screen refresh need not correspond to a game update.
 
 Every 60 updates the consoles compare controller and disc histories,
 including completion counts and delivery updates. Without a known game
-loop there are no game-specific random numbers or loop counters to check.
-Equal fingerprints alone cannot prove equal game state.
+loop there are no game-specific random numbers or loop counters to check,
+except in a game whose random stir loop the loader finds (below): there
+the SDK's `rand()` state is compared too. Equal fingerprints alone cannot
+prove equal game state.
 
 ## December 15 paired tests
 
@@ -249,6 +251,33 @@ with equal fingerprints and no report.
 | Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix; one 150-second run stopped at 7,320 |
 | Mario Party 5 | Video wait | Past start-up on every launch after the field fix; stopped at 1,500, 2,100 or 4,200 on four of five runs |
 | Super Monkey Ball 2 | Controller read | Stops during the opening movie (240, 900 or 1,080) |
+
+**Soulcalibur II into a match (December 20).** Two Dolphins played VS
+Battle from the memory card prompt through character and stage select into
+three rounds, in step through update 19,140 (319 checks). Three things were
+in the way:
+
+- Its music and movies come from two CRI archives, `bgm.afs` and
+  `movie.afs`. The player refills its buffer by how much each console has
+  played, so the opening movie's fifth piece was 370,688 bytes on one
+  console and 362,496 on the other. `.afs` reads are local for this game
+  (the per-game list in `gcnative.cpp`); the fights' data is in `root.olk`
+  and stays shared.
+- Its main loop keeps calling a function that draws `rand()` and refills
+  its Mersenne Twister until a video retrace callback moves a byte flag:
+  about 8,800 draws an update, and as many more as each console waits for
+  the other. The two random states parted before the first fight (a
+  different sound bank loaded on each). Even one call a pass parted them,
+  as the loop doesn't run exactly once an update at start-up. The loader
+  finds the loop (`find_gc_random_stir`) and leaves the call out; the
+  random numbers move only when the game's logic draws them, from the
+  seed the shared clock gave both consoles.
+- The same wait could hang. Netplay runs the retrace callbacks once an
+  update; when this update's ran during the frame, before the loop noted
+  the flag, the loop waited for one that only the next update brings (the
+  host stopped at character select, the guest timed out). The loop now
+  waits until `retrace_done`, the update whose callbacks have run, equals
+  the current one.
 
 An earlier table measured the same seven games on a saved 9:04 AM build
 that predates the last read and status fixes; it no longer applies.
@@ -470,7 +499,7 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 | Source | What the game can see and what remains open |
 | --- | --- |
 | Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer; for larger reads only the callback waits. The SDK controller fallback checks a worker's completion routine for the instruction that passes the DVD wait queue. Those blocking transfers finish locally; other background requests go through the shared count. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
-| Audio, DSP, ARAM | The disc file table identifies music, sound and movie files by their names even on a seek into the middle: ADX, PDT, SSM, HPS, AST, STR, IDSP, H4M and THP (and `.dat` for Kirby Air Ride only, a per-game list in `gcnative.cpp`). They stay out of the read count and both hashes, so each console reads them at its own pace; a movie's end can still change the scene, on each console in its own time. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
+| Audio, DSP, ARAM | The disc file table identifies music, sound and movie files by their names even on a seek into the middle: ADX, PDT, SSM, HPS, AST, STR, IDSP, H4M and THP (and `.dat` for Kirby Air Ride, `.afs` for Soulcalibur II: a per-game list in `gcnative.cpp`). They stay out of the read count and both hashes, so each console reads them at its own pace; a movie's end can still change the scene, on each console in its own time. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
 | Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. The game-thread gate waits for pending card callbacks, but card operations are still local. Mario Party 4 can accept a file selection on only one console in a Dolphin/Gecko pair. |
 | Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
 | VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. When the SDK fallback found the VI handler's callback calls (above), a game's own pre/post retrace callbacks run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number; callbacks in other games, or at call sites the finder doesn't recognize, still run on local fields; Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |

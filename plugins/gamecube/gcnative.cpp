@@ -595,14 +595,22 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
 
 std::uint32_t find_dvd_queue_push(const Code& code);
 
-// Games whose .dat reads netplay leaves to each console (gc_net_media_file).
-// Kirby Air Ride (GKY): its loader threads take two .dat files in a
-// different order on each console at the same update (EfCommon.dat and
-// MnLoadingAll.dat), which split the shared read history; the bytes still
-// arrive before the game uses them. Other games keep level data in .dat
-// files, so they stay shared there.
-bool gc_net_data_files_local(const std::string& game_id) {
-    return game_id.compare(0, 3, "GKY") == 0;
+// Kinds of disc file whose reads netplay leaves to each console in one game
+// (gc_net_media_file, GC_NET_LOCAL_*). Other games keep level data in these
+// kinds of file, so they stay shared there.
+// - Kirby Air Ride (GKY), .dat: its loader threads take two .dat files in a
+//   different order on each console at the same update (EfCommon.dat and
+//   MnLoadingAll.dat), which split the shared read history; the bytes still
+//   arrive before the game uses them.
+// - Soulcalibur II (GRS), .afs: its only two, bgm.afs and movie.afs, hold the
+//   music and the movies (the fights' data is in root.olk). The player refills
+//   its buffer by how much each console has played on its own clock, so the
+//   fifth piece of the opening movie was 370,688 bytes on one console and
+//   362,496 on the other, and the shared read history split at update 2,460.
+std::uint32_t gc_net_local_files(const std::string& game_id) {
+    if (game_id.compare(0, 3, "GKY") == 0) return GC_NET_LOCAL_DAT;
+    if (game_id.compare(0, 3, "GRS") == 0) return GC_NET_LOCAL_AFS;
+    return 0;
 }
 
 // Recognize blocking DVD calls without racing the caller to sleep.
@@ -4170,7 +4178,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
 #endif
-            play->data_files_local = gc_net_data_files_local(game_id) ? 1u : 0u;
+            play->local_files = gc_net_local_files(game_id);
+            if (play->local_files & GC_NET_LOCAL_AFS)
+                logf("GameCube: Netplay lets each console read this game's .afs files (its music and movies) on its own.\n");
+            if (play->local_files & GC_NET_LOCAL_DAT)
+                logf("GameCube: Netplay lets each console read this game's .dat files on its own.\n");
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
 #endif
@@ -4814,6 +4826,45 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 code.put(next_field + 8, 0x546307FE);                          // clrlwi r3,r3,31
                 code.put(next_field + 12, 0x4E800020);                         // blr
                 logf("GameCube: Netplay answers the TV field from the update count at %08x.\n", next_field);
+            }
+            // Soulcalibur II stirs its random generators in a loop until a
+            // video retrace callback moves a flag: about 8,800 rand() calls
+            // an update, and as many more as each console waits for the
+            // other, so the two sets of random numbers parted before the
+            // first fight (a different sound bank loaded on each). Even one
+            // stir per pass parts them: at start-up the loop doesn't run
+            // exactly once per update (one console skipped two passes in
+            // its first four updates). So the loop only waits; the random
+            // numbers move when the game's own logic draws them, from the
+            // seed the shared clock gave both consoles.
+            // The wait itself could hang: netplay runs the callback once an
+            // update, and when it ran during the frame, before the loop
+            // noted the flag, the loop waited for a second one that only
+            // the next update brings (the host stopped at character
+            // select). With the callbacks run once an update, the loop
+            // waits until this update's have run (retrace_done).
+            if (const GcRandomStir stir = find_gc_random_stir(code.ranges()); stir.branch) {
+                const std::uint32_t loop = stir.wait - 4;
+                if (play->sdk_input && play->retrace_slot[0] && stir.branch - loop >= 20) {
+                    const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
+                    const std::uint32_t done = play_addr + offsetof(gc_netplay, retrace_done);
+                    code.put(loop, 0x3D800000 | ((frame + 0x8000) >> 16));      // lis r12,frame@ha
+                    code.put(loop + 4, 0x800C0000 | (frame & 0xFFFF));          // lwz r0,frame@l(r12)
+                    code.put(loop + 8, 0x3D800000 | ((done + 0x8000) >> 16));   // lis r12,done@ha
+                    code.put(loop + 12, 0x818C0000 | (done & 0xFFFF));          // lwz r12,done@l(r12)
+                    code.put(loop + 16, 0x7C006000);                            // cmpw r0,r12
+                    code.put(loop + 20, 0x4082FFEC);                            // bne loop
+                    for (std::uint32_t at = loop + 24; at <= stir.branch; at += 4) code.put(at, 0x60000000);
+                    logf("GameCube: Netplay turns off the game's stirring of its random numbers while it waits for the TV (loop at %08x), which no two consoles would do alike, and the loop waits for this update's video callback.\n",
+                         loop);
+                } else {
+                    code.put(loop, 0x60000000);                                                    // nop: no stir
+                    code.put(stir.branch, 0x41820000u | ((stir.wait - stir.branch) & 0xFFFCu));  // beq wait
+                    logf("GameCube: Netplay turns off the game's stirring of its random numbers while it waits for the TV (loop at %08x), which no two consoles would do alike.\n",
+                         loop);
+                }
+                if (!play->random_word[0] && !play->random_word[1] && !play->random_word[2])
+                    play->random_word[0] = stir.rand_word;
             }
         }
 #endif

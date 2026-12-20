@@ -90,6 +90,20 @@ std::uint32_t find_gc_pad_queue_count(const std::vector<CodeRange>& text, std::u
 // constants (0x9908B0DF or 1812433253 / 0x6C078965).
 GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text);
 
+// A game loop that keeps stirring its random generators while it waits for
+// a video retrace callback to advance a byte flag, as Soulcalibur II's main
+// loop does to gather randomness from the player's timing:
+//   loop: bl stir; lbz r0,flag(rA); (copies, extsb); cmpw r0,rB; beq loop
+// where `stir` calls the SDK's rand() (state * 1103515245 + 12345 in a
+// small-data word). Each console waits a different time, so each stirs a
+// different number of times; netplay leaves the stir out. Not unique: all zero.
+struct GcRandomStir {
+    std::uint32_t branch = 0;     // the `beq` back to the stir call
+    std::uint32_t wait = 0;       // the flag read just after the stir call
+    std::uint32_t rand_word = 0;  // rand()'s state, sign-extended small-data displacement
+};
+GcRandomStir find_gc_random_stir(const std::vector<CodeRange>& text);
+
 // Finds the Dolphin SDK's PADReset(u32 mask) near `pad_read` by its
 // EnabledBits update, Spec == 4 check and OSDisableInterrupts/OSRestoreInterrupts
 // framing (distinguished from PADRecalibrate and PADInit). 0 if not unique.
