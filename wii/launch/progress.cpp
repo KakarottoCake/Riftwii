@@ -330,7 +330,10 @@ void ProgressStage(const char* stage, int percent) {
 
 void ProgressStage(const char* stage, const char* english, int percent) {
     char drawn[sizeof(g_stage)];
-    if (!ToConsoleFont(stage, drawn, sizeof(drawn))) ToConsoleFont(english, drawn, sizeof(drawn));
+    // A failed conversion can stop part way: terminated here whatever
+    // happens, and empty when neither text can be drawn.
+    if (!ToConsoleFont(stage, drawn, sizeof(drawn)) && !ToConsoleFont(english, drawn, sizeof(drawn))) drawn[0] = '\0';
+    drawn[sizeof(drawn) - 1] = '\0';
     ProgressStage(drawn, percent);
 }
 
