@@ -26,7 +26,9 @@ constexpr std::size_t kLineBytes = 20 * 1024;
 // A settings file bigger than this is not read past it.
 constexpr long kMaxFileBytes = 4L * 1024 * 1024;
 
-enum class SettingsRead { Missing, Read, Unreadable };
+// NoDrive: the path names a drive that isn't mounted (yet): no file to
+// read, like Missing, but one may be there once the drive is read.
+enum class SettingsRead { Missing, NoDrive, Read, Unreadable };
 
 // Only a missing file permits a fallback. An unreadable file may name a
 // different save folder, so continuing could put the player's saves elsewhere.
@@ -35,13 +37,14 @@ SettingsRead each_line(const std::string& path, Take take, std::string& error) {
     errno = 0;
     FILE* file = std::fopen(path.c_str(), "rb");
     if (file == nullptr) {
-        // No file, a parent that is not a folder, or no such drive (a usb:
-        // path with no drive mounted): all mean there is no file to read.
-        // devkitPPC's file layer reports a drive name it doesn't know as
-        // ENOSYS, not ENODEV: Home reads these settings before it looks at
-        // the USB drive, so without ENOSYS players with WADs on the SD
-        // card and no settings file there saw them left out (tester, 2612-970).
-        if (errno == ENOENT || errno == ENOTDIR || errno == ENODEV || errno == ENOSYS) return SettingsRead::Missing;
+        // No file or a parent that is not a folder: there is no file to read.
+        if (errno == ENOENT || errno == ENOTDIR) return SettingsRead::Missing;
+        // No such drive (a usb: path with no drive mounted). devkitPPC's file
+        // layer reports a drive name it doesn't know as ENOSYS, not ENODEV:
+        // Home reads these settings before it looks at the USB drive, so
+        // without ENOSYS players with WADs on the SD card and no settings file
+        // there saw them left out (tester, 2612-970).
+        if (errno == ENODEV || errno == ENOSYS) return SettingsRead::NoDrive;
         error = "the other loader's settings file could not be opened";
         return SettingsRead::Unreadable;
     }
@@ -107,6 +110,7 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
     }
     std::string configured = kDefaultSharedNand;
     std::string from = "the default folder";
+    bool drive_unchecked = false;
     for (const char* settings : kSettingsFolders) {
         const std::string global = std::string(settings) + "GXGlobal.cfg";
         std::string global_path;
@@ -114,7 +118,8 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
         const SettingsRead result = each_line(global, [&](const std::string& line) {
             return shared_nand_global_line(line, global_path);
         }, error);
-        if (result == SettingsRead::Missing) continue;
+        if (result == SettingsRead::NoDrive) drive_unchecked = true;
+        if (result == SettingsRead::Missing || result == SettingsRead::NoDrive) continue;
         if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
         if (!global_path.empty()) {
             configured = global_path;
@@ -131,11 +136,13 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
             configured = game_path;
             from = games + " (this game's own)";
         }
+        drive_unchecked = false;
         break;
     }
     SharedNandLookup found;
     found.configured = configured;
     found.from = from;
+    found.drive_unchecked = drive_unchecked;
     found.usable = shared_nand_folder(configured, found.folder, found.error);
     return found;
 }
@@ -143,6 +150,7 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
 SharedNandLookup look_up_channel_nand() {
     std::string configured = kDefaultSharedNand;
     std::string from = "the default folder";
+    bool drive_unchecked = false;
     for (const char* settings : kSettingsFolders) {
         const std::string global = std::string(settings) + "GXGlobal.cfg";
         std::string path;
@@ -150,17 +158,20 @@ SharedNandLookup look_up_channel_nand() {
         const SettingsRead result = each_line(global, [&](const std::string& line) {
             return shared_nand_channels_line(line, path);
         }, error);
-        if (result == SettingsRead::Missing) continue;
+        if (result == SettingsRead::NoDrive) drive_unchecked = true;
+        if (result == SettingsRead::Missing || result == SettingsRead::NoDrive) continue;
         if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
         if (!path.empty()) {
             configured = path;
             from = global;
         }
+        drive_unchecked = false;
         break;
     }
     SharedNandLookup found;
     found.configured = configured;
     found.from = from;
+    found.drive_unchecked = drive_unchecked;
     found.usable = shared_nand_folder(configured, found.folder, found.error);
     return found;
 }
