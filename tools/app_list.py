@@ -469,12 +469,13 @@ def cmd_update(args):
             continue
         pin = m.get("pin", {})
         # One app's problem (a deleted repository, a release without its
-        # file) leaves that app on its pin and the others still move.
+        # file, a garbled reply) leaves that app on its pin and the others
+        # still move.
         try:
             release = newest_release(src, token, pin.get("tag"))
             asset = release_asset(release, src["asset"], os.path.basename(path))
             data = cached_download(asset["browser_download_url"], args.cache, asset_stamp(asset))
-        except (AppError, OSError) as e:
+        except (AppError, OSError, ValueError) as e:
             skipped += 1
             print(f"{m['id']}: left on {pin.get('tag', 'no pin')}: {e}", file=sys.stderr)
             continue
