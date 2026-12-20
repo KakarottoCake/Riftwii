@@ -65,6 +65,7 @@
 #include "vsdimage.hpp"
 #include "wfsdrive.hpp"
 #include "appicon.hpp"
+#include "meetsession.hpp"
 #include "riftwii/ctgpchain.hpp"
 #include "riftwii/ctgppending.hpp"
 #include "riftwii/timeleft.hpp"
@@ -11074,7 +11075,7 @@ static bool EditGcLanHost(std::string& host)
 {
 	std::string draft = host;
 	for (;;) {
-		if (!AskShareField(draft, tr("Host IP address or name"), riftwii::kGcLanMaxAddress)) return false;
+		if (!AskShareField(draft, tr("Room code or host address"), riftwii::kGcLanMaxAddress)) return false;
 		riftwii::GcLanTarget parsed;
 		std::string error;
 		if (riftwii::parse_gc_lan_host(draft, parsed, error)) {
@@ -11087,8 +11088,8 @@ static bool EditGcLanHost(std::string& host)
 static std::string GcLanChoiceHelp(const char* choice)
 {
 	if (std::strcmp(choice, "lan") == 0) return tr("Find and play with other Wiis on the same home network.");
-	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet (forward UDP port 53780 on your router to this Wii).");
-	if (std::strcmp(choice, "join") == 0) return tr("Connect over the internet using your friend's IP address or host name.");
+	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet. RiftWii gets a room code for them when it can.");
+	if (std::strcmp(choice, "join") == 0) return tr("Join a friend's room with its code, or connect with their IP address or host name.");
 	return tr("Play by yourself or split-screen without the Broadband Adapter.");
 }
 static const char* const kGcLanguageChoices[] = {"global", "game", "english", "german", "french", "spanish", "italian",
@@ -14681,6 +14682,18 @@ static bool ReadyGcStart(FrontendState& state)
 				'A' + slot);
 		}
 	}
+	if (!ShowGcControlsOnce(state)) return false;
+	MakeGcCrashCard(*game);
+	return true;
+}
+
+// LAN play's last step before a launch, after every other question (so a
+// host's room is only finished for a launch that goes ahead): the host's
+// room code screen, or a joiner's meeting-server lookup.
+static bool ReadyGcLanStart(FrontendState& state)
+{
+	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
+	if (!game) return true;
 	bool lanSwitchOverride = false;
 #ifdef RIFTWII_TEST_BUILD
 	struct stat bbaSt;
@@ -14709,22 +14722,49 @@ static bool ReadyGcStart(FrontendState& state)
 				static_cast<unsigned>((ip >> 16) & 0xFFu),
 				static_cast<unsigned>((ip >> 8) & 0xFFu),
 				static_cast<unsigned>(ip & 0xFFu));
-			PopupBox hostBox(tr("Host over the internet"),
-				tr("Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).", {std::string(ipText)}),
-				tr("Start"), tr("Cancel"));
-			if (hostBox.Wait() != 0) return false;
+			// A room code from the meeting server while the box waits; the
+			// port-forward way when there is none (meetsession.hpp).
+			riftwii::wii::MeetHostRoom room;
+			PopupBox hostBox(tr("Host over the internet"), room.Status(), tr("Start"), tr("Cancel"));
+			ResumeGui();  // drawn while Open looks the server up
+			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort), ipText);
+			int choice = -1;
+			while (choice < 0) {
+				usleep(20000);
+				RestartIfOutOfMemory();
+				room.Pump();
+				HaltGui();
+				if (room.TakeChanged()) hostBox.SetBody(room.Status());
+				choice = hostBox.Poll();
+				if (choice < 0) ResumeGui();
+			}
+			if (choice != 0) return false;  // Cancel: the room is left as `room` goes
+			room.Finish();
 		} else if (lanMode == "join") {
 			riftwii::GcLanTarget parsed;
 			std::string parseError;
 			if (!riftwii::parse_gc_lan_host(state.model.game.gc_lan_host, parsed, parseError)) {
 				ShowPopup(tr("Join over the internet"),
-					tr("Enter the host's IP address or host name in Options > LAN play before starting."), tr("OK"));
+					tr("Enter a room code or the host's address in Options > LAN play before starting."), tr("OK"));
 				return false;
+			}
+			if (parsed.is_room_code) {
+				bool found = false;
+				{
+					PopupBox waitBox(tr("Join over the internet"), tr("Finding the meeting server..."));
+					ResumeGui();
+					riftwii::wii::NetStopMenuRetry();
+					found = riftwii::wii::MeetWarmUp();
+					HaltGui();
+				}
+				if (!found) {
+					ShowPopup(tr("Join over the internet"),
+						tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."), tr("OK"));
+					return false;
+				}
 			}
 		}
 	}
-	if (!ShowGcControlsOnce(state)) return false;
-	MakeGcCrashCard(*game);
 	return true;
 }
 
@@ -20275,6 +20315,8 @@ static int MenuHome(FrontendState& state)
 				// B: back on the game page
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
+			} else if (!ReadyGcLanStart(state)) {
+				// Cancel on the host's room screen: stays on the page.
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {

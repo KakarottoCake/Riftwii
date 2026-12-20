@@ -32,6 +32,7 @@
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "meetsession.hpp"
 #include "menumusic.hpp"
 #include "memlimits.hpp"
 #include "netsock.hpp"
@@ -245,6 +246,31 @@ BbaTestSettings read_bba_test_settings(const char* path) {
 }
 #endif
 
+// Binds `sock` to UDP `port`. A joiner asks for none (0): it gets an
+// explicit one from 49152-65535 (eight tries, in case one is taken), never
+// one IOS picks, so the in-game recovery binds the same port again after a
+// drop. If every try fails the bind fails and LAN play does not start;
+// `port` then holds the last port tried, for the message.
+s32 bind_udp(s32 sock, std::uint32_t& port) {
+    const bool any = port == 0;
+    s32 rc = -1;
+    for (unsigned attempt = 0; attempt < (any ? 8u : 1u); ++attempt) {
+        std::uint32_t tried = port;
+        if (any) tried = 49152u + static_cast<std::uint32_t>((gettime() >> 4) + attempt * 7919u) % 16384u;
+        sockaddr_in bind_addr{};
+        bind_addr.sin_len = sizeof(bind_addr);
+        bind_addr.sin_family = AF_INET;
+        bind_addr.sin_port = htons(static_cast<u16>(tried));
+        bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        rc = net_bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr));
+        if (rc >= 0 || attempt + 1 == (any ? 8u : 1u)) {
+            port = tried;
+            if (rc >= 0) return rc;
+        }
+    }
+    return rc;
+}
+
 // When LAN play is selected (or the test switch is set in a test build),
 // brings the Wii's network back up after NetStopForLaunch, resolves the
 // internet host name when joining, opens and binds a nonblocking UDP socket
@@ -313,9 +339,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (mode == RWP_GC_LAN_JOIN) {
         std::string parse_error;
         if (!parse_gc_lan_host(image.lan_host, join_target, parse_error)) {
-            logf("GameCube: LAN play join target \"%s\" is invalid (%s).\n", image.lan_host.c_str(),
-                 parse_error.c_str());
-            error = tr("Enter the host's IP address or host name in LAN play before starting.");
+            logf("GameCube: LAN play join target (%s) is invalid (%s).\n",
+                 gc_lan_target_for_log(image.lan_host).c_str(), parse_error.c_str());
+            error = tr("Enter a room code or the host's address in LAN play before starting.");
             return false;
         }
     }
@@ -376,7 +402,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
              static_cast<int>(cfg_rc));
     }
 
-    if (mode == RWP_GC_LAN_JOIN) {
+    if (mode == RWP_GC_LAN_JOIN && !join_target.is_room_code) {
         if (join_target.is_ipv4) {
             request.bba_host_ip = join_target.ipv4;
         } else {
@@ -412,12 +438,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     int rcvbuf = 32768;
     (void)net_setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
-    sockaddr_in bind_addr{};
-    bind_addr.sin_len = sizeof(bind_addr);
-    bind_addr.sin_family = AF_INET;
-    bind_addr.sin_port = htons(static_cast<u16>(bind_port));
-    bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    const s32 bind_rc = net_bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr));
+    const s32 bind_rc = bind_udp(sock, bind_port);
     if (bind_rc < 0) {
         logf("GameCube: Broadband Adapter socket could not bind UDP port %u (%d); sent frames will be dropped.\n",
              static_cast<unsigned>(bind_port), static_cast<int>(bind_rc));
@@ -426,6 +447,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         net_started = false;
         return fail_net(tr("Could not open UDP port {1} for LAN play. Try again.", {std::to_string(bind_port)}));
     }
+    // bind_port is now the real, non-zero port: the in-game recovery binds
+    // bba_local_port again after a drop, and the host (or a router path
+    // opened through the meeting server) knows only this one.
 
     // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
     constexpr u32 kIosNonBlock = 4u;
@@ -437,6 +461,25 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         net_started = false;
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
+
+    // A room code: the meeting server finds the host and opens a path to it
+    // from this socket, which the game keeps (wii/online/meetsession.hpp).
+    if (mode == RWP_GC_LAN_JOIN && join_target.is_room_code) {
+        meet::Code code{};
+        meet::Addr room_host;
+        const meet::RoomRequest room = MeetGcLanRequest(image.id, image.disc_rev, host_ip, static_cast<std::uint16_t>(bind_port));
+        const bool code_ok = meet::parse_room_code(join_target.host, code);
+        if (!code_ok) error = tr("Enter a room code or the host's address in LAN play before starting.");
+        if (!code_ok || !MeetJoinRoom(sock, code, room, room_host, error)) {
+            net_close(sock);
+            NetStop();
+            net_started = false;
+            return false;
+        }
+        request.bba_host_ip = room_host.ip;
+        request.bba_peer_port = room_host.port;
+    }
+    if (mode == RWP_GC_LAN_HOST) MeetHostReopenPaths(sock);
 
     const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
@@ -471,12 +514,8 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
              static_cast<unsigned>((host_ip >> 16) & 0xFFu), static_cast<unsigned>((host_ip >> 8) & 0xFFu),
              static_cast<unsigned>(host_ip & 0xFFu));
     } else if (mode == RWP_GC_LAN_JOIN) {
-        logf("GameCube: Broadband Adapter joining host %u.%u.%u.%u:%u over the internet.\n",
-             static_cast<unsigned>((request.bba_host_ip >> 24) & 0xFFu),
-             static_cast<unsigned>((request.bba_host_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((request.bba_host_ip >> 8) & 0xFFu),
-             static_cast<unsigned>(request.bba_host_ip & 0xFFu),
-             static_cast<unsigned>(request.bba_peer_port));
+        logf("GameCube: Broadband Adapter joining host %s port %u over the internet.\n",
+             meet::log_ip(request.bba_host_ip).c_str(), static_cast<unsigned>(request.bba_peer_port));
     }
     return true;
 }

@@ -33,6 +33,9 @@ void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* do
 
 // A new stage at `percent` (0-100). The bar never goes back.
 void ProgressStage(const char* stage, int percent);
+// The same with `stage` in the player's language (tr), drawn when the
+// console font has its letters, else `english` (as ProgressNote does).
+void ProgressStage(const char* stage, const char* english, int percent);
 // Progress within the current stage: `done` of `total` maps onto
 // from..to percent.
 void ProgressWithin(unsigned long long done, unsigned long long total, int from, int to);
