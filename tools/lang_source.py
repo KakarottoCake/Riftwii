@@ -6639,23 +6639,23 @@ T.update({
         "このSMBサーバーは署名を必要とします。共有からのゲームのプレイはまだ署名に対応していません",
         "este servidor SMB exige assinatura, e jogar a partir de um compartilhamento ainda não a suporta",
         "questo server SMB richiede la firma, e giocare da una condivisione non la supporta ancora"),
-    "this SMB server required signing when the game was opened but does not now, so the game was not started": (
-        "este servidor SMB exigía firma al abrir el juego pero ya no, así que no se inició el juego",
-        "このSMBサーバーはゲームを開いたときは署名を必要としましたが、今は必要としないため、ゲームは起動しませんでした",
-        "este servidor SMB exigia assinatura quando o jogo foi aberto, mas não exige mais, então o jogo não foi iniciado",
-        "questo server SMB richiedeva la firma quando il gioco è stato aperto ma ora non più, quindi il gioco non è stato avviato"),
+    "this SMB server signed when the game was opened but does not now, so the game was not started": (
+        "este servidor SMB usaba firma al abrir el juego pero ya no, así que no se inició el juego",
+        "このSMBサーバーはゲームを開いたときは署名を使っていましたが、今は使っていないため、ゲームは起動しませんでした",
+        "este servidor SMB usava assinatura quando o jogo foi aberto, mas não usa mais, então o jogo não foi iniciado",
+        "questo server SMB usava la firma quando il gioco è stato aperto ma ora non più, quindi il gioco non è stato avviato"),
 })
 MORE["ko"].update({
     "this SMB server requires signing, which playing a game from a share does not support yet":
         "이 SMB 서버는 서명이 필요하지만, 공유에서 게임을 실행할 때는 아직 서명을 지원하지 않습니다",
-    "this SMB server required signing when the game was opened but does not now, so the game was not started":
-        "이 SMB 서버는 게임을 열 때는 서명을 요구했지만 지금은 요구하지 않아서 게임을 시작하지 않았습니다",
+    "this SMB server signed when the game was opened but does not now, so the game was not started":
+        "이 SMB 서버는 게임을 열 때는 서명을 사용했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다",
 })
 MORE["fr"].update({
     "this SMB server requires signing, which playing a game from a share does not support yet":
         "ce serveur SMB exige la signature, que le lancement d'un jeu depuis un partage ne gère pas encore",
-    "this SMB server required signing when the game was opened but does not now, so the game was not started":
-        "ce serveur SMB exigeait la signature à l'ouverture du jeu mais ne l'exige plus, donc le jeu n'a pas été lancé",
+    "this SMB server signed when the game was opened but does not now, so the game was not started":
+        "ce serveur SMB signait à l'ouverture du jeu mais ne signe plus, donc le jeu n'a pas été lancé",
 })
 
 

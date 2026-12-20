@@ -152,7 +152,7 @@ Sha1Digest g_stub_digest{};
 bool g_stub_signed = false;
 std::string signing_lost_error() {
     return std::string("RVZ: ") +
-           tr("this SMB server required signing when the game was opened but does not now, so the game was not started");
+           tr("this SMB server signed when the game was opened but does not now, so the game was not started");
 }
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
@@ -234,7 +234,7 @@ private:
     netshare::Game game_;
     std::uint64_t size_ = 0;
     netshare::Entry entry_;
-    bool signed_once_ = false;   // a session of this image required signing
+    bool signed_once_ = false;   // a session of this image signed
     bool signing_lost_ = false;  // and reconnect found a session that did not
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
@@ -1189,6 +1189,14 @@ bool write_if_changed(const std::string& path, const std::vector<std::uint8_t>& 
 // pair one disc's headers with another's data: same size and same stub, or
 // the launch stops.
 bool same_file_as_stub(std::string& error) {
+    // First, before any read goes over a session that does not sign. The
+    // flag is spent here, whichever way this goes.
+    const bool was_signed = g_stub_signed;
+    g_stub_signed = false;
+    if (was_signed && !(g_rvz_share && g_rvz_share->signing())) {
+        error = signing_lost_error();
+        return false;
+    }
     if (g_rvz_file->size() != g_stub_file_bytes) {
         error = "the game's file changed size during the IOS reload (" + std::to_string(g_stub_file_bytes) + " bytes, now " +
                 std::to_string(g_rvz_file->size()) + ")";
@@ -1203,10 +1211,6 @@ bool same_file_as_stub(std::string& error) {
         error = "the game's file changed during the IOS reload (its disc headers are not the ones d2x was given)";
         return false;
     }
-    if (g_stub_signed && !(g_rvz_share && g_rvz_share->signing())) {
-        error = signing_lost_error();
-        return false;
-    }
     return true;
 }
 
@@ -1214,6 +1218,7 @@ bool same_file_as_stub(std::string& error) {
 // sd:/riftwii/rvz/<ID>.stub) and the fragment list that places it.
 bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::string& error) {
     UsbLocked locked;
+    g_stub_signed = false;
     if (rvz_refused(game, error)) return false;
     // The stub goes on the SD card whichever drive holds the RVZ: d2x
     // boots the headers from there, and the loader writes nothing to USB.

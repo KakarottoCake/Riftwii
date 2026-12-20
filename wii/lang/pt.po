@@ -3363,8 +3363,8 @@ msgstr "O aviso de RVZ volta a aparecer antes dos jogos RVZ."
 msgid "this SMB server requires signing, which playing a game from a share does not support yet"
 msgstr "este servidor SMB exige assinatura, e jogar a partir de um compartilhamento ainda não a suporta"
 
-msgid "this SMB server required signing when the game was opened but does not now, so the game was not started"
-msgstr "este servidor SMB exigia assinatura quando o jogo foi aberto, mas não exige mais, então o jogo não foi iniciado"
+msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
+msgstr "este servidor SMB usava assinatura quando o jogo foi aberto, mas não usa mais, então o jogo não foi iniciado"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"
