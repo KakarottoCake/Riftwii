@@ -487,10 +487,9 @@ hardware before adding a TCP/UDP gateway behind the exact same
     send Keepalive and Leave for that member (a host's Leave closes the
     room). Someone on the path who has read the pair secret can send a
     Punch with a spoofed source: the client then marks that path open, and
-    the join may treat it as the host's and start with it. Without the
-    secret, a spoofed Punch can only make a console send its small Punch
-    replies to that address, and a Punch without the matching secret is
-    dropped. A later server idea: a separate leave token, so the
+    the join may treat it as the host's and start with it; the console
+    also sends its small Punch reply to that address. A Punch without the
+    matching secret is dropped with no reply. A later server idea: a separate leave token, so the
     keepalive token alone can't close a room.
   - **Older builds:** the code is kept in the same setting as an address
     (`gc_lan_host`). A build older than this one reads a saved code such
