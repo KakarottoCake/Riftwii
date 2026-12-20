@@ -302,6 +302,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         channel.wad_stamp = source_stamp(metadata, modified);
         if (cached) channel.wad_banner_cache = cache + ".bnr";
         channel.emu_nand = folder;
+        channel.emu_nand_recheck = nand.drive_unchecked;
         channel.playable = true;  // its program is in the validated WAD
         if (!try_push_back(found, std::move(channel))) break;
     }
@@ -312,6 +313,21 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
 
 bool prepare_wad_channel(NandChannel& channel, const std::function<void(double)>& progress, std::string& error) {
     if (channel.wad_path.empty()) return true;
+    if (channel.emu_nand_recheck) {
+        // The scan chose the folder before the USB drive was read. Home has
+        // read it since, so its settings, if any, now count.
+        const SharedNandLookup nand = look_up_channel_nand();
+        const std::string folder = wad_nand_folder(nand);
+        if (folder.empty()) {
+            error = nand.from + " couldn't be read (" + nand.error + ")";
+            return false;
+        }
+        if (folder != channel.emu_nand)
+            logf("WiiWare folder: %s goes into %s, as %s says (read after the USB drive).\n",
+                 channel.wad_path.c_str(), folder.c_str(), nand.from.c_str());
+        channel.emu_nand = folder;
+        channel.emu_nand_recheck = false;
+    }
     const auto source = open_wad_source(channel.wad_path, error);
     WadMetadata metadata;
     if (!source || !read_wad_metadata(*source, metadata, error)) return false;

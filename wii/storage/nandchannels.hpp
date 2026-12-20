@@ -42,6 +42,10 @@ struct NandChannel {
     // read from there, and the Wii only keeps its TMD, ticket and save.
     std::string content_bin;
     std::string wad_path;          // drop-and-play source, empty for an installed channel
+    // emu_nand was chosen before the USB drive was read, which may hold the
+    // other loader's settings naming another folder: prepare_wad_channel
+    // looks it up again first.
+    bool emu_nand_recheck = false;
     std::string wad_banner_cache;  // its decrypted banner on SD, never a key
     Sha1Digest wad_stamp{};
     bool non_game = false;
