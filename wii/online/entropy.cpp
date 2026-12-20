@@ -10,6 +10,7 @@
 #include <ogc/mutex.h>
 
 #include <cerrno>
+#include <sys/stat.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -28,11 +29,12 @@ namespace riftwii::wii {
 
 namespace {
 
+constexpr const char* kSeedFolder = "sd:/riftwii";
 constexpr const char* kSeedFile = "sd:/riftwii/seed.bin";
 // A seed an interrupted start left here is read like the seed file's and
 // never written by a refresh.
 constexpr const char* kSeedTemp = "sd:/riftwii/seed.tmp";
-// The next seed is written here first, read back and renamed over the seed
+// The next seed is written here first, re-read and renamed over the seed
 // file, so a short write or a failed close never costs the card a seed
 // (seedfile.hpp's one rule).
 constexpr const char* kSeedStaging = "sd:/riftwii/seed.new";
@@ -129,7 +131,13 @@ public:
     seedfile::ReadResult read(const char* path, std::uint8_t* out, std::size_t capacity, std::size_t& got) override {
         got = 0;
         FILE* f = std::fopen(path, "rb");
-        if (!f) return errno == ENOENT ? seedfile::ReadResult::Absent : seedfile::ReadResult::Error;
+        if (!f) {
+            // Absent only when the folder is there to say so: with no card
+            // or no riftwii folder, the file may be there, out of reach.
+            struct stat folder;
+            if (errno == ENOENT && stat(kSeedFolder, &folder) == 0) return seedfile::ReadResult::Absent;
+            return seedfile::ReadResult::Error;
+        }
         got = std::fread(out, 1, capacity, f);
         const bool failed = std::ferror(f) != 0;
         std::fclose(f);
@@ -153,18 +161,28 @@ public:
 // hold a frame back), with g_file_lock held by the caller, and under a
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
-void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
-    {
+seedfile::Refresh WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
+    // After a refresh that kept the files as they are, the card has not
+    // changed for the next one to find otherwise: once per start, not on
+    // every take.
+    static bool kept = false;
+    seedfile::Refresh result = seedfile::Refresh::Kept;
+    if (!kept) {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
         CardSeedStore store;
-        if (seedfile::refresh(store, kSeedPaths, bytes, count) == seedfile::Refresh::Kept) {
-            logf("TLS: a marked or unreadable seed file is on the card, so it is kept as it is\n");
+        result = seedfile::refresh(store, kSeedPaths, bytes, count);
+        if (result == seedfile::Refresh::Kept) {
+            kept = true;
+            logf("TLS: the card's seed file was not renewed: a marked or unreadable seed file (or no card) is kept as it is\n");
+        } else if (result == seedfile::Refresh::Failed) {
+            logf("TLS: the card's seed file could not be renewed (the files that were there stay)\n");
         }
         std::memset(bytes, 0, sizeof(bytes));
     }
     std::memset(next, 0, kPoolBytes);
+    return result;
 }
 
 // The buffer the console's settings are read into, borrowed from the heap
@@ -291,10 +309,12 @@ void StartLocked() {
     g_started = true;
     // Replaced at once: a start that stops before its first connection
     // must not leave the next start the same file.
-    WriteSeedFile(next, g_sources != 0);
+    const seedfile::Refresh written = WriteSeedFile(next, g_sources != 0);
     logf("TLS: random seed %s (%u of the console's settings)\n",
          had ? "from the card's seed file, the console, its settings and the clock"
-             : "from the console, its settings and the clock (no seed file yet; one is made now)",
+             : written == seedfile::Refresh::Written
+                 ? "from the console, its settings and the clock (no seed file yet; one is made now)"
+                 : "from the console, its settings and the clock (no seed file, and none could be made)",
          settings);
 }
 

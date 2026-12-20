@@ -44,6 +44,7 @@ public:
             files[path] = "partial";
             return false;
         }
+        unreadable.erase(path);  // a file made anew reads again
         files[path].assign(reinterpret_cast<const char*>(data), size);
         if (corrupt_write) files[path][0] ^= 1;
         return true;
@@ -134,7 +135,7 @@ void replacement() {
     }
     // An unreadable temp (no seed file, or an unmarked one) is not
     // truncated by a marked refresh, nor by an unmarked one; the marked
-    // seed is written and read back first, and only then does the temp go.
+    // seed is written and re-read first, and only then does the temp go.
     {
         FakeCard card;
         card.files["tmp"] = kOldMarked;
@@ -155,7 +156,7 @@ void replacement() {
         EXPECT(run(card, kNewPlain) == Refresh::Kept && card.files["tmp"] == kOldMarked && card.files["seed"] == kOldPlain);
     }
     // An unreadable or marked seed file is not replaced by an unmarked seed;
-    // a marked one may, once written and read back.
+    // a marked one may, once written and re-read.
     for (const bool marked : {false, true}) {
         FakeCard card;
         card.files["seed"] = marked ? kOldMarked : kOldPlain;
@@ -196,6 +197,80 @@ void replacement() {
         staged.files["new"] = kOldMarked;
         EXPECT(started(staged, q) == 2 && q);
         EXPECT(run(staged, kNewPlain) == Refresh::Kept && staged.files["seed"] == kOldMarked);
+    }
+    // An unreadable seed.new: an unmarked refresh is Kept (it would be
+    // written beside a file that may be marked); a marked one writes, re-reads
+    // and replaces it, so it does not block every refresh after it.
+    {
+        FakeCard card;
+        card.files["seed"] = kOldPlain;
+        card.files["new"] = kOldMarked;
+        card.unreadable.insert("new");
+        EXPECT(run(card, kNewPlain) == Refresh::Kept && card.files["seed"] == kOldPlain && card.files["new"] == kOldMarked);
+        EXPECT(run(card, kNewMarked) == Refresh::Written && card.files["seed"] == kNewMarked);
+        EXPECT(!card.files.count("new") && card.files.size() == 1);
+        card.unreadable.clear();
+        EXPECT(run(card, kNewPlain) == Refresh::Kept);  // the marked seed is kept, as it should be
+    }
+    // An unreadable seed.tmp or seed.new beside a whole marked seed file is
+    // removed (the way out), and an unmarked refresh is then still Kept
+    // for the marked one.
+    for (const char* name : {"tmp", "new"}) {
+        FakeCard card;
+        card.files["seed"] = kOldMarked;
+        card.files[name] = kOldPlain;
+        card.unreadable.insert(name);
+        EXPECT(run(card, kNewPlain) == Refresh::Kept && !card.files.count(name) && card.files["seed"] == kOldMarked);
+    }
+    // A marked temp is promoted over an unreadable seed file.
+    {
+        FakeCard card;
+        card.files["seed"] = kOldPlain;
+        card.unreadable.insert("seed");
+        card.files["tmp"] = kOldMarked;
+        EXPECT(run(card, kNewPlain) == Refresh::Kept);
+        EXPECT(card.files["seed"] == kOldMarked && !card.files.count("tmp"));
+        card.unreadable.clear();
+        EXPECT(started(card, q) == 2 && q);
+    }
+    // ... but a plain temp is not promoted over an unreadable seed file.
+    {
+        FakeCard card;
+        card.files["seed"] = kOldMarked;
+        card.unreadable.insert("seed");
+        card.files["tmp"] = kOldPlain;
+        EXPECT(run(card, kNewPlain) == Refresh::Kept && card.files["seed"] == kOldMarked && card.files["tmp"] == kOldPlain);
+    }
+    // A rename that fails during the promotion: the temp stays whole and
+    // marked, and start-up still takes it.
+    {
+        FakeCard card;
+        card.files["seed"] = kOldPlain;
+        card.files["tmp"] = kOldMarked;
+        card.fail_rename = {1};
+        card.refuse_rename_over = false;
+        EXPECT(run(card, kNewMarked) == Refresh::Failed && card.files["tmp"] == kOldMarked && !card.files.count("new"));
+        EXPECT(started(card, q) == 2 && q);
+        card.fail_rename.clear();
+        EXPECT(run(card, kNewMarked) == Refresh::Written && card.files["seed"] == kNewMarked && card.files.size() == 1);
+    }
+    // A seed file that reads with an error is replaced by a marked refresh
+    // when the card lets a rename go over an existing file.
+    {
+        FakeCard card;
+        card.refuse_rename_over = false;
+        card.files["seed"] = kOldMarked;
+        card.unreadable.insert("seed");
+        EXPECT(run(card, kNewMarked) == Refresh::Written && card.files["seed"] == kNewMarked);
+    }
+    // Two refreshes in a row: neither stalls the next, with no leftovers.
+    {
+        FakeCard card;
+        EXPECT(run(card, kNewPlain) == Refresh::Written && run(card, kNewPlain) == Refresh::Written);
+        EXPECT(run(card, kNewMarked) == Refresh::Written && run(card, kOldMarked) == Refresh::Written);
+        EXPECT(card.files["seed"] == kOldMarked && card.files.size() == 1);
+        EXPECT(run(card, kNewPlain) == Refresh::Kept && run(card, kNewPlain) == Refresh::Kept);
+        EXPECT(card.files["seed"] == kOldMarked && card.files.size() == 1);
     }
     // The best seed: marked before plain whichever file; the seed file first among equals.
     {
