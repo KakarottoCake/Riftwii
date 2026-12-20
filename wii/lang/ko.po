@@ -6198,8 +6198,8 @@ msgstr "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩�
 msgid "Checking your network..."
 msgstr "네트워크 확인 중..."
 
-msgid "Connect over the internet using your friend's IP address or host name."
-msgstr "친구의 IP 주소나 호스트 이름을 사용해 인터넷으로 연결합니다."
+msgid "Join a friend's room with its code, or connect with their IP address or host name."
+msgstr "코드로 친구의 방에 참가하거나, IP 주소나 호스트 이름으로 연결합니다."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요."
@@ -6234,8 +6234,44 @@ msgstr "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이�
 msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
 msgstr "공유기에서 UDP 포트 53780을 {1}(으)로 포트 포워딩하세요. 친구들에게 공인 IP 주소를 알려 주세요(휴대전화에서 \"what is my IP\"를 검색해 확인할 수 있습니다)."
 
-msgid "Host IP address or name"
-msgstr "호스트 IP 주소 또는 이름"
+msgid "Room code or host address"
+msgstr "방 코드 또는 호스트 주소"
+
+msgid "No room has that code. Check it with the host. A room closes when its host starts the game."
+msgstr "그 코드의 방이 없습니다. 호스트에게 확인하세요. 방은 호스트가 게임을 시작하면 닫힙니다."
+
+msgid "That room is full."
+msgstr "그 방은 가득 찼습니다."
+
+msgid "That room is for another game or another version of this game."
+msgstr "그 방은 다른 게임이나 이 게임의 다른 버전용입니다."
+
+msgid "The meeting server is busy. Wait a moment and try again."
+msgstr "매칭 서버가 바쁩니다. 잠시 기다린 뒤 다시 시도하세요."
+
+msgid "The meeting server could not put this Wii in that room (error {1})."
+msgstr "매칭 서버가 이 Wii를 그 방에 넣을 수 없었습니다(오류 {1})."
+
+msgid "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."
+msgstr "매칭 서버에 연결할 수 없습니다. 인터넷 연결을 확인하거나, 호스트의 IP 주소로 참가하세요."
+
+msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
+msgstr "호스트에 직접 연결할 수 없습니다. 호스트가 공유기에서 UDP 포트 53780을 포트 포워딩하면 호스트의 IP 주소로 참가할 수 있습니다."
+
+msgid "Could not get a room code from the meeting server."
+msgstr "매칭 서버에서 방 코드를 받을 수 없습니다."
+
+msgid "Getting a room code..."
+msgstr "방 코드를 받는 중..."
+
+msgid "The meeting server closed the room."
+msgstr "매칭 서버가 방을 닫았습니다."
+
+msgid "Room code: {1}\nFriends choose Join over the internet and enter this code. Press Start once everyone has connected. Connected: {2}"
+msgstr "방 코드: {1}\n친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다. 모두 연결되면 시작을 누르세요. 연결됨: {2}"
+
+msgid "A friend could not connect directly."
+msgstr "직접 연결하지 못한 친구가 있습니다."
 
 msgid "Host over the internet"
 msgstr "인터넷으로 호스트"
@@ -6279,8 +6315,8 @@ msgstr "포트 번호는 1에서 65535 사이여야 합니다."
 msgid "This network"
 msgstr "이 네트워크"
 
-msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
-msgstr "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요)."
+msgid "Wait for friends over the internet. You get a room code to give them."
+msgstr "인터넷으로 친구들을 기다립니다. 친구에게 알려 줄 방 코드를 받습니다."
 
 msgid "Games on a USB drive"
 msgstr "USB 드라이브의 게임"

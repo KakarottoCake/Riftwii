@@ -6198,8 +6198,8 @@ msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから�
 msgid "Checking your network..."
 msgstr "ネットワークを確認中..."
 
-msgid "Connect over the internet using your friend's IP address or host name."
-msgstr "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。"
+msgid "Join a friend's room with its code, or connect with their IP address or host name."
+msgstr "ルームコードで友だちのルームに参加するか、IPアドレスまたはホスト名で接続します。"
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
@@ -6234,8 +6234,44 @@ msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒
 msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
 msgstr "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。"
 
-msgid "Host IP address or name"
-msgstr "ホストのIPアドレスまたは名前"
+msgid "Room code or host address"
+msgstr "ルームコードまたはホストのアドレス"
+
+msgid "No room has that code. Check it with the host. A room closes when its host starts the game."
+msgstr "そのコードのルームはありません。ホストに確認してください。ルームはホストがゲームを始めると閉じます。"
+
+msgid "That room is full."
+msgstr "そのルームは満員です。"
+
+msgid "That room is for another game or another version of this game."
+msgstr "そのルームは別のゲームか、このゲームの別のバージョン用です。"
+
+msgid "The meeting server is busy. Wait a moment and try again."
+msgstr "マッチングサーバーが混み合っています。少し待ってから、もう一度お試しください。"
+
+msgid "The meeting server could not put this Wii in that room (error {1})."
+msgstr "マッチングサーバーはこのWiiをそのルームに入れられませんでした（エラー{1}）。"
+
+msgid "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."
+msgstr "マッチングサーバーに接続できませんでした。インターネット接続を確認するか、ホストのIPアドレスで参加してください。"
+
+msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
+msgstr "ホストに直接接続できませんでした。ホストがルーターのUDPポート53780を転送すれば、ホストのIPアドレスで参加できます。"
+
+msgid "Could not get a room code from the meeting server."
+msgstr "マッチングサーバーからルームコードを取得できませんでした。"
+
+msgid "Getting a room code..."
+msgstr "ルームコードを取得しています..."
+
+msgid "The meeting server closed the room."
+msgstr "マッチングサーバーがルームを閉じました。"
+
+msgid "Room code: {1}\nFriends choose Join over the internet and enter this code. Press Start once everyone has connected. Connected: {2}"
+msgstr "ルームコード: {1}\n友だちは「インターネットで参加」を選んで、このコードを入力します。全員がつながったらスタートを押してください。接続済み: {2}"
+
+msgid "A friend could not connect directly."
+msgstr "直接つながれなかった友だちがいます。"
 
 msgid "Host over the internet"
 msgstr "インターネットでホスト"
@@ -6279,8 +6315,8 @@ msgstr "ポート番号は1から65535の間で指定してください。"
 msgid "This network"
 msgstr "このネットワーク"
 
-msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
-msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"
+msgid "Wait for friends over the internet. You get a room code to give them."
+msgstr "インターネットで友だちを待ちます。友だちに伝えるルームコードが表示されます。"
 
 msgid "Games on a USB drive"
 msgstr "USBドライブのゲーム"

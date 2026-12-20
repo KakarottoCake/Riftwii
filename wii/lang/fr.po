@@ -6198,8 +6198,8 @@ msgstr "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
 msgid "Checking your network..."
 msgstr "Vérification du réseau..."
 
-msgid "Connect over the internet using your friend's IP address or host name."
-msgstr "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami."
+msgid "Join a friend's room with its code, or connect with their IP address or host name."
+msgstr "Rejoignez la salle d'un ami avec son code, ou connectez-vous avec son adresse IP ou son nom d'hôte."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez."
@@ -6234,8 +6234,44 @@ msgstr "Trouvez et jouez avec d'autres Wii sur le même réseau local."
 msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
 msgstr "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver)."
 
-msgid "Host IP address or name"
-msgstr "Adresse IP ou nom d'hôte"
+msgid "Room code or host address"
+msgstr "Code de salle ou adresse de l'hôte"
+
+msgid "No room has that code. Check it with the host. A room closes when its host starts the game."
+msgstr "Aucune salle n'a ce code. Vérifiez-le avec l'hôte. Une salle se ferme quand son hôte lance le jeu."
+
+msgid "That room is full."
+msgstr "Cette salle est pleine."
+
+msgid "That room is for another game or another version of this game."
+msgstr "Cette salle est pour un autre jeu ou une autre version de ce jeu."
+
+msgid "The meeting server is busy. Wait a moment and try again."
+msgstr "Le serveur de rencontre est occupé. Patientez un instant et réessayez."
+
+msgid "The meeting server could not put this Wii in that room (error {1})."
+msgstr "Le serveur de rencontre n'a pas pu mettre cette Wii dans cette salle (erreur {1})."
+
+msgid "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."
+msgstr "Impossible de joindre le serveur de rencontre. Vérifiez votre connexion Internet, ou rejoignez avec l'adresse IP de l'hôte."
+
+msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
+msgstr "Impossible de se connecter directement à l'hôte. L'hôte peut rediriger le port UDP 53780 sur son routeur ; vous pourrez alors rejoindre avec son adresse IP."
+
+msgid "Could not get a room code from the meeting server."
+msgstr "Impossible d'obtenir un code de salle du serveur de rencontre."
+
+msgid "Getting a room code..."
+msgstr "Obtention d'un code de salle..."
+
+msgid "The meeting server closed the room."
+msgstr "Le serveur de rencontre a fermé la salle."
+
+msgid "Room code: {1}\nFriends choose Join over the internet and enter this code. Press Start once everyone has connected. Connected: {2}"
+msgstr "Code de salle : {1}\nVos amis choisissent Rejoindre sur Internet et saisissent ce code. Appuyez sur Démarrer quand tout le monde est connecté. Connectés : {2}"
+
+msgid "A friend could not connect directly."
+msgstr "Un ami n'a pas pu se connecter directement."
 
 msgid "Host over the internet"
 msgstr "Héberger sur Internet"
@@ -6279,8 +6315,8 @@ msgstr "Le numéro de port doit être compris entre 1 et 65535."
 msgid "This network"
 msgstr "Ce réseau"
 
-msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
-msgstr "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii)."
+msgid "Wait for friends over the internet. You get a room code to give them."
+msgstr "Attendez vos amis sur Internet. Vous recevez un code de salle à leur donner."
 
 msgid "Games on a USB drive"
 msgstr "Jeux sur un disque USB"

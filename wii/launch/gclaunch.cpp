@@ -1235,6 +1235,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         error = GameCubeRescanMessage();
         return false;
     }
+    image.disc_rev = head.bytes[7];
     if (head.rvz) {
         logf("GameCube: %s is an RVZ: %s\n", image.path.c_str(), head.describe.c_str());
         for (const std::string& r : head.verdict.reasons) logf("GameCube: %s\n", r.c_str());

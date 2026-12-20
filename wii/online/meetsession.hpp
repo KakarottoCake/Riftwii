@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "riftwii/meet.hpp"
+
+// The meeting server (riftwii/meet.hpp) on the Wii's sockets: room codes
+// for playing over the internet without forwarding a port on the router.
+// GameCube LAN play uses it now (issue #794); netplay rooms can use the
+// same calls with their own mode and pack hash.
+namespace riftwii::wii {
+
+// The request for a GameCube LAN play room: mode 1, the disc's ID and
+// revision, 8 players, and this Wii's LAN address and port as the hint for
+// a friend behind the same router.
+meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc_rev, std::uint32_t lan_ip,
+                                   std::uint16_t lan_port);
+
+// Joins the room `code` from `sock` (a bound, nonblocking UDP socket the
+// game keeps afterwards) and opens a direct path to its host. On success
+// `host` is the host's address as that path reaches it, and this Wii has
+// left the room (the server's part is over). Takes up to about 15
+// seconds. On failure `player_error` says what happened, in the menu's
+// language, and suggests joining with the host's address where that helps.
+bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomRequest& request, meet::Addr& host,
+                  std::string& player_error);
+
+// A host's room, while its pre-launch screen waits for friends: its own
+// socket on the port the game will use, so the router keeps the same
+// outside port for the game. Nothing here blocks except Open's name lookup.
+class MeetHostRoom {
+public:
+    MeetHostRoom() = default;
+    MeetHostRoom(const MeetHostRoom&) = delete;
+    MeetHostRoom& operator=(const MeetHostRoom&) = delete;
+    ~MeetHostRoom() { Close(); }
+
+    // Opens the socket on `request.local.port` and asks for a room. False
+    // (and Status shows the port-forward way) when that can't start.
+    // `lan_ip_text` is this Wii's home address, for the port-forward hint.
+    bool Open(const meet::RoomRequest& request, const std::string& lan_ip_text);
+    // Reads what came in and sends what is due. Call it every frame or so.
+    void Pump();
+    // The text for the host's screen: the code and how many friends have
+    // connected, or the port-forward way when there is no room or a
+    // friend could not connect directly.
+    std::string Status() const;
+    // Whether Status changed since the last call.
+    bool TakeChanged();
+    // Leaves the room (which closes it) and frees the port for the game.
+    void Close();
+
+private:
+    std::int32_t sock_ = -1;
+    std::optional<meet::Client> client_;
+    std::string lan_ip_text_;
+    bool open_failed_ = false;
+    std::string shown_;
+    // What was last logged, so each change is logged once.
+    meet::Client::State logged_state_ = meet::Client::State::idle;
+    std::size_t logged_connected_ = 0;
+    std::size_t logged_unreachable_ = 0;
+};
+
+}  // namespace riftwii::wii
