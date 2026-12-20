@@ -6207,8 +6207,8 @@ msgstr "La musica del menu Wii partirà al prossimo avvio di RiftWii."
 msgid "Checking your network..."
 msgstr "Controllo della rete..."
 
-msgid "Connect over the internet using your friend's IP address or host name."
-msgstr "Connettiti su internet usando l'indirizzo IP o il nome host del tuo amico."
+msgid "Join a friend's room with its code, or connect with their IP address or host name."
+msgstr "Entra nella stanza di un amico con il suo codice, o collegati con il suo indirizzo IP o nome host."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Impossibile connettersi alla rete domestica. Controlla le impostazioni internet di Wii e riprova."
@@ -6228,11 +6228,11 @@ msgstr "Impossibile aprire la connessione di rete per il gioco in LAN. Riprova."
 msgid "Could not prepare the network connection for LAN play. Try again."
 msgstr "Impossibile preparare la connessione di rete per il gioco in LAN. Riprova."
 
-msgid "Enter the host's IP address or host name in LAN play before starting."
-msgstr "Inserisci l'indirizzo IP o il nome host in Gioco in LAN prima di iniziare."
+msgid "Enter a room code or the host's address in LAN play before starting."
+msgstr "Inserisci un codice stanza o l'indirizzo dell'host in Gioco in LAN prima di iniziare."
 
-msgid "Enter the host's IP address or host name in Options > LAN play before starting."
-msgstr "Inserisci l'indirizzo IP o il nome host in Opzioni > Gioco in LAN prima di iniziare."
+msgid "Enter a room code or the host's address in Options > LAN play before starting."
+msgstr "Inserisci un codice stanza o l'indirizzo dell'host in Opzioni > Gioco in LAN prima di iniziare."
 
 msgid "Enter the host's IP address or name."
 msgstr "Inserisci l'indirizzo IP o il nome dell'host."
@@ -6240,11 +6240,77 @@ msgstr "Inserisci l'indirizzo IP o il nome dell'host."
 msgid "Find and play with other Wiis on the same home network."
 msgstr "Trova e gioca con altre Wii sulla stessa rete domestica."
 
-msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
-msgstr "Inoltra la porta UDP 53780 sul router verso {1}. Dai agli amici il tuo indirizzo IP pubblico (cerca \"what is my IP\" su un telefono per trovarlo)."
+msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
+msgstr "Oppure inoltra la porta UDP 53780 sul router verso {1} e dai agli amici il tuo IP pubblico."
 
-msgid "Host IP address or name"
-msgstr "Indirizzo IP o nome host"
+msgid "Room code or host address"
+msgstr "Codice stanza o indirizzo host"
+
+msgid "No room has that code. Check it with the host. A room closes when its host starts the game."
+msgstr "Nessuna stanza ha quel codice. Controllalo con l'host. Una stanza si chiude quando l'host avvia il gioco."
+
+msgid "That room is full."
+msgstr "Quella stanza è piena."
+
+msgid "That room is for another game or another version of this game."
+msgstr "Quella stanza è per un altro gioco o un'altra versione di questo gioco."
+
+msgid "The meeting server is busy. Wait a moment and try again."
+msgstr "Il server di incontro è occupato. Attendi un momento e riprova."
+
+msgid "The meeting server could not put this Wii in that room (error {1})."
+msgstr "Il server di incontro non è riuscito a mettere questa Wii in quella stanza (errore {1})."
+
+msgid "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."
+msgstr "Impossibile raggiungere il server di incontro. Controlla la connessione a internet, o partecipa con l'indirizzo IP dell'host."
+
+msgid "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address."
+msgstr "Impossibile collegarsi direttamente all'host. L'host può inoltrare la porta UDP 53780 sul router, poi potrai partecipare con il suo indirizzo IP."
+
+msgid "No room code: not enough memory."
+msgstr "Nessun codice stanza: memoria insufficiente."
+
+msgid "No room code: the meeting server could not be reached."
+msgstr "Nessun codice stanza: impossibile raggiungere il server di incontro."
+
+msgid "Getting a room code..."
+msgstr "Richiesta del codice stanza..."
+
+msgid "The meeting server closed the room."
+msgstr "Il server di incontro ha chiuso la stanza."
+
+msgid "Room code: {1}"
+msgstr "Codice stanza: {1}"
+
+msgid "A friend could not connect directly."
+msgstr "Un amico non è riuscito a collegarsi direttamente."
+
+msgid "Joining the LAN play room"
+msgstr "Ingresso nella stanza del gioco LAN"
+
+msgid "Joining the room..."
+msgstr "Ingresso nella stanza..."
+
+msgid "Joining the room... Hold B to stop."
+msgstr "Ingresso nella stanza... Tieni premuto B per fermare."
+
+msgid "Joining the room was stopped."
+msgstr "L'ingresso nella stanza è stato fermato."
+
+msgid "The host has already started the game, so the room is closed. Ask the host for a new room."
+msgstr "L'host ha già avviato il gioco, quindi la stanza è chiusa. Chiedi all'host una nuova stanza."
+
+msgid "Finding the meeting server..."
+msgstr "Ricerca del server di incontro..."
+
+msgid "Friends choose Join over the internet and enter this code."
+msgstr "Gli amici scelgono Partecipa su internet e inseriscono il codice."
+
+msgid "Nobody can join after you press Start."
+msgstr "Dopo Avvia nessuno può entrare."
+
+msgid "Friends ready: {1}"
+msgstr "Amici pronti: {1}"
 
 msgid "Host over the internet"
 msgstr "Ospita su internet"
@@ -6288,8 +6354,8 @@ msgstr "Il numero di porta deve essere tra 1 e 65535."
 msgid "This network"
 msgstr "Questa rete"
 
-msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
-msgstr "Attendi gli amici su internet (inoltra la porta UDP 53780 sul router verso questa Wii)."
+msgid "Wait for friends over the internet. RiftWii gets a room code for them when it can."
+msgstr "Attendi gli amici su internet. RiftWii ottiene per loro un codice stanza quando può."
 
 msgid "Games on a USB drive"
 msgstr "Giochi su un'unità USB"

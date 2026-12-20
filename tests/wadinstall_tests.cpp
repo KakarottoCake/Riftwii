@@ -308,8 +308,12 @@ void test_usb_partitions_and_merge() {
     CHECK(real.size() == 1 && real[0].wad_path.empty());
     installed.emu_nand = "sd:/nands/old";
     real = {installed};
+    // A WAD whose folder was chosen before the USB drive was read keeps the
+    // installed copy's folder, with its save, rather than looking again.
+    for (auto& channel : channels) channel.emu_nand_recheck = true;
     merge_wad_channels(real, channels);
     CHECK(real.size() == 1 && real[0].emu_nand == "sd:/nands/old" && !real[0].wad_path.empty());
+    CHECK(!real[0].emu_nand_recheck);
     // An installed copy in an emulated NAND on the USB drive (USB Loader
     // GX's channel folder there): the WAD stays prepared on the SD card.
     channels.clear();
