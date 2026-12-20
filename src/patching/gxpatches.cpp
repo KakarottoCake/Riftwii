@@ -5,8 +5,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/codehook.hpp"
+#include "riftwii/videopatch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -185,7 +188,145 @@ unsigned anti_002(const std::vector<CodeSpan>& loaded, GxReport& report) {
     return done;
 }
 
+// The US menu, Prime, Echoes and Corruption each load a separate copy of
+// the same display code. Alter its final output, after the game's own
+// adjustments. Changing xfbHeight would also enlarge the game's viewport
+// and cut off the copyright line. Keep the logical 640 x 448 picture.
+using Sites = std::array<std::uint32_t, 5>;
+constexpr Sites kDisplay = {0x804A014C, 0x803D1848, 0x80404560, 0x804F21A0};
+constexpr Sites kCopy = {0x803992EC, 0x803521EC, 0x80370D30, 0x803E7368};
+// The first jump goes to the disc's loader while the old game is still
+// in memory. Its own jump at 0x81334080 runs after the new game is loaded.
+// Only these last three checks have a fifth address.
+constexpr Sites kJump = {0x8048F6E8, 0x803C18A4, 0x803F45BC, 0x804E173C, 0x81334080};
+
+TrilogyInstruction instruction(const Sites& sites, int offset, std::uint32_t original,
+                               std::uint32_t replacement) {
+    TrilogyInstruction result = {{}, original, replacement};
+    for (unsigned i = 0; i < sites.size(); ++i) {
+        if (sites[i]) result.address[i] = sites[i] + offset;
+    }
+    return result;
+}
+
+bool matches_menu(const std::vector<CodeSpan>& loaded, const TrilogyInstruction& op) {
+    if (!op.address[0]) return true;
+    const auto* p = at(loaded, op.address[0], 4);
+    return p && be32(p) == op.original;
+}
+
+bool matches_menu(const std::vector<CodeSpan>& loaded, const TrilogyVideo& plan) {
+    for (const auto& op : plan.instructions) {
+        if (!matches_menu(loaded, op)) return false;
+    }
+    return true;
+}
+
+void trilogy_height(TrilogyVideo& plan) {
+    auto& ops = plan.instructions;
+    // The scaler can produce one extra line. Both allocations use this
+    // product. 448 * 1400 gives room for 490 lines at a 1280-byte stride.
+    ops.push_back(instruction({0x803412A8, 0, 0, 0x8038DBE4}, 0, 0x1FBF0500, 0x1FBF0578));
+    ops.push_back(instruction({0, 0x8030F5FC, 0x80320E5C, 0}, 0, 0x1FBD0500, 0x1FBD0578));
+    ops.push_back(instruction(kCopy, 0, 0xA07E0008, 0x386001E0));       // copy to 480 lines
+    ops.push_back(instruction(kDisplay, -0x1C, 0xA11E000C, 0x39000000));  // y = 0
+    ops.push_back(instruction(kDisplay, 0, 0xA0BE0008, 0x38A001E0));    // display 480 lines
+
+    // When starting a game the menu parks the loading picture just below
+    // 0x81200000. This count sets the address, copy length, cache flush
+    // and preserved region together. At 448 the last 32 lines read past
+    // the copy into zero-filled memory (green in YUV).
+    ops.push_back(instruction({0x80265438, 0, 0, 0}, 0, 0x386001C0, 0x386001E0));
+
+    // The menu draws a three-pixel inset inside its 640-pixel canvas.
+    // Expand the horizontal half-width from 320 to 323 around the same
+    // center. Leave the TV width and the stride alone. The games have
+    // no such inset. The menu's 3.0f constant is at r2 - 0x7F50.
+    constexpr Sites viewport = {0x804845D4};
+    ops.push_back(instruction(viewport, 0, 0xC0060544, 0xC00280B0));     // lfs f0, 3.0f
+    ops.push_back(instruction(viewport, 0x44, 0xD0E48000, 0xD0C48000));  // scale = f6
+    ops.push_back(instruction(viewport, 0x48, 0xEC82302A, 0xEC82382A));  // center uses f7
+
+    // Take the middle 440 lines in a single copy to the display.
+    constexpr Sites menu_copy = {kCopy[0]};
+    ops.push_back(instruction(menu_copy, -0x18, 0xA0DE0006, 0x38C001B8));    // height 440
+    ops.push_back(instruction(menu_copy, -0x14, 0x38800000, 0x38800004));    // top = 4
+    ops.push_back(instruction(menu_copy, 4, 0xA01E0006, 0x380001B8));         // scale from 440
+}
+
 }  // namespace
+
+bool patch_trilogy_video(const std::string& id, const std::vector<CodeSpan>& loaded,
+                         VideoSettings& video, GxReport& report, bool own_executable,
+                         TrilogyVideo& plan) {
+    plan = {};
+    if (id != "R3ME01") return false;
+    const VideoWidth requested = video.remove_borders ? VideoWidth::W720 : video.width;
+    if (requested != VideoWidth::W720 && requested != VideoWidth::W704) return false;
+
+    // The game adds 20 to viWidth and subtracts 10 from viXOrigin.
+    // Widening its source table to 720 gives 740 at x = -10 (65526)
+    // and can cost the TV its signal. Suppress that pass even if a mod
+    // has replaced the menu. Keep filter and TV format preferences.
+    const bool height = video.remove_borders && video.remove_top_bottom;
+    video.width = VideoWidth::Game;
+    video.remove_borders = false;
+    video.remove_top_bottom = false;
+    const unsigned width = requested == VideoWidth::W720 ? 720 : 704;
+    const unsigned x = (720 - width) / 2;
+    auto& ops = plan.instructions;
+    ops.push_back(instruction(kDisplay, -0x40, 0xA0BE000A, 0x38A00000 | x));
+    ops.push_back(instruction(kDisplay, -0x14, 0xA0DE000E, 0x38C00000 | width));
+    if (own_executable || !matches_menu(loaded, plan)) {
+        plan = {};
+        report.notes.push_back("Trilogy keeps its original picture because the menu code differs.");
+        return false;
+    }
+
+    const auto width_only = ops.size();
+    if (height) {
+        if (video.mode != VideoMode::Line240 && !video.target.line240 &&
+            video.mode != VideoMode::Pal50 && video.target.format != kViPal) {
+            trilogy_height(plan);
+            if (!matches_menu(loaded, plan)) ops.resize(width_only);
+        }
+        if (ops.size() == width_only)
+            report.notes.push_back("Trilogy keeps its original height because the TV mode or video code differs.");
+    }
+    for (const auto& op : ops) {
+        if (op.address[0]) put32(at(loaded, op.address[0], 4), op.replacement);
+    }
+    report.notes.push_back("Trilogy displays " + std::to_string(width) +
+                           (ops.size() == width_only ? " pixels across." : " pixels across and 480 lines."));
+
+    // Boot installs the branch only once it has room for the whole stub.
+    // On a return to the menu, the same column repeats the initial fix.
+    const auto video_count = ops.size();
+    ops.push_back(instruction(kJump, -8, 0x4C00012C, 0x4C00012C));
+    ops.push_back(instruction(kJump, -4, 0x7FE903A6, 0x7FE903A6));
+    ops.push_back(instruction(kJump, 0, 0x4E800420, kDolSwitchStub));
+    for (auto i = video_count; i < ops.size(); ++i) {
+        if (!matches_menu(loaded, ops[i])) {
+            plan = {};
+            report.notes.push_back("Only the Trilogy menu is resized because its game loader differs.");
+            return true;
+        }
+    }
+    plan.jump = kJump[0];
+    return true;
+}
+
+// When cheats are enabled this takes over the same low memory as the
+// regular switch hook. Check the selected function and its return before
+// pointing the new game at the existing handler.
+void trilogy_code_hook(TrilogyVideo& plan, bool audio) {
+    constexpr Sites retrace = {0x804A0B64, 0x803D2260, 0x80404F78, 0x804F2BB8};
+    constexpr Sites sound = {0x8046CE08, 0x803A59EC, 0x803D8A60, 0x804BEE1C};
+    const auto& sites = audio ? sound : retrace;
+    const auto first = code_hook_pattern(audio ? CodeHook::AudioFrame : CodeHook::Retrace)[0];
+    plan.instructions.push_back(instruction(sites, audio ? -0x48 : -0x38, first, first));
+    plan.instructions.push_back(instruction(sites, 0, 0x4E800020, kCodeHandlerEntry));
+}
 
 bool gx_protected_game(const std::string& id) {
     return id_is(id, "RPW") || id_is(id, "SPX") || id_is(id, "SDV") || id_is(id, "STN") || id_is(id, "SLVP41") ||

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/videopatch.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -41,6 +42,153 @@ struct Memory {
         p[0] = std::uint8_t(v >> 24); p[1] = std::uint8_t(v >> 16); p[2] = std::uint8_t(v >> 8); p[3] = std::uint8_t(v);
     }
 };
+
+void test_trilogy_video() {
+    constexpr std::uint32_t loading = 0x80265438;
+    constexpr std::uint32_t buffers = 0x803412A8;
+    constexpr std::uint32_t copy = 0x803992EC;
+    constexpr std::uint32_t viewport = 0x804845D4;
+    constexpr std::uint32_t jump = 0x8048F6E8;
+    constexpr std::uint32_t display = 0x804A014C;
+    Memory original(loading, display + 0x30 - loading, 0x55);
+    original.set(loading, 0x386001C0);
+    original.set(buffers, 0x1FBF0500);
+    original.set(copy - 0x18, 0xA0DE0006);
+    original.set(copy - 0x14, 0x38800000);
+    original.set(copy, 0xA07E0008);
+    original.set(copy + 4, 0xA01E0006);
+    original.set(display - 0x40, 0xA0BE000A);
+    original.set(display - 0x1C, 0xA11E000C);
+    original.set(display - 0x14, 0xA0DE000E);
+    original.set(viewport, 0xC0060544);
+    original.set(viewport + 0x44, 0xD0E48000);
+    original.set(display, 0xA0BE0008);
+    original.set(viewport + 0x48, 0xEC82302A);
+    original.set(jump - 8, 0x4C00012C);
+    original.set(jump - 4, 0x7FE903A6);
+    original.set(jump, 0x4E800420);
+
+    GxReport report;
+    TrilogyVideo plan;
+    VideoSettings all;
+    all.remove_borders = all.remove_top_bottom = true;
+    all.deflicker = Deflicker::Off;
+    for (const char* id : {"R3MP01", "R3ME02", "R3ME01x", "R3M", "ROWE08", "RMGE01", "SUKE01", ""}) {
+        Memory game = original;
+        VideoSettings video = all;
+        EXPECT_FALSE(patch_trilogy_video(id, game.spans(), video, report, false, plan));
+        EXPECT_TRUE(plan.instructions.empty() && plan.jump == 0);
+        EXPECT_TRUE(game.bytes == original.bytes);
+        EXPECT_TRUE(report.notes.empty());
+        EXPECT_TRUE(video.remove_borders && video.remove_top_bottom && video.deflicker == Deflicker::Off);
+    }
+
+    struct Case {
+        VideoWidth requested;
+        bool borders, height;
+        unsigned width, x;
+    };
+    const Case cases[] = {
+        {VideoWidth::Game, true, false, 720, 0},
+        {VideoWidth::Game, true, true, 720, 0},
+        {VideoWidth::W704, true, false, 720, 0},
+        {VideoWidth::Framebuffer, true, true, 720, 0},
+        {VideoWidth::W704, false, false, 704, 8},
+        {VideoWidth::W720, false, false, 720, 0},
+    };
+    for (const Case& c : cases) {
+        Memory game = original;
+        VideoSettings video = all;
+        video.width = c.requested;
+        video.remove_borders = c.borders;
+        video.remove_top_bottom = c.height;
+        EXPECT_TRUE(patch_trilogy_video("R3ME01", game.spans(), video, report, false, plan));
+        EXPECT_EQ(plan.jump, jump);
+        unsigned loader_words = 0;
+        for (const auto& op : plan.instructions) {
+            if (!op.address[4]) continue;
+            EXPECT_EQ(op.address[4], 0x81334078u + 4 * loader_words);
+            EXPECT_EQ(op.original, original.get(jump - 8 + 4 * loader_words));
+            ++loader_words;
+        }
+        EXPECT_EQ(loader_words, 3u);
+        EXPECT_TRUE(video.width == VideoWidth::Game && !video.remove_borders && !video.remove_top_bottom);
+        EXPECT_TRUE(video.deflicker == Deflicker::Off);
+        Memory expected = original;
+        expected.set(display - 0x40, 0x38A00000 | c.x);
+        expected.set(display - 0x14, 0x38C00000 | c.width);
+        if (c.height) {
+            expected.set(loading, 0x386001E0);
+            expected.set(buffers, 0x1FBF0578);
+            expected.set(copy - 0x18, 0x38C001B8);
+            expected.set(copy - 0x14, 0x38800004);
+            expected.set(copy, 0x386001E0);
+            expected.set(copy + 4, 0x380001B8);
+            expected.set(display - 0x1C, 0x39000000);
+            expected.set(viewport, 0xC00280B0);
+            expected.set(viewport + 0x44, 0xD0C48000);
+            expected.set(display, 0x38A001E0);
+            expected.set(viewport + 0x48, 0xEC82382A);
+            EXPECT_TRUE(448 * (game.get(buffers) & 0xFFFF) >= 481 * 1280);
+            EXPECT_EQ(game.get(loading) & 0xFFFF, game.get(display) & 0xFFFF);
+        }
+        EXPECT_TRUE(game.bytes == expected.bytes);
+        // The games keep their own viewport. The menu's loading copy
+        // and its thin inner frame are not part of any game.
+        const unsigned displays[] = {display, 0x803D1848, 0x80404560, 0x804F21A0};
+        const unsigned copies[] = {copy, 0x803521EC, 0x80370D30, 0x803E7368};
+        const unsigned sizes[] = {buffers, 0x8030F5FC, 0x80320E5C, 0x8038DBE4};
+        for (unsigned i = 1; i < 4; ++i) {
+            Memory next(0x80300000, 0x200000);
+            for (const auto& op : plan.instructions) {
+                if (op.address[i]) next.set(op.address[i], op.replacement);
+            }
+            EXPECT_EQ(next.get(displays[i] - 0x40), 0x38A00000 | c.x);
+            EXPECT_EQ(next.get(displays[i] - 0x14), 0x38C00000 | c.width);
+            EXPECT_EQ(next.get(displays[i]), c.height ? 0x38A001E0u : 0u);
+            EXPECT_EQ(next.get(copies[i]), c.height ? 0x386001E0u : 0u);
+            EXPECT_EQ(next.get(sizes[i]) & 0xFFFF, c.height ? 1400u : 0u);
+            EXPECT_EQ(next.get(copies[i] + 4), 0u);
+        }
+    }
+
+    Memory game = original;
+    VideoSettings video;
+    for (auto width : {VideoWidth::Game, VideoWidth::Framebuffer}) {
+        video.width = width;
+        EXPECT_FALSE(patch_trilogy_video("R3ME01", game.spans(), video, report, false, plan));
+        EXPECT_TRUE(video.width == width && !plan.jump && plan.instructions.empty());
+    }
+    video = all;
+    EXPECT_FALSE(patch_trilogy_video("R3ME01", game.spans(), video, report, true, plan));
+    EXPECT_FALSE(video.remove_borders);
+    EXPECT_TRUE(game.bytes == original.bytes);
+    game.set(display - 0x14, 0);
+    video = all;
+    EXPECT_FALSE(patch_trilogy_video("R3ME01", game.spans(), video, report, false, plan));
+    EXPECT_FALSE(video.remove_borders);
+    EXPECT_EQ(game.get(display - 0x40), original.get(display - 0x40));
+
+    // Never display more than the allocated and copied height.
+    for (auto bad : {loading, buffers, copy, copy + 4, display, viewport, viewport + 0x48, 0u, 1u}) {
+        game = original;
+        video = all;
+        if (bad == 0) video.target.line240 = true;
+        else if (bad == 1) video.target.format = kViPal;
+        else game.set(bad, 0);
+        Memory sides = game;
+        VideoSettings side_video = all;
+        side_video.remove_top_bottom = false;
+        EXPECT_TRUE(patch_trilogy_video("R3ME01", sides.spans(), side_video, report, false, plan));
+        EXPECT_TRUE(patch_trilogy_video("R3ME01", game.spans(), video, report, false, plan));
+        EXPECT_TRUE(game.bytes == sides.bytes);
+    }
+    game = original;
+    game.set(jump, 0);
+    video = all;
+    EXPECT_TRUE(patch_trilogy_video("R3ME01", game.spans(), video, report, false, plan));
+    EXPECT_TRUE(!plan.jump && plan.instructions.empty());
+}
 
 void test_protected() {
     EXPECT_TRUE(gx_protected_game("SPXE41"));
@@ -560,6 +708,7 @@ void test_d2x_fallbacks() {
 }  // namespace
 
 int main() {
+    test_trilogy_video();
     test_protected();
     test_patch_policy();
     test_protected_game_fix();

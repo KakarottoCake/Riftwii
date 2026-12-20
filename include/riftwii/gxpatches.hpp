@@ -34,6 +34,29 @@ struct GxReport {
     std::vector<std::string> notes;  // one line each, for boot.log
 };
 
+struct VideoSettings;
+
+// One instruction in the US menu, three games and disc loader. Zero means
+// that executable has no such instruction. The switch stub checks a whole
+// column against the new executable before writing anything.
+struct TrilogyInstruction {
+    std::uint32_t address[5];
+    std::uint32_t original;
+    std::uint32_t replacement;
+};
+
+struct TrilogyVideo {
+    std::vector<TrilogyInstruction> instructions;
+    std::uint32_t jump = 0;
+};
+
+// Consume only Trilogy's sizing options before the generic mode pass.
+// Keep the plan for the games loaded after the menu.
+bool patch_trilogy_video(const std::string& game_id, const std::vector<CodeSpan>& loaded,
+                         VideoSettings& video, GxReport& report, bool own_executable,
+                         TrilogyVideo& plan);
+void trilogy_code_hook(TrilogyVideo& plan, bool audio);
+
 // exclude_game(id, false): Prince of Persia: The Forgotten Sands, Driver:
 // San Francisco, The Adventures of Tintin, We Dare. They check their own
 // code (MetaFortress), so GX leaves its code-changing extras out of them.
