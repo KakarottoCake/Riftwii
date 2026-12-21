@@ -44,8 +44,18 @@ public:
     // decrypted; the whole content is checked against the TMD's hash.
     bool read(std::uint32_t content_id, std::uint64_t bytes, std::vector<std::uint8_t>& out, std::string& error);
     // The whole content in pieces of any size, for staging, hash-checked.
+    // `raw_crc32`, when given, gets the CRC-32 of its encrypted bytes as
+    // they were read from the card (StagedCardCheck).
     bool stream(std::uint32_t content_id, const std::function<bool(const std::uint8_t*, std::size_t)>& sink,
-                std::string& error);
+                std::string& error, std::uint32_t* raw_crc32 = nullptr);
+    // The note staging keeps for the content after stream() checked it;
+    // all but its path. False when the content is not in the file.
+    bool card_check(std::uint32_t content_id, std::uint32_t raw_crc32, StagedCardCheck& out) const;
+    // Whether the content's encrypted bytes are still the ones `check` was
+    // made from: the same console, place and hash, and the same CRC-32
+    // when read again, without decrypting them. False when any part
+    // differs or the file cannot be read.
+    bool still_matches(std::uint32_t content_id, const StagedCardCheck& check);
 
 private:
     // The "Bk" header's layout, looked for in the file's first
@@ -56,6 +66,7 @@ private:
     FILE* file_ = nullptr;
     std::string path_;
     TmdContents tmd_;
+    std::uint32_t console_id_ = 0;  // the Wii that wrote the file
     std::vector<WadContentPlace> places_;
     BackupKey key_;
 };
@@ -63,7 +74,9 @@ private:
 // Copies the contents of a moved channel that its NAND folder lacks into
 // it, decrypted, as the Wii Menu does before starting one; each is listed
 // in sd:/riftwii/staged_channels.txt before it is written, so
-// UnstageMovedChannels removes it again. Nothing to do for a channel that
+// UnstageMovedChannels removes it again, and once copied and checked it
+// gets a note in sd:/riftwii/staged_channels.sums (StagedCardCheck), so
+// that removal can confirm the card's copy cheaply. Nothing to do for a channel that
 // was not moved, or one the Wii has in full whatever the card's copy is.
 // `progress` gets the fraction done. False with `error` when the list on
 // the card or the Wii's memory refused a file (full?), or the card's copy
@@ -75,8 +88,11 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
 // card (a channel the Wii Menu has since moved back keeps its files).
 // Only exact content paths of channel titles are taken from the list, and
 // only files staging made (marked by their FS attribute), so a file ES
-// installed is never removed. The ones that could not be removed, or whose
-// content.bin could not be checked, stay listed for the next start.
+// installed is never removed, and only while the card's copy is still
+// whole: confirmed by staging's note when its bytes are unchanged, else
+// read back and checked against its hash in full. The ones that could not
+// be removed, or whose content.bin could not be checked, stay listed for
+// the next start.
 void UnstageMovedChannels();
 
 }  // namespace riftwii::wii

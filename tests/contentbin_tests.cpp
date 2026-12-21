@@ -354,6 +354,51 @@ void test_staged_paths() {
     }
 }
 
+void test_card_check_notes() {
+    StagedCardCheck check;
+    check.path = "/title/00010001/57424d45/content/00000010.app";
+    check.console_id = 0x0403AC68;
+    check.offset = 0x1A40;
+    check.stored = 0x123450;
+    check.crc32 = 0xDEADBEEF;
+    for (std::size_t i = 0; i < check.sha1.size(); ++i) check.sha1[i] = static_cast<std::uint8_t>(i * 17);
+    const std::string line = format_staged_card_check(check);
+    EXPECT_EQ(line, std::string("/title/00010001/57424d45/content/00000010.app 0403ac68 00001a40 00123450 deadbeef "
+                                "00112233445566778899aabbccddeeff10213243"));
+    StagedCardCheck back;
+    EXPECT_TRUE(parse_staged_card_check(line, back));
+    EXPECT_EQ(back.path, check.path);
+    EXPECT_EQ(back.console_id, check.console_id);
+    EXPECT_EQ(back.offset, check.offset);
+    EXPECT_EQ(back.stored, check.stored);
+    EXPECT_EQ(back.crc32, check.crc32);
+    EXPECT_TRUE(back.sha1 == check.sha1);
+
+    // Anything else is not a note: a cleanup that can't read one reads the
+    // card's copy back in full.
+    EXPECT_TRUE(!parse_staged_card_check("", back));
+    EXPECT_TRUE(!parse_staged_card_check(line.substr(0, line.size() - 1), back));
+    EXPECT_TRUE(!parse_staged_card_check(line + "0", back));
+    EXPECT_TRUE(!parse_staged_card_check(line + " ", back));
+    std::string upper = line;
+    upper[upper.size() - 1] = 'F';
+    EXPECT_TRUE(!parse_staged_card_check(upper, back));
+    std::string no_space = line;
+    no_space[check.path.size()] = '_';
+    EXPECT_TRUE(!parse_staged_card_check(no_space, back));
+    std::string other_title = line;
+    other_title[7] = '9';  // not a channel's title type
+    EXPECT_TRUE(!parse_staged_card_check(other_title, back));
+
+    // A field that does not fit, or a path staging never writes, gives no line.
+    StagedCardCheck far = check;
+    far.offset = 0x100000000ull;
+    EXPECT_TRUE(format_staged_card_check(far).empty());
+    StagedCardCheck elsewhere = check;
+    elsewhere.path = "/shared1/00000010.app";
+    EXPECT_TRUE(format_staged_card_check(elsewhere).empty());
+}
+
 void test_path() {
     EXPECT_EQ(content_bin_path("WBME"), std::string("/private/wii/title/WBME/content.bin"));
 }
@@ -367,6 +412,7 @@ int main() {
     test_bootmii_keys();
     test_matches_tmd();
     test_staged_paths();
+    test_card_check_notes();
     test_path();
     if (g_failures == 0) std::cout << "contentbin tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
