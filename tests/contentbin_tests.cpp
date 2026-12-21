@@ -190,7 +190,8 @@ ContentBinPiece search_in_pieces(const std::vector<std::uint8_t>& file, std::siz
         EXPECT_TRUE(next_offset > offset);
         // At most to the piece's end, or to part A's end, where headers start.
         EXPECT_TRUE(next_offset <= std::max<std::uint64_t>(offset + length, kContentBinPartABytes));
-        if (next_offset <= offset) return found;
+        // The same stops as MovedChannel's loop.
+        if (next_offset <= offset || next_offset >= searched) return found;
         offset = next_offset;
     }
 }
