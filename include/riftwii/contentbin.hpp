@@ -104,6 +104,29 @@ bool content_bin_matches_tmd(const TmdContents& moved, const TmdContents& instal
 // anything else, so the list on the card cannot name another file to delete.
 bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id, std::uint32_t& content_id);
 
+// What staging notes about the card's copy of a content it copied to the
+// Wii and checked against the TMD's hash: where the content's encrypted
+// bytes lie in the content.bin, the console that wrote the file, the
+// content's hash, and a CRC-32 of those encrypted bytes as they were read
+// for that copy. At the next start, the same bytes in the same place with
+// the same CRC-32 are the bytes that were checked, so the card's copy is
+// known good without decrypting and hashing it all again. A note that does
+// not match in every part sends cleanup back to that full check.
+struct StagedCardCheck {
+    std::string path;  // the copy on the Wii, as parse_staged_content_path takes it
+    std::uint32_t console_id = 0;
+    std::uint64_t offset = 0, stored = 0;
+    std::uint32_t crc32 = 0;
+    Sha1Digest sha1{};
+};
+
+// One line of the notes file, without its newline; empty when a field does
+// not fit (an offset past 4 GiB, a path staging never writes).
+std::string format_staged_card_check(const StagedCardCheck& check);
+// False for anything but a line format_staged_card_check writes, so a
+// damaged notes file only costs a full check.
+bool parse_staged_card_check(const std::string& line, StagedCardCheck& out);
+
 // The key that decrypts a content.bin's contents, and the console it is
 // of: a Wii decrypts only the files it wrote itself.
 struct BackupKey {

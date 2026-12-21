@@ -6,6 +6,7 @@
 #include <gccore.h>
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -31,6 +32,7 @@ constexpr const char* kOld = "sd:/riftwii/staged_channels.old";
 constexpr const char* kNew = "sd:/riftwii/staged_channels.new";
 constexpr const char* kReady = "sd:/riftwii/staged_channels.ready";
 constexpr const char* kCardFile = "sd:/private/wii/title/WBME/content.bin";
+constexpr const char* kNotes = "sd:/riftwii/staged_channels.sums";
 const std::string first_path = nand_content_path(kTitle, 0x10);
 const std::string second_path = nand_content_path(kTitle, 0x11);
 std::vector<u8> stored_tmd;
@@ -43,6 +45,10 @@ bool permission_check_found = true;
 u8 nand_attribute = 0x52;
 s32 attr_result = 0;
 unsigned create_calls = 0;
+// Whether ISFS_CreateFile makes the file (staging then copies into it).
+bool create_ok = false;
+// The log's lines, for the tests that check which check cleanup ran.
+std::vector<std::string> log_lines;
 // NAND files that ISFS_Open finds, by path, and the one open for reading.
 std::map<std::string, std::string> nand_files;
 std::string open_path;
@@ -84,6 +90,8 @@ void reset_files() {
     nand_attribute = 0x52;
     attr_result = 0;
     create_calls = 0;
+    create_ok = false;
+    log_lines.clear();
     nand_files.clear();
 }
 
@@ -196,6 +204,129 @@ void test_header_found_in_any_piece() {
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(read_file(kList) == first_path + "\n");
+}
+
+// Whether the log has a line containing `text`.
+bool logged(const std::string& text) {
+    for (const std::string& line : log_lines)
+        if (line.find(text) != std::string::npos) return true;
+    return false;
+}
+
+// Flips the bits `flip` of the card file's byte at `offset`.
+void change_card_file(std::size_t offset, u8 flip) {
+    std::string bytes = read_file(kCardFile);
+    bytes[offset] = static_cast<char>(bytes[offset] ^ flip);
+    write_file(kCardFile, bytes);
+}
+
+// Where make_card_file puts content `index`'s encrypted bytes.
+std::size_t card_content_offset(unsigned index) {
+    const std::size_t data_offset = (0x640 + 0x80 + stored_tmd.size() + 63) & ~std::size_t(63);
+    return data_offset + index * 0x40;
+}
+
+void stage_both() {
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    std::string error;
+    CHECK(stage_moved_channel(kTitle, {}, error));
+    CHECK(nand_files[first_path] == plain[0]);
+    CHECK(nand_files[second_path] == plain[1]);
+    deleted.clear();
+    log_lines.clear();
+}
+
+void test_staging_notes_card_copies() {
+    // Staging notes each copy it made and checked, and the next start
+    // confirms the card's copies by those notes, without decrypting them.
+    stage_both();
+    std::ifstream notes(kNotes);
+    std::string line;
+    std::vector<StagedCardCheck> noted;
+    while (std::getline(notes, line)) {
+        StagedCardCheck check;
+        CHECK(parse_staged_card_check(line, check));
+        noted.push_back(check);
+    }
+    notes.close();
+    CHECK(noted.size() == 2);
+    if (noted.size() == 2) {
+        CHECK(noted[0].path == first_path);
+        CHECK(noted[0].console_id == 1);
+        CHECK(noted[0].offset == card_content_offset(0));
+        CHECK(noted[0].stored == 16);
+        CHECK(noted[1].path == second_path);
+    }
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
+    CHECK(!fs::exists(kList));
+    CHECK(!fs::exists(kNotes));
+}
+
+void test_card_damaged_after_staging() {
+    // The card's first copy is damaged after staging: its note no longer
+    // matches, the full read finds the damage, and the Wii's copy stays
+    // with its note. The second, untouched, goes by its note.
+    stage_both();
+    change_card_file(card_content_offset(0), 1);
+    UnstageMovedChannels();
+    CHECK(deleted == std::vector<std::string>{second_path});
+    CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+    CHECK(read_file(kList) == first_path + "\n");
+    StagedCardCheck kept;
+    std::string notes = read_file(kNotes);
+    CHECK(!notes.empty() && notes.back() == '\n');
+    if (!notes.empty()) notes.pop_back();
+    CHECK(parse_staged_card_check(notes, kept) && kept.path == first_path);
+
+    // Still damaged at the next start: kept again.
+    deleted.clear();
+    UnstageMovedChannels();
+    CHECK(deleted.empty());
+    CHECK(read_file(kList) == first_path + "\n");
+
+    // A change in the gap between two contents is in neither: both
+    // still go by their notes.
+    stage_both();
+    change_card_file(card_content_offset(0) + 0x20, 1);
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
+}
+
+void test_notes_that_do_not_fit() {
+    // A note for another place, console or hash, a damaged notes file, or
+    // none: each copy is read back in full, as before notes.
+    stage_both();
+    std::string notes = read_file(kNotes);
+    notes[notes.size() - 2] = notes[notes.size() - 2] == '0' ? '1' : '0';  // the second note's hash
+    write_file(kNotes, notes);
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+
+    stage_both();
+    write_file(kNotes, "not a note\n");
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("0 card copy(ies) confirmed by staging's note, 2 read back in full"));
+    CHECK(!fs::exists(kNotes));
+
+    // A notes file cut off mid-line: staging's next note starts its own line.
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    write_file(kNotes, "/title/00010001/57424d45/cont");
+    std::string error;
+    CHECK(stage_moved_channel(kTitle, {}, error));
+    deleted.clear();
+    log_lines.clear();
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
 }
 
 void test_staging_checks_nand_files() {
@@ -434,18 +565,31 @@ s32 ISFS_Delete(const char* path) {
     deleted.emplace_back(path);
     return delete_result;
 }
-s32 ISFS_CreateFile(const char*, u8, u8, u8, u8) {
+s32 ISFS_CreateFile(const char* path, u8, u8, u8, u8) {
     ++create_calls;
-    return -1;
+    if (!create_ok) return -1;
+    nand_files[path].clear();
+    return 0;
 }
-s32 ISFS_Write(s32, const void*, u32) { return -1; }
+s32 ISFS_Write(s32, const void* data, u32 size) {
+    if (!create_ok) return -1;
+    nand_files[open_path].append(static_cast<const char*>(data), size);
+    return static_cast<s32>(size);
+}
 
 namespace riftwii::wii {
 s32 NandOpen() { return nand_result; }
 void NandClose() {}
 bool open_nand_permissions(const char*) { return permission_check_found; }
 void close_nand_permissions(const char*) {}
-void logf(const char*, ...) {}
+void logf(const char* format, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    log_lines.emplace_back(line);
+}
 void LogSync() {}
 bool ConsoleBackupKey(BackupKey& out) {
     out.console_id = 1;
@@ -459,6 +603,9 @@ int main() {
     test_verified_content_only();
     test_damaged_card_keeps_copy();
     test_header_found_in_any_piece();
+    test_staging_notes_card_copies();
+    test_card_damaged_after_staging();
+    test_notes_that_do_not_fit();
     test_staging_checks_nand_files();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();

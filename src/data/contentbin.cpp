@@ -182,6 +182,82 @@ bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id,
     return true;
 }
 
+namespace {
+
+void append_hex(std::string& out, std::uint64_t value, int digits) {
+    static const char kDigits[] = "0123456789abcdef";
+    for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4) out += kDigits[(value >> shift) & 0xF];
+}
+
+// `digits` lowercase hex digits at `at`, as append_hex writes them.
+bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t& out) {
+    if (at + static_cast<std::size_t>(digits) > text.size()) return false;
+    std::uint64_t value = 0;
+    for (int i = 0; i < digits; ++i) {
+        const char ch = text[at + static_cast<std::size_t>(i)];
+        unsigned digit = 0;
+        if (ch >= '0' && ch <= '9') digit = ch - '0';
+        else if (ch >= 'a' && ch <= 'f') digit = ch - 'a' + 10;
+        else return false;
+        value = (value << 4) | digit;
+    }
+    out = value;
+    return true;
+}
+
+// The note's fields after the path, each after one space: console,
+// offset, stored size and CRC-32 in eight hex digits, then the hash's 40.
+constexpr int kWordDigits = 8;
+constexpr std::size_t kNoteTailBytes = 4 * (1 + kWordDigits) + 1 + 2 * sizeof(Sha1Digest);
+
+}  // namespace
+
+std::string format_staged_card_check(const StagedCardCheck& check) {
+    std::uint64_t title_id = 0;
+    std::uint32_t content_id = 0;
+    if (!parse_staged_content_path(check.path, title_id, content_id)) return "";
+    if (check.offset > 0xFFFFFFFFu || check.stored > 0xFFFFFFFFu) return "";
+    std::string line = check.path;
+    for (const std::uint64_t word : {std::uint64_t(check.console_id), check.offset, check.stored,
+                                     std::uint64_t(check.crc32)}) {
+        line += ' ';
+        append_hex(line, word, kWordDigits);
+    }
+    line += ' ';
+    for (const std::uint8_t byte : check.sha1) append_hex(line, byte, 2);
+    return line;
+}
+
+bool parse_staged_card_check(const std::string& line, StagedCardCheck& out) {
+    if (line.size() <= kNoteTailBytes) return false;
+    const std::size_t path_bytes = line.size() - kNoteTailBytes;
+    StagedCardCheck check;
+    check.path = line.substr(0, path_bytes);
+    std::uint64_t title_id = 0;
+    std::uint32_t content_id = 0;
+    if (!parse_staged_content_path(check.path, title_id, content_id)) return false;
+    std::uint64_t words[4] = {};
+    std::size_t at = path_bytes;
+    for (std::uint64_t& word : words) {
+        if (line[at] != ' ' || !read_hex(line, at + 1, kWordDigits, word)) return false;
+        at += 1 + kWordDigits;
+    }
+    if (line[at] != ' ') return false;
+    ++at;
+    for (std::uint8_t& byte : check.sha1) {
+        std::uint64_t value = 0;
+        if (!read_hex(line, at, 2, value)) return false;
+        byte = static_cast<std::uint8_t>(value);
+        at += 2;
+    }
+    check.console_id = static_cast<std::uint32_t>(words[0]);
+    check.offset = words[1];
+    check.stored = words[2];
+    check.crc32 = static_cast<std::uint32_t>(words[3]);
+    out = check;
+    return true;
+}
+
 bool parse_bootmii_keys(const std::uint8_t* data, std::size_t size, BackupKey& out) {
     if (data == nullptr || size < kKeysOtpOffset + kOtpBytes) return false;
     const std::uint8_t* otp = data + kKeysOtpOffset;
