@@ -132,6 +132,20 @@ bool decode_setup(const std::uint8_t* buf, std::size_t len, SetupPacket& p) {
     return true;
 }
 
+// A setup answer carries the answering console's own clock in the seed
+// fields, which answers left empty before (wiinet_clock_start).
+constexpr std::uint64_t kClockMargin = TB_TIMER_CLOCK * 1000ull;  // one second
+
+void put_clock(SetupPacket& p) {
+    const std::uint64_t now = gettime();
+    p.seed_hi = static_cast<std::uint32_t>(now >> 32);
+    p.seed_lo = static_cast<std::uint32_t>(now);
+}
+
+std::uint64_t reported_clock(const SetupPacket& p) {
+    return (static_cast<std::uint64_t>(p.seed_hi) << 32) | p.seed_lo;
+}
+
 void open_wiinet_port_map(const WiinetConfig& cfg, PortMap& mapping) {
     if (cfg.role != WNET_ROLE_HOST) return;
     bool all_loopback = (cfg.peer_ip >> 24) == 127u;
@@ -340,7 +354,8 @@ void send_watchers_setup(s32 sock, const WiinetWatcherSlot slots[WNET_MAX_WATCHE
 
 bool handle_host_watcher_packet(s32 sock, const sockaddr_in& from, const std::uint8_t* rx, s32 got,
                                 const WiinetConfig& cfg, const NetPackCheck& packs,
-                                WiinetWatcherSlot slots[WNET_MAX_WATCHERS], const SetupPacket& host_sp) {
+                                WiinetWatcherSlot slots[WNET_MAX_WATCHERS], const SetupPacket& host_sp,
+                                std::uint64_t host_seed, std::uint64_t& clock_start) {
     if (got <= 0 || cfg.watcher_count == 0) return false;
     const std::uint32_t from_ip = ntohl(from.sin_addr.s_addr);
     const std::uint16_t from_port = ntohs(from.sin_port);
@@ -375,6 +390,7 @@ bool handle_host_watcher_packet(s32 sock, const sockaddr_in& from, const std::ui
         if (idx < 0) return false;
         if (rp.phase == 2 && slots[idx].packs_ok) {
             slots[idx].phase2 = true;
+            clock_start = wiinet_clock_start(clock_start, host_seed, gettime(), reported_clock(rp), kClockMargin);
         } else {
             std::uint8_t tx[24];
             encode_setup(host_sp, tx);
@@ -446,6 +462,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
                     ack.role = WNET_ROLE_WATCH;
                     ack.phase = 2;
                     ack.echo_ts = rp.echo_ts;
+                    put_clock(ack);
                     encode_setup(ack, tx);
                     RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 } else if (rp.phase == 3) {
@@ -623,6 +640,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     std::uint32_t rtt_ms = 0;
     std::uint8_t peer_local = 0;
     std::uint64_t agreed_seed = host_seed;
+    // The earliest clock heard so far (wiinet_clock_start).
+    std::uint64_t clock_start = host_seed;
     std::uint8_t agreed_delay = cfg.delay != 0 ? cfg.delay : WNET_DEFAULT_DELAY;
     std::uint8_t agreed_batch = cfg.max_batch != 0 ? cfg.max_batch : WNET_DEFAULT_BATCH;
     // The mod pack check (riftwii/netplaypacks.hpp): each side sends its
@@ -672,7 +691,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         }
         const s32 got = RoomReceive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (cfg.role == WNET_ROLE_HOST && got > 0 &&
-            handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp)) {
+            handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp, host_seed, clock_start)) {
             usleep(10000);
             continue;
         }
@@ -717,6 +736,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         // disc read, an IOS hiccup) answers the pings that
                         // queued up meanwhile, oldest first, and one of those
                         // alone measured 19 seconds and the slowest delay.
+                        clock_start =
+                            wiinet_clock_start(clock_start, host_seed, gettime(), reported_clock(rp), kClockMargin);
                         const std::uint32_t sample_ms = (now_tb - rp.echo_ts) / (kTicksPerSec / 1000u);
                         if (!guest_ready || sample_ms < rtt_ms) rtt_ms = sample_ms;
                         if (!guest_ready) {
@@ -750,6 +771,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         ack.flags = rp.flags;
                         ack.phase = 2;
                         ack.echo_ts = rp.echo_ts;
+                        put_clock(ack);
                         encode_setup(ack, tx);
                         RoomSend(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                     } else if (rp.phase == 3) {
@@ -773,6 +795,13 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             }
             agreed_delay = wiinet_delay(cfg, rtt_ms);
             agreed_batch = wiinet_batch(agreed_batch, agreed_delay, rtt_ms);
+            if (clock_start != host_seed) {
+                const unsigned behind_s = static_cast<unsigned>((host_seed - clock_start) / TB_TIMER_CLOCK / 1000u);
+                logf("Wii netplay: another console's clock is %u s behind this one's; the shared clock starts "
+                     "from the earliest so no console's timers wait for a time it hasn't reached.\n",
+                     behind_s);
+                agreed_seed = clock_start;
+            }
             SetupPacket go{};
             for (int g = 0; g < 6; ++g) {
                 go.role = WNET_ROLE_HOST;

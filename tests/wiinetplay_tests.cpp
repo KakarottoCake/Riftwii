@@ -1136,6 +1136,23 @@ void test_stop_session() {
     assert(received.stop_requested);
 }
 
+void test_clock_start() {
+    using riftwii::wiinet_clock_start;
+    const std::uint64_t seed = 1000000;
+    // No report (an older build), or a clock ahead of the host's: unchanged.
+    assert(wiinet_clock_start(seed, seed, seed + 50, 0, 10) == seed);
+    assert(wiinet_clock_start(seed, seed, seed + 50, seed + 500, 10) == seed);
+    // A clock 300 ticks behind when heard: the start moves back by that and the margin.
+    assert(wiinet_clock_start(seed, seed, seed + 50, seed + 50 - 300, 10) == seed - 310);
+    // The earliest of several answers wins, whatever order they come in.
+    std::uint64_t start = seed;
+    start = wiinet_clock_start(start, seed, seed + 50, seed + 50 - 300, 10);
+    start = wiinet_clock_start(start, seed, seed + 60, seed + 60 - 100, 10);
+    assert(start == seed - 310);
+    // A clock further back than the host's whole value is ignored.
+    assert(wiinet_clock_start(seed, seed, seed + 50, 1, seed) == seed);
+}
+
 void test_packet_peer_range() {
     // In a three-player session each player console owns one range and
     // must send every seat of the other console in a packet. A packet
@@ -1505,6 +1522,7 @@ void test_speaker_callback_slots() {
 }  // namespace
 
 int main() {
+    test_clock_start();
     test_controller_sweep();
     test_agreed_reads();
     test_async_answer();
