@@ -1682,12 +1682,6 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->local_start = session.local_start;
     ctx->delay = session.delay;
     ctx->max_batch = session.max_batch;
-    ctx->peer_ip = session.peer_ip;
-    ctx->peer_port = session.peer_port;
-    if (!TakeGameLink(session.peer_ip, session.peer_port, ctx->links[0])) {
-        why = "the room has no key for the other player";
-        return false;
-    }
     ctx->socket = session.socket;
     ctx->net_fd = session.net_fd;
     ctx->kpad_status_bytes = out.kpad_status_bytes;
@@ -1722,17 +1716,33 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->extension_offset = extension.offset;
     ctx->local_port = session.local_port;
     ctx->watcher_count = session.watcher_count;
-    for (int i = 0; i < 2; ++i) {
+    auto* prepared = reinterpret_cast<rt_wnet_state*>(out.state_base);
+    std::uint8_t masks[WNET_MAX_PEERS]{};
+    for (unsigned index = 0; index < session.peer_count; ++index) {
+        const auto& peer = session.peers[index];
+        auto& endpoint = prepared->endpoints[index];
+        endpoint.ip = peer.ip;
+        endpoint.port = peer.port;
+        masks[index] = peer.seats;
+        if (!TakeGameLink(peer.ip, peer.port, endpoint.link)) {
+            why = "the room has no key for the other player";
+            return false;
+        }
+    }
+    for (unsigned i = 0; i < session.watcher_count; ++i) {
         ctx->watcher_ips[i] = session.watcher_ips[i];
         ctx->watcher_ports[i] = session.watcher_ports[i];
-        if (i < session.watcher_count && !TakeGameLink(session.watcher_ips[i], session.watcher_ports[i], ctx->links[i + 1])) {
+        auto& endpoint = prepared->endpoints[session.peer_count + i];
+        endpoint.ip = session.watcher_ips[i];
+        endpoint.port = session.watcher_ports[i];
+        if (!TakeGameLink(endpoint.ip, endpoint.port, endpoint.link)) {
             why = "the room has no key for a watcher";
             return false;
         }
     }
 
-    auto* prepared = reinterpret_cast<rt_wnet_state*>(out.state_base);
-    if (!wnet_prepare_state(ctx, prepared, kTicksPerSec)) {
+    if (!wnet_prepare_state(ctx, prepared, kTicksPerSec) ||
+        (session.role == WNET_ROLE_HOST && !wnet_sync_set_peers(&prepared->sync, masks, session.peer_count))) {
         why = "the players or watchers do not fit this session";
         return false;
     }

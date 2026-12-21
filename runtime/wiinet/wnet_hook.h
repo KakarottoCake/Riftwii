@@ -62,8 +62,6 @@ struct rt_wnet_context {
     uint32_t local_start;       /* 0 for host, host_count for guest */
     uint32_t delay;             /* lockstep delay in frames */
     uint32_t max_batch;         /* max idle frames batched before send */
-    uint32_t peer_ip;           /* IPv4 address (host order, matching Dolphin/libogc) */
-    uint32_t peer_port;         /* UDP port (host order) */
     int32_t socket;             /* bound nonblocking UDP socket */
     int32_t net_fd;             /* /dev/net/ip/top fd */
     uint32_t kpad_status_bytes; /* 132, 176, 192, ... */
@@ -90,7 +88,6 @@ struct rt_wnet_context {
     uint32_t watcher_ips[WNET_MAX_WATCHERS];
     uint32_t watcher_ports[WNET_MAX_WATCHERS];
     uint32_t unified_bytes;
-    struct net_link links[1 + WNET_MAX_WATCHERS];
     uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
     uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
     uint32_t complete_speaker;            /* wnet_complete_speaker code address */
@@ -213,6 +210,12 @@ struct wnet_pre_clock {
     uint32_t reads;
 };
 
+struct wnet_endpoint {
+    uint32_t ip;
+    uint16_t port;
+    struct net_link link;
+};
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
     uint8_t tx_buf[WNET_MAX_PACKET_BYTES + 32]; /* tag, sequence and DMA alignment */
@@ -259,8 +262,6 @@ struct rt_wnet_state {
     uint32_t desync_peer[WNET_CKPT_WORDS];
     struct wnet_ckpt pending_local_ckpt;
     uint32_t has_pending_local_ckpt;
-    struct wnet_ckpt pending_peer_ckpt;
-    uint32_t has_pending_peer_ckpt;
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
@@ -309,12 +310,15 @@ struct rt_wnet_state {
      * still answer yes; this mask is not sent by a watcher. */
     uint32_t async_local;
     struct wnet_ckpt previous_local_ckpt;
-    struct wnet_ckpt next_peer_ckpt;
+    struct wnet_ckpt peer_ckpts[2][WNET_MAX_PEERS];
     /* The game's WPAD connect and extension callbacks for a guest's own
      * physical channels, saved when netplay mutes their native events. */
     uint32_t native_connect_cb[WNET_MAX_SEATS];
     uint32_t native_ext_cb[WNET_MAX_SEATS];
     uint32_t pending_music;
+    /* Playing links first, followed by the watchers. Keep their keys in
+     * the game's state allocation rather than in the code reservation. */
+    struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     /* Filled by the loader from the final disc file table. Keep this last. */
     uint32_t music_count;
     int16_t tempo_offset;
@@ -395,14 +399,23 @@ static inline int32_t wnet_probe_seat(const struct wnet_frame_slot* slot, uint32
 
 /* Two checkpoints can fall in the 64-frame input history. A retry for
  * the earlier one must neither evict the later one nor replace it. */
-static inline void wnet_receive_checkpoint(struct rt_wnet_state* state, const struct wnet_ckpt* checkpoint) {
+static inline struct wnet_ckpt* wnet_checkpoints(struct rt_wnet_state* state, uint32_t frame) {
+    return state->peer_ckpts[(frame / RT_WNET_CKPT_INTERVAL) & 1u];
+}
+
+static inline void wnet_receive_checkpoint(struct rt_wnet_state* state, unsigned peer,
+                                           const struct wnet_ckpt* checkpoint) {
     const uint32_t next = state->last_ckpt_frame + RT_WNET_CKPT_INTERVAL;
-    if (checkpoint->frame == next) {
-        state->pending_peer_ckpt = *checkpoint;
-        state->has_pending_peer_ckpt = 1u;
-    } else if (checkpoint->frame == next + RT_WNET_CKPT_INTERVAL) {
-        state->next_peer_ckpt = *checkpoint;
+    if (checkpoint->frame == next || checkpoint->frame == next + RT_WNET_CKPT_INTERVAL)
+        wnet_checkpoints(state, checkpoint->frame)[peer] = *checkpoint;
+}
+
+static inline int wnet_checkpoints_ready(struct rt_wnet_state* state, uint32_t frame) {
+    const struct wnet_ckpt* reports = wnet_checkpoints(state, frame);
+    for (unsigned peer = 0; peer < state->sync.peer_count; ++peer) {
+        if (reports[peer].frame != frame) return 0;
     }
+    return 1;
 }
 
 static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {

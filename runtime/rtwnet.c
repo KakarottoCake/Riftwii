@@ -778,11 +778,13 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
         if ((selected & (1u << seat)) != 0u) {
             if (sel_count == 0u) start = seat;
             sel[sel_count++] = (uint8_t)seat;
-            if (!is_watch) {
-                const uint32_t got = s->seat_recv[seat];
-                if (got == WNET_NO_FRAME) return 0u;
-                if (avail == WNET_NO_FRAME || got < avail) avail = got;
-            }
+        }
+        /* A relay's read word includes the recipient too. Wait for it
+         * before encoding, or a late arrival changes the delta baseline. */
+        if (!is_watch && ((selected & (1u << seat)) || (all_reads && seat < s->map.total_players))) {
+            const uint32_t got = s->seat_recv[seat];
+            if (got == WNET_NO_FRAME) return 0u;
+            if (avail == WNET_NO_FRAME || got < avail) avail = got;
         }
     }
     if (sel_count == 0u) return 0u;
