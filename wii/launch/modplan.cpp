@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <new>
 #include <set>
 
 #include "di.hpp"
@@ -454,67 +455,54 @@ static void apply_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, 
     }
 }
 
-bool preload_inline_pack(const std::vector<PackageSelection>& packages, Package& cached) {
-    // Bound the peak to the one parsed package the compiler normally holds.
-    if (packages.size() != 1) return false;
-    const std::string& path = packages.front().xml_sd_path;
-    if (path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(path).empty()) return false;
-    std::string text;
-    std::string error;
-    Package package;
-    if (!ReadWholeFile(path, text) || !parse_package(text, package, error, PackFolderOf(path)) ||
-        !inline_memory_only(package))
-        return false;
-    cached = std::move(package);
-    return true;
-}
-
 static bool gather_package(const PackageSelection& selection, const DiscProbe& probe, const Fst& fst,
                            WiiProvider& provider, std::vector<FilePatch>& files, std::vector<ShiftPatch>& shifts,
                            CompiledMod& mod, std::size_t& memory_bytes, std::string& error,
-                           Package* cached) {
+                           std::unique_ptr<Package>& cached) {
     const std::string& xml_sd_path = selection.xml_sd_path;
     // A pack on the USB drive is read through d2x (libogc's driver is
     // gone by now), and so are its files.
     const bool on_usb = OnUsb(xml_sd_path);
-    Package package;
-    if (cached) {
-        package = std::move(*cached);
-    } else {
-        std::string text;
-        if (on_usb) {
-            if (!ums::ReadText(xml_sd_path, text, error)) {
+    const std::string net_root = NetworkRootOf(xml_sd_path);
+    Plan plan;
+    {
+        Package parsed;
+        if (!cached) {
+            std::string text;
+            if (on_usb) {
+                if (!ums::ReadText(xml_sd_path, text, error)) {
+                    error = xml_sd_path + ": " + error;
+                    return false;
+                }
+            } else {
+                if (!ReadWholeFile(xml_sd_path, text)) {
+                    error = "cannot open " + xml_sd_path;
+                    return false;
+                }
+            }
+            if (!parse_package(text, parsed, error, PackFolderOf(xml_sd_path))) return false;
+        }
+        Package& package = cached ? *cached : parsed;
+        mod.inline_memory_pack = cached || (mod.xml_paths.size() == 1 && !on_usb && net_root.empty() &&
+                                            inline_memory_only(package));
+        mod.warnings.insert(mod.warnings.end(), package.warnings.begin(), package.warnings.end());
+        for (const auto& c : selection.choices) {
+            if (!select_choice(package, c.first, c.second, error)) {
                 error = xml_sd_path + ": " + error;
                 return false;
             }
-        } else {
-            if (!ReadWholeFile(xml_sd_path, text)) {
-                error = "cannot open " + xml_sd_path;
-                return false;
-            }
         }
-        if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;
+        const DiscIdentity disc = PackIdentity(probe);
+        PlanOptions allowed;
+        allowed.allow_filename_targets = true;
+        allowed.allow_folders = true;
+        allowed.allow_memory = true;
+        allowed.allow_savegames = true;
+        allowed.allow_dlc = true;
+        if (!plan_package(package, disc, allowed, plan, error)) return false;
     }
-    mod.inline_memory_pack = mod.xml_paths.size() == 1 && !on_usb &&
-                             NetworkRootOf(xml_sd_path).empty() && inline_memory_only(package);
-    mod.warnings.insert(mod.warnings.end(), package.warnings.begin(), package.warnings.end());
-    for (const auto& c : selection.choices) {
-        if (!select_choice(package, c.first, c.second, error)) {
-            error = xml_sd_path + ": " + error;
-            return false;
-        }
-    }
-    const DiscIdentity disc = PackIdentity(probe);
-    PlanOptions allowed;
-    allowed.allow_filename_targets = true;
-    allowed.allow_folders = true;
-    allowed.allow_memory = true;
-    allowed.allow_savegames = true;
-    allowed.allow_dlc = true;
-    Plan plan;
-    if (!plan_package(package, disc, allowed, plan, error)) return false;
+    cached.reset();
     // A network pack's files are in its cache folder, as on the PC.
-    const std::string net_root = NetworkRootOf(xml_sd_path);
     if (!net_root.empty()) RebasePlan(plan, net_root);
     if (on_usb) {
         // Its files are on the drive; a save folder stays on the card.
@@ -629,7 +617,8 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     // saw a valuefile as empty, so one selected thousands of times still
     // asked for gigabytes (FU-04), and each pack's plan counts only its own.
     // Never above kMaxPlanMemoryBytes, so the subtraction below cannot wrap.
-    for (MemoryPatch m : plan.memory) {
+    // Only the count is used below. Transfer the values without copying them.
+    for (MemoryPatch& m : plan.memory) {
         if (!m.valuefile.empty()) {
             std::unique_ptr<ByteSource> source;
             std::string open_error;
@@ -758,7 +747,8 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
 }
 
 bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const std::string& game_id,
-                           std::string& app, std::string& dropped) {
+                           std::string& app, std::string& dropped,
+                           std::unique_ptr<Package>* inline_pack) {
     app.clear();
     dropped.clear();
     DiscIdentity disc;
@@ -773,6 +763,13 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
         Package package;
         std::string error;
         if (!parse_package(xml, package, error, PackFolderOf(xml_sd_path))) return false;
+        // A pack with only inline memory values cannot replace main.dol.
+        // Keep the unselected package so the compiler still checks the real
+        // disc identity and choices. Leave file packs on the usual path.
+        if (inline_pack && packages.size() == 1 && inline_memory_only(package)) {
+            inline_pack->reset(new (std::nothrow) Package(std::move(package)));
+            return false;
+        }
         for (const auto& c : selection.choices) {
             if (!select_choice(package, c.first, c.second, error)) return false;
         }
@@ -807,7 +804,7 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
 
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
                       const OpenedPartition& partition, CompiledMod& out, std::string& error,
-                      Package* cached) {
+                      std::unique_ptr<Package> cached) {
     CompiledMod mod;
     const Fst& fst = partition.fst;
     // Network packs: what the chosen options need comes from the PC first.

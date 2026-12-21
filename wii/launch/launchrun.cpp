@@ -194,9 +194,10 @@ bool SetCtgpDefaults(const std::string& given_app, bool virtual_disc, std::strin
 // compile's table can only be checked after the probe that turns d2x's
 // emulation on.
 bool packages_need_sd(const std::vector<PackageChoices>& packages) {
-    std::vector<std::string> xml_paths;
-    for (const PackageChoices& p : packages) xml_paths.push_back(p.xml_sd_path);
-    return packs_need_sd(xml_paths);
+    for (const PackageChoices& p : packages) {
+        if (!riftwii::is_usb_path(p.xml_sd_path)) return true;
+    }
+    return false;
 }
 
 bool any_on_usb(const std::vector<PackageChoices>& packages) {
@@ -668,6 +669,10 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     DiscLightActivity discLight;
     // A GameCube game: RiftWii's own loader, its packs served past the image.
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), packages, error);
+    std::unique_ptr<Package> cached;
+    const bool can_cache = packages.size() == 1 && source.kind != LaunchSource::Kind::Disc &&
+                           source.game.format != UsbImageFormat::Rvz && save_mode != "nand" &&
+                           CurrentLaunchExtras().code_builds.empty();
     {
         // A pack that only swaps the game's executable for a Homebrew
         // Channel app (CTGP Revolution 1.03's channel): the app is started
@@ -678,7 +683,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
         // set up to serve that game as the disc (the reload into the cIOS
         // ends the hardware access; the app runs under the cIOS).
         std::string app, dropped;
-        bool stand_in = homebrew_app_stand_in(packages, game_id, app, dropped);
+        bool stand_in = homebrew_app_stand_in(packages, game_id, app, dropped, can_cache ? &cached : nullptr);
         if (!stand_in && game_id.compare(0, 3, "RMC") == 0 && ctgpr_pack_chosen(packages)) {
             // With the channel's boot.dol missing homebrew_app_stand_in does
             // not see CTGP-R's swap at all. The native launch does not read
@@ -844,15 +849,11 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     // Trilogy starts a second executable, losing the first one's save hooks.
     // Let d2x keep the SD save across that switch when the XML is the only
     // input. Compile the exact package checked here without reopening the card.
-    const bool builds = !CurrentLaunchExtras().code_builds.empty();
-    Package cached;
-    const bool preload = source.kind != LaunchSource::Kind::Disc && !s.own_saves_dir.empty() &&
-                         !s.own_saves_on_usb && !builds && preload_inline_pack(packages, cached);
-    s.sd_after_probe = builds || (!preload && packages_need_sd(packages));
-    if (preload) logf("Mods: the memory patches are already loaded. The pack needs no further SD reads.\n");
+    s.sd_after_probe = !CurrentLaunchExtras().code_builds.empty() || (!cached && packages_need_sd(packages));
+    if (cached) logf("Mods: the memory patches are loaded. The pack needs no further SD reads.\n");
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
-    if (!compile_packages(packages, s.probe, s.partition, mod, error, preload ? &cached : nullptr)) return false;
+    if (!compile_packages(packages, s.probe, s.partition, mod, error, std::move(cached))) return false;
     LogCompileNotes(mod);
     if (!mod.missing_inputs.empty()) {
         if (confirm_missing) {
