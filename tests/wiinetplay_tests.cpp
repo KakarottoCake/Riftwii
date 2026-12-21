@@ -636,6 +636,41 @@ void test_sampled_delay() {
     assert(wnet_check_due(60 + RT_WNET_CHECK_LAG, false) == 60);
 }
 
+void test_delay_vote() {
+    rt_wnet_state host{}, guest{};
+    wnet_seat_map map{};
+    assert(wnet_seat_map_init(&map, WNET_ROLE_HOST, 3, 1, 0));
+    wnet_sync_init(&host.sync, &map, 4, 1, 0);
+    assert(wnet_seat_map_init(&map, WNET_ROLE_GUEST, 3, 2, 1));
+    wnet_sync_init(&guest.sync, &map, 4, 1, 0);
+    wnet_seat_input inputs[WNET_MAX_SEATS]{};
+    inputs[0].hold = 7;
+    inputs[1].hold = 9;
+    assert(wnet_sync_record_local(&host.sync, 4, inputs, 3));
+    assert(wnet_sync_record_local(&guest.sync, 4, inputs, 5));
+    host.stats.quarter = 3;
+    host.last_local_ckpt.frame = 60;
+    wnet_vote_delay(&host);
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info info{};
+    const auto bytes = wnet_encode_packet(&host.sync, packet, sizeof(packet), &host.last_local_ckpt, 0);
+    assert(bytes && !wnet_checkpoints_ready(&guest, 60));
+    assert(wnet_decode_packet(&guest.sync, packet, bytes, &info));
+    wnet_receive_checkpoint(&guest, 0, &info.ckpt);
+    assert(wnet_checkpoints_ready(&guest, 60));
+    wnet_apply_delay(&guest, 60);
+    const auto* repeat = wnet_sync_get_slot(&guest.sync, 5);
+    assert(guest.sync.delay == 5 && repeat && repeat->local_reads == 5);
+    assert(repeat->seats[1].hold == 7 && repeat->seats[2].hold == 9);
+    guest.last_ckpt_frame = 60;
+    wnet_receive_checkpoint(&guest, 0, &info.ckpt);
+    assert(!wnet_checkpoints_ready(&guest, 120));
+    host.fixed_delay = 1;
+    host.stats.quarter += 10;
+    wnet_vote_delay(&host);
+    assert(!host.last_local_ckpt.raise);
+}
+
 void test_checkpoint_order() {
     rt_wnet_state state{};
     wnet_ckpt current{}, future{}, stale{};
@@ -1671,6 +1706,7 @@ int main() {
     test_extension_change();
     test_checkpoint_order();
     test_sampled_delay();
+    test_delay_vote();
     test_unified_samples();
     test_full_packets();
     test_late_packet();

@@ -342,6 +342,7 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
     const struct wnet_frame_slot* sl = wnet_sync_get_slot(&st->sync, frame);
     st->previous_local_ckpt = st->last_local_ckpt;
     wnet_build_checkpoint(c, st, frame, sl, &st->last_local_ckpt);
+    wnet_vote_delay(st);
     st->has_last_local_ckpt = 1u;
 }
 
@@ -713,7 +714,11 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     if (waited) wnet_note_wait(&st->stats, wnet_tb() - wait_start_tb, c->ticks_per_frame);
     if (!st->stopped && !st->desynced) {
         if (need_ckpt) wnet_capture_checkpoint(c, st, frame);
-        if (due) wnet_check_checkpoint(st, due);
+        if (due) {
+            wnet_check_checkpoint(st, due);
+            if (!st->desynced) wnet_apply_delay(st, due);
+            c->delay = st->sync.delay;
+        }
     }
 
     if (st->stopped || st->desynced) {

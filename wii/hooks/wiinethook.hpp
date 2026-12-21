@@ -37,6 +37,7 @@ struct WiinetSession {
     std::uint8_t local_count = 1;
     std::uint8_t local_start = 0;
     std::uint8_t delay = 9;
+    bool fixed_delay = false;
     std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;

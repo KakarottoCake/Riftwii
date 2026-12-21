@@ -270,8 +270,9 @@ struct rt_wnet_state {
     uint32_t desync_frame;
     uint32_t desync_local[WNET_CKPT_WORDS];
     uint32_t desync_peer[WNET_CKPT_WORDS];
-    struct wnet_ckpt pending_local_ckpt;
-    uint32_t has_pending_local_ckpt;
+    uint32_t last_quarter;
+    uint32_t guest_pressure;
+    uint32_t fixed_delay;
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
@@ -432,6 +433,37 @@ static inline int wnet_checkpoints_ready(struct rt_wnet_state* state, uint32_t f
         if (reports[peer].frame != frame) return 0;
     }
     return 1;
+}
+
+/* Freeze the vote once, so retransmissions cannot change the decision. Guest
+ * requests received at the comparison become votes for the next interval. */
+static inline void wnet_vote_delay(struct rt_wnet_state* state) {
+    const uint32_t waits = state->stats.quarter - state->last_quarter;
+    state->last_quarter = state->stats.quarter;
+    state->last_local_ckpt.raise = !state->fixed_delay && state->sync.delay < WNET_MAX_DELAY &&
+                                   (waits >= 3u || state->guest_pressure);
+    state->guest_pressure = 0u;
+}
+
+/* Called once, only after every report for this frame passed comparison.
+ * No guest can cross the gate without the host's explicit yes or no. */
+static inline void wnet_apply_delay(struct rt_wnet_state* state, uint32_t frame) {
+    struct wnet_sync* sync = &state->sync;
+    const struct wnet_ckpt* reports = wnet_checkpoints(state, frame);
+    uint32_t raise = reports[0].raise;
+    if (sync->map.role == WNET_ROLE_HOST) {
+        raise = state->last_local_ckpt.raise;
+        for (unsigned peer = 0; peer < sync->peer_count; ++peer) state->guest_pressure |= reports[peer].raise;
+    }
+    if (!raise || sync->delay >= WNET_MAX_DELAY || sync->map.role == WNET_ROLE_WATCH) return;
+    const uint32_t target = sync->latest_local_frame;
+    const struct wnet_frame_slot* last = wnet_sync_get_slot(sync, target);
+    if (!last || !last->local_ready) {
+        state->stopped = 1u;
+        return;
+    }
+    wnet_sync_record_local(sync, target + 1u, last->seats + sync->map.local_start, last->local_reads);
+    ++sync->delay;
 }
 
 static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {

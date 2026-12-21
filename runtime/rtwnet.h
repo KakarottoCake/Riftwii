@@ -49,6 +49,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_STOP 0x02u
 #define WNET_PKT_WATCH_ACK 0x04u
 #define WNET_PKT_SEAT_MASK 0x08u
+#define WNET_PKT_RAISE 0x10u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -163,6 +164,7 @@ struct wnet_ckpt {
     uint32_t frame;
     uint32_t digest;
     uint32_t words[WNET_CKPT_WORDS];
+    uint32_t raise; /* A request from a guest, a binding decision from the host. */
 };
 
 struct wnet_rx_info {

@@ -72,7 +72,7 @@ void require(bool ok) {
     }
 }
 
-void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
+void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false) {
     riftwii::WiinetConfig config;
     config.peer_count = count - 1;
     config.slack = slack;
@@ -107,6 +107,8 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
     const unsigned frames = minutes * 3600;
     std::vector<std::array<uint32_t, WNET_MAX_SEATS>> history(frames);
     std::vector<unsigned> visits(frames);
+    std::vector<unsigned> delays(frames);
+    unsigned dropped_votes = 0;
     unsigned finished = 0;
     while (finished < count * frames) {
         auto first = std::min_element(room.begin(), room.end(), [](const Console& left, const Console& right) {
@@ -126,8 +128,16 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
                 const auto size = wnet_encode_packet_peer(&sync, peer, bytes, sizeof(bytes),
                     state.last_local_ckpt.frame ? &state.last_local_ckpt : nullptr, 0);
                 if (!size) continue;
-                const double trip = paths[index * WNET_MAX_PEERS + peer].travel();
+                auto& path = paths[index * WNET_MAX_PEERS + peer];
+                if (change && frame >= 240) path.base = 80;
+                const double trip = path.travel();
                 ++machine.sent[peer];
+                // Lose every copy of the initial announcement to one guest
+                // through the switch, forcing it to wait for a retry.
+                if (change && !index && !peer && state.last_local_ckpt.raise && dropped_votes < 25) {
+                    ++dropped_votes;
+                    continue;
+                }
                 if (trip < 0) continue;
                 Console& target = room[index ? 0 : peer + 1];
                 target.inbox.push({now + trip, index ? index - 1 : 0, machine.sent[peer], {bytes, bytes + size}});
@@ -166,8 +176,20 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
             if (!machine.inbox.empty()) machine.next = std::min(machine.next, machine.inbox.top().arrival);
             continue;
         }
-        if (checkpoint) state.last_local_ckpt.frame = frame;
-        if (due) state.last_ckpt_frame = due;
+        if (wait > machine.period / 4) ++state.stats.quarter;
+        if (checkpoint) {
+            state.last_local_ckpt.frame = frame;
+            wnet_vote_delay(&state);
+        }
+        if (due) {
+            state.last_ckpt_frame = due;
+            wnet_apply_delay(&state, due);
+            require(!state.stopped);
+        }
+        if (frame < frames) {
+            if (visits[frame]) require(delays[frame] == sync.delay);
+            delays[frame] = sync.delay;
+        }
         const auto* slot = wnet_sync_get_slot(&sync, frame);
         for (unsigned seat = 0; frame < frames && seat < count; ++seat) {
             if (visits[frame]) require(history[frame][seat] == slot->seats[seat].hold);
@@ -196,8 +218,10 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
     }
     const double scale = 60000.0 / (count * std::max_element(room.begin(), room.end(),
         [](const Console& left, const Console& right) { return left.next < right.next; })->next);
-    std::printf("%s %u %s %u %.2f %.2f %.2f\n", base == 0 ? "wifi" : base == 99 ? "ocean" : "country",
-                count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay,
+    if (change) require(dropped_votes == 25 && delays.back() > delay);
+    const char* profile = change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
+    std::printf("%s %u %s %u->%u %.2f %.2f %.2f\n", profile,
+                count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay, delays.back(),
                 small * scale, missed * scale, retraces * scale);
 }
 }  // namespace
@@ -209,4 +233,5 @@ int main(int argc, char** argv) {
     for (unsigned base : {0u, 32u, 99u})
         for (unsigned count : {2u, 3u, 4u})
             for (unsigned slack : {2u, 4u, 8u}) simulate(count, base, slack, minutes);
+    for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 1, true);
 }

@@ -105,7 +105,7 @@ struct SetupPacket {
 void encode_setup(const SetupPacket& p, std::uint8_t buf[24]) {
     std::memset(buf, 0, 24);
     wnet_put_be32(buf + 0, WNET_MAGIC_SETUP);
-    buf[4] = 1;
+    buf[4] = 2;  // Both ends must honor the checkpoint delay decision.
     buf[5] = p.role;
     buf[6] = p.local_count;
     buf[7] = p.total_players;
@@ -119,7 +119,7 @@ void encode_setup(const SetupPacket& p, std::uint8_t buf[24]) {
 }
 
 bool decode_setup(const std::uint8_t* buf, std::size_t len, SetupPacket& p) {
-    if (len < 24 || wnet_be32(buf) != WNET_MAGIC_SETUP || buf[4] != 1) return false;
+    if (len < 24 || wnet_be32(buf) != WNET_MAGIC_SETUP || buf[4] != 2) return false;
     p.role = buf[5];
     p.local_count = buf[6];
     p.total_players = buf[7];
@@ -904,6 +904,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     out.local_count = cfg.local_count;
     out.local_start = local_start;
     out.delay = agreed_delay;
+    out.fixed_delay = cfg.role == WNET_ROLE_HOST && cfg.delay != 0;
     out.max_batch = agreed_batch;
     out.low_bw = (agreed_flags & RT_WNET_FLAG_LOW_BW) != 0;
     out.clock_sync = (agreed_flags & RT_WNET_FLAG_CLOCK) != 0;
@@ -1749,6 +1750,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
+    prepared->fixed_delay = session.fixed_delay;
     const auto open = stats_ios[0] ? stats_ios[0] : api.sync[kIpcOpen];
     const auto close = stats_ios[0] ? stats_ios[1] : api.sync[kIpcClose];
     const auto write = stats_ios[0] ? stats_ios[2] : api.sync[kIpcWrite];
