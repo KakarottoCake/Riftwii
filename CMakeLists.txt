@@ -724,6 +724,9 @@ if(BUILD_TESTING)
                 vendor-bearssl/src/symcipher/chacha20_ct.c vendor-bearssl/src/symcipher/poly1305_ctmul32.c
                 vendor-bearssl/src/ec/ec_c25519_m31.c vendor-bearssl/src/mac/hmac.c vendor-bearssl/src/codec/ccopy.c
                 vendor-bearssl/src/hash/sha2small.c vendor-bearssl/src/codec/dec32be.c vendor-bearssl/src/codec/enc32be.c)
+            # BearSSL's x86 shortcut (a 4-byte read at any address) is undefined
+            # behaviour to the sanitizers: its byte-by-byte code runs here.
+            target_compile_definitions(netcrypt_tests PRIVATE BR_LE_UNALIGNED=0 BR_BE_UNALIGNED=0)
         endif()
         if(suite STREQUAL "netplayconfig")
             target_include_directories(${suite}_tests PRIVATE runtime)
