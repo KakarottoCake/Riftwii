@@ -141,6 +141,12 @@ void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t 
 bool PortMap::http(const std::string& action, std::string& response, int& status) {
     status = 0;
     response.clear();
+    // At most 32 KiB from the router: its description and SOAP answers are a
+    // few KiB. Room for the answer comes first, so a request that changes the
+    // router is never sent when its answer couldn't be read.
+    constexpr std::size_t limit = 32768;
+    std::vector<std::uint8_t> raw;
+    if (!try_resize(raw, limit)) return false;
     SocketTransport connection;
     std::string error;
     if (!connection.connect({gateway_, endpoint_.port}, 1200, error)) return false;
@@ -149,12 +155,9 @@ bool PortMap::http(const std::string& action, std::string& response, int& status
     request += endpoint_.path + " HTTP/1.1\r\nHost: " + gcrouter::address(gateway_) + ":" +
                std::to_string(endpoint_.port) + "\r\nConnection: close\r\n";
     request += action.empty() ? "\r\n" : action;
-    // At most 32 KiB from the router: its description and SOAP answers are a
-    // few KiB. The answer is framed by the shared HTTP parser, so a chunked
-    // body is decoded and one cut short is a failure (CodeRabbit on #798).
-    constexpr std::size_t limit = 32768;
-    std::vector<std::uint8_t> raw;
-    if (!connection.send(request.data(), request.size()) || !try_resize(raw, limit)) return false;
+    // The answer is framed by the shared HTTP parser, so a chunked body is
+    // decoded and one cut short is a failure (CodeRabbit on #798).
+    if (!connection.send(request.data(), request.size())) return false;
     std::size_t used = 0;
     HttpReadState reading;
     const auto start = gettime();
@@ -200,12 +203,16 @@ bool PortMap::try_upnp(PortMapResult& result) {
     int status = 0;
     if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) {
         // The answer was lost, but the router may have opened the port: ask.
-        // RiftWii's own rule there means it did, so it's used, and closed
-        // like any other instead of staying open for its whole lease.
-        if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status) ||
-            !gcrouter::mapping_still_ours(status, response, local_, port_)) return false;
-        result.upnp_outcome = gcrouter::AddOutcome::Added;
+        // RiftWii's own rule there is used, and closed like any other instead
+        // of staying open for its whole lease. With no answer to that either,
+        // the rule counts as made here: close() looks again and removes it
+        // only if it's RiftWii's.
+        const bool answered =
+            http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status);
+        if (answered && !gcrouter::mapping_still_ours(status, response, local_, port_)) return false;
         upnp_ownership_ = gcrouter::MappingOwnership::Created;
+        if (!answered) return false;
+        result.upnp_outcome = gcrouter::AddOutcome::Added;
         return true;
     }
     unsigned code = 0;
@@ -295,6 +302,9 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
     const bool pmp_ok = !upnp && pmp(false, result);
     result.mapped = upnp || pmp_ok;
     result.used_upnp = upnp;
+    // Callers only close a port that opened, so one the router may have
+    // opened without saying so is closed here.
+    if (!result.mapped) close();
     return result;
 }
 
