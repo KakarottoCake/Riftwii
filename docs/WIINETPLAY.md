@@ -69,7 +69,18 @@ inputs and disc counts, not the game's screen or state.
 
 ## Design overview
 
-Wii netplay mirrors RiftWii's GameCube lockstep architecture (`docs/NETPLAY.md`): both consoles run the exact same game program in lockstep, exchange quantized controller inputs each frame over UDP (`/dev/net/ip/top`), never predict or roll back, stall cleanly on packet loss, hold asynchronous disc completions until the agreed frame, and stop both consoles with a mismatch report if periodic state checkpoints diverge.
+Wii netplay links two playing consoles, with up to four controllers between
+them and up to two more consoles watching. The players run the same game,
+exchange controller inputs over UDP (`/dev/net/ip/top`) and wait for each
+other's inputs and disc reads rather than predicting or rolling back.
+
+Where the game's `OSReturnToMenu` can be hooked, leaving sends a best-effort
+STOP before the game shuts down. A STOP, a 15-second peer timeout or a
+checkpoint mismatch ends shared play, not the game. Netplay releases held
+reads and hands control back to the game's own clock and physical remotes.
+Remote 1 on a guest is therefore back on channel 1, not its old online seat.
+The game may ask for disconnected controllers. A mismatch still records the
+two checkpoints, but the picture no longer freezes for inspection.
 
 ### 1. In-game blob (`runtime/wiinet/`, prefix `wnet_`)
 

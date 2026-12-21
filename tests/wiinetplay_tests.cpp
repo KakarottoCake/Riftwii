@@ -1047,7 +1047,10 @@ void test_probe_before_kpad() {
     // connected seats, so a watch-only console does not stop at a
     // disconnected physical probe before the gate can start.
     rt_wnet_state state{};
-    wnet_seed_startup_slot(&state.cur_slot, 3u);
+    rt_wnet_context context{};
+    context.role = WNET_ROLE_WATCH;
+    context.total_players = 3;
+    assert(wnet_prepare_state(&context, &state, 60750000u));
     for (int32_t chan = 0; chan < 3; ++chan) {
         uint32_t type = 99;
         assert(wnet_probe_seat(&state.cur_slot, 3u, chan, &type) == 0);
@@ -1055,6 +1058,42 @@ void test_probe_before_kpad() {
     }
     assert(wnet_probe_seat(&state.cur_slot, 3u, 3, nullptr) == -1);
     assert(wnet_probe_seat(&state.cur_slot, 3u, -1, nullptr) == -1);
+}
+
+void test_stop_session() {
+    rt_wnet_context host{};
+    host.role = WNET_ROLE_HOST;
+    host.flags = RT_WNET_FLAG_ACTIVE | RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD;
+    host.total_players = 3;
+    host.local_count = 2;
+    host.delay = 6;
+    host.watcher_count = 1;
+    host.watcher_ports[0] = 53792;
+    rt_wnet_state state{};
+    assert(wnet_prepare_state(&host, &state, 60750000u));
+    assert(state.initialized && state.net_done && !state.gate_started);
+    assert(state.watchers[0].active && state.watchers[0].ack_frame == 5);
+    assert(state.watchers[0].port == 53792 && !state.watchers[1].active);
+    assert(wnet_sync_frame_ready(&state.sync, 5));
+    state.gate_started = 1;
+    state.di_slots[0].state = 1;
+    state.di_slots[1].state = 2;
+    assert(wnet_sync_record_local(&state.sync, 6, state.cur_slot.seats, 0));
+    assert(wnet_disable_sync(&host, &state));
+    assert(!host.flags && state.stopped && !state.gate_started);
+    assert(state.di_slots[0].state == 1 && state.di_slots[1].state == 2);
+    assert(!wnet_disable_sync(&host, &state));
+
+    // The last frame can still carry STOP after local gating is disabled.
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    const size_t bytes = wnet_encode_packet(&state.sync, packet, sizeof(packet), nullptr, 1);
+    wnet_seat_map guest{};
+    assert(wnet_seat_map_init(&guest, WNET_ROLE_GUEST, 3, 1, 2));
+    wnet_sync receiver{};
+    wnet_sync_init(&receiver, &guest, 6, 1, 0);
+    wnet_rx_info received{};
+    assert(wnet_decode_packet(&receiver, packet, bytes, &received));
+    assert(received.stop_requested);
 }
 
 void test_packet_peer_range() {
@@ -1202,6 +1241,7 @@ int main() {
     test_peer_endpoints();
     test_speaker_callback_slots();
     test_packet_peer_range();
+    test_stop_session();
     test_probe_before_kpad();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;

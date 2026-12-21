@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 1u
+#define RT_WNET_VERSION 2u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -45,6 +45,7 @@ struct rt_wnet_header {
     uint32_t hook_sendstream, replay_sendstream, continue_sendstream;
     uint32_t hook_canstream, replay_canstream, continue_canstream;
     uint32_t hook_spkenabled, replay_spkenabled, continue_spkenabled;
+    uint32_t hook_leave, replay_leave, continue_leave;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -227,7 +228,7 @@ struct rt_wnet_state {
 
     uint32_t initialized;
     uint32_t gate_started;
-    uint32_t stopped;
+    volatile uint32_t stopped;
     uint32_t desynced;
     uint32_t cur_frame;
     uint32_t main_thread;
@@ -290,8 +291,8 @@ struct rt_wnet_state {
     uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
     uint32_t spin_last_frame;  /* the frame of the latest one */
     uint32_t wnet_thread;      /* the thread in_wnet belongs to (its clock reads are netplay's own) */
-    /* Clock reads before the first update, one count per thread (kept
-     * through wnet_init_state): each read moves that thread's clock one fixed
+    /* Clock reads before the first update, one count per thread:
+     * each read moves that thread's clock one fixed
      * step, so how the threads take turns can't change what any of them
      * sees. After the first update only background threads keep stepping
      * per read; the game thread follows the agreed updates. */
@@ -321,6 +322,16 @@ struct rt_wnet_state {
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
 };
 
+/* Called with interrupts off. Keep the state pointer valid for callbacks
+ * that IOS still owns, but never wait for another shared update. */
+static inline int wnet_disable_sync(struct rt_wnet_context* context, struct rt_wnet_state* state) {
+    if (!(context->flags & RT_WNET_FLAG_ACTIVE)) return 0;
+    context->flags = 0u;
+    state->stopped = 1u;
+    state->gate_started = 0u;
+    return 1;
+}
+
 /* The virtual seats before the first controller sweep: every seat the
  * session owns starts connected in the neutral rest pose, the same frame
  * 0 the first KPADRead would show. A game that polls WPADProbe before
@@ -339,6 +350,35 @@ static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t
             in->wpad_err = -1;
         }
     }
+}
+
+/* Seed the cleared state before handoff so the game doesn't need to
+ * carry the one-time setup code in its 24 KiB. */
+static inline int wnet_prepare_state(const struct rt_wnet_context* context, struct rt_wnet_state* state,
+                                     uint32_t ticks_per_sec) {
+    struct wnet_seat_map map;
+    if (!wnet_seat_map_init(&map, context->role, context->total_players, context->local_count,
+                            context->local_start) || context->watcher_count > WNET_MAX_WATCHERS) return 0;
+    const uint32_t flags = (context->flags & RT_WNET_FLAG_LOW_BW) ? WNET_FLAG_LOW_BW : 0u;
+    wnet_sync_init(&state->sync, &map, context->delay, context->max_batch, flags);
+    wnet_seed_startup_slot(&state->cur_slot, context->total_players);
+    for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
+        state->prev_seats[seat].dev_type = WNET_DEV_NONE;
+        state->prev_seats[seat].wpad_err = -1;
+    }
+    const uint32_t seed = context->delay ? context->delay - 1u : WNET_NO_FRAME;
+    for (uint32_t index = 0; index < context->watcher_count; ++index) {
+        struct wnet_watch_peer* watcher = &state->watchers[index];
+        watcher->ip = context->watcher_ips[index];
+        watcher->port = (uint16_t)context->watcher_ports[index];
+        watcher->active = 1u;
+        watcher->ack_frame = seed;
+        watcher->last_sent_frame = seed;
+    }
+    state->ticks_per_sec = ticks_per_sec;
+    state->net_done = 1u;
+    state->initialized = 1u;
+    return 1;
 }
 
 static inline int32_t wnet_probe_seat(const struct wnet_frame_slot* slot, uint32_t total_players, int32_t chan,

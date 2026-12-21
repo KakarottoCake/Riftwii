@@ -1019,7 +1019,10 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
     if (s->map.total_players < 2u || s->map.total_players > WNET_MAX_SEATS) return 0u;
 
     base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
-    if (base > agreed_frame && !stop_flag) return 0u;
+    /* A departing host may be waiting for a frame that never arrived.
+     * Send a header-only stop rather than trying to encode missing input. */
+    if (stop_flag) base = agreed_frame + 1u;
+    else if (base > agreed_frame) return 0u;
 
     at = wnet_encode_common(s, base, agreed_frame, out, cap, ckpt, 2u | (stop_flag ? 1u : 0u));
     if (at == 0u) {

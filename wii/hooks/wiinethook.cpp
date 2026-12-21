@@ -1504,6 +1504,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
     out.os_sleep_thread = wsyms.os_sleep_thread;
     out.sc_find = wsyms.sc_find_byte_array;
+    std::string menu_error;
+    if (!find_os_return_to_menu(text, all, out.return_to_menu, menu_error)) {
+        logf("Wii netplay: leaving cannot notify the other console because %s.\n", menu_error.c_str());
+    }
     if (out.sc_find == 0) {
         logf("Wii netplay: the game's console nickname lookup was not found, so a game that reads the owner "
              "nickname may still split.\n");
@@ -1564,10 +1568,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.new_arena2_lo = placement.mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
-    // The in-game code sets its state up only while `initialized` reads 0.
-    // MEM2 there can still hold RiftWii's own start-up bytes (Excite Truck's
-    // state at 0x90000ba0 did), which left netplay off: each Wii played on
-    // its own Wii Remote (grantendo on #799).
+    // MEM2 can still hold RiftWii's start-up bytes (Excite Truck, #799).
     std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
     if (share_beat) {
         const MusicBeatSite beat = find_music_beat(text);
@@ -1577,7 +1578,6 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         state->beat_offset = beat.beat_offset;
         if (!beat.store) logf("Wii netplay: the music beat stays local because no unique update matched.\n");
     }
-    DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     std::memcpy(reinterpret_cast<void*>(out.code_base), riftwii_wnet_bin, h.size);
     rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_WNET_CONTEXT_MAGIC) {
@@ -1644,6 +1644,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         }
     }
 
+    auto* prepared = reinterpret_cast<rt_wnet_state*>(out.state_base);
+    if (!wnet_prepare_state(ctx, prepared, kTicksPerSec)) {
+        why = "the players or watchers do not fit this session";
+        return false;
+    }
+    DCFlushRange(prepared, out.state_bytes);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
@@ -1696,6 +1702,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          false, false, 0, 1},
         {hook.beat_store, h.hook_beat, h.replay_beat, h.continue_beat, "music beat", false, false, false, false, false,
          0, 1},
+        {hook.return_to_menu, h.hook_leave, h.replay_leave, h.continue_leave, "OSReturnToMenu", false, false,
+         false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
          false, false, false, true, 0, 1},

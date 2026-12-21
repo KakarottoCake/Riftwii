@@ -5,7 +5,7 @@
     .section .text.wnet_entry, "ax", @progbits
     .globl _wnet_blob_start
 _wnet_blob_start:
-    .long 0x52574E54, 1, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long 0x52574E54, 2, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
@@ -22,9 +22,24 @@ _wnet_blob_start:
     .long wnet_hook_sendstream - _wnet_blob_start, wnet_replay_sendstream - _wnet_blob_start, wnet_continue_sendstream - _wnet_blob_start
     .long wnet_hook_canstream - _wnet_blob_start, wnet_replay_canstream - _wnet_blob_start, wnet_continue_canstream - _wnet_blob_start
     .long wnet_hook_spkenabled - _wnet_blob_start, wnet_replay_spkenabled - _wnet_blob_start, wnet_continue_spkenabled - _wnet_blob_start
+    .long wnet_hook_leave - _wnet_blob_start, wnet_replay_leave - _wnet_blob_start, wnet_continue_leave - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .long wnet_complete_speaker - _wnet_blob_start
+
+/* OSReturnToMenu(void): stop before the SDK dismantles its services. */
+wnet_hook_leave:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, wnet_context_data - 1b
+    bl wnet_on_leave
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+    b wnet_replay_leave
 
 /* s32 KPADRead(chan, status, count, [err, takes_error]):
  * Calls wnet_on_kpad(ctx, chan, status, count, err, caller_lr) directly. */
@@ -453,6 +468,7 @@ wnet_hook_beat:
     WNET_REPLAY sendstream
     WNET_REPLAY canstream
     WNET_REPLAY spkenabled
+    WNET_REPLAY leave
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

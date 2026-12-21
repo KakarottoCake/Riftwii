@@ -198,6 +198,12 @@ void test_watch_packet_codec() {
     assert(stop_n == 16u);
     assert(wnet_decode_watch_packet(&watch, pkt, stop_n, &rx));
     assert(rx.stop_requested == 1u);
+
+    // The host lost its guest before frame 44 could be agreed.
+    const size_t interrupted = wnet_encode_watch_packet(&host, &wp, 44u, pkt, sizeof(pkt), nullptr, 1);
+    assert(interrupted == 16u);
+    assert(wnet_decode_watch_packet(&watch, pkt, interrupted, &rx));
+    assert(rx.stop_requested && watch.remote_recv_frame == 43u);
 }
 
 void test_watch_loss_resend_and_drop() {
