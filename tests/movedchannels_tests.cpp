@@ -255,6 +255,9 @@ void test_staging_notes_card_copies() {
     if (noted.size() == 2) {
         CHECK(noted[0].path == first_path);
         CHECK(noted[0].console_id == 1);
+        CHECK(noted[0].key_check == content_key_check(kKey));
+        CHECK(noted[0].index == 0);
+        CHECK(noted[1].index == 1);
         CHECK(noted[0].offset == card_content_offset(0));
         CHECK(noted[0].stored == 16);
         CHECK(noted[1].path == second_path);
@@ -304,6 +307,29 @@ void test_notes_that_do_not_fit() {
     stage_both();
     std::string notes = read_file(kNotes);
     notes[notes.size() - 2] = notes[notes.size() - 2] == '0' ? '1' : '0';  // the second note's hash
+    write_file(kNotes, notes);
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+
+    // Another key for the same console (a keys.bin replaced since): the
+    // note was made with the first key, so it does not count, and the full
+    // check with this key fails and keeps both copies.
+    stage_both();
+    have_key = false;
+    std::string keys(0x400, '\0');
+    keys[0x100 + 0x24 + 3] = 1;     // console 1, as the card file says
+    keys[0x100 + 0x68] = 2;         // but not the key that wrote it
+    write_file("sd:/keys.bin", keys);
+    UnstageMovedChannels();
+    CHECK(deleted.empty());
+    CHECK(logged("0 card copy(ies) confirmed by staging's note, 2 read back in full"));
+    have_key = true;
+
+    // A note for another index (where decrypting starts) does not count.
+    stage_both();
+    notes = read_file(kNotes);
+    notes[first_path.size() + 1 + 2 * 9 + 7] = '5';  // the first note's index
     write_file(kNotes, notes);
     UnstageMovedChannels();
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));

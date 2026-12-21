@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/contentbin.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/wiicrypt.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -205,12 +206,22 @@ bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t
     return true;
 }
 
-// The note's fields after the path, each after one space: console,
-// offset, stored size and CRC-32 in eight hex digits, then the hash's 40.
+// The note's fields after the path, each after one space: console, key
+// check, index, offset, stored size and CRC-32 in eight hex digits, then
+// the hash's 40.
 constexpr int kWordDigits = 8;
-constexpr std::size_t kNoteTailBytes = 4 * (1 + kWordDigits) + 1 + 2 * sizeof(Sha1Digest);
+constexpr std::size_t kNoteWords = 6;
+constexpr std::size_t kNoteTailBytes = kNoteWords * (1 + kWordDigits) + 1 + 2 * sizeof(Sha1Digest);
+static_assert(45 + kNoteTailBytes == kStagedCardCheckBytes, "a note's line is its path and these fields");
 
 }  // namespace
+
+std::uint32_t content_key_check(const std::uint8_t key[16]) {
+    const std::uint8_t zeros[16] = {};
+    std::uint8_t block[16];
+    Aes128(key).encrypt_block(zeros, block);
+    return be32(block);
+}
 
 std::string format_staged_card_check(const StagedCardCheck& check) {
     std::uint64_t title_id = 0;
@@ -218,7 +229,8 @@ std::string format_staged_card_check(const StagedCardCheck& check) {
     if (!parse_staged_content_path(check.path, title_id, content_id)) return "";
     if (check.offset > 0xFFFFFFFFu || check.stored > 0xFFFFFFFFu) return "";
     std::string line = check.path;
-    for (const std::uint64_t word : {std::uint64_t(check.console_id), check.offset, check.stored,
+    for (const std::uint64_t word : {std::uint64_t(check.console_id), std::uint64_t(check.key_check),
+                                     std::uint64_t(check.index), check.offset, check.stored,
                                      std::uint64_t(check.crc32)}) {
         line += ' ';
         append_hex(line, word, kWordDigits);
@@ -236,7 +248,7 @@ bool parse_staged_card_check(const std::string& line, StagedCardCheck& out) {
     std::uint64_t title_id = 0;
     std::uint32_t content_id = 0;
     if (!parse_staged_content_path(check.path, title_id, content_id)) return false;
-    std::uint64_t words[4] = {};
+    std::uint64_t words[kNoteWords] = {};
     std::size_t at = path_bytes;
     for (std::uint64_t& word : words) {
         if (line[at] != ' ' || !read_hex(line, at + 1, kWordDigits, word)) return false;
@@ -250,10 +262,13 @@ bool parse_staged_card_check(const std::string& line, StagedCardCheck& out) {
         byte = static_cast<std::uint8_t>(value);
         at += 2;
     }
+    if (words[2] > 0xFFFF) return false;
     check.console_id = static_cast<std::uint32_t>(words[0]);
-    check.offset = words[1];
-    check.stored = words[2];
-    check.crc32 = static_cast<std::uint32_t>(words[3]);
+    check.key_check = static_cast<std::uint32_t>(words[1]);
+    check.index = static_cast<std::uint16_t>(words[2]);
+    check.offset = words[3];
+    check.stored = words[4];
+    check.crc32 = static_cast<std::uint32_t>(words[5]);
     out = check;
     return true;
 }

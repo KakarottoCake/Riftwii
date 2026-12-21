@@ -105,20 +105,34 @@ bool content_bin_matches_tmd(const TmdContents& moved, const TmdContents& instal
 bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id, std::uint32_t& content_id);
 
 // What staging notes about the card's copy of a content it copied to the
-// Wii and checked against the TMD's hash: where the content's encrypted
-// bytes lie in the content.bin, the console that wrote the file, the
-// content's hash, and a CRC-32 of those encrypted bytes as they were read
-// for that copy. At the next start, the same bytes in the same place with
-// the same CRC-32 are the bytes that were checked, so the card's copy is
-// known good without decrypting and hashing it all again. A note that does
-// not match in every part sends cleanup back to that full check.
+// Wii and checked against the TMD's hash: what that check depended on (the
+// console that wrote the file, the key that decrypted it, the content's
+// index, which starts its decryption, and its hash), where its encrypted
+// bytes lie in the content.bin, and a CRC-32 of those bytes as they were
+// read for that copy. At the next start, the same bytes in the same place
+// with the same CRC-32, under the same key, index and hash, are the bytes
+// that were checked, so the card's copy is known good without decrypting
+// and hashing it all again. A note that does not match in every part sends
+// cleanup back to that full check.
 struct StagedCardCheck {
     std::string path;  // the copy on the Wii, as parse_staged_content_path takes it
     std::uint32_t console_id = 0;
+    // The key's check value (content_key_check): which key, not the key.
+    std::uint32_t key_check = 0;
+    std::uint16_t index = 0;
     std::uint64_t offset = 0, stored = 0;
     std::uint32_t crc32 = 0;
     Sha1Digest sha1{};
 };
+
+// A key's check value: the first four bytes of a zero block encrypted
+// with it, big-endian. It tells two keys apart without giving either away,
+// so a note can say which key decrypted a content without the key leaving
+// memory.
+std::uint32_t content_key_check(const std::uint8_t key[16]);
+
+// The length of a note's line, without its newline.
+constexpr std::size_t kStagedCardCheckBytes = 140;
 
 // One line of the notes file, without its newline; empty when a field does
 // not fit (an offset past 4 GiB, a path staging never writes).
