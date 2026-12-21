@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <memory>
 #include <new>
 
@@ -233,36 +232,64 @@ bool append_card_check(const StagedCardCheck& check) {
     return ok && closed;
 }
 
-// Staging's notes, the last one for each path. Left empty when the file
-// is missing, too big or unreadable: cleanup then reads every copy back.
-void read_card_checks(std::map<std::string, StagedCardCheck>& out) {
+bool path_before(const StagedCardCheck& a, const StagedCardCheck& b) { return a.path < b.path; }
+
+// Staging's notes, sorted by path, the last one for each path. Left empty
+// when the file is missing, too big or unreadable, or there is no memory
+// for it: cleanup then reads every copy back.
+void read_card_checks(std::vector<StagedCardCheck>& out) {
+    out.clear();
     FILE* notes = std::fopen(kStagedChecks, "rb");
     if (!notes) return;
     const bool sought = std::fseek(notes, 0, SEEK_END) == 0;
     const long size = sought ? std::ftell(notes) : -1;
-    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0) {
+    // A note's line is 123 bytes with its newline; room is asked for first,
+    // as its count comes from the card.
+    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0 ||
+        !try_reserve(out, static_cast<std::size_t>(size) / 123 + 1)) {
         std::fclose(notes);
         return;
     }
     char line[192];
-    while (std::fgets(line, sizeof line, notes)) {
+    while (std::fgets(line, sizeof line, notes) && out.size() < out.capacity()) {
         std::string text = line;
         while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
         StagedCardCheck check;
-        if (parse_staged_card_check(text, check)) out[check.path] = check;
+        if (parse_staged_card_check(text, check)) out.push_back(check);
     }
-    if (std::ferror(notes)) out.clear();
+    const bool read = std::ferror(notes) == 0;
     std::fclose(notes);
+    if (!read) {
+        out.clear();
+        return;
+    }
+    // A path noted again (copied again at a later start) goes by its
+    // latest note: the stable sort keeps file order within a path.
+    std::stable_sort(out.begin(), out.end(), path_before);
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const bool last_of_path = i + 1 == out.size() || out[i + 1].path != out[i].path;
+        if (last_of_path) out[kept++] = out[i];
+    }
+    out.resize(kept);
+}
+
+// The note for `path` among sorted notes, or nullptr.
+const StagedCardCheck* find_card_check(const std::vector<StagedCardCheck>& checks, const std::string& path) {
+    StagedCardCheck key;
+    key.path = path;
+    const auto at = std::lower_bound(checks.begin(), checks.end(), key, path_before);
+    return at != checks.end() && at->path == path ? &*at : nullptr;
 }
 
 // Keeps the notes of the copies still on the Wii, and drops the rest. A
 // write cut short only loses notes, which costs full reads next time.
-void rewrite_card_checks(const std::map<std::string, StagedCardCheck>& checks, const std::vector<std::string>& left) {
+void rewrite_card_checks(const std::vector<StagedCardCheck>& checks, const std::vector<std::string>& left) {
     std::string text;
     for (const std::string& path : left) {
-        const auto note = checks.find(path);
-        if (note == checks.end()) continue;
-        const std::string line = format_staged_card_check(note->second);
+        const StagedCardCheck* note = find_card_check(checks, path);
+        if (note == nullptr) continue;
+        const std::string line = format_staged_card_check(*note);
         if (!line.empty()) text += line + "\n";
     }
     if (text.empty()) {
@@ -745,11 +772,13 @@ void UnstageMovedChannels() {
     if (!permissions.IsOpen()) {
         logf("Wii channels: removing the SD card channels' copies without the NAND permission check opened\n");
     }
-    std::map<std::string, StagedCardCheck> checks;
+    std::vector<StagedCardCheck> checks;
     read_card_checks(checks);
+    unsigned noted = 0;
+    for (const std::string& path : paths) noted += find_card_check(checks, path) != nullptr ? 1 : 0;
     // With the last line below, the log's times show how long this took.
-    logf("Wii channels: checking %u content file(s) copied to the Wii for SD card channels last time (%u noted)\n",
-         static_cast<unsigned>(paths.size()), static_cast<unsigned>(checks.size()));
+    logf("Wii channels: checking %u content file(s) copied to the Wii for SD card channels last time (%u with "
+         "staging's note)\n", static_cast<unsigned>(paths.size()), noted);
     unsigned removed = 0, kept = 0, by_note = 0, read_in_full = 0;
     std::vector<std::string> left;
     // The content.bin of the title the last paths were under, opened once.
@@ -804,8 +833,8 @@ void UnstageMovedChannels() {
         // note shows that cheaply while the card's bytes are still the ones
         // it checked (no decrypting or hashing); otherwise, or with no
         // note, they are read back, decrypted and hashed in full.
-        const auto note = checks.find(path);
-        bool card_whole = note != checks.end() && moved->still_matches(content_id, note->second);
+        const StagedCardCheck* note = find_card_check(checks, path);
+        bool card_whole = note != nullptr && moved->still_matches(content_id, *note);
         if (card_whole) {
             ++by_note;
         } else {

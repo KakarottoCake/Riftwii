@@ -261,6 +261,7 @@ void test_staging_notes_card_copies() {
     }
     UnstageMovedChannels();
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("(2 with staging's note)"));
     CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
     CHECK(!fs::exists(kList));
     CHECK(!fs::exists(kNotes));
@@ -308,6 +309,24 @@ void test_notes_that_do_not_fit() {
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
     CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
 
+    // Two notes for one path: the later one, from the later copy, decides.
+    stage_both();
+    notes = read_file(kNotes);
+    const std::string first_note = notes.substr(0, notes.find('\n') + 1);
+    std::string stale = first_note;
+    stale[stale.size() - 2] = stale[stale.size() - 2] == '0' ? '1' : '0';
+    write_file(kNotes, stale + notes);
+    UnstageMovedChannels();
+    CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
+    write_file(kList, first_path + "\n");
+    write_file(kNotes, first_note + stale);
+    nand_files[first_path] = plain[0];
+    deleted.clear();
+    log_lines.clear();
+    UnstageMovedChannels();
+    CHECK(deleted == std::vector<std::string>{first_path});
+    CHECK(logged("0 card copy(ies) confirmed by staging's note, 1 read back in full"));
+
     stage_both();
     write_file(kNotes, "not a note\n");
     UnstageMovedChannels();
@@ -327,6 +346,36 @@ void test_notes_that_do_not_fit() {
     UnstageMovedChannels();
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
     CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
+}
+
+void test_no_note_without_a_check() {
+    // A card copy that fails its hash check while staging gets no note.
+    reset_files();
+    make_card_file(true, true);
+    create_ok = true;
+    std::string error;
+    CHECK(!stage_moved_channel(kTitle, {}, error));
+    CHECK(error.find("does not match its hash") != std::string::npos);
+    CHECK(!fs::exists(kNotes) || read_file(kNotes).empty());
+
+    // A full notes file takes no more: staging says so, and the next start
+    // reads both copies back in full.
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    std::string full;
+    while (full.size() < 64 * 1024 - 100) full += std::string(99, 'x') + "\n";
+    write_file(kNotes, full);
+    CHECK(stage_moved_channel(kTitle, {}, error));
+    CHECK(read_file(kNotes) == full);
+    CHECK(logged("no note was kept for " + first_path));
+    deleted.clear();
+    log_lines.clear();
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("(0 with staging's note)"));
+    CHECK(logged("0 card copy(ies) confirmed by staging's note, 2 read back in full"));
+    CHECK(!fs::exists(kNotes));
 }
 
 void test_staging_checks_nand_files() {
@@ -606,6 +655,7 @@ int main() {
     test_staging_notes_card_copies();
     test_card_damaged_after_staging();
     test_notes_that_do_not_fit();
+    test_no_note_without_a_check();
     test_staging_checks_nand_files();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();
