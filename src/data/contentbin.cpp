@@ -207,8 +207,8 @@ bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t
 }
 
 // The note's fields after the path, each after one space: console, key
-// check, index, offset, stored size and CRC-32 in eight hex digits, then
-// the hash's 40.
+// check, index, offset, size and CRC-32 in eight hex digits, then the
+// hash's 40.
 constexpr int kWordDigits = 8;
 constexpr std::size_t kNoteWords = 6;
 constexpr std::size_t kNoteTailBytes = kNoteWords * (1 + kWordDigits) + 1 + 2 * sizeof(Sha1Digest);
@@ -227,10 +227,10 @@ std::string format_staged_card_check(const StagedCardCheck& check) {
     std::uint64_t title_id = 0;
     std::uint32_t content_id = 0;
     if (!parse_staged_content_path(check.path, title_id, content_id)) return "";
-    if (check.offset > 0xFFFFFFFFu || check.stored > 0xFFFFFFFFu) return "";
+    if (check.offset > 0xFFFFFFFFu || check.size > 0xFFFFFFFFu) return "";
     std::string line = check.path;
     for (const std::uint64_t word : {std::uint64_t(check.console_id), std::uint64_t(check.key_check),
-                                     std::uint64_t(check.index), check.offset, check.stored,
+                                     std::uint64_t(check.index), check.offset, check.size,
                                      std::uint64_t(check.crc32)}) {
         line += ' ';
         append_hex(line, word, kWordDigits);
@@ -267,7 +267,7 @@ bool parse_staged_card_check(const std::string& line, StagedCardCheck& out) {
     check.key_check = static_cast<std::uint32_t>(words[1]);
     check.index = static_cast<std::uint16_t>(words[2]);
     check.offset = words[3];
-    check.stored = words[4];
+    check.size = words[4];
     check.crc32 = static_cast<std::uint32_t>(words[5]);
     out = check;
     return true;

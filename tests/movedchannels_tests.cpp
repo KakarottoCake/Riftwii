@@ -259,7 +259,7 @@ void test_staging_notes_card_copies() {
         CHECK(noted[0].index == 0);
         CHECK(noted[1].index == 1);
         CHECK(noted[0].offset == card_content_offset(0));
-        CHECK(noted[0].stored == 16);
+        CHECK(noted[0].size == 16);
         CHECK(noted[1].path == second_path);
     }
     UnstageMovedChannels();
@@ -330,6 +330,15 @@ void test_notes_that_do_not_fit() {
     stage_both();
     notes = read_file(kNotes);
     notes[first_path.size() + 1 + 2 * 9 + 7] = '5';  // the first note's index
+    write_file(kNotes, notes);
+    UnstageMovedChannels();
+    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+
+    // Nor one for another size: the hash covers that much of the bytes.
+    stage_both();
+    notes = read_file(kNotes);
+    notes[first_path.size() + 1 + 4 * 9 + 7] = '1';  // the first note's size, 16 to 17
     write_file(kNotes, notes);
     UnstageMovedChannels();
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));

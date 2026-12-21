@@ -105,22 +105,30 @@ bool content_bin_matches_tmd(const TmdContents& moved, const TmdContents& instal
 bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id, std::uint32_t& content_id);
 
 // What staging notes about the card's copy of a content it copied to the
-// Wii and checked against the TMD's hash: what that check depended on (the
-// console that wrote the file, the key that decrypted it, the content's
-// index, which starts its decryption, and its hash), where its encrypted
-// bytes lie in the content.bin, and a CRC-32 of those bytes as they were
-// read for that copy. At the next start, the same bytes in the same place
-// with the same CRC-32, under the same key, index and hash, are the bytes
-// that were checked, so the card's copy is known good without decrypting
-// and hashing it all again. A note that does not match in every part sends
-// cleanup back to that full check.
+// Wii and checked against the TMD's hash. That check passes or fails on
+// these alone, and the note holds every one of them:
+//   - the encrypted bytes: where they lie in the content.bin and a CRC-32
+//     of them as they were read for that copy (the stored length, a whole
+//     number of AES blocks, follows from the size);
+//   - the key that decrypted them (its check value, never the key) and
+//     the console that wrote the file, whose key it is;
+//   - the content's index, which starts its decryption;
+//   - its size, how much of the decrypted bytes the hash covers;
+//   - its hash.
+// The content (title and content ID) is the path's. At the next start, a
+// note that matches the card's copy in every part stands for a check that
+// passed on the same input, so the card's copy is known good without
+// decrypting and hashing it all again; one that differs in any part sends
+// cleanup back to that full check. Nothing in a note is used to read the
+// card: its numbers are only compared with the card's own.
 struct StagedCardCheck {
     std::string path;  // the copy on the Wii, as parse_staged_content_path takes it
     std::uint32_t console_id = 0;
     // The key's check value (content_key_check): which key, not the key.
     std::uint32_t key_check = 0;
     std::uint16_t index = 0;
-    std::uint64_t offset = 0, stored = 0;
+    std::uint64_t offset = 0;  // in the content.bin
+    std::uint64_t size = 0;    // the content's own, as its TMD record gives it
     std::uint32_t crc32 = 0;
     Sha1Digest sha1{};
 };
