@@ -648,12 +648,16 @@ void UnstageMovedChannels() {
             ++kept;
             continue;
         }
-        // The card's copy must still read back whole, to its hash, before
-        // the Wii's goes: with a damaged content.bin, the copy on the Wii is
-        // the only good one, and the next start uses it as it is.
+        // The card's copy must still be there and readable before the Wii's
+        // goes: opening it checked its header, size and TMD, and this reads
+        // the start of the content. The copy was hash-checked in full when
+        // staging made it, so reading it all back here again cost a whole
+        // game's worth of card reads at every start for little: only damage
+        // to the card since then goes unnoticed.
         std::string why;
-        const bool card_whole = moved->stream(content_id, [](const std::uint8_t*, std::size_t) { return true; }, why);
-        if (!card_whole) {
+        std::vector<std::uint8_t> head;
+        const bool card_readable = moved->read(content_id, 1, head, why);
+        if (!card_readable) {
             left.push_back(path);
             continue;
         }

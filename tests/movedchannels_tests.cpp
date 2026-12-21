@@ -164,14 +164,17 @@ void test_verified_content_only() {
     CHECK(!fs::exists(kList));
 }
 
-void test_damaged_card_keeps_copy() {
-    // With the card's copy damaged, the Wii's copy is the only good one.
+void test_cleanup_does_not_reread_card_in_full() {
+    // Staging hash-checked the card's copy when it made the Wii's, so cleanup
+    // only checks that the card's file opens and its content reads. A flipped
+    // bit inside a content is not looked for: that read-back cost a whole
+    // game's worth of card reads at every start.
     reset_files();
     make_card_file(true, true);
     write_file(kList, first_path + "\n");
     UnstageMovedChannels();
-    CHECK(deleted.empty());
-    CHECK(read_file(kList) == first_path + "\n");
+    CHECK(deleted == std::vector<std::string>{first_path});
+    CHECK(!fs::exists(kList));
 }
 
 void test_staging_checks_nand_files() {
@@ -433,7 +436,7 @@ bool ConsoleBackupKey(BackupKey& out) {
 int main() {
     test_missing_and_unreadable_card();
     test_verified_content_only();
-    test_damaged_card_keeps_copy();
+    test_cleanup_does_not_reread_card_in_full();
     test_staging_checks_nand_files();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();
