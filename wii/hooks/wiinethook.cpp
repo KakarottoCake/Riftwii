@@ -199,6 +199,7 @@ unsigned setup_sender(const sockaddr_in& from, const sockaddr_in* peers, unsigne
 // Advance only after every player has answered this phase. Repeat the
 // release too, so a lost first release does not strand a guest.
 bool confirm_setup(s32 sock, sockaddr_in* peers, unsigned count, SetupPacket final, bool hosting) {
+    if (count == 0) return true;  // only watchers
     constexpr std::uint8_t offer = 3, echo = 4, accept = 5, receipt = 6, release = 7;
     const std::uint32_t send_every = kTicksPerSec / 20u;
     const std::uint32_t start = read_tb32();
@@ -495,7 +496,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         usleep(10000);
     }
 
-    if (!handshaked || total_players < 2 || total_players > WNET_MAX_SEATS) {
+    if (!handshaked || total_players < 1 || total_players > WNET_MAX_SEATS) {
         IOS_Close(net_fd);
         net_close(sock);
         error = handshaked ? "Wii netplay: host sent invalid player count" : "Wii netplay: timed out waiting for host";
@@ -691,6 +692,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
 
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
+        // With no guest to wait for, the first watcher starts the count.
+        if (cfg.peer_count == 0 && !guest_ready && wiinet_count_watchers_ready(watchers) != 0) {
+            guest_ready = true;
+            guest_ready_tb = now_tb;
+        }
         if (!guest_ready && static_cast<std::uint32_t>(now_tb - start_tb) >= kPeerWaitSeconds * kTicksPerSec) break;
         SetupPacket host_sp{};
         host_sp.role = WNET_ROLE_HOST;
@@ -1540,7 +1546,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     IpcSymbols syms;
     IpcApi api{};
     std::string ipc_err;
-    const bool need_api = !ioctl_async || !ioctlv_async || !original.open || !original.ioctlv;
+    const bool need_api = !ioctl_async || !ioctlv_async || !original.open || !original.ioctlv || !original.ioctl;
     const bool found_api = need_api && find_ipc_symbols(text, syms, ipc_err) && find_ipc_api(text, syms, api, ipc_err);
     if (ioctl_async == 0 || ioctlv_async == 0) {
         if (!found_api) {
@@ -1758,15 +1764,20 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const auto open = original.open ? original.open : api.sync[kIpcOpen];
     const auto close = original.open ? original.close : api.sync[kIpcClose];
     const auto write = original.open ? original.write : api.sync[kIpcWrite];
-    if (open && close && write) {
+    const auto control = original.ioctl ? original.ioctl : api.sync[kIpcIoctlCmd];
+    if (open && close && write && control) {
         prepared->stats.magic = WNET_STATS_MAGIC;
         std::memcpy(prepared->stats_path, WNET_STATS_PATH, sizeof(WNET_STATS_PATH));
         prepared->stats_open = open;
         prepared->stats_write = write;
         prepared->stats_close = close;
+        prepared->ios_ioctl = control;
+        constexpr char network[] = "/dev/net/kd/request";
+        static_assert(sizeof(network) <= sizeof(prepared->network_path));
+        std::memcpy(prepared->network_path, network, sizeof(network));
     }
     if (!wnet_prepare_state(ctx, prepared, kTicksPerSec) ||
-        (session.role == WNET_ROLE_HOST && !wnet_sync_set_peers(&prepared->sync, masks, session.peer_count))) {
+        (session.role == WNET_ROLE_HOST && session.peer_count != 0 && !wnet_sync_set_peers(&prepared->sync, masks, session.peer_count))) {
         why = "the players or watchers do not fit this session";
         return false;
     }

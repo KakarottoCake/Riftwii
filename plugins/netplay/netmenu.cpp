@@ -530,7 +530,8 @@ static int autorun(rwp_netplay_request& request) {
     };
     session.init(request);
     session.test_port = request.local_port;
-    if (!session.open(hosting, false)) {
+    // The command's own word is this console's name in the room.
+    if (!session.open(hosting, std::strcmp(request.nickname, "watch") == 0)) {
         host().log("The room could not open: %s", session.error);
         return finish(RWP_LAUNCH_FAILED);
     }

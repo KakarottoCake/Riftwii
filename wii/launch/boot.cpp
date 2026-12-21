@@ -2254,6 +2254,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             original.close = resident->originals[RT_IPC_SYNC(kIpcClose)];
             original.write = resident->originals[RT_IPC_SYNC(kIpcWrite)];
             original.ioctlv = resident->originals[RT_IPC_SYNC(kIpcIoctlvCmd)];
+            original.ioctl = resident->originals[RT_IPC_SYNC(kIpcIoctlCmd)];
         }
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
                               *ctx.wiinet, known_ioctl, known_ioctlv, original, *ctx.wiinet_fst, patches,

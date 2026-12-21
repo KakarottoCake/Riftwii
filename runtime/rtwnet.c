@@ -3,6 +3,8 @@
 /* Freestanding Wii netplay lockstep core, quantization, seat mapping, and packet codec. */
 #include "rtwnet.h"
 
+#include <stddef.h>
+
 #define WNET_HDR_IDLE 0x80u
 #define WNET_HDR_READS 0x40u
 
@@ -154,13 +156,15 @@ uint32_t wnet_dequantize_trig(uint8_t q) { return wnet_fixed_to_float_bits((int3
 int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_players,
                        uint32_t local_count, uint32_t local_start) {
     if (map == 0) return 0;
-    if (total_players < 2u || total_players > WNET_MAX_SEATS) return 0;
+    if (total_players < 1u || total_players > WNET_MAX_SEATS) return 0;
     if (role == WNET_ROLE_WATCH) {
         if (local_count != 0u || local_start != 0u) return 0;
     } else {
         if (role != WNET_ROLE_HOST && role != WNET_ROLE_GUEST) return 0;
         if (local_count < 1u || local_count > total_players) return 0;
         if (local_start > total_players - local_count) return 0; /* the sum could wrap */
+        /* A host may play alone for its watchers; a guest always has one. */
+        if (role == WNET_ROLE_GUEST && total_players < 2u) return 0;
     }
     map->role = (uint8_t)role;
     map->total_players = (uint8_t)total_players;
@@ -236,7 +240,11 @@ static uint32_t wnet_ex_offset(uint32_t status_bytes) {
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
                         int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out) {
     uint8_t dev;
-    uint32_t ex;
+    uint32_t ex, i;
+    /* Neighbouring byte fields are filled in short loops, to keep the in-game
+     * code small, by their place in the whole input: a pointer to one field
+     * may not reach the next (GCC at -O2 refuses it). */
+    int8_t* const bytes = (int8_t*)out;
     const int old = kpad_status_bytes == WNET_KPAD_2006_BYTES;
     wnet_zero(out, sizeof(*out));
     if (probe_res != 0 || probe_dev == 253u || probe_dev == WNET_DEV_NONE) {
@@ -263,9 +271,9 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     if (out->dpd_valid > 2) out->dpd_valid = 2;
     out->pos_x = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X));
     out->pos_y = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X + 4u));
-    out->acc_x = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X));
-    out->acc_y = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + 4u));
-    out->acc_z = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + 8u));
+    for (i = 0u; i < 3u; ++i)
+        bytes[offsetof(struct wnet_seat_input, acc_x) + i] =
+            wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + i * 4u));
 
     ex = wnet_ex_offset(kpad_status_bytes);
     if (dev == WNET_DEV_FREESTYLE) {
@@ -274,10 +282,8 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     } else if (dev == WNET_DEV_CLASSIC) {
         const uint8_t* axes = kpad_status + ex + WNET_KPAD_CL_AXES;
         out->cl_hold = (uint16_t)(wnet_be32(kpad_status + ex + WNET_KPAD_CL_HOLD) & 0xFFFFu);
-        out->stick_x = wnet_quantize_stick(wnet_be32(axes));
-        out->stick_y = wnet_quantize_stick(wnet_be32(axes + 4u));
-        out->rstick_x = wnet_quantize_stick(wnet_be32(axes + 8u));
-        out->rstick_y = wnet_quantize_stick(wnet_be32(axes + 12u));
+        for (i = 0u; i < 4u; ++i)
+            bytes[offsetof(struct wnet_seat_input, stick_x) + i] = wnet_quantize_stick(wnet_be32(axes + i * 4u));
         out->l_trig = wnet_quantize_trig(wnet_be32(axes + 16u));
         out->r_trig = wnet_quantize_trig(wnet_be32(axes + 20u));
     }
@@ -559,6 +565,11 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
         }
         sl->seats[seat] = q;
         s->seat_recv[seat] = target_frame;
+    }
+    if (s->peer_count == 0u) {
+        /* Only watchers: no other console's input or reads to wait for. */
+        sl->remote_ready = 1u;
+        sl->remote_reads = reads_completed;
     }
     s->latest_local_reads = reads_completed;
     if (s->latest_local_frame == WNET_NO_FRAME || target_frame > s->latest_local_frame)
@@ -1156,7 +1167,7 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
     if (s == 0 || w == 0 || !w->active || w->dropped || out == 0 || cap < 16u || agreed_frame == WNET_NO_FRAME) {
         return 0u;
     }
-    if (s->map.total_players < 2u || s->map.total_players > WNET_MAX_SEATS) return 0u;
+    if (s->map.total_players < 1u || s->map.total_players > WNET_MAX_SEATS) return 0u;
 
     base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
     /* A departing host may be waiting for a frame that never arrived.

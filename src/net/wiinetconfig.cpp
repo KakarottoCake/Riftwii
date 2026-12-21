@@ -232,7 +232,13 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
         error = "sd:/riftwii/netplay.txt: missing role (host, guest, or watch)";
         return false;
     }
-    if (peers_seen == 0) {
+    // The room lists no peer when the host plays alone for its watchers.
+    const bool only_watchers = out.role == WNET_ROLE_HOST && peers_seen == 0 && shared_seats && out.watcher_count > 0;
+    if (only_watchers) {
+        out.peer_count = 0;
+        out.peer_ip = 0;
+        out.peer_port = 0;
+    } else if (peers_seen == 0) {
         out.peer_ips[0] = out.peer_ip;
         out.peer_ports[0] = out.peer_port;
         out.peer_count = 1;
@@ -256,7 +262,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     if (out.role != WNET_ROLE_WATCH) {
         // The shared setup screen knows only this console's seat count.
         const bool infer_total = shared_seats && !players_set;
-        if (out.local_count < 1 || out.local_count >= WNET_MAX_SEATS ||
+        if (out.local_count < 1 || out.local_count >= WNET_MAX_SEATS + (only_watchers ? 1u : 0u) ||
             (!infer_total && out.local_count >= out.total_players)) {
             error = "sd:/riftwii/netplay.txt: players must be 2..4 and local 1..players-1";
             return false;

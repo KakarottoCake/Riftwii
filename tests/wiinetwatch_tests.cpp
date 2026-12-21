@@ -64,7 +64,9 @@ void test_watch_config() {
     assert(!parse("role spectator\n"));
 
     wnet_seat_map wmap{};
-    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 1, 0, 0));
+    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 0, 0, 0));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 1, 0, 0));
+    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_GUEST, 1, 1, 0));
     assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 1, 0));
     assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 0, 1));
     assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 0, 0));
@@ -351,6 +353,41 @@ void test_watcher_allowlist_timeout_and_port_map() {
     assert(kLanPeer != 0u);
 }
 
+/* A host alone with a watcher: nothing to wait for, and the watcher sees
+ * every input. */
+void test_host_alone_with_watcher() {
+    riftwii::WiinetConfig config;
+    std::string error;
+    assert(riftwii::parse_wiinet_config("role host\nport 53790\nseats 1\nslack 4\nwatcher 10.0.0.9\n", config, error));
+    assert(config.peer_count == 0 && config.watcher_count == 1 && config.local_count == 1);
+    assert(riftwii::parse_wiinet_config("role host\nseats 4\nwatcher 10.0.0.9\n", config, error));
+    assert(!riftwii::parse_wiinet_config("role host\nseats 4\n", config, error));
+    wnet_seat_map hmap{}, wmap{};
+    assert(wnet_seat_map_init(&hmap, WNET_ROLE_HOST, 1, 1, 0));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 1, 0, 0));
+    wnet_sync host{}, watch{};
+    wnet_sync_init(&host, &hmap, 2, 1, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&watch, &wmap, 2, 1, WNET_FLAG_LOW_BW);
+    wnet_watch_peer wp{};
+    wnet_watch_peer_init(&wp, 0x7F000001u, 53791u, 2u);
+    for (uint32_t frame = 2; frame <= 200; ++frame) {
+        wnet_seat_input input[WNET_MAX_SEATS]{};
+        input[0].dev_type = WNET_DEV_CORE;
+        input[0].hold = static_cast<uint16_t>(frame);
+        assert(wnet_sync_record_local(&host, frame, input, frame / 10));
+        assert(wnet_sync_frame_ready(&host, frame));
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        wnet_rx_info info{};
+        const size_t bytes = wnet_encode_watch_packet(&host, &wp, frame, packet, sizeof(packet), nullptr, 0);
+        assert(bytes && wnet_decode_watch_packet(&watch, packet, bytes, &info));
+        assert(wnet_sync_frame_ready(&watch, frame));
+        const auto* slot = wnet_sync_get_slot(&watch, frame);
+        assert(slot->seats[0].hold == input[0].hold);
+        assert(wnet_agreed_reads(slot->local_reads, slot->remote_reads) == frame / 10);
+        wp.ack_frame = frame;
+    }
+}
+
 void test_star_room_watcher() {
     wnet_seat_map hmap{}, g1map{}, g2map{}, g3map{}, wmap{};
     assert(wnet_seat_map_init(&hmap, WNET_ROLE_HOST, 4, 1, 0));
@@ -431,6 +468,7 @@ int main() {
     test_watch_loss_resend_and_drop();
     test_watcher_allowlist_timeout_and_port_map();
     test_star_room_watcher();
+    test_host_alone_with_watcher();
     std::printf("wiinetwatch_tests: all checks passed\n");
     return 0;
 }

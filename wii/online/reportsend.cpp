@@ -723,6 +723,9 @@ void ImportNetplayWaits() {
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
                                                           : "this console left the game");
+            logf(stats.network_closed ? "Wii netplay: the game closed the network before it left for the menu.\n"
+                                      : "Wii netplay: the game never got as far as closing the network to leave for the "
+                                        "menu.\n");
         }
     }
     NandClose();

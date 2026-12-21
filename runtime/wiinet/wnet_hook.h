@@ -263,13 +263,7 @@ struct rt_wnet_state {
     struct rt_wnet_di_slot di_slots[RT_WNET_DI_SLOTS];
 
     /* Checkpoints and diagnostics (readable live from Dolphin memory). */
-    uint32_t ckpt_checked;
     uint32_t last_ckpt_frame;
-    uint32_t last_local_digest;
-    uint32_t last_peer_digest;
-    uint32_t desync_frame;
-    uint32_t desync_local[WNET_CKPT_WORDS];
-    uint32_t desync_peer[WNET_CKPT_WORDS];
     uint32_t last_quarter;
     uint32_t own_pressure;
     uint32_t next_change;  /* the host's decision for its next report */
@@ -279,16 +273,6 @@ struct rt_wnet_state {
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
-    /* Bandwidth & stall counters. */
-    uint32_t bw_window_start_frame;
-    uint32_t bw_tx_pkts_prev;
-    uint32_t bw_tx_bytes_prev;
-    uint32_t bw_rx_pkts_prev;
-    uint32_t bw_rx_bytes_prev;
-    uint32_t last_tx_pps;
-    uint32_t last_tx_bps;
-    uint32_t last_rx_pps;
-    uint32_t last_rx_bps;
     uint32_t total_tx_attempts;
     uint32_t fault_injected;
     uint32_t outage_start_tb;
@@ -302,8 +286,6 @@ struct rt_wnet_state {
     volatile uint32_t test_hold;
     uint32_t sweep_caller;
     uint32_t clock_reads;      /* game-thread clock reads since the last update */
-    uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
-    uint32_t spin_last_frame;  /* the frame of the latest one */
     uint32_t wnet_thread;      /* the thread in_wnet belongs to (its clock reads are netplay's own) */
     /* Clock reads before the first update, one count per thread:
      * each read moves that thread's clock one fixed
@@ -344,6 +326,8 @@ struct rt_wnet_state {
     uint32_t stats_write;
     uint32_t stats_close;
     uint32_t poll_ioctlv;
+    uint32_t ios_ioctl; /* the game's IOS_Ioctl, 0 when not found */
+    char network_path[32];
 };
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks
