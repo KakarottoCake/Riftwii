@@ -175,7 +175,8 @@ void note_host_tv_shape(bool host_widescreen);
 // Plans placement and resolves game hooks for the loaded DOL.
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
-                      std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
+                      std::uint32_t known_ioctlv_async, const std::uint32_t stats_ios[3],
+                      const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement = {});
 

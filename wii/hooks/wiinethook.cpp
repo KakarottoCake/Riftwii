@@ -674,6 +674,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     const char* const who = cfg.role == WNET_ROLE_HOST ? "The guest" : "The host";
     bool matched[kMaxWiinetPeers]{};
     std::uint32_t trips[kMaxWiinetPeers]{};
+    WiinetTrips samples[kMaxWiinetPeers];
     unsigned ready_count = 0;
     WiinetWatcherSlot watchers[WNET_MAX_WATCHERS]{};
     bool guest_ready = false;
@@ -763,14 +764,11 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                     // The guest answers only after its own check passed; this
                     // side waits for its own too.
                     if (matched[sender]) {
-                        // Every answer is a round-trip sample; the lowest
-                        // counts. A guest that stalled (Dolphin blocking on a
-                        // disc read, an IOS hiccup) answers the pings that
-                        // queued up meanwhile, oldest first, and one of those
-                        // alone measured 19 seconds and the slowest delay.
+                        // Keep the minimum for the connection log and batching.
                         clock_start =
                             wiinet_clock_start(clock_start, host_seed, gettime(), reported_clock(rp), kClockMargin);
                         const std::uint32_t sample_ms = (now_tb - rp.echo_ts) / (kTicksPerSec / 1000u);
+                        samples[sender].add(sample_ms);
                         if (!peer.seats || sample_ms < trips[sender]) trips[sender] = sample_ms;
                         if (!peer.seats) {
                             if (rp.total_players) expected_total = rp.total_players;
@@ -822,8 +820,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 }
             }
         }
-        // A quarter second of answers, so a queued stale one is outvoted.
-        const bool sampled = guest_ready && static_cast<std::uint32_t>(now_tb - guest_ready_tb) >= kTicksPerSec / 4u;
+        const bool sampled = guest_ready && now_tb - guest_ready_tb >= 3u * kTicksPerSec;
         if (cfg.role == WNET_ROLE_HOST && sampled &&
             wiinet_host_ready_to_start(cfg, watchers, guest_ready, now_tb, guest_ready_tb, kTicksPerSec)) {
             std::uint32_t missing_ips[WNET_MAX_WATCHERS]{};
@@ -848,7 +845,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 error = "Wii netplay: player counts do not match between consoles";
                 return false;
             }
-            agreed_delay = wiinet_delay_peers(cfg, trips, cfg.peer_count);
+            agreed_delay = wiinet_sampled_delay(cfg, samples);
             agreed_batch = wiinet_batch(agreed_batch, agreed_delay, rtt_ms, wiinet_relays(cfg));
             if (clock_start != host_seed) {
                 const unsigned behind_s = static_cast<unsigned>((host_seed - clock_start) / TB_TIMER_CLOCK / 1000u);
@@ -1497,7 +1494,8 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
 
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
-                      std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
+                      std::uint32_t known_ioctlv_async, const std::uint32_t stats_ios[3],
+                      const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement) {
     out = WiinetHook{};
@@ -1540,7 +1538,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     IpcSymbols syms;
     IpcApi api{};
     std::string ipc_err;
-    const bool found_api = find_ipc_symbols(text, syms, ipc_err) && find_ipc_api(text, syms, api, ipc_err);
+    const bool need_api = !ioctl_async || !ioctlv_async || !stats_ios[0];
+    const bool found_api = need_api && find_ipc_symbols(text, syms, ipc_err) && find_ipc_api(text, syms, api, ipc_err);
     if (ioctl_async == 0 || ioctlv_async == 0) {
         if (!found_api) {
             why = "IOS IPC calls were not found: " + ipc_err;
@@ -1750,12 +1749,15 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
-    if (found_api && api.sync[kIpcOpen] && api.sync[kIpcWrite] && api.sync[kIpcClose]) {
+    const auto open = stats_ios[0] ? stats_ios[0] : api.sync[kIpcOpen];
+    const auto close = stats_ios[0] ? stats_ios[1] : api.sync[kIpcClose];
+    const auto write = stats_ios[0] ? stats_ios[2] : api.sync[kIpcWrite];
+    if (open && close && write) {
         prepared->stats.magic = WNET_STATS_MAGIC;
         std::memcpy(prepared->stats_path, WNET_STATS_PATH, sizeof(WNET_STATS_PATH));
-        prepared->stats_open = api.sync[kIpcOpen];
-        prepared->stats_write = api.sync[kIpcWrite];
-        prepared->stats_close = api.sync[kIpcClose];
+        prepared->stats_open = open;
+        prepared->stats_write = write;
+        prepared->stats_close = close;
     }
     if (!wnet_prepare_state(ctx, prepared, kTicksPerSec) ||
         (session.role == WNET_ROLE_HOST && !wnet_sync_set_peers(&prepared->sync, masks, session.peer_count))) {

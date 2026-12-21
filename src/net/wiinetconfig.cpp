@@ -250,6 +250,40 @@ bool wiinet_relays(const WiinetConfig& config) {
     return config.role == WNET_ROLE_HOST && config.peer_count > 1;
 }
 
+void WiinetTrips::add(unsigned milliseconds) {
+    // Queued replies after a long loader pause are not gameplay samples.
+    if (milliseconds > 1000 || count == 120) return;
+    unsigned position = count++;
+    while (position && samples[position - 1] > milliseconds) {
+        samples[position] = samples[position - 1];
+        --position;
+    }
+    samples[position] = milliseconds;
+}
+
+std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips* trips) {
+    if (config.delay) return wiinet_delay(config, 0);
+    const bool quick = config.slack == 2;
+    const bool smooth = config.slack == 8;
+    const unsigned percentile = quick ? 90 : smooth ? 98 : 95;
+    unsigned travel = 0;
+    unsigned spread = 0;
+    for (unsigned peer = 0; peer < config.peer_count && peer < kMaxWiinetPeers; ++peer) {
+        const auto& link = trips[peer];
+        if (link.count < 12) return WNET_MAX_DELAY;
+        const unsigned floor = link.samples[link.count / 10];
+        const unsigned tail = link.samples[link.count * percentile / 100];
+        travel = std::max(travel, floor);
+        spread = std::max(spread, tail - floor);
+    }
+    const bool relay = wiinet_relays(config);
+    const unsigned flight = (travel * (relay ? 60 : 30) + 999) / 1000;
+    // Inputs ride again with every following packet. Cover the typical burst,
+    // not the full length of a single outlier that will be overtaken anyway.
+    const unsigned margin = (quick ? 1 : smooth ? 4 : 2) + std::min(2u, (spread + 15) / 16);
+    return std::min(WNET_MAX_DELAY, flight + margin + (relay ? 2u : 0u));
+}
+
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     if (config.delay != 0) return static_cast<std::uint8_t>(std::min<unsigned>(WNET_MAX_DELAY, config.delay));
     // A fixed 9 (WNET_DEFAULT_DELAY) was chosen to batch idle updates eight

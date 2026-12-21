@@ -11,6 +11,13 @@ namespace riftwii {
 // the host, and the host lists one peer line per guest.
 constexpr unsigned kMaxWiinetPeers = 3;
 
+struct WiinetTrips {
+    std::uint16_t samples[120]{};
+    unsigned count = 0;
+
+    void add(unsigned milliseconds);
+};
+
 struct WiinetConfig {
     bool enabled = false;
     std::uint8_t role = 1;           // 1=host, 2=guest, 3=watch
@@ -65,6 +72,7 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
 // star relays every guest's inputs, so a guest's input travels to the host
 // and on to each other guest.
 std::uint8_t wiinet_delay_peers(const WiinetConfig& config, const std::uint32_t* rtt_ms, unsigned count);
+std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips* trips);
 // Whether this console relays other players' inputs through the host (a
 // host with more than one guest): the return trip through the host is two
 // one-way trips instead of one.

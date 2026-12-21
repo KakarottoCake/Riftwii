@@ -2246,8 +2246,15 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         const std::uint32_t known_ioctl =
             resident != nullptr ? resident->entries[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
         const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
+        // Like the Remote log, keep wait reports out of redirected saves.
+        std::uint32_t stats_ios[3]{};
+        if (resident) {
+            stats_ios[0] = resident->originals[RT_IPC_SYNC(kIpcOpen)];
+            stats_ios[1] = resident->originals[RT_IPC_SYNC(kIpcClose)];
+            stats_ios[2] = resident->originals[RT_IPC_SYNC(kIpcWrite)];
+        }
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
-                              *ctx.wiinet, known_ioctl, known_ioctlv, patches,
+                              *ctx.wiinet, known_ioctl, known_ioctlv, stats_ios, patches,
                               g_extras.game_id, out.wiinet, why,
                               hook_placement(mem2_top_extras ? kWiinetVeneers : 0))) {
             logf("Wii netplay: off: %s\n", why.c_str());

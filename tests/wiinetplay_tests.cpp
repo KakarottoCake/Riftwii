@@ -615,6 +615,27 @@ void test_lockstep_exchange_and_loss() {
 // pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
 // don't fit in one 512-byte packet. The packet carries what fits, and the
 // rest follows once the peer acks it.
+void test_sampled_delay() {
+    riftwii::WiinetConfig config;
+    riftwii::WiinetTrips trips[3];
+    for (unsigned probe = 0; probe < 100; ++probe) {
+        trips[0].add(12);
+        trips[1].add(probe % 5 ? 100 : 160);
+    }
+    trips[0].add(19000);
+    trips[0].add(800);
+    assert(wiinet_sampled_delay(config, trips) == 3);
+    config.peer_count = 2;
+    assert(wiinet_sampled_delay(config, trips) == 12);
+    config.peer_count = 3;
+    assert(wiinet_sampled_delay(config, trips) == WNET_MAX_DELAY);
+    config.delay = 5;
+    assert(wiinet_sampled_delay(config, trips) == 5);
+    assert(wnet_check_due(60, true) == 60);
+    assert(!wnet_check_due(60, false));
+    assert(wnet_check_due(60 + RT_WNET_CHECK_LAG, false) == 60);
+}
+
 void test_checkpoint_order() {
     rt_wnet_state state{};
     wnet_ckpt current{}, future{}, stale{};
@@ -1649,6 +1670,7 @@ int main() {
     test_lockstep_exchange_and_loss();
     test_extension_change();
     test_checkpoint_order();
+    test_sampled_delay();
     test_unified_samples();
     test_full_packets();
     test_late_packet();

@@ -77,7 +77,17 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
     config.peer_count = count - 1;
     config.slack = slack;
     const unsigned rtt = base ? base * 2 : 4;
-    const unsigned delay = riftwii::wiinet_delay(config, rtt);
+    riftwii::WiinetTrips samples[WNET_MAX_PEERS];
+    for (unsigned peer = 0; peer < config.peer_count; ++peer) {
+        Link outbound{std::mt19937(102 + peer), base};
+        Link inbound{std::mt19937(503 + peer), base};
+        for (unsigned probe = 0; probe < 120; ++probe) {
+            const double sent = outbound.travel();
+            const double reply = inbound.travel();
+            if (sent >= 0 && reply >= 0) samples[peer].add(sent + reply);
+        }
+    }
+    const unsigned delay = riftwii::wiinet_sampled_delay(config, samples);
     const unsigned batch = riftwii::wiinet_batch(8, delay, rtt, count > 2);
     std::vector<Console> room(count);
     std::vector<Link> paths;
@@ -109,14 +119,12 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
         const unsigned frame = state.cur_frame;
         const double now = machine.next;
         const bool checkpoint = frame && frame % RT_WNET_CKPT_INTERVAL == 0;
-        const auto send = [&](bool retry = false) {
-            const bool repeat = retry || sync.peer_count > 1 || sync.peer_ack_frame == WNET_NO_FRAME ||
-                                sync.peer_ack_frame < state.last_local_ckpt.frame + sync.delay;
-            const bool include = state.last_local_ckpt.frame && (repeat || state.last_local_ckpt.frame == frame);
+        const unsigned due = wnet_check_due(frame, false);
+        const auto send = [&]() {
             for (unsigned peer = 0; peer < sync.peer_count; ++peer) {
                 uint8_t bytes[WNET_MAX_PACKET_BYTES];
                 const auto size = wnet_encode_packet_peer(&sync, peer, bytes, sizeof(bytes),
-                    include ? &state.last_local_ckpt : nullptr, 0);
+                    state.last_local_ckpt.frame ? &state.last_local_ckpt : nullptr, 0);
                 if (!size) continue;
                 const double trip = paths[index * WNET_MAX_PEERS + peer].travel();
                 ++machine.sent[peer];
@@ -127,16 +135,6 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
             }
             machine.retry = now + 4 * machine.period;
         };
-        if (!machine.waiting) {
-            machine.entered = now;
-            machine.retry = now + 4 * machine.period;
-            wnet_seat_input input[WNET_MAX_SEATS]{};
-            input[0].hold = (frame / 13 + index) & 15;
-            const unsigned target = frame + sync.delay;
-            require(wnet_sync_record_local(&sync, target, input, frame / 20));
-            if (checkpoint && wnet_sync_frame_ready(&sync, frame)) state.last_local_ckpt.frame = frame;
-            if (wnet_sync_should_send(&sync, target, state.last_local_ckpt.frame == frame)) send();
-        }
         while (!machine.inbox.empty() && machine.inbox.top().arrival <= now) {
             const auto& packet = machine.inbox.top();
             auto& sequence = machine.received[packet.peer];
@@ -149,21 +147,27 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes) {
             }
             machine.inbox.pop();
         }
-        const bool ready = wnet_sync_frame_ready(&sync, frame);
-        if (ready && checkpoint && state.last_local_ckpt.frame != frame) {
-            state.last_local_ckpt.frame = frame;
-            send();
+        if (!machine.waiting) {
+            machine.entered = now;
+            machine.retry = now + 4 * machine.period;
+            wnet_seat_input input[WNET_MAX_SEATS]{};
+            input[0].hold = (frame / 13 + index) & 15;
+            const unsigned target = frame + sync.delay;
+            require(wnet_sync_record_local(&sync, target, input, frame / 20));
+            if (wnet_sync_should_send(&sync, target, false)) send();
         }
+        const bool ready = wnet_sync_frame_ready(&sync, frame);
         const double wait = now - machine.entered;
         require(wait < 15000);
-        if (!ready || (checkpoint && !wnet_checkpoints_ready(&state, frame))) {
-            if (now >= machine.retry) send(true);
+        if (!ready || (due && !wnet_checkpoints_ready(&state, due))) {
+            if (now >= machine.retry) send();
             machine.waiting = true;
             machine.next = machine.retry;
             if (!machine.inbox.empty()) machine.next = std::min(machine.next, machine.inbox.top().arrival);
             continue;
         }
-        if (checkpoint) state.last_ckpt_frame = frame;
+        if (checkpoint) state.last_local_ckpt.frame = frame;
+        if (due) state.last_ckpt_frame = due;
         const auto* slot = wnet_sync_get_slot(&sync, frame);
         for (unsigned seat = 0; frame < frames && seat < count; ++seat) {
             if (visits[frame]) require(history[frame][seat] == slot->seats[seat].hold);

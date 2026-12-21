@@ -22,6 +22,15 @@ extern "C" {
 
 #define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
+#define RT_WNET_CHECK_LAG 24u
+
+/* Capture at exactly the old update, but give the report time to travel.
+ * Even a peer ahead by the maximum delay cannot replace it before this gate. */
+static inline uint32_t wnet_check_due(uint32_t frame, int watcher) {
+    const uint32_t lag = watcher ? 0u : RT_WNET_CHECK_LAG;
+    if (frame <= lag || (frame - lag) % RT_WNET_CKPT_INTERVAL) return 0u;
+    return frame - lag;
+}
 
 struct rt_wnet_header {
     uint32_t magic;
