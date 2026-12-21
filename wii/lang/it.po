@@ -6552,8 +6552,11 @@ msgstr "Lascia spenti gli altri controller."
 msgid "Netplay room"
 msgstr "Stanza di gioco"
 
-msgid "Quick"
-msgstr "Rapido"
+msgid "Button delay"
+msgstr "Ritardo dei tasti"
+
+msgid "Short"
+msgstr "Breve"
 
 msgid "Room code"
 msgstr "Codice stanza"
@@ -6564,8 +6567,8 @@ msgstr "I codici richiedono il servizio di incontro di RiftWii; per ora usa l'in
 msgid "Same game / Same mods"
 msgstr "Stesso gioco e mod"
 
-msgid "Smooth"
-msgstr "Fluido"
+msgid "Long"
+msgstr "Lungo"
 
 msgid "Start game"
 msgstr "Avvia gioco"

@@ -6552,8 +6552,11 @@ msgstr "ほかのコントローラーはオフにしてください。"
 msgid "Netplay room"
 msgstr "ネットプレイの部屋"
 
-msgid "Quick"
-msgstr "速い"
+msgid "Button delay"
+msgstr "ボタンの遅延"
+
+msgid "Short"
+msgstr "短い"
 
 msgid "Room code"
 msgstr "部屋コード"
@@ -6564,8 +6567,8 @@ msgstr "部屋コードにはRiftWiiのマッチングサービスが必要で�
 msgid "Same game / Same mods"
 msgstr "同じゲームとMOD"
 
-msgid "Smooth"
-msgstr "なめらか"
+msgid "Long"
+msgstr "長い"
 
 msgid "Start game"
 msgstr "ゲーム開始"

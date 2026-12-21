@@ -148,7 +148,7 @@ int main() {
     host.members[1].ip.set(remote + 1);
     host.members[1].port.set(53833);
     assert(valid(host, sizeof(host)) && playable(host));
-    // Wii: the room's Controls go through as they are (Normal 4, Smooth 8).
+    // Wii: the room's Button delay goes through as it is (Normal 4, Long 8).
     host.slack = 4;
     assert(config(host, 53830, 0, 0).slack == 4);
     host.slack = 8;

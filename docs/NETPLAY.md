@@ -104,9 +104,9 @@ choose the room under "Rooms on your home network" or type the host's
 address (the host's room shows it). **Watch** joins with every controller
 off. The room lists each player, their controller and ping, and checks
 that everyone has the same game, revision and mods. The host sets
-Controls (Quick, Normal, Smooth: `slack` 2, 4 or 8 for GameCube; Wii
-games keep their tuned 9-frame minimum on Quick and Normal and add 4
-frames on Smooth), how many controllers
+Button delay (Short, Normal, Long: `slack` 2, 4 or 8 for GameCube; Wii
+games keep their tuned 9-frame minimum on Short and Normal and add 4
+frames on Long), how many controllers
 each console brings and whether watchers may join, then presses **Start
 game**. Every console writes the `netplay.txt` below at the same moment,
 shows which controller to use for three seconds and starts the game.

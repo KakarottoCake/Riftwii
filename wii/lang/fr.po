@@ -6552,8 +6552,11 @@ msgstr "Laissez les autres manettes éteintes."
 msgid "Netplay room"
 msgstr "Salon de jeu"
 
-msgid "Quick"
-msgstr "Rapide"
+msgid "Button delay"
+msgstr "Délai des boutons"
+
+msgid "Short"
+msgstr "Court"
 
 msgid "Room code"
 msgstr "Code du salon"
@@ -6564,8 +6567,8 @@ msgstr "Les codes nécessitent le service de rencontre de RiftWii ; utilisez l�
 msgid "Same game / Same mods"
 msgstr "Même jeu et mêmes mods"
 
-msgid "Smooth"
-msgstr "Fluide"
+msgid "Long"
+msgstr "Long"
 
 msgid "Start game"
 msgstr "Lancer le jeu"

@@ -35,7 +35,7 @@ struct WiinetConfig {
     std::uint8_t watcher_count = 0;  // 0..2 expected watcher addresses (host only)
     std::uint32_t watcher_ips[2] = {};
     std::uint8_t delay = 0;          // 0 = the trip one way plus `slack`; else exactly this (a test switch)
-    std::uint8_t slack = 0;          // 0 = 4, the room's Normal; Quick writes 2, Smooth 8
+    std::uint8_t slack = 0;          // 0 = 4, the room's Normal; Short writes 2, Long 8
     std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;
@@ -46,9 +46,6 @@ struct WiinetConfig {
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;
-    std::uint32_t loss_mod = 0;
-    std::uint32_t outage_frame = 0;
-    std::uint32_t outage_frames = 0;
 };
 
 struct WiinetWatcherSlot {

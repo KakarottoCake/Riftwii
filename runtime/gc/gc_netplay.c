@@ -20,7 +20,7 @@ static void gc_net_put_word(uint8_t* dest, uint32_t value) {
  * Batching them all away left no room at all: a real Wii to Dolphin
  * Mario Party 6 game over Wi-Fi stuttered at slack 4 (one send every 5
  * updates). Normal (slack 4) now sends every 2 updates, about 30 small
- * packets a second; Smooth (slack 8) every 3 with 6 frames to spare. */
+ * packets a second; Long (slack 8) every 3 with 6 frames to spare. */
 uint32_t gc_net_period(uint32_t delay, uint32_t latency) {
     if (latency >= delay) return 1;
     return 1 + (delay - latency) / 3u;

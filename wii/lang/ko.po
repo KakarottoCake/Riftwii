@@ -6552,8 +6552,11 @@ msgstr "다른 컨트롤러는 꺼 두세요."
 msgid "Netplay room"
 msgstr "넷플레이 방"
 
-msgid "Quick"
-msgstr "빠르게"
+msgid "Button delay"
+msgstr "버튼 지연"
+
+msgid "Short"
+msgstr "짧게"
 
 msgid "Room code"
 msgstr "방 코드"
@@ -6564,8 +6567,8 @@ msgstr "방 코드에는 RiftWii 매칭 서비스가 필요하니 지금은 호�
 msgid "Same game / Same mods"
 msgstr "같은 게임과 모드"
 
-msgid "Smooth"
-msgstr "부드럽게"
+msgid "Long"
+msgstr "길게"
 
 msgid "Start game"
 msgstr "게임 시작"

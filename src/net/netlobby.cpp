@@ -195,7 +195,7 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
     NetplayConfig result;
     if (!valid(packet, sizeof(packet)) || !playable(packet)) return result;
     result.port = local_port;
-    // The room's Controls (Quick, Normal, Smooth) are slack 2, 4 or 8, added
+    // The room's Button delay (Short, Normal, Long) are slack 2, 4 or 8, added
     // to the measured travel time by GameCube and Wii netplay alike.
     result.slack = packet.slack;
     result.seats = packet.members[packet.recipient].seats;

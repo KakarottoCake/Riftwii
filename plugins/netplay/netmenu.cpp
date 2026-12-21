@@ -256,14 +256,14 @@ void Screen::room(uint32_t now) {
         text(left + 6, 363, column - 12, watchers, 16);
     }
     const bool edit = session.hosting && session.page == Page::Room;
-    const char* feel = roster.slack == 2 ? tr("Quick") : roster.slack == 4 ? tr("Normal") : tr("Smooth");
+    const char* feel = roster.slack == 2 ? tr("Short") : roster.slack == 4 ? tr("Normal") : tr("Long");
     // A Wii room has a fourth choice, the save everyone starts from, so its
     // buttons are a little shorter. GameCube netplay always starts from the
     // host's memory card.
     const bool wii = !roster.cube;
     const int step = wii ? 35 : 45;
     const int tall = wii ? 31 : 40;
-    button(edit ? Controls : None, right, 170, side, tall, std::string(tr("Controls")) + ": " + feel);
+    button(edit ? Controls : None, right, 170, side, tall, std::string(tr("Button delay")) + ": " + feel);
     button(edit ? Seats : None, right, 170 + step, side, tall, std::string(tr("Controllers on this Wii")) + ": " +
            std::to_string(roster.members[roster.recipient].seats));
     button(edit ? Allow : None, right, 170 + 2 * step, side, tall, std::string(tr("Allow watchers")) + ": " +
