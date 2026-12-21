@@ -230,6 +230,17 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, one_way + slack));
 }
 
+std::uint64_t wiinet_clock_start(std::uint64_t start, std::uint64_t host_seed, std::uint64_t host_now,
+                                 std::uint64_t reported, std::uint64_t margin) {
+    if (reported == 0 || reported >= host_now) return start;
+    // How far the other console's clock is behind this one's. The answer's
+    // trip only adds to it, which keeps the start on the safe side.
+    const std::uint64_t behind = host_now - reported;
+    if (behind + margin >= host_seed) return start;
+    const std::uint64_t candidate = host_seed - behind - margin;
+    return candidate < start ? candidate : start;
+}
+
 std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms) {
     // One way is half the round trip, in whole updates of about 16 ms.
     const unsigned one_way_ms = (rtt_ms + 1u) / 2u;

@@ -51,6 +51,17 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
 // update) plus the room's slack, as GameCube netplay does, at most
 // WNET_MAX_DELAY.
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
+// Where the shared clock starts, once another console reported its own
+// clock (`reported`, 0 from a build that sends none) in a setup answer the
+// host received at `host_now`. The shared clock must not run ahead of any
+// console's real clock: Wii Sports sets its Bluetooth timer from a shared
+// read and the OS fires it by the real clock, so on a console whose clock
+// was behind the host's the timer waited out the difference (an hour on a
+// tester's pair) and the game never drew a frame. So the start moves back
+// to the earliest console's clock, `margin` ticks more; `start` is the
+// value so far and `host_seed` the host's own clock when the setup began.
+std::uint64_t wiinet_clock_start(std::uint64_t start, std::uint64_t host_seed, std::uint64_t host_now,
+                                 std::uint64_t reported, std::uint64_t margin);
 // How many updates without a button change may go in one packet, at most
 // `wanted`: the oldest waits up to a third of the frames the delay has to
 // spare after the trip there, so two thirds stay free for Wi-Fi hiccups.
