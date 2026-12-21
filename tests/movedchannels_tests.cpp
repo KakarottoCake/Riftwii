@@ -87,7 +87,9 @@ void reset_files() {
     nand_files.clear();
 }
 
-void make_card_file(bool include_second = true, bool damaged = false) {
+// `bk` is where the "Bk" header lands: right after part A, as with no
+// icon, or further on, as after a bigger icon.
+void make_card_file(bool include_second = true, bool damaged = false, std::size_t bk = 0x640) {
     stored_tmd.assign(0x1e4 + 2 * 36, 0);
     put_be(stored_tmd, 0x18c, kTitle, 8);
     put_be(stored_tmd, 0x1de, 2, 2);
@@ -100,8 +102,7 @@ void make_card_file(bool include_second = true, bool damaged = false) {
         const Sha1Digest hash = sha1(reinterpret_cast<const u8*>(plain[i].data()), plain[i].size());
         std::memcpy(stored_tmd.data() + record + 16, hash.data(), hash.size());
     }
-    constexpr std::size_t bk = 0x640;
-    constexpr std::size_t tmd_offset = bk + 0x80;
+    const std::size_t tmd_offset = bk + 0x80;
     const std::size_t data_offset = (tmd_offset + stored_tmd.size() + 63) & ~std::size_t(63);
     const std::size_t data_size = include_second ? 0x80 : 0x40;
     std::vector<u8> bytes(data_offset + data_size + 0x340, 0);
@@ -168,6 +169,29 @@ void test_damaged_card_keeps_copy() {
     // With the card's copy damaged, the Wii's copy is the only good one.
     reset_files();
     make_card_file(true, true);
+    write_file(kList, first_path + "\n");
+    UnstageMovedChannels();
+    CHECK(deleted.empty());
+    CHECK(read_file(kList) == first_path + "\n");
+}
+
+void test_header_found_in_any_piece() {
+    // The header is looked for 64 KiB at a time. Wherever it lies in the
+    // first 1 MiB, including across the end of a piece, the card file
+    // opens and cleanup removes the Wii's copy.
+    for (const std::size_t bk : {std::size_t(0xff40), std::size_t(0xff80), std::size_t(0xffc0),
+                                 std::size_t(0x10000), std::size_t(0x1ffc0), std::size_t(0xfff80)}) {
+        reset_files();
+        make_card_file(true, false, bk);
+        write_file(kList, first_path + "\n");
+        UnstageMovedChannels();
+        CHECK(deleted == std::vector<std::string>{first_path});
+        CHECK(!fs::exists(kList));
+    }
+    // Past the first 1 MiB it is not looked for, as before: the file is
+    // not used and the Wii's copy stays.
+    reset_files();
+    make_card_file(true, false, 0x100000);
     write_file(kList, first_path + "\n");
     UnstageMovedChannels();
     CHECK(deleted.empty());
@@ -434,6 +458,7 @@ int main() {
     test_missing_and_unreadable_card();
     test_verified_content_only();
     test_damaged_card_keeps_copy();
+    test_header_found_in_any_piece();
     test_staging_checks_nand_files();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();

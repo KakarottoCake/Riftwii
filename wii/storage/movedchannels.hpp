@@ -48,6 +48,9 @@ public:
                 std::string& error);
 
 private:
+    // The "Bk" header's layout, looked for in the file's first
+    // kContentBinSearchBytes; false with `error` as open() gives it.
+    bool find_layout(std::uint64_t file_size, ContentBinLayout& out, std::string& error);
     const WadContentPlace* place_of(std::uint32_t content_id) const;
 
     FILE* file_ = nullptr;

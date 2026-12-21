@@ -6,6 +6,7 @@
 // made up here: RiftWii carries no Nintendo key, and these tests need none.
 #include "riftwii/contentbin.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -175,6 +176,78 @@ void test_bad_files() {
     EXPECT_TRUE(!bad.matches());
 }
 
+// The piece-at-a-time search over `file`'s first `searched` bytes, pieces
+// of `piece_bytes`, as MovedChannel::open runs it.
+ContentBinPiece search_in_pieces(const std::vector<std::uint8_t>& file, std::size_t searched, std::size_t piece_bytes,
+                                 ContentBinLayout& layout, std::string& error) {
+    std::uint64_t offset = 0;
+    for (;;) {
+        const std::size_t length = std::min<std::size_t>(piece_bytes, searched - static_cast<std::size_t>(offset));
+        std::uint64_t next_offset = 0;
+        const ContentBinPiece found =
+            search_content_bin_piece(file.data() + offset, length, offset, file.size(), layout, next_offset, error);
+        if (found != ContentBinPiece::kKeepLooking || offset + length >= searched) return found;
+        EXPECT_TRUE(next_offset > offset);
+        // At most to the piece's end, or to part A's end, where headers start.
+        EXPECT_TRUE(next_offset <= std::max<std::uint64_t>(offset + length, kContentBinPartABytes));
+        if (next_offset <= offset) return found;
+        offset = next_offset;
+    }
+}
+
+void test_search_in_pieces() {
+    // Wherever the header lies against the pieces' ends, the pieces find
+    // the same header as one search over the whole start.
+    const std::size_t piece_sizes[] = {0xC0, 0x100, 0x1000, 0x1234, 0x10000};
+    for (std::size_t icon = 0x40; icon <= 0x2000; icon += 0x40) {
+        const Built b = build_content_bin(icon);
+        ContentBinLayout whole;
+        std::string error;
+        EXPECT_TRUE(find_content_bin_layout(b.file.data(), b.file.size(), b.file.size(), whole, error));
+        for (const std::size_t piece : piece_sizes) {
+            ContentBinLayout layout;
+            EXPECT_TRUE(search_in_pieces(b.file, b.file.size(), piece, layout, error) == ContentBinPiece::kFound);
+            EXPECT_EQ(layout.bk_offset, whole.bk_offset);
+            EXPECT_EQ(layout.tmd_size, whole.tmd_size);
+            EXPECT_EQ(layout.data_size, whole.data_size);
+        }
+    }
+
+    // A header that ends one byte past the part searched is not found.
+    const Built b = build_content_bin(0x1000);
+    ContentBinLayout layout;
+    std::string error;
+    EXPECT_TRUE(find_content_bin_layout(b.file.data(), b.file.size(), b.file.size(), layout, error));
+    const std::size_t short_of_header = static_cast<std::size_t>(layout.bk_offset + kContentBinBkBytes - 1);
+    for (const std::size_t piece : piece_sizes) {
+        EXPECT_TRUE(search_in_pieces(b.file, short_of_header, piece, layout, error) == ContentBinPiece::kKeepLooking);
+        EXPECT_TRUE(error.find("not found") != std::string::npos);
+        EXPECT_TRUE(search_in_pieces(b.file, short_of_header + 1, piece, layout, error) == ContentBinPiece::kFound);
+    }
+
+    // The first header whose backup size fits decides, as in one search:
+    // one with an impossible TMD size before the real header fails the
+    // file even when the two are in different pieces, or it straddles two.
+    for (const std::size_t decoy : {std::size_t(0x680), std::size_t(0xFC0), std::size_t(0x1000)}) {
+        Built bad = build_content_bin(0x1000);
+        std::uint8_t* fake = bad.file.data() + decoy;
+        const std::uint8_t magic[8] = {0, 0, 0, 0x70, 'B', 'k', 0, 1};
+        std::memcpy(fake, magic, sizeof magic);
+        put32(fake + 0x14, 0x10);  // no TMD is this small
+        put32(fake + 0x1C, static_cast<std::uint32_t>(bad.file.size() - decoy));
+        EXPECT_TRUE(!find_content_bin_layout(bad.file.data(), bad.file.size(), bad.file.size(), layout, error));
+        const std::string whole_error = error;
+        for (const std::size_t piece : piece_sizes) {
+            EXPECT_TRUE(search_in_pieces(bad.file, bad.file.size(), piece, layout, error) == ContentBinPiece::kNotOne);
+            EXPECT_EQ(error, whole_error);
+        }
+    }
+
+    // A file too small to be one says so from its first piece.
+    const std::vector<std::uint8_t> tiny(0x100, 0);
+    EXPECT_TRUE(search_in_pieces(tiny, tiny.size(), 0x1000, layout, error) == ContentBinPiece::kNotOne);
+}
+
 void test_bootmii_keys() {
     std::vector<std::uint8_t> keys(0x400, 0);
     const char header[] = "BackupMii v1, ConsoleID: 0403ac68\n";
@@ -289,6 +362,7 @@ void test_path() {
 int main() {
     test_layout_and_contents();
     test_bad_files();
+    test_search_in_pieces();
     test_bootmii_keys();
     test_matches_tmd();
     test_staged_paths();
