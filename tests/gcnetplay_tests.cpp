@@ -346,6 +346,8 @@ int main(int argc, char** argv) {
     static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
     static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
     CHECK(gc_net_latency(500000, 1500000) == 2);
+    // A reply 0.4 seconds late still gives a delay the host accepts.
+    CHECK(gc_net_latency(1500000, 24300000) == GC_NET_DELAY_MAX);
     for (unsigned latency = 1; latency <= 12; ++latency) {
         gc_netplay& sender = fresh();
         sender.latency = latency;

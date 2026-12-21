@@ -357,7 +357,9 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     } outgoing{}, incoming{};
     std::memcpy(outgoing.id, disc, 8);
     outgoing.delay = 0;
-    uint32_t probes = 0, minimum = UINT32_MAX, maximum = 0;
+    // The slowest reply is left out of the delay: one Wi-Fi hiccup among the
+    // eight would otherwise hold every press back for the whole game.
+    uint32_t probes = 0, minimum = UINT32_MAX, maximum = 0, slowest = 0;
     constexpr uint32_t probe_base = 0x80000000u;
     constexpr uint32_t probe_count = 9;
     // Every probe send gets its own echoed ID and its own send time, so a
@@ -511,13 +513,14 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         if (index == settings.links) continue;
         if (pack_list) {
             auto& partner = partners[index];
-            // The other console, as the pack check's words name it.
+            // The other console, as the pack check's words name it. Problem
+            // reports are posted publicly, so an address keeps only its
+            // first two numbers, as in netsock.cpp.
             char who[32] = "The host";
             const uint32_t ip = ntohl(from.sin_addr.s_addr);
             if (host)
-                std::snprintf(who, sizeof who, "The guest at %u.%u.%u.%u", static_cast<unsigned>(ip >> 24),
-                              static_cast<unsigned>((ip >> 16) & 255), static_cast<unsigned>((ip >> 8) & 255),
-                              static_cast<unsigned>(ip & 255));
+                std::snprintf(who, sizeof who, "The guest at %u.%u.x.x", static_cast<unsigned>(ip >> 24),
+                              static_cast<unsigned>((ip >> 16) & 255));
             const auto result = packs.check(raw, got, who, pack_refusal,
                                             tr("The other console's pack list was cut short."));
             if (result == NetPackCheck::Result::Differs) {
@@ -561,7 +564,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                     // The first echo includes waiting for the host to boot.
                     if (probes) {
                         minimum = std::min(minimum, ticks);
-                        maximum = std::max(maximum, ticks);
+                        maximum = std::max(maximum, std::min(slowest, ticks));
+                        slowest = std::max(slowest, ticks);
                     }
                     sent = 0;
                     if (++probes == probe_count) outgoing.delay = gc_net_latency(minimum, maximum);
@@ -898,11 +902,9 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
             request.bba_broadcast_ip = test_settings.peer_ip;
             request.bba_peer_port = test_settings.peer_port;
         }
-        logf("GameCube: Broadband Adapter test settings: listening on UDP port %u, sending to %u.%u.%u.%u:%u.\n",
+        logf("GameCube: netplay listens on UDP port %u and sends to %u.%u.x.x:%u.\n",
              test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
              static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((request.bba_broadcast_ip >> 8) & 0xFFu),
-             static_cast<unsigned>(request.bba_broadcast_ip & 0xFFu),
              request.bba_peer_port != 0 ? request.bba_peer_port : static_cast<unsigned>(GC_BBA_NET_PORT));
     }
 }

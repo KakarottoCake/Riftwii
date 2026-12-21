@@ -11,6 +11,7 @@ extern "C" {
 #define GC_NET_WINDOW 32u
 #define GC_NET_MAGIC 0x52574241u
 #define GC_NET_BATCH 24u
+#define GC_NET_DELAY_MAX 12u
 #define GC_NET_BYTES (64u + GC_NET_BATCH * 53u)
 #define GC_NET_HELLO 1u
 #define GC_NET_ETHERNET 2u
@@ -228,8 +229,11 @@ static inline uint32_t gc_net_min_word(uint32_t a, uint32_t b) {
 }
 
 static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
-    /* Half the fastest RTT plus the whole observed spread, rounded up. */
-    return 1 + (maximum - minimum / 2) / 1012500u;
+    /* Half the fastest RTT plus the whole observed spread, rounded up. The
+     * host only takes up to the longest delay, so a slower link gets that one
+     * and waits more often, rather than never connecting. */
+    const uint32_t frames = 1 + (maximum - minimum / 2) / 1012500u;
+    return frames < GC_NET_DELAY_MAX ? frames : GC_NET_DELAY_MAX;
 }
 
 /* Slack: the frames of controller delay added on top of the travel time.
@@ -247,7 +251,7 @@ static inline uint32_t gc_net_slack(uint32_t slack) {
 
 static inline uint32_t gc_net_delay(uint32_t latency, uint32_t slack) {
     const uint32_t delay = latency + gc_net_slack(slack);
-    return delay < 12u ? delay : 12u;
+    return delay < GC_NET_DELAY_MAX ? delay : GC_NET_DELAY_MAX;
 }
 
 uint32_t gc_net_period(uint32_t delay, uint32_t latency);
