@@ -593,7 +593,8 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
                   (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     // A <dlc> folder is always read from the SD card, at the launch and by
     // the runtime while the game runs.
-    s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
+    s.sd_after_probe = (!mod.inline_memory_pack && packs_need_sd(mod.xml_paths)) ||
+                       entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
                        !CurrentLaunchExtras().code_builds.empty();
     if (!s.ensure_probe(error)) return false;
     if (mod.has_source_identity && !same_disc_identity(mod.source_identity, s.probe.header.identity())) {
@@ -840,10 +841,18 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (!FindSharedSaves(save_mode, game_id, shared_nand, error)) return false;
     SetOwnSaves(s, save_mode, game_id, shared_nand);
     s.sd_in_use = !packages.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
-    s.sd_after_probe = packages_need_sd(packages) || !CurrentLaunchExtras().code_builds.empty();
+    // Trilogy starts a second executable, losing the first one's save hooks.
+    // Let d2x keep the SD save across that switch when the XML is the only
+    // input. Compile the exact package checked here without reopening the card.
+    const bool builds = !CurrentLaunchExtras().code_builds.empty();
+    Package cached;
+    const bool preload = source.kind != LaunchSource::Kind::Disc && !s.own_saves_dir.empty() &&
+                         !s.own_saves_on_usb && !builds && preload_inline_pack(packages, cached);
+    s.sd_after_probe = builds || (!preload && packages_need_sd(packages));
+    if (preload) logf("Mods: the memory patches are already loaded. The pack needs no further SD reads.\n");
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
-    if (!compile_packages(packages, s.probe, s.partition, mod, error)) return false;
+    if (!compile_packages(packages, s.probe, s.partition, mod, error, preload ? &cached : nullptr)) return false;
     LogCompileNotes(mod);
     if (!mod.missing_inputs.empty()) {
         if (confirm_missing) {

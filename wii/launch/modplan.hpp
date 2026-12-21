@@ -31,6 +31,7 @@ struct CompiledMod {
     DiscIdentity source_identity;
     bool has_source_identity = false;
     std::vector<std::string> xml_paths;
+    bool inline_memory_pack = false;  // one local XML with no external inputs
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,
     // which have no sectors of their own.
@@ -60,11 +61,16 @@ struct CompiledMod {
 // riftwii::select_choice for the name forms): the frontend's own type.
 using PackageSelection = PackageChoices;
 
+// Read one local SD pack before the disc probe gives d2x exclusive SD access.
+// False leaves the usual compile and save paths in charge of diagnostics.
+bool preload_inline_pack(const std::vector<PackageSelection>& packages, Package& cached);
+
 // Compiles the packages together, in the order given: patches from later
 // packages that touch a file an earlier one patched apply on top of its
 // result, as later patches inside one package do.
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
-                      const OpenedPartition& partition, CompiledMod& out, std::string& error);
+                      const OpenedPartition& partition, CompiledMod& out, std::string& error,
+                      Package* cached = nullptr);
 
 // Whether the chosen packs only replace the game's executable with a
 // Homebrew Channel app on the SD card (a <file disc="main.dol"> whose

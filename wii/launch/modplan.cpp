@@ -454,27 +454,49 @@ static void apply_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, 
     }
 }
 
+bool preload_inline_pack(const std::vector<PackageSelection>& packages, Package& cached) {
+    // Bound the peak to the one parsed package the compiler normally holds.
+    if (packages.size() != 1) return false;
+    const std::string& path = packages.front().xml_sd_path;
+    if (path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(path).empty()) return false;
+    std::string text;
+    std::string error;
+    Package package;
+    if (!ReadWholeFile(path, text) || !parse_package(text, package, error, PackFolderOf(path)) ||
+        !inline_memory_only(package))
+        return false;
+    cached = std::move(package);
+    return true;
+}
+
 static bool gather_package(const PackageSelection& selection, const DiscProbe& probe, const Fst& fst,
                            WiiProvider& provider, std::vector<FilePatch>& files, std::vector<ShiftPatch>& shifts,
-                           CompiledMod& mod, std::size_t& memory_bytes, std::string& error) {
+                           CompiledMod& mod, std::size_t& memory_bytes, std::string& error,
+                           Package* cached) {
     const std::string& xml_sd_path = selection.xml_sd_path;
     // A pack on the USB drive is read through d2x (libogc's driver is
     // gone by now), and so are its files.
     const bool on_usb = OnUsb(xml_sd_path);
-    std::string text;
-    if (on_usb) {
-        if (!ums::ReadText(xml_sd_path, text, error)) {
-            error = xml_sd_path + ": " + error;
-            return false;
-        }
-    } else {
-        if (!ReadWholeFile(xml_sd_path, text)) {
-            error = "cannot open " + xml_sd_path;
-            return false;
-        }
-    }
     Package package;
-    if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;
+    if (cached) {
+        package = std::move(*cached);
+    } else {
+        std::string text;
+        if (on_usb) {
+            if (!ums::ReadText(xml_sd_path, text, error)) {
+                error = xml_sd_path + ": " + error;
+                return false;
+            }
+        } else {
+            if (!ReadWholeFile(xml_sd_path, text)) {
+                error = "cannot open " + xml_sd_path;
+                return false;
+            }
+        }
+        if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;
+    }
+    mod.inline_memory_pack = mod.xml_paths.size() == 1 && !on_usb &&
+                             NetworkRootOf(xml_sd_path).empty() && inline_memory_only(package);
     mod.warnings.insert(mod.warnings.end(), package.warnings.begin(), package.warnings.end());
     for (const auto& c : selection.choices) {
         if (!select_choice(package, c.first, c.second, error)) {
@@ -784,7 +806,8 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
 }
 
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
-                      const OpenedPartition& partition, CompiledMod& out, std::string& error) {
+                      const OpenedPartition& partition, CompiledMod& out, std::string& error,
+                      Package* cached) {
     CompiledMod mod;
     const Fst& fst = partition.fst;
     // Network packs: what the chosen options need comes from the PC first.
@@ -802,7 +825,8 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     for (const PackageSelection& selection : packages) {
         ProgressWithin(mod.xml_paths.size(), packages.size(), 10, 25);
         mod.xml_paths.push_back(selection.xml_sd_path);
-        if (!gather_package(selection, probe, fst, provider, files, shifts, mod, memory_bytes, error)) return false;
+        if (!gather_package(selection, probe, fst, provider, files, shifts, mod, memory_bytes, error, cached))
+            return false;
     }
     drop_lone_missing_folders(mod.missing_inputs);
     if (files.empty()) {
