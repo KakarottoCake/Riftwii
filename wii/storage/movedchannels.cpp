@@ -337,18 +337,8 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
         error = "it is not a size a content.bin has";
         return false;
     }
-    std::vector<std::uint8_t> start;
-    const std::size_t search = std::min<std::size_t>(kContentBinSearchBytes, static_cast<std::size_t>(file_size));
-    if (!try_resize(start, search)) {
-        error = "out of memory for " + path;
-        return false;
-    }
     ContentBinLayout layout;
-    if (!read_at(file_, 0, start.data(), start.size()) ||
-        !find_content_bin_layout(start.data(), start.size(), static_cast<std::uint64_t>(file_size), layout, error)) {
-        if (error.empty()) error = path + " could not be read";
-        return false;
-    }
+    if (!find_layout(static_cast<std::uint64_t>(file_size), layout, error)) return false;
     std::vector<std::uint8_t> tmd_bytes;
     if (!try_resize(tmd_bytes, static_cast<std::size_t>(layout.tmd_size))) {
         error = "out of memory for " + path;
@@ -372,6 +362,37 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
     if (!read_stored_tmd(title_id, installed, error) || !content_bin_matches_tmd(tmd_, installed, error)) return false;
     if (!content_bin_places(layout, tmd_, places_, error)) return false;
     return key_for(layout.console_id, key_, error);
+}
+
+bool MovedChannel::find_layout(std::uint64_t file_size, ContentBinLayout& out, std::string& error) {
+    // The "Bk" header is looked for one piece of the file's start at a
+    // time, stopping at the piece that holds it: usually the first, as the
+    // icon before it is a few KB. Reading the whole search range first cost
+    // 1 MiB of card reads per open, and the game list opens each moved
+    // channel more than once (its entry, then its banner).
+    const std::uint64_t search_end = std::min<std::uint64_t>(kContentBinSearchBytes, file_size);
+    std::vector<std::uint8_t> piece;
+    if (!try_resize(piece, std::min<std::uint64_t>(kChunkBytes, search_end))) {
+        error = "out of memory for " + path_;
+        return false;
+    }
+    std::uint64_t offset = 0;
+    for (;;) {
+        const std::size_t length = static_cast<std::size_t>(std::min<std::uint64_t>(piece.size(), search_end - offset));
+        if (!read_at(file_, offset, piece.data(), length)) {
+            error = path_ + " could not be read";
+            return false;
+        }
+        std::uint64_t next_offset = 0;
+        const ContentBinPiece found =
+            search_content_bin_piece(piece.data(), length, offset, file_size, out, next_offset, error);
+        if (found != ContentBinPiece::kKeepLooking) return found == ContentBinPiece::kFound;
+        // The last piece ends the search with its "not found" error. A
+        // full piece always moves the search on, but a short one need not.
+        const bool last_piece = offset + length >= search_end;
+        if (last_piece || next_offset <= offset || next_offset >= search_end) return false;
+        offset = next_offset;
+    }
 }
 
 const WadContentPlace* MovedChannel::place_of(std::uint32_t content_id) const {

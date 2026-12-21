@@ -60,6 +60,28 @@ struct ContentBinLayout {
 bool find_content_bin_layout(const std::uint8_t* start, std::size_t size, std::uint64_t file_size,
                              ContentBinLayout& out, std::string& error);
 
+// The same search, one piece of the file at a time, so a reader can stop
+// at the piece that holds the header instead of reading (and holding)
+// the whole kContentBinSearchBytes first. The header is usually in the
+// first 64 KiB, after an icon of a few KB.
+enum class ContentBinPiece {
+    kFound,        // `out` is the layout
+    kKeepLooking,  // not in this piece: read on from `next_offset`
+    kNotOne,       // `error` says why the file is not a moved channel's
+};
+
+// Looks at the `size` bytes `piece` holds, which are the file's bytes from
+// `offset` on. Only a header wholly inside the piece is seen, so the next
+// piece starts at `next_offset`, a little before this one's end, where the
+// first header this piece could not see whole would begin. The first
+// header found decides, as in find_content_bin_layout: one whose sizes do
+// not fit the file is kNotOne, not a reason to look further. On
+// kKeepLooking `error` says the header was not found, for a caller whose
+// search ends with this piece.
+ContentBinPiece search_content_bin_piece(const std::uint8_t* piece, std::size_t size, std::uint64_t offset,
+                                         std::uint64_t file_size, ContentBinLayout& out,
+                                         std::uint64_t& next_offset, std::string& error);
+
 // Whether the TMD's content record at `position` is in the file.
 bool content_bin_includes(const ContentBinLayout& layout, std::size_t position);
 
