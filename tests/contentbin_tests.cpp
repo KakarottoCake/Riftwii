@@ -361,7 +361,7 @@ void test_card_check_notes() {
     check.key_check = 0x01234567;
     check.index = 0x0102;
     check.offset = 0x1A40;
-    check.stored = 0x123450;
+    check.size = 0x123450;
     check.crc32 = 0xDEADBEEF;
     for (std::size_t i = 0; i < check.sha1.size(); ++i) check.sha1[i] = static_cast<std::uint8_t>(i * 17);
     const std::string line = format_staged_card_check(check);
@@ -375,7 +375,7 @@ void test_card_check_notes() {
     EXPECT_EQ(back.key_check, check.key_check);
     EXPECT_EQ(back.index, check.index);
     EXPECT_EQ(back.offset, check.offset);
-    EXPECT_EQ(back.stored, check.stored);
+    EXPECT_EQ(back.size, check.size);
     EXPECT_EQ(back.crc32, check.crc32);
     EXPECT_TRUE(back.sha1 == check.sha1);
 

@@ -243,9 +243,14 @@ void read_card_checks(std::vector<StagedCardCheck>& out) {
     if (!notes) return;
     const bool sought = std::fseek(notes, 0, SEEK_END) == 0;
     const long size = sought ? std::ftell(notes) : -1;
-    // Room is asked for first, as the count comes from the card.
+    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0) {
+        std::fclose(notes);
+        return;
+    }
+    // Room is asked for first, as the count comes from the card; reading
+    // stops there, whatever the file holds.
     const std::size_t most_notes = static_cast<std::size_t>(size) / (kStagedCardCheckBytes + 1) + 1;
-    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0 || !try_reserve(out, most_notes)) {
+    if (!try_reserve(out, most_notes)) {
         std::fclose(notes);
         return;
     }
@@ -559,7 +564,7 @@ bool MovedChannel::card_check(std::uint32_t content_id, std::uint32_t raw_crc32,
     out.key_check = key_check_;
     out.index = place->content.index;
     out.offset = place->offset;
-    out.stored = place->stored;
+    out.size = place->content.size;
     out.crc32 = raw_crc32;
     out.sha1 = place->content.sha1;
     return true;
@@ -568,19 +573,22 @@ bool MovedChannel::card_check(std::uint32_t content_id, std::uint32_t raw_crc32,
 bool MovedChannel::still_matches(std::uint32_t content_id, const StagedCardCheck& check) {
     StagedCardCheck now;
     if (!card_check(content_id, 0, now)) return false;
-    // Decrypting depends on the key and the index as much as on the bytes:
-    // a keys.bin replaced with another key for the same console, say, must
+    // Every input of the full check, as StagedCardCheck lists them: a
+    // keys.bin replaced with another key for the same console, say, must
     // not pass on a note made with the first one.
     if (now.console_id != check.console_id || now.key_check != check.key_check || now.index != check.index ||
-        now.offset != check.offset || now.stored != check.stored || now.sha1 != check.sha1) {
+        now.offset != check.offset || now.size != check.size || now.sha1 != check.sha1) {
         return false;
     }
+    // The bytes are read where the card's own layout puts them; the note's
+    // numbers were only compared.
+    const WadContentPlace* place = place_of(content_id);
     std::vector<std::uint8_t> chunk;
     if (!try_resize(chunk, kChunkBytes)) return false;
     std::uint32_t crc = 0;
-    for (std::uint64_t done = 0; done < now.stored;) {
-        const std::size_t piece = static_cast<std::size_t>(std::min<std::uint64_t>(kChunkBytes, now.stored - done));
-        if (!read_at(file_, now.offset + done, chunk.data(), piece)) return false;
+    for (std::uint64_t done = 0; done < place->stored;) {
+        const std::size_t piece = static_cast<std::size_t>(std::min<std::uint64_t>(kChunkBytes, place->stored - done));
+        if (!read_at(file_, place->offset + done, chunk.data(), piece)) return false;
         crc = zip_crc32_update(crc, chunk.data(), piece);
         done += piece;
     }
