@@ -6401,3 +6401,210 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
+
+msgid "Cannot open data port"
+msgstr "データ用ポートを開けません"
+
+msgid "Data port expired"
+msgstr "データ用ポートの時間切れ"
+
+msgid "No data connection"
+msgstr "データの接続に失敗しました"
+
+msgid "Folder listed"
+msgstr "フォルダーの一覧を送信しました"
+
+msgid "Path unavailable"
+msgstr "パスを使用できません"
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "FTPサーバー"
+
+msgid "Start FTP"
+msgstr "FTPを開始"
+
+msgid "Stop FTP"
+msgstr "FTPを停止"
+
+msgid "Enable FTP server"
+msgstr "FTPサーバーを使う"
+
+msgid "Live activity"
+msgstr "現在のログ"
+
+msgid "File"
+msgstr "ファイル"
+
+msgid "Session total"
+msgstr "今回の合計"
+
+msgid "Files: {1}"
+msgstr "ファイル数: {1}"
+
+msgid "No activity yet."
+msgstr "ログはまだありません。"
+
+msgid "Clear activity"
+msgstr "ログを消す"
+
+msgid "Start automatically"
+msgstr "自動で開始"
+
+msgid "FTP port"
+msgstr "FTPポート"
+
+msgid "SD card access"
+msgstr "SDカードへのアクセス"
+
+msgid "USB access"
+msgstr "USBへのアクセス"
+
+msgid "Password protection"
+msgstr "パスワードを使う"
+
+msgid "Allow file deletion"
+msgstr "ファイルの削除を許可"
+
+msgid "Allow file replacement"
+msgstr "ファイルの上書きを許可"
+
+msgid "Save FTP logs"
+msgstr "FTPログを保存"
+
+msgid "Share FTP logs"
+msgstr "FTPログを共有"
+
+msgid "Anyone who connects can read IP addresses and file names in both FTP logs, even with anonymous login."
+msgstr "匿名で接続した人も含め、誰でも両方のFTPログにあるIPアドレスとファイル名を確認できます。"
+
+msgid "Advanced settings"
+msgstr "詳細設定"
+
+msgid "Allow NAND writing"
+msgstr "NANDへの書き込みを許可"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "Clients: {1}"
+msgstr "接続数: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "FTPを開始できません。ネットワークとポートを確認してください。"
+
+msgid "Transfer files while you browse the menu."
+msgstr "メニューを使いながらファイルを転送します。"
+
+msgid "Could not save the FTP log."
+msgstr "FTPログを保存できません。"
+
+msgid "Stop FTP before changing these settings."
+msgstr "設定を変更する前にFTPを停止してください。"
+
+msgid "Enter a port from 1 to 65535."
+msgstr "1から65535までのポートを入力してください。"
+
+msgid "Choose another user name."
+msgstr "別のユーザー名を入力してください。"
+
+msgid "FTP clients can permanently delete files and folders. RiftWii cannot undo this."
+msgstr "FTPでファイルやフォルダを削除できます。RiftWiiでは元に戻せません。"
+
+msgid "FTP uploads can replace existing files. The old contents will be lost."
+msgstr "FTPでファイルを上書きできます。前の内容は消えます。"
+
+msgid "Turn on password protection first."
+msgstr "先にパスワードを設定してください。"
+
+msgid "FTP can change game saves in Wii memory until FTP stops. You could lose saves. Back up your NAND first."
+msgstr "FTPを停止するまでWii本体のセーブを変更できます。セーブが消えることがあります。先にNANDをバックアップしてください。"
+
+msgid "Start FTP?"
+msgstr "FTPを開始しますか？"
+
+msgid "Anyone on your local network can read, upload, replace and delete files on SD and USB. Use a trusted network. You can turn on password protection in FTP settings."
+msgstr "同じネットワークの誰でもSDとUSBのファイルを読み書き、上書き、削除できます。信頼できるネットワークで使ってください。FTP設定でパスワードを有効にできます。"
+
+msgid "FTP sends files and passwords without encryption. Without a password, anyone on this network can use the file permissions you allow. Use a trusted network."
+msgstr "FTPはファイルとパスワードを暗号化せずに送信します。パスワードなしでは同じネットワークの誰でも許可した操作ができます。信頼できるネットワークで使ってください。"
+
+msgid "Restore FTP defaults"
+msgstr "FTP設定をリセット"
+
+msgid "Reset only FTP settings? This removes the password and lets anonymous users replace and delete files. FTP stays off until you start it."
+msgstr "FTP設定だけをリセットしますか？パスワードが消え、匿名でもファイルを上書き、削除できます。FTPは開始するまでオフのままです。"
+
+msgid "FTP could not open port {1}. Try another port in Advanced settings."
+msgstr "FTPでポート{1}を開けません。詳細設定で別のポートを試してください。"
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "FTPを開始できません。RiftWiiを再起動してもう一度試してください。"
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "FTPの接続が切れました。ネットワークを確認してFTPを再開してください。"
+
+msgid "Turn on SD card or USB access before starting FTP."
+msgstr "FTPの開始前にSDカードかUSBへのアクセスを有効にしてください。"
+
+msgid "Check your user name and set a new password in FTP settings."
+msgstr "FTP設定でユーザー名を確認し、新しいパスワードを設定してください。"
+
+msgid "Could not save FTP settings."
+msgstr "FTP設定を保存できません。"
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "FTP転送の終了を待っています..."
+
+msgid "Client connected"
+msgstr "接続しました"
+
+msgid "Client disconnected"
+msgstr "接続が切れました"
+
+msgid "Idle session closed"
+msgstr "使われていない接続を終了しました"
+
+msgid "Uploading"
+msgstr "受信中"
+
+msgid "Downloading"
+msgstr "送信中"
+
+msgid "Transfer complete"
+msgstr "転送完了"
+
+msgid "Transfer failed"
+msgstr "転送に失敗しました"
+
+msgid "User signed in"
+msgstr "ログインしました"
+
+msgid "Anonymous login"
+msgstr "ゲスト接続"
+
+msgid "Login failed"
+msgstr "ログインに失敗しました"
+
+msgid "Created folder"
+msgstr "フォルダを作成しました"
+
+msgid "Deleted"
+msgstr "削除しました"
+
+msgid "Wii memory unavailable"
+msgstr "Wii本体のメモリーを使えません"
+
+msgid "Server started"
+msgstr "サーバーを開始しました"
+
+msgid "Server stopped"
+msgstr "サーバーを停止しました"
+
+msgid "Server failed"
+msgstr "サーバーエラー"
+
+msgid "Network unavailable"
+msgstr "ネットワークを使えません"

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "usbcatalog.hpp"
+#include "ftpserver.hpp"
 
 #include <fat.h>
 #include <gccore.h>
@@ -308,6 +309,17 @@ bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
 }
 // libfat's usb: goes through the same retry.
 DISC_INTERFACE g_usb_io;
+
+bool mount_menu_usb() {
+    const bool mounted = fatMountSimple("usb", &g_usb_io);
+    FtpUsbMounted(mounted);
+    return mounted;
+}
+
+void unmount_menu_usb() {
+    FtpUsbMounted(false);
+    fatUnmount("usb:");
+}
 
 bool usb_read(std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
     return sector <= 0xFFFFFFFFull && usb_read_sectors(static_cast<sec_t>(sector), count, out);
@@ -821,7 +833,7 @@ bool ensure_usb(std::string& error) {
         logf("USB: mounting\n");
         g_usb_io = g_picked.open ? kPickedIo : __io_usbstorage;
         g_usb_io.readSectors = usb_read_sectors;
-        g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        g_libfat_mounted = mount_menu_usb();
         if (!g_libfat_mounted) logf("USB: libfat cannot mount it (not FAT32); reading it raw\n");
     }
     logf("USB: %u-byte sectors\n", static_cast<unsigned>(__io_usbstorage_sector_size));
@@ -1996,10 +2008,10 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool*
         }
         cache_lba = volume->lba;
         legacy = g_libfat_mounted;
-        if (legacy) fatUnmount("usb:");
+        if (legacy) unmount_menu_usb();
         g_libfat_mounted = false;
         if (!fatMount("rwlayout", &g_usb_io, static_cast<sec_t>(cache_lba), 8, 64)) {
-            if (legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+            if (legacy) g_libfat_mounted = mount_menu_usb();
             error = "the channel's header folder could not be mounted";
             return false;
         }
@@ -2011,7 +2023,7 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool*
     const bool written = WriteWholeFile(path, sector.data(), sector.size());
     if (usb) {
         fatUnmount("rwlayout:");
-        if (legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        if (legacy) g_libfat_mounted = mount_menu_usb();
     }
     if (!written) {
         error = "the channel's replacement disc header could not be written";
@@ -2302,7 +2314,7 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
         if (usb_path_device(path) != device) return false;
     // Flush libfat's old directory cache before a second mount changes it.
     const bool remount_legacy = g_libfat_mounted;
-    if (remount_legacy) fatUnmount("usb:");
+    if (remount_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     const bool mounted = fatMount("rwdelete", &g_usb_io, static_cast<sec_t>(lba), 8, 64);
     bool ok = mounted;
@@ -2318,7 +2330,7 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
         if (ok && !empty_folder.empty()) rmdir(("rwdelete:" + image_volume_path(empty_folder)).c_str());
         fatUnmount("rwdelete:");
     } else error = "The game's FAT32 partition could not be opened for writing.";
-    if (remount_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (remount_legacy) g_libfat_mounted = mount_menu_usb();
     if (!refresh_usb_file_views(error)) return false;
     return ok;
 }
@@ -2343,7 +2355,7 @@ bool replace_usb_file(const std::string& path, const void* data, std::size_t siz
     // usb:/ may name a different partition in libfat than in our readers.
     // Mount the exact one, with the old writer flushed and out of the way.
     const bool remount_legacy = g_libfat_mounted;
-    if (remount_legacy) fatUnmount("usb:");
+    if (remount_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     const bool mounted = fatMount("rwcheat", &g_usb_io, static_cast<sec_t>(lba), 8, 64);
     bool saved = false;
@@ -2352,7 +2364,7 @@ bool replace_usb_file(const std::string& path, const void* data, std::size_t siz
         saved = ReplaceWholeFile(writable, data, size);
         fatUnmount("rwcheat:");
     }
-    if (remount_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (remount_legacy) g_libfat_mounted = mount_menu_usb();
     if (written) *written = saved;
     // Renaming changes clusters and directory entries. Refresh even after
     // failure: a failed final rename may have restored the backup.
@@ -2422,10 +2434,10 @@ bool mount_usb_nand_folder(const std::string& usb_folder, std::string& writable,
     std::uint64_t lba = 0;
     if (!usb_fat32_volume(usb_folder, lba, why)) return false;
     g_nand_folder_legacy = g_libfat_mounted;
-    if (g_nand_folder_legacy) fatUnmount("usb:");
+    if (g_nand_folder_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     if (!fatMount("rwnand", &g_usb_io, static_cast<sec_t>(lba), 8, 64)) {
-        if (g_nand_folder_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        if (g_nand_folder_legacy) g_libfat_mounted = mount_menu_usb();
         why = "the emulated NAND's FAT32 partition could not be opened for writing";
         return false;
     }
@@ -2439,7 +2451,7 @@ void unmount_usb_nand_folder() {
     if (!g_nand_folder_mounted) return;
     fatUnmount("rwnand:");
     g_nand_folder_mounted = false;
-    if (g_nand_folder_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (g_nand_folder_legacy) g_libfat_mounted = mount_menu_usb();
 }
 
 namespace {
@@ -2449,14 +2461,14 @@ bool g_libfat_with_d2x = false;
 bool usb_libfat_hand_to_d2x() {
     UsbLocked locked;
     g_libfat_with_d2x = g_libfat_mounted;
-    if (g_libfat_mounted) fatUnmount("usb:");
+    if (g_libfat_mounted) unmount_menu_usb();
     g_libfat_mounted = false;
     return g_libfat_with_d2x;
 }
 
 void usb_libfat_back_from_d2x() {
     UsbLocked locked;
-    if (g_libfat_with_d2x && !g_libfat_mounted) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (g_libfat_with_d2x && !g_libfat_mounted) g_libfat_mounted = mount_menu_usb();
     g_libfat_with_d2x = false;
 }
 
@@ -3348,7 +3360,7 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
 }
 void unmount_usb_games() {
     UsbLocked locked;
-    if (g_libfat_mounted) fatUnmount("usb:");
+    if (g_libfat_mounted) unmount_menu_usb();
     g_libfat_mounted = false;
     g_raw_mounted = false;
     ++g_usb_mount_generation;

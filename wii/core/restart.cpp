@@ -15,6 +15,7 @@
 #include "covers.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
+#include "ftpserver.hpp"
 #include "memlimits.hpp"
 #include "stash.hpp"
 #include "startuptrace.hpp"
@@ -154,6 +155,7 @@ bool WarmRestart(RestartKind kind, const std::string& message, bool unmount) {
     }
     h->magic = kHandoffMagic;
 
+    if (kind != RestartKind::Crashed && kind != RestartKind::OutOfMemory) FtpStop();
     NetCancelBackground();  // a theme download: fetched again after the restart
     // After the menu ran out of memory any of its threads may be stuck (one
     // stopped for this restart, or one waiting on it): the network's job (a

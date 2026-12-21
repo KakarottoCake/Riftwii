@@ -193,7 +193,12 @@ bool parental_pin_valid(const std::string& pin) {
 
 std::string parental_pin_record(const std::string& pin, const std::uint8_t (&salt)[kParentalSaltSize],
                                  unsigned rounds) {
-    if (!parental_pin_valid(pin) || rounds == 0 || rounds > kMaxRounds) return "";
+    return parental_pin_valid(pin) ? password_record(pin, salt, rounds) : "";
+}
+
+std::string password_record(const std::string& pin, const std::uint8_t (&salt)[kParentalSaltSize],
+                            unsigned rounds) {
+    if (pin.empty() || pin.size() > 64 || rounds == 0 || rounds > kMaxRounds) return "";
     const Sha256Digest hash = Pbkdf2(pin, salt, kParentalSaltSize, rounds);
     return std::string(kScheme) + "$" + std::to_string(rounds) + "$" + ToHex(salt, kParentalSaltSize) + "$" +
            ToHex(hash.data(), hash.size());
@@ -205,8 +210,12 @@ bool parental_record_valid(const std::string& record) {
 }
 
 bool parental_pin_matches(const std::string& record, const std::string& pin) {
+    return parental_pin_valid(pin) && password_matches(record, pin);
+}
+
+bool password_matches(const std::string& record, const std::string& pin) {
     Record parsed;
-    if (!ParseRecord(record, parsed) || !parental_pin_valid(pin)) return false;
+    if (!ParseRecord(record, parsed) || pin.empty() || pin.size() > 64) return false;
     const Sha256Digest hash = Pbkdf2(pin, parsed.salt, kParentalSaltSize, parsed.rounds);
     // Every byte compared, so the time taken says nothing about how close a guess was.
     std::uint8_t difference = 0;

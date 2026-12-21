@@ -51,6 +51,7 @@
 #include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
+#include "gui_logfont.hpp"
 #include "gui_prompts.hpp"
 #include "gui_tiles.hpp"
 #include "textmarquee.hpp"
@@ -181,6 +182,8 @@
 #include <network.h>
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "ftpserver.hpp"
+#include "riftwii/parental.hpp"
 #include "riftwii/gclan.hpp"
 #include "netshares.hpp"
 #include "netlaunch.hpp"
@@ -593,6 +596,7 @@ UpdateGUI(void *arg)
 			{
 				// The power button fades out more slowly, as the Wii Menu does.
 				const int step = ExitRequested == kExitPowerButton ? 6 : 15;
+				riftwii::wii::FtpStop();
 				if (ExitRequested == kExitPowerButton) LogPowerOffSource();
 				for(i = 0; i <= 255; i += step)
 				{
@@ -6850,12 +6854,19 @@ static bool ReadHomebrewTitlesNow()
 // labels are translated when the player's catalog knows them; otherwise
 // the author's text is shown as written.
 static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& rows,
-	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0)
+	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0,
+	const std::function<bool()>& update = {}, GuiText* headerRight = nullptr)
 {
 	const PageBounds page = wide ? WidePageBounds() : PageBounds{};
 	GuiText titleTxt(title.c_str(), 30, skin::kInk);
 	Place(titleTxt, page.left + 38, 28);
-	titleTxt.SetMaxWidth(page.Width() - 38);
+	const int headerWidth = headerRight ? 240 : 0;
+	titleTxt.SetMaxWidth(page.Width() - 38 - headerWidth);
+	if (headerRight) {
+		headerRight->SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
+		headerRight->SetPosition(page.right - screenwidth, 38);
+		headerRight->SetMaxWidth(headerWidth - 12);
+	}
 	TitleBand titleBand;
 	PageIcon pageIcon(&skin::iconGear, page.left);
 	NoteCard noteCard(page.left);
@@ -6878,6 +6889,7 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 	window.Append(&titleBand);
 	window.Append(&pageIcon);
 	window.Append(&titleTxt);
+	if (headerRight) window.Append(headerRight);
 	window.Append(&noteCard);
 	window.Append(&list);
 	window.Append(&noteTxt);
@@ -6890,8 +6902,11 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+		if (update && update()) list.Refresh();
 		const int focused = list.Selected();
-		if (focused >= 0 && static_cast<std::size_t>(focused) < help.size())
+		if (update && help.size() == 1)
+			noteTxt.SetText(help.front().c_str());
+		else if (focused >= 0 && static_cast<std::size_t>(focused) < help.size())
 			noteTxt.SetText(help[static_cast<std::size_t>(focused)].c_str());
 		if (focused >= 0 && static_cast<std::size_t>(focused) < rows.size()) {
 			const auto kind = rows[static_cast<std::size_t>(focused)].kind;
@@ -6913,7 +6928,9 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 			started = act(clicked, direction);
 			if (started) break;
 			mainWindow->Append(&window);
-			list.Refresh();
+			// Live pages know whether their labels changed. A status change
+			// alone must not free the renderer's cached row text on restart.
+			if (!update || update()) list.Refresh();
 			list.Select(clicked);
 		}
 		ResumeGui();
@@ -6949,6 +6966,314 @@ static bool AskShareField(std::string& text, const std::string& title, std::size
 	text = keys.Text();
 	return true;
 }
+
+// This permission never goes into settings.txt. Stopping the server,
+// changing credentials or taking out the card revokes it.
+static bool g_ftpNand = false;
+static bool g_ftpAutoPending = false;
+
+static std::string FtpLine(const riftwii::wii::FtpEvent& event)
+{
+	if (!event.label) return {};
+	std::string line = event.prefix;
+	line += tr(event.label);
+	if (event.detail[0]) {
+		line += ' ';
+		line += event.detail;
+	}
+	return line;
+}
+
+static void FtpHistory();
+
+static bool ConfirmFtp(const std::string& body)
+{
+	return ShowPopupSafeFirst(tr("FTP server"), body, tr("Cancel"), tr("Continue")) == 1;
+}
+
+static bool FtpPassword(riftwii::ftp::Options& options)
+{
+	std::string password;
+	if (!AskShareField(password, tr("Password"), 64, true) || password.empty()) return false;
+	std::uint8_t salt[riftwii::kParentalSaltSize];
+	riftwii::wii::EntropyTake(salt, sizeof(salt));
+	options.record = riftwii::password_record(password, salt);
+	return !options.record.empty();
+}
+
+static riftwii::ftp::Options CurrentFtpOptions()
+{
+	auto options = riftwii::ftp::load(riftwii::wii::Settings().other);
+	options.nand = g_ftpNand;
+	return options;
+}
+
+static std::string FtpFailureMessage(const riftwii::wii::FtpStatus& status)
+{
+	using riftwii::wii::FtpFailure;
+	switch (status.failure) {
+		case FtpFailure::Network:
+			return tr("Could not connect to your home network. Check the Wii's internet settings, then try again.");
+		case FtpFailure::Port:
+			return tr("FTP could not open port {1}. Try another port in Advanced settings.", {std::to_string(status.port)});
+		case FtpFailure::Worker:
+			return tr("RiftWii could not start the FTP task. Restart RiftWii and try again.");
+		case FtpFailure::Connection:
+			return tr("FTP lost its connection. Check the network and start FTP again.");
+		case FtpFailure::Storage:
+			return tr("Turn on SD card or USB access before starting FTP.");
+		default:
+			return tr("FTP could not start. Check the network and port.");
+	}
+}
+
+static bool SaveFtpOptions(riftwii::ftp::Options& next, bool starting = false)
+{
+	if ((starting || next.automatic) && !next.warned) {
+		const auto warning = !next.protect && next.sd && next.usb && next.remove && next.replace
+			? tr("Anyone on your local network can read, upload, replace and delete files on SD and USB. Use a trusted network. You can turn on password protection in FTP settings.")
+			: tr("FTP sends files and passwords without encryption. Without a password, anyone on this network can use the file permissions you allow. Use a trusted network.");
+		const auto title = starting ? tr("Start FTP?") : tr("Start automatically");
+		const auto accept = starting ? tr("Start FTP") : tr("Continue");
+		if (ShowPopupSafeFirst(title, warning, tr("Cancel"), accept) != 1) return false;
+		next.warned = true;
+	}
+	auto& fields = riftwii::wii::Settings().other;
+	const auto before = fields;
+	next.save(fields);
+	if (riftwii::wii::SaveSettings()) return true;
+	fields = before;
+	ShowPopup(tr("FTP server"), tr("Could not save FTP settings."), tr("OK"));
+	return false;
+}
+
+// Home and the settings switch control the same session. A manual stop
+// also cancels a queued start without changing the next boot's preference.
+static void ToggleFtpServer()
+{
+	using namespace riftwii::wii;
+	g_ftpAutoPending = false;
+	if (FtpSnapshot().enabled()) {
+		FtpStop();
+		g_ftpNand = false;
+		return;
+	}
+	auto options = CurrentFtpOptions();
+	if (!options.ready()) {
+		ShowPopup(tr("FTP server"), tr("Check your user name and set a new password in FTP settings."), tr("OK"));
+		return;
+	}
+	if (!options.warned && !SaveFtpOptions(options, true)) return;
+	NetStopMenuRetry();
+	if (NetBackgroundBusy()) {
+		ShowPopup(tr("FTP server"), tr("The network is busy. Try again when the download finishes."), tr("OK"));
+		return;
+	}
+	FtpStart(options);
+}
+
+static void FtpSettings(bool advanced = false)
+{
+	using namespace riftwii::wii;
+	namespace ftp = riftwii::ftp;
+	enum Item { Server, Activity, Automatic, Port, Sd, Usb, Password, User, ChangePassword,
+		Remove, Replace, Log, Advanced, Nand, ShareLogs, Defaults };
+	auto options = CurrentFtpOptions();
+	RollingText addressTxt("", 18, skin::kInkSoft);
+	std::vector<FlowRow> rows;
+	// One status panel for the whole page. Keep its storage across starts
+	// and stops, including when returning from a blocked setting's popup.
+	std::vector<std::string> help(1);
+	help.front().reserve(512);
+	std::vector<Item> items;
+	bool rowsChanged = false;
+	auto add = [&](Item item, const std::string& label, bool on, const std::string& value = {}) {
+		FlowRow row;
+		row.label = label;
+		row.kind = value.empty() ? FlowRow::Kind::Toggle : FlowRow::Kind::Action;
+		row.value = value.empty() ? (on ? tr("On") : tr("Off")) : value;
+		row.on = on;
+		rows.push_back(row);
+		items.push_back(item);
+	};
+	auto build = [&]() {
+		rows.clear();
+		items.clear();
+		rowsChanged = true;
+		if (advanced) {
+			add(Port, tr("FTP port"), false, std::to_string(options.port));
+			add(Replace, tr("Allow file replacement"), options.replace);
+			add(Remove, tr("Allow file deletion"), options.remove);
+			add(Log, tr("Save FTP logs"), options.log);
+			add(ShareLogs, tr("Share FTP logs"), options.share_logs);
+			add(Nand, tr("Allow NAND writing"), options.nand);
+			add(Defaults, tr("Restore FTP defaults"), false, tr("Reset"));
+			return;
+		}
+		add(Server, tr("Enable FTP server"), false);
+		add(Activity, tr("Live activity"), false, tr("Open"));
+		add(Automatic, tr("Start automatically"), options.automatic);
+		add(Sd, tr("SD card access"), options.sd);
+		add(Usb, tr("USB access"), options.usb);
+		add(Password, tr("Password protection"), options.protect);
+		if (options.protect) {
+			add(User, tr("User name"), false, options.user);
+			add(ChangePassword, tr("Password"), false, options.record.empty() ? tr("None") : "********");
+		}
+		add(Advanced, tr("Advanced settings"), false, tr("Open"));
+	};
+	u64 updated = 0;
+	unsigned revision = ~0u;
+	unsigned progress = 0;
+	unsigned total = 0;
+	auto refresh = [&]() {
+		if (updated && diff_msec(updated, gettime()) < 250) return false;
+		const bool redraw = rowsChanged;
+		rowsChanged = false;
+		const auto status = FtpSnapshot();
+		if (updated && revision == status.revision && progress == status.kib && total == status.total_kib)
+			return redraw;
+		updated = gettime();
+		revision = status.revision;
+		progress = status.kib;
+		total = status.total_kib;
+		const bool running = status.state == FtpState::Listening || status.state == FtpState::Transferring;
+		auto& note = help.front();
+		// Only advertise a listening server. Clear the old address on stop
+		// so it cannot linger while the network reconnects.
+		if (running && status.address) {
+			const auto address = NetServer{status.address, status.port}.label();
+			addressTxt.SetText(tr("IP: {1}", {address}).c_str());
+		} else {
+			addressTxt.SetText("");
+		}
+		if (running) {
+			note = tr("Clients: {1}", {std::to_string(status.clients)});
+			if (status.state == FtpState::Transferring) {
+				note += "   " + std::to_string(status.kib) + " KiB";
+				if (status.total_kib) note += " / " + std::to_string(status.total_kib) + " KiB";
+			}
+		} else if (status.state == FtpState::Failed) {
+			note = FtpFailureMessage(status);
+		} else if (status.state == FtpState::Starting) {
+			note = tr("Working...");
+		} else {
+			note = tr("Transfer files while you browse the menu.");
+		}
+		const bool enabled = status.enabled();
+		// GuiFlowList reads switch positions directly from the rows.
+		if (!advanced && rows.front().on != enabled) {
+			rows.front().on = enabled;
+			rows.front().value = rows.front().on ? tr("On") : tr("Off");
+		}
+		if (status.log_failed) note += "\n" + std::string(tr("Could not save the FTP log."));
+		for (unsigned i = 0; i < 3; ++i) {
+			const auto line = FtpLine(FtpActivity(i));
+			if (line.empty()) break;
+			note += "\n" + FlatCappedChars(line, 62);
+		}
+		return redraw;
+	};
+	build();
+	refresh();
+	EmulatorRowsPage(advanced ? tr("Advanced settings") : tr("FTP server"), rows, help, [&](int clicked, int) {
+		const auto item = items[clicked];
+		if (item == Activity) {
+			FtpHistory();
+			return false;
+		}
+		if (item == Advanced) {
+			FtpSettings(true);
+			options = CurrentFtpOptions();
+			// Restoring FTP defaults can also remove the login rows.
+			build();
+			updated = 0;
+			return false;
+		}
+		if (item == Server) {
+			ToggleFtpServer();
+			options = CurrentFtpOptions();
+			updated = 0;
+			return false;
+		}
+		if (FtpSnapshot().enabled()) {
+			ShowPopup(tr("FTP server"), tr("Stop FTP before changing these settings."), tr("OK"));
+			return false;
+		}
+		auto next = options;
+		switch (item) {
+			case Defaults:
+				if (ShowPopupSafeFirst(tr("Restore FTP defaults"),
+					tr("Reset only FTP settings? This removes the password and lets anonymous users replace and delete files. FTP stays off until you start it."),
+					tr("Cancel"), tr("Reset")) != 1) return false;
+				next = ftp::Options{};
+				break;
+			case Automatic: next.automatic = !next.automatic; break;
+			case Port: {
+				std::string port = std::to_string(next.port);
+				if (!AskShareField(port, tr("FTP port"), 5)) return false;
+				if (!ftp::parse_port(port, next.port)) {
+					ShowPopup(tr("FTP port"), tr("Enter a port from 1 to 65535."), tr("OK"));
+					return false;
+				}
+				break;
+			}
+			case Sd: next.sd = !next.sd; break;
+			case Usb: next.usb = !next.usb; break;
+			case Password:
+				next.protect = !next.protect;
+				if (next.protect && !FtpPassword(next)) return false;
+				if (!next.protect) {
+					next.record.clear();
+					next.warned = false;
+				}
+				next.nand = false;
+				break;
+			case User:
+				if (!AskShareField(next.user, tr("User name"), 32)) return false;
+				if (!ftp::valid_user(next.user)) {
+					ShowPopup(tr("User name"), tr("Choose another user name."), tr("OK"));
+					return false;
+				}
+				next.nand = false;
+				break;
+			case ChangePassword:
+				if (!FtpPassword(next)) return false;
+				next.nand = false;
+				break;
+			case Remove:
+				if (!next.remove && !ConfirmFtp(tr("FTP clients can permanently delete files and folders. RiftWii cannot undo this."))) return false;
+				next.remove = !next.remove;
+				break;
+			case Replace:
+				if (!next.replace && !ConfirmFtp(tr("FTP uploads can replace existing files. The old contents will be lost."))) return false;
+				next.replace = !next.replace;
+				break;
+			case Log: next.log = !next.log; break;
+			case ShareLogs:
+				if (!next.share_logs && !ConfirmFtp(tr("Anyone who connects can read IP addresses and file names in both FTP logs, even with anonymous login."))) return false;
+				next.share_logs = !next.share_logs;
+				break;
+			case Nand:
+				if (!next.protect || !next.ready()) {
+					ShowPopup(tr("Allow NAND writing"), tr("Turn on password protection first."), tr("OK"));
+					return false;
+				}
+				if (!next.nand && !ConfirmFtp(tr("FTP can change game saves in Wii memory until FTP stops. You could lose saves. Back up your NAND first."))) return false;
+				next.nand = !next.nand;
+				break;
+			default: return false;
+		}
+		if (item != Nand && !SaveFtpOptions(next)) return false;
+		g_ftpNand = next.nand;
+		g_ftpAutoPending = false;
+		options = next;
+		build();
+		updated = 0;
+		return false;
+	}, true, 0, refresh, &addressTxt);
+}
+
 
 static bool SaveShareChange(const std::string& original, std::size_t line,
 	const riftwii::netshare::Address* address)
@@ -8305,6 +8630,8 @@ static int MenuSource(FrontendState& state)
 	std::string filterLabel;
 	std::string searchLabel;
 	std::string settingsLabel;
+	std::string ftpTransferHint;
+	auto previousFtpState = riftwii::wii::FtpState::Off;
 	std::string shownActionLabel;
 	const auto setButtonHints = [&] {
 		settingsLabel = (g_homePadHints ? "Z: " : "") + std::string(tr("Settings"));
@@ -8337,6 +8664,7 @@ static int MenuSource(FrontendState& state)
 	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
 	GuiText dateTxt(date.c_str(), 20, skin::kInkSoft);
+	bool showingFtpAddress = false;
 	// About 9 px under the bottom of the bar's dip (y 401).
 	Place(dateTxt, 0, 406, true);
 	// Ending by y 450, inside a TV's overscan (y 456): one line under the
@@ -8393,6 +8721,9 @@ static int MenuSource(FrontendState& state)
 		WPAD_CLASSIC_BUTTON_ZR, 0, WIIDRC_BUTTON_R,
 		&skin::layoutIcons[HomeLayoutIndex(riftwii::wii::Settings().home_tiles)], 0.5f);
 	HomeLayoutKey layoutKey(layoutBtn);
+	SkinButton ftpBtn(skin::roundBtn, skin::roundBtnOver, 2, layoutX + 44, layoutY,
+		tr("FTP"), 0, 0, 0, nullptr, 0.5f);
+	ftpBtn.text.SetFontSize(13);
 	// Point at the search button and hold B on a Wii Remote: a game at
 	// random starts, as Start on its page would. Long enough (about a
 	// second) that a B pressed in passing is not taken for it.
@@ -8432,6 +8763,7 @@ static int MenuSource(FrontendState& state)
 	w.Append(&searchBtn.button);
 	w.Append(&storeBtn.button);
 	w.Append(&layoutBtn.button);
+	w.Append(&ftpBtn.button);
 	w.Append(&layoutKey);
 	w.Append(&rescanBtn);
 	w.Append(&exitBtn);
@@ -9085,6 +9417,11 @@ static int MenuSource(FrontendState& state)
 		// (the covers stop after three failures in a row), so Home tries it
 		// again itself after each pause; its coming back is what starts the
 		// downloads again (above).
+		if (g_ftpAutoPending && !g_sdGone && !g_sdRemovalPending && !g_scanning && !networkTaken()) {
+			const auto options = riftwii::ftp::load(riftwii::wii::Settings().other);
+			g_ftpAutoPending = false;
+			if (options.automatic) riftwii::wii::FtpStart(options);
+		}
 		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !networkTaken())
 			riftwii::wii::NetRetryInBackground();
 		// GameTDB's database read for the drives' games, on the network's
@@ -9549,6 +9886,9 @@ static int MenuSource(FrontendState& state)
 				if (g_sdRemovalPending && !g_sdGone && riftwii::wii::DriveScanDone() && !g_scanning &&
 					!grid.Carrying() && !riftwii::wii::NetBackgroundBusy()) {
 					riftwii::wii::logf("SD card: taken out; unmounted until it is back in\n");
+					riftwii::wii::FtpStop();
+					g_ftpNand = false;
+					g_ftpAutoPending = false;
 					SdWatchUnmountForRemoval();
 					riftwii::wii::ForgetGameInfo();
 					g_sdGone = true;
@@ -9717,7 +10057,18 @@ static int MenuSource(FrontendState& state)
 			setButtonHints();
 			showStatus();
 		}
-		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button});
+		const auto ftpStatus = riftwii::wii::FtpSnapshot();
+		using riftwii::wii::FtpState;
+		if (ftpStatus.state == FtpState::Failed && previousFtpState != FtpState::Failed)
+			toast.Show(FtpFailureMessage(ftpStatus), true);
+		previousFtpState = ftpStatus.state;
+		GXColor ftpColor = {105, 110, 116, 255};
+		if (ftpStatus.state == FtpState::Listening) ftpColor = {10, 130, 55, 255};
+		if (ftpStatus.state == FtpState::Transferring || ftpStatus.state == FtpState::Starting)
+			ftpColor = {0, 95, 190, 255};
+		if (ftpStatus.state == FtpState::Failed) ftpColor = {191, 35, 27, 255};
+		ftpBtn.text.SetColor(ftpColor);
+		ClearStaleButtons({&ftpBtn.button, &filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button});
 		// A hover name fades in while the pointer rests on its button, and out after.
 		const auto fade = [](GuiText& hint, int& a, bool on) {
 			a = std::max(0, std::min(255, a + (on ? 40 : -40)));
@@ -9728,10 +10079,23 @@ static int MenuSource(FrontendState& state)
 		const bool filterHovered = filterBtn.button.GetState() == STATE::SELECTED;
 		const bool layoutHovered = layoutBtn.button.GetState() == STATE::SELECTED;
 		const bool searchHovered = searchBtn.button.GetState() == STATE::SELECTED;
+		const bool ftpHovered = ftpBtn.button.GetState() == STATE::SELECTED;
 		const bool storeHovered = storeBtn.button.GetState() == STATE::SELECTED;
 		const char* nextActionLabel = nullptr;
 		if (layoutHovered) nextActionLabel = tr("Layout");
 		else if (searchHovered) nextActionLabel = searchLabel.c_str();
+		else if (ftpHovered && ftpStatus.state == FtpState::Transferring) {
+			ftpTransferHint = tr("Stop FTP");
+			// FTP uploads don't announce their size. Show bytes received
+			// instead of a percentage when there is no total.
+			if (ftpStatus.total_kib) {
+				const auto percent = std::min(100u, ftpStatus.kib * 100 / ftpStatus.total_kib);
+				ftpTransferHint += "   " + std::to_string(percent) + "%";
+			} else {
+				ftpTransferHint += "   " + std::to_string(ftpStatus.kib) + " KiB";
+			}
+			nextActionLabel = ftpTransferHint.c_str();
+		} else if (ftpHovered) nextActionLabel = ftpStatus.enabled() ? tr("Stop FTP") : tr("Start FTP");
 		else if (storeHovered) nextActionLabel = tr("Rift Store");
 		else if (filterHovered) nextActionLabel = filterLabel.c_str();
 		else if (settingsHovered) nextActionLabel = settingsLabel.c_str();
@@ -9739,7 +10103,7 @@ static int MenuSource(FrontendState& state)
 			shownActionLabel = nextActionLabel;
 			actionHint.SetText(nextActionLabel);
 		}
-		fade(actionHint, actionHintAlpha, layoutHovered || searchHovered || storeHovered || filterHovered || settingsHovered);
+		fade(actionHint, actionHintAlpha, ftpHovered || layoutHovered || searchHovered || storeHovered || filterHovered || settingsHovered);
 		statusTxt.SetVisible(actionHintAlpha == 0);
 		// Not while the scan has the drives and the network: an update
 		// writes to the card and downloads.
@@ -9767,7 +10131,21 @@ static int MenuSource(FrontendState& state)
 			clock = nowClock;
 			date = nowDate;
 			lcd.SetClock(clock);
-			dateTxt.SetText(date.c_str());
+			if (!showingFtpAddress) dateTxt.SetText(date.c_str());
+		}
+		// Use the date line while pointing at FTP. Putting the address
+		// beside the action would push the action under the Wii pointer.
+		const bool showFtpAddress = ftpHovered && ftpStatus.address &&
+			(ftpStatus.state == FtpState::Listening || ftpStatus.state == FtpState::Transferring);
+		if (showFtpAddress != showingFtpAddress) {
+			showingFtpAddress = showFtpAddress;
+			dateTxt.SetFontSize(showFtpAddress ? 15 : 20);
+			if (showFtpAddress) {
+				const auto address = riftwii::wii::NetServer{ftpStatus.address, ftpStatus.port}.label();
+				dateTxt.SetText(tr("IP: {1}", {address}).c_str());
+			} else {
+				dateTxt.SetText(date.c_str());
+			}
 		}
 
 		int movedFrom = -1, movedTo = -1;
@@ -10276,6 +10654,17 @@ static int MenuSource(FrontendState& state)
 				LearnHomeHints();
 				menu = MENU_OPTIONS;
 			}
+		} else if (ftpBtn.Clicked()) {
+			ftpBtn.button.ResetState();
+			const bool locked = riftwii::parental_rules(riftwii::wii::Settings()).lock_settings;
+			if (g_sdGone || g_sdRemovalPending) {
+				toast.Show(tr("Put the SD card back in first."), true);
+			} else if (g_scanning && !ftpStatus.enabled()) {
+				toast.Show(tr("RiftWii is still reading the drives."), false);
+			} else if (!grid.Carrying() && !grid.CoverZoomed() &&
+				(!locked || AskParentalPin(tr("Type the PIN to open Settings.")))) {
+				ToggleFtpServer();
+			}
 		} else if (storeBtn.Clicked()) {
 			storeBtn.button.ResetState();
 			// As Settings > Online > Rift Store opens it, with the same
@@ -10418,7 +10807,9 @@ static int MenuSource(FrontendState& state)
 			if (!hasApps) riftwii::wii::ForgetAppIcons();
 			matchHomebrewCovers();
 			addCovers();
-		} else if (rescanBtn.GetState() == STATE::CLICKED) {
+		} else if (rescanBtn.GetState() == STATE::CLICKED ||
+			(!g_scanning && !g_sdGone && !g_sdRemovalPending && !grid.Carrying() && !grid.CoverZoomed() &&
+			 riftwii::wii::FtpRefreshDue())) {
 			rescanBtn.ResetState();
 			if (g_sdGone) {
 				toast.Show(tr("Put the SD card back in first."), true);
@@ -22343,7 +22734,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kFtp, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
 		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
@@ -22437,6 +22828,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kSteamGridClear: return tr("Removes your SteamGridDB key.");
 			case kAppStore: return tr("Download homebrew apps.");
 			case kNames: return tr("Downloads the newest game names.");
+			case kFtp: return tr("Transfer files while you browse the menu.");
 			case kNetTest: return tr("Checks that the Wii is online.");
 			case kMissingCovers: return tr("Downloads covers Home doesn't have yet.");
 			case kAll3dCovers: return tr("Downloads a 3D cover for every game.");
@@ -22499,6 +22891,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				return "sound audio music volume";
 			case kShots: return "screenshot picture";
 			case kParental: return "pin lock age kids children";
+			case kFtp: return "ftp server files transfer";
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
@@ -22989,6 +23382,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		command(tr("Clear SteamGridDB key"), tr("Clear"), kSteamGridClear);
 		command(tr("Rift Store"), tr("Browse"), kAppStore, !settings.online);
 		command(tr("Update game names"), tr("Update"), kNames, !settings.online);
+		command(tr("FTP server"), tr("Open"), kFtp);
 		command(tr("Test network"), tr("Test"), kNetTest);
 		command(tr("Download missing covers"), tr("Download"), kMissingCovers, !settings.online);
 		command(tr("Download all 3D covers"), tr("Download"), kAll3dCovers, !settings.online);
@@ -23078,7 +23472,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kPageBannerSound: case kDiscArt:
 				case kIos: case kNone:
 					return SettingsSection::Look;
-				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
+				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kFtp: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
 				case kSdGames: case kUsbGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
@@ -23362,6 +23756,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kSteamGridKey: return tr("Enter your SteamGridDB key. Only the last four characters are shown.");
 			case kSteamGridClear: return tr("Remove the key without deleting your covers.");
 			case kNames: return tr("Gets up-to-date names for your games.");
+			case kFtp: return tr("Transfer files while you browse the menu.");
 			case kNetTest: return tr("Checks your Wii's internet connection.");
 			case kRiiTag: return RiiTagNote(settings);
 			case kAppStore: return settings.online ? tr("Browse and download homebrew apps.")
@@ -24221,6 +24616,12 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					note(RiiTagNote(settings));
 					break;
 				}
+				case kFtp:
+					WaitForDriveScan(noteTxt);
+					mainWindow->Remove(&w);
+					FtpSettings();
+					mainWindow->Append(&w);
+					break;
 				case kNetTest: {
 					WaitForDriveScan(noteTxt);
 					if (riftwii::wii::StartNetworkTest()) {
@@ -24977,6 +25378,398 @@ public:
 		skin::DrawNine(skin::card9, 32 - extra, 152, 576 + 2 * extra, 288, riftwii::kCardCorner);
 	}
 };
+
+// The same 16-pixel label and 10-pixel track as the launch screen.
+// An upload has no advertised size. Sweep the track until the server
+// has actually closed and published the file.
+class FtpMeter {
+public:
+	FtpMeter(int left, int y, int width) : x(left), top(y), room(width), label("", 14, skin::kInk)
+	{
+		Place(label, x, top - 2);
+	}
+
+	void Set(riftwii::wii::GuiLogFont& font, const std::string& title, const std::string& value,
+		double fraction, bool unknown)
+	{
+		const int available = room - static_cast<int>(std::ceil(value.size() * font.CellWidth())) - 8;
+		caption = font.Encode(title);
+		if (caption.size() * font.CellWidth() > available) caption.clear();
+		label.SetMaxWidth(available);
+		label.SetText(title.c_str());
+		amount = value;
+		fill = static_cast<int>(room * fraction);
+		sweep = unknown;
+	}
+
+	void Draw(riftwii::wii::GuiLogFont& font)
+	{
+		if (caption.empty()) label.Draw();
+		else font.Draw(caption, x, top, skin::kInk);
+		font.Draw(amount, x + room - amount.size() * font.CellWidth(), top, skin::kInk);
+		Menu_DrawRectangle(x, top + 22, room, 10, skin::kScrollTrack, 1);
+		if (fill) Menu_DrawRectangle(x, top + 22, fill, 10, skin::kAccent, 1);
+		if (sweep) {
+			const int segment = room / 5;
+			const int phase = static_cast<int>(ticks_to_millisecs(gettime()) % 2200);
+			const int offset = (room - segment) * std::abs(phase - 1100) / 1100;
+			Menu_DrawRectangle(x + offset, top + 22, segment, 10, skin::kAccent, 1);
+		}
+	}
+
+private:
+	const int x, top, room;
+	int fill = 0;
+	bool sweep = false;
+	RollingText label;
+	std::string caption, amount;
+};
+
+// Unlike the launch log this one stays interactive. Keep the selection on
+// the same event while reading back, even when the oldest entries drop out.
+class FtpLog : public GuiElement {
+public:
+	FtpLog() : left(48 - PopupExtra()), room(640 - 2 * left),
+		visible(static_cast<int>(208 / font.CellHeight())),
+		empty(tr("No activity yet."), 16, skin::kInkDim),
+		sessionTotal("", 15, skin::kInkSoft), fileMeter(left, 388, room)
+	{
+		Place(empty, 320, 270, true);
+		Place(sessionTotal, left, 128);
+		sessionTotal.SetMaxWidth(room - 100);
+	}
+
+	void Refresh(const riftwii::wii::FtpStatus& status)
+	{
+		using namespace riftwii::wii;
+		if (revision != status.revision) {
+			std::vector<FtpEvent> recent;
+			recent.reserve(64);
+			for (unsigned i = 0; i < 64; ++i) {
+				const auto event = FtpActivity(i);
+				if (!event.label) break;
+				recent.push_back(event);
+			}
+			// The worker can add a line between two reads. Try again next
+			// frame instead of showing a duplicate or skipping an event.
+			if (FtpSnapshot().revision != status.revision) return;
+			std::reverse(recent.begin(), recent.end());
+			Reconcile(recent);
+			revision = status.revision;
+		}
+		RefreshProgress(status.files);
+	}
+
+	bool Empty() const { return entries.empty(); }
+	std::string TakeOpened()
+	{
+		std::string text;
+		text.swap(opened);
+		return text;
+	}
+
+	void Draw() override
+	{
+		if (Empty()) empty.Draw();
+		const int highlighted = hover >= 0 ? hover : selected;
+		const float lineHeight = font.CellHeight();
+		int row = 0;
+		for (int i = first; i < Count() && row < visible; ++i) {
+			auto& entry = entries[i];
+			const int lines = static_cast<int>(entry.lines.size());
+			if (row + lines > visible) break;
+			const float y = 176 + row * lineHeight;
+			if (i == highlighted)
+				Menu_DrawRectangle(left - 2, y, room - kArrowRoom, lines * lineHeight, skin::WithAlpha(skin::kAccent, 48), 1);
+			for (auto& line : entry.lines) {
+				const float top = 176 + row * lineHeight;
+				font.Draw(line.text, left, top, skin::kInk);
+				if (line.menu) {
+					Place(*line.menu, left + entry.indent, static_cast<int>(top) - 2);
+					line.menu->Draw();
+				}
+				++row;
+			}
+		}
+		if (first > 0 || Last() < Count() - 1) {
+			skin::Draw(arrow == -1 ? skin::scrollUpOver : skin::scrollUp, ArrowX(), 172, first ? 255 : 80);
+			skin::Draw(arrow == 1 ? skin::scrollDownOver : skin::scrollDown, ArrowX(), 352,
+				Last() < Count() - 1 ? 255 : 80);
+		}
+		sessionTotal.Draw();
+		if (!Empty()) font.Draw(position, left + room - position.size() * font.CellWidth(), 132, skin::kInkDim);
+		fileMeter.Draw(font);
+	}
+
+	void Update(GuiTrigger* t) override
+	{
+		if (!t || state == STATE::DISABLED || Empty()) return;
+		const bool pointing = t->wpad && t->wpad->ir.valid;
+		const bool press = (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) ||
+			(t->pad.btns_d & PAD_BUTTON_A) || (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
+		if (t->Up()) Select(selected - 1);
+		else if (t->Down()) Select(selected + 1);
+		else if (t->Left()) Select(0);
+		else if (t->Right()) Select(Count() - 1);
+
+		if (pointing) {
+			const int x = static_cast<int>(t->wpad->ir.x);
+			const int y = static_cast<int>(t->wpad->ir.y);
+			hover = -1;
+			arrow = 0;
+			if (x >= ArrowX() && x < ArrowX() + 34) {
+				if (y >= 172 && y < 206 && first > 0) arrow = -1;
+				if (y >= 352 && y < 386 && Last() < Count() - 1) arrow = 1;
+			} else if (x >= left && x < ArrowX() && y >= 176) {
+				int row = static_cast<int>((y - 176) / font.CellHeight());
+				const int last = Last();
+				for (int i = first; i <= last; ++i) {
+					row -= Height(i);
+					if (row < 0) {
+						hover = i;
+						break;
+					}
+				}
+			}
+			if (press && arrow) Select(arrow < 0 ? first - 1 : Last() + 1);
+		} else if (!AnyPointerLive()) {
+			hover = -1;
+			arrow = 0;
+		}
+		const int clicked = pointing ? hover : selected;
+		if (press && clicked >= 0) opened = FtpLine(entries[clicked].event);
+	}
+
+private:
+	static std::string Amount(std::uint64_t bytes)
+	{
+		if (bytes < 1024) return std::to_string(bytes) + " B";
+		if (bytes < (1u << 20)) return std::to_string(bytes / 1024) + " KiB";
+		char text[32];
+		std::snprintf(text, sizeof(text), "%.2f MiB", bytes / 1048576.0);
+		return text;
+	}
+
+	void RefreshProgress(const riftwii::wii::FtpFileProgress& files)
+	{
+		using State = riftwii::wii::FtpFileProgress::State;
+		const bool active = files.state == State::Uploading || files.state == State::Downloading;
+		const bool unknown = active && !files.size;
+		double fraction = files.state == State::Complete ? 1.0 : 0.0;
+		std::string file = tr("File");
+		std::string amount = Amount(files.bytes);
+		if (files.state == State::Uploading) file = tr("Uploading");
+		if (files.state == State::Downloading) file = tr("Downloading");
+		if (files.state == State::Complete) file = tr("Transfer complete");
+		if (files.state == State::Failed) file = tr("Transfer failed");
+		if (active && files.size) {
+			fraction = std::min(1.0, static_cast<double>(files.bytes) / files.size);
+			amount += " / " + Amount(files.size);
+		}
+		if (files.state == State::Complete || (active && files.size))
+			amount += "   " + std::to_string(static_cast<unsigned>(fraction * 100)) + "%";
+		fileMeter.Set(font, file, amount, fraction, unknown);
+
+		// Only finished transfers count. The client knows its own queue,
+		// so no percentage here would describe the whole batch.
+		const auto count = tr("Files: {1}", {std::to_string(files.completed_files)});
+		const std::string total = std::string(tr("Session total")) + "     " + count + "     " + Amount(files.completed_bytes);
+		sessionTotal.SetText(total.c_str());
+	}
+
+	struct Line {
+		std::string text;
+		std::unique_ptr<GuiText> menu;
+	};
+	struct Entry {
+		riftwii::wii::FtpEvent event;
+		int indent = 0;
+		std::vector<Line> lines;
+	};
+	static constexpr int kArrowRoom = 32;
+	int ArrowX() const { return left + room - kArrowRoom; }
+	int Count() const { return static_cast<int>(entries.size()); }
+	int Height(int i) const { return static_cast<int>(entries[i].lines.size()); }
+
+	int Last() const
+	{
+		int i = first, rows = visible;
+		while (i < Count() && rows >= Height(i)) {
+			rows -= Height(i);
+			++i;
+		}
+		return i - 1;
+	}
+
+	void Select(int index)
+	{
+		selected = std::clamp(index, 0, Count() - 1);
+		first = std::min(first, selected);
+		while (first < selected && Last() < selected) ++first;
+		position = std::to_string(selected + 1) + " / " + std::to_string(Count());
+	}
+
+	void Append(const riftwii::wii::FtpEvent& event)
+	{
+		Entry entry;
+		entry.event = event;
+		const std::string text = FtpLine(event);
+		const int pixels = room - kArrowRoom - 4;
+		const auto codes = font.Encode(text);
+		if (!codes.empty()) {
+			const int columns = static_cast<int>(pixels / font.CellWidth());
+			for (std::size_t start = 0; start < codes.size(); start += columns)
+				entry.lines.push_back({codes.substr(start, columns), nullptr});
+		} else {
+			// The time and address stay in their columns even when the
+			// event or its filename needs the menu's Unicode font.
+			const std::string prefix = font.Encode(event.prefix);
+			entry.indent = static_cast<int>(std::ceil(prefix.size() * font.CellWidth()));
+			const auto lines = ChunksFitting(text.substr(prefix.size()), pixels - entry.indent, 14, visible);
+			for (const auto& line : lines) {
+				entry.lines.push_back({entry.lines.empty() ? prefix : "",
+					std::make_unique<GuiText>(line.c_str(), 14, skin::kInk)});
+			}
+		}
+		entries.push_back(std::move(entry));
+	}
+
+	void Reconcile(const std::vector<riftwii::wii::FtpEvent>& recent)
+	{
+		const bool following = Empty() || selected == Count() - 1;
+		// Reuse the wrapped rows still in the server's 64-event history.
+		const auto same = [](const Entry& entry, const riftwii::wii::FtpEvent& event) {
+			return entry.event.label == event.label && std::strcmp(entry.event.prefix, event.prefix) == 0 &&
+				std::strcmp(entry.event.detail, event.detail) == 0;
+		};
+		auto keep = entries.begin();
+		while (keep != entries.end()) {
+			const auto remaining = static_cast<std::size_t>(entries.end() - keep);
+			if (remaining <= recent.size() && std::equal(keep, entries.end(), recent.begin(), same)) break;
+			++keep;
+		}
+		const int dropped = static_cast<int>(keep - entries.begin());
+		entries.erase(entries.begin(), keep);
+		for (std::size_t i = entries.size(); i < recent.size(); ++i) Append(recent[i]);
+		hover = -1;
+		arrow = 0;
+		first = std::max(0, first - dropped);
+		if (!Empty()) Select(following ? Count() - 1 : selected - dropped);
+	}
+
+	riftwii::wii::GuiLogFont font;
+	const int left, room, visible;
+	GuiText empty;
+	RollingText sessionTotal;
+	FtpMeter fileMeter;
+	std::vector<Entry> entries;
+	std::string opened, position;
+	unsigned revision = ~0u;
+	int first = 0, selected = 0, hover = -1, arrow = 0;
+};
+
+// Keep the launch screen's centred footer, with the menu's familiar
+// control badges. Its clear prompt is also a target for the Wii Remote.
+class FtpLogPrompts : public GuiPrompts {
+public:
+	static constexpr int kOffset = 12;
+	void Draw() override
+	{
+		Menu_PushCamera(1, 0, 0, 0, kOffset);
+		GuiPrompts::Draw();
+		Menu_PopCamera();
+	}
+};
+
+static void FtpHistory()
+{
+	using namespace riftwii::wii;
+	GameBanner banner(skin::HueFor("FTP"));
+	GuiText heading(tr("FTP server"), 16, skin::WithAlpha(skin::kWhite, 200));
+	Place(heading, 40, 26);
+	GuiText title(tr("Live activity"), 28, skin::kWhite);
+	Place(title, 40, 46);
+	title.SetWrap(true, 340, 2);
+	RollingText address("", 16, skin::kWhite);
+	address.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
+	address.SetPosition(-40, 26);
+	address.SetMaxWidth(304);
+	RollingText server("", 16, skin::kWhite);
+	server.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
+	server.SetPosition(-40, 54);
+	server.SetWrap(true, 214, 2);
+	LaunchCard card;
+	FtpLog log;
+	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+	HideButton(backBtn);
+	FtpLogPrompts prompts;
+	prompts.Add("B", tr("Back"));
+	const int open = prompts.Add("A", tr("Open"));
+	const int beforeClear = prompts.LeftEdge();
+	const int clear = prompts.Add("-", tr("Clear activity"));
+	GuiTrigger pointer, minus;
+	pointer.SetSimpleTrigger(-1, WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A, WIIDRC_BUTTON_A);
+	minus.SetButtonOnlyTrigger(-1, WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, PAD_TRIGGER_L, WIIDRC_BUTTON_MINUS);
+	GuiButton clearBtn(beforeClear - prompts.LeftEdge(), 28);
+	clearBtn.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+	clearBtn.SetTrigger(&pointer);
+	clearBtn.SetTrigger(&minus);
+
+	bool hasEntries = false;
+	u64 updated = 0;
+	const auto refresh = [&]() {
+		if (updated && diff_msec(updated, gettime()) < 100) return;
+		updated = gettime();
+		const auto status = FtpSnapshot();
+		log.Refresh(status);
+		const bool online = status.state == FtpState::Listening || status.state == FtpState::Transferring;
+		if (online && status.address)
+			address.SetText(tr("IP: {1}", {NetServer{status.address, status.port}.label()}).c_str());
+		else
+			address.SetText("");
+		if (status.log_failed) server.SetText(tr("Could not save the FTP log."));
+		else if (online) server.SetText(tr("Clients: {1}", {std::to_string(status.clients)}).c_str());
+		else if (status.state == FtpState::Starting) server.SetText(tr("Working..."));
+		else server.SetText(status.state == FtpState::Failed ? tr("Server failed") : tr("Server stopped"));
+		hasEntries = !log.Empty();
+		prompts.SetShown(open, hasEntries);
+		prompts.SetShown(clear, hasEntries);
+		prompts.SetRightEdge(600);
+		prompts.SetRightEdge(320 + (600 - prompts.LeftEdge()) / 2);
+		clearBtn.SetPosition(prompts.LeftEdge(), GuiPrompts::kY + FtpLogPrompts::kOffset);
+	};
+	refresh();
+	GuiWindow window(screenwidth, screenheight);
+	window.Append(&banner);
+	window.Append(&heading);
+	window.Append(&title);
+	window.Append(&address);
+	window.Append(&server);
+	window.Append(&card);
+	window.Append(&log);
+	window.Append(&backBtn.button);
+	window.Append(&clearBtn);
+	window.Append(&prompts);
+	mainWindow->Append(&window);
+	while (!ExitRequested) {
+		ResumeGui();
+		usleep(20000);
+		HaltGui();
+		ClearStaleButtons({&backBtn.button, &clearBtn});
+		if (backBtn.Clicked()) break;
+		const auto opened = log.TakeOpened();
+		if (clearBtn.GetState() == STATE::CLICKED) {
+			clearBtn.ResetState();
+			if (hasEntries) FtpClearActivity();
+			updated = 0;
+		} else if (!opened.empty()) {
+			ShowFullPopup(tr("Live activity"), opened);
+		}
+		refresh();
+	}
+	mainWindow->Remove(&window);
+}
 
 // `logOnly`: the log is what comes next on the card whatever the setting
 // (back from a launch question, wii/main.cpp).
@@ -25939,6 +26732,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 int MainMenu(int menu, FrontendState& state)
 {
 	int currentMenu = menu;
+	g_ftpAutoPending = menu == MENU_SOURCE && riftwii::ftp::load(riftwii::wii::Settings().other).automatic;
 	const bool startupCancelled = riftwii::wii::FinishStartupInput();
 	if (startupCancelled) logf("Home: B held during startup skipped starting the last game.\n");
 	g_lastGameStartPending = menu == MENU_SOURCE && riftwii::wii::Settings().start_last_game &&
@@ -26036,6 +26830,24 @@ menu_loop:
 	}
 
 	logf("Screen: %s\n", ScreenName(currentMenu));
+	// All launches leave through here, including GameCube games, channels
+	// and homebrew. No queued start may outlive this menu session.
+	g_ftpAutoPending = false;
+	// A healthy transfer can take minutes. The player can stop it here.
+	// Stalled data sockets still have their own timeout.
+	riftwii::wii::FtpDrain();
+	if (riftwii::wii::FtpSnapshot().state == riftwii::wii::FtpState::Transferring) {
+		HaltGui();
+		PopupBox box(tr("FTP server"), tr("Waiting for the FTP transfer to finish..."), "", tr("Stop"));
+		while (riftwii::wii::FtpSnapshot().state == riftwii::wii::FtpState::Transferring) {
+			ResumeGui();
+			usleep(20000);
+			HaltGui();
+			if (box.Pressed()) break;
+		}
+	}
+	riftwii::wii::FtpStop();
+	g_ftpNand = false;
 	// Leaving the menu from Settings while the drives were still being read
 	// (a channel, HOME > exit): the scan is over before anything else takes
 	// the drives, the wait said on screen (a big USB drive takes seconds).

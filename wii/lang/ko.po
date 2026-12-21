@@ -6401,3 +6401,210 @@ msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요."
+
+msgid "Cannot open data port"
+msgstr "데이터 포트를 열 수 없습니다"
+
+msgid "Data port expired"
+msgstr "데이터 포트 시간 초과"
+
+msgid "No data connection"
+msgstr "데이터 연결 실패"
+
+msgid "Folder listed"
+msgstr "폴더 목록 전송됨"
+
+msgid "Path unavailable"
+msgstr "경로를 사용할 수 없습니다"
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "FTP 서버"
+
+msgid "Start FTP"
+msgstr "FTP 시작"
+
+msgid "Stop FTP"
+msgstr "FTP 중지"
+
+msgid "Enable FTP server"
+msgstr "FTP 서버 켜기"
+
+msgid "Live activity"
+msgstr "실시간 활동"
+
+msgid "File"
+msgstr "파일"
+
+msgid "Session total"
+msgstr "세션 합계"
+
+msgid "Files: {1}"
+msgstr "파일: {1}"
+
+msgid "No activity yet."
+msgstr "아직 활동이 없습니다."
+
+msgid "Clear activity"
+msgstr "활동 지우기"
+
+msgid "Start automatically"
+msgstr "자동 시작"
+
+msgid "FTP port"
+msgstr "FTP 포트"
+
+msgid "SD card access"
+msgstr "SD 카드 접근"
+
+msgid "USB access"
+msgstr "USB 접근"
+
+msgid "Password protection"
+msgstr "비밀번호 보호"
+
+msgid "Allow file deletion"
+msgstr "파일 삭제 허용"
+
+msgid "Allow file replacement"
+msgstr "파일 덮어쓰기 허용"
+
+msgid "Save FTP logs"
+msgstr "FTP 로그 저장"
+
+msgid "Share FTP logs"
+msgstr "FTP 로그 공유"
+
+msgid "Anyone who connects can read IP addresses and file names in both FTP logs, even with anonymous login."
+msgstr "익명 사용자를 포함해 접속한 누구나 두 FTP 로그에 있는 IP 주소와 파일 이름을 볼 수 있습니다."
+
+msgid "Advanced settings"
+msgstr "고급 설정"
+
+msgid "Allow NAND writing"
+msgstr "NAND 쓰기 허용"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "Clients: {1}"
+msgstr "클라이언트: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "FTP를 시작하지 못했습니다. 네트워크와 포트를 확인하세요."
+
+msgid "Transfer files while you browse the menu."
+msgstr "메뉴를 사용하는 동안 파일을 전송합니다."
+
+msgid "Could not save the FTP log."
+msgstr "FTP 로그를 저장하지 못했습니다."
+
+msgid "Stop FTP before changing these settings."
+msgstr "설정을 변경하기 전에 FTP를 중지하세요."
+
+msgid "Enter a port from 1 to 65535."
+msgstr "1부터 65535 사이의 포트를 입력하세요."
+
+msgid "Choose another user name."
+msgstr "다른 사용자 이름을 선택하세요."
+
+msgid "FTP clients can permanently delete files and folders. RiftWii cannot undo this."
+msgstr "FTP 클라이언트가 파일과 폴더를 영구 삭제할 수 있습니다. RiftWii에서 복구할 수 없습니다."
+
+msgid "FTP uploads can replace existing files. The old contents will be lost."
+msgstr "FTP로 기존 파일을 덮어쓸 수 있습니다. 이전 내용은 사라집니다."
+
+msgid "Turn on password protection first."
+msgstr "먼저 비밀번호 보호를 켜세요."
+
+msgid "FTP can change game saves in Wii memory until FTP stops. You could lose saves. Back up your NAND first."
+msgstr "FTP를 중지할 때까지 Wii 본체의 저장 데이터를 변경할 수 있습니다. 데이터가 사라질 수 있으니 먼저 NAND를 백업하세요."
+
+msgid "Start FTP?"
+msgstr "FTP를 시작할까요?"
+
+msgid "Anyone on your local network can read, upload, replace and delete files on SD and USB. Use a trusted network. You can turn on password protection in FTP settings."
+msgstr "같은 네트워크의 누구나 SD와 USB에서 파일을 읽고 올리고 덮어쓰고 삭제할 수 있습니다. 신뢰할 수 있는 네트워크에서 사용하세요. FTP 설정에서 비밀번호를 켤 수 있습니다."
+
+msgid "FTP sends files and passwords without encryption. Without a password, anyone on this network can use the file permissions you allow. Use a trusted network."
+msgstr "FTP는 파일과 비밀번호를 암호화하지 않고 보냅니다. 비밀번호가 없으면 같은 네트워크의 누구나 허용된 작업을 할 수 있습니다. 신뢰할 수 있는 네트워크에서 사용하세요."
+
+msgid "Restore FTP defaults"
+msgstr "FTP 기본값 복원"
+
+msgid "Reset only FTP settings? This removes the password and lets anonymous users replace and delete files. FTP stays off until you start it."
+msgstr "FTP 설정만 초기화할까요? 비밀번호가 삭제되고 익명 사용자도 파일을 덮어쓰거나 삭제할 수 있습니다. FTP는 직접 시작할 때까지 꺼져 있습니다."
+
+msgid "FTP could not open port {1}. Try another port in Advanced settings."
+msgstr "FTP에서 {1}번 포트를 열 수 없습니다. 고급 설정에서 다른 포트를 선택하세요."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "FTP 작업을 시작할 수 없습니다. RiftWii를 다시 시작하고 재시도하세요."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "FTP 연결이 끊겼습니다. 네트워크를 확인하고 FTP를 다시 시작하세요."
+
+msgid "Turn on SD card or USB access before starting FTP."
+msgstr "FTP를 시작하기 전에 SD 카드 또는 USB 접근을 켜세요."
+
+msgid "Check your user name and set a new password in FTP settings."
+msgstr "FTP 설정에서 사용자 이름을 확인하고 새 비밀번호를 설정하세요."
+
+msgid "Could not save FTP settings."
+msgstr "FTP 설정을 저장하지 못했습니다."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "FTP 전송이 끝나기를 기다리는 중..."
+
+msgid "Client connected"
+msgstr "클라이언트 연결됨"
+
+msgid "Client disconnected"
+msgstr "클라이언트 연결 해제됨"
+
+msgid "Idle session closed"
+msgstr "유휴 연결 종료됨"
+
+msgid "Uploading"
+msgstr "업로드 중"
+
+msgid "Downloading"
+msgstr "다운로드 중"
+
+msgid "Transfer complete"
+msgstr "전송 완료"
+
+msgid "Transfer failed"
+msgstr "전송 실패"
+
+msgid "User signed in"
+msgstr "사용자 로그인"
+
+msgid "Anonymous login"
+msgstr "익명 로그인"
+
+msgid "Login failed"
+msgstr "로그인 실패"
+
+msgid "Created folder"
+msgstr "폴더 생성됨"
+
+msgid "Deleted"
+msgstr "삭제됨"
+
+msgid "Wii memory unavailable"
+msgstr "Wii 본체 메모리 사용 불가"
+
+msgid "Server started"
+msgstr "서버 시작됨"
+
+msgid "Server stopped"
+msgstr "서버 중지됨"
+
+msgid "Server failed"
+msgstr "서버 오류"
+
+msgid "Network unavailable"
+msgstr "네트워크 사용 불가"

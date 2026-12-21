@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/ftp.hpp"
+#include "riftwii/parental.hpp"
+#include "riftwii/problemreport.hpp"
+#include "riftwii/settingsfile.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+
+using namespace riftwii::ftp;
+
+static void check(bool passed, int line) {
+    if (!passed) {
+        std::fprintf(stderr, "FTP check failed at line %d\n", line);
+        std::exit(1);
+    }
+}
+#define CHECK(test) check((test), __LINE__)
+
+static void check_log_sharing(Options options, Session client) {
+    const std::string folder = "/sd/riftwii/logs";
+    const auto run = [&](const std::string& command) { return client.command(options, command); };
+    CHECK(client.logged_in && !options.share_logs);
+    options.log = true;
+    CHECK(run("MLSD " + folder).text == "550 Path unavailable");
+    CHECK(run("RETR " + folder + "/ftp.log").text == "550 Path unavailable");
+    CHECK(run("SIZE " + folder + "/ftp.old").text == "550 Path unavailable");
+
+    // Existing logs can be shared without recording any more activity.
+    options.log = false;
+    options.share_logs = true;
+    options.remove = true;
+    options.replace = true;
+    CHECK(run("CWD " + folder).op == Op::Change);
+    CHECK(run("MLSD " + folder).op == Op::MachineList);
+    CHECK(run("RMD /sd/RiftWii/Logs").text == "550 Protected path");
+    CHECK(run("MKD " + folder).text == "550 Protected path");
+    client.cwd = folder;
+    for (const std::string name : {"ftp.log", "ftp.old", "FTP.LOG", "Ftp.Old"}) {
+        CHECK(run("RETR " + name).op == Op::Download);
+        CHECK(run("MLST " + name).op == Op::MachineInfo);
+        CHECK(run("SIZE " + name).op == Op::Size);
+        for (const std::string verb : {"STOR ", "DELE ", "MKD ", "RMD "}) {
+            CHECK(run(verb + name).text == "550 Protected path");
+        }
+    }
+    for (const std::string name : {"session.log", "ftp.log.bak", "ftp.old/other", "ftp~1.log",
+                                   "../settings.txt", "/usb/riftwii/logs/ftp.log"}) {
+        CHECK(run("RETR " + name).text == "550 Path unavailable");
+        CHECK(run("STOR " + name).text == "550 Path unavailable");
+    }
+    CHECK(run("DELE ../logs/FTP.LOG").text == "550 Protected path");
+    CHECK(run("STOR ../music/song.ogg").op == Op::Upload);
+    options.sd = false;
+    CHECK(run("RETR " + folder + "/ftp.log").text == "550 Path unavailable");
+    CHECK(run("LIST " + folder).text == "550 Path unavailable");
+}
+
+int main() {
+    Options options = load({});
+    CHECK(options.port == 21 && options.sd && options.usb);
+    CHECK(load({{"ftp_port", "2121"}}).port == 2121);
+    CHECK(!options.protect && !options.automatic && !options.nand && !options.log && !options.warned);
+    CHECK(options.remove && options.replace);
+    CHECK(!load({{"ftp_delete", "invalid"}}).remove);
+    CHECK(!load({{"ftp_replace", "invalid"}}).replace);
+    Fields prior = {{"ftp_delete", "off"}, {"ftp_replace", "off"}, {"ftp_port", "2121"},
+                    {"ftp_warned", "yes"}, {"ftp_auto", "on"}, {"language", "pt"}};
+    const auto existing = load(prior);
+    CHECK(!existing.remove && !existing.replace && existing.automatic && existing.port == 2121);
+    CHECK(!load({{"ftp_auto", "on"}}).automatic);
+    Options{}.save(prior);
+    const auto defaults = load(prior);
+    CHECK(defaults.remove && defaults.replace && defaults.sd && defaults.usb && defaults.port == 21);
+    CHECK(!defaults.automatic && !defaults.warned && !defaults.log && !defaults.share_logs);
+    CHECK(!defaults.protect && defaults.record.empty() && !defaults.nand && prior.at("language") == "pt");
+    CHECK(!options.share_logs && !load({{"ftp_share_logs", "invalid"}}).share_logs);
+    CHECK(!parse_port("0", options.port) && !parse_port("65536", options.port));
+    CHECK(!parse_port("21x", options.port) && parse_port("65535", options.port));
+    CHECK(local_peer(0xc0a80111, 0xffffff00, 0xc0a80105));
+    CHECK(!local_peer(0xc0a80111, 0xffffff00, 0xc0a80205));
+    CHECK(!local_peer(0xc0a80111, 0, 0xc0a80105));
+
+    Session client;
+    const auto run = [&](const std::string& line) { return client.command(options, line); };
+    CHECK(run("PASV").text.substr(0, 3) == "530");
+    CHECK(run("USER anonymous").text.substr(0, 3) == "331");
+    CHECK(run("PASS guest@example.org").text.substr(0, 3) == "230");
+    check_log_sharing(options, client);
+    CHECK(run("PASV").op == Op::Passive && run("EPSV").op == Op::ExtendedPassive);
+    CHECK(run("LIST -la").text == "/");
+    CHECK(run("LIST -a -L /*").text == "/");
+    CHECK(run("MLST /").op == Op::MachineInfo && run("MLST /").text == "/");
+    CHECK(run("OPTS MLST Type;Size;Modify;").text == "200 MLST type;size;");
+    CHECK(run("MLSD /sd/").op == Op::MachineList && run("MLSD /sd/").text == "/sd");
+    CHECK(run("NLST /usb/*").text == "/usb");
+    CHECK(run("EPSV 1").op == Op::ExtendedPassive && run("EPSV 2").op == Op::Reply);
+    const auto active = [&](const char* cmd) { return client.command(options, cmd, 0xc0a80105); };
+    CHECK(active("PORT 192,168,1,5,200,10").port == 51210);
+    CHECK(active("EPRT |1|192.168.1.5|51210|").port == 51210);
+    CHECK(active("EPRT !1!192.168.1.5!65535!").port == 65535);
+    for (const char* bad : {"PORT 192,168,1,6,200,0", "PORT 192,168,1,5,0,21", "PORT 192,168,1,5,256,20",
+                            "PORT 192,168,1,5,4,0,", "EPRT |1|192.168.1.6|1024|", "EPRT |1|192.168.1.5|65536|",
+                            "EPRT |1|192.168.1.5|20|", "EPRT |1|192.168.1.5|5000|extra", "EPRT |2|::1|2000|"})
+        CHECK(active(bad).op == Op::Reply && active(bad).text.substr(0, 3) == "501");
+    CHECK(run("CWD /sd").op == Op::Change);
+    client.cwd = "/sd";
+    CHECK(run("STOR riivolution/New pack.xml").text == "/sd/riivolution/New pack.xml");
+    CHECK(run("RETR ../usb/file").op == Op::Download);
+    CHECK(run("MKD new").op == Op::Make);
+    CHECK(run("DELE file").op == Op::Delete && run("RMD dir").op == Op::RemoveDir);
+    options.remove = false;
+    CHECK(run("DELE file").op == Op::Reply && run("RMD dir").op == Op::Reply);
+    options.remove = true;
+    CHECK(run("DELE file").op == Op::Delete && run("RMD dir").op == Op::RemoveDir);
+    CHECK(run("RMD /sd").op == Op::Reply && run("STOR /usb").op == Op::Reply);
+    CHECK(run("PORT 1,2,3,4,5,6").op == Op::Reply);
+    CHECK(run("USER other").op == Op::Reply && !client.logged_in);
+    CHECK(run("PASS bad").text.substr(0, 3) == "530");
+    for (const char* path : {"../../bad", "sd:/x", "a\\b", "foo.", "a\nb", "/nand", "/SD", "/sd/RIFTWII/seed.bin",
+             "/sd/riftwii/Settings.txt", "/sd/riftwii/shares.txt", "/sd/riftwii/launch.txt", "/sd/riftwi~1/secret",
+             "/sd/apps/RiftWii/boot.dol", "/sd/apps/riftwii-ftp", "/sd/APPS/RiftWii-HM/boot.dol",
+             "/sd/apps/riftwii_channel/boot.dol", "/usb/apps/riftwii-ftp/plugins/file.rwp",
+             "/sd/.rwftp.tmp", "/usb/../..", "/sd/riftwii /settings.txt"}) {
+        CHECK(resolve(options, "/sd", path).empty());
+    }
+    CHECK(resolve(options, "/sd/apps", "other-app/boot.dol") == "/sd/apps/other-app/boot.dol");
+    CHECK(resolve(options, "/sd", "riftwii/themes/a.zip") == "/sd/riftwii/themes/a.zip");
+    CHECK(resolve(options, "/sd", std::string(513, 'a')).empty());
+    options.usb = false;
+    CHECK(resolve(options, "/", "/usb/file").empty());
+
+    options.nand = true;
+    CHECK(resolve(options, "/", "/nand").empty());
+    options.protect = true;
+    options.automatic = true;
+    options.warned = true;
+    options.user = "TestUser";
+    CHECK(!options.ready());
+    std::uint8_t salt[riftwii::kParentalSaltSize] = {};
+    options.record = riftwii::password_record("Test password", salt);
+    CHECK(options.ready());
+    CHECK(run("USER anonymous").op == Op::Reply && run("PASS test").op == Op::Reply && !client.logged_in);
+    CHECK(run("USER TestUser").op == Op::Reply && run("PASS Test password").op == Op::Reply && client.logged_in);
+    check_log_sharing(options, client);
+    options.share_logs = true;
+    CHECK(run("STOR /nand/12345678/save.bin").op == Op::Upload);
+    CHECK(run("STOR /nand/12345678").op == Op::Reply);
+    CHECK(run("STOR /nand/12345678/too-long-name").op == Op::Reply);
+    CHECK(run("STOR /nand/sys/file").op == Op::Reply);
+    riftwii::LoaderSettings settings;
+    options.save(settings.other);
+    const auto text = settings.serialize();
+    CHECK(text.find("Test password") == std::string::npos);
+    const auto report = riftwii::hide_settings_secrets(text);
+    CHECK(report.find(options.record) == std::string::npos && report.find(options.user) == std::string::npos);
+    riftwii::LoaderSettings saved;
+    saved.parse_saved(text);
+    auto restored = load(saved.other);
+    CHECK(restored.protect && restored.automatic && restored.ready() && restored.remove && !restored.usb);
+    CHECK(restored.share_logs && !restored.log);
+    CHECK(!restored.nand && restored.user == options.user && restored.record == options.record);
+    saved.other.erase("ftp_password");
+    CHECK(!load(saved.other).automatic && !load(saved.other).ready());
+
+    Session slots[kSlots];
+    CHECK(idle_slot(slots, 50, -1) == -1);
+    slots[0].last_command = 1000;
+    slots[1].last_command = 2000;
+    CHECK(idle_slot(slots, 9000, 2) == 0);
+    slots[0].waiting_for_data = true;
+    CHECK(idle_slot(slots, 9000, 2) == 1);
+    slots[1].waiting_for_data = true;
+    CHECK(idle_slot(slots, 9000, 2) == -1);
+    slots[0].waiting_for_data = false;
+    slots[1].waiting_for_data = false;
+    CHECK(slots[0].expired(16000));
+    slots[0].logged_in = true;
+    CHECK(!slots[0].expired(16000) && slots[0].expired(121000));
+    slots[0].passive_since = 0xfffffff0;
+    CHECK(slots[0].passive_expired(15000));
+    for (unsigned now = 30000; now < 1000000; now += 6000) {
+        const int slot = idle_slot(slots, now, 1);
+        CHECK(slot != 1 && slot >= 0);
+        slots[slot].last_command = now;
+    }
+    return 0;
+}
