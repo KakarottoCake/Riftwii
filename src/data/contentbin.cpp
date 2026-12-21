@@ -31,7 +31,29 @@ bool matches_magic(const std::uint8_t* p) {
     return true;
 }
 
+constexpr std::uint64_t kNoBkHeader = ~std::uint64_t(0);
+
+// The offset of the first "Bk" header in the file's first `size` bytes, or
+// kNoBkHeader. The header's magic alone could turn up inside the encrypted
+// icon; its backup size, which runs to the file's end, makes it sure. The
+// search goes in offset order, so a longer start never moves an earlier
+// match: a header is found once the start reaches its last byte.
+std::uint64_t first_bk_header(const std::uint8_t* start, std::size_t size, std::uint64_t file_size) {
+    for (std::uint64_t at = kContentBinPartABytes; at + kContentBinBkBytes <= size; at += kAlign) {
+        const std::uint8_t* bk = start + at;
+        if (!matches_magic(bk)) continue;
+        const std::uint64_t backup_size = be32(bk + 0x1C);
+        if (backup_size != file_size - at) continue;
+        return at;
+    }
+    return kNoBkHeader;
+}
+
 }  // namespace
+
+bool content_bin_has_bk_header(const std::uint8_t* start, std::size_t size, std::uint64_t file_size) {
+    return start != nullptr && first_bk_header(start, size, file_size) != kNoBkHeader;
+}
 
 std::string content_bin_path(const std::string& code) { return "/private/wii/title/" + code + "/content.bin"; }
 
@@ -41,36 +63,32 @@ bool find_content_bin_layout(const std::uint8_t* start, std::size_t size, std::u
         error = "it is too small to be a channel moved to the SD card";
         return false;
     }
-    // The header's magic alone could turn up inside the encrypted icon;
-    // its backup size, which runs to the file's end, makes it sure.
-    for (std::uint64_t at = kContentBinPartABytes; at + kContentBinBkBytes <= size; at += kAlign) {
-        const std::uint8_t* bk = start + at;
-        if (!matches_magic(bk)) continue;
-        const std::uint64_t backup_size = be32(bk + 0x1C);
-        if (backup_size != file_size - at) continue;
-        ContentBinLayout layout;
-        layout.bk_offset = at;
-        layout.console_id = be32(bk + 0x08);
-        layout.tmd_size = be32(bk + 0x14);
-        layout.data_size = be32(bk + 0x18);
-        for (std::size_t i = 0; i < layout.included.size(); ++i) layout.included[i] = bk[0x20 + i];
-        layout.tmd_offset = at + kContentBinBkBytes;
-        layout.data_offset = aligned(layout.tmd_offset + layout.tmd_size);
-        if (layout.tmd_size < 0x1E4 || layout.tmd_size > kMaxTmdBytes) {
-            error = "its TMD has a size no TMD has";
-            return false;
-        }
-        if (layout.data_offset > file_size || layout.data_size > file_size - layout.data_offset ||
-            file_size - layout.data_offset - layout.data_size < kCertAreaBytes) {
-            error = "the file is shorter than its header says (cut off while copying?)";
-            return false;
-        }
-        out = layout;
-        error.clear();
-        return true;
+    const std::uint64_t at = first_bk_header(start, size, file_size);
+    if (at == kNoBkHeader) {
+        error = "its \"Bk\" header was not found (not a channel the Wii Menu moved to the SD card)";
+        return false;
     }
-    error = "its \"Bk\" header was not found (not a channel the Wii Menu moved to the SD card)";
-    return false;
+    const std::uint8_t* bk = start + at;
+    ContentBinLayout layout;
+    layout.bk_offset = at;
+    layout.console_id = be32(bk + 0x08);
+    layout.tmd_size = be32(bk + 0x14);
+    layout.data_size = be32(bk + 0x18);
+    for (std::size_t i = 0; i < layout.included.size(); ++i) layout.included[i] = bk[0x20 + i];
+    layout.tmd_offset = at + kContentBinBkBytes;
+    layout.data_offset = aligned(layout.tmd_offset + layout.tmd_size);
+    if (layout.tmd_size < 0x1E4 || layout.tmd_size > kMaxTmdBytes) {
+        error = "its TMD has a size no TMD has";
+        return false;
+    }
+    if (layout.data_offset > file_size || layout.data_size > file_size - layout.data_offset ||
+        file_size - layout.data_offset - layout.data_size < kCertAreaBytes) {
+        error = "the file is shorter than its header says (cut off while copying?)";
+        return false;
+    }
+    out = layout;
+    error.clear();
+    return true;
 }
 
 bool content_bin_includes(const ContentBinLayout& layout, std::size_t position) {

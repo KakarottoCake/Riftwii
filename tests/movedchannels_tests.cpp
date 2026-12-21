@@ -87,7 +87,8 @@ void reset_files() {
     nand_files.clear();
 }
 
-void make_card_file(bool include_second = true, bool damaged = false) {
+// `icon_bytes` (a multiple of 64) moves the "Bk" header past part B's icon.
+void make_card_file(bool include_second = true, bool damaged = false, std::size_t icon_bytes = 0) {
     stored_tmd.assign(0x1e4 + 2 * 36, 0);
     put_be(stored_tmd, 0x18c, kTitle, 8);
     put_be(stored_tmd, 0x1de, 2, 2);
@@ -100,8 +101,8 @@ void make_card_file(bool include_second = true, bool damaged = false) {
         const Sha1Digest hash = sha1(reinterpret_cast<const u8*>(plain[i].data()), plain[i].size());
         std::memcpy(stored_tmd.data() + record + 16, hash.data(), hash.size());
     }
-    constexpr std::size_t bk = 0x640;
-    constexpr std::size_t tmd_offset = bk + 0x80;
+    const std::size_t bk = 0x640 + icon_bytes;
+    const std::size_t tmd_offset = bk + 0x80;
     const std::size_t data_offset = (tmd_offset + stored_tmd.size() + 63) & ~std::size_t(63);
     const std::size_t data_size = include_second ? 0x80 : 0x40;
     std::vector<u8> bytes(data_offset + data_size + 0x340, 0);
@@ -161,6 +162,18 @@ void test_verified_content_only() {
     nand_attribute = 0;
     UnstageMovedChannels();
     CHECK(deleted.empty());
+    CHECK(!fs::exists(kList));
+}
+
+void test_header_past_first_piece() {
+    // An icon of 0x11000 bytes puts the header past the first 64 KiB of the
+    // card's file, so the head is read in more than one piece.
+    reset_files();
+    make_card_file(true, false, 0x11000);
+    write_file(kList, first_path + "\n" + second_path + "\n");
+    UnstageMovedChannels();
+    const std::vector<std::string> both = {first_path, second_path};
+    CHECK(deleted == both);
     CHECK(!fs::exists(kList));
 }
 
@@ -433,6 +446,7 @@ bool ConsoleBackupKey(BackupKey& out) {
 int main() {
     test_missing_and_unreadable_card();
     test_verified_content_only();
+    test_header_past_first_piece();
     test_damaged_card_keeps_copy();
     test_staging_checks_nand_files();
     test_nand_failures_keep_list();

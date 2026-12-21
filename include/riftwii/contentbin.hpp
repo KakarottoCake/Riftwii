@@ -60,6 +60,12 @@ struct ContentBinLayout {
 bool find_content_bin_layout(const std::uint8_t* start, std::size_t size, std::uint64_t file_size,
                              ContentBinLayout& out, std::string& error);
 
+// Whether the file's first `size` bytes already hold its "Bk" header, with
+// the same check as find_content_bin_layout. False says nothing about a
+// longer start: the header may lie past `size`. Lets the head be read a
+// piece at a time, stopping at the first piece that has the header.
+bool content_bin_has_bk_header(const std::uint8_t* start, std::size_t size, std::uint64_t file_size);
+
 // Whether the TMD's content record at `position` is in the file.
 bool content_bin_includes(const ContentBinLayout& layout, std::size_t position);
 

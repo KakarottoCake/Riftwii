@@ -280,6 +280,29 @@ void test_staged_paths() {
     }
 }
 
+// The head is read a piece at a time, so the header must count as found from
+// the first piece that holds all of it, and never before. The fixture's fake
+// magic at 0x640 must not count at any piece.
+void test_bk_in_pieces() {
+    for (std::size_t icon : {std::size_t(0x40), std::size_t(0x1234), std::size_t(0x9000), std::size_t(0x30000)}) {
+        const Built b = build_content_bin(icon);
+        const std::uint64_t file_size = b.file.size();
+        const std::uint64_t bk = (0x640 + icon + 63) & ~std::uint64_t(63);
+        std::vector<std::uint64_t> piece_ends = {bk - 1, bk, bk + 0x7F, bk + 0x80, file_size};
+        for (std::uint64_t end = 0x1000; end < file_size; end += 0x1000) piece_ends.push_back(end);
+        for (std::uint64_t end : piece_ends) {
+            const bool expected = end >= bk + 0x80;
+            EXPECT_EQ(content_bin_has_bk_header(b.file.data(), static_cast<std::size_t>(end), file_size), expected);
+        }
+        // The layout comes from the first piece that holds the header, the
+        // same as from the whole file.
+        ContentBinLayout layout;
+        std::string error;
+        EXPECT_TRUE(find_content_bin_layout(b.file.data(), static_cast<std::size_t>(bk + 0x80), file_size, layout, error));
+        EXPECT_EQ(layout.bk_offset, bk);
+    }
+}
+
 void test_path() {
     EXPECT_EQ(content_bin_path("WBME"), std::string("/private/wii/title/WBME/content.bin"));
 }
@@ -288,6 +311,7 @@ void test_path() {
 
 int main() {
     test_layout_and_contents();
+    test_bk_in_pieces();
     test_bad_files();
     test_bootmii_keys();
     test_matches_tmd();

@@ -28,6 +28,10 @@ namespace {
 
 // Read, decrypted and written this much at a time.
 constexpr std::size_t kChunkBytes = 64 * 1024;
+// The head of a content.bin is read this much at a time while its "Bk"
+// header is looked for (MovedChannel::open). Part B's icon before the header
+// is a few KB, at most a few hundred KB, so the first piece usually has it.
+constexpr std::size_t kHeadPieceBytes = 64 * 1024;
 // A content.bin is a channel's contents (the Shop's biggest were a few
 // hundred MB); past this its offsets would not fit the card's file API.
 constexpr long kMaxFileBytes = 0x7FFFFFFF;
@@ -337,15 +341,30 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
         error = "it is not a size a content.bin has";
         return false;
     }
+    // The "Bk" header is looked for a piece at a time, and the search stops at
+    // the first piece that holds it. Reading the whole search window before
+    // looking cost up to 1 MiB of card reads on every open, and each moved
+    // channel is opened during the list scan and again at each launch.
+    const std::uint64_t file_bytes = static_cast<std::uint64_t>(file_size);
+    const std::size_t search_end = std::min<std::size_t>(kContentBinSearchBytes, static_cast<std::size_t>(file_size));
     std::vector<std::uint8_t> start;
-    const std::size_t search = std::min<std::size_t>(kContentBinSearchBytes, static_cast<std::size_t>(file_size));
-    if (!try_resize(start, search)) {
-        error = "out of memory for " + path;
-        return false;
+    while (start.size() < search_end) {
+        const std::size_t have = start.size();
+        const std::size_t piece_end = std::min(search_end, have + kHeadPieceBytes);
+        if (!try_resize(start, piece_end)) {
+            error = "out of memory for " + path;
+            return false;
+        }
+        if (!read_at(file_, have, start.data() + have, piece_end - have)) {
+            error = path + " could not be read";
+            return false;
+        }
+        if (content_bin_has_bk_header(start.data(), start.size(), file_bytes)) break;
     }
+    // Searched once more over the whole head read, which gives the layout
+    // and its errors. A head with no header fails here as it did before.
     ContentBinLayout layout;
-    if (!read_at(file_, 0, start.data(), start.size()) ||
-        !find_content_bin_layout(start.data(), start.size(), static_cast<std::uint64_t>(file_size), layout, error)) {
+    if (!find_content_bin_layout(start.data(), start.size(), file_bytes, layout, error)) {
         if (error.empty()) error = path + " could not be read";
         return false;
     }
