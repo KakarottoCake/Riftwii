@@ -238,7 +238,7 @@ static uint32_t wnet_ex_offset(uint32_t status_bytes) {
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
                         int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out) {
     uint8_t dev;
-    uint32_t ex, i;
+    uint32_t ex;
     const int old = kpad_status_bytes == WNET_KPAD_2006_BYTES;
     wnet_zero(out, sizeof(*out));
     if (probe_res != 0 || probe_dev == 253u || probe_dev == WNET_DEV_NONE) {
@@ -263,30 +263,25 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     out->dpd_valid = (int8_t)kpad_status[old ? WNET_KPAD_2006_DPD_VALID : WNET_KPAD_DPD_VALID];
     if (out->dpd_valid < 0) out->dpd_valid = 0;
     if (out->dpd_valid > 2) out->dpd_valid = 2;
-    {
-        int16_t* pos = &out->pos_x;
-        for (i = 0u; i < 2u; ++i)
-            pos[i] = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X + i * 4u));
-    }
-    {
-        int8_t* accel = &out->acc_x;
-        for (i = 0u; i < 3u; ++i)
-            accel[i] = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + i * 4u));
-    }
+    out->pos_x = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X));
+    out->pos_y = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X + 4u));
+    out->acc_x = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X));
+    out->acc_y = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + 4u));
+    out->acc_z = wnet_quantize_acc(wnet_be32(kpad_status + WNET_KPAD_ACC_X + 8u));
 
     ex = wnet_ex_offset(kpad_status_bytes);
     if (dev == WNET_DEV_FREESTYLE) {
-        int8_t* sticks = &out->stick_x;
-        for (i = 0u; i < 2u; ++i)
-            sticks[i] = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + i * 4u));
+        out->stick_x = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X));
+        out->stick_y = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + 4u));
     } else if (dev == WNET_DEV_CLASSIC) {
-        int8_t* sticks = &out->stick_x;
+        const uint8_t* axes = kpad_status + ex + WNET_KPAD_CL_AXES;
         out->cl_hold = (uint16_t)(wnet_be32(kpad_status + ex + WNET_KPAD_CL_HOLD) & 0xFFFFu);
-        uint8_t* trigs = &out->l_trig;
-        for (i = 0u; i < 4u; ++i)
-            sticks[i] = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_CL_AXES + i * 4u));
-        for (i = 0u; i < 2u; ++i)
-            trigs[i] = wnet_quantize_trig(wnet_be32(kpad_status + ex + WNET_KPAD_CL_AXES + 16u + i * 4u));
+        out->stick_x = wnet_quantize_stick(wnet_be32(axes));
+        out->stick_y = wnet_quantize_stick(wnet_be32(axes + 4u));
+        out->rstick_x = wnet_quantize_stick(wnet_be32(axes + 8u));
+        out->rstick_y = wnet_quantize_stick(wnet_be32(axes + 12u));
+        out->l_trig = wnet_quantize_trig(wnet_be32(axes + 16u));
+        out->r_trig = wnet_quantize_trig(wnet_be32(axes + 20u));
     }
 }
 
