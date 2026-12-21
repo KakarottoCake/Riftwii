@@ -290,6 +290,11 @@ bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
 // while a console waits for inputs. Give gameplay the host's beat instead.
 bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN"); }
 
+// Resident Evil 4 reads only channel zero per step (RB4E08, return
+// address 0x80129e04). After a network wait two steps can land in one
+// retrace. Counting only one left the random sequence a whole step apart.
+bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
+
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin
 // (2611-362, around frame 4990), writes through 0x800d37c0 and 0x80021b04

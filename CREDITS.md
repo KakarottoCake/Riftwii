@@ -44,6 +44,9 @@ contains theirs names them in its file header, and
   Start at power-on (read only; no code copied).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
+- **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the
+  MSL C library random-number generator and how the game seeds it, so
+  netplay can watch the seed (read only; no code copied).
 - **OGWS community decompilation**: documentation of Wii sequence envelopes,
   volume controls and pan, checked against the Wii Menu in Dolphin, and of
   how a reconnecting Wii Remote gets its player number, with libogc and

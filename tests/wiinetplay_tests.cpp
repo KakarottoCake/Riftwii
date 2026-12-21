@@ -32,6 +32,12 @@ void test_controller_sweep() {
     assert(wnet_starts_sweep(&state, 0, controller));
 
     assert(!wnet_starts_sweep(&state, 1, controller));
+
+    state.single_remote_sweep = 1u;
+    state.chan_seen_mask = 1u;
+    assert(wnet_starts_sweep(&state, 0, controller));
+    assert(!wnet_starts_sweep(&state, 0, watcher));
+    assert(!wnet_starts_sweep(&state, 1, controller));
 }
 
 // The load word: the lower read count, and the jobs both consoles have seen
@@ -896,6 +902,29 @@ void test_finder_patterns() {
     assert(syms.rng_seed == 0x80300020u);
     assert(syms.sc_find_byte_array == 0x80100300u);
 
+    // A halfword seed below r13. Both stores and the load must agree,
+    // and the checkpoint must be able to read it as an aligned word.
+    put_s32(0xC0, 0);
+    put32(0x400, 0xB06DFFE0u);
+    put32(0x404, 0x4E800020u);
+    put32(0x408, 0x9421FFF0u);
+    put32(0x40C, 0xA08DFFE0u);
+    put32(0x410, 0x7C800E70u);
+    put32(0x438, 0x40820010u);
+    put32(0x43C, 0x38030101u);
+    put32(0x440, 0xB001000Au);
+    put32(0x444, 0x5403043Eu);
+    put32(0x448, 0xB06DFFE0u);
+    put32(0x44C, 0x8861000Au);
+    const auto seed = [&] { return riftwii::find_wiinet_game_symbols(text, all, base).rng_seed; };
+    assert(seed() == 0x802FFFE0u);
+    put32(0x448, 0xB06DFFE2u);
+    assert(seed() == 0);
+    put32(0x400, 0xB06DFFE2u);
+    assert(seed() == 0);
+    put32(0x40C, 0xA08DFFE2u);
+    assert(seed() == 0);
+
     /* A branch around an early return keeps the copy in this function. */
     put32(0x37C, 0x41820008u);
     put32(0x380, 0x4E800020u);
@@ -904,6 +933,35 @@ void test_finder_patterns() {
     put32(0x32C, 0x60000000u);
     put32(0x37C, 0x60000000u);
     assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0u);
+
+    /* The MSL C library's rand(): state = state * 1103515245 + 12345 in
+     * small data. Its seed must be found from the constants and the store. */
+    {
+        std::vector<uint8_t> msl_code(0x1000, 0);
+        auto put_msl = [&](size_t off, uint32_t w) {
+            msl_code[off + 0] = static_cast<uint8_t>(w >> 24);
+            msl_code[off + 1] = static_cast<uint8_t>(w >> 16);
+            msl_code[off + 2] = static_cast<uint8_t>(w >> 8);
+            msl_code[off + 3] = static_cast<uint8_t>(w);
+        };
+        put_msl(0x000, 0x3DA08030u); /* lis r13, 0x8030 */
+        put_msl(0x004, 0x39AD0000u); /* addi r13, r13, 0 */
+        put_msl(0x500, 0x3C6041C6u); /* lis r3, 0x41C6 */
+        put_msl(0x504, 0x808DFF00u); /* lwz r4, -256(r13) */
+        put_msl(0x508, 0x38034E6Du); /* addi r0, r3, 0x4E6D */
+        put_msl(0x50C, 0x7C6401D6u); /* mullw r3, r4, r0 */
+        put_msl(0x510, 0x38033039u); /* addi r0, r3, 12345 */
+        put_msl(0x514, 0x900DFF00u); /* stw r0, -256(r13) */
+        put_msl(0x518, 0x5403847Eu); /* rlwinm r3, r0, 16, 17, 31 */
+        put_msl(0x51C, 0x4E800020u); /* blr */
+        std::vector<uint8_t> msl_sdata(0x100, 0);
+        const std::vector<riftwii::CodeRange> msl_text = {{base, msl_code.data(), msl_code.size()}};
+        const std::vector<riftwii::CodeRange> msl_all = {
+            msl_text[0], {0x802FFF00u, msl_sdata.data(), msl_sdata.size()}};
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0x802FFF00u);
+        put_msl(0x514, 0x900DFF04u); /* the store's offset must match the load's */
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
+    }
 
     /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
      * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */

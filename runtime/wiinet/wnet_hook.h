@@ -319,6 +319,7 @@ struct rt_wnet_state {
     /* Playing links first, followed by the watchers. Keep their keys in
      * the game's state allocation rather than in the code reservation. */
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
+    uint32_t single_remote_sweep;
     /* Filled by the loader from the final disc file table. Keep this last. */
     uint32_t music_count;
     int16_t tempo_offset;
@@ -517,7 +518,8 @@ static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t sav
  * another sweep. */
 static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
     const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
-    return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+    if (channel != 0u || caller != state->sweep_caller) return 0;
+    return state->chan_seen_mask == all_channels || (state->single_remote_sweep && state->chan_seen_mask == 1u);
 }
 
 /* The start-up read count of `thread`, adding it when `add` and a slot is
