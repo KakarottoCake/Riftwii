@@ -82,7 +82,7 @@ struct rt_wnet_context {
     uint32_t clock_seed_hi;     /* agreed 64-bit OSGetTime seed high word */
     uint32_t clock_seed_lo;     /* agreed 64-bit OSGetTime seed low word */
     uint32_t rng_addrs[4];      /* optional watched game RNG words for 60-frame checkpoints */
-    uint32_t fault_type;        /* 0 none, 1 RNG bias, 2 hold read extra frame */
+    uint32_t fault_type;        /* 0 none, 1 RNG bias */
     uint32_t fault_frame;       /* frame to trigger test fault */
     uint32_t loss_mod;          /* discard every Nth TX packet when != 0 */
     uint32_t outage_frame;      /* drop TX/RX starting at frame */

@@ -731,6 +731,20 @@ static int random_stir() {
     const uint32_t helper = put(0x4E800020);
     put(call(helper + 4, rand_fn));
     put(0x4E800020);
+    // A helper whose draw an unconditional branch skips, and a stir that
+    // reaches its draw through a conditional one, past an early return.
+    const uint32_t skips = put(0x48000008);  // b +8
+    put(call(skips + 4, rand_fn));
+    put(0x4E800020);
+    const uint32_t late = put(0x41820008);  // beq +8
+    put(0x4E800020);
+    put(call(late + 8, rand_fn));
+    put(0x4E800020);
+    // A draw behind a branch that only goes round: the scan must end.
+    const uint32_t round = put(0x48000000);  // b .
+    put(call(round + 4, rand_fn));
+    put(0x4E800020);
+    const std::size_t helpers_end = text.size();
     auto add_loop = [&](uint32_t callee) {
         put(0x881D0711);  // lbz r0,0x711(r29)
         put(0x7C190774);  // extsb r25,r0
@@ -740,13 +754,23 @@ static int random_stir() {
         put(0x4182FFE8);  // beq site
         return site;
     };
-    const uint32_t site = add_loop(stir);
+    const uint32_t late_site = add_loop(late);
     riftwii::GcRandomStir found = find();
+    CHECK(found.branch == late_site + 24 && found.rand_word == 0xFFFF8548u);
+    text.resize(helpers_end);
+    const uint32_t site = add_loop(stir);
+    found = find();
     CHECK(found.branch == site + 24 && found.wait == site + 4 && found.rand_word == 0xFFFF8548u);
     add_loop(other);  // a wait that stirs nothing is left alone
     found = find();
     CHECK(found.branch == site + 24);
     add_loop(helper);  // nor one whose helper only sits before a function that draws
+    found = find();
+    CHECK(found.branch == site + 24);
+    add_loop(skips);  // nor one whose helper branches past its draw
+    found = find();
+    CHECK(found.branch == site + 24);
+    add_loop(round);
     found = find();
     CHECK(found.branch == site + 24);
     add_loop(stir);  // two stirring loops: not unique

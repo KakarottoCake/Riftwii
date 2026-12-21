@@ -4595,8 +4595,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // Netplay's speaker hooks go in and out together (install_wiinet_hook).
         // If a code wrote over one, they are all out now and the game would
         // feed a guest's remote player 1's sounds again: the speaker goes off
-        // instead, as when the hooks were never found. Where the code wrote
-        // over WPADControlSpeaker itself, its word stays.
+        // instead, as when the hooks were never found. Where the code put
+        // its own word over WPADControlSpeaker, that word stays; where it put
+        // the game's first instruction back, the speaker goes off too.
         if (extras.wiinet.speaker_routed) {
             bool all_ours = true;
             for (const int index : extras.wiinet.speaker_ledger) {
@@ -4607,8 +4608,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                 control_index >= 0 && (after_codes.settled.rewritten & (std::uint64_t{1} << control_index)) != 0;
             if (!all_ours) {
                 extras.wiinet.speaker_routed = false;
-                if (!control_rewritten) {
-                    const std::uint32_t control = extras.wiinet.wpad_speaker_control;
+                const std::uint32_t control = extras.wiinet.wpad_speaker_control;
+                if (!control_rewritten || load32(control) == code_ledger.hooks[control_index].original) {
                     store32(control, 0x4E800020u);  // blr: WPADControlSpeaker returns at once
                     DCFlushRange(reinterpret_cast<void*>(control & ~31u), 32);
                     ICInvalidateRange(reinterpret_cast<void*>(control & ~31u), 32);

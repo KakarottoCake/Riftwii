@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 
@@ -53,6 +54,16 @@ std::string next_word(const std::string& line, std::size_t& at) {
     if (end == std::string::npos) end = line.size();
     at = end;
     return line.substr(start, end - start);
+}
+
+// A whole number from 0 to `limit`, digits only; false leaves `out` alone.
+bool parse_number(const std::string& text, std::uint32_t limit, std::uint32_t& out) {
+    if (text.empty() || text.find_first_not_of("0123456789") != std::string::npos) return false;
+    errno = 0;
+    const unsigned long number = std::strtoul(text.c_str(), nullptr, 10);
+    if (errno == ERANGE || number > limit) return false;
+    out = static_cast<std::uint32_t>(number);
+    return true;
 }
 
 }  // namespace
@@ -171,23 +182,43 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 return false;
             }
         } else if (key == "batch") {
-            out.max_batch = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
+            std::uint32_t batch = 0;
+            if (!parse_number(val, 255u, batch)) {
+                error = "sd:/riftwii/netplay.txt: invalid value for " + key;
+                return false;
+            }
+            out.max_batch = static_cast<std::uint8_t>(batch);
         } else if (key == "low_bw") {
             out.low_bw = std::strtoul(val.c_str(), nullptr, 10) != 0;
         } else if (key == "clock") {
             out.clock_sync = std::strtoul(val.c_str(), nullptr, 10) != 0;
         } else if (key == "di_hold") {
             out.di_hold = std::strtoul(val.c_str(), nullptr, 10) != 0;
-        } else if (key == "loss") {
-            out.loss_mod = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "fault") {
-            out.fault_type = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            const std::string frame = next_word(line, word_at);
-            if (!frame.empty()) out.fault_frame = static_cast<std::uint32_t>(std::strtoul(frame.c_str(), nullptr, 10));
-        } else if (key == "outage") {
-            out.outage_frame = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            const std::string frames = next_word(line, word_at);
-            if (!frames.empty()) out.outage_frames = static_cast<std::uint32_t>(std::strtoul(frames.c_str(), nullptr, 10));
+        } else if (key == "loss" || key == "fault" || key == "outage") {
+            // Test switches: a bad value must stop the run, or it passes
+            // without the fault it was meant to have. `fault` and `outage`
+            // take two numbers; a lone 0 is off. The Wii runtime has fault 1
+            // only (wnet_hook.c), and an outage of 0 frames is none.
+            std::uint32_t first = 0, second = 0;
+            bool good = parse_number(val, key == "fault" ? 1u : 0xFFFFFFFFu, first);
+            if (good && key != "loss") {
+                const std::string more = next_word(line, word_at);
+                good = more.empty() ? first == 0 : parse_number(more, 0xFFFFFFFFu, second);
+                if (key == "outage" && first != 0 && second == 0) good = false;
+            }
+            if (!good) {
+                error = "sd:/riftwii/netplay.txt: invalid value for " + key;
+                return false;
+            }
+            if (key == "loss") {
+                out.loss_mod = first;
+            } else if (key == "fault") {
+                out.fault_type = first;
+                out.fault_frame = second;
+            } else {
+                out.outage_frame = first;
+                out.outage_frames = second;
+            }
         } else if (key == "rng") {
             out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
             for (int r = 1; r < 4; ++r) {

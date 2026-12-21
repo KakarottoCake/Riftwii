@@ -213,6 +213,20 @@ void test_setup_config() {
     assert(!parse("role host\nport 0"));
     assert(!parse("role guest\nport 12x"));
     assert(parse("role guest\nport 65535"));
+    /* A bad number is refused, never wrapped or read as 0 (0 is "off" for the
+     * test switches, so the run would pass without its fault). */
+    for (const char* bad : {"batch 256", "batch 257", "batch -1", "batch abc", "loss x", "loss -1", "loss 4294967296",
+                            "loss 99999999999999999999999", "fault x 240", "fault 1 x", "fault 1", "outage x 30",
+                            "outage 8500 3s", "outage 8500", "outage 8500 0",
+                            "fault 2 240", "fault 4 240"})
+        assert(!parse(std::string("role host\nseats 1\n") + bad) && !error.empty());
+    assert(parse("role host\nseats 1\nbatch 0") && config.max_batch == 0);
+    assert(parse("role host\nseats 1\nbatch 255") && config.max_batch == 255);
+    assert(parse("role host\nseats 1\nloss 9\nfault 1 240\noutage 8500 30"));
+    assert(config.loss_mod == 9 && config.fault_type == 1 && config.fault_frame == 240);
+    assert(config.outage_frame == 8500 && config.outage_frames == 30);
+    assert(parse("role host\nseats 1\nloss 0\nfault 0\noutage 0"));
+    assert(config.loss_mod == 0 && config.fault_type == 0 && config.outage_frames == 0);
     // Written on Windows: CRLF endings, tabs, a comment, no final newline.
     assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
     assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);

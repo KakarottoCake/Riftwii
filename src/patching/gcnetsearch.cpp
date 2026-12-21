@@ -873,11 +873,35 @@ GcRandomStir find_gc_random_stir(const std::vector<CodeRange>& text) {
     // The scan ends at the stir's return: a call after it is the next
     // function's, and a helper that only moves the flag must not count as a
     // stir, or the fallback would take out the call the wait depends on.
+    // For the same reason only code the stir can reach counts: a call an
+    // unconditional branch skips is never made. A branch out of the window
+    // is not followed.
     auto stir_rand_word = [&](std::uint32_t stir) -> std::uint32_t {
-        for (std::uint32_t at = stir; code.has(at) && at - stir < 0x100; at += 4) {
-            if (code.at(at) == 0x4E800020u) break;  // blr
-            if (const std::uint32_t callee = bl_target(at, code.at(at)))
+        constexpr std::uint32_t kWindow = 0x100;
+        bool seen[kWindow / 4] = {};
+        std::uint32_t todo[kWindow / 4];  // each word goes in once
+        unsigned count = 0;
+        auto visit = [&](std::uint32_t at) {
+            const std::uint32_t offset = at - stir;  // below the stir: huge
+            if (offset >= kWindow || seen[offset / 4] || !code.has(at)) return;
+            seen[offset / 4] = true;
+            todo[count++] = at;
+        };
+        visit(stir);
+        while (count > 0) {
+            const std::uint32_t at = todo[--count];
+            const std::uint32_t w = code.at(at);
+            if (const std::uint32_t callee = bl_target(at, w)) {
                 if (const std::uint32_t word = sdk_rand_word(callee)) return word;
+            }
+            if ((w & 0xFC000003u) == 0x48000000u) {  // b
+                visit(at + (((w & 0x03FFFFFCu) ^ 0x02000000u) - 0x02000000u));
+                continue;
+            }
+            if (w == 0x4E800020u || w == 0x4E800420u) continue;  // blr, bctr
+            if ((w & 0xFC000003u) == 0x40000000u)  // bc: both ways
+                visit(at + (((w & 0xFFFCu) ^ 0x8000u) - 0x8000u));
+            visit(at + 4);
         }
         return 0;
     };
