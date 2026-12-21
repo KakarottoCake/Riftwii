@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
+#include "riftwii/meet.hpp"
 #include "riftwii/netlobby.hpp"
 #include "riftwii/plugin_netplay.h"
 #include "rwpruntime.hpp"
@@ -17,9 +20,47 @@ struct Endpoint {
     uint16_t port = 0;
 };
 
-struct RoomCodeService {
-    bool publish(Endpoint, std::string&) { return false; }
-    bool resolve(const char*, Endpoint&) { return false; }
+// Room codes: this console's talk with the meeting server
+// (riftwii/meet.hpp), which hands out the code and tells the two sides
+// each other's address so their routers let them through to each other. It
+// all goes through the room's own socket, because that opens the way for
+// that socket's port only. The server never carries the room or the game.
+class RoomCode final : public meet::Sink {
+public:
+    // Finds the server's address. Blocks: the network thread only.
+    void look_up();
+    bool looked_up() const { return looked_up_; }
+    bool server_found() const { return server_found_; }
+
+    // Asks for a room (code nullptr) or joins one. `pick` makes the
+    // attempt's number, so a late answer to an earlier one is dropped.
+    void begin(int socket, const meet::RoomRequest& request, const meet::Code* code, const rwp_net_crypto& pick,
+               uint32_t now);
+    // True when the datagram is the meeting service's (or claims to be),
+    // so the room must not read it. The client checks who sent it.
+    bool receive(const uint8_t* data, unsigned size, Endpoint sender, uint32_t now);
+    void tick(uint32_t now);
+    void leave();
+    const meet::Client* client() const { return client_ ? &*client_ : nullptr; }
+    // How long ago the server refused, stopped answering or closed the room.
+    bool ended_for(uint32_t now, uint32_t milliseconds) const { return ended_ && now - ended_at_ >= milliseconds; }
+    // A friend could not be reached directly in the last 20 seconds.
+    bool missed_friend(uint32_t now) const { return missed_ && now - missed_at_ < 20000; }
+
+    void send(const meet::Addr& to, const meet::Datagram& datagram) override;
+
+private:
+    int socket_ = -1;
+    meet::Addr server_{};
+    // Written by the network thread, server_ first.
+    volatile bool looked_up_ = false, server_found_ = false;
+    bool ended_ = false, missed_ = false, logged_room_ = false;
+    uint32_t ended_at_ = 0, missed_at_ = 0;
+#ifdef RT_TEST_BUILD
+    bool told_ = false;
+    uint32_t told_at_ = 0;
+#endif
+    std::optional<meet::Client> client_;
 };
 
 struct Nearby {
@@ -46,8 +87,13 @@ struct Session {
     Page page = Page::Hub;
     Room room;
     Packet identity;
-    RoomCodeService codes;
-    std::string published;
+    RoomCode codes;
+    // Joining by code: Connecting first waits for the way to the host.
+    meet::Code wanted{};
+    bool joining = false, looking_up = false;
+    // Off only for a scripted test pair that joins by address: those runs
+    // leave the live server alone.
+    bool use_codes = true;
     Nearby nearby[3];
     Endpoint server;
     uint16_t port = 0;
@@ -70,6 +116,10 @@ struct Session {
     void init(const rwp_netplay_request& request);
     bool open(bool create, bool watch);
     void connect(Endpoint endpoint);
+    void join_by_code(const meet::Code& code);
+    void pump_code(uint32_t now);
+    // The room's code, or why there is none; `is_code` tells which.
+    std::string code_text(bool& is_code) const;
     void pump(uint32_t now);
     void start(uint32_t now);
     void call_off(uint32_t now, const char* why);

@@ -11,6 +11,7 @@
 #include <memory>
 #include <vector>
 #include "gc_netplay.h"
+#include "riftwii/meet.hpp"
 #include "riftwii/netkeys.hpp"
 #include "riftwii/netlobby.hpp"
 #include "rtwnet.h"
@@ -70,6 +71,7 @@ static void prepare_room(lobby::Session* consoles, unsigned count) {
             NetPublic(secret, public_key);
         }, NetDerive, net_seal, net_open, nullptr};
         console->socket = index;
+        console->use_codes = false;
         console->port = 53790 + console->socket;
         auto& identity = console->identity;
         std::strcpy(identity.game, "ABCD01");
@@ -159,6 +161,305 @@ static void full_wii_room() {
     server.leave(true);
     assert(installed == 0x1f);
 }
+
+// The meeting service and two homes' routers around the plugin's own
+// session code. A console sends from its local address; its router gives it
+// an outside port of its own (never the local one here) and lets in only
+// addresses that console has sent to. The server speaks just enough of
+// riftwii-meet's docs/PROTOCOL.md.
+namespace internet {
+using lobby::Endpoint;
+constexpr Endpoint server{0xc6336407, meet::kServerPort};  // 198.51.100.7
+struct Home {
+    Endpoint local, outside;
+    std::vector<Endpoint> sent_to;
+    std::deque<std::pair<Endpoint, Bytes>> inbox;
+};
+static Home homes[2];
+static uint32_t clock_ms;
+static bool resolves, answers, symmetric, hides_ports;
+static uint8_t refuse;
+static unsigned created, joined, left;
+static uint32_t registered_pack;
+static uint8_t registered_max;
+
+static bool same(Endpoint a, Endpoint b) { return a.ip == b.ip && a.port == b.port; }
+
+static void deliver(Endpoint from, Endpoint to, const Bytes& bytes) {
+    for (auto& home : homes) {
+        if (!same(home.outside, to)) continue;
+        for (const auto& known : home.sent_to) {
+            if (same(known, from)) {
+                home.inbox.emplace_back(from, bytes);
+                return;
+            }
+        }
+    }
+}
+
+static Bytes message(uint8_t kind, Bytes payload) {
+    Bytes out{'R', 'W', 'B', 'A', 1, kind, 0, static_cast<uint8_t>(payload.size())};
+    out.insert(out.end(), payload.begin(), payload.end());
+    return out;
+}
+static void put(Bytes& out, const void* data, size_t size) {
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    out.insert(out.end(), bytes, bytes + size);
+}
+static void put(Bytes& out, Endpoint at) {
+    for (int shift = 24; shift >= 0; shift -= 8) out.push_back(at.ip >> shift);
+    out.push_back(at.port >> 8);
+    out.push_back(at.port);
+}
+static void put_peer(Bytes& out, uint8_t id, Endpoint outside) {
+    out.push_back(id);
+    out.push_back(id ? 0 : meet::kPeerHost);
+    put(out, outside);
+    out.insert(out.end(), 6, 0);  // no local address: another network
+    out.insert(out.end(), 8, 0x5a);
+}
+
+static void serve(Endpoint from, const Bytes& in) {
+    const char code[] = "KART42QX";
+    if (!answers) return;
+    const uint8_t kind = in[5];
+    const Bytes nothing(16);
+    if (kind == meet::kLeave) ++left;
+    if (kind != meet::kCreate && kind != meet::kJoin) return;
+    if (!std::memcmp(&in[8], nothing.data(), 16)) {
+        deliver(server, from, message(meet::kChallenge, Bytes(16, 0x33)));
+        return;
+    }
+    Bytes out;
+    put(out, code, 8);
+    out.insert(out.end(), 16, 0x44);
+    if (kind == meet::kCreate) {
+        ++created;
+        assert(in.size() == 52 && in[24] == meet::kModeNetplay && !std::memcmp(&in[25], "ABCD01", 6) && in[31] == 3);
+        registered_max = in[32];
+        registered_pack = in[33] << 24 | in[34] << 16 | in[35] << 8 | in[36];
+        assert(in[43] == 0);  // unlisted
+        const Bytes tail{0, in[32], 0, 30, 0, 10};
+        put(out, tail.data(), tail.size());
+        put(out, from);
+        put(out, &in[44], 8);
+        out.push_back(0);
+        deliver(server, from, message(meet::kCreated, out));
+        return;
+    }
+    if (refuse) {
+        deliver(server, from, message(meet::kError, {meet::kJoin, refuse}));
+        return;
+    }
+    ++joined;
+    assert(!std::memcmp(&in[24], code, 8) && in[32] == meet::kModeNetplay);
+    const Bytes tail{1, 0, 30, 0, 10};
+    put(out, tail.data(), tail.size());
+    put(out, from);
+    out.insert(out.end(), {0, 1, 1});
+    put_peer(out, 0, homes[0].outside);
+    deliver(server, from, message(meet::kJoined, out));
+    Bytes peer;
+    put(peer, code, 8);
+    peer.insert(peer.end(), {0, 1});
+    put_peer(peer, 1, from);
+    deliver(server, homes[0].outside, message(meet::kPeer, peer));
+}
+
+static void set_up(lobby::Session* consoles) {
+    using namespace riftwii::lobby;
+    prepare_room(consoles, 2);
+    resolves = answers = true;
+    symmetric = hides_ports = false;
+    refuse = 0;
+    created = joined = left = 0;
+    clock_ms = 1000;
+    homes[0] = {{0xc0a80114, 53790}, {0xcb007101, 40001}, {}, {}};  // 203.0.113.1
+    homes[1] = {{0xc0a80114, 53791}, {0xcb007202, 50777}, {}, {}};  // 203.0.114.2, the same address at home
+    services.size = sizeof(services);
+    services.milliseconds = []() -> uint32_t { return clock_ms; };
+    services.remove_path = [](const char*) -> int32_t { return 0; };
+    services.background_start = [](void (*job)(void*), void* arg) -> int32_t {
+        job(arg);
+        return 0;
+    };
+    services.net_resolve = [](const char* name, uint32_t* ip) -> int32_t {
+        assert(!std::strcmp(name, "meet.riftwii.com"));
+        if (resolves) *ip = server.ip;
+        return resolves;
+    };
+    services.udp_send = [](int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t size) -> int32_t {
+        Home& home = homes[socket];
+        const Endpoint to{ip, port};
+        bool known = false;
+        for (const auto& item : home.sent_to) known = known || same(item, to);
+        if (!known) home.sent_to.push_back(to);
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        const Bytes copy(bytes, bytes + size);
+        if (same(to, server)) {
+            serve(home.outside, copy);
+            return size;
+        }
+        // A symmetric router shows every destination another port.
+        Endpoint from = home.outside;
+        if (symmetric) from.port += 100;
+        deliver(from, to, copy);
+        return size;
+    };
+    services.udp_receive = [](int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) -> int32_t {
+        auto& inbox = homes[socket].inbox;
+        if (inbox.empty()) return 0;
+        const auto [from, bytes] = inbox.front();
+        inbox.pop_front();
+        assert(bytes.size() <= capacity);
+        *ip = from.ip;
+        *port = hides_ports ? 0 : from.port;
+        std::memcpy(data, bytes.data(), bytes.size());
+        return bytes.size();
+    };
+    for (int index = 0; index < 2; ++index) {
+        consoles[index].use_codes = true;
+        consoles[index].identity.revision = 3;
+        consoles[index].identity.mods.set(0x01020304);
+        consoles[index].identity.members[0].ip.set(homes[index].local.ip);
+        consoles[index].room.roster.revision = 3;
+        consoles[index].room.roster.mods.set(0x01020304);
+    }
+}
+
+static void run(lobby::Session* consoles, unsigned milliseconds) {
+    for (const uint32_t end = clock_ms + milliseconds; clock_ms < end; clock_ms += 16) {
+        for (int index = 0; index < 2; ++index) {
+            if (!consoles[index].error) consoles[index].pump(clock_ms);
+        }
+    }
+}
+
+static meet::Code host_code(lobby::Session* consoles) {
+    run(consoles, 100);
+    bool is_code;
+    meet::Code code;
+    const std::string shown = consoles[0].code_text(is_code);
+    assert(is_code && shown == "KART-42QX" && meet::parse_room_code(shown, code));
+    return code;
+}
+
+static std::string saved;
+
+static void room_by_code(bool ports_hidden) {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    set_up(consoles);
+    hides_ports = ports_hidden;
+    const auto code = host_code(consoles);
+    assert(created == 1 && registered_max == 6 && registered_pack == 0x01020304);
+    consoles[1].join_by_code(code);
+    run(consoles, 1000);
+    assert(!consoles[1].error && consoles[1].page == Page::Room && consoles[0].room.roster.count == 2);
+    // The host holds the guest at its outside port, and the guest gave its
+    // seat at the server back while the host's room stays.
+    assert(same(consoles[0].channels[0].endpoint, homes[1].outside));
+    assert(same(consoles[1].server, homes[0].outside));
+    assert(joined == 1 && left == 1 && !consoles[1].codes.client() && consoles[0].codes.client());
+    // Datagrams that only look like the server's or a Punch change nothing.
+    homes[0].inbox.push_back({homes[1].outside, message(meet::kClosed, Bytes(9, 'K'))});
+    homes[0].inbox.push_back({{0x01020304, 9}, message(meet::kPunch, Bytes(26, 'K'))});
+    homes[0].inbox.push_back({server, message(0x7f, Bytes(200, 1))});
+    run(consoles, 6000);
+    bool is_code;
+    assert(consoles[0].code_text(is_code) == "KART-42QX" && is_code && consoles[0].room.roster.count == 2);
+
+    services.stream_write = [](void*, const void* data, uint32_t size) {
+        saved.append(static_cast<const char*>(data), size);
+        return size;
+    };
+    saved.clear();
+    consoles[0].start(clock_ms);
+    run(consoles, 1000);
+    assert(consoles[0].page == Page::Ready && consoles[1].page == Page::Ready);
+    // What the game opens and sends to: the same local ports, the other
+    // console's outside address.
+    assert(saved.find("port 53790\npeer 203.0.114.2:50777\n") != std::string::npos);
+    assert(saved.find("port 53791\npeer 203.0.113.1:40001\n") != std::string::npos);
+    static Endpoint installed;
+    for (int index = 0; index < 2; ++index) {
+        consoles[index].crypto.install = [](unsigned slot, uint32_t ip, uint16_t port, const net_link* link) {
+            if (!slot && link->received) installed = {ip, port};
+        };
+        installed = {};
+        consoles[index].leave(true);
+        assert(same(installed, homes[1 - index].outside));
+    }
+    assert(left == 2);  // the host's leave closes the room at the server
+}
+
+static void refusals() {
+    using namespace riftwii::lobby;
+    const struct {
+        uint8_t reason;
+        const char* text;
+    } cases[] = {
+        {meet::kErrNoSuchRoom, "No room has that code. Check it with the host. A room closes when its host starts the game."},
+        {meet::kErrGameMismatch, "That room is for another game or another version of this game."},
+        {meet::kErrRevisionMismatch, "That room is for another game or another version of this game."},
+        {meet::kErrPackMismatch, "Your mods or cheats differ from the host's."},
+    };
+    for (const auto& item : cases) {
+        Session consoles[2];
+        set_up(consoles);
+        const auto code = host_code(consoles);
+        refuse = item.reason;
+        consoles[1].join_by_code(code);
+        run(consoles, 500);
+        assert(consoles[1].error && !std::strcmp(consoles[1].error, item.text));
+        assert(consoles[0].room.roster.count == 1);
+        consoles[1].leave(false);
+        assert(!consoles[1].codes.client());
+    }
+}
+
+static void no_way_through() {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    set_up(consoles);
+    const auto code = host_code(consoles);
+    symmetric = true;
+    consoles[1].join_by_code(code);
+    run(consoles, 7000);
+    assert(consoles[1].error && !std::strncmp(consoles[1].error, "Could not connect to the host directly.", 39));
+    assert(consoles[0].page == Page::Room && !consoles[0].error);
+    assert(consoles[0].codes.missed_friend(clock_ms));
+}
+
+static void server_away() {
+    using namespace riftwii::lobby;
+    for (const bool found : {false, true}) {
+        Session consoles[2];
+        set_up(consoles);
+        resolves = found;
+        answers = false;
+        consoles[1].join_by_code(meet::Code{'K', 'A', 'R', 'T', '4', '2', 'Q', 'X'});
+        run(consoles, 8000);
+        assert(consoles[1].error && !std::strncmp(consoles[1].error, "Could not reach the meeting server.", 35));
+        bool is_code;
+        assert(consoles[0].code_text(is_code) == "No room code: the meeting server could not be reached." && !is_code);
+        // The room itself goes on, by address as before.
+        assert(consoles[0].page == Page::Room && !consoles[0].error);
+        consoles[1].error = nullptr;
+        consoles[1].leave(false);
+        consoles[1].socket = 1;
+        homes[0].sent_to.push_back(homes[1].outside);  // the host's port is forwarded
+        consoles[1].connect(homes[0].outside);
+        run(consoles, 1000);
+        assert(consoles[1].page == Page::Room);
+        if (!found) continue;
+        // A host asks again by itself once the server is back.
+        answers = true;
+        run(consoles, 32000);
+        assert(consoles[0].code_text(is_code) == "KART-42QX" && is_code && created == 1);
+    }
+}
+}  // namespace internet
 
 static Bytes hex(const char* text) {
     Bytes result;
@@ -398,6 +699,11 @@ int main() {
     setup_packets();
     paired_room();
     full_wii_room();
+    internet::room_by_code(false);
+    internet::room_by_code(true);
+    internet::refusals();
+    internet::no_way_through();
+    internet::server_away();
     packets();
     traffic(false);
     traffic(true);

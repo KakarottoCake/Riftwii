@@ -12,6 +12,10 @@ rwp_net_crypto RoomCrypto();
 void LogRoomSetup();
 #endif
 bool TakeGameLink(uint32_t ip, uint16_t port, net_link& result);
+// A few bytes to every console of the room, which drops them: this
+// console's router then lets their packets in again after the launch's
+// gap. For those the caller doesn't send to first.
+void RoomOpenWays(s32 socket);
 s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length);
 // Below 0: nothing left to read (or a socket error). 0: a datagram was read
 // but dropped (too long, not from a room peer, or failed its check); keep

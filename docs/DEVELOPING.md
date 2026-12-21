@@ -127,7 +127,8 @@ Two scripts on the card drive a run without hands on a controller:
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
   `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
   path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
-  `launch`, `room host [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`,
+  `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
+  (a room code in place of the address joins through the meeting server),
   `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
   `channelboot <16-digit-title>` (reads them and starts the channel),
@@ -140,7 +141,10 @@ Two scripts on the card drive a run without hands on a controller:
   on one and `room join <host-ip>:53801 53802` on the other. Start the
   host first. The default local ports are 53790 and 53791. Use matching
   test plugins. The room saves `netplay.txt`, passes keys in memory and
-  launches automatically. The test room skips router setup; the game
+  launches automatically, also with `online = off` on the card. `room host code` also asks the live meeting
+  server for a room code and, in a test build only, writes it to `autorun.log`
+  (`Test build only, room code: ...`) for the other side's `room join
+  <code>`. The test room skips router setup; the game
   launch still uses the normal network settings. For three or four Wiis,
   start the extra guests with the same host address and a different local
   port each. The Wii test host waits six seconds after the last room size

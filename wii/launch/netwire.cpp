@@ -6,6 +6,7 @@
 #include "entropy.hpp"
 #include "gc_netplay.h"
 #include "log.hpp"
+#include "riftwii/meet.hpp"
 #include "riftwii/netkeys.hpp"
 #include "riftwii/netlobby.hpp"
 #include "riftwii/netplaypacks.hpp"
@@ -70,6 +71,21 @@ bool TakeGameLink(uint32_t ip, uint16_t port, net_link& result) {
          static_cast<unsigned>(peer->setup.received), static_cast<unsigned>(peer->setup.rejected));
     peer->game = {};
     return true;
+}
+
+void RoomOpenWays(s32 socket) {
+    // The meeting protocol's Punch, which both setup and game ignore.
+    meet::Datagram punch;
+    meet::encode_punch(meet::Code{}, 0, true, meet::Secret{}, {}, punch);
+    for (const auto& peer : peers) {
+        if (!peer.ip) continue;
+        sockaddr_in target{};
+        target.sin_family = AF_INET;
+        target.sin_port = htons(peer.port);
+        target.sin_addr.s_addr = htonl(peer.ip);
+        constexpr socklen_t ios_address_bytes = 8;  // IOS refuses 16 (wiinethook.cpp)
+        net_sendto(socket, punch.bytes.data(), punch.size, 0, reinterpret_cast<sockaddr*>(&target), ios_address_bytes);
+    }
 }
 
 s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length) {

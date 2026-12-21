@@ -657,10 +657,11 @@ const rwp_host kHost = {
     OpenMapping,
     CloseMapping,
     []() { return static_cast<uint32_t>(ticks_to_millisecs(gettime())); },
+    pluginhost::NetResolve,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 76 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 77 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 

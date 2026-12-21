@@ -104,7 +104,7 @@ ctgpupd_CXX := yes
 appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
 appstore_CXX := yes
 
-netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp
+netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp src/net/meet.cpp
 netplay_CXX := yes
 appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 

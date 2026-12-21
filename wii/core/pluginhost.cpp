@@ -63,6 +63,18 @@ int32_t NetReady(char* error, uint32_t error_bytes) {
     return 1;
 }
 
+int32_t NetResolve(const char* name, uint32_t* ip) {
+    if (name == nullptr || ip == nullptr) return 0;
+    NetServer server;
+    std::string why;
+    if (!ResolveServer(name, 0, server, why)) {
+        logf("Network: %s\n", why.c_str());
+        return 0;
+    }
+    *ip = server.ip;
+    return 1;
+}
+
 int32_t HttpGet(const char* url, uint8_t* buffer, uint32_t capacity, uint32_t* length, char* error,
                 uint32_t error_bytes) {
     if (length != nullptr) *length = 0;

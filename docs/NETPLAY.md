@@ -113,9 +113,43 @@ shows which controller to use for three seconds and starts the game.
 
 Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one, unless the game's Saves is *SD, fresh start*), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`; their own saves aren't touched. After the game, a guest is asked once whether to keep that copy as the game's SD save or delete it. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack. Every console's Wii game also gets the host's language and TV shape; a console that can't be given them stops the launch ([WIINETPLAY.md](WIINETPLAY.md#7-settings-the-hosts-language-and-tv-shape)).
 
-Room codes say "Coming soon": they need RiftWii's meeting service. Until
-then a friend outside the home network joins by the host's public address;
-the host's router is asked to open the port (UPnP).
+## Room codes
+
+A room asks the meeting server, `meet.riftwii.com` (UDP 53781), for a code
+and shows it, like `KART-42QX`. A friend in another home picks **Join a
+room**, then **Room code**, and types it; nobody forwards a port. The code
+only finds the way: the server tells each console the other's address, and
+both send to each other until their routers let the packets through. The
+room and the game then go straight between the consoles, protected as
+below. The server never carries them. Codes are not listed anywhere.
+
+- All of it uses the room's own UDP socket, because a router opens the way
+  for that port only. `RoomCode` in `plugins/netplay/session.cpp` runs the
+  client GameCube LAN rooms use (`src/net/meet.cpp`) with mode 2 (netplay).
+  The server's messages are at most 256 bytes and start with `RWBA`; a
+  room's are always longer.
+- The server learns the game's ID and revision, a number made from the
+  mods, and this console's address. It refuses a code for another game,
+  revision or set of mods before the two consoles talk.
+- The host's place at the server is kept while the room is open and given
+  back when it closes or starts the game. A guest gives its place back as
+  soon as it is in the room. When the server can't be reached, the card
+  says so and the room works by address. A host whose request got no
+  answer, or whose room the server closed, asks again after 30 seconds.
+- `netplay.txt` gets the address and port the packets really came from, so
+  a router that gives a console another outside port is fine. The game
+  opens the same local port again within the routers' memory of it, and the
+  consoles send to each other first during the setup.
+- It can't work when a router uses another outside port for every address
+  it sends to (a "symmetric NAT", as on some mobile and shared
+  connections). The guest is told to join by address after the host set up
+  internet play, and the host's card says a friend could not connect.
+  There is no relay.
+
+## Joining by address
+
+A friend outside the home network can also join by the host's public
+address; the host's router is asked to open the port (UPnP).
 
 When the router doesn't open it (UPnP off, as on many Xfinity gateways),
 the address card shows **Set up internet play**. Its guide shows the UDP
@@ -210,8 +244,9 @@ The host takes the first seats, then guests in arrival order, four players
 in all. Plug controllers into ports 1 through `seats` on each console.
 Other ports are off. Use `seats 0` to watch; the console still exchanges
 timing and read confirmations. For a remote guest the host asks its router
-to open the port using UPnP, then NAT-PMP if needed. A router that changes
-the guest's source port can prevent a match. Use a manual mapping if needed.
+to open the port using UPnP, then NAT-PMP if needed. A router can change the
+guest's source port: a `peer` line needs the port the host sees, which the
+room fills in by itself.
 
 ## How other games synchronize
 

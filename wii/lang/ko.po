@@ -6309,6 +6309,15 @@ msgstr "공개"
 msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
 msgstr "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다."
 
+msgid "Friends join with this code."
+msgstr "친구는 이 코드로 참가합니다."
+
+msgid "A room code has 8 letters and numbers, like KART-42QX."
+msgstr "방 코드는 KART-42QX처럼 영문자와 숫자 8자리입니다."
+
+msgid "Could not connect to the host directly. Ask the host to choose Set up internet play in the room, then join with the host's address."
+msgstr "호스트에 직접 연결할 수 없습니다. 호스트에게 방에서 인터넷 플레이 설정을 선택해 달라고 한 뒤 호스트의 주소로 참가하세요."
+
 msgid "A friend could not connect directly."
 msgstr "직접 연결하지 못한 친구가 있습니다."
 
@@ -6477,9 +6486,6 @@ msgstr "netplay.txt를 삭제할 수 없습니다. SD 카드를 확인하세요.
 msgid "Allow watchers"
 msgstr "관전 허용"
 
-msgid "Coming soon"
-msgstr "준비 중"
-
 msgid "Connect"
 msgstr "연결"
 
@@ -6560,9 +6566,6 @@ msgstr "짧게"
 
 msgid "Room code"
 msgstr "방 코드"
-
-msgid "Room codes need RiftWii's meeting service; use the host address for now."
-msgstr "방 코드에는 RiftWii 매칭 서비스가 필요하니 지금은 호스트 주소를 사용하세요."
 
 msgid "Same game / Same mods"
 msgstr "같은 게임과 모드"
