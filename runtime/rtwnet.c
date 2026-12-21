@@ -160,7 +160,7 @@ int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_
     } else {
         if (role != WNET_ROLE_HOST && role != WNET_ROLE_GUEST) return 0;
         if (local_count < 1u || local_count > total_players) return 0;
-        if (local_start + local_count > total_players) return 0;
+        if (local_start > total_players - local_count) return 0; /* the sum could wrap */
     }
     map->role = (uint8_t)role;
     map->total_players = (uint8_t)total_players;

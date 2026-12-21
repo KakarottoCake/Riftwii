@@ -179,6 +179,7 @@ bool PortMap::http(const std::string& action, std::string& response, int& status
     HttpResponse parsed;
     std::string parse_error;
     if (!parse_http_response(raw, parsed, parse_error)) return false;
+    if (!try_reserve(response, parsed.body.size())) return false;
     status = parsed.status;
     response.assign(parsed.body.begin(), parsed.body.end());
     return true;

@@ -486,6 +486,10 @@ void test_seat_map() {
     char buf[160];
     wnet_seat_map p2_only{};
     assert(wnet_seat_map_init(&p2_only, WNET_ROLE_GUEST, 2, 1, 1));
+    /* A start so high that start + count wraps is refused, not seat 255. */
+    wnet_seat_map wrapped{};
+    assert(!wnet_seat_map_init(&wrapped, WNET_ROLE_GUEST, 2, 1, UINT32_MAX));
+    assert(!wnet_seat_map_init(&wrapped, WNET_ROLE_GUEST, 2, 1, 2));
     wnet_format_seat_note(&p2_only, buf, sizeof(buf));
     assert(std::strcmp(buf, "You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.") == 0);
 
