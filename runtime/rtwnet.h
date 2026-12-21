@@ -25,6 +25,7 @@ extern "C" {
 #define WNET_ROLE_GUEST 2u
 #define WNET_ROLE_WATCH 3u
 #define WNET_MAX_WATCHERS 2u
+#define WNET_MAX_PEERS 3u
 
 #define WNET_DEV_CORE 0u
 #define WNET_DEV_FREESTYLE 1u
@@ -47,6 +48,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_CKPT 0x01u
 #define WNET_PKT_STOP 0x02u
 #define WNET_PKT_WATCH_ACK 0x04u
+#define WNET_PKT_SEAT_MASK 0x08u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -130,6 +132,9 @@ struct wnet_frame_slot {
     uint32_t remote_ready;
     uint32_t local_reads;
     uint32_t remote_reads;
+    /* What each link's peer said its own reads were for this frame, kept
+     * for delta decoding from the previous frame after a lost packet. */
+    uint32_t peer_reads[WNET_MAX_PEERS];
     struct wnet_seat_input seats[WNET_MAX_SEATS];
 };
 
@@ -150,14 +155,28 @@ struct wnet_rx_info {
     struct wnet_ckpt ckpt;
 };
 
+/* One link to another console. `seat_mask` is the set of seats that link
+ * delivers to us: a guest's own seats on the host, or every seat the guest
+ * does not own on the guest's link to the host. */
+struct wnet_peer {
+    uint8_t seat_mask;
+    uint8_t active;
+    uint8_t pad[2];
+    uint32_t ack_frame;
+    uint32_t recv_frame;
+    uint32_t last_sent_frame;
+};
+
 struct wnet_sync {
     struct wnet_seat_map map;
     uint8_t delay;
     uint8_t max_batch;
     uint8_t flags;
-    uint8_t pad0;
+    uint8_t peer_count;
 
     uint32_t latest_local_frame;   /* highest target frame sampled locally (WNET_NO_FRAME before first) */
+    /* Legacy single-peer mirrors of peer zero's values, so existing
+     * two-console callers keep working. Multi-peer callers use peers[]. */
     uint32_t last_sent_frame;      /* highest target frame included in a sent packet */
     uint32_t peer_ack_frame;       /* highest contiguous frame peer has acked (WNET_NO_FRAME initially) */
     uint32_t remote_recv_frame;    /* highest contiguous frame received from peer */
@@ -168,6 +187,10 @@ struct wnet_sync {
     uint32_t tx_bytes;
     uint32_t rx_packets;
     uint32_t rx_bytes;
+
+    /* Highest contiguous frame available for each seat, local or received. */
+    uint32_t seat_recv[WNET_MAX_SEATS];
+    struct wnet_peer peers[WNET_MAX_PEERS];
 
     struct wnet_seat_input prev_decoded_tx; /* cache not used for packets; ring stores exact history */
     struct wnet_frame_slot ring[WNET_RING_FRAMES];
@@ -226,9 +249,20 @@ struct wnet_watch_peer {
     uint32_t last_rx_tb;      /* timebase ticks when host last heard from watcher */
 };
 
-size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
-                          const struct wnet_ckpt* ckpt, int stop_flag);
-int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
+int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_PEERS], uint32_t count);
+size_t wnet_encode_packet_peer(struct wnet_sync* s, uint32_t peer, uint8_t* out, size_t cap,
+                               const struct wnet_ckpt* ckpt, int stop_flag);
+int wnet_decode_packet_peer(struct wnet_sync* s, uint32_t peer, const uint8_t* in, size_t len,
+                            struct wnet_rx_info* info);
+/* Two-console callers use peer zero; it is the only link they have. */
+static inline size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
+                                        const struct wnet_ckpt* ckpt, int stop_flag) {
+    return wnet_encode_packet_peer(s, 0u, out, cap, ckpt, stop_flag);
+}
+static inline int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len,
+                                     struct wnet_rx_info* info) {
+    return wnet_decode_packet_peer(s, 0u, in, len, info);
+}
 
 void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay);
 int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,

@@ -61,11 +61,13 @@ bool valid(const Packet& packet, unsigned bytes) {
 }
 
 bool playable(const Packet& packet) {
-    // GameCube has three links including spectators. Wii needs one playing
-    // peer and takes its two spectators separately, by address only.
+    // GameCube has three links including spectators. Wii takes two to four
+    // playing consoles over the host's star links, with its two spectators
+    // separate, by address only.
     if (!packet.members[0].seats || packet.count < 2) return false;
     if (packet.cube) return packet.count <= 4;
-    return packet.count - watching(packet) == 2 && watching(packet) <= 2;
+    const unsigned playing = packet.count - watching(packet);
+    return playing >= 2 && playing <= max_players_wii && watching(packet) <= max_watchers_wii;
 }
 
 int Room::find(uint32_t ip, unsigned port) const {
@@ -97,10 +99,12 @@ Reason Room::join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now)
     if (!guest.seats && !roster.watchers) return Reason::WatchersOff;
     const unsigned observers = watching(roster);
     // The same limits playable() starts with: GameCube links four consoles
-    // at most, watchers included; Wii takes one other player and two
-    // watchers.
+    // at most, watchers included; Wii takes up to four playing consoles
+    // and two watchers.
     const bool cube_full = roster.cube && roster.count >= 4;
-    const bool wii_full = !roster.cube && (guest.seats ? roster.count - observers >= 2 : observers >= 2);
+    const bool wii_full = !roster.cube &&
+                          (guest.seats ? roster.count - observers >= max_players_wii
+                                       : observers >= max_watchers_wii);
     if (roster.count >= max_members || players(roster) + guest.seats > 4 || cube_full || wii_full)
         return Reason::Full;
     Member& member = roster.members[roster.count];
@@ -189,6 +193,13 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
     result.seats = packet.members[packet.recipient].seats;
     // Every console gets the line, so a guest's log says what it starts from.
     if (!packet.cube && packet.fresh) result.other_lines.push_back("save fresh");
+    // A Wii guest's seat range starts after the host and the guests that
+    // joined before it, matching the order the host lists its peer lines.
+    if (!packet.cube && packet.recipient && result.seats) {
+        unsigned first = 0;
+        for (unsigned index = 0; index < packet.recipient; ++index) first += packet.members[index].seats;
+        result.other_lines.push_back("start " + std::to_string(first));
+    }
     if (packet.recipient) {
         result.role = NetplayConfig::Role::Guest;
         result.peers.push_back(address(host_ip, host_port));

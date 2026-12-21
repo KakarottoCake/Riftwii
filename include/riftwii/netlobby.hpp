@@ -11,6 +11,10 @@ namespace riftwii::lobby {
 
 constexpr unsigned max_members = 12;
 constexpr unsigned timeout_ms = 5000;
+// A Wii room has at most four playing consoles (four seats between them)
+// and two watchers; GameCube keeps its four links including spectators.
+constexpr unsigned max_players_wii = 4;
+constexpr unsigned max_watchers_wii = 2;
 // Start asks every console to save its settings and answer Ack; Go, sent
 // only once all have, starts the countdown everywhere.
 enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go };

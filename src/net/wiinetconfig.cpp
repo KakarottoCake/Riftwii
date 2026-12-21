@@ -65,6 +65,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     bool shared_seats = false;
     bool port_set = false;
     bool peer_port_set = false;
+    unsigned peers_seen = 0;
     int line_no = 0;
     std::size_t line_start = 0;
     while (line_start < text.size()) {
@@ -109,17 +110,27 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             out.local_port = static_cast<std::uint16_t>(port);
             port_set = true;
         } else if (key == "peer") {
+            if (peers_seen >= kMaxWiinetPeers) {
+                error = "sd:/riftwii/netplay.txt: at most 3 peer addresses";
+                return false;
+            }
+            std::uint32_t pip = 0;
             std::uint16_t pp = out.peer_port;
-            if (!parse_ipv4(val, out.peer_ip, pp, true)) {
+            if (!parse_ipv4(val, pip, pp, true)) {
                 error = "sd:/riftwii/netplay.txt: invalid peer address " + val;
                 return false;
             }
+            out.peer_ips[peers_seen] = pip;
+            out.peer_ports[peers_seen] = pp;
+            out.peer_ip = pip;
             out.peer_port = pp;
             peer_port_set = true;
+            ++peers_seen;
         } else if (key == "players" || key == "local" || key == "local_seats" || key == "seats" ||
-                   key == "delay" || key == "slack") {
+                   key == "delay" || key == "slack" || key == "start") {
             const bool timing = key == "delay" || key == "slack";
-            const unsigned limit = timing ? WNET_MAX_DELAY : WNET_MAX_SEATS;
+            const unsigned limit = timing ? WNET_MAX_DELAY
+                                          : (key == "start" ? WNET_MAX_SEATS - 1u : WNET_MAX_SEATS);
             const unsigned long number = std::strtoul(val.c_str(), nullptr, 10);
             if (val.find_first_not_of("0123456789") != std::string::npos || number > limit) {
                 error = "sd:/riftwii/netplay.txt: invalid value for " + key;
@@ -133,6 +144,8 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 out.delay = value;
             } else if (key == "slack") {
                 out.slack = value;
+            } else if (key == "start") {
+                out.local_start = value;
             } else {
                 out.local_count = value;
                 shared_seats = key == "seats";
@@ -188,8 +201,20 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
         error = "sd:/riftwii/netplay.txt: missing role (host, guest, or watch)";
         return false;
     }
+    if (peers_seen == 0) {
+        out.peer_ips[0] = out.peer_ip;
+        out.peer_ports[0] = out.peer_port;
+        out.peer_count = 1;
+    } else {
+        out.peer_count = static_cast<std::uint8_t>(peers_seen);
+    }
+    if (out.role != WNET_ROLE_HOST && peers_seen > 1) {
+        error = "sd:/riftwii/netplay.txt: only the host can list more than one peer";
+        return false;
+    }
     if (out.role == WNET_ROLE_WATCH) {
         out.local_count = 0;
+        out.local_start = 0;
         out.total_players = 0;
     }
     if (out.role != WNET_ROLE_HOST) {
@@ -206,6 +231,10 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             return false;
         }
         if (infer_total) out.total_players = 0;
+        if (out.total_players && out.local_start + out.local_count > out.total_players) {
+            error = "sd:/riftwii/netplay.txt: local seat range does not fit in players";
+            return false;
+        }
     }
     out.enabled = true;
     return true;
@@ -217,23 +246,39 @@ bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std
            (!config.total_players || config.total_players == total) && (!peer_total || peer_total == total);
 }
 
+bool wiinet_relays(const WiinetConfig& config) {
+    return config.role == WNET_ROLE_HOST && config.peer_count > 1;
+}
+
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     if (config.delay != 0) return static_cast<std::uint8_t>(std::min<unsigned>(WNET_MAX_DELAY, config.delay));
     // A fixed 9 (WNET_DEFAULT_DELAY) was chosen to batch idle updates eight
     // at a time; on a home network it held every press back 150 ms, which
     // testers on two real Wiis noticed. wiinet_batch now keeps the batches
     // small enough for any delay, so the delay follows the trip.
-    // Half the round trip, rounded up like the frames below.
+    // Half the round trip, rounded up like the frames below. The host's star
+    // relays a guest's input to every other guest, so that path is two
+    // one-way trips.
     const unsigned one_way_ms = (rtt_ms + 1u) / 2u;
-    const unsigned one_way = std::max(1u, one_way_ms / 16u + (one_way_ms % 16u != 0));
+    unsigned one_way = std::max(1u, one_way_ms / 16u + (one_way_ms % 16u != 0));
+    if (wiinet_relays(config)) one_way *= 2u;
     const unsigned slack = config.slack != 0 ? config.slack : 4u;
     return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, one_way + slack));
 }
 
-std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms) {
+std::uint8_t wiinet_delay_peers(const WiinetConfig& config, const std::uint32_t* rtt_ms, unsigned count) {
+    std::uint32_t longest = 0;
+    for (unsigned index = 0; index < count; ++index) {
+        if (rtt_ms != nullptr && rtt_ms[index] > longest) longest = rtt_ms[index];
+    }
+    return wiinet_delay(config, longest);
+}
+
+std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms, bool relay) {
     // One way is half the round trip, in whole updates of about 16 ms.
     const unsigned one_way_ms = (rtt_ms + 1u) / 2u;
-    const unsigned one_way_frames = one_way_ms / 16u + (one_way_ms % 16u != 0);
+    unsigned one_way_frames = one_way_ms / 16u + (one_way_ms % 16u != 0);
+    if (relay) one_way_frames *= 2u;
     const unsigned spare = delay > one_way_frames ? delay - one_way_frames : 0u;
     // A batch of n lets the oldest update wait n - 1 updates before sending.
     // Eight let a packet through as late as a frame or two before it was
@@ -265,7 +310,13 @@ bool is_outside_lan(std::uint32_t remote_ip, std::uint32_t local_ip, std::uint32
 
 bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask) {
     if (config.role != WNET_ROLE_HOST) return false;
-    if (is_outside_lan(config.peer_ip, local_ip, netmask)) return true;
+    if (config.peer_count > 1) {
+        for (std::uint8_t i = 0; i < config.peer_count && i < kMaxWiinetPeers; ++i) {
+            if (is_outside_lan(config.peer_ips[i], local_ip, netmask)) return true;
+        }
+    } else if (is_outside_lan(config.peer_ip, local_ip, netmask)) {
+        return true;
+    }
     for (std::uint8_t i = 0; i < config.watcher_count && i < WNET_MAX_WATCHERS; ++i) {
         if (is_outside_lan(config.watcher_ips[i], local_ip, netmask)) return true;
     }

@@ -96,16 +96,38 @@ int main() {
     room.expire(5102);
     assert(host.count == 1 && !room.ready());
     host.cube = hello.cube = 0;
+    hello.members[0].seats = 0;
     assert(join(hello) == Reason::Ok && !playable(host));
     hello.members[0].seats = 1;
     assert(room.join(hello, remote + 1, 53833, 200) == Reason::Ok);
-    assert(room.join(hello, remote + 2, 53834, 200) == Reason::Full);
+    assert(room.join(hello, remote + 2, 53834, 200) == Reason::Ok);
+    assert(playable(host));
     assert(config(host, 53830, 0, 0).other_lines[0] == "watcher 192.168.1.2");
-    // Wii takes two watchers at most.
-    hello.members[0].seats = 0;
+    // A third and a fourth playing console fill the four seats.
     assert(room.join(hello, remote + 3, 53835, 200) == Reason::Ok);
     assert(room.join(hello, remote + 4, 53836, 200) == Reason::Full);
     assert(playable(host));
+    // A guest's settings say which seat range it owns (host seat 0, then
+    // the guests in arrival order).
+    host.recipient = 3;
+    assert(config(host, 53830, remote + 2, 53834).seats == 1);
+    bool says_start = false;
+    for (const std::string& line : config(host, 53830, remote + 2, 53834).other_lines)
+        says_start = says_start || line == "start 2";
+    assert(says_start);
+    host.recipient = 0;
+    // Wii takes two watchers at most, alongside four playing consoles.
+    hello.members[0].seats = 0;
+    assert(room.join(hello, remote + 5, 53837, 200) == Reason::Ok);
+    assert(room.join(hello, remote + 6, 53838, 200) == Reason::Full);
+    assert(playable(host));
+    // Back to a two-console Wii room for the settings checks below.
+    host.count = 2;
+    host.members[1] = hello.members[0];
+    host.members[1].seats = 1;
+    host.members[1].ip.set(remote + 1);
+    host.members[1].port.set(53833);
+    assert(valid(host, sizeof(host)) && playable(host));
     // Wii: the room's Controls go through as they are (Normal 4, Smooth 8).
     host.slack = 4;
     assert(config(host, 53830, 0, 0).slack == 4);

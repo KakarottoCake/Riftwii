@@ -351,6 +351,78 @@ void test_watcher_allowlist_timeout_and_port_map() {
     assert(kLanPeer != 0u);
 }
 
+void test_star_room_watcher() {
+    wnet_seat_map hmap{}, g1map{}, g2map{}, g3map{}, wmap{};
+    assert(wnet_seat_map_init(&hmap, WNET_ROLE_HOST, 4, 1, 0));
+    assert(wnet_seat_map_init(&g1map, WNET_ROLE_GUEST, 4, 1, 1));
+    assert(wnet_seat_map_init(&g2map, WNET_ROLE_GUEST, 4, 1, 2));
+    assert(wnet_seat_map_init(&g3map, WNET_ROLE_GUEST, 4, 1, 3));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 4, 0, 0));
+
+    wnet_sync host{}, g1{}, g2{}, g3{}, watch{};
+    wnet_sync_init(&host, &hmap, 8, 7, 0);
+    wnet_sync_init(&g1, &g1map, 8, 7, 0);
+    wnet_sync_init(&g2, &g2map, 8, 7, 0);
+    wnet_sync_init(&g3, &g3map, 8, 7, 0);
+    wnet_sync_init(&watch, &wmap, 8, 7, 0);
+    const uint8_t masks[WNET_MAX_PEERS] = {1u << 1, 1u << 2, 1u << 3};
+    assert(wnet_sync_set_peers(&host, masks, 3));
+
+    wnet_watch_peer wp{};
+    wnet_watch_peer_init(&wp, 0x7F000001u, 53802u, 8u);
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    for (uint32_t f = 8u; f <= 207u; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g1_in[WNET_MAX_SEATS]{};
+        wnet_seat_input g2_in[WNET_MAX_SEATS]{}, g3_in[WNET_MAX_SEATS]{};
+        wnet_seat_input* inputs[4] = {h_in, g1_in, g2_in, g3_in};
+        for (uint32_t index = 0u; index < 4u; ++index) {
+            inputs[index][0].dev_type = WNET_DEV_CORE;
+            inputs[index][0].acc_y = -32;
+            inputs[index][0].hold = static_cast<uint16_t>((f * (index + 1u)) ^ (index << 4));
+        }
+        assert(wnet_sync_record_local(&host, f, h_in, f));
+        assert(wnet_sync_record_local(&g1, f, g1_in, f + 2u));
+        assert(wnet_sync_record_local(&g2, f, g2_in, f + 1u));
+        assert(wnet_sync_record_local(&g3, f, g3_in, f + 3u));
+
+        const size_t n1 = wnet_encode_packet(&g1, pkt, sizeof(pkt), nullptr, 0);
+        assert(n1 > 0u && wnet_decode_packet_peer(&host, 0u, pkt, n1, &rx));
+        const size_t n2 = wnet_encode_packet(&g2, pkt, sizeof(pkt), nullptr, 0);
+        assert(n2 > 0u && wnet_decode_packet_peer(&host, 1u, pkt, n2, &rx));
+        const size_t n3 = wnet_encode_packet(&g3, pkt, sizeof(pkt), nullptr, 0);
+        assert(n3 > 0u && wnet_decode_packet_peer(&host, 2u, pkt, n3, &rx));
+        assert(wnet_sync_frame_ready(&host, f));
+
+        wnet_sync* guests[3] = {&g1, &g2, &g3};
+        for (uint32_t g = 0u; g < 3u; ++g) {
+            const size_t n = wnet_encode_packet_peer(&host, g, pkt, sizeof(pkt), nullptr, 0);
+            assert(n > 0u && wnet_decode_packet(guests[g], pkt, n, &rx));
+            assert(wnet_sync_frame_ready(guests[g], f));
+        }
+
+        const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
+        assert(hs != nullptr);
+        const size_t wn = wnet_encode_watch_packet(&host, &wp, f, pkt, sizeof(pkt), nullptr, 0);
+        assert(wn > 0u && wnet_decode_watch_packet(&watch, pkt, wn, &rx));
+        wp.ack_frame = watch.remote_recv_frame;
+        assert(wnet_sync_frame_ready(&watch, f));
+        const wnet_frame_slot* ws = wnet_sync_get_slot(&watch, f);
+        assert(ws != nullptr);
+        for (uint32_t seat = 0u; seat < 4u; ++seat) {
+            assert(std::memcmp(&hs->seats[seat], &ws->seats[seat], sizeof(wnet_seat_input)) == 0);
+        }
+        for (uint32_t g = 0u; g < 3u; ++g) {
+            const wnet_frame_slot* gs = wnet_sync_get_slot(guests[g], f);
+            assert(gs != nullptr && gs->remote_ready != 0u);
+            for (uint32_t seat = 0u; seat < 4u; ++seat) {
+                assert(std::memcmp(&hs->seats[seat], &gs->seats[seat], sizeof(wnet_seat_input)) == 0);
+            }
+        }
+        assert(ws->local_reads == f && ws->remote_reads == f);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -358,6 +430,7 @@ int main() {
     test_watch_packet_codec();
     test_watch_loss_resend_and_drop();
     test_watcher_allowlist_timeout_and_port_map();
+    test_star_room_watcher();
     std::printf("wiinetwatch_tests: all checks passed\n");
     return 0;
 }

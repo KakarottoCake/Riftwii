@@ -69,18 +69,35 @@ inputs and disc counts, not the game's screen or state.
 
 ## Design overview
 
-Wii netplay links two playing consoles, with up to four controllers between
-them and up to two more consoles watching. The players run the same game,
-exchange controller inputs over UDP (`/dev/net/ip/top`) and wait for each
-other's inputs and disc reads rather than predicting or rolling back.
+Wii netplay links up to four playing consoles in a star through the host:
+the host and up to three guests, with four controllers between them at most,
+and up to two more consoles watching. Every guest has its own keyed link to
+the host and never talks to another guest. A guest sends only its own seats'
+inputs to the host; the host sends each guest the inputs of every seat it
+does not own (the host's own seats and those received from the other
+guests). Watchers stay as they are, fed by the host. The players run the
+same game, exchange controller inputs over UDP (`/dev/net/ip/top`) and
+advance a frame only once every seat's input for it has arrived, rather
+than predicting or rolling back.
+
+The host picks the delay from its longest guest round trip plus the relay:
+a guest's input travels to the host and on to each other guest, two one-way
+trips through the host, plus the room's slack. Disc-read hold, background
+job marks and the music beat take the minimum (or the host's) value across
+every console: the host combines each guest's read word with its own and
+relays the agreed word to each guest, while the music beat rides in the
+host's seat-0 input. Every guest sends its checkpoint to the host; the host
+compares each with its own. A mismatch, a STOP or a 15-second timeout from
+any player ends shared play for everyone, and the host relays STOP to the
+others.
 
 Where the game's `OSReturnToMenu` can be hooked, leaving sends a best-effort
-STOP before the game shuts down. A STOP, a 15-second peer timeout or a
-checkpoint mismatch ends shared play, not the game. Netplay releases held
-reads and hands control back to the game's own clock and physical remotes.
-Remote 1 on a guest is therefore back on channel 1, not its old online seat.
-The game may ask for disconnected controllers. A mismatch still records the
-two checkpoints, but the picture no longer freezes for inspection.
+STOP before the game shuts down. A STOP, a 15-second timeout or a checkpoint
+mismatch ends shared play, not the game. Netplay releases held reads and
+hands control back to the game's own clock and physical remotes. Remote 1
+on a guest is therefore back on channel 1, not its old online seat. The
+game may ask for disconnected controllers. A mismatch still records the
+checkpoints, but the picture no longer freezes for inspection.
 
 ### 1. In-game blob (`runtime/wiinet/`, prefix `wnet_`)
 
@@ -102,13 +119,14 @@ The file alone has no key. Packet sizes and timing remain visible.
 Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
 - `role host` | `role guest`
 - `port <local_udp_port>` (default `53800` for host, `53801` for guest)
-- `peer <ip>:<port>`
+- `peer <ip>:<port>`: the host lists one line per guest, up to three; a guest or watcher lists only the host.
 - `players <total>` (2..4, default 2)
-- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
+- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, then guests in arrival order up to `total-1`)
+- `start <n>`: the first seat this console owns (0..3). The room writes it for a Wii guest from the roster (the host takes the first seats, then guests in arrival order), so every console knows which seats it sends and which the host relays to it.
 - `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
-- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. The guest uses the host's result.
-- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
-- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so idle frames wait only when the delay has 6 or more frames to spare after the one-way trip (`wiinet_batch`), one more frame of batch per 6 spare: Smooth on a home network sends idle frames in twos, Normal sends every frame. Every packet carries all unconfirmed input, so the packets after a held-up one stand in for it; batches of 2 with 4 spare frames (Normal between the US and Europe) made the picture stutter for testers. Eight left a frame or two, so any hiccup paused both games.
+- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. In a star room (the host has more than one guest) the relay doubles that trip: the host picks the delay from the LONGEST guest round trip, covering guest -> host -> guest, plus `slack`. The guest uses the host's result.
+- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames for two consoles, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
+- `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so idle frames wait only when the delay has 6 or more frames to spare after the trip (`wiinet_batch`), one more frame of batch per 6 spare: Smooth on a home network sends idle frames in twos, Normal sends every frame. A host relaying another guest's inputs counts the second leg through the host as part of that trip, so the spare is measured after both one-way trips. Every packet carries all unconfirmed input, so the packets after a held-up one stand in for it; batches of 2 with 4 spare frames (Normal between the US and Europe) made the picture stutter for testers. Eight left a frame or two, so any hiccup paused both games.
 - `save host` | `save fresh`: the save every console starts from (section 6). The room writes `save fresh` on every console when the host picks **Saves: Fresh**; the host's save is the default.
 - Test switches (for determinism/desync verification): `loss <N>` (drop every Nth packet sent), `outage <FRAME> <FRAMES>` (from update FRAME on, send and receive nothing for FRAMES frames' worth of clock time, about 1/60 s each; the timer runs out even if the game stalls meanwhile), `fault <TYPE> <FRAME>`, `rng <ADDR>...` (up to four game words, in hex, compared at each checkpoint)
 

@@ -7,14 +7,24 @@
 
 namespace riftwii {
 
+// A Wii room has the host plus up to three guests; each guest lists only
+// the host, and the host lists one peer line per guest.
+constexpr unsigned kMaxWiinetPeers = 3;
+
 struct WiinetConfig {
     bool enabled = false;
     std::uint8_t role = 1;           // 1=host, 2=guest, 3=watch
     std::uint16_t local_port = 53800;
+    // First peer, kept for the single-peer setup path; peer_ips/peer_ports
+    // hold every configured peer (a host lists one per guest).
     std::uint32_t peer_ip = 0x7F000001u;
     std::uint16_t peer_port = 53801;
+    std::uint8_t peer_count = 1;
+    std::uint32_t peer_ips[kMaxWiinetPeers] = {0x7F000001u, 0u, 0u};
+    std::uint16_t peer_ports[kMaxWiinetPeers] = {53801, 0, 0};
     std::uint8_t total_players = 2;
     std::uint8_t local_count = 1;
+    std::uint8_t local_start = 0;
     std::uint8_t watcher_count = 0;  // 0..2 expected watcher addresses (host only)
     std::uint32_t watcher_ips[2] = {};
     std::uint8_t delay = 0;          // 0 = the trip one way plus `slack`; else exactly this (a test switch)
@@ -51,10 +61,19 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
 // update) plus the room's slack, as GameCube netplay does, at most
 // WNET_MAX_DELAY.
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
+// The host picks the delay from its longest guest round trip: the host's
+// star relays every guest's inputs, so a guest's input travels to the host
+// and on to each other guest.
+std::uint8_t wiinet_delay_peers(const WiinetConfig& config, const std::uint32_t* rtt_ms, unsigned count);
+// Whether this console relays other players' inputs through the host (a
+// host with more than one guest): the return trip through the host is two
+// one-way trips instead of one.
+bool wiinet_relays(const WiinetConfig& config);
 // How many updates without a button change may go in one packet, at most
 // `wanted`: the oldest waits up to a third of the frames the delay has to
 // spare after the trip there, so two thirds stay free for Wi-Fi hiccups.
-std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms);
+// With `relay` the trip there includes the second guest's leg through the host.
+std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms, bool relay = false);
 bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total);
 bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask);
 int wiinet_match_watcher_slot(const WiinetConfig& config, WiinetWatcherSlot slots[2],
