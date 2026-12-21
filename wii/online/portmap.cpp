@@ -202,18 +202,20 @@ bool PortMap::try_upnp(PortMapResult& result) {
     std::string response;
     int status = 0;
     if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) {
-        // The answer was lost, but the router may have opened the port: ask.
-        // RiftWii's own rule there is used, and closed like any other instead
-        // of staying open for its whole lease. With no answer to that either,
-        // the rule counts as made here: close() looks again and removes it
-        // only if it's RiftWii's.
-        const bool answered =
-            http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status);
-        if (answered && !gcrouter::mapping_still_ours(status, response, local_, port_)) return false;
-        upnp_ownership_ = gcrouter::MappingOwnership::Created;
-        if (!answered) return false;
-        result.upnp_outcome = gcrouter::AddOutcome::Added;
-        return true;
+        // The answer was lost, but the router may have opened the port: ask,
+        // twice at most. RiftWii's own rule there is used, and closed like
+        // any other. Otherwise nothing is removed here, since a rule that
+        // shows up later can be the room's, still in use; one left behind
+        // ends with its lease.
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status))
+                continue;
+            if (!gcrouter::mapping_still_ours(status, response, local_, port_)) return false;
+            result.upnp_outcome = gcrouter::AddOutcome::Added;
+            upnp_ownership_ = gcrouter::MappingOwnership::Created;
+            return true;
+        }
+        return false;
     }
     unsigned code = 0;
     // A router that only takes forwards that never expire (UPnP error 725)
@@ -302,9 +304,6 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
     const bool pmp_ok = !upnp && pmp(false, result);
     result.mapped = upnp || pmp_ok;
     result.used_upnp = upnp;
-    // Callers only close a port that opened, so one the router may have
-    // opened without saying so is closed here.
-    if (!result.mapped) close();
     return result;
 }
 
