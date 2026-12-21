@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "padlayoutstore.hpp"
 
+#include <sys/stat.h>
+
 #include <cstdio>
 #include <vector>
 
@@ -27,14 +29,26 @@ bool read_pack_file(const std::string& path, std::string& out, std::size_t cap) 
     return ReadReplacedFile(path, out, cap);
 }
 
+// One player's layout file, `path`, into `text`. A file that is there but
+// can't be read (bigger than kPadLayoutCap, or the card's read failed) is
+// logged, so the player learns why the file they wrote isn't used.
+bool read_player_file(const std::string& path, std::string& text) {
+    if (ReadReplacedFile(path, text, kPadLayoutCap)) return true;
+    struct stat st;
+    if (stat(path.c_str(), &st) == 0)
+        logf("GameCube controller layout: %s can't be read (over %u bytes, or the card's read failed): skipped\n",
+             path.c_str(), static_cast<unsigned>(kPadLayoutCap));
+    return false;
+}
+
 // The player's own layout for `game_id`: sd:/riftwii/layouts/<game ID>.txt,
 // else <its first four characters>.txt.
 bool read_player_layout(const std::string& game_id, std::string& text, std::string& path) {
     if (game_id.size() != 6) return false;
     path = "sd:/riftwii/layouts/" + game_id + ".txt";
-    if (ReadReplacedFile(path, text, kPadLayoutCap)) return true;
+    if (read_player_file(path, text)) return true;
     path = "sd:/riftwii/layouts/" + game_id.substr(0, 4) + ".txt";
-    return ReadReplacedFile(path, text, kPadLayoutCap);
+    return read_player_file(path, text);
 }
 
 const char* shape_name(GcShape shape) {

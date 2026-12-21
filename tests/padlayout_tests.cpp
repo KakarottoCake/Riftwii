@@ -299,12 +299,13 @@ void TestContextMistakes() {
         "context f = u8 [0x80400002] == 2\n"         // a pointer not on a word
         "context g = u8 [0x80400000] - 4 == 2\n"     // not + offset
         "context h = s8 0x80400000 == 2\n"           // no such size
+        "context i = u8 0x80400000 & 0\n"            // & with no bit: never matches
         "[sideways when nothing]\n"                  // no such context
         "y = 1\n"
         "[sideways]\n"
         "a = 1\n";
     const riftwii::GcLayout l = riftwii::parse_gc_layout(text, riftwii::GcShape::Sideways, notes);
-    EXPECT_EQ(notes.size(), 11u);
+    EXPECT_EQ(notes.size(), 12u);
     EXPECT_EQ(l.contexts.size(), 0u);
     EXPECT_EQ(l.buttons[11], 0x0400u);  // the skipped section's y = 1 didn't land in the plain table
     EXPECT_EQ(l.buttons[8], 0x0200u);

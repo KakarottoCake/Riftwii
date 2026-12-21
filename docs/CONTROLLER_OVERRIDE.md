@@ -218,7 +218,7 @@ stick = tilt
 ```
 
 - `context <name> = held <button>[, <button>...]` matches while any of them is held. The control stick pushed past half way counts too: `stick-left`, `stick-right`, `stick-up`, `stick-down`.
-- `context <name> = u8 0x80400000 == 2` matches a byte in the game's memory (`u16` and `u32` for two and four bytes; `!=` for "not", `& 0x10` for "any of these bits set"). `u16 [0x80401000] + 0x24 & 0x10` follows a pointer first. Finding these addresses takes a memory search in Dolphin.
+- `context <name> = u8 0x80400000 == 2` matches a byte in the game's memory (`u16` and `u32` for two and four bytes; `!=` for "not", `& 0x10` for "any of these bits set", at least one bit). `u16 [0x80401000] + 0x24 & 0x10` follows a pointer first. Finding these addresses takes a memory search in Dolphin.
 - A `[<controller> when <name>]` section changes only the lines it names. At most four contexts are kept; the first that matches plays, otherwise the plain section.
 
 ### Gestures

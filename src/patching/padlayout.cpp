@@ -378,6 +378,10 @@ bool parse_condition(const std::string& text, GcContext& c, std::string& why) {
         why = "\"" + value_text + "\" isn't a number that fits u" + std::to_string(8 * bytes);
         return false;
     }
+    if (when == GcWhen::AnyBits && value == 0) {
+        why = "`& 0` never matches: `&` needs at least one bit (use `== 0` for a value of 0)";
+        return false;
+    }
     bool pointer = false;
     std::uint32_t address = 0, offset = 0;
     if (!where.empty() && where.front() == '[') {

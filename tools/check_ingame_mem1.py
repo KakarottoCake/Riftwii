@@ -104,14 +104,14 @@ CAPS = {
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 40448,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default; 40,096 with packs; 40,288 with the pointer by time (measured 21 Dec)
-    "padac": 27392,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default; 27,008 with packs; 27,232 with the pointer by time (measured 21 Dec)
-    "padw": 53248,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots; 52,864 with packs; 53,056 with the pointer by time (measured 21 Dec)
-    "padaw": 40960,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots; 40,512 with packs; 40,704 with the pointer by time (measured 21 Dec)
-    "padsw": 53504,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots; 53,216 with packs; 53,440 with the pointer by time (measured 21 Dec)
-    "padasw": 41216,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots; 40,864 with packs; 41,088 with the pointer by time (measured 21 Dec)
+    "padc": 40448,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default; 40,096 with packs; 40,288 measured 21 Dec
+    "padac": 27392,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default; 27,008 with packs; 27,232 measured 21 Dec
+    "padw": 53248,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots; 52,864 with packs; 53,056 measured 21 Dec
+    "padaw": 40960,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots; 40,512 with packs; 40,704 measured 21 Dec
+    "padsw": 53504,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots; 53,216 with packs; 53,440 measured 21 Dec
+    "padasw": 41216,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots; 40,864 with packs; 41,088 measured 21 Dec
     "padpt": 53760,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots; 52,960 with packs; 53,312 with the pointer by time
-    "padapt": 40960,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots; 40,608 with packs; 40,960 with the pointer by time (measured 21 Dec)
+    "padapt": 40960,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots; 40,608 with packs; 40,960 measured 21 Dec
     "padgc": 44800,   # 43,872 (48,832); 44,352 with the pointer by time
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
     # The lean code build (10 Dec 2026), set by the same rule: 20,896, the
