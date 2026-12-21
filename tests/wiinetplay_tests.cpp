@@ -891,6 +891,35 @@ void test_finder_patterns() {
     put32(0x37C, 0x60000000u);
     assert(riftwii::find_wiinet_game_symbols(text, all, base).sc_find_byte_array == 0u);
 
+    /* The MSL C library's rand(): state = state * 1103515245 + 12345 in
+     * small data. Its seed must be found from the constants and the store. */
+    {
+        std::vector<uint8_t> msl_code(0x1000, 0);
+        auto put_msl = [&](size_t off, uint32_t w) {
+            msl_code[off + 0] = static_cast<uint8_t>(w >> 24);
+            msl_code[off + 1] = static_cast<uint8_t>(w >> 16);
+            msl_code[off + 2] = static_cast<uint8_t>(w >> 8);
+            msl_code[off + 3] = static_cast<uint8_t>(w);
+        };
+        put_msl(0x000, 0x3DA08030u); /* lis r13, 0x8030 */
+        put_msl(0x004, 0x39AD0000u); /* addi r13, r13, 0 */
+        put_msl(0x500, 0x3C6041C6u); /* lis r3, 0x41C6 */
+        put_msl(0x504, 0x808DFF00u); /* lwz r4, -256(r13) */
+        put_msl(0x508, 0x38034E6Du); /* addi r0, r3, 0x4E6D */
+        put_msl(0x50C, 0x7C6401D6u); /* mullw r3, r4, r0 */
+        put_msl(0x510, 0x38033039u); /* addi r0, r3, 12345 */
+        put_msl(0x514, 0x900DFF00u); /* stw r0, -256(r13) */
+        put_msl(0x518, 0x5403847Eu); /* rlwinm r3, r0, 16, 17, 31 */
+        put_msl(0x51C, 0x4E800020u); /* blr */
+        std::vector<uint8_t> msl_sdata(0x100, 0);
+        const std::vector<riftwii::CodeRange> msl_text = {{base, msl_code.data(), msl_code.size()}};
+        const std::vector<riftwii::CodeRange> msl_all = {
+            msl_text[0], {0x802FFF00u, msl_sdata.data(), msl_sdata.size()}};
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0x802FFF00u);
+        put_msl(0x514, 0x900DFF04u); /* the store's offset must match the load's */
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
+    }
+
     /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
      * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */
     std::string why;

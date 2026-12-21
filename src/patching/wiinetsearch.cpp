@@ -373,6 +373,46 @@ std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
     return 0;
 }
 
+// The MSL C library's rand(): a 32-bit linear congruential generator seeded
+// through srand(), its state a word in small data. Kirby's Epic Yarn uses
+// it (rand.c: state = state * 1103515245 + 12345). Match the constants and
+// the small-data load/store pair so the seed can be watched at checkpoints.
+std::uint32_t find_msl_rng_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base) {
+    if (r13_base == 0) return 0;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + 8 * 4 <= r.size; off += 4) {
+            std::uint32_t lis = 0, load = 0, add_const = 0, mul = 0, add_bias = 0, store = 0;
+            if (!read_u32(r, off, lis) || !read_u32(r, off + 4, load) ||
+                !read_u32(r, off + 8, add_const) || !read_u32(r, off + 12, mul) ||
+                !read_u32(r, off + 16, add_bias) || !read_u32(r, off + 20, store))
+                continue;
+            if ((lis >> 26) != 15u || ((lis >> 16) & 31u) != 0u || (lis & 0xFFFFu) != 0x41C6u) continue;
+            const unsigned lis_dst = (lis >> 21) & 31u;
+            if ((load >> 26) != 32u || ((load >> 16) & 31u) != 13u) continue;
+            const unsigned seed_reg = (load >> 21) & 31u;
+            if ((add_const >> 26) != 14u || ((add_const >> 16) & 31u) != lis_dst ||
+                (add_const & 0xFFFFu) != 0x4E6Du)
+                continue;
+            const unsigned mult_reg = (add_const >> 21) & 31u;
+            if ((mul >> 26) != 31u || ((mul >> 1) & 0x3FFu) != 235u ||
+                ((mul >> 16) & 31u) != seed_reg || ((mul >> 11) & 31u) != mult_reg)
+                continue;
+            const unsigned prod_reg = (mul >> 21) & 31u;
+            if ((add_bias >> 26) != 14u || ((add_bias >> 16) & 31u) != prod_reg ||
+                (add_bias & 0xFFFFu) != 0x3039u)
+                continue;
+            const unsigned sum_reg = (add_bias >> 21) & 31u;
+            if ((store >> 26) != 36u || ((store >> 21) & 31u) != sum_reg || ((store >> 16) & 31u) != 13u)
+                continue;
+            const std::int16_t d = static_cast<std::int16_t>(load & 0xFFFFu);
+            if (static_cast<std::int16_t>(store & 0xFFFFu) != d) continue;
+            const std::uint32_t seed = r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(d));
+            return (seed & 3u) == 0 ? seed : 0;
+        }
+    }
+    return 0;
+}
+
 // One instruction of a function's shape: the bits that must match, and
 // which bits those are (registers and opcodes kept; offsets, addresses and
 // branch targets left out because they move between games and regions).
@@ -543,6 +583,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
     if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
+    if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;
 }
