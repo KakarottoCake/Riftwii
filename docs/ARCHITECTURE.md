@@ -37,7 +37,7 @@ below names the files that own it.
 | Memory limits: the heap never enters memory a launch overwrites | `wii/core/memlimits.cpp` |
 | Launches another loader asks for (`--launch` arguments, no menu; `docs/HEADLESS.md`) | `wii/launch/headless.cpp`, `src/patching/launchargs.cpp` |
 | Screenshots: the menu's, and importing the ones games left on the NAND as PNGs | `wii/menu/screenshot.cpp`, `src/data/shotfile.cpp`, `src/art/pngencode.cpp` (a PNG writer with its own deflate) |
-| Problem reports: gathered, sent to dpaste.com (paste.rs when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
+| Problem reports: gathered, sent to dpaste.com (mclo.gs, then paste.c-net.org, when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
 
 Everything the menu decides is plain data (`LaunchModel`, the per-game
 choices file) and host-tested; the screens only draw and read the pads.
@@ -1197,6 +1197,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
 | `sd:/riftwii/homelist.txt` | The games Home found the last time it read the drives, one a line (`src/data/homelist.cpp`). Home shows them at once at the next start and replaces each drive's as that drive is read again; rewritten only when the games changed. Safe to delete |
 | `sd:/riftwii/imagecache.txt` | The headers of Wii images without an ID in their name and GameCube images, matched by path, size and last-written time (`src/data/imagecache.cpp`). GameCube RVZ files are checked for playability every scan. Plain GameCube images are checked before hiding duplicates, choosing a game or starting it. Only changes to the list cause a write. Safe to delete |
+| `sd:/riftwii/channelchecks.txt` | For each channel on the Wii that GameTDB's title list does not name: whether it stays off Home and why, matched by its title ID and a digest of its TMD (`src/data/channelchecks.cpp`). Look for games again ignores it; only changes cause a write. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |
@@ -1209,6 +1210,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/sd.raw` (or `usb:/riftwii/sd.raw`) | The virtual SD card's image, for code builds inside it |
 | `sd:/riftwii/<image>.pieces` | Where a scattered image on the SD card lies (`sd.raw.pieces`), written at its launch for the in-game blob to read a page at a time; rewritten when the image moves. Safe to delete |
 | `sd:/riftwii/codebuilds.txt` | Code builds picked by hand on the Mods page |
+| `sd:/riftwii/vsdbuilds.txt` | The code builds found inside each virtual SD card on the SD card, matched by each of the image's files' size and last-written time (`src/data/vsdbuildcache.cpp`), so a start opens only the images that changed. Look for games again opens them all. Rewritten only when an image was added, changed or removed. Safe to delete |
 | `sd:/riftwii/covers/`, `screenshots/` | Cover art as textures; screenshots (menu and games) |
 | `sd:/riftwii/rvz/` | RVZ group tables the runtime reads |
 | `sd:/riftwii/update.txt` | The last update check |

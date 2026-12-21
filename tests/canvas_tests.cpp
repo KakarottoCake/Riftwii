@@ -3,6 +3,7 @@
 // The menu's software canvas: anti-aliased shapes, straight-alpha
 // blending and the GX RGBA8 tile layout the Wii textures use.
 #include "riftwii/canvas.hpp"
+#include "riftwii/artmath.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -219,12 +220,40 @@ static void test_shortcuts() {
     EXPECT_EQ(stripes.at(27, 14).a, 0);      // between two
 }
 
+// The Wii's square root for the art (include/riftwii/artmath.hpp) refines the
+// CPU's estimate of 1 / sqrt(x). The host has no such instruction, so feed
+// the same steps estimates as far off as the PowerPC manuals allow (1/32)
+// and check the result against std::sqrt across the art's sizes.
+static void test_art_sqrt_steps() {
+    int further_than_one_bit = 0;
+    for (double x = 1e-6; x < 4.0e6; x *= 1.0137) {
+        const float want = static_cast<float>(std::sqrt(x));
+        const float one_below = std::nextafter(want, 0.0f);
+        const float one_above = std::nextafter(want, INFINITY);
+        const double exact_estimate = 1.0 / std::sqrt(x);
+        for (const double off : {-1.0 / 32, 0.0, 1.0 / 32}) {
+            const float got = riftwii::art_sqrt_from_estimate(x, exact_estimate * (1.0 + off));
+            const bool within_last_bit = got == want || got == one_below || got == one_above;
+            if (!within_last_bit) ++further_than_one_bit;
+        }
+    }
+    EXPECT_EQ(further_than_one_bit, 0);
+
+    // What both builds give at the edges.
+    EXPECT_TRUE(riftwii::art_sqrt(0.0f) == 0.0f);
+    EXPECT_TRUE(riftwii::art_sqrt(-1e-7f) == 0.0f);
+    EXPECT_TRUE(riftwii::art_sqrt(std::nanf("")) == 0.0f);
+    EXPECT_TRUE(std::isinf(riftwii::art_sqrt(INFINITY)));
+    EXPECT_TRUE(riftwii::art_hypot(3.0f, 4.0f) == 5.0f);
+}
+
 int main() {
     test_shapes();
     test_shortcuts();
     test_curves();
     test_blending();
     test_gx_tiles();
+    test_art_sqrt_steps();
     if (g_failures == 0) {
         std::cout << "ALL CANVAS TESTS PASSED" << std::endl;
         return 0;

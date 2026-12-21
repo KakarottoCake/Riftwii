@@ -253,13 +253,15 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `sd:/riftwii/gc/test/bba` (no menu setting yet).
   - After `NetStopForLaunch`, the loader brings Wi-Fi back up, opens a
     nonblocking UDP socket bound on any address to RiftWii's unassigned
-    LAN port `53780` (above 49152) with `SO_BROADCAST` enabled, computes
+    LAN port `53780` (above 49152), computes
     the subnet broadcast address from the Wii's IP and netmask (falling
     back to `255.255.255.255` with a log line if the netmask cannot be
     read), opens an in-game `/dev/net/ip/top` handle, and derives the
     adapter MAC as `00:09:BF` plus the low 3 bytes of `ES_GetDeviceID()`
     (falling back to `00:09:BF:52:57:01` with a log line if the device ID
-    cannot be read). If any network step fails, the loader logs one plain
+    cannot be read). It doesn't ask for `SO_BROADCAST`: a real Wii has no
+    such option and refuses it (Dolphin accepts it), and its UDP sockets
+    reach broadcast addresses anyway. If any network step fails, the loader logs one plain
     line and falls back to stage 2's drop-only mode so the game still
     boots.
   - Each UDP datagram carries an 8-byte header (`RWBA`, version `1`,
@@ -333,8 +335,12 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `src/net/gclan.cpp` (host-tested in `tests/gclan_tests.cpp`) and
     resolved before launch in `wii/launch/gcplugin.cpp` using
     `ResolveServer` / `net_gethostbyname` (never inside the game).
-    "Host" shows a pre-launch screen with this Wii's home IP and port
-    `53780` forwarding instructions (never fetches public IP online). Both
+    "Join" also takes a room code (Stage 5). "Host" shows a pre-launch
+    room screen with a room code from the meeting server and how many
+    friends are ready; the port `53780` forwarding instructions with this
+    Wii's home IP are the fallback, shown when there is no room or a friend
+    can't connect directly. Asking for a room means the meeting server sees
+    the host's public address (RiftWii itself still never looks it up). Both
     Wi-Fi and USB Ethernet go through the same IOS `/dev/net/ip/top`
     driver. In `TEST=1` builds, `sd:/riftwii/gc/test/bba` still
     overrides the setting (`port`, `peer`, `mac`); release builds ignore
@@ -365,7 +371,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `GC_BBA_NET_STATE_DOWN`, and retries every 2s (up to 30 tries). If
     `SO_GETHOSTID` (`ioctl 16`) returns `0` or a small error, it kicks KD
     cleanup/startup and `SOStartup`; once an IP returns, it opens a fresh
-    UDP socket (`ioctl 15`), enables `SO_BROADCAST` and `SO_RCVBUF`
+    UDP socket (`ioctl 15`), sets `SO_RCVBUF`
     (`ioctl 9`), binds `local_port` (`ioctl 2`), sets nonblocking (`ioctl 5`
     flag `4`), sets `link_state` back to `UP`, increments `reconnects`,
     and triggers an immediate Joiner Hello. While down, `gc_card.c`'s
@@ -468,7 +474,47 @@ hardware before adding a TCP/UDP gateway behind the exact same
     destination MAC.
 - **Stage 5 — Meeting server (NAT traversal):** Optional lobby/rendezvous
   protocol using new RWBA packet kinds so players behind strict NATs can
-  connect without router port forwarding.
+  connect without router port forwarding. Part 1 (#794): Host over the
+  internet gets a room code from `meet.riftwii.com` and Join takes the
+  code (client in `src/net/meet.cpp`, Wii side in
+  `wii/online/meetsession.cpp`).
+  - **Trust:** a code join trusts the meeting server's introduction of the
+    host's address. A join by address doesn't use the meeting server at
+    all; a host name still goes through DNS (`ResolveServer`), so only a
+    typed IP address trusts no server.
+  - **Nothing is encrypted:** the room token and the pair secret can be
+    read by anyone on the network path. The token only lets its holder
+    send Keepalive and Leave for that member (a host's Leave closes the
+    room). Someone on the path who has read the pair secret can send a
+    Punch with a spoofed source: the client then marks that path open, and
+    the join may treat it as the host's and start with it; the console
+    also sends its small Punch reply to that address. A Punch without the
+    matching secret is dropped with no reply. A later server idea: a separate leave token, so the
+    keepalive token alone can't close a room.
+  - **Older builds:** the code is kept in the same setting as an address
+    (`gc_lan_host`). A build older than this one reads a saved code such
+    as `M3GB-3AUC` as a host name; if a DNS server answers for it, that
+    build would join whatever address came back. Before joining on an
+    older build, replace a saved code with the host's address.
+  - **What the menu does:** choosing "Host over the internet" contacts
+    `meet.riftwii.com` (the game's ID and revision, and this Wii's address)
+    as soon as the room screen opens, before Start or Cancel; that is the
+    design Ishtar asked for. A joiner's meeting-server address comes from
+    the menu's lookup before the launch, so a headless or autorun launch
+    with a saved code can't join: use the host's address there, or launch
+    through the menu.
+  - **Public rooms:** the game's **Room** setting (shown under LAN play
+    when it is Host over the internet) is Unlisted by default. Public sets
+    the Create's public flag, so the room is listed on riftwii.com/rooms and
+    in the Discord bot (the meeting server builds the list and never puts an
+    address, name or token in it, only the code, game, revision and seats;
+    see the protocol docs in
+    [RiftWii/riftwii-meet](https://github.com/RiftWii/riftwii-meet)). The meeting server fixes the flag when the room is created and
+    has no message to change it later, so it is a setting rather than a
+    choice on the room screen; the screen's first line says "Public room
+    code" or "Unlisted room code", and a public room says that anyone can
+    join. A friend types the code with any case, with or without the dash,
+    and with spaces or tabs around or inside it.
 - **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.

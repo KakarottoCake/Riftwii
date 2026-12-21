@@ -73,6 +73,10 @@ struct LoaderSettings {
     std::string usb_input = "on";         // on, off: configured USB pads (menu and games), keyboards, mice, pen tablets and uDraw
     std::string gc_adapter = "auto";      // GameCube controller adapter for Wii U: auto (when plugged in at launch), on, off (demo: Dolphin tests)
     std::string sd_games = "on";          // on, off: look for game images on the SD card (sd:/wbfs, sd:/games); off for setups that keep games only on USB
+    // on, off: look for a USB drive at all. Off for setups that keep
+    // everything on the SD card: the start skips the USB search, which waits
+    // up to 10 s for a drive, and nothing on a drive is used.
+    std::string usb_games = "on";
     // Wii saves (#487). Where every game whose own page says "Default"
     // saves: nand (the Wii's own), emunand (the emulated NAND below).
     std::string saves_every_game = "nand";

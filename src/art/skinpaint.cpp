@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/skinpaint.hpp"
+#include "riftwii/artmath.hpp"
 
 #include "riftwii/inputicons.hpp"
 #include "disccase_data.hpp"
@@ -76,7 +77,7 @@ struct Painter {
         for (int row = 0; row < horizon + 2; ++row) {
             const float yy = row + 0.5f;  // the row's middle, from the light's top
             float cut = 0;  // how far the rounded corners take in from each side
-            if (yy < r) cut = r - std::sqrt(std::max(0.0f, r * r - (r - yy) * (r - yy)));
+            if (yy < r) cut = r - art_sqrt(std::max(0.0f, r * r - (r - yy) * (r - yy)));
             int alpha = 0;
             if (row < horizon) {
                 alpha = top - (top * 9 / 20) * row / std::max(1, horizon - 1);
@@ -310,7 +311,7 @@ struct Painter {
         for (int y = 11; y < 42; ++y)
             for (int x = 11; x < 69; ++x) {
                 const float px = x + 0.5f, py = y + 0.5f;
-                const float inFace = std::clamp(27.0f - std::hypot(px - 40, py - 40), 0.0f, 1.5f) / 1.5f;
+                const float inFace = std::clamp(27.0f - art_hypot(px - 40, py - 40), 0.0f, 1.5f) / 1.5f;
                 const float ex = (px - 40) / 25.0f, ey = (py - 26) / 14.0f;
                 const float inOval = std::clamp((1.0f - (ex * ex + ey * ey)) * 3.0f, 0.0f, 1.0f);
                 const float down = std::clamp(1.0f - (py - 12) / 28.0f, 0.0f, 1.0f);
@@ -418,7 +419,7 @@ struct Painter {
         const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.8f;
         for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x) {
-                const float dx = x - mid, dy = y - mid, r = std::sqrt(dx * dx + dy * dy);
+                const float dx = x - mid, dy = y - mid, r = art_sqrt(dx * dx + dy * dy);
                 const float t = r / rim;
                 // Coverage at the outer edge and at the hole's.
                 const float cover = std::clamp(rim + 0.5f - r, 0.0f, 1.0f) * std::clamp(r - rim * 0.075f + 0.5f, 0.0f, 1.0f);
@@ -546,7 +547,7 @@ struct Painter {
         const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.6f;
         for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x) {
-                const float dx = x - mid, dy = y - mid, r = std::sqrt(dx * dx + dy * dy);
+                const float dx = x - mid, dy = y - mid, r = art_sqrt(dx * dx + dy * dy);
                 const float t = r / rim;
                 // Coverage at the outer edge and at the hole's.
                 const float cover = std::clamp(rim + 0.5f - r, 0.0f, 1.0f) * std::clamp(r - rim * 0.09f + 0.5f, 0.0f, 1.0f);

@@ -176,10 +176,17 @@ constexpr u32 kIosNonBlock = 4;
 // A TCP handshake takes well under a second; this allows a lost SYN or two.
 constexpr int kConnectTimeoutMs = 8000;
 
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22):
+// every DNS question to a public server failed at once on real consoles.
+// libogc passes the size straight through (only net_bind and net_connect
+// fix it), and Dolphin doesn't check.
+constexpr socklen_t kIosAddressSize = 8;
+
 sockaddr_in address_of(const NetServer& server) {
     sockaddr_in a;
     std::memset(&a, 0, sizeof(a));
-    a.sin_len = sizeof(a);
+    a.sin_len = kIosAddressSize;
     a.sin_family = AF_INET;
     a.sin_port = htons(server.port);
     a.sin_addr.s_addr = htonl(server.ip);
@@ -332,7 +339,7 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
 
     DnsReply result = DnsReply::NotAnswer;
     for (int attempt = 0; attempt < tries && result == DnsReply::NotAnswer; ++attempt) {
-        if (net_sendto(s, query, static_cast<s32>(query_size), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) < 0)
+        if (net_sendto(s, query, static_cast<s32>(query_size), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize) < 0)
             break;
         const u64 started = gettime();
         for (;;) {
@@ -342,7 +349,7 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
             if (!wait_for(s, POLLIN, wait_ms - static_cast<int>(elapsed))) break;
             std::uint8_t reply[kDnsMaxMessage];
             sockaddr_in from = {};
-            socklen_t from_len = sizeof(from);
+            socklen_t from_len = kIosAddressSize;
             const s32 got = net_recvfrom(s, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
             // The port is checked when IOS gives one (0: not filled in).
             const bool wrong_port = from.sin_port != 0 && ntohs(from.sin_port) != kDnsPort;
@@ -801,7 +808,7 @@ std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms) {
     sockaddr_in to = address_of(everyone);
     const std::uint8_t ping[4] = {0, 0, 0, 0x10};
     for (int round = 0; round < 3; ++round) {
-        net_sendto(s, ping, sizeof(ping), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
+        net_sendto(s, ping, sizeof(ping), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize);
         const int slice = timeout_ms / 3;
         const u64 started = gettime();
         for (;;) {
@@ -813,7 +820,7 @@ std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms) {
             if (!wait_for(s, POLLIN, remaining)) break;
             std::uint8_t reply[4];
             sockaddr_in from;
-            socklen_t from_len = sizeof(from);
+            socklen_t from_len = kIosAddressSize;
             if (net_recvfrom(s, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &from_len) != 4) continue;
             NetServer server;
             server.ip = ntohl(from.sin_addr.s_addr);

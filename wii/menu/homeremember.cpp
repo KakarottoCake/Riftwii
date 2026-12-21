@@ -57,9 +57,10 @@ bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
         return false;
     }
     std::string().swap(text);
-    // With Settings > Drives > Games on the SD card off, the card's games
-    // are not listed, remembered or not.
+    // With Settings > Drives > Games on the SD card or on a USB drive off,
+    // that drive's games are not listed, remembered or not.
     const bool sd_listed = Settings().sd_games != "off";
+    const bool usb_listed = Settings().usb_games != "off";
     ImageCatalog remembered_sd;
     remembered_sd.device = ImageDevice::Sd;
     ImageCatalog remembered_usb;
@@ -80,7 +81,7 @@ bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
         }
     }
     for (const RememberedGame& remembered : home.games) {
-        if (!remembered.usb && !sd_listed) continue;
+        if (remembered.usb ? !usb_listed : !sd_listed) continue;
         ImageGame game;
         game.device = remembered.usb ? ImageDevice::Usb : ImageDevice::Sd;
         game.id = remembered.id;

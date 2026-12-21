@@ -31,7 +31,14 @@ public:
         std::vector<Fat32Entry> entries;
         if (!volume_.list(path, entries, error)) return false;
         out.clear();
-        out.reserve(entries.size());
+        // The message's room is set aside first, so that saying the
+        // listing did not fit needs no memory of its own.
+        static constexpr char kNoMemory[] = "there is not enough memory to list the folder";
+        if (!try_reserve(error, sizeof(kNoMemory) - 1)) return false;
+        if (!try_reserve(out, entries.size())) {
+            error = kNoMemory;
+            return false;
+        }
         for (const Fat32Entry& e : entries) out.push_back(volume_entry_from_fat(e));
         return true;
     }
@@ -41,6 +48,10 @@ public:
         f.entry.size = static_cast<std::uint32_t>(file.entry.size);
         f.fragments = file.fragments;
         return volume_.read(f, offset, out, length);
+    }
+    bool fat32_start(std::uint64_t& lba) const override {
+        lba = volume_.geometry().volume_lba;
+        return true;
     }
 
 private:

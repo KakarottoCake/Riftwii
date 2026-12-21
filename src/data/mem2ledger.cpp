@@ -35,6 +35,7 @@ const char* mem2_part_name(Mem2Part part) {
         case Mem2Part::Downloads: return "downloads";
         case Mem2Part::GameCubeSaveImport: return "GameCube save import";
         case Mem2Part::CrashRecorder: return "crash recorder";
+        case Mem2Part::MeetingRoom: return "LAN play room paths";
         case Mem2Part::MemoryLog: return "this memory log";
         case Mem2Part::TestBuild: return "test build";
         case Mem2Part::Count: break;

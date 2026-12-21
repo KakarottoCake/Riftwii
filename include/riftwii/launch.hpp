@@ -200,6 +200,11 @@ struct GameSettings {
     // "join" (join a host over the internet at gc_lan_host).
     std::string gc_lan = "off";
     std::string gc_lan_host;
+    // Host over the internet: "off" keeps the room unlisted (only friends
+    // with its code can find it); "on" lists it on riftwii.com/rooms and in
+    // Discord (the meeting server fixes this when the room is created, so it
+    // is a setting rather than a choice on the room screen).
+    std::string gc_lan_public = "off";
 };
 
 // The GameCube's languages in the order of their number in its settings

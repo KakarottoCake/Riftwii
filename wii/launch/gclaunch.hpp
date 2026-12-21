@@ -46,7 +46,8 @@ struct GcImage {
     int screen_offset = 0;           // that position, -32 to 32 (the Wii's IPL.DH)
     std::uint32_t volume_boost_db = 0;  // its Volume boost: 0, 3 or 6 dB louder
     std::string lan_mode = "off";       // "off", "lan", "host" or "join" (the game's LAN play option)
-    std::string lan_host{};             // host IPv4 or host name (optional :port) for "join"
+    std::string lan_host{};             // host IPv4 or host name (optional :port), or a room code, for "join"
+    std::uint8_t disc_rev = 0;          // the header's revision byte, once the launch has read it
     // On the USB drive: the d2x slot picked for the game (0: RiftWii's
     // choice), and, once the launch has found them, the file's pieces in
     // the drive's sectors with its size (the request's usb_fragments).
@@ -95,7 +96,9 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
 // check_rvz's verdict (refused ones are listed, and say why at Start).
 // The .ciso files beside them, which RiftWii does not play, are noted in
 // `ciso` when given (the same walk, so the card is not read twice).
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr);
+// `card`: the SD scan's view of the card (scan_sd_games), whose folder
+// listings it reuses when it is the same volume.
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, const ImageVolume* card = nullptr);
 
 // The same on the USB drive, through the menu's
 // view of the drive (usbcatalog.hpp): listed beside its Wii games.
