@@ -153,7 +153,8 @@ struct wnet_stats {
     uint32_t skipped_packets;
     uint32_t reason;
     uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
-    uint32_t pad[6];       /* whole cache lines for IOS */
+    uint32_t network_closed; /* leaving also shut the network down */
+    uint32_t pad[5];         /* whole cache lines for IOS */
 };
 
 static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {

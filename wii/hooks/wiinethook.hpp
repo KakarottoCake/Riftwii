@@ -178,6 +178,7 @@ struct WiinetIos {
     std::uint32_t close{};
     std::uint32_t write{};
     std::uint32_t ioctlv{};
+    std::uint32_t ioctl{};
 };
 
 // Plans placement and resolves game hooks for the loaded DOL.

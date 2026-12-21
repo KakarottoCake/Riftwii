@@ -127,7 +127,7 @@ Two scripts on the card drive a run without hands on a controller:
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
   `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
   path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
-  `launch`, `room host [local-port]`, `room join <host-ip>:<host-port> [local-port]`,
+  `launch`, `room host [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`,
   `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
   `channelboot <16-digit-title>` (reads them and starts the channel),

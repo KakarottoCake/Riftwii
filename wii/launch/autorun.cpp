@@ -62,7 +62,7 @@ bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::st
     words.next(role);
     error = "Use room host [port] or room join IP:port [port].";
     rwp_netplay_request request{};
-    if (role == "join") {
+    if (role == "join" || role == "watch") {
         if (!words.next(address) || address.find_first_not_of("0123456789.:") != std::string::npos) return false;
         unsigned octets[4], remote;
         char trailing;

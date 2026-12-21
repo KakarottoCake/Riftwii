@@ -91,7 +91,9 @@ any player ends shared play for everyone, and the host relays STOP to the
 others.
 
 Where the game's `OSReturnToMenu` can be hooked, leaving sends a best-effort
-STOP before the game shuts down. A STOP, a 15-second timeout or a checkpoint
+STOP before the game shuts down, then closes the socket and shuts the
+network down: the game doesn't know it is on, and restarts IOS next. The
+next start's log says whether that finished. A STOP, a 15-second timeout or a checkpoint
 mismatch ends shared play, not the game. Netplay releases held reads and
 hands control back to the game's own clock and physical remotes. Remote 1
 on a guest is therefore back on channel 1, not its old online seat. The
@@ -120,7 +122,7 @@ The file alone has no key. Packet sizes and timing remain visible.
 Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
 - `role host` | `role guest`
 - `port <local_udp_port>` (default `53800` for host, `53801` for guest)
-- `peer <ip>:<port>`: the host lists one line per guest, up to three; a guest or watcher lists only the host.
+- `peer <ip>:<port>`: the host lists one line per guest, up to three, or none when it plays alone for a watcher; a guest or watcher lists only the host.
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, then guests in arrival order up to `total-1`)
 - `start <n>`: the first seat this console owns (0..3). The room writes it for a Wii guest from the roster (the host takes the first seats, then guests in arrival order), so every console knows which seats it sends and which the host relays to it.

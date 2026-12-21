@@ -13,9 +13,11 @@ typedef char wnet_rxp_align_check[(offsetof(struct rt_wnet_state, rx_params) % 3
 typedef char wnet_rxf_align_check[(offsetof(struct rt_wnet_state, rx_from) % 32u) == 0u ? 1 : -1];
 typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) == 0u ? 1 : -1];
 
+#define WNET_IOS_CLOSE 3u
 #define WNET_IOS_RECVFROM 12u
 #define WNET_IOS_SENDTO 13u
 #define WNET_IOS_AF_INET 2u
+#define WNET_IOS_NETWORK_CLEANUP 7u /* /dev/net/kd/request, as libogc's net_wc24cleanup */
 #define WNET_IOS_EAGAIN (-6)
 #define WNET_DI_READ_CMD 0x71u
 #define WNET_TICKS_PER_SEC 60750000u
@@ -24,6 +26,8 @@ typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_
                                         uint32_t* vec, uint32_t cb, void* arg);
 typedef int32_t (*wnet_ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                   uint32_t* vec);
+typedef int32_t (*wnet_ioctl_fn)(int32_t fd, uint32_t ioctl, const void* in, uint32_t in_bytes, void* out,
+                                 uint32_t out_bytes);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
 typedef void (*wnet_speaker_cb_fn)(int32_t chan, int32_t result);
 
@@ -374,23 +378,14 @@ static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
     const struct wnet_ckpt* lc = &st->last_local_ckpt;
     const struct wnet_ckpt* reports = wnet_checkpoints(st, frame);
     st->last_ckpt_frame = frame;
-    st->last_local_digest = lc->digest;
-    ++st->ckpt_checked;
     for (unsigned peer = 0; peer < st->sync.peer_count; ++peer) {
         const struct wnet_ckpt* pc = &reports[peer];
-        st->last_peer_digest = pc->digest;
         unsigned word = 0;
         while (word < WNET_CKPT_WORDS && lc->words[word] == pc->words[word]) ++word;
         if (word == WNET_CKPT_WORDS && lc->digest == pc->digest) continue;
         st->desynced = 1u;
-        st->desync_frame = frame;
         st->stats.reason = WNET_END_OUT_OF_STEP;
         st->stats.reason_frame = frame;
-        for (unsigned i = 0u; i < WNET_CKPT_WORDS; ++i) {
-            st->desync_local[i] = lc->words[i];
-            st->desync_peer[i] = pc->words[i];
-        }
-        wnet_flush(&st->desynced, 64u);
         break;
     }
 }
@@ -628,6 +623,17 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
     }
 }
 
+static void wnet_save_stats(const struct rt_wnet_context* context, struct rt_wnet_state* state) {
+    int fd;
+    if (!state->stats_open) return;
+    fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
+    if (fd < 0) return;
+    state->stats.frames = state->cur_frame;
+    state->stats.delay = context->delay;
+    ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
+    ((int (*)(int))state->stats_close)(fd);
+}
+
 /* Switch to the game's own controllers and clock before invoking any
  * callbacks. Reads still owned by IOS pass straight through on completion. */
 static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* state, int notify) {
@@ -647,20 +653,36 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
         wnet_send_player_packet(context, state, state->cur_frame, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
     }
-    if (state->stats_open) {
-        const int fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
-        if (fd >= 0) {
-            state->stats.frames = state->cur_frame;
-            state->stats.delay = context->delay;
-            ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
-            ((int (*)(int))state->stats_close)(fd);
-        }
-    }
+    wnet_save_stats(context, state);
+}
+
+/* The game restarts IOS next. Nintendo's games shut the network down before
+ * that; this one doesn't know it is on. Two real consoles froze going to the
+ * Wii Menu with it still open (Dolphin doesn't mind). The report is saved
+ * again afterwards, so the log shows whether this finished. */
+static void wnet_close_network(struct rt_wnet_context* context, struct rt_wnet_state* state) {
+    const wnet_ioctl_fn control = (wnet_ioctl_fn)(uintptr_t)state->ios_ioctl;
+    int device;
+    /* The loader sets both or neither. */
+    if (!state->stats_open || context->net_fd < 0) return;
+    state->rx_params[0] = (uint32_t)context->socket;
+    control(context->net_fd, WNET_IOS_CLOSE, state->rx_params, 4u, 0, 0u);
+    ((int (*)(int))state->stats_close)(context->net_fd);
+    context->net_fd = -1;
+    device = ((int (*)(const char*, int))state->stats_open)(state->network_path, 0);
+    /* If it did not open, IOS answers these with an error. */
+    control(device, WNET_IOS_NETWORK_CLEANUP, 0, 0u, state->rx_buf, 32u);
+    ((int (*)(int))state->stats_close)(device);
+    state->stats.network_closed = 1u;
+    wnet_save_stats(context, state);
 }
 
 void wnet_on_leave(struct rt_wnet_context* context) {
     struct rt_wnet_state* state = wnet_st(context);
-    if (state) wnet_stop(context, state, state->gate_started && !state->in_wnet);
+    if (!state) return;
+    wnet_stop(context, state, state->gate_started && !state->in_wnet);
+    /* Also when the shared game ended earlier and this console went on alone. */
+    if ((wnet_msr() & RT_WNET_MSR_EE) && state->net_done && !state->in_wnet) wnet_close_network(context, state);
 }
 
 static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* st) {
@@ -758,18 +780,6 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         wnet_send_watch_ack(c, st, frame, wnet_tb());
     } else {
         wnet_send_to_watchers(c, st, frame, 0);
-    }
-
-    if (frame - st->bw_window_start_frame >= 60u) {
-        st->last_tx_pps = st->sync.tx_packets - st->bw_tx_pkts_prev;
-        st->last_tx_bps = st->sync.tx_bytes - st->bw_tx_bytes_prev;
-        st->last_rx_pps = st->sync.rx_packets - st->bw_rx_pkts_prev;
-        st->last_rx_bps = st->sync.rx_bytes - st->bw_rx_bytes_prev;
-        st->bw_tx_pkts_prev = st->sync.tx_packets;
-        st->bw_tx_bytes_prev = st->sync.tx_bytes;
-        st->bw_rx_pkts_prev = st->sync.rx_packets;
-        st->bw_rx_bytes_prev = st->sync.rx_bytes;
-        st->bw_window_start_frame = frame;
     }
 }
 
@@ -1105,8 +1115,6 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
     wnet_advance_frame(c, st);
     st->gate_vi = wnet_read_vi_retrace(c);
     st->last_gate_tb = wnet_tb();
-    ++st->spin_updates;
-    st->spin_last_frame = st->cur_frame;
     st->in_wnet = 0u;
 }
 

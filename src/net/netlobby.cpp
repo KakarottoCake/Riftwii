@@ -69,13 +69,13 @@ bool valid(const Packet& packet, unsigned bytes) {
 }
 
 bool playable(const Packet& packet) {
-    // GameCube has three links including spectators. Wii takes two to four
+    // GameCube has three links including spectators. Wii takes one to four
     // playing consoles over the host's star links, with its two spectators
-    // separate, by address only.
+    // separate, by address only. A host may play alone for a watcher.
     if (!packet.members[0].seats || packet.count < 2) return false;
     if (packet.cube) return packet.count <= 4;
     const unsigned playing = packet.count - watching(packet);
-    return playing >= 2 && playing <= max_players_wii && watching(packet) <= max_watchers_wii;
+    return playing <= max_players_wii && watching(packet) <= max_watchers_wii;
 }
 
 int Room::find(uint32_t ip, unsigned port) const {

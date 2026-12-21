@@ -154,13 +154,15 @@ uint32_t wnet_dequantize_trig(uint8_t q) { return wnet_fixed_to_float_bits((int3
 int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_players,
                        uint32_t local_count, uint32_t local_start) {
     if (map == 0) return 0;
-    if (total_players < 2u || total_players > WNET_MAX_SEATS) return 0;
+    if (total_players < 1u || total_players > WNET_MAX_SEATS) return 0;
     if (role == WNET_ROLE_WATCH) {
         if (local_count != 0u || local_start != 0u) return 0;
     } else {
         if (role != WNET_ROLE_HOST && role != WNET_ROLE_GUEST) return 0;
         if (local_count < 1u || local_count > total_players) return 0;
         if (local_start + local_count > total_players) return 0;
+        /* A host may play alone for its watchers; a guest always has one. */
+        if (role == WNET_ROLE_GUEST && total_players < 2u) return 0;
     }
     map->role = (uint8_t)role;
     map->total_players = (uint8_t)total_players;
@@ -564,6 +566,11 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
         }
         sl->seats[seat] = q;
         s->seat_recv[seat] = target_frame;
+    }
+    if (s->peer_count == 0u) {
+        /* Only watchers: no other console's input or reads to wait for. */
+        sl->remote_ready = 1u;
+        sl->remote_reads = reads_completed;
     }
     s->latest_local_reads = reads_completed;
     if (s->latest_local_frame == WNET_NO_FRAME || target_frame > s->latest_local_frame)
@@ -1161,7 +1168,7 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
     if (s == 0 || w == 0 || !w->active || w->dropped || out == 0 || cap < 16u || agreed_frame == WNET_NO_FRAME) {
         return 0u;
     }
-    if (s->map.total_players < 2u || s->map.total_players > WNET_MAX_SEATS) return 0u;
+    if (s->map.total_players < 1u || s->map.total_players > WNET_MAX_SEATS) return 0u;
 
     base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
     /* A departing host may be waiting for a frame that never arrived.

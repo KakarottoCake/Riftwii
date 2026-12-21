@@ -97,7 +97,11 @@ int main() {
     assert(host.count == 1 && !room.ready());
     host.cube = hello.cube = 0;
     hello.members[0].seats = 0;
-    assert(join(hello) == Reason::Ok && !playable(host));
+    // One player and a watcher is a room (a tester's host could never start).
+    assert(!playable(host));
+    assert(join(hello) == Reason::Ok && playable(host));
+    const auto alone = config(host, 53830, 0, 0);
+    assert(alone.peers.empty() && alone.seats == 1 && alone.other_lines[0] == "watcher 192.168.1.2");
     hello.members[0].seats = 1;
     assert(room.join(hello, remote + 1, 53833, 200) == Reason::Ok);
     assert(room.join(hello, remote + 2, 53834, 200) == Reason::Ok);
