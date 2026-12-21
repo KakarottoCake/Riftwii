@@ -984,7 +984,7 @@ void drain_save_packets(s32 sock, std::uint8_t* rx, std::size_t size) {
         if (net_recvfrom(sock, rx, size, 0, nullptr, nullptr) <= 0) break;
 }
 
-// The host's consoles: the guest (0), then the watchers.
+// The host's consoles: all playing guests, then the watchers.
 struct SavePeers final : NetSaveHostRun::Outbox {
     s32 sock = -1;
     const std::vector<std::uint8_t>* bundle = nullptr;
@@ -1024,16 +1024,20 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
     peers.bundle = &bundle;
     peers.print = net_save_print(bundle);
     peers.size = static_cast<std::uint32_t>(bundle.size());
-    peers.addr[0] = endpoint(session.peer_ip, session.peer_port);
-    peers.ip[0] = session.peer_ip;
-    const unsigned watchers = std::min<unsigned>(session.watcher_count, kNetSaveMaxPeers - 1u);
-    for (unsigned wi = 0; wi < watchers; ++wi) {
-        peers.addr[1 + wi] = endpoint(session.watcher_ips[wi], session.watcher_ports[wi]);
-        peers.ip[1 + wi] = session.watcher_ips[wi];
+    static_assert(kNetSaveMaxPeers >= WNET_MAX_PEERS + WNET_MAX_WATCHERS);
+    const unsigned guests = session.peer_count;
+    for (unsigned index = 0; index < guests; ++index) {
+        const auto& guest = session.peers[index];
+        peers.addr[index] = endpoint(guest.ip, guest.port);
+        peers.ip[index] = guest.ip;
     }
-    peers.count = 1u + watchers;
+    for (unsigned wi = 0; wi < session.watcher_count; ++wi) {
+        peers.addr[guests + wi] = endpoint(session.watcher_ips[wi], session.watcher_ports[wi]);
+        peers.ip[guests + wi] = session.watcher_ips[wi];
+    }
+    peers.count = guests + session.watcher_count;
     const std::uint32_t start_tb = read_tb32();
-    NetSaveHostRun run(peers.size, peers.count, start_tb, kTicksPerSec);
+    NetSaveHostRun run(peers.size, peers.count, start_tb, kTicksPerSec, guests);
     logf("Netplay save: sending %s (%u bytes, fingerprint %08x) to %u console(s)\n",
          peers.size == kNetSaveHeaderBytes ? "an empty save" : "the host's save", static_cast<unsigned>(peers.size),
          static_cast<unsigned>(peers.print), peers.count);
@@ -1073,7 +1077,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
             for (unsigned i = 0; i < peers.count; ++i) {
                 if (!same_endpoint(from, peers.addr[i])) continue;
                 if (run.status(i, message.offset, now_tb))
-                    logf("Netplay save: %s %u.%u.x.x has the host's save (%.1f s)\n", i == 0 ? "guest" : "watcher",
+                    logf("Netplay save: %s %u.%u.x.x has the host's save (%.1f s)\n", i < guests ? "guest" : "watcher",
                          (peers.ip[i] >> 24) & 255u, (peers.ip[i] >> 16) & 255u,
                          static_cast<double>(now_tb - start_tb) / kTicksPerSec);
                 break;
@@ -1096,10 +1100,10 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         usleep(5000);
     }
     std::uint8_t kept = 0;
-    for (unsigned i = 1; i < peers.count; ++i) {
+    for (unsigned i = guests; i < peers.count; ++i) {
         if (run.dropped(i)) continue;
-        session.watcher_ips[kept] = session.watcher_ips[i - 1];
-        session.watcher_ports[kept] = session.watcher_ports[i - 1];
+        session.watcher_ips[kept] = session.watcher_ips[i - guests];
+        session.watcher_ports[kept] = session.watcher_ports[i - guests];
         ++kept;
     }
     session.watcher_count = kept;

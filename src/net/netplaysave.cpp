@@ -476,8 +476,9 @@ bool NetSaveSender::next(std::uint32_t& offset) {
     return true;
 }
 
-NetSaveHostRun::NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec)
-    : count_(peers < kNetSaveMaxPeers ? peers : kNetSaveMaxPeers), tps_(ticks_per_sec) {
+NetSaveHostRun::NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec,
+                               unsigned guests)
+    : count_(peers < kNetSaveMaxPeers ? peers : kNetSaveMaxPeers), guests_(guests), tps_(ticks_per_sec) {
     for (unsigned i = 0; i < count_; ++i) {
         peers_[i].sender = NetSaveSender(size);
         peers_[i].offer_at = now - tps_;  // the first offer goes at once
@@ -510,7 +511,7 @@ NetSaveHostRun::State NetSaveHostRun::step(std::uint32_t now, Outbox& out) {
         }
         all = false;
         if (passed(now, p.progress_at, kNetSaveStallSeconds * tps_)) {
-            if (i == 0) return State::Failed;
+            if (i < guests_) return State::Failed;
             p.dropped = true;
             out.dropped(i);
             continue;

@@ -260,11 +260,10 @@ private:
 // How long a console may go with no progress before it's given up on: as
 // long as the netplay setup's own wait.
 constexpr std::uint32_t kNetSaveStallSeconds = 30;
-// The guest and at most two watchers.
-constexpr unsigned kNetSaveMaxPeers = 3;
+// Up to three playing guests and two watchers.
+constexpr unsigned kNetSaveMaxPeers = 5;
 
-// The host's side, for every console at once: peer 0 is the guest, the
-// others are watchers.
+// Playing guests come first. Only watchers may be left behind.
 class NetSaveHostRun {
 public:
     // What step() asks the hook to send.
@@ -281,9 +280,10 @@ public:
     enum class State {
         Sending,
         Done,    // every console left has the save: the hook sends Done
-        Failed,  // the guest stopped answering
+        Failed,  // a playing guest stopped answering
     };
-    NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec);
+    NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec,
+                   unsigned guests = 1);
     // A status from `peer`: true when that console has just got the whole
     // save. The hook feeds every status that came before calling step(),
     // so one that is waiting isn't taken for silence.
@@ -306,6 +306,7 @@ private:
 
     Peer peers_[kNetSaveMaxPeers];
     unsigned count_;
+    unsigned guests_;
     std::uint32_t tps_;
 };
 

@@ -668,6 +668,26 @@ void test_host_run() {
     const std::uint32_t size = static_cast<std::uint32_t>(kNetSaveChunkBytes * 40);
     using State = NetSaveHostRun::State;
 
+    // A full room needs all three guests, even if both watchers are done.
+    for (unsigned missing = 0; missing < 5; ++missing) {
+        NetSaveHostRun run(size, 5, 0, kSec, 3);
+        FakeOutbox out;
+        assert(run.step(0, out) == State::Sending);
+        for (unsigned peer = 0; peer < 5; ++peer) {
+            assert(out.count('o', peer) == 1);
+            if (peer != missing) assert(run.status(peer, size, 100));
+        }
+        assert(run.step(29999, out) == State::Sending);
+        if (missing < 3) {
+            assert(run.step(30000, out) == State::Failed);
+            assert(!run.dropped(missing));
+        } else {
+            assert(run.step(30000, out) == State::Sending);
+            assert(run.dropped(missing));
+            assert(run.step(30001, out) == State::Done);
+        }
+    }
+
     // Offers go at once, then every tenth of a second, until it answers.
     {
         NetSaveHostRun run(size, 1, 0, kSec);
