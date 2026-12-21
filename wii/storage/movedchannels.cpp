@@ -45,7 +45,10 @@ constexpr const char* kStagedReady = "sd:/riftwii/staged_channels.ready";
 // Staging's notes on the card's copies it checked (StagedCardCheck), one
 // line each. Only a shortcut for cleanup: a note proves only what still
 // matches it, and a missing or damaged one costs a full read of the
-// card's copy, so this file needs none of the staged list's care.
+// card's copy, so this file needs none of the staged list's care. It
+// guards against damage, not against someone writing to the card on
+// purpose: a note made up to fit damaged bytes would pass, but whoever can
+// write it can as well replace RiftWii itself, which the card also holds.
 constexpr const char* kStagedChecks = "sd:/riftwii/staged_channels.sums";
 // About 460 notes; a fuller file is not added to or read.
 constexpr long kMaxChecksBytes = 64 * 1024;
