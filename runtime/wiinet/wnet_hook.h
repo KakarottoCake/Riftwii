@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 2u
+#define RT_WNET_VERSION 3u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -46,6 +46,7 @@ struct rt_wnet_header {
     uint32_t hook_canstream, replay_canstream, continue_canstream;
     uint32_t hook_spkenabled, replay_spkenabled, continue_spkenabled;
     uint32_t hook_leave, replay_leave, continue_leave;
+    uint32_t hook_scene, replay_scene, continue_scene;
 
     uint32_t complete_net;
     uint32_t complete_di;

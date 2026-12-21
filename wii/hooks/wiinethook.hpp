@@ -109,6 +109,7 @@ struct WiinetHook {
     std::uint32_t os_sleep_thread = 0;
     std::uint32_t sc_find = 0;
     std::uint32_t async_end = 0;
+    std::uint32_t scene_poll = 0;
     std::uint32_t load_done = 0;
     std::uint32_t beat_store = 0;
     std::uint32_t return_to_menu = 0;
@@ -127,7 +128,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 17;
+constexpr std::uint32_t kWiinetVeneerCount = 18;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

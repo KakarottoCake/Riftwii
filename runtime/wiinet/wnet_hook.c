@@ -1183,6 +1183,16 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
     }
 }
 
+/* Wii Sports seeds Tennis when it takes the scene loader's message. The
+ * worker can finish an update later on the host even with identical disc
+ * timing. Leave the message queued until all players have one. The game's
+ * receive helper treats a null queue as empty. */
+uint32_t wnet_on_scene_poll(struct rt_wnet_context* c, uint32_t queue) {
+    if (!queue || !(c->flags & RT_WNET_FLAG_ACTIVE)) return queue;
+    const uint32_t pending = *(const volatile uint32_t*)(uintptr_t)(queue + 0x1Cu);
+    return wnet_on_async_end(c, pending != 0u, queue) ? queue : 0u;
+}
+
 /* New Super Mario Bros. Wii's loader thread has finished a load: the disc
  * read is already held until every console has it, but the loader then
  * unpacks it on its own thread, at each console's own pace, and the game
