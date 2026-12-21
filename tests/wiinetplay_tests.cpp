@@ -648,9 +648,29 @@ void test_delay_vote() {
     inputs[1].hold = 9;
     assert(wnet_sync_record_local(&host.sync, 4, inputs, 3));
     assert(wnet_sync_record_local(&guest.sync, 4, inputs, 5));
+    host.sync.peer_count = 2;
+    host.base_delay = guest.base_delay = 4;
+    // Only the host waited: the other console is slow, not the network.
     host.stats.quarter = 3;
+    wnet_vote_delay(&host);
+    wnet_apply_delay(&host, 0);
+    assert(!host.next_change && host.sync.delay == 4);
+    // One guest didn't wait, so the others wait for it: still no change.
+    host.own_pressure = host.peer_ckpts[0][1].change = WNET_PKT_RAISE;
+    wnet_decide_delay(&host, host.peer_ckpts[0]);
+    assert(!host.next_change);
+    // Every console waited: the host's next report raises the delay.
+    host.peer_ckpts[0][0].change = WNET_PKT_RAISE;
+    host.stats.quarter = 6;
+    wnet_vote_delay(&host);
+    assert(!host.last_local_ckpt.change);
+    host.peer_ckpts[0][1].change = WNET_PKT_RAISE;
+    wnet_apply_delay(&host, 0);
+    host.peer_ckpts[0][0].change = host.peer_ckpts[0][1].change = 0;
+    assert(host.next_change == WNET_PKT_RAISE);
     host.last_local_ckpt.frame = 60;
     wnet_vote_delay(&host);
+    host.sync.peer_count = 1;
     uint8_t packet[WNET_MAX_PACKET_BYTES];
     wnet_rx_info info{};
     const auto bytes = wnet_encode_packet(&host.sync, packet, sizeof(packet), &host.last_local_ckpt, 0);
@@ -665,10 +685,24 @@ void test_delay_vote() {
     guest.last_ckpt_frame = 60;
     wnet_receive_checkpoint(&guest, 0, &info.ckpt);
     assert(!wnet_checkpoints_ready(&guest, 120));
+    // The way back down leaves the input already sent for update 5 alone.
+    guest.peer_ckpts[1][0].change = WNET_PKT_LOWER;
+    wnet_apply_delay(&guest, 60);
+    assert(guest.sync.delay == 4 && !wnet_input_due(&guest.sync, 1 + 4) && wnet_input_due(&guest.sync, 2 + 4));
+    // Quiet checks lower it, but never under the measured delay.
+    host.sync.peer_count = 2;
+    host.own_pressure = 0;
+    host.sync.delay = 5;
+    for (unsigned check = 0; check < RT_WNET_QUIET_CHECKS; ++check) wnet_decide_delay(&host, host.peer_ckpts[0]);
+    assert(host.next_change == WNET_PKT_LOWER);
+    host.next_change = 0;
+    host.sync.delay = 4;
+    for (unsigned check = 0; check < 2 * RT_WNET_QUIET_CHECKS; ++check) wnet_decide_delay(&host, host.peer_ckpts[0]);
+    assert(!host.next_change);
     host.fixed_delay = 1;
-    host.stats.quarter += 10;
-    wnet_vote_delay(&host);
-    assert(!host.last_local_ckpt.raise);
+    host.own_pressure = host.peer_ckpts[0][0].change = host.peer_ckpts[0][1].change = WNET_PKT_RAISE;
+    wnet_decide_delay(&host, host.peer_ckpts[0]);
+    assert(!host.next_change);
 }
 
 void test_checkpoint_order() {

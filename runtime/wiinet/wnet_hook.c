@@ -252,7 +252,10 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     }
     if (!wnet_decode_packet_peer(&st->sync, index, st->rx_buf, len, &rx)) return;
     st->sync.rx_bytes += NET_GAME_OVERHEAD;
-    if (rx.stop_requested) st->stopped = 1u;
+    if (rx.stop_requested) {
+        st->stopped = 1u;
+        st->stats.reason = WNET_END_PEER_LEFT;
+    }
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, index, &rx.ckpt);
 }
 
@@ -381,6 +384,8 @@ static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
         if (word == WNET_CKPT_WORDS && lc->digest == pc->digest) continue;
         st->desynced = 1u;
         st->desync_frame = frame;
+        st->stats.reason = WNET_END_OUT_OF_STEP;
+        st->stats.reason_frame = frame;
         for (unsigned i = 0u; i < WNET_CKPT_WORDS; ++i) {
             st->desync_local[i] = lc->words[i];
             st->desync_peer[i] = pc->words[i];
@@ -674,7 +679,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     if (st->stopped) return;
     /* Include arrivals in this update's relay, not the following one. */
     wnet_poll_rx(c, st, frame, 0);
-    if (!is_watch && !st->stopped) {
+    if (!is_watch && !st->stopped && wnet_input_due(&st->sync, target)) {
         for (i = 0u; i < WNET_MAX_SEATS; ++i) {
             local_in[i].dev_type = WNET_DEV_NONE;
             local_in[i].wpad_err = -1;
@@ -717,6 +722,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
          * guest must never restart the deadline for a missing one. */
         if ((uint32_t)(now_tb - wait_start_tb) > (15u * WNET_TICKS_PER_SEC)) {
             st->stopped = 1u;
+            st->stats.reason = WNET_END_NO_ANSWER;
             break;
         }
     }

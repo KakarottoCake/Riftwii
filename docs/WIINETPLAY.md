@@ -144,10 +144,15 @@ seats and the agreed disc progress. Every 60 updates players capture a
 checkpoint and repeat it in subsequent packets. They compare it 24 updates
 later, waiting if needed. This avoids stopping for a network trip every
 second, but a mismatch can now take 24 updates to stop play. Watchers
-still compare at capture. Three waits over a quarter frame in an interval
-request another update of delay. Guest requests inform the next host vote.
-Only the host's decision counts. At comparison, every player repeats their
-own last sample once if the host voted to raise. If a player leaves or stops responding,
+still compare at capture. A console reports pressure after three waits over a
+quarter frame in an interval. Only the host decides, and sends its decision
+with its next report. It raises the delay one update when every console
+reported pressure: a console that is loading or slow is waited for but doesn't
+wait itself, and more delay wouldn't help it. After 120 checks (two minutes)
+without pressure anywhere it lowers the delay one update, never below the one
+measured at the start. At comparison, every player repeats their own last
+sample once for a raise; for a lower they skip one sample, as that update's
+input was already sent. The wait report also says why sharing ended. If a player leaves or stops responding,
 the host sends a stop to the others and play continues locally.
 
 When an update has to wait, the game thread sleeps only until IOS answers

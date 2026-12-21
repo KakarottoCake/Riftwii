@@ -55,6 +55,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_WATCH_ACK 0x04u
 #define WNET_PKT_SEAT_MASK 0x08u
 #define WNET_PKT_RAISE 0x10u
+#define WNET_PKT_LOWER 0x20u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -133,7 +134,13 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414931u
+#define WNET_STATS_MAGIC 0x57414932u
+
+/* Why the shared game ended (wnet_stats.reason). */
+#define WNET_END_LEFT 0u       /* this console went back to the menu */
+#define WNET_END_PEER_LEFT 1u  /* another console said it stopped */
+#define WNET_END_NO_ANSWER 2u  /* another console sent nothing for 15 seconds */
+#define WNET_END_OUT_OF_STEP 3u
 
 struct wnet_stats {
     uint32_t magic;
@@ -144,6 +151,9 @@ struct wnet_stats {
     uint32_t whole;
     uint32_t longest_ticks;
     uint32_t skipped_packets;
+    uint32_t reason;
+    uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
+    uint32_t pad[6];       /* whole cache lines for IOS */
 };
 
 static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {
@@ -169,7 +179,7 @@ struct wnet_ckpt {
     uint32_t frame;
     uint32_t digest;
     uint32_t words[WNET_CKPT_WORDS];
-    uint32_t raise; /* A request from a guest, a binding decision from the host. */
+    uint32_t change; /* WNET_PKT_RAISE/LOWER: a guest saying it waited, or the host's binding decision. */
 };
 
 struct wnet_rx_info {

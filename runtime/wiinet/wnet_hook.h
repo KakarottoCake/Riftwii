@@ -271,7 +271,10 @@ struct rt_wnet_state {
     uint32_t desync_local[WNET_CKPT_WORDS];
     uint32_t desync_peer[WNET_CKPT_WORDS];
     uint32_t last_quarter;
-    uint32_t guest_pressure;
+    uint32_t own_pressure;
+    uint32_t next_change;  /* the host's decision for its next report */
+    uint32_t quiet_checks;
+    uint32_t base_delay;
     uint32_t fixed_delay;
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
@@ -397,6 +400,7 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
         watcher->last_sent_frame = seed;
     }
     state->ticks_per_sec = ticks_per_sec;
+    state->base_delay = context->delay;
     state->net_done = 1u;
     state->initialized = 1u;
     return 1;
@@ -435,27 +439,55 @@ static inline int wnet_checkpoints_ready(struct rt_wnet_state* state, uint32_t f
     return 1;
 }
 
-/* Freeze the vote once, so retransmissions cannot change the decision. Guest
- * requests received at the comparison become votes for the next interval. */
+/* Checks without a wait anywhere before the delay comes down one frame. */
+#define RT_WNET_QUIET_CHECKS 120u
+
+/* Freeze the report once, so retransmissions cannot change it: a guest says
+ * whether it waited, the host sends what the last check decided. */
 static inline void wnet_vote_delay(struct rt_wnet_state* state) {
     const uint32_t waits = state->stats.quarter - state->last_quarter;
     state->last_quarter = state->stats.quarter;
-    state->last_local_ckpt.raise = !state->fixed_delay && state->sync.delay < WNET_MAX_DELAY &&
-                                   (waits >= 3u || state->guest_pressure);
-    state->guest_pressure = 0u;
+    state->own_pressure = waits >= 3u ? WNET_PKT_RAISE : 0u;
+    state->last_local_ckpt.change = state->sync.map.role == WNET_ROLE_HOST ? state->next_change : state->own_pressure;
+    state->next_change = 0u;
+}
+
+/* Too little delay makes every console wait, each for another. A console
+ * that is loading or drawing a heavy scene is waited for but never waits
+ * itself, and more delay would hold back every press without helping: the
+ * simulator went from 5 frames to 16 on one console's slow 20 seconds. Long after the last wait the delay
+ * comes back down, never below the one the connection was measured for. */
+static inline void wnet_decide_delay(struct rt_wnet_state* state, const struct wnet_ckpt* reports) {
+    uint32_t waiting = state->own_pressure != 0u;
+    if (state->fixed_delay) return;
+    for (unsigned peer = 0; peer < state->sync.peer_count; ++peer) waiting += reports[peer].change != 0u;
+    if (waiting != 0u) state->quiet_checks = 0u;
+    else ++state->quiet_checks;
+    if (waiting > state->sync.peer_count) {
+        state->next_change = WNET_PKT_RAISE;
+    } else if (state->quiet_checks >= RT_WNET_QUIET_CHECKS && state->sync.delay > state->base_delay) {
+        state->next_change = WNET_PKT_LOWER;
+        state->quiet_checks = 0u;
+    }
 }
 
 /* Called once, only after every report for this frame passed comparison.
- * No guest can cross the gate without the host's explicit yes or no. */
+ * No guest can cross the gate without the host's explicit decision. */
 static inline void wnet_apply_delay(struct rt_wnet_state* state, uint32_t frame) {
     struct wnet_sync* sync = &state->sync;
     const struct wnet_ckpt* reports = wnet_checkpoints(state, frame);
-    uint32_t raise = reports[0].raise;
+    uint32_t change = reports[0].change;
+    if (sync->map.role == WNET_ROLE_WATCH) return;
     if (sync->map.role == WNET_ROLE_HOST) {
-        raise = state->last_local_ckpt.raise;
-        for (unsigned peer = 0; peer < sync->peer_count; ++peer) state->guest_pressure |= reports[peer].raise;
+        change = state->last_local_ckpt.change;
+        wnet_decide_delay(state, reports);
     }
-    if (!raise || sync->delay >= WNET_MAX_DELAY || sync->map.role == WNET_ROLE_WATCH) return;
+    if (change == WNET_PKT_LOWER && sync->delay > 1u) {
+        /* The next update's input was already sent: wnet_input_due. */
+        --sync->delay;
+        return;
+    }
+    if (change != WNET_PKT_RAISE || sync->delay >= WNET_MAX_DELAY) return;
     const uint32_t target = sync->latest_local_frame;
     const struct wnet_frame_slot* last = wnet_sync_get_slot(sync, target);
     if (!last || !last->local_ready) {
@@ -464,6 +496,12 @@ static inline void wnet_apply_delay(struct rt_wnet_state* state, uint32_t frame)
     }
     wnet_sync_record_local(sync, target + 1u, last->seats + sync->map.local_start, last->local_reads);
     ++sync->delay;
+}
+
+/* After the delay drops, one update's target already has its input. Never
+ * read the controllers for it again: the others may have used what was sent. */
+static inline int wnet_input_due(const struct wnet_sync* sync, uint32_t target) {
+    return sync->latest_local_frame == WNET_NO_FRAME || target > sync->latest_local_frame;
 }
 
 static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {

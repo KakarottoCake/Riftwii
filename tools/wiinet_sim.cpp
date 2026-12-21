@@ -72,7 +72,8 @@ void require(bool ok) {
     }
 }
 
-void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false) {
+void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false,
+              bool busy = false) {
     riftwii::WiinetConfig config;
     config.peer_count = count - 1;
     config.slack = slack;
@@ -99,6 +100,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         wnet_seat_map map{};
         require(wnet_seat_map_init(&map, index ? WNET_ROLE_GUEST : WNET_ROLE_HOST, count, 1, index));
         wnet_sync_init(&machine.state.sync, &map, delay, batch, WNET_FLAG_LOW_BW);
+        machine.state.base_delay = delay;
         if (index) masks[index - 1] = 1u << index;
         for (unsigned peer = 0; peer < WNET_MAX_PEERS; ++peer)
             paths.push_back({std::mt19937(6789 + index * WNET_MAX_PEERS + peer), base});
@@ -129,12 +131,13 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
                     state.last_local_ckpt.frame ? &state.last_local_ckpt : nullptr, 0);
                 if (!size) continue;
                 auto& path = paths[index * WNET_MAX_PEERS + peer];
-                if (change && frame >= 240) path.base = 80;
+                // The connection gets worse for a while, then recovers.
+                if (change) path.base = frame >= 240 && frame < 1800 ? 80 : base;
                 const double trip = path.travel();
                 ++machine.sent[peer];
                 // Lose every copy of the initial announcement to one guest
                 // through the switch, forcing it to wait for a retry.
-                if (change && !index && !peer && state.last_local_ckpt.raise && dropped_votes < 25) {
+                if (change && !index && !peer && state.last_local_ckpt.change && dropped_votes < 25) {
                     ++dropped_votes;
                     continue;
                 }
@@ -163,8 +166,10 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
             wnet_seat_input input[WNET_MAX_SEATS]{};
             input[0].hold = (frame / 13 + index) & 15;
             const unsigned target = frame + sync.delay;
-            require(wnet_sync_record_local(&sync, target, input, frame / 20));
-            if (wnet_sync_should_send(&sync, target, false)) send();
+            if (wnet_input_due(&sync, target)) {
+                require(wnet_sync_record_local(&sync, target, input, frame / 20));
+                if (wnet_sync_should_send(&sync, target, false)) send();
+            }
         }
         const bool ready = wnet_sync_frame_ready(&sync, frame);
         const double wait = now - machine.entered;
@@ -203,6 +208,8 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         ++state.cur_frame;
         machine.waiting = false;
         machine.next = machine.entered + machine.period;
+        // One console draws a heavy scene at two thirds speed for 20 seconds.
+        if (busy && index == 1 && frame >= 600 && frame < 1800) machine.next += machine.period / 2;
         if (wait + kWork > machine.period) ++machine.missed;
         else if (wait > 0) ++machine.small;
         while (machine.next < now + kWork) {
@@ -218,10 +225,17 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
     }
     const double scale = 60000.0 / (count * std::max_element(room.begin(), room.end(),
         [](const Console& left, const Console& right) { return left.next < right.next; })->next);
-    if (change) require(dropped_votes == 25 && delays.back() > delay);
-    const char* profile = change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
-    std::printf("%s %u %s %u->%u %.2f %.2f %.2f\n", profile,
-                count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay, delays.back(),
+    const unsigned highest = *std::max_element(delays.begin(), delays.end());
+    if (change) {
+        require(dropped_votes == 25 && highest > delay);
+        // Down a frame every two quiet minutes.
+        if (minutes >= 5) require(delays.back() < highest);
+    }
+    // More delay can't help a console that is only slow.
+    if (busy) require(highest <= delay + 1);
+    const char* profile = busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
+    std::printf("%s %u %s %u->%u->%u %.2f %.2f %.2f\n", profile,
+                count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay, highest, delays.back(),
                 small * scale, missed * scale, retraces * scale);
 }
 }  // namespace
@@ -233,5 +247,6 @@ int main(int argc, char** argv) {
     for (unsigned base : {0u, 32u, 99u})
         for (unsigned count : {2u, 3u, 4u})
             for (unsigned slack : {2u, 4u, 8u}) simulate(count, base, slack, minutes);
-    for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 1, true);
+    for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 5, true);
+    for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 4, 1, false, true);
 }

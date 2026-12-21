@@ -715,6 +715,14 @@ void ImportNetplayWaits() {
                  "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
                  stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
                  static_cast<unsigned>(stats.longest_ticks * 1000000ull / 60750000u), stats.skipped_packets);
+            if (stats.reason == WNET_END_OUT_OF_STEP)
+                logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
+                     "frame %u.\n", stats.reason_frame);
+            else
+                logf("Wii netplay: last game stopped sharing because %s.\n",
+                     stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
+                     : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                                                          : "this console left the game");
         }
     }
     NandClose();
