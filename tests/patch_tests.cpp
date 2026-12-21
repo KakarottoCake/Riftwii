@@ -985,7 +985,46 @@ static void test_dlc() {
                                        unknown_only, err));
 }
 
+static void test_inline_memory_only() {
+    using namespace riftwii;
+    Package package;
+    EXPECT_FALSE(inline_memory_only(package));
+    std::string error;
+    const std::string xml = R"(<wiidisc version="1">
+        <patch id="wide"><memory offset="0x80004000" value="12345678"/></patch>
+        <patch id="normal"><memory offset="0x80004004" value="abcdef00"/></patch>
+    </wiidisc>)";
+    EXPECT_TRUE(parse_package(xml, package, error));
+    EXPECT_TRUE(inline_memory_only(package));
+    Patch& patch = package.patches.at("normal");
+    const Patch original = patch;
+    patch.memory.front().valuefile = "/patch.bin";
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.memory.front().value.clear();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.files.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.folders.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.savegames.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.dlc.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    patch.shifts.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+    patch = original;
+    package.networks.emplace_back();
+    EXPECT_FALSE(inline_memory_only(package));
+}
+
 int main() {
+    test_inline_memory_only();
     test_successful();
     test_gc_controllers_attribute();
     test_dolphin_compat();

@@ -1272,6 +1272,20 @@ bool is_foreign_xml(const std::string& xml) {
     return root && std::string(root.name()) != "wiidisc";
 }
 
+bool inline_memory_only(const Package& package) {
+    if (!package.networks.empty() || package.patches.empty()) return false;
+    for (const auto& entry : package.patches) {
+        const Patch& patch = entry.second;
+        if (patch.memory.empty() || !patch.files.empty() || !patch.folders.empty() ||
+            !patch.savegames.empty() || !patch.dlc.empty() || !patch.shifts.empty())
+            return false;
+        for (const MemoryPatch& memory : patch.memory) {
+            if (!memory.valuefile.empty() || memory.value.empty()) return false;
+        }
+    }
+    return true;
+}
+
 bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
     // Anything after the last '>' (NUL padding, a stray line) is not
     // XML; Riivolution cuts it off too. The copy is as big as the pack's

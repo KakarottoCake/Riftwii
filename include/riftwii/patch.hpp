@@ -205,6 +205,10 @@ constexpr std::size_t kMaxPackageXml = 1048576;
 // the root when the XML names none.
 bool parse_package(const std::string& xml, Package& output, std::string& error,
                    const std::string& folder = "/riivolution");
+
+// True only when all choices use memory values stored in the XML itself.
+// The loader can keep this package in RAM while d2x owns the SD card.
+bool inline_memory_only(const Package& package);
 // The same from a stream, read up to kMaxPackageXml. Host only
 // (src/patching/patchstream.cpp): the Wii build has no streams.
 bool read_package(std::istream& input, Package& output, std::string& error,

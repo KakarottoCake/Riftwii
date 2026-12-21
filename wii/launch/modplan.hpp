@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +32,7 @@ struct CompiledMod {
     DiscIdentity source_identity;
     bool has_source_identity = false;
     std::vector<std::string> xml_paths;
+    bool inline_memory_pack = false;  // one local XML with no external inputs
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,
     // which have no sectors of their own.
@@ -64,7 +66,8 @@ using PackageSelection = PackageChoices;
 // packages that touch a file an earlier one patched apply on top of its
 // result, as later patches inside one package do.
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
-                      const OpenedPartition& partition, CompiledMod& out, std::string& error);
+                      const OpenedPartition& partition, CompiledMod& out, std::string& error,
+                      std::unique_ptr<Package> cached = nullptr);
 
 // Whether the chosen packs only replace the game's executable with a
 // Homebrew Channel app on the SD card (a <file disc="main.dol"> whose
@@ -75,7 +78,10 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
 // IOS reload. `app` gets its sd: path; a save redirect in the same choice
 // cannot apply to it and is named in `dropped`. Other files, folders or
 // memory patches, packs on the USB drive or from a PC: no.
+// When requested, keep one local memory-only pack for compilation before
+// d2x takes the SD card. No extra read is needed to classify it.
 bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const std::string& game_id,
-                           std::string& app, std::string& dropped);
+                           std::string& app, std::string& dropped,
+                           std::unique_ptr<Package>* inline_pack = nullptr);
 
 }  // namespace riftwii::wii

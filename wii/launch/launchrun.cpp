@@ -194,9 +194,10 @@ bool SetCtgpDefaults(const std::string& given_app, bool virtual_disc, std::strin
 // compile's table can only be checked after the probe that turns d2x's
 // emulation on.
 bool packages_need_sd(const std::vector<PackageChoices>& packages) {
-    std::vector<std::string> xml_paths;
-    for (const PackageChoices& p : packages) xml_paths.push_back(p.xml_sd_path);
-    return packs_need_sd(xml_paths);
+    for (const PackageChoices& p : packages) {
+        if (!riftwii::is_usb_path(p.xml_sd_path)) return true;
+    }
+    return false;
 }
 
 bool any_on_usb(const std::vector<PackageChoices>& packages) {
@@ -593,7 +594,8 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
                   (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     // A <dlc> folder is always read from the SD card, at the launch and by
     // the runtime while the game runs.
-    s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
+    s.sd_after_probe = (!mod.inline_memory_pack && packs_need_sd(mod.xml_paths)) ||
+                       entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
                        !CurrentLaunchExtras().code_builds.empty();
     if (!s.ensure_probe(error)) return false;
     if (mod.has_source_identity && !same_disc_identity(mod.source_identity, s.probe.header.identity())) {
@@ -667,6 +669,10 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     DiscLightActivity discLight;
     // A GameCube game: RiftWii's own loader, its packs served past the image.
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), packages, error);
+    std::unique_ptr<Package> cached;
+    const bool can_cache = packages.size() == 1 && source.kind != LaunchSource::Kind::Disc &&
+                           source.game.format != UsbImageFormat::Rvz && save_mode != "nand" &&
+                           CurrentLaunchExtras().code_builds.empty();
     {
         // A pack that only swaps the game's executable for a Homebrew
         // Channel app (CTGP Revolution 1.03's channel): the app is started
@@ -677,7 +683,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
         // set up to serve that game as the disc (the reload into the cIOS
         // ends the hardware access; the app runs under the cIOS).
         std::string app, dropped;
-        bool stand_in = homebrew_app_stand_in(packages, game_id, app, dropped);
+        bool stand_in = homebrew_app_stand_in(packages, game_id, app, dropped, can_cache ? &cached : nullptr);
         if (!stand_in && game_id.compare(0, 3, "RMC") == 0 && ctgpr_pack_chosen(packages)) {
             // With the channel's boot.dol missing homebrew_app_stand_in does
             // not see CTGP-R's swap at all. The native launch does not read
@@ -840,10 +846,14 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (!FindSharedSaves(save_mode, game_id, shared_nand, error)) return false;
     SetOwnSaves(s, save_mode, game_id, shared_nand);
     s.sd_in_use = !packages.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
-    s.sd_after_probe = packages_need_sd(packages) || !CurrentLaunchExtras().code_builds.empty();
+    // Trilogy starts a second executable, losing the first one's save hooks.
+    // Let d2x keep the SD save across that switch when the XML is the only
+    // input. Compile the exact package checked here without reopening the card.
+    s.sd_after_probe = !CurrentLaunchExtras().code_builds.empty() || (!cached && packages_need_sd(packages));
+    if (cached) logf("Mods: the memory patches are loaded. The pack needs no further SD reads.\n");
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
-    if (!compile_packages(packages, s.probe, s.partition, mod, error)) return false;
+    if (!compile_packages(packages, s.probe, s.partition, mod, error, std::move(cached))) return false;
     LogCompileNotes(mod);
     if (!mod.missing_inputs.empty()) {
         if (confirm_missing) {
