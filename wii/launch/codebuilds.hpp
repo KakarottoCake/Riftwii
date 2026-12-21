@@ -38,7 +38,14 @@ struct CodeBuildFile {
 
 // `complete`, when given: false when a virtual SD card could not be mounted
 // and looked in, so a later look may find more.
+// The builds inside a virtual SD card on the SD card are remembered
+// (sd:/riftwii/vsdbuilds.txt) while the image's files keep their size and
+// time, so a start mounts only the images that changed.
 std::vector<CodeBuildFile> ListCodeBuilds(bool* complete = nullptr);
+
+// The next ListCodeBuilds looks in every virtual SD card again, whatever it
+// remembers (Settings > Drives > Look for games again, Home's rescan).
+void RelistVsdCodeBuilds();
 
 // The picks: `gct` (a full sd:/ path) for `game_id`, and the key it shows
 // under; forgetting takes a picked build's key.

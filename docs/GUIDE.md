@@ -953,9 +953,10 @@ changes at once.
 - **Games on a USB drive** (Settings > Drives > Games on a USB drive):
   *Don't look* doesn't look for a USB drive at all, for a Wii that keeps
   everything on the SD card. RiftWii starts sooner: it no longer waits up
-  to 10 seconds for a drive that isn't there, and the GameCube adapter and
-  USB controllers answer that much sooner. Nothing on a USB drive is used
-  (games, packs or music) until it is set back to *Look for them*.
+  to 10 seconds for a drive that isn't there, the GameCube adapter answers
+  as Home opens, not once the games are read, and USB controllers answer
+  sooner too. Nothing on a USB drive is used (games, packs or music) until
+  it is set back to *Look for them*.
 - **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
@@ -1047,6 +1048,13 @@ in the Channels view. Those USB Loader GX keeps in an emulated NAND on
 the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
+
+Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
+Home. For a channel GameTDB's title list does not name, RiftWii reads its
+program to tell, and keeps the answer in `sd:/riftwii/channelchecks.txt`
+so the next start does not read it again while the channel is the same.
+**Settings > Drives > Look for games again** checks every unlisted
+channel afresh.
 
 A channel game has a page like any game: **Play**, **Cheats**,
 **Options** (the picture, language and the other game settings),
@@ -1719,6 +1727,14 @@ with big clusters), or when you'd rather keep the build on the USB drive.
    its image's name, like **Project+ (in pm.raw)**. Turn one on and press
    Start. The game gets one SD card, so turning on a build in one image
    turns off the builds in the others (and the ones on the SD card).
+
+RiftWii remembers which builds are in each image on the SD card
+(`riftwii/vsdbuilds.txt`), so it only opens an image again at start-up
+once the image's file has changed: its size or the time it was last
+written. Copying a new image over the old one counts as a change unless
+the copy keeps both the same. If you change what's inside an image some
+other way and a build doesn't show up, use **Settings > Drives > Look
+for games again**, which opens every image.
 
 RiftWii can make the image for you, from a build already on the SD card,
 with no PC: on the game's **Mods** page, pick **Make an SD image...**
@@ -2408,8 +2424,9 @@ launch's `boot.log`, `crash.txt` and `gamecrash.txt`, `settings.txt`, the last g
 choices and the XMLs of the packs it had on, the list of files in
 `sd:/riivolution` and `sd:/riftwii`, and which console, System Menu,
 IOS and cIOS slots, and controllers this is. It is sent to
-[dpaste.com](https://dpaste.com), or to [paste.rs](https://paste.rs)
-when dpaste.com can't be reached, and RiftWii shows its link and a QR code
+[dpaste.com](https://dpaste.com), or to [mclo.gs](https://mclo.gs) or
+[paste.c-net.org](https://paste.c-net.org) when that fails, and RiftWii
+shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.

@@ -154,6 +154,10 @@ Two scripts on the card drive a run without hands on a controller:
   `netshare <address> <path> [cios]` picks an RVZ on a share as the game
   (then `launch`), and the line is logged without its address. See
   [NETSHARES.md](NETSHARES.md) for server setup and limits.
+  `pastetest` sends one line of made-up text to each problem-report paste
+  site (dpaste.com, mclo.gs, paste.c-net.org) through the Wii's own TLS and
+  HTTP code and logs each site's answer, so a site that changed or stopped
+  taking uploads shows up without sending anyone's report.
   The driver is in the test build only:
   `make -f Makefile.wii TEST=1` (the DOL is `riftwii.dol` again, so keep a
   copy of the release one). A release build leaves `wii/launch/autorun.cpp`

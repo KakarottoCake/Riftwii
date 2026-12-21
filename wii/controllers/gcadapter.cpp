@@ -12,6 +12,7 @@
 #include <ogc/usb.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -112,6 +113,7 @@ unsigned g_op_count = 0;
 bool g_menu_started = false;   // the menu started the driver (not the test page)
 bool g_menu_ended = false;
 bool g_menu_allowed = false;  // GcAdapterMenuAllowStart
+std::atomic<bool> g_menu_looked{false};  // GcAdapterMenuLooked
 bool g_menu_failed = false;    // it would not start: not tried again
 bool g_menu_said_off = false;
 GcAdapterView g_menu_view;
@@ -453,6 +455,31 @@ void ResetShared() {
     g_config_changes = 0;
 }
 
+// The start's USB work is over: a device list has come back (and
+// /dev/usb/ven's too, when wired Xbox 360 pads are looked for), and the
+// adapter and each mapped USB pad, Xbox ones included, have their reports
+// flowing, or have given up for now. Until then the driver is still
+// opening devices (v5 settles a newly listed adapter first,
+// GCAD_SETTLE_MS), and the menu's first drive scan waits
+// (GcAdapterMenuLooked). A list that never comes back leaves it to the
+// menu's time limit.
+bool StartSettled() {
+    if (g_state == nullptr) return true;
+    const auto done = [](const gcad& g) {
+        return g.link == GCAD_LINK_POLL || g.link == GCAD_LINK_FAILED || g.link == GCAD_LINK_BUSY;
+    };
+    u32 level;
+    _CPU_ISR_Disable(level);
+    bool settled = g_state->changes != 0 && (g_state->ven_list == nullptr || g_state->ven_list->changes != 0) &&
+                   (g_state->dev_id == GCAD_NO_DEVICE ? g_state->link == GCAD_LINK_NONE : done(*g_state));
+    for (unsigned i = 0; settled && g_state->peers != nullptr && i < GCAD_HID_PADS; ++i) {
+        const gcad& pad = g_state->peers[i];
+        if (pad.mapping && pad.dev_id != GCAD_NO_DEVICE && !done(pad)) settled = false;
+    }
+    _CPU_ISR_Restore(level);
+    return settled;
+}
+
 // Why the menu leaves the adapter alone, or nullptr.
 const char* MenuOff() {
     if (Settings().gc_adapter == "off" && Settings().usb_input != "on") return "USB controllers are off";
@@ -649,6 +676,15 @@ void GcAdapterMenuPads(GcAdapterView& out) {
         const u64 now = gettime();
         if (g_menu_failed || (g_menu_checked != 0 && diff_msec(g_menu_checked, now) < 2000)) return;
         g_menu_checked = now;
+        // Set on every way out of this look but a start, whose USB work goes
+        // on over the next frames (StartSettled, below): the drive scan
+        // waiting for the look then starts after all of it.
+        struct LookOver {
+            bool started = false;
+            ~LookOver() {
+                if (!started) g_menu_looked = true;
+            }
+        } look_over;
         if (const char* off = MenuOff()) {
             if (!g_menu_said_off) logf("GameCube adapter: not used in the menu: %s\n", off);
             g_menu_said_off = true;
@@ -673,10 +709,12 @@ void GcAdapterMenuPads(GcAdapterView& out) {
             return;
         }
         g_menu_started = true;
+        look_over.started = true;
     }
     GcAdapterPoll(out);
     g_menu_view = out;
     g_menu_view_set = true;
+    if (g_menu_started && !g_menu_looked && StartSettled()) g_menu_looked = true;
 }
 
 bool GcAdapterMenuLastView(GcAdapterView& out) {
@@ -686,6 +724,10 @@ bool GcAdapterMenuLastView(GcAdapterView& out) {
 
 void GcAdapterMenuAllowStart() {
     g_menu_allowed = true;
+}
+
+bool GcAdapterMenuLooked() {
+    return g_menu_looked || g_menu_ended;
 }
 
 bool GcAdapterMenuSawNone() {

@@ -336,5 +336,40 @@ class OwnIconTests(unittest.TestCase):
             app_list.own_icon(str(self.manifest), "x.json")
 
 
+def release(tag, published="2026-12-01T10:00:00Z", updated=None, draft=False, prerelease=False):
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "published_at": published,
+            "assets": [{"name": "app.zip", "updated_at": updated or published}]}
+
+
+class PickRelease(unittest.TestCase):
+    def test_newest_full_release(self):
+        listing = [release("v2"), release("v1")]
+        self.assertEqual(app_list.pick_release(listing, False)["tag_name"], "v2")
+
+    def test_a_release_called_latest_is_skipped(self):
+        # Mini vMac Wii (2026-12): "latest", marked Latest on GitHub and
+        # rebuilt under the same tag, listed before v1.1.0.
+        listing = [release("latest"), release("v1.1.0")]
+        self.assertEqual(app_list.pick_release(listing, False)["tag_name"], "v1.1.0")
+        for tag in ("Nightly", "continuous", "dev"):
+            self.assertTrue(app_list.moving_release(release(tag)), tag)
+        for tag in ("v1.0", "Update4", "alpha0.807", "20261217"):
+            self.assertFalse(app_list.moving_release(release(tag)), tag)
+
+    def test_drafts_and_prereleases(self):
+        listing = [release("v4", draft=True), release("v3-nightly.5", prerelease=True), release("v2")]
+        self.assertEqual(app_list.pick_release(listing, False)["tag_name"], "v2")
+        self.assertEqual(app_list.pick_release(listing, True)["tag_name"], "v3-nightly.5")
+
+    def test_an_app_never_goes_back(self):
+        listing = [release("latest"), release("v2", prerelease=True), release("v1"), release("v0")]
+        self.assertEqual(app_list.pick_release(listing, False, "v1")["tag_name"], "v1")
+        self.assertEqual(app_list.pick_release(listing, False, "v0")["tag_name"], "v1")
+        # Already on a moving release (pinned before this rule): stays there.
+        self.assertEqual(app_list.pick_release(listing, False, "latest")["tag_name"], "latest")
+
+    def test_nothing_to_pin(self):
+        self.assertIsNone(app_list.pick_release([release("latest"), release("nightly")], True))
+
 if __name__ == "__main__":
     unittest.main()

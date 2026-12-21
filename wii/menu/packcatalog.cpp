@@ -64,7 +64,8 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     if (index) *index = PackIndex{};
     // Home's index admits 256 files; the game's option browser uses the
     // first 150. Preserve that difference when handing the snapshot over.
-    catalog.files = ListPackFiles(256, catalog.limited, true, earlier ? &earlier->files : nullptr);
+    catalog.files =
+        ListPackFiles(256, catalog.limited, true, earlier ? &earlier->files : nullptr, &catalog.network_xmls);
     // Code builds are on the SD card and in virtual SD cards, which can be on
     // the card or a USB drive. Listing them walks the card's top folders and
     // mounts each virtual SD card in turn: about 0.33 s on a vWii with four

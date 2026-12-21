@@ -33,6 +33,7 @@ bool earlier_catalog_was_the_cards = true;
 bool fail_worker = false;
 bool worker_finished = false;
 bool play_during_usb_scan = false;
+bool adapter_looked = false;  // the menu's wait (SetDriveScanWait)
 int usb_limit_depth = 0;
 std::uint64_t listing_milliseconds = 0;
 int wads_listed = 0;
@@ -179,10 +180,13 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, bool (*stop)()) 
 }
 std::string wad_nand_folder(const SharedNandLookup&) { return "sd:/nands/01"; }
 
-std::string RefreshNetworkPacks(const std::function<void(const char*)>&) {
+std::string RefreshNetworkPacks(const std::function<void(const char*)>&,
+                                const std::vector<NetworkXmlFolder>* known) {
     // The SD part is published while the USB part is still being read.
     EXPECT(!DriveScanDone());
     EXPECT(!DriveScanFinished());
+    // The card's pack folders, read whole for its part, are not read again.
+    EXPECT(known != nullptr);
     // A server's XML may live in the custom USB pack folder. The drive
     // must already be mounted when its network settings are read.
     EXPECT(usb_reads == sd_reads);
@@ -316,5 +320,31 @@ int main() {
     EXPECT(part.package_catalog.ready);
     EXPECT(part.package_catalog.files.size() == 2);
     EXPECT(usb_limit_depth == 0);
+
+    // The menu's wait (the adapter's first look, with no USB drive to
+    // read) holds the worker as a background download does, and only the
+    // worker: the request has already hidden the old parts.
+    const int starts_before_wait = worker_starts;
+    SetDriveScanWait([] { return adapter_looked; });
+    RequestDriveScan();
+    for (int frame = 0; frame < 3; ++frame) StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait);
+    EXPECT(!DriveScanDone());
+    EXPECT(!TakeSdScan(part));
+    adapter_looked = true;
+    StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait + 1);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part));
+    // Cleared, a scan starts at once again.
+    adapter_looked = false;
+    SetDriveScanWait(nullptr);
+    RequestDriveScan();
+    StartDriveScan();
+    EXPECT(worker_starts == starts_before_wait + 2);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part));
     return failures == 0 ? 0 : 1;
 }

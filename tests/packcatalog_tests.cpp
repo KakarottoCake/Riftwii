@@ -32,8 +32,10 @@ namespace riftwii::wii {
 void logf(const char*, ...) {}
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
-                                    const std::vector<PackFile>* earlier) {
+                                    const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
     expect(limit == 256 && keep_text, "Home's full index is retained with its already-read text");
+    expect(network != nullptr, "the folders read whole are kept for the network packs refresh");
+    if (network) network->push_back({"sd:/riivolution", {"server.xml"}});
     earlier_files_given = earlier;
     ++enumerations;
     limited = false;
@@ -178,6 +180,9 @@ int main() {
     PackageCatalog card = ReadPackageCatalog(&card_index);
     expect(earlier_files_given == nullptr, "a look's first catalog has no earlier one to take from");
     expect(card.packages.size() == 5, "the card's catalog lists every pack");
+    expect(card.network_xmls.size() == 1 && card.network_xmls[0].folder == "sd:/riivolution" &&
+               card.network_xmls[0].names == std::vector<std::string>{"server.xml"},
+           "the catalog keeps the folders the listing read whole, with their XMLs that name a server");
     for (CatalogPackage& package : card.packages) package.summary.detail = "taken over";
     files[1].text = xmls[0];              // the file changed since
     files[2].file = "apps/renamed.xml";   // the same path under another name
