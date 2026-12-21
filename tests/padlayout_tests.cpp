@@ -590,6 +590,11 @@ void TestGestureFile() {
     EXPECT_TRUE(g.loop);
     EXPECT_EQ(g.moments(), 2u);
     std::vector<std::int16_t> c;
+    // A gesture with no file (an empty one, which load_gestures keeps in its
+    // place) converts to nothing, not a failure that would drop the others
+    // (CodeRabbit CLI).
+    EXPECT_TRUE(riftwii::gc_gesture_counts(riftwii::GcGesture(), c));
+    EXPECT_TRUE(c.empty());
     EXPECT_TRUE(riftwii::gc_gesture_counts(g, c));
     EXPECT_EQ(c.size(), 6u);
     if (c.size() == 6) {
