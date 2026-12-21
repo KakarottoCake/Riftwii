@@ -13,7 +13,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <strings.h>
 
 #include "i18n.hpp"
 #include "log.hpp"
@@ -527,9 +526,6 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
     for (int i = 0; i < 4; ++i) out.rng_addrs[i] = cfg.rng_addrs[i];
     out.fault_type = cfg.fault_type;
     out.fault_frame = cfg.fault_frame;
-    out.loss_mod = cfg.loss_mod;
-    out.outage_frame = cfg.outage_frame;
-    out.outage_frames = cfg.outage_frames;
     out.seat_note = "Watching only. All Wii Remotes are turned off.";
     out.seat_note_tr = tr("Watching only. All Wii Remotes are turned off.");
 
@@ -933,9 +929,6 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     for (int i = 0; i < 4; ++i) out.rng_addrs[i] = cfg.rng_addrs[i];
     out.fault_type = cfg.fault_type;
     out.fault_frame = cfg.fault_frame;
-    out.loss_mod = cfg.loss_mod;
-    out.outage_frame = cfg.outage_frame;
-    out.outage_frames = cfg.outage_frames;
 
     wnet_seat_map map{};
     wnet_seat_map_init(&map, out.role, out.total_players, out.local_count, out.local_start);
@@ -1467,39 +1460,6 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
-// Files streamed at the sound and video hardware's pace: music (.brstm) and
-// movies (Mobiclip .mo, THP). Their reads are left out of the shared read
-// count, so each console reads them as its own playback needs. Kirby's
-// Return to Dream Land's opening movie counted otherwise: the host read it
-// one held read every two seconds while the guest's player never started.
-static bool is_wiinet_stream_file(const std::string& name) {
-    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp"};
-    for (const char* suffix : kSuffixes) {
-        const std::size_t length = std::strlen(suffix);
-        if (name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0) return true;
-    }
-    return false;
-}
-
-// The same bounded pass sizes the reservation and fills it after placement.
-static unsigned music_spans(const Fst& fst, wnet_music_span* spans) {
-    unsigned count = 0;
-    for (const FstEntry& file : fst.entries()) {
-        if (file.is_directory || !is_wiinet_stream_file(file.name)) continue;
-        if (!file.size || file.size > UINT32_MAX - 31u || (file.offset & 3u) || file.offset / 4 > UINT32_MAX) continue;
-        if (count == RT_WNET_MUSIC_SPANS) {
-            if (spans) logf("Wii netplay: the remaining music and movie files will wait with game loads because the list is full.\n");
-            break;
-        }
-        if (spans) {
-            spans[count].start_word = static_cast<std::uint32_t>(file.offset / 4);
-            spans[count].bytes = (file.size + 31u) & ~31u;
-        }
-        ++count;
-    }
-    return count;
-}
-
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const WiinetIos& original,
@@ -1568,6 +1528,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
     out.kpad_unified = unified.status_bytes >= 56 ? unified.address : 0;
+    // Only where nothing sleeps until the answer comes: the game thread must
+    // get to its next update to hear it.
+    out.wpad_info = find_wpad_get_info_async_later(text, find_wpad_connect_later(text).table);
     out.wpad_motor = find_wpad_control_motor(text).address;
     if (out.wpad_motor == 0) {
         logf("Wii netplay: the game's rumble call (WPADControlMotor) was not found, so a guest's Wii Remote may "
@@ -1633,7 +1596,17 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
              "every console.\n", out.load_done);
 
     out.code_bytes = align_up(h.size);
-    out.state_bytes = align_up(sizeof(rt_wnet_state) + music_spans(fst, nullptr) * sizeof(wnet_music_span));
+    // Music and movie reads are left out of the shared read count, so each
+    // console reads them as its own playback needs. Kirby's Return to Dream
+    // Land's opening movie counted otherwise: the host read it one held read
+    // every two seconds while the guest's player never started. In Mario
+    // Party 9 a menu song that waited kept the disc busy, and the game's
+    // own files got a turn only every four seconds or so.
+    bool streams_full = false;
+    const std::vector<WiinetStreamSpan> streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full);
+    if (streams_full)
+        logf("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
+    out.state_bytes = align_up(sizeof(rt_wnet_state) + streams.size() * sizeof(wnet_music_span));
     const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
     const std::uint32_t arena2_end =
         placement.arena2_hi != 0 ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
@@ -1710,12 +1683,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (ctx->rng_addrs[0] == 0u && wsyms.rng_seed != 0u) ctx->rng_addrs[0] = wsyms.rng_seed;
     ctx->fault_type = session.fault_type;
     ctx->fault_frame = session.fault_frame;
-    ctx->loss_mod = session.loss_mod;
-    ctx->outage_frame = session.outage_frame;
-    ctx->outage_frames = session.outage_frames;
     ctx->complete_net = out.code_base + h.complete_net;
     ctx->complete_di = out.code_base + h.complete_di;
-    ctx->complete_speaker = out.code_base + h.complete_speaker;
 
     const KpadConnect connect = find_kpad_connect(text, kpad.address);
     if (connect.address != 0) {
@@ -1756,9 +1725,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
     prepared->music = reinterpret_cast<wnet_music_span*>(prepared + 1);
-    prepared->music_count = music_spans(fst, prepared->music);
-    logf("Wii netplay: %u music and movie files can play without waiting for the other console.\n",
-         prepared->music_count);
+    for (std::size_t i = 0; i < streams.size(); ++i) {
+        prepared->music[i].start_word = streams[i].start_word;
+        prepared->music[i].bytes = streams[i].bytes;
+    }
+    prepared->music_count = streams.size();
+    logf("Wii netplay: music and movies play without waiting for the other console (%u places on the disc).\n",
+         static_cast<unsigned>(prepared->music_count));
     prepared->fixed_delay = session.fixed_delay;
     prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
     const auto open = original.open ? original.open : api.sync[kIpcOpen];
@@ -1837,6 +1810,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.return_to_menu, h.hook_leave, h.replay_leave, h.continue_leave, "OSReturnToMenu", false, false,
          false, false, false, 0, 1},
         {hook.scene_poll, h.hook_scene, h.replay_scene, h.continue_scene, "scene load poll", false, false,
+         false, false, false, 0, 1},
+        {hook.wpad_info, h.hook_info, h.replay_info, h.continue_info, "WPADGetInfoAsync", false, false,
          false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
@@ -2016,6 +1991,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             logf("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
     }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
+    for (const Site& s : sites) {
+        if (s.branch && s.replay == h.replay_info)
+            logf("Wii netplay: WPADGetInfoAsync at 0x%08x answers for every player's Wii Remote.\n", s.function);
+    }
     if (hook.wpad_motor != 0) {
         bool motor_hooked = false;
         for (const Site& s : sites) {

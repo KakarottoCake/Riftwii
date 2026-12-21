@@ -7,4 +7,4 @@
 #pragma once
 
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58 /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 192
+#define RT_WNET_CONTEXT_BYTES 156

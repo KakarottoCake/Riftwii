@@ -29,7 +29,7 @@ typedef int32_t (*wnet_ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count,
 typedef int32_t (*wnet_ioctl_fn)(int32_t fd, uint32_t ioctl, const void* in, uint32_t in_bytes, void* out,
                                  uint32_t out_bytes);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
-typedef void (*wnet_speaker_cb_fn)(int32_t chan, int32_t result);
+typedef void (*wnet_remote_cb_fn)(int32_t chan, int32_t result);
 
 /* Entry trampolines in wnet_entry.S. */
 int32_t wnet_replay_kpad(int32_t chan, void* status, uint32_t count, int32_t* err, uint32_t takes_error);
@@ -44,13 +44,14 @@ void wnet_replay_motor(int32_t chan, uint32_t command);
 void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command);
 int32_t wnet_replay_spkctrl(int32_t chan, uint32_t command, uint32_t cb);
 int32_t wnet_on_speaker_control(struct rt_wnet_context* c, int32_t chan, uint32_t command, uint32_t cb);
-void wnet_on_speaker_done(struct rt_wnet_context* c, int32_t phys, int32_t result);
 int32_t wnet_replay_sendstream(int32_t chan, const void* buf, uint32_t len);
 int32_t wnet_on_send_stream(struct rt_wnet_context* c, int32_t chan, const void* buf, uint32_t len);
 int32_t wnet_replay_canstream(int32_t chan);
 int32_t wnet_on_can_stream(struct rt_wnet_context* c, int32_t chan);
 int32_t wnet_replay_spkenabled(int32_t chan);
 int32_t wnet_on_speaker_enabled(struct rt_wnet_context* c, int32_t chan);
+int32_t wnet_replay_info(int32_t chan, uint8_t* info, uint32_t callback);
+int32_t wnet_on_info(struct rt_wnet_context* c, int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
@@ -177,24 +178,11 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     return wnet_wait_net_done(st) ? st->net_res : -1000;
 }
 
-static int wnet_in_outage(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
-    if (c->outage_frames == 0u) return 0;
-    if (st->outage_start_tb == 0u) {
-        if (frame < c->outage_frame) return 0;
-        st->outage_start_tb = wnet_tb();
-        if (st->outage_start_tb == 0u) st->outage_start_tb = 1u;
-    }
-    return (uint32_t)(wnet_tb() - st->outage_start_tb) < (c->outage_frames * c->ticks_per_frame);
-}
-
-static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len, uint32_t frame,
+static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len,
                              unsigned link) {
     struct wnet_endpoint* destination = &st->endpoints[link];
     uint32_t i;
     if (len == 0u || len > WNET_MAX_PACKET_BYTES) return;
-    if (wnet_in_outage(c, st, frame)) return;
-    ++st->total_tx_attempts;
-    if (c->loss_mod != 0u && (st->total_tx_attempts % c->loss_mod) == 0u) return;
     len = net_seal(&destination->link, st->tx_buf, len, sizeof(st->tx_buf));
     if (!len) return;
 
@@ -263,10 +251,9 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, index, &rx.ckpt);
 }
 
-static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, int retry) {
+static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, int retry) {
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     uint32_t n;
-    if (wnet_in_outage(c, st, frame)) return;
     for (n = 0u; n < 8u && !st->stopped; ++n) {
         int32_t res;
         /* A timeout ends our wait, not IOS's ownership of the vectors
@@ -364,13 +351,13 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
     st->has_last_local_ckpt = 1u;
 }
 
-static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame,
+static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st,
                                     const struct wnet_ckpt* ckpt, int stop_flag) {
     for (unsigned peer = 0; peer < st->sync.peer_count; ++peer) {
         if (!wnet_wait_net_done(st)) return;
         const size_t bytes = wnet_encode_packet_peer(&st->sync, peer, st->tx_buf, WNET_MAX_PACKET_BYTES,
                                                      ckpt, stop_flag);
-        wnet_udp_send_to(c, st, bytes, frame, peer);
+        wnet_udp_send_to(c, st, bytes, peer);
     }
 }
 
@@ -495,15 +482,16 @@ static void wnet_native_slot(uint32_t slot, uint32_t* saved, uint32_t drop, uint
     }
 }
 
-/* A guest's physical Remote fires WPAD callbacks on its own channel number,
- * while the game's channel of that number is a remote seat (or another local
- * seat). Mute those native callbacks and remember the game's handlers so
- * netplay can drive every guest seat from the shared input alone. When
- * play ends, give the physical channels back their handlers. */
+/* A physical Remote fires WPAD callbacks on its own channel number, while
+ * the same console's game channel can belong to another seat. Mute every
+ * console's native callbacks and remember the game's handlers so netplay can
+ * drive all seats from the agreed input at the frame gate (a host's native
+ * callback arrived at a different update than the guest's synthetic one and
+ * Mario Party 9 split on the remote-reset dialog). When play ends, give the
+ * physical channels back their handlers. */
 static void wnet_route_native(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     const uint32_t drop = wnet_native_drop_addr();
     uint32_t chan;
-    if (c->local_start == 0u) return;
     for (chan = 0u; chan < c->local_count && chan < WNET_MAX_SEATS; ++chan) {
         uint32_t slot;
         if (c->kpad_connect != 0u) {
@@ -525,7 +513,7 @@ static void wnet_route_native(const struct rt_wnet_context* c, struct rt_wnet_st
 
 static uint32_t wnet_connect_cb(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t seat) {
     uint32_t block;
-    if (c->local_start != 0u && seat < c->local_count) return st->native_connect_cb[seat];
+    if (seat < c->local_count) return st->native_connect_cb[seat];
     if (c->kpad_connect != 0u)
         return *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
     if (c->extension_table == 0u) return 0u;
@@ -537,19 +525,41 @@ static uint32_t wnet_connect_cb(const struct rt_wnet_context* c, const struct rt
 static uint32_t wnet_extension_cb(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t seat) {
     uint32_t block;
     if (c->extension_table == 0u) return 0u;
-    if (c->local_start != 0u && seat < c->local_count) return st->native_ext_cb[seat];
+    if (seat < c->local_count) return st->native_ext_cb[seat];
     block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
     if (!wnet_in_ram(block)) return 0u;
     return *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset);
+}
+
+/* Answer what the game asked of a player's Remote (wnet_on_info,
+ * wnet_on_speaker_control), the same on every console, or say that the
+ * Remote has gone. The SDK calls these from an interrupt, so games expect
+ * nothing to run in between. */
+static void wnet_answer(uint32_t* slot, uint32_t seat, int32_t result) {
+    const uint32_t callback = *slot;
+    *slot = 0u; /* first, as the callback may ask again */
+    if (callback != 0u) ((wnet_remote_cb_fn)(uintptr_t)callback)((int32_t)seat, result);
+}
+
+static void wnet_answer_remotes(struct rt_wnet_state* st) {
+    const uint32_t msr = wnet_irq_off();
+    uint32_t seat;
+    for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) {
+        const int32_t result = st->cur_slot.seats[seat].dev_type == WNET_DEV_NONE ? -1 : 0;
+        wnet_answer(&st->info_cb[seat], seat, result);
+        if (st->stopped || wnet_speaker_due(st->cur_frame, st->connected_at[seat]))
+            wnet_answer(&st->speaker_cb[seat], seat, result);
+    }
+    wnet_irq_restore(msr);
 }
 
 /* Tell the game about seat connections and attachments. Some games register
  * their extension handler only after connection, and Galaxy 2 waits for that
  * handler even when both the probe and the sample report a Nunchuk; the first
  * Galaxy also checks them again minutes later and shows an error when player
- * one's Remote and Nunchuk do not match the other console's. A host's local
- * seats get their own WPAD events; a guest's do not reach the game (muted
- * above), so netplay announces every guest seat and every remote seat here. */
+ * one's Remote and Nunchuk do not match the other console's. All native
+ * callbacks are muted above, so netplay announces every seat on every
+ * console from the same agreed slot. */
 static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     typedef void (*notify_fn)(int32_t, int32_t);
     uint32_t seat;
@@ -558,7 +568,6 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
         const uint8_t device = st->cur_slot.seats[seat].dev_type;
         const uint8_t kind = (uint8_t)(device + 1u); /* zero means disconnected */
         uint32_t callback;
-        if (c->local_start == 0u && seat < c->local_count) continue;
         if (st->announced[seat] == kind) continue;
         if ((!kind || !st->announced[seat]) && (c->kpad_connect || c->extension_table)) {
             callback = wnet_connect_cb(c, st, seat);
@@ -568,6 +577,7 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
              * take the game's new handlers before announcing the extension. */
             wnet_route_native(c, st);
             st->announced[seat] = kind ? WNET_DEV_CORE + 1u : 0u;
+            st->connected_at[seat] = (uint8_t)st->cur_frame;
         }
         if (kind && c->extension_table && (device != WNET_DEV_CORE || st->announced[seat] > 1u)) {
             callback = wnet_extension_cb(c, st, seat);
@@ -603,13 +613,13 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
         ck = stop_flag ? 0 : wnet_watch_checkpoint(st, w->ack_frame);
         n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, WNET_MAX_PACKET_BYTES, ck, stop_flag);
         if (n > 0u) {
-            wnet_udp_send_to(c, st, n, agreed_frame, st->sync.peer_count + i);
+            wnet_udp_send_to(c, st, n, st->sync.peer_count + i);
             w->last_tx_tb = now_tb;
         }
     }
 }
 
-static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, uint32_t now_tb) {
+static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t now_tb) {
     size_t n;
     if (!wnet_wait_net_done(st) || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
     if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
@@ -618,7 +628,7 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
         /* Do not acknowledge past a checkpoint still needed for replay. */
         const uint32_t next = st->last_ckpt_frame + RT_WNET_CKPT_INTERVAL;
         if (st->sync.remote_recv_frame >= next) wnet_put_be32(st->tx_buf + 4, next - 1u);
-        wnet_udp_send_to(c, st, n, frame, 0);
+        wnet_udp_send_to(c, st, n, 0);
         st->watch_last_ack_tb = now_tb;
     }
 }
@@ -645,12 +655,13 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
     wnet_route_native(context, state);
     wnet_irq_restore(saved);
     wnet_release_di_reads(state, 0xFFFFFFFFu);
+    wnet_answer_remotes(state);
 
     /* Never borrow a suspended gate's packet buffers or enable interrupts
      * inside shutdown. Lost or skipped notices fall back to the timeout. */
     if (!notify || !(saved & RT_WNET_MSR_EE) || !state->net_done) return;
     if (context->role != WNET_ROLE_WATCH) {
-        wnet_send_player_packet(context, state, state->cur_frame, 0, 1);
+        wnet_send_player_packet(context, state, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
     }
     wnet_save_stats(context, state);
@@ -700,7 +711,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 
     if (st->stopped) return;
     /* Include arrivals in this update's relay, not the following one. */
-    wnet_poll_rx(c, st, frame, 0);
+    wnet_poll_rx(c, st, 0);
     if (!is_watch && !st->stopped && wnet_input_due(&st->sync, target)) {
         for (i = 0u; i < WNET_MAX_SEATS; ++i) {
             local_in[i].dev_type = WNET_DEV_NONE;
@@ -712,7 +723,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
                                      (st->local_reads_completed & WNET_READS_MASK) | (st->async_local << 24));
 
         if (wnet_sync_should_send(&st->sync, target, 0)) {
-            wnet_send_player_packet(c, st, frame, report, 0);
+            wnet_send_player_packet(c, st, report, 0);
         }
     }
 
@@ -732,13 +743,13 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         now_tb = wnet_tb();
         if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 4u)) {
             if (is_watch) {
-                wnet_send_watch_ack(c, st, frame, now_tb);
+                wnet_send_watch_ack(c, st, now_tb);
             } else {
-                wnet_send_player_packet(c, st, frame, report, 0);
+                wnet_send_player_packet(c, st, report, 0);
             }
             last_tx_tb = now_tb;
         }
-        wnet_poll_rx(c, st, frame, 1);
+        wnet_poll_rx(c, st, 1);
 
         /* Every seat and checkpoint gates this frame. Traffic from a live
          * guest must never restart the deadline for a missing one. */
@@ -771,13 +782,14 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         if (ready_slot != 0) {
             uint32_t min_reads;
             st->cur_slot = *ready_slot;
+            wnet_answer_remotes(st);
             wnet_notify_seats(c, st);
             min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(st, min_reads);
         }
     }
     if (is_watch) {
-        wnet_send_watch_ack(c, st, frame, wnet_tb());
+        wnet_send_watch_ack(c, st, wnet_tb());
     } else {
         wnet_send_to_watchers(c, st, frame, 0);
     }
@@ -941,44 +953,38 @@ void wnet_on_motor(struct rt_wnet_context* c, int32_t chan, uint32_t command) {
     wnet_replay_motor((int32_t)phys, command);
 }
 
-/* Route Wii Remote speaker calls per seat, matching rumble. A seat played on
- * another console answers just as WPAD does when no Wii Remote is connected
- * on that channel: WPADControlSpeaker invokes cb(seat, -1) synchronously and
- * returns -1; WPADSendStreamData returns -1; WPADCanSendStreamData and
- * WPADIsSpeakerEnabled return 0. For a local seat, WPADControlSpeaker passes
- * our callback wrapper so the game's callback receives the seat back rather
- * than the physical channel. */
-void wnet_on_speaker_done(struct rt_wnet_context* c, int32_t phys, int32_t result) {
-    uint32_t cb;
-    int32_t seat = phys;
-    if (c == 0) return;
-    {
-        const uint32_t msr = wnet_irq_off();
-        cb = wnet_speaker_take(c->speaker_cb, c->speaker_seat, phys, &seat);
-        wnet_irq_restore(msr);
-    }
-    if (cb != 0u) ((wnet_speaker_cb_fn)(uintptr_t)cb)(seat, result);
+/* WPADGetInfoAsync(chan, info, callback): the battery and what is plugged
+ * in. Another console's Remote can't answer here, and Mario Party 9 waits for
+ * every player's before a board. Every seat gets the same answer on every
+ * console, a full battery: a real one that is low would put a message on one
+ * console only. The callback comes at the next update, as games may note that
+ * they wait only once this returns. */
+int32_t wnet_on_info(struct rt_wnet_context* c, int32_t chan, uint8_t* info, uint32_t callback) {
+    struct rt_wnet_state* st = wnet_st(c);
+    if (st == 0 || st->stopped || (uint32_t)chan >= c->total_players) return wnet_replay_info(chan, info, callback);
+    wnet_seat_info(info, st->cur_slot.seats[chan].dev_type, (uint32_t)chan);
+    st->info_cb[chan] = callback;
+    return 0;
 }
 
+/* Route Wii Remote speaker calls per seat, matching rumble: a seat played on
+ * another console sounds nothing here. The game hears the same answer to
+ * WPADControlSpeaker on every console, at the same update (wnet_speaker_due):
+ * Mario Party 9 keeps its "communications interrupted" message up until the
+ * speaker is back on, so the real answer closed it only on the console with
+ * that Remote. */
 int32_t wnet_on_speaker_control(struct rt_wnet_context* c, int32_t chan, uint32_t command, uint32_t cb) {
+    struct rt_wnet_state* st = wnet_st(c);
     uint32_t phys;
-    if ((c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
-        return wnet_replay_spkctrl(chan, command, cb);
-    }
-    phys = wnet_map_seat(c, chan);
-    if (phys == 0xFFu) {
-        if (cb != 0u) ((wnet_speaker_cb_fn)(uintptr_t)cb)(chan, -1);
+    if (st == 0 || st->stopped) return wnet_replay_spkctrl(chan, command, cb);
+    if ((uint32_t)chan >= c->total_players) {
+        if (cb != 0u) ((wnet_remote_cb_fn)(uintptr_t)cb)(chan, -1);
         return -1;
     }
-    if (cb == 0u) {
-        return wnet_replay_spkctrl((int32_t)phys, command, 0u);
-    }
-    {
-        const uint32_t msr = wnet_irq_off();
-        wnet_speaker_save(c->speaker_cb, c->speaker_seat, phys, (uint32_t)chan, cb);
-        wnet_irq_restore(msr);
-    }
-    return wnet_replay_spkctrl((int32_t)phys, command, c->complete_speaker);
+    phys = wnet_map_seat(c, chan);
+    if (phys != 0xFFu) wnet_replay_spkctrl((int32_t)phys, command, 0u);
+    st->speaker_cb[chan] = cb;
+    return 0;
 }
 
 int32_t wnet_on_send_stream(struct rt_wnet_context* c, int32_t chan, const void* buf, uint32_t len) {

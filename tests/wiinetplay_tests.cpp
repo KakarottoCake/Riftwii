@@ -215,18 +215,15 @@ void test_setup_config() {
     assert(parse("role guest\nport 65535"));
     /* A bad number is refused, never wrapped or read as 0 (0 is "off" for the
      * test switches, so the run would pass without its fault). */
-    for (const char* bad : {"batch 256", "batch 257", "batch -1", "batch abc", "loss x", "loss -1", "loss 4294967296",
-                            "loss 99999999999999999999999", "fault x 240", "fault 1 x", "fault 1", "outage x 30",
-                            "outage 8500 3s", "outage 8500", "outage 8500 0",
+    for (const char* bad : {"batch 256", "batch 257", "batch -1", "batch abc", "fault x 240", "fault 1 x", "fault 1",
                             "fault 2 240", "fault 4 240"})
         assert(!parse(std::string("role host\nseats 1\n") + bad) && !error.empty());
     assert(parse("role host\nseats 1\nbatch 0") && config.max_batch == 0);
     assert(parse("role host\nseats 1\nbatch 255") && config.max_batch == 255);
-    assert(parse("role host\nseats 1\nloss 9\nfault 1 240\noutage 8500 30"));
-    assert(config.loss_mod == 9 && config.fault_type == 1 && config.fault_frame == 240);
-    assert(config.outage_frame == 8500 && config.outage_frames == 30);
-    assert(parse("role host\nseats 1\nloss 0\nfault 0\noutage 0"));
-    assert(config.loss_mod == 0 && config.fault_type == 0 && config.outage_frames == 0);
+    assert(parse("role host\nseats 1\nfault 1 240"));
+    assert(config.fault_type == 1 && config.fault_frame == 240);
+    assert(parse("role host\nseats 1\nfault 0"));
+    assert(config.fault_type == 0);
     // Written on Windows: CRLF endings, tabs, a comment, no final newline.
     assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
     assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
@@ -1286,6 +1283,72 @@ void test_music_reads() {
     assert(!wnet_music_read(&state, UINT32_MAX, 32u));
 }
 
+// Mario Party 9 has more songs and movies than the list has room for; its
+// menu song was left out and slowed every load.
+void test_stream_spans() {
+    std::vector<std::uint8_t> bytes;
+    std::string names(1, '\0');
+    const auto word = [&](std::uint32_t value) {
+        for (int shift = 24; shift >= 0; shift -= 8) bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+    };
+    struct File { const char* name; std::uint32_t offset, size; };
+    const File files[] = {
+        {"c.brstm", 0x3000, 0x1000}, {"a.brstm", 0x1000, 0xFF1}, {"data.arc", 0x4000, 0x1000},
+        {"b.BRSTM", 0x2000, 0x1000}, {"d.mo", 0x5000, 0x800},     {"e.thp", 0x9000, 0x20},
+        {"empty.brstm", 0x9800, 0},
+    };
+    const std::uint32_t count = 1 + sizeof(files) / sizeof(files[0]);
+    word(0x01000000u), word(0), word(count);
+    for (const File& file : files) {
+        word(static_cast<std::uint32_t>(names.size())), word(file.offset / 4), word(file.size);
+        names += std::string(file.name) + '\0';
+    }
+    bytes.insert(bytes.end(), names.begin(), names.end());
+    riftwii::Fst fst;
+    std::string error;
+    assert(riftwii::Fst::parse(bytes.data(), bytes.size(), true, fst, error));
+    bool full = true;
+    const auto spans = riftwii::find_wiinet_streams(fst, 8, full);
+    assert(!full && spans.size() == 3);
+    assert(spans[0].start_word == 0x1000 / 4 && spans[0].bytes == 0x3000);
+    assert(spans[1].start_word == 0x5000 / 4 && spans[1].bytes == 0x800);
+    assert(spans[2].start_word == 0x9000 / 4 && spans[2].bytes == 0x20);
+    assert(riftwii::find_wiinet_streams(fst, 2, full).size() == 2 && full);
+}
+
+// The answer to "what is this Remote's battery" is the same on every console.
+void test_seat_info() {
+    std::uint8_t info[WNET_INFO_BYTES];
+    std::memset(info, 0xA5, sizeof(info));
+    wnet_seat_info(info, WNET_DEV_CORE, 1);
+    for (unsigned i = 0; i < 20; ++i) assert(info[i] == 0);
+    assert(info[20] == 4 && info[21] == 2 && info[22] == 0 && info[23] == 0);
+    wnet_seat_info(info, WNET_DEV_FREESTYLE, 0);
+    assert(info[8] == 0 && info[11] == 1 && info[20] == 4 && info[21] == 1);
+}
+
+void test_rand_state_seed() {
+    constexpr std::uint32_t base = 0x80010000u, small_data = 0x80275800u;
+    std::vector<std::uint32_t> code = {
+        0x3C8041C6u, 0x80A30000u, 0x38044E6Du, 0x7C8501D6u, 0x38043039u, 0x90030000u, 0x5403847Eu, 0x4E800020u,
+        0x386D8B90u, 0x90010014u, 0x4BFFFFD9u,  // addi r3,r13,-29808; stw r0,20(r1); bl rand_r
+        0x7FE3FB78u, 0x4BFFFFD1u,               // mr r3,r31; bl rand_r: another object's own state
+        0x386D8B90u, 0x4BFFFFC9u,
+    };
+    const auto find = [&] {
+        std::vector<std::uint8_t> bytes;
+        for (std::uint32_t word : code)
+            for (int shift = 24; shift >= 0; shift -= 8) bytes.push_back(static_cast<std::uint8_t>(word >> shift));
+        return riftwii::find_rand_state_seed({{base, bytes.data(), bytes.size()}}, small_data);
+    };
+    assert(find() == 0x8026E390u);
+    code[13] = 0x386D8B94u;  // a second seed
+    assert(find() == 0);
+    code[13] = 0x386D8B90u;
+    code[0] = 0x3C8041C7u;
+    assert(find() == 0);
+}
+
 void test_interrupt_restore() {
     constexpr uint32_t floating_point = 0x2000u;
     constexpr uint32_t interrupts = 0x8000u;
@@ -1713,34 +1776,23 @@ void test_peer_endpoints() {
     assert(wnet_watch_ack_port(0u, 0u) == 0u);
 }
 
-void test_speaker_callback_slots() {
+// A Remote that connects at update 1003 and whose speaker the game asks for
+// from an audio interrupt: at 1004 on one console, at 1006 on the other. Both
+// hear the answer at 1019, and to the next request at 1035.
+void test_speaker_answers() {
     static_assert(sizeof(rt_wnet_context) == RT_WNET_CONTEXT_BYTES, "rt_wnet_context size mismatch");
-    uint32_t cbs[WNET_MAX_SEATS] = {};
-    uint8_t seats[WNET_MAX_SEATS] = {};
-
-    // Guest owns seats 1 and 2 on physical remotes 0 and 1.
-    wnet_speaker_save(cbs, seats, 0u, 1u, 0x80270720u);
-    wnet_speaker_save(cbs, seats, 1u, 2u, 0x80270830u);
-
-    // Taking clears the slot before the game callback runs, so a nested
-    // ON -> PLAY callback can save its next callback without being wiped.
-    int32_t seat = -1;
-    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0x80270720u);
-    assert(seat == 1);
-    assert(cbs[0] == 0u);
-    wnet_speaker_save(cbs, seats, 0u, 1u, 0x80270830u);
-    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0x80270830u);
-    assert(seat == 1);
-    assert(wnet_speaker_take(cbs, seats, 0, &seat) == 0u);
-
-    // Physical channel 1 stays untouched by channel 0's callbacks.
-    assert(wnet_speaker_take(cbs, seats, 1, &seat) == 0x80270830u);
-    assert(seat == 2);
-
-    // Out-of-range physical channels are ignored safely.
-    wnet_speaker_save(cbs, seats, WNET_MAX_SEATS, 3u, 0x80270920u);
-    assert(wnet_speaker_take(cbs, seats, -1, &seat) == 0u);
-    assert(wnet_speaker_take(cbs, seats, (int32_t)WNET_MAX_SEATS, &seat) == 0u);
+    const auto answered = [](uint32_t asked, uint32_t connected) {
+        uint32_t frame = asked + 1u;
+        while (!wnet_speaker_due(frame, static_cast<uint8_t>(connected))) ++frame;
+        return frame;
+    };
+    for (uint32_t late = 0u; late < 15u; ++late) {
+        assert(answered(1003u + late, 1003u) == 1019u);
+        assert(answered(1019u + late, 1003u) == 1035u);
+        // The count goes on past the remembered low byte and the counter's end.
+        assert(answered(256u * 500u + 250u + late, 250u) == 256u * 500u + 266u);
+        assert(answered(0xFFFFFFF8u + late, 0xF8u) == 8u);
+    }
 }
 
 }  // namespace
@@ -1777,10 +1829,13 @@ int main() {
     test_music_history();
     test_nickname_item();
     test_music_reads();
+    test_stream_spans();
+    test_seat_info();
+    test_rand_state_seed();
     test_interrupt_restore();
     test_interrupt_context();
     test_peer_endpoints();
-    test_speaker_callback_slots();
+    test_speaker_answers();
     test_packet_peer_range();
     test_star_three_and_four_consoles();
     test_stop_session();

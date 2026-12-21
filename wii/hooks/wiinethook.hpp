@@ -52,9 +52,6 @@ struct WiinetSession {
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;
-    std::uint32_t loss_mod = 0;
-    std::uint32_t outage_frame = 0;
-    std::uint32_t outage_frames = 0;
     std::uint16_t local_port = 0;
     std::uint8_t watcher_count = 0;
     std::uint32_t watcher_ips[2] = {};
@@ -77,6 +74,7 @@ struct WiinetHook {
     // WPADControlMotor, so each seat's rumble reaches the Wii Remote that
     // plays it (wnet_on_motor); 0 when the game has none we know.
     std::uint32_t wpad_motor = 0;
+    std::uint32_t wpad_info = 0;  // WPADGetInfoAsync
     // Per-channel Wii Remote speaker calls, so each player's speaker sounds
     // go only to the Wii Remote that plays their seat; all 0 when not all
     // core calls were found (boot.cpp then falls back to gx_speaker_off).
@@ -129,7 +127,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 18;
+constexpr std::uint32_t kWiinetVeneerCount = 19;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "riftwii/fst.hpp"
 #include "riftwii/hbmsearch.hpp"
 
 namespace riftwii {
@@ -43,6 +44,11 @@ std::uint32_t find_scene_poll(const std::vector<CodeRange>& text);
 // on the US release). 0 when the shape is missing or appears more than once.
 std::uint32_t find_load_done(const std::vector<CodeRange>& text);
 
+// The one seed a game keeps in small data and hands to the MSL C library's
+// rand_r (Mario Party 9, Hudson's `addi r3, r13, seed; bl rand_r`). 0 when
+// the function is missing or the callers use more than one.
+std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base);
+
 struct MusicBeatSite {
     std::uint32_t store = 0;
     std::int16_t tempo_offset = 0;
@@ -50,5 +56,17 @@ struct MusicBeatSite {
 };
 
 MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
+
+// A stretch of the disc that holds only files streamed at the sound and video
+// hardware's pace: music (.brstm) and movies (Mobiclip .mo, THP).
+struct WiinetStreamSpan {
+    std::uint32_t start_word = 0;  // disc offsets are in words
+    std::uint32_t bytes = 0;
+};
+
+// The disc's streamed files, sorted, with files that touch joined into one
+// span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
+// `full` says whether a file was left out.
+std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full);
 
 }  // namespace riftwii

@@ -194,31 +194,23 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             out.clock_sync = std::strtoul(val.c_str(), nullptr, 10) != 0;
         } else if (key == "di_hold") {
             out.di_hold = std::strtoul(val.c_str(), nullptr, 10) != 0;
-        } else if (key == "loss" || key == "fault" || key == "outage") {
-            // Test switches: a bad value must stop the run, or it passes
-            // without the fault it was meant to have. `fault` and `outage`
-            // take two numbers; a lone 0 is off. The Wii runtime has fault 1
-            // only (wnet_hook.c), and an outage of 0 frames is none.
+        } else if (key == "fault") {
+            // A test switch: a bad value must stop the run, or it passes
+            // without the fault it was meant to have. It takes two numbers;
+            // a lone 0 is off. The Wii runtime has fault 1 only
+            // (wnet_hook.c).
             std::uint32_t first = 0, second = 0;
-            bool good = parse_number(val, key == "fault" ? 1u : 0xFFFFFFFFu, first);
-            if (good && key != "loss") {
+            bool good = parse_number(val, 1u, first);
+            if (good) {
                 const std::string more = next_word(line, word_at);
                 good = more.empty() ? first == 0 : parse_number(more, 0xFFFFFFFFu, second);
-                if (key == "outage" && first != 0 && second == 0) good = false;
             }
             if (!good) {
                 error = "sd:/riftwii/netplay.txt: invalid value for " + key;
                 return false;
             }
-            if (key == "loss") {
-                out.loss_mod = first;
-            } else if (key == "fault") {
-                out.fault_type = first;
-                out.fault_frame = second;
-            } else {
-                out.outage_frame = first;
-                out.outage_frames = second;
-            }
+            out.fault_type = first;
+            out.fault_frame = second;
         } else if (key == "rng") {
             out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
             for (int r = 1; r < 4; ++r) {
@@ -373,7 +365,7 @@ std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t
     // that path with Wi-Fi-like hold-ups of 100-250 ms on 3% of packets
     // hitched 114 frames in half an hour with batches of 2, and 0-3 with
     // every frame sent. So idle frames only wait when 6 or more are spare
-    // (Smooth on a home network); otherwise every frame goes out, about
+    // (Long on a home network); otherwise every frame goes out, about
     // 5 KB/s instead of 2.5.
     const unsigned limit = 1u + spare / 6u;
     const unsigned asked = wanted ? wanted : 1u;

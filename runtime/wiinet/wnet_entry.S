@@ -8,7 +8,7 @@ _wnet_blob_start:
 /* Only the loader reads the header, from its original copy. The game uses
  * the same bytes for the context after the blob has been installed. */
 wnet_context_data:
-    .long 0x52574E54, 4, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long 0x52574E54, 5, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
@@ -27,9 +27,9 @@ wnet_context_data:
     .long wnet_hook_spkenabled - _wnet_blob_start, wnet_replay_spkenabled - _wnet_blob_start, wnet_continue_spkenabled - _wnet_blob_start
     .long wnet_hook_leave - _wnet_blob_start, wnet_replay_leave - _wnet_blob_start, wnet_continue_leave - _wnet_blob_start
     .long wnet_hook_scene - _wnet_blob_start, wnet_replay_scene - _wnet_blob_start, wnet_continue_scene - _wnet_blob_start
+    .long wnet_hook_info - _wnet_blob_start, wnet_replay_info - _wnet_blob_start, wnet_continue_info - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
-    .long wnet_complete_speaker - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
     .error "Netplay context outgrew the loader header"
     .endif
@@ -48,38 +48,42 @@ wnet_hook_leave:
     addi 1, 1, 0x10
     b wnet_replay_leave
 
-/* These wrappers only prepend the context. Return directly from C to the
- * game, with the original caller in r8 for KPAD's sweep detection. */
-    .macro WNET_FORWARD name, handler, args
-    .globl wnet_hook_\name
-wnet_hook_\name:
-    mflr 0
-    .if \args == 4
+/* These wrappers only prepend the context. The shared part moves up to four
+ * arguments along, whatever the function takes (the registers past its own
+ * hold nothing), and comes back to the wrapper's branch with LR the game's, so
+ * the C code returns straight to the game. The original caller is in r8 for
+ * KPAD's sweep detection. */
+wnet_forward:
+    mflr 12
+    mtctr 12
     mr 8, 0
     mr 7, 6
-    .endif
-    .if \args >= 3
     mr 6, 5
-    .endif
-    .if \args >= 2
     mr 5, 4
-    .endif
     mr 4, 3
     bl 1f
 1:  mflr 3
     addi 3, 3, wnet_context_data - 1b
     mtlr 0
+    bctr
+
+    .macro WNET_FORWARD name, handler
+    .globl wnet_hook_\name
+wnet_hook_\name:
+    mflr 0
+    bl wnet_forward
     b wnet_on_\handler
     .endm
 
-    WNET_FORWARD kpad, kpad, 4
-    WNET_FORWARD probe, probe, 2
-    WNET_FORWARD motor, motor, 2
-    WNET_FORWARD spkctrl, speaker_control, 3
-    WNET_FORWARD sendstream, send_stream, 3
-    WNET_FORWARD canstream, can_stream, 1
-    WNET_FORWARD spkenabled, speaker_enabled, 1
-    WNET_FORWARD unified, unified, 3
+    WNET_FORWARD kpad, kpad
+    WNET_FORWARD probe, probe
+    WNET_FORWARD motor, motor
+    WNET_FORWARD spkctrl, speaker_control
+    WNET_FORWARD sendstream, send_stream
+    WNET_FORWARD canstream, can_stream
+    WNET_FORWARD spkenabled, speaker_enabled
+    WNET_FORWARD unified, unified
+    WNET_FORWARD info, info
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -315,18 +319,6 @@ wnet_complete_di:
     mtlr 0
     b wnet_on_di_done
 
-/* WPADControlSpeaker completion callback (r3 phys chan, r4 result). */
-    .globl wnet_complete_speaker
-wnet_complete_speaker:
-    mr 5, 4
-    mr 4, 3
-    mflr 0
-    bl 20f
-20: mflr 3
-    addi 3, 3, wnet_context_data - 20b
-    mtlr 0
-    b wnet_on_speaker_done
-
     .macro WNET_REPLAY name
     .balign 16
     .globl wnet_replay_\name
@@ -374,6 +366,7 @@ wnet_hook_beat:
     WNET_REPLAY spkenabled
     WNET_REPLAY leave
     WNET_REPLAY scene
+    WNET_REPLAY info
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

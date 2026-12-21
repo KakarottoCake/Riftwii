@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 4u
+#define RT_WNET_VERSION 5u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -56,10 +56,10 @@ struct rt_wnet_header {
     uint32_t hook_spkenabled, replay_spkenabled, continue_spkenabled;
     uint32_t hook_leave, replay_leave, continue_leave;
     uint32_t hook_scene, replay_scene, continue_scene;
+    uint32_t hook_info, replay_info, continue_info;
 
     uint32_t complete_net;
     uint32_t complete_di;
-    uint32_t complete_speaker;
 };
 
 struct rt_wnet_context {
@@ -84,9 +84,6 @@ struct rt_wnet_context {
     uint32_t rng_addrs[4];      /* optional watched game RNG words for 60-frame checkpoints */
     uint32_t fault_type;        /* 0 none, 1 RNG bias */
     uint32_t fault_frame;       /* frame to trigger test fault */
-    uint32_t loss_mod;          /* discard every Nth TX packet when != 0 */
-    uint32_t outage_frame;      /* drop TX/RX starting at frame */
-    uint32_t outage_frames;     /* outage duration in frames */
     uint32_t complete_net;      /* wnet_complete_net code address */
     uint32_t complete_di;       /* wnet_complete_di code address */
     uint32_t kpad_connect;
@@ -100,9 +97,6 @@ struct rt_wnet_context {
     uint32_t unified_bytes;
     uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
     uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
-    uint32_t complete_speaker;            /* wnet_complete_speaker code address */
-    uint32_t speaker_cb[WNET_MAX_SEATS];  /* saved game WPADControlSpeaker cb per phys chan */
-    uint8_t speaker_seat[WNET_MAX_SEATS]; /* saved seat per phys chan for speaker_cb */
 };
 
 struct rt_wnet_di_slot {
@@ -273,9 +267,7 @@ struct rt_wnet_state {
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
-    uint32_t total_tx_attempts;
     uint32_t fault_injected;
-    uint32_t outage_start_tb;
     uint8_t announced[WNET_MAX_SEATS];
     struct wnet_watch_peer watchers[WNET_MAX_WATCHERS];
     uint32_t watch_last_ack_tb;
@@ -310,6 +302,10 @@ struct rt_wnet_state {
      * physical channels, saved when netplay mutes their native events. */
     uint32_t native_connect_cb[WNET_MAX_SEATS];
     uint32_t native_ext_cb[WNET_MAX_SEATS];
+    /* The game's WPADGetInfoAsync callbacks, told at the next update. */
+    uint32_t info_cb[WNET_MAX_SEATS];
+    uint32_t speaker_cb[WNET_MAX_SEATS]; /* the same for WPADControlSpeaker */
+    uint8_t connected_at[WNET_MAX_SEATS]; /* the update each Remote connected at (its low byte) */
     uint32_t pending_music;
     /* Playing links first, followed by the watchers. Keep their keys in
      * the game's state allocation rather than in the code reservation. */
@@ -659,26 +655,28 @@ static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port)
     return src_port != 0u ? src_port : ack_port;
 }
 
-/* Remember a game's WPADControlSpeaker callback and seat for a physical
- * remote channel, and take them back when the real callback fires. Taking
- * clears the slot before the game's callback runs, so a callback that starts
- * the next speaker command (e.g. ON -> PLAY) can store its own callback
- * without the outer wrapper clearing it afterwards. */
-static inline void wnet_speaker_save(uint32_t cb_slots[WNET_MAX_SEATS], uint8_t seat_slots[WNET_MAX_SEATS],
-                                     uint32_t phys, uint32_t seat, uint32_t cb) {
-    if (phys >= WNET_MAX_SEATS) return;
-    cb_slots[phys] = cb;
-    seat_slots[phys] = (uint8_t)seat;
+/* WPADInfo: five flags in words (camera, speaker, attachment, battery low,
+ * nearly empty), then the battery (4 is full), the player lights, the
+ * protocol and the firmware. */
+#define WNET_INFO_BYTES 24u
+static inline void wnet_seat_info(uint8_t* info, uint32_t device, uint32_t seat) {
+    uint32_t i;
+    for (i = 0u; i < WNET_INFO_BYTES; ++i) info[i] = 0u;
+    info[11] = device != WNET_DEV_CORE;
+    info[20] = 4u;
+    info[21] = (uint8_t)(1u << seat);
 }
 
-static inline uint32_t wnet_speaker_take(uint32_t cb_slots[WNET_MAX_SEATS], const uint8_t seat_slots[WNET_MAX_SEATS],
-                                         int32_t phys, int32_t* seat_out) {
-    uint32_t cb;
-    if (phys < 0 || phys >= (int32_t)WNET_MAX_SEATS) return 0u;
-    cb = cb_slots[phys];
-    cb_slots[phys] = 0u;
-    if (seat_out != 0) *seat_out = (int32_t)seat_slots[phys];
-    return cb;
+/* Whether this update answers a player's speaker request (wnet_on_speaker_control):
+ * every WNET_SPEAKER_BEAT updates, counted from the one that Remote connected
+ * at. Games ask from an audio interrupt, an update earlier or later on each
+ * console, and ask first right after a connection, so both ask well inside
+ * the same beat. The beat also gives the real speaker, whose own answer the
+ * game no longer hears, about a quarter of a second to switch on before the
+ * game asks it to play (not measured on a real Wii Remote). */
+#define WNET_SPEAKER_BEAT 16u
+static inline int wnet_speaker_due(uint32_t frame, uint8_t connected_at) {
+    return ((frame - connected_at) & (WNET_SPEAKER_BEAT - 1u)) == 0u;
 }
 
 #ifdef __cplusplus

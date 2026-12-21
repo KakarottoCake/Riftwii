@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wiinetsearch.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/symsearch.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
+#include <strings.h>
 
 namespace riftwii {
 namespace {
@@ -608,6 +611,52 @@ MusicBeatSite find_music_beat(const std::vector<CodeRange>& text) {
     return {};
 }
 
+// rand_r(state) of the MSL C library: the same generator with its state
+// passed in, state = state * 1103515245 + 12345, answer bits 16 to 30.
+constexpr ShapeWord kRandStateShape[] = {
+    {0x3C8041C6u, kExact},  // lis r4, 0x41C6
+    {0x80A30000u, kExact},  // lwz r5, 0(r3)
+    {0x38044E6Du, kExact},  // addi r0, r4, 0x4E6D
+    {0x7C8501D6u, kExact},  // mullw r4, r5, r0
+    {0x38043039u, kExact},  // addi r0, r4, 12345
+    {0x90030000u, kExact},  // stw r0, 0(r3)
+    {0x5403847Eu, kExact},  // rlwinm r3, r0, 16, 17, 31
+    {0x4E800020u, kExact},  // blr
+};
+
+std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base) {
+    const std::uint32_t function =
+        find_one_shape(text, kRandStateShape, sizeof(kRandStateShape) / sizeof(kRandStateShape[0]));
+    if (function == 0 || r13_base == 0) return 0;
+    constexpr std::size_t kLookBack = 8;
+    std::uint32_t seed = 0;
+    for (const CodeRange& r : text) {
+        std::uint32_t insn = 0, target = 0;
+        for (std::size_t off = 0; read_u32(r, off, insn); off += 4) {
+            if (!decode_bl(insn, r.address + static_cast<std::uint32_t>(off), target) || target != function) continue;
+            // The caller's `addi r3, r13, D`, with nothing else setting r3
+            // and no branch on the way to the call.
+            for (std::size_t back = 1; back <= kLookBack && back * 4 <= off; ++back) {
+                std::uint32_t before = 0;
+                if (!read_u32(r, off - back * 4, before)) break;
+                const unsigned op = before >> 26;
+                if ((before & 0xFFFF0000u) == 0x386D0000u) {
+                    const std::uint32_t here = r13_base + static_cast<std::uint32_t>(
+                                                              static_cast<std::int32_t>(static_cast<std::int16_t>(before & 0xFFFFu)));
+                    if (seed != 0 && seed != here) return 0;  // more than one state: not the game's one seed
+                    seed = here;
+                    break;
+                }
+                const bool branch = op == 16 || op == 18 || op == 19;
+                const bool sets_r3 = (op == 14 || op == 15 || (op >= 32 && op <= 35)) && ((before >> 21) & 31u) == 3u;
+                const bool moves_to_r3 = (before & 0xFC0007FEu) == 0x7C000378u && ((before >> 16) & 31u) == 3u;
+                if (branch || sets_r3 || moves_to_r3) break;
+            }
+        }
+    }
+    return (seed & 3u) == 0 ? seed : 0;
+}
+
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
                                            std::uint32_t dol_entry) {
@@ -622,8 +671,62 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
     if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
     if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, r13);
+    if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;
+}
+
+namespace {
+
+bool is_wiinet_stream_file(const std::string& name) {
+    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp"};
+    for (const char* suffix : kSuffixes) {
+        const std::size_t length = std::strlen(suffix);
+        if (name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0) return true;
+    }
+    return false;
+}
+
+std::uint64_t span_end(const WiinetStreamSpan& span) { return span.start_word * std::uint64_t{4} + span.bytes; }
+
+// Joins `next` to `span` when the two touch and the result still fits.
+bool join_spans(WiinetStreamSpan& span, const WiinetStreamSpan& next) {
+    const std::uint64_t start = span.start_word * std::uint64_t{4};
+    const std::uint64_t next_start = next.start_word * std::uint64_t{4};
+    const std::uint64_t bytes = std::max(span_end(span), span_end(next)) - start;
+    if (next_start > span_end(span) || bytes > UINT32_MAX) return false;
+    span.bytes = static_cast<std::uint32_t>(bytes);
+    return true;
+}
+
+}  // namespace
+
+std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full) {
+    std::vector<WiinetStreamSpan> spans;
+    full = !can_allocate(limit * sizeof(WiinetStreamSpan));
+    if (full) return spans;
+    spans.reserve(limit);
+    for (const FstEntry& file : fst.entries()) {
+        if (file.is_directory || !is_wiinet_stream_file(file.name)) continue;
+        if (!file.size || file.size > UINT32_MAX - 31u || (file.offset & 3u) || file.offset / 4 > UINT32_MAX) continue;
+        WiinetStreamSpan span;
+        span.start_word = static_cast<std::uint32_t>(file.offset / 4);
+        span.bytes = (file.size + 31u) & ~31u;
+        auto after = std::upper_bound(spans.begin(), spans.end(), span,
+                                      [](const WiinetStreamSpan& a, const WiinetStreamSpan& b) {
+                                          return a.start_word < b.start_word;
+                                      });
+        if (after != spans.begin() && join_spans(*(after - 1), span)) {
+            if (after != spans.end() && join_spans(*(after - 1), *after)) spans.erase(after);
+        } else if (after != spans.end() && join_spans(span, *after)) {
+            *after = span;
+        } else if (spans.size() < limit) {
+            spans.insert(after, span);
+        } else {
+            full = true;
+        }
+    }
+    return spans;
 }
 
 }  // namespace riftwii
