@@ -32,6 +32,12 @@ void test_controller_sweep() {
     assert(wnet_starts_sweep(&state, 0, controller));
 
     assert(!wnet_starts_sweep(&state, 1, controller));
+
+    state.single_remote_sweep = 1u;
+    state.chan_seen_mask = 1u;
+    assert(wnet_starts_sweep(&state, 0, controller));
+    assert(!wnet_starts_sweep(&state, 0, watcher));
+    assert(!wnet_starts_sweep(&state, 1, controller));
 }
 
 // The load word: the lower read count, and the jobs both consoles have seen
@@ -852,6 +858,29 @@ void test_finder_patterns() {
     assert(syms.os_get_time == 0x80100130u);
     assert(syms.rng_seed == 0x80300020u);
     assert(syms.sc_find_byte_array == 0x80100300u);
+
+    // A halfword seed below r13. Both stores and the load must agree,
+    // and the checkpoint must be able to read it as an aligned word.
+    put_s32(0xC0, 0);
+    put32(0x400, 0xB06DFFE0u);
+    put32(0x404, 0x4E800020u);
+    put32(0x408, 0x9421FFF0u);
+    put32(0x40C, 0xA08DFFE0u);
+    put32(0x410, 0x7C800E70u);
+    put32(0x438, 0x40820010u);
+    put32(0x43C, 0x38030101u);
+    put32(0x440, 0xB001000Au);
+    put32(0x444, 0x5403043Eu);
+    put32(0x448, 0xB06DFFE0u);
+    put32(0x44C, 0x8861000Au);
+    const auto seed = [&] { return riftwii::find_wiinet_game_symbols(text, all, base).rng_seed; };
+    assert(seed() == 0x802FFFE0u);
+    put32(0x448, 0xB06DFFE2u);
+    assert(seed() == 0);
+    put32(0x400, 0xB06DFFE2u);
+    assert(seed() == 0);
+    put32(0x40C, 0xA08DFFE2u);
+    assert(seed() == 0);
 
     /* A branch around an early return keeps the copy in this function. */
     put32(0x37C, 0x41820008u);

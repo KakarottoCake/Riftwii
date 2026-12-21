@@ -136,7 +136,8 @@ constexpr std::uint32_t kCodeVeneers = 0x80002300;  // past the code handler (0x
 //   0x80002400..0x80002420  crash recorder (2 * 16 = 32 bytes)
 //   0x80002420..0x80002440  screenshots (2 * 16 = 32 bytes)
 //   0x80002440..0x80002470  Wii Remote log (print, unused exit, ioctlv = 3 * 16)
-//   0x80002480..kPadVeneers ordinary cheat list when low veneers are present
+//   0x80002480..kWiinetVeneers ordinary cheat list with netplay in MEM2
+//   kWiinetVeneers..kPadVeneers controller sync when MEM1's top is cleared
 //   0x80002EE0..0x80002FE0  pad hook (16 * 16 = 256 bytes)
 //   0x80002FE0..0x80003000  Return to RiftWii stub (32 bytes)
 constexpr std::uint32_t kFaultVeneerCount = 2;
@@ -164,7 +165,8 @@ constexpr std::uint32_t kCodeReturnStub = kLowReturnStub;
 // clears MEM1's top): its veneers (one per hook site, riftwii/padplace.hpp's
 // kPadHookSites), right below the stub.
 constexpr std::uint32_t kPadVeneers = kCodeReturnStub - kPadHookSites * 16;
-static_assert(kLowCodeListStart < kPadVeneers, "the relocated ordinary code list must fit before the pad veneers");
+constexpr std::uint32_t kWiinetVeneers = kPadVeneers - kWiinetVeneerCount * 16;
+static_assert(kLowCodeListStart < kWiinetVeneers, "the relocated code list must fit before the netplay veneers");
 static_assert(kPadVeneers + kPadHookSites * 16 == kCodeReturnStub, "the pad veneers sit right below the return stub");
 constexpr std::uint32_t kMem1Start = 0x80000000;
 constexpr std::uint32_t kMem1End = 0x81800000;
@@ -1818,7 +1820,7 @@ struct GameExtras {
     // translator alone can come out after the codes' run, #710).
     bool has_mem2_extra_code(bool with_wlog = true) const {
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
-               (with_wlog && wlog.active && wlog.veneer != 0);
+               (with_wlog && wlog.active && wlog.veneer != 0) || (wiinet.active && wiinet.veneer != 0);
     }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
     // when there is none.
@@ -2214,13 +2216,14 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     reserve_top(out.wlog.active, out.wlog.new_arena2_hi);
     if (ctx.wiinet != nullptr && ctx.wiinet->active) {
-        // No low-memory jump slots are reserved for netplay on these games.
-        if (ctx.clears_mem1_top) {
-            logf("Wii netplay: this game clears the memory needed for controller sync.\n");
+        // Resident Evil 4 clears MEM1 below its file table. Only use the
+        // low jumps when the game's MEM2 mapping can run the blob.
+        if (ctx.clears_mem1_top && !mem2_top_extras) {
+            logf("Wii netplay: controller sync can't use MEM1's top or run from MEM2.\n");
             return;
         }
-        // Controller sync patches the game's code and puts its own at MEM1's
-        // top, which these games don't allow. The launch is then refused
+        // Controller sync patches the game's code and needs room for its
+        // own code, which these games don't allow. The launch is then refused
         // ("This game can't be played online"), and the same on every
         // console, since the room makes them all run the same game and mods.
         if (ctx.gx_protected) {
@@ -2245,8 +2248,8 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
                               *ctx.wiinet, known_ioctl, known_ioctlv, patches,
-                              game_shares_music_beat(g_extras.game_id), out.wiinet, why,
-                              hook_placement(0))) {
+                              g_extras.game_id, out.wiinet, why,
+                              hook_placement(mem2_top_extras ? kWiinetVeneers : 0))) {
             logf("Wii netplay: off: %s\n", why.c_str());
         }
     }
@@ -2326,6 +2329,10 @@ void install_game_extras(GameExtras& extras) {
             if (extras.shot.active) logf("Screenshots: off: %s\n", why.c_str());
             if (extras.fault.active) logf("Game crashes: not recorded: %s\n", why.c_str());
             if (extras.wlog.active) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
+            if (extras.wiinet.active && extras.wiinet.veneer != 0) {
+                logf("Wii netplay: off: %s\n", why.c_str());
+                extras.wiinet.active = false;
+            }
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -2365,7 +2372,7 @@ void install_wpad_log_last(GameExtras& extras) {
         else if (extras.pad.active && extras.wlog.record) log_pad_diagnostics(extras.pad.code_base, extras.wlog.print_entry);
     }
     // Keep shared mappings after the codes only if an extra actually went
-    // in; all three installers can still decline their planned hooks.
+    // in; installers can still decline their planned hooks.
     if (!extras.mem2_extra_code.sites.empty() || extras.runtime_mem2_code)
         extras.ledger.mappings_needed_by_extras = extras.runtime_mem2_code || extras.has_mem2_extra_code();
 }
@@ -4328,12 +4335,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // plain handler is used and an ordinary code list is relocated past
         // them to kLowCodeListStart.
         const bool low_veneers = resident_low_veneers || extras.shot.veneer != 0 || extras.fault.veneer != 0 ||
-                                 extras.wlog.veneer != 0 || g_extras.code_list_start != 0;
-        // The adapter's veneers at kPadVeneers (Resident Evil 4's MEM2-top
-        // adapter) end the ordinary list's room; a code build's list moved.
-        const bool pad_low_veneers = extras.pad.active && extras.pad.place == PadPlace::Mem2Top;
-        const std::uint32_t list_end =
-            pad_low_veneers ? std::min(return_plan.code_list_end, kPadVeneers) : return_plan.code_list_end;
+                                 extras.wlog.veneer != 0 || extras.wiinet.veneer != 0 || g_extras.code_list_start != 0;
+        // End the ordinary list before the first reserved jump slot.
+        std::uint32_t list_end = return_plan.code_list_end;
+        if (extras.pad.active && extras.pad.place == PadPlace::Mem2Top)
+            list_end = std::min(list_end, kPadVeneers);
+        if (extras.wiinet.active && extras.wiinet.veneer != 0)
+            list_end = std::min(list_end, extras.wiinet.veneer);
         bool debugger_handler = false;
         if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler))
             logf("Codes are off: %s\n", why.c_str());

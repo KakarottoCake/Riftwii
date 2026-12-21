@@ -21,6 +21,7 @@
 #include "netwire.hpp"
 #include "netsock.hpp"
 #include "progress.hpp"
+#include "riftwii/gxpatches.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
@@ -1435,7 +1436,8 @@ void set_wiinet_music(const WiinetHook& hook, const Fst& fst) {
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
-                      bool share_beat, WiinetHook& out, std::string& why, const BlobHookPlacement& placement) {
+                      const std::string& game_id, WiinetHook& out, std::string& why,
+                      const BlobHookPlacement& placement) {
     out = WiinetHook{};
     if (!session.active) return true;
     const rt_wnet_header& h = header();
@@ -1599,7 +1601,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
     // MEM2 can still hold RiftWii's start-up bytes (Excite Truck, #799).
     std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
-    if (share_beat) {
+    if (game_shares_music_beat(game_id)) {
         const MusicBeatSite beat = find_music_beat(text);
         out.beat_store = beat.store;
         auto* state = reinterpret_cast<rt_wnet_state*>(out.state_base);
@@ -1674,6 +1676,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     auto* prepared = reinterpret_cast<rt_wnet_state*>(out.state_base);
+    prepared->single_remote_sweep = game_polls_one_remote(game_id);
     if (!wnet_prepare_state(ctx, prepared, kTicksPerSec)) {
         why = "the players or watchers do not fit this session";
         return false;

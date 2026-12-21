@@ -458,6 +458,37 @@ std::uint32_t find_one_shape(const std::vector<CodeRange>& text, const ShapeWord
     return found;
 }
 
+// Resident Evil 4 (RB4E08): the setter and the generator next to it
+// share a halfword in small data. The generator shifts the seed, adds
+// its bytes and bumps a repeated result by 0x101. Checkpoints read a
+// whole word, so only accept an aligned seed (followed by padding here).
+std::uint32_t find_shift_rng_seed(const std::vector<CodeRange>& text, std::uint32_t small_data) {
+    if (!small_data) return 0;
+    constexpr ShapeWord start[] = {
+        {0xB06D0000u, kKeepRegisters}, {0x4E800020u, kExact},
+        {0x9421FFF0u, kExact}, {0xA08D0000u, kKeepRegisters}, {0x7C800E70u, kExact},
+    };
+    constexpr ShapeWord finish[] = {
+        {0x40820010u, kExact}, {0x38030101u, kExact}, {0xB001000Au, kExact},
+        {0x5403043Eu, kExact}, {0xB06D0000u, kKeepRegisters}, {0x8861000Au, kExact},
+    };
+    const auto setter = find_one_shape(text, start, sizeof(start) / sizeof(start[0]));
+    if (!setter) return 0;
+    for (const auto& range : text) {
+        if (setter < range.address || setter - range.address >= range.size) continue;
+        const std::size_t offset = setter - range.address;
+        if (!matches_shape(range, offset + 14 * 4, finish, sizeof(finish) / sizeof(finish[0]))) return 0;
+        std::uint32_t initial = 0, load = 0, store = 0;
+        read_u32(range, offset, initial);
+        read_u32(range, offset + 3 * 4, load);
+        read_u32(range, offset + 18 * 4, store);
+        if (initial != store || ((initial ^ load) & 0xFFFFu) != 0) return 0;
+        const auto seed = small_data + static_cast<std::int16_t>(initial);
+        return (seed & 3u) == 0 ? seed : 0;
+    }
+    return 0;
+}
+
 }  // namespace
 
 std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
@@ -511,6 +542,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
     out.rng_seed = find_lcg_rng_seed(text, all, r13);
+    if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
     out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;
 }

@@ -117,6 +117,18 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
 
 ### 3. Frame gate and controller sync
 
+Resident Evil 4 reads only Wii Remote 1. Another read of channel zero
+from the same place starts a new update even if a network wait left both
+reads in the same screen refresh. Other games still need a full sweep of
+all four channels for this rule. The guest's input travels as seat two;
+the game itself still has one player.
+
+On RB4E08 the seed setter at `0x80141b74` and the generator next to it
+use the same halfword at `r13 - 0x6770`. The loader finds the pair by
+their instructions, not a fixed address. To check the result in a test
+room, the equivalent manual setting is `rng 8043e2b0`. The seed is the
+upper half of the watched word; the lower half was zero in Dolphin.
+
 - **Generic hook sites** (found dynamically via `hbmsearch.hpp` / `symsearch.hpp`, never hardcoded per game):
   - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
   - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
