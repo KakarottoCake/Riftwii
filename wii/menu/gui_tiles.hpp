@@ -79,6 +79,7 @@ public:
 private:
     int Count() const { return tiles ? static_cast<int>(tiles->size()) : 0; }
     int TileAt(int x, int y) const;
+    void ForgetLit();
     int Neighbour(int from, int dx, int dy) const;
     void Layout(int index);
     void LayoutStacked(int index, int points);  // Layout for TileSpec::stacked
@@ -86,10 +87,16 @@ private:
 
     const std::vector<TileSpec>* tiles = nullptr;
     int focus = 0, hover = -1, clicked = -1, current = -1;
-    // The tile drawn lit on the last frame (-1 for none): A without a
-    // pointer on a tile presses only this one, never a focus the player
-    // can't see.
-    int litShown = -1;
+    // The tile drawn lit on this frame and on the one before it (-1 for
+    // none). Update runs after this frame's Draw, but the player has only
+    // seen the frame before, so A without a pointer on a tile presses
+    // litSeen, never a focus the player can't see.
+    int litShown = -1, litSeen = -1;
+    // The focus was moved by a direction press and has been drawn lit
+    // ever since. A quick direction-then-A presses the tile the player
+    // steered to even before a frame showing it went by; a focus the
+    // pointer left behind never counts.
+    bool focusFromKeys = false;
     bool keysActive = true, sideKeys = false, rightPressed = false;
     int pressedTile = -1;
     float pressElapsed = -1.0f, pressScale = 1.0f;

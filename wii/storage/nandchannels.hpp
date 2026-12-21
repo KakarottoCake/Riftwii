@@ -42,6 +42,10 @@ struct NandChannel {
     // read from there, and the Wii only keeps its TMD, ticket and save.
     std::string content_bin;
     std::string wad_path;          // drop-and-play source, empty for an installed channel
+    // emu_nand was chosen before the USB drive was read, which may hold the
+    // other loader's settings naming another folder: prepare_wad_channel
+    // looks it up again first.
+    bool emu_nand_recheck = false;
     std::string wad_banner_cache;  // its decrypted banner on SD, never a key
     Sha1Digest wad_stamp{};
     bool non_game = false;
@@ -52,7 +56,16 @@ struct NandChannel {
 // were left out. Reads through ES and ISFS, opening the IOS's NAND
 // permission check (boot.hpp) when the running IOS refuses the files, and
 // closing it again before returning.
+//
+// What was decided for each channel GameTDB's list does not name is kept
+// in sd:/riftwii/channelchecks.txt and used again while its TMD is the same
+// (riftwii/channelchecks.hpp).
 bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false);
+
+// Look for games again: deletes sd:/riftwii/channelchecks.txt, and the
+// next list_nand_channels judges every unlisted channel afresh even if
+// the file could not be deleted.
+void RejudgeUnlistedChannels();
 
 // The WiiWare and Virtual Console games installed in the emulated NAND
 // `folder` (sd:/...), added to `out`; a title the Wii itself has (already

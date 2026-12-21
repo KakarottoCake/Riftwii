@@ -58,14 +58,33 @@ constexpr const char* kGameCrashFile = "sd:/riftwii/gamecrash.txt";
 constexpr const char* kGameCrashRecord = "/shared2/riftwii/crash.bin";  // runtime/rtfault.h
 constexpr const char* kWpadLogFile = "sd:/riftwii/wpadlog.txt";
 constexpr const char* kWpadLogRecord = "/shared2/riftwii/wpadlog.bin";  // runtime/rtwlog.h
-constexpr const char* kPasteUrl = "https://paste.rs/";
-// When paste.rs cannot be reached (some networks block it) or fails:
-// dpaste.com, a form post with the text as "content".
+// Three paste sites from three different hosts, tried in this order, so one
+// that is down, blocked on a network or refuses a report doesn't stop it.
+// dpaste.com: a form post with the text as "content". It refused a tester's
+// report with a 413 on 2026-12-18 while taking test text of any size.
 constexpr const char* kDpasteUrl = "https://dpaste.com/api/v2/";
+// mclo.gs: a log site (kept 90 days), the same form without dpaste.com's
+// other fields; it answers with JSON.
+constexpr const char* kMclogsUrl = "https://api.mclo.gs/1/log";
+// paste.c-net.org: the text itself as the body; it answers with the link.
+// It replaced paste.rs, which refused every upload from 2026-12-02 (#677).
+constexpr const char* kCnetUrl = "https://paste.c-net.org/";
 // More than this of one file is never read (the report keeps far less).
 constexpr std::size_t kReadCap = 2u << 20;
 
 bool g_game_crashed = false;  // ImportGameCrash found one this start
+
+// One site's failure for the error list: a server's answer already names
+// the site ("dpaste.com answered 413: ..."); a network failure doesn't.
+std::string site_failure(const char* site, const std::string& why) {
+    if (why.compare(0, std::strlen(site), site) == 0) return why;
+    return std::string(site) + ": " + why;
+}
+
+void add_failure(std::string& errors, const std::string& failure) {
+    if (!errors.empty()) errors += "; ";
+    errors += failure;
+}
 
 bool read_text(const std::string& path, std::string& out) {
     out.clear();
@@ -806,10 +825,9 @@ ReportOutcome SendProblemReport(const std::string& reason) {
     std::string answer;
     // What was sent is compared with this, the report saved on the card.
     const std::size_t saved_size = report.size();
-    // dpaste.com first: paste.rs refused every upload with a 400 from
-    // 2026-12-02 (#677), even its own help page's example. A form post, so
-    // the text can grow three times: half the report at most, and no room
-    // for it is a failure, not a crash.
+    // dpaste.com, then mclo.gs: form posts, so the text can grow three times:
+    // half the report at most, and no room for it is a failure, not a crash.
+    // Both take the same encoded text, so it is encoded once.
     {
         std::string why;
         std::string small;
@@ -822,33 +840,55 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             std::string().swap(report);
             have_small = gather(reason, kReportLimit / 2, small);
         }
-        static const char kFormStart[] = "syntax=text&expiry_days=90&content=";
+        // mclo.gs keeps 25,000 lines and cuts the rest without saying so
+        // (its API documentation); a longer report goes to the next site.
+        const bool mclogs_fits = std::count(small.begin(), small.end(), '\n') <= 25000;
+        static const char kDpasteForm[] = "syntax=text&expiry_days=90&content=";
+        static const char kMclogsForm[] = "content=";
         std::string body;
-        if (!have_small || !try_reserve(body, sizeof(kFormStart) - 1 + url_encoded_size(small))) {
+        if (!have_small || !try_reserve(body, sizeof(kDpasteForm) - 1 + url_encoded_size(small))) {
             why = "not enough memory to send it";
+            add_failure(out.error, "dpaste.com and mclo.gs: " + why);
         } else {
-            body = kFormStart;
+            body = kDpasteForm;
             url_encode_append(small, body);
             out.bytes = small.size();
             std::string().swap(small);
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                 bool partial = false;
                 out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
+                // A 206 means the site cut the paste short, even when the
+                // whole report was sent.
+                out.partial = out.sent && partial;
+            }
+            if (!out.sent) {
+                add_failure(out.error, site_failure("dpaste.com", why));
+                logf("Problem report: %s; trying mclo.gs\n", out.error.c_str());
+                // The same text with mclo.gs's one field in front: shorter,
+                // so it is replaced in place.
+                body.replace(0, sizeof(kDpasteForm) - 1, kMclogsForm);
+                why.clear();
+                status = 0;
+                answer.clear();
+                if (!mclogs_fits) {
+                    why = "more than 25,000 lines, which it would cut; not sent there";
+                } else if (HttpPost(kMclogsUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
+                    out.sent = mclogs_link(status, answer, out.link, why);
+                }
+                if (!out.sent) {
+                    add_failure(out.error, site_failure("mclo.gs", why));
+                    logf("Problem report: %s; trying paste.c-net.org\n", site_failure("mclo.gs", why).c_str());
+                }
             }
         }
-        if (!out.sent) {
-            out.error = "dpaste.com: " + why;
-            logf("Problem report: %s; trying paste.rs\n", out.error.c_str());
-        }
     }
-    // paste.rs, when dpaste.com can't be reached or fails: the whole report,
-    // and once more at half the size after a server error (paste.rs once
-    // answered a 117 KB report with "500: oops").
+    // paste.c-net.org, when both fail: the whole report as it is, and once
+    // more at half the size after a server error.
     for (int attempt = 0; !out.sent && attempt < 2; ++attempt) {
         const std::size_t limit = attempt == 0 ? kReportLimit : kReportLimit / 2;
         if (attempt == 1) {
             if (status < 500) break;
-            logf("Problem report: paste.rs answered %d to %u bytes; sending a shorter one\n", status,
+            logf("Problem report: paste.c-net.org answered %d to %u bytes; sending a shorter one\n", status,
                  static_cast<unsigned>(out.bytes));
         }
         std::string why;
@@ -858,16 +898,17 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             why = "not enough memory to gather the report";
         } else {
             out.bytes = report.size();
-            if (HttpPost(kPasteUrl, "text/plain; charset=utf-8", report, status, answer, why))
-                out.sent = paste_link(status, answer, out.link, out.partial, why);
+            if (HttpPost(kCnetUrl, "text/plain; charset=utf-8", report, status, answer, why))
+                out.sent = paste_link(status, answer, out.link, out.partial, why, "paste.c-net.org");
         }
         std::string().swap(report);
-        // Every paste.rs failure is kept, the first 5xx too, so a later
-        // out-of-memory doesn't hide what the server said.
-        if (!out.sent) out.error += "; paste.rs: " + why;
+        // Every failure is kept, the first 5xx too, so a later out-of-memory
+        // doesn't hide what the server said.
+        if (!out.sent) add_failure(out.error, site_failure("paste.c-net.org", why));
     }
-    // Shorter than the report on the card, whichever site took it (dpaste.com's
-    // half-size copy, paste.rs's retry after a 5xx), or cut short by paste.rs (206).
+    // Shorter than the report on the card, whichever site took it (the form
+    // posts' half-size copy, paste.c-net.org's retry after a 5xx), or cut
+    // short by the site (206).
     if (out.sent && out.bytes < saved_size) out.partial = true;
     if (out.sent) {
         logf("Problem report: sent, %s (%u bytes%s)\n", out.link.c_str(), static_cast<unsigned>(out.bytes),
@@ -878,5 +919,48 @@ ReportOutcome SendProblemReport(const std::string& reason) {
     }
     return out;
 }
+
+#ifdef RIFTWII_TEST_BUILD
+bool TestPasteSites() {
+    bool all_took_it = true;
+    static const char kText[] = "RiftWii paste site test: made-up text, not a report.\n";
+    std::string encoded;
+    url_encode_append(kText, encoded);
+    struct Site {
+        const char* name;
+        const char* url;
+        const char* type;
+        std::string body;
+    };
+    const Site sites[] = {
+        {"dpaste.com", kDpasteUrl, "application/x-www-form-urlencoded",
+         "syntax=text&expiry_days=1&content=" + encoded},
+        {"mclo.gs", kMclogsUrl, "application/x-www-form-urlencoded", "content=" + encoded},
+        {"paste.c-net.org", kCnetUrl, "text/plain; charset=utf-8", kText},
+    };
+    for (const Site& site : sites) {
+        int status = 0;
+        std::string answer;
+        std::string why;
+        std::string link;
+        bool sent = false;
+        if (HttpPost(site.url, site.type, site.body, status, answer, why)) {
+            bool partial = false;
+            if (std::strcmp(site.name, "mclo.gs") == 0) {
+                sent = mclogs_link(status, answer, link, why);
+            } else {
+                sent = paste_link(status, answer, link, partial, why, site.name);
+            }
+        }
+        if (sent) {
+            logf("Paste test: %s took the test text: %s\n", site.name, link.c_str());
+        } else {
+            logf("Paste test: %s failed: %s\n", site.name, why.c_str());
+            all_took_it = false;
+        }
+    }
+    return all_took_it;
+}
+#endif
 
 }  // namespace riftwii::wii

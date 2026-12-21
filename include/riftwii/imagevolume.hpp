@@ -49,6 +49,12 @@ public:
     virtual bool list(const std::string& path, std::vector<VolumeEntry>& out, std::string& error) const = 0;
     // File bytes through the fragment list; fails past the end of the file.
     virtual bool read(const VolumeFile& file, std::uint64_t offset, std::uint8_t* out, std::size_t length) const = 0;
+    // A FAT32 volume's first device block (its boot sector's); false for
+    // any other file system.
+    virtual bool fat32_start(std::uint64_t& lba) const {
+        (void)lba;
+        return false;
+    }
 };
 
 // A partition the drive's MBR (or the GPT behind a protective MBR) lists:

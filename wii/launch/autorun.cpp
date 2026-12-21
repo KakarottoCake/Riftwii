@@ -45,6 +45,7 @@
 #include "netwire.hpp"
 #include "plugins.hpp"
 #include <unistd.h>
+#include "reportsend.hpp"
 #include "sdfile.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
@@ -496,6 +497,11 @@ void RunAutorun() {
             logf("  %s\n", line.empty() ? "no RiiFS server configured" : line.c_str());
         } else if (cmd == "resync") {
             ForceNextSync();
+        } else if (cmd == "pastetest") {
+            // The problem-report paste sites, with made-up text. The command
+            // checks each site, so one that fails fails it.
+            ok = TestPasteSites();
+            if (!ok) error = "a paste site did not take the test text";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).

@@ -48,6 +48,8 @@ bool write_sd_file_in_place(const Fat32File& file, std::uint64_t offset, const s
 // size (one boot sector read, kept). Past 32 GiB the card is an SDXC one
 // (an SDHC card holds 32 GB at most).
 bool sd_volume_end_bytes(std::uint64_t& out, std::string& error);
+// The device block where that volume starts (its boot sector).
+bool sd_volume_start(std::uint64_t& lba, std::string& error);
 // Drops the folder listings and FAT blocks remembered by the lookups, for
 // after libfat has written the card (a save folder created, say).
 void forget_sd_layout();

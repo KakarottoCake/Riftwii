@@ -119,6 +119,7 @@ public:
         UsbLocked locked;
         return inner_->read(file, offset, out, length);
     }
+    bool fat32_start(std::uint64_t& lba) const override { return inner_->fat32_start(lba); }
 
 private:
     std::unique_ptr<ImageVolume> inner_;
@@ -3207,8 +3208,8 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     g_picked.known = false;
     // For setups that keep everything on the SD card: no USB drive is
     // looked for at all. The search waits up to 10 s for a drive to be
-    // listed, and the GameCube adapter and USB controllers start only once
-    // Home's scan is over. No status either, so Home shows no "no USB
+    // listed, and the GameCube adapter may start before the scan (StartScan
+    // in rift_menu.cpp). No status either, so Home shows no "no USB
     // drive" problem for a drive that was never meant to be there.
     if (Settings().usb_games == "off") {
         release_usb_driver();
@@ -3331,7 +3332,7 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     walked_image_volume("sd:/");
     std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
     scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
-    ScanGcImages(out.games, &out.ciso);
+    ScanGcImages(out.games, &out.ciso, g_sd_volume.get());
     finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";

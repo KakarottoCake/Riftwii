@@ -270,17 +270,53 @@ def github_release(repo, tag, token):
     return json.loads(fetch(f"https://api.github.com/repos/{repo}/{path}", token))
 
 
-def newest_release(src, token):
-    """The release `update` pins: the latest full release, or with
-    "prerelease": true the newest one of any kind (a nightly fork's, each
-    under its own tag so earlier pins stay downloadable)."""
-    if not src.get("prerelease"):
-        return github_release(src["github"], None, token)
-    listing = json.loads(fetch(f"https://api.github.com/repos/{src['github']}/releases?per_page=20", token))
+# Tags that name a place rather than a version: the release under them is
+# rebuilt whenever its author likes, so `update` never moves an app to one.
+MOVING_TAGS = {"latest", "nightly", "continuous", "current", "dev", "development", "edge", "main", "master"}
+
+
+def moving_release(release):
+    return release["tag_name"].strip().lower() in MOVING_TAGS
+
+
+def pick_release(listing, prerelease_ok, pinned_tag=None):
+    """The release to pin from a GitHub release listing, in GitHub's order
+    (newest first): the first that is no draft, no moving release and no
+    pre-release unless the manifest asks for them. Reaching the app's
+    pinned release first keeps it there: an app never goes back."""
     for release in listing:
-        if not release.get("draft"):
+        if pinned_tag is not None and release["tag_name"] == pinned_tag:
             return release
-    raise AppError(f"{src['github']}: no release")
+        if release.get("draft") or moving_release(release):
+            continue
+        if release.get("prerelease") and not prerelease_ok:
+            continue
+        return release
+    return None
+
+
+def newest_release(src, token, pinned_tag=None):
+    """The release `update` pins: GitHub's latest full release, or with
+    "prerelease": true the newest one of any kind (a nightly fork's, each
+    under its own tag so earlier pins stay downloadable). When an author
+    marks a moving release as the latest (Mini vMac Wii's "latest", 2026-12),
+    the newest release with a version tag is used instead. Publish dates
+    can't order releases: WiiMC's were all published again on one day."""
+    repo = src["github"]
+    if not src.get("prerelease"):
+        try:
+            latest = github_release(repo, None, token)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:  # 404: the repository has no full release
+                raise
+            latest = None
+        if latest is not None and not moving_release(latest):
+            return latest
+    listing = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=30", token))
+    release = pick_release(listing, bool(src.get("prerelease")), pinned_tag)
+    if release is None:
+        raise AppError(f"{repo}: no release with a version tag")
+    return release
 
 
 def release_asset(release, pattern, where):
@@ -426,22 +462,36 @@ def load_manifests(folder, only=None):
 def cmd_update(args):
     token = os.environ.get("GITHUB_TOKEN")
     changed = 0
+    skipped = 0
     for path, m in load_manifests(args.manifests, set(args.ids) or None):
         src = m.get("source", {})
         if "github" not in src:
             continue
-        release = newest_release(src, token)
-        if m.get("pin", {}).get("tag") == release["tag_name"]:
+        pin = m.get("pin", {})
+        # One app's problem (a deleted repository, a release without its
+        # file, a garbled reply) leaves that app on its pin and the others
+        # still move.
+        try:
+            release = newest_release(src, token, pin.get("tag"))
+            asset = release_asset(release, src["asset"], os.path.basename(path))
+            data = cached_download(asset["browser_download_url"], args.cache, asset_stamp(asset))
+        except (AppError, OSError, ValueError) as e:
+            skipped += 1
+            print(f"{m['id']}: left on {pin.get('tag', 'no pin')}: {e}", file=sys.stderr)
             continue
-        asset = release_asset(release, src["asset"], os.path.basename(path))
-        data = cached_download(asset["browser_download_url"], args.cache, asset_stamp(asset))
-        m["pin"] = {"tag": release["tag_name"], "sha256": hashlib.sha256(data).hexdigest()}
+        sha = hashlib.sha256(data).hexdigest()
+        if pin.get("tag") == release["tag_name"] and pin.get("sha256") == sha:
+            continue
+        # The same tag with another file: its author replaced the file in
+        # place, and the old pin would fail every download from now on.
+        how = "file replaced in" if pin.get("tag") == release["tag_name"] else "pinned"
+        m["pin"] = {"tag": release["tag_name"], "sha256": sha}
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(m, f, indent=2, ensure_ascii=False)
             f.write("\n")
         changed += 1
-        print(f"{m['id']}: pinned {release['tag_name']} ({asset['name']}, {len(data)} bytes)")
-    print(f"{changed} app(s) pinned to a new release")
+        print(f"{m['id']}: {how} {release['tag_name']} ({asset['name']}, {len(data)} bytes)")
+    print(f"{changed} app(s) moved to a new file, {skipped} left as they were after a problem")
 
 
 def own_icon(path, where):

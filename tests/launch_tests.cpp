@@ -631,6 +631,22 @@ static void test_saves() {
         EXPECT_EQ(bad_lan.game.gc_lan, std::string("off"));
         EXPECT_TRUE(bad_lan.game.gc_lan_host.empty());
         gc.game.gc_lan_host.clear();
+        // A host's room is unlisted unless asked: nothing is written for
+        // that, "on" round-trips, and anything else reads as unlisted.
+        EXPECT_EQ(gc.game.gc_lan_public, std::string("off"));
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan_public = "on";
+        gc.game.gc_lan = "host";
+        back.game.gc_lan_public = "off";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_lan_public, std::string("on"));
+        back.restore("*riftwii*\tgclanpublic\tmaybe\n");
+        EXPECT_EQ(back.game.gc_lan_public, std::string("off"));
+        // Public is saved only while hosting: another LAN mode keeps nothing.
+        gc.game.gc_lan = "join";
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan = "off";
+        gc.game.gc_lan_public = "off";
         {
             riftwii::GameSettings w;
             riftwii::GcConsoleSettings settings;
