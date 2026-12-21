@@ -21,6 +21,13 @@ namespace riftwii::wii {
 using riftwii::NetPackCheck;
 using riftwii::WiinetConfig;
 
+struct WiinetPeer {
+    std::uint32_t ip = 0;
+    std::uint16_t port = 0;
+    std::uint8_t seats = 0;
+    std::uint32_t rtt_ms = 0;
+};
+
 struct WiinetSession {
     bool active = false;
     std::int32_t socket = -1;
@@ -36,6 +43,8 @@ struct WiinetSession {
     bool di_hold = true;
     std::uint32_t peer_ip = 0;
     std::uint16_t peer_port = 0;
+    std::uint8_t peer_count = 1;
+    WiinetPeer peers[kMaxWiinetPeers]{};
     std::uint32_t clock_seed_hi = 0;
     std::uint32_t clock_seed_lo = 0;
     std::uint32_t rtt_ms = 0;

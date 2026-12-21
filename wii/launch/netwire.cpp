@@ -19,7 +19,7 @@ struct Peer {
     uint16_t port;
     net_link setup, game;
 };
-Peer peers[3];
+Peer peers[5];  // Three playing guests and two watchers.
 
 void generate(uint8_t* secret, uint8_t* public_key) {
     EntropyTake(secret, 32);
@@ -27,7 +27,7 @@ void generate(uint8_t* secret, uint8_t* public_key) {
 }
 
 void install(unsigned slot, uint32_t ip, uint16_t port, const net_link* link) {
-    if (slot >= 3 || !ip || !link->direction) return;
+    if (slot >= sizeof(peers) / sizeof(peers[0]) || !ip || !link->direction) return;
     Peer& peer = peers[slot];
     peer.ip = ip;
     peer.port = port;
