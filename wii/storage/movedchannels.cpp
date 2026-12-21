@@ -237,7 +237,7 @@ bool append_card_check(const StagedCardCheck& check) {
 
 bool path_before(const StagedCardCheck& a, const StagedCardCheck& b) { return a.path < b.path; }
 
-// Staging's notes, sorted by path, the last one for each path. Left empty
+// Staging's notes, sorted by path, one for each path. Left empty
 // when the file is missing, too big or unreadable, or there is no memory
 // for it: cleanup then reads every copy back.
 void read_card_checks(std::vector<StagedCardCheck>& out) {
@@ -250,33 +250,39 @@ void read_card_checks(std::vector<StagedCardCheck>& out) {
         std::fclose(notes);
         return;
     }
-    // Room is asked for first, as the count comes from the card; reading
-    // stops there, whatever the file holds.
-    const std::size_t most_notes = static_cast<std::size_t>(size) / (kStagedCardCheckBytes + 1) + 1;
-    if (!try_reserve(out, most_notes)) {
-        std::fclose(notes);
-        return;
-    }
-    char line[192];
-    while (std::fgets(line, sizeof line, notes) && out.size() < out.capacity()) {
-        std::string text = line;
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-        StagedCardCheck check;
-        if (parse_staged_card_check(text, check)) out.push_back(check);
-    }
-    const bool read = std::ferror(notes) == 0;
+    // The whole file is read at once, so each line is taken whole, by its
+    // length: a line longer than a note, or with a NUL in it, is damage and
+    // counts for nothing. Room is asked for first, as the sizes come from
+    // the card.
+    std::vector<char> text;
+    const std::size_t bytes = static_cast<std::size_t>(size);
+    const std::size_t most_notes = bytes / (kStagedCardCheckBytes + 1) + 1;
+    bool read = try_resize(text, bytes) && try_reserve(out, most_notes);
+    read = read && (bytes == 0 || std::fread(text.data(), 1, bytes, notes) == bytes);
     std::fclose(notes);
-    if (!read) {
-        out.clear();
-        return;
+    if (!read) return;
+    for (std::size_t start = 0; start < bytes && out.size() < out.capacity();) {
+        const char* line = text.data() + start;
+        const void* newline = std::memchr(line, '\n', bytes - start);
+        std::size_t length = newline ? static_cast<std::size_t>(static_cast<const char*>(newline) - line) : bytes - start;
+        start += length + 1;
+        if (length > 0 && line[length - 1] == '\r') --length;
+        StagedCardCheck check;
+        if (length == kStagedCardCheckBytes && std::memchr(line, '\0', length) == nullptr &&
+            parse_staged_card_check(std::string(line, length), check)) {
+            out.push_back(check);
+        }
     }
-    // A path noted again (copied again at a later start) goes by its
-    // latest note: the stable sort keeps file order within a path.
-    std::stable_sort(out.begin(), out.end(), path_before);
+    // A path with more than one note (copied again while its last copy
+    // could not be removed) has none: which one is right is not known, and
+    // the full check costs only that start.
+    std::sort(out.begin(), out.end(), path_before);
     std::size_t kept = 0;
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        const bool last_of_path = i + 1 == out.size() || out[i + 1].path != out[i].path;
-        if (last_of_path) out[kept++] = out[i];
+    for (std::size_t i = 0; i < out.size();) {
+        std::size_t next = i + 1;
+        while (next < out.size() && out[next].path == out[i].path) ++next;
+        if (next - i == 1) out[kept++] = out[i];
+        i = next;
     }
     out.resize(kept);
 }

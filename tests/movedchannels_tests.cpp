@@ -344,23 +344,39 @@ void test_notes_that_do_not_fit() {
     CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
     CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
 
-    // Two notes for one path: the later one, from the later copy, decides.
+    // Two notes for one path, whichever comes first: neither counts, even
+    // the right one, and that copy is read back in full.
     stage_both();
     notes = read_file(kNotes);
     const std::string first_note = notes.substr(0, notes.find('\n') + 1);
+    const std::string second_note = notes.substr(first_note.size());
     std::string stale = first_note;
     stale[stale.size() - 2] = stale[stale.size() - 2] == '0' ? '1' : '0';
-    write_file(kNotes, stale + notes);
+    for (const std::string& both : {stale + first_note, first_note + stale, first_note + first_note}) {
+        stage_both();
+        write_file(kNotes, both + second_note);
+        UnstageMovedChannels();
+        CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+        CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+    }
+
+    // A whole note inside a longer line, or before a NUL and more on its
+    // line, is damage: only whole lines count.
+    const std::string note_alone = first_note.substr(0, first_note.size() - 1);
+    for (const std::string& damaged : {std::string(191, 'x') + first_note,
+                                       note_alone + std::string(1, '\0') + "junk\n",
+                                       note_alone + "junk\n"}) {
+        stage_both();
+        write_file(kNotes, damaged + second_note);
+        UnstageMovedChannels();
+        CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+        CHECK(logged("1 card copy(ies) confirmed by staging's note, 1 read back in full"));
+    }
+    // The same note on its own line (Windows line ends too) still counts.
+    stage_both();
+    write_file(kNotes, note_alone + "\r\n" + second_note);
     UnstageMovedChannels();
     CHECK(logged("2 card copy(ies) confirmed by staging's note, 0 read back in full"));
-    write_file(kList, first_path + "\n");
-    write_file(kNotes, first_note + stale);
-    nand_files[first_path] = plain[0];
-    deleted.clear();
-    log_lines.clear();
-    UnstageMovedChannels();
-    CHECK(deleted == std::vector<std::string>{first_path});
-    CHECK(logged("0 card copy(ies) confirmed by staging's note, 1 read back in full"));
 
     stage_both();
     write_file(kNotes, "not a note\n");
