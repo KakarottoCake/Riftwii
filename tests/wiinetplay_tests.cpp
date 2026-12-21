@@ -1213,6 +1213,8 @@ void test_nickname_item() {
 
 void test_music_reads() {
     rt_wnet_state state{};
+    wnet_music_span spans[2]{};
+    state.music = spans;
     constexpr uint32_t title = 0x3ea70000u;
     constexpr uint32_t opening = 0x3cf71000u;
     assert(!wnet_music_read(&state, title, 64u));

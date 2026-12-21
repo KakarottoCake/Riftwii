@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 3u
+#define RT_WNET_VERSION 4u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -286,7 +286,6 @@ struct rt_wnet_state {
     uint32_t last_tx_bps;
     uint32_t last_rx_pps;
     uint32_t last_rx_bps;
-    uint32_t stall_count;
     uint32_t total_tx_attempts;
     uint32_t fault_injected;
     uint32_t outage_start_tb;
@@ -331,11 +330,11 @@ struct rt_wnet_state {
      * the game's state allocation rather than in the code reservation. */
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     uint32_t single_remote_sweep;
-    /* Filled by the loader from the final disc file table. Keep this last. */
+    /* Only the spans present in the final disc file table follow the state. */
     uint32_t music_count;
     int16_t tempo_offset;
     int16_t beat_offset;
-    struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
+    struct wnet_music_span* music;
     struct wnet_stats stats __attribute__((aligned(32)));
     char stats_path[64];
     uint32_t stats_open;
@@ -497,7 +496,7 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
 }
 
 /* Music and movies follow the sound and video hardware, not the controller
- * gate (the loader lists their files, set_wiinet_music). One extra
+ * gate (the loader lists their files, music_spans). One extra
  * refill must not count as the other console finishing a scene load. Wii
  * disc offsets are in words; sizes and the last DMA block are in bytes. */
 static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t start_word, uint32_t bytes) {

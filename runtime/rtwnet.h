@@ -11,8 +11,13 @@ extern "C" {
 #endif
 
 #define WNET_MAX_SEATS 4u
+/* The other console can be a delay ahead and send another delay into
+ * our future. Keep that slot, the current one and a delta baseline. */
 #define WNET_RING_FRAMES 64u
 #define WNET_MAX_DELAY 16u
+#if WNET_RING_FRAMES < 2 * WNET_MAX_DELAY + 2 || (WNET_RING_FRAMES & (WNET_RING_FRAMES - 1))
+#error Netplay history must cover both delays and wrap with a bit mask
+#endif
 #define WNET_MAX_BATCH 16u
 #define WNET_DEFAULT_DELAY 9u
 #define WNET_DEFAULT_BATCH 8u

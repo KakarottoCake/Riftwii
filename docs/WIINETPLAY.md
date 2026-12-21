@@ -80,9 +80,8 @@ same game, exchange controller inputs over UDP (`/dev/net/ip/top`) and
 advance a frame only once every seat's input for it has arrived, rather
 than predicting or rolling back.
 
-The host picks the delay from its longest guest round trip plus the relay:
-a guest's input travels to the host and on to each other guest, two one-way
-trips through the host, plus the room's slack. Disc-read hold, background
+The host measures each guest separately, allowing for a second trip when it
+has to relay one guest's input to another. Disc-read hold, background
 job marks and the music beat take the minimum (or the host's) value across
 every console: the host combines each guest's read word with its own and
 relays the agreed word to each guest, while the music beat rides in the
@@ -106,6 +105,8 @@ checkpoints, but the picture no longer freezes for inspection.
   - Code blob (`riftwii_wnet.bin`, up to 24 KiB): placed either below `arena1_hi` or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
   - State block in MEM2 (`struct rt_wnet_state`, up to 16 KiB): 64 synced frame slots (4 seats each), links for three guests and two watchers, 32-byte-aligned network buffers, 32 disc reply slots without a disc staging buffer, and recent checkpoints for each playing link.
 - **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
+  The installed context reuses the loader header. The state reserves eight
+  extra bytes per music or movie file, up to 512 files, rounded to a cache line.
 
 ### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
 
@@ -124,8 +125,8 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, then guests in arrival order up to `total-1`)
 - `start <n>`: the first seat this console owns (0..3). The room writes it for a Wii guest from the roster (the host takes the first seats, then guests in arrival order), so every console knows which seats it sends and which the host relays to it.
 - `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
-- `delay <frames>` fixes the host's delay (a test switch). Without it (or with 0) the delay is the trip one way, half the measured round trip in updates and at least one, plus `slack`, at most 16, as in GameCube netplay. In a star room (the host has more than one guest) the relay doubles that trip: the host picks the delay from the LONGEST guest round trip, covering guest -> host -> guest, plus `slack`. The guest uses the host's result.
-- `slack <frames>` is the room's Controls choice: Quick 2, Normal 4 (also when the line is missing), Smooth 8. On a home network Normal gives 5 frames for two consoles, about 83 ms. Earlier builds used at least 9 (150 ms), chosen to batch idle updates eight at a time, which testers on two real Wiis felt.
+- `delay <frames>` fixes the host's delay for testing. With zero or no setting, the host samples replies for three seconds after everyone answers. It uses the slowest guest's 10th percentile as the steady trip and the largest spread above that across guests. Delay never exceeds 16 updates.
+- `slack` selects Quick (2), Normal (4 or omitted) or Smooth (8). They measure spread to the 90th, 95th or 98th percentile and add one, two or four spare updates respectively, plus up to two for jitter. Rooms with several guests allow two legs and two extra updates for forwarding.
 - `batch <frames>` (maximum idle frames held before sending, normally 8). The host lowers it so idle frames wait only when the delay has 6 or more frames to spare after the trip (`wiinet_batch`), one more frame of batch per 6 spare: Smooth on a home network sends idle frames in twos, Normal sends every frame. A host relaying another guest's inputs counts the second leg through the host as part of that trip, so the spare is measured after both one-way trips. Every packet carries all unconfirmed input, so the packets after a held-up one stand in for it; batches of 2 with 4 spare frames (Normal between the US and Europe) made the picture stutter for testers. Eight left a frame or two, so any hiccup paused both games.
 - `save host` | `save fresh`: the save every console starts from (section 6). The room writes `save fresh` on every console when the host picks **Saves: Fresh**; the host's save is the default.
 - Test switches (for determinism/desync verification): `loss <N>` (drop every Nth packet sent), `outage <FRAME> <FRAMES>` (from update FRAME on, send and receive nothing for FRAMES frames' worth of clock time, about 1/60 s each; the timer runs out even if the game stalls meanwhile), `fault <TYPE> <FRAME>`, `rng <ADDR>...` (up to four game words, in hex, compared at each checkpoint)
@@ -139,9 +140,23 @@ The host checks that the playing consoles cover every seat exactly once.
 It measures each guest separately and starts the shared clock at the
 earliest time reported by any playing console, including the host.
 Guests send their seats to the host. The host sends each guest the other
-seats and the agreed disc progress. It checks every guest's checkpoint
-before releasing the group. If a player leaves or stops responding,
+seats and the agreed disc progress. Every 60 updates players capture a
+checkpoint and repeat it in subsequent packets. They compare it 24 updates
+later, waiting if needed. This avoids stopping for a network trip every
+second, but a mismatch can now take 24 updates to stop play. Watchers
+still compare at capture. Three waits over a quarter frame in an interval
+request another update of delay. Guest requests inform the next host vote.
+Only the host's decision counts. At comparison, every player repeats their
+own last sample once if the host voted to raise. If a player leaves or stops responding,
 the host sends a stop to the others and play continues locally.
+
+On a safe stop the game writes wait counts to `/shared2/riftwii/waits.bin`.
+The next start imports them into the log (including TEST autorun) and
+deletes the record. A power cut or an exit without working file calls may
+leave no report. Packet gaps include reordered packets overtaken in transit.
+Run `build-host/wiinet_sim 5` for five minutes of updates per scenario.
+Rates are per console per elapsed minute, assuming nine milliseconds of game
+work per update. A hitched update may miss more than one screen refresh.
 
 Resident Evil 4 reads only Wii Remote 1. Another read of channel zero
 from the same place starts a new update even if a network wait left both

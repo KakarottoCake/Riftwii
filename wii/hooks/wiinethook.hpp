@@ -177,11 +177,10 @@ void note_host_tv_shape(bool host_widescreen);
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const std::uint32_t stats_ios[3],
-                      const std::vector<MemoryPatch>& patches,
+                      const Fst& fst, const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement = {});
 
-void set_wiinet_music(const WiinetHook& hook, const Fst& fst);
 bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii

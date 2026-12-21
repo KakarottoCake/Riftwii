@@ -691,7 +691,6 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         } else {
             waited = 1;
         }
-        ++st->stall_count;
         now_tb = wnet_tb();
         if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 4u)) {
             if (is_watch) {

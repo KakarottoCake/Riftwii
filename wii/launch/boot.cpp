@@ -1768,6 +1768,7 @@ struct ExtrasContext {
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
     const WiinetSession* wiinet = nullptr;
+    const Fst* wiinet_fst = nullptr;
     // Where the virtual SD card's data is built until the handover copies it
     // down (just below the runtime's stage), 0: none or built in place.
     std::uint32_t vsd_stage = 0;
@@ -2254,7 +2255,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             stats_ios[2] = resident->originals[RT_IPC_SYNC(kIpcWrite)];
         }
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
-                              *ctx.wiinet, known_ioctl, known_ioctlv, stats_ios, patches,
+                              *ctx.wiinet, known_ioctl, known_ioctlv, stats_ios, *ctx.wiinet_fst, patches,
                               g_extras.game_id, out.wiinet, why,
                               hook_placement(mem2_top_extras ? kWiinetVeneers : 0))) {
             logf("Wii netplay: off: %s\n", why.c_str());
@@ -4008,6 +4009,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
     extras_context.wiinet = wiinet.active ? &wiinet : nullptr;
+    extras_context.wiinet_fst = &layout.fst;
     extras_context.vsd_stage = vsd.active && vsd.stage_base != vsd.data_base ? vsd.stage_base : 0;
     // In-place pass-through can reserve state at MEM2's top without a
     // stage. Its lowered arena end must still keep the extras below it.
@@ -4045,7 +4047,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         logf("CTGP-R: none of RiftWii's in-game extras (GameCube adapter, screenshots, crash recorder)\n");
     } else {
         plan_game_extras(dol, extras_context, extras);
-        if (extras.wiinet.active) set_wiinet_music(extras.wiinet, layout.fst);
     }
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
