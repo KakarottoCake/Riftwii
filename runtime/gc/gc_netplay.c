@@ -374,6 +374,16 @@ void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash) {
     gc_net_compare(play);
 }
 
+/* Let the game move past a checkpoint while the digest and verdicts cross
+ * the network, avoiding a round-trip pause every second. Block once
+ * GC_NET_CHECK_LAG updates have passed without both verdicts; this must
+ * finish before the next capture (GC_NET_INTERVAL) because there is only
+ * one digest slot. */
+int gc_net_check_blocks(const struct gc_netplay* play) {
+    if (!play->hash_frame || play->frame < play->hash_frame + GC_NET_CHECK_LAG) return 0;
+    return !(play->verdict == play->hash_frame && play->peer_verdict == play->hash_frame);
+}
+
 uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet) {
     return gc_net_encode_for(play, 0, packet);
 }
