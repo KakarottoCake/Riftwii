@@ -6005,6 +6005,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        // Leave only a single open/write/close for the game's exit hook.
+        if (NandOpen() >= 0) {
+            ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);
+            ISFS_CreateFile(WNET_STATS_PATH, 0, 3, 3, 3);
+            NandClose();
+        }
         if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);
         if (!effective.preserve_current_ios) {
             effective.preserve_current_ios = true;

@@ -126,6 +126,27 @@ struct wnet_seat_map {
     uint8_t local_start;  /* 0 for host, host_count for guest */
 };
 
+#define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
+#define WNET_STATS_MAGIC 0x57414931u
+
+struct wnet_stats {
+    uint32_t magic;
+    uint32_t frames;
+    uint32_t delay;
+    uint32_t waited;
+    uint32_t quarter;
+    uint32_t whole;
+    uint32_t longest_ticks;
+    uint32_t skipped_packets;
+};
+
+static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {
+    ++stats->waited;
+    if (ticks > period / 4u) ++stats->quarter;
+    if (ticks > period) ++stats->whole;
+    if (ticks > stats->longest_ticks) stats->longest_ticks = ticks;
+}
+
 struct wnet_frame_slot {
     uint32_t frame;
     uint32_t local_ready;

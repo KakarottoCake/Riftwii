@@ -1631,6 +1631,9 @@ void test_speaker_callback_slots() {
 }  // namespace
 
 int main() {
+    wnet_stats stats{};
+    for (unsigned ticks : {1u, 25u, 26u, 101u, 100u}) wnet_note_wait(&stats, ticks, 100u);
+    assert(stats.waited == 5 && stats.quarter == 3 && stats.whole == 1 && stats.longest_ticks == 101);
     test_clock_start();
     test_controller_sweep();
     test_agreed_reads();

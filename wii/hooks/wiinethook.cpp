@@ -1537,11 +1537,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
 
     std::uint32_t ioctl_async = known_ioctl_async;
     std::uint32_t ioctlv_async = known_ioctlv_async;
+    IpcSymbols syms;
+    IpcApi api{};
+    std::string ipc_err;
+    const bool found_api = find_ipc_symbols(text, syms, ipc_err) && find_ipc_api(text, syms, api, ipc_err);
     if (ioctl_async == 0 || ioctlv_async == 0) {
-        IpcSymbols syms;
-        IpcApi api;
-        std::string ipc_err;
-        if (!find_ipc_symbols(text, syms, ipc_err) || !find_ipc_api(text, syms, api, ipc_err)) {
+        if (!found_api) {
             why = "IOS IPC calls were not found: " + ipc_err;
             return false;
         }
@@ -1749,6 +1750,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
+    if (found_api && api.sync[kIpcOpen] && api.sync[kIpcWrite] && api.sync[kIpcClose]) {
+        prepared->stats.magic = WNET_STATS_MAGIC;
+        std::memcpy(prepared->stats_path, WNET_STATS_PATH, sizeof(WNET_STATS_PATH));
+        prepared->stats_open = api.sync[kIpcOpen];
+        prepared->stats_write = api.sync[kIpcWrite];
+        prepared->stats_close = api.sync[kIpcClose];
+    }
     if (!wnet_prepare_state(ctx, prepared, kTicksPerSec) ||
         (session.role == WNET_ROLE_HOST && !wnet_sync_set_peers(&prepared->sync, masks, session.peer_count))) {
         why = "the players or watchers do not fit this session";

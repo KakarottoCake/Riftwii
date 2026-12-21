@@ -326,6 +326,11 @@ struct rt_wnet_state {
     int16_t tempo_offset;
     int16_t beat_offset;
     struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
+    struct wnet_stats stats __attribute__((aligned(32)));
+    char stats_path[64];
+    uint32_t stats_open;
+    uint32_t stats_write;
+    uint32_t stats_close;
 };
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks

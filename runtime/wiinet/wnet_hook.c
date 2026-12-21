@@ -230,8 +230,11 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     for (index = 0; index < players + c->watcher_count; ++index) {
         struct wnet_endpoint* source = &st->endpoints[index];
         if (!wnet_peer_endpoint_matches(source->ip, source->port, st->rx_from[1], port)) continue;
+        const uint32_t previous = source->link.received;
         size_t plain = net_game_open(&source->link, st->rx_buf, len, WNET_MAGIC_INPUT);
         if (!plain) continue;
+        /* A packet overtaken on the wire is as unusable as one lost. */
+        st->stats.skipped_packets += source->link.received - previous - 1u;
         len = plain;
         break;
     }
@@ -630,6 +633,15 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
         wnet_send_player_packet(context, state, state->cur_frame, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
     }
+    if (state->stats_open) {
+        const int fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
+        if (fd >= 0) {
+            state->stats.frames = state->cur_frame;
+            state->stats.delay = context->delay;
+            ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
+            ((int (*)(int))state->stats_close)(fd);
+        }
+    }
 }
 
 void wnet_on_leave(struct rt_wnet_context* context) {
@@ -646,6 +658,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     uint32_t i;
     uint32_t last_tx_tb;
     uint32_t wait_start_tb;
+    int waited = 0;
 
     if (st->stopped) return;
     if (!is_watch) {
@@ -695,8 +708,9 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             wait_start_tb = wnet_tb(); /* a harness's hold is not a dead peer */
         } else if (inputs_ready && ckpt_ready) {
             break;
+        } else {
+            waited = 1;
         }
-
         ++st->stall_count;
         now_tb = wnet_tb();
         if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 4u)) {
@@ -720,6 +734,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
     }
 
+    if (waited) wnet_note_wait(&st->stats, wnet_tb() - wait_start_tb, c->ticks_per_frame);
     if (!st->stopped && !st->desynced && need_ckpt) {
         if (is_watch) wnet_capture_checkpoint(c, st, frame);
         wnet_check_checkpoint(st, frame);

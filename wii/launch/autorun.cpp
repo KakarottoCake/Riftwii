@@ -330,6 +330,7 @@ bool AutorunPresent() {
 void RunAutorun() {
     LogOpen(kAutorunLogPath);
     logf("RiftWii autorun: %s\n", kAutorunPath);
+    ImportNetplayWaits();
     {
         int probe_local = 0;
         logf("loader: stack near %p, arena1 %p-%p, arena2 %p-%p\n", static_cast<void*>(&probe_local),

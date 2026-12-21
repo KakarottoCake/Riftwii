@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reportsend.hpp"
+#include "rtwnet.h"
 
 #include <dirent.h>
 #include <malloc.h>
@@ -699,6 +700,24 @@ static bool import_gc_crash() {
         line = end + 1;
     }
     return true;
+}
+
+void ImportNetplayWaits() {
+    if (NandOpen() < 0) return;
+    alignas(32) wnet_stats stats{};
+    const s32 fd = ISFS_Open(WNET_STATS_PATH, ISFS_OPEN_READ);
+    if (fd >= 0) {
+        const s32 got = ISFS_Read(fd, &stats, sizeof(stats));
+        ISFS_Close(fd);
+        ISFS_Delete(WNET_STATS_PATH);
+        if (got == sizeof(stats) && stats.magic == WNET_STATS_MAGIC) {
+            logf("Wii netplay: last game waited on %u of %u frames (delay %u). Over a quarter frame: %u; "
+                 "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
+                 stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
+                 static_cast<unsigned>(stats.longest_ticks * 1000000ull / 60750000u), stats.skipped_packets);
+        }
+    }
+    NandClose();
 }
 
 void ImportGameCrash() {
