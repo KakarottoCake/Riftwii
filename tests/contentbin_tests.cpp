@@ -358,17 +358,22 @@ void test_card_check_notes() {
     StagedCardCheck check;
     check.path = "/title/00010001/57424d45/content/00000010.app";
     check.console_id = 0x0403AC68;
+    check.key_check = 0x01234567;
+    check.index = 0x0102;
     check.offset = 0x1A40;
     check.stored = 0x123450;
     check.crc32 = 0xDEADBEEF;
     for (std::size_t i = 0; i < check.sha1.size(); ++i) check.sha1[i] = static_cast<std::uint8_t>(i * 17);
     const std::string line = format_staged_card_check(check);
-    EXPECT_EQ(line, std::string("/title/00010001/57424d45/content/00000010.app 0403ac68 00001a40 00123450 deadbeef "
-                                "00112233445566778899aabbccddeeff10213243"));
+    EXPECT_EQ(line, std::string("/title/00010001/57424d45/content/00000010.app 0403ac68 01234567 00000102 00001a40 "
+                                "00123450 deadbeef 00112233445566778899aabbccddeeff10213243"));
+    EXPECT_EQ(line.size(), kStagedCardCheckBytes);
     StagedCardCheck back;
     EXPECT_TRUE(parse_staged_card_check(line, back));
     EXPECT_EQ(back.path, check.path);
     EXPECT_EQ(back.console_id, check.console_id);
+    EXPECT_EQ(back.key_check, check.key_check);
+    EXPECT_EQ(back.index, check.index);
     EXPECT_EQ(back.offset, check.offset);
     EXPECT_EQ(back.stored, check.stored);
     EXPECT_EQ(back.crc32, check.crc32);
@@ -386,11 +391,22 @@ void test_card_check_notes() {
     std::string no_space = line;
     no_space[check.path.size()] = '_';
     EXPECT_TRUE(!parse_staged_card_check(no_space, back));
+    std::string big_index = line;
+    big_index[check.path.size() + 1 + 2 * 9] = '1';  // an index past 16 bits
+    EXPECT_TRUE(!parse_staged_card_check(big_index, back));
     std::string other_title = line;
     other_title[7] = '9';  // not a channel's title type
     EXPECT_TRUE(!parse_staged_card_check(other_title, back));
 
     // A field that does not fit, or a path staging never writes, gives no line.
+    // The key check tells keys apart. FIPS-197's AES-128 example: the
+    // all-zero key encrypts a zero block to 66e94bd4ef8a2c3b...
+    const std::uint8_t zero_key[16] = {};
+    EXPECT_EQ(content_key_check(zero_key), 0x66E94BD4u);
+    std::uint8_t other_key[16] = {};
+    other_key[15] = 1;
+    EXPECT_TRUE(content_key_check(other_key) != content_key_check(zero_key));
+
     StagedCardCheck far = check;
     far.offset = 0x100000000ull;
     EXPECT_TRUE(format_staged_card_check(far).empty());

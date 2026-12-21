@@ -47,7 +47,7 @@ constexpr const char* kStagedReady = "sd:/riftwii/staged_channels.ready";
 // matches it, and a missing or damaged one costs a full read of the
 // card's copy, so this file needs none of the staged list's care.
 constexpr const char* kStagedChecks = "sd:/riftwii/staged_channels.sums";
-// About 530 notes; a fuller file is not added to or read.
+// About 460 notes; a fuller file is not added to or read.
 constexpr long kMaxChecksBytes = 64 * 1024;
 constexpr std::size_t kMaxKeysBytes = 0x400;
 constexpr std::size_t kMaxStagedListBytes = 64 * 1024;
@@ -243,10 +243,9 @@ void read_card_checks(std::vector<StagedCardCheck>& out) {
     if (!notes) return;
     const bool sought = std::fseek(notes, 0, SEEK_END) == 0;
     const long size = sought ? std::ftell(notes) : -1;
-    // A note's line is 123 bytes with its newline; room is asked for first,
-    // as its count comes from the card.
-    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0 ||
-        !try_reserve(out, static_cast<std::size_t>(size) / 123 + 1)) {
+    // Room is asked for first, as the count comes from the card.
+    const std::size_t most_notes = static_cast<std::size_t>(size) / (kStagedCardCheckBytes + 1) + 1;
+    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0 || !try_reserve(out, most_notes)) {
         std::fclose(notes);
         return;
     }
@@ -468,7 +467,9 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
     if (!read_stored_tmd(title_id, installed, error) || !content_bin_matches_tmd(tmd_, installed, error)) return false;
     if (!content_bin_places(layout, tmd_, places_, error)) return false;
     console_id_ = layout.console_id;
-    return key_for(layout.console_id, key_, error);
+    if (!key_for(layout.console_id, key_, error)) return false;
+    key_check_ = content_key_check(key_.prng);
+    return true;
 }
 
 bool MovedChannel::find_layout(std::uint64_t file_size, ContentBinLayout& out, std::string& error) {
@@ -553,6 +554,8 @@ bool MovedChannel::card_check(std::uint32_t content_id, std::uint32_t raw_crc32,
     const WadContentPlace* place = place_of(content_id);
     if (place == nullptr) return false;
     out.console_id = console_id_;
+    out.key_check = key_check_;
+    out.index = place->content.index;
     out.offset = place->offset;
     out.stored = place->stored;
     out.crc32 = raw_crc32;
@@ -563,8 +566,11 @@ bool MovedChannel::card_check(std::uint32_t content_id, std::uint32_t raw_crc32,
 bool MovedChannel::still_matches(std::uint32_t content_id, const StagedCardCheck& check) {
     StagedCardCheck now;
     if (!card_check(content_id, 0, now)) return false;
-    if (now.console_id != check.console_id || now.offset != check.offset || now.stored != check.stored ||
-        now.sha1 != check.sha1) {
+    // Decrypting depends on the key and the index as much as on the bytes:
+    // a keys.bin replaced with another key for the same console, say, must
+    // not pass on a note made with the first one.
+    if (now.console_id != check.console_id || now.key_check != check.key_check || now.index != check.index ||
+        now.offset != check.offset || now.stored != check.stored || now.sha1 != check.sha1) {
         return false;
     }
     std::vector<std::uint8_t> chunk;

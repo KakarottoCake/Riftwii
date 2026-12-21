@@ -67,6 +67,7 @@ private:
     std::string path_;
     TmdContents tmd_;
     std::uint32_t console_id_ = 0;  // the Wii that wrote the file
+    std::uint32_t key_check_ = 0;   // content_key_check of key_
     std::vector<WadContentPlace> places_;
     BackupKey key_;
 };
