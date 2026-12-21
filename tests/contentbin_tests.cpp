@@ -303,6 +303,36 @@ void test_bk_in_pieces() {
     }
 }
 
+// A header-like stretch that passes the magic and backup-size checks but
+// holds nothing valid (here a TMD size of 0) decides the result when it comes
+// first, as it always has: the search never moves on to a later header. Reading
+// the head in pieces must not change that, whichever piece the decoy is in.
+void test_first_matching_header_decides() {
+    const Built b = build_content_bin(0x1234);
+    const std::uint64_t file_size = b.file.size();
+    const std::uint64_t real_bk = (0x640 + 0x1234 + 63) & ~std::uint64_t(63);
+    std::vector<std::uint8_t> file = b.file;
+    const std::uint64_t decoy = 0x700;
+    const std::uint8_t magic[8] = {0, 0, 0, 0x70, 'B', 'k', 0, 1};
+    std::memcpy(file.data() + decoy, magic, sizeof magic);
+    put32(file.data() + decoy + 0x14, 0);
+    put32(file.data() + decoy + 0x1C, static_cast<std::uint32_t>(file_size - decoy));
+
+    ContentBinLayout layout;
+    std::string whole_error;
+    EXPECT_TRUE(!find_content_bin_layout(file.data(), file.size(), file_size, layout, whole_error));
+    EXPECT_EQ(whole_error, std::string("its TMD has a size no TMD has"));
+
+    // Seen as soon as the piece holds it, and no later header is looked at.
+    for (std::uint64_t end : {decoy + 0x7F, decoy + 0x80, real_bk + 0x80, file_size}) {
+        EXPECT_EQ(content_bin_has_bk_header(file.data(), static_cast<std::size_t>(end), file_size), end >= decoy + 0x80);
+        if (end < decoy + 0x80) continue;
+        std::string error;
+        EXPECT_TRUE(!find_content_bin_layout(file.data(), static_cast<std::size_t>(end), file_size, layout, error));
+        EXPECT_EQ(error, whole_error);
+    }
+}
+
 void test_path() {
     EXPECT_EQ(content_bin_path("WBME"), std::string("/private/wii/title/WBME/content.bin"));
 }
@@ -312,6 +342,7 @@ void test_path() {
 int main() {
     test_layout_and_contents();
     test_bk_in_pieces();
+    test_first_matching_header_decides();
     test_bad_files();
     test_bootmii_keys();
     test_matches_tmd();
