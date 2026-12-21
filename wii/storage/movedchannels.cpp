@@ -281,24 +281,26 @@ const StagedCardCheck* find_card_check(const std::vector<StagedCardCheck>& check
     return at != checks.end() && at->path == path ? &*at : nullptr;
 }
 
-// Keeps the notes of the copies still on the Wii, and drops the rest. A
-// write cut short only loses notes, which costs full reads next time.
+// Keeps the notes of the copies still on the Wii, and drops the rest. Each
+// is written as it is formatted, so no buffer grows with the card's file.
+// A write cut short only loses notes, which costs full reads next time.
 void rewrite_card_checks(const std::vector<StagedCardCheck>& checks, const std::vector<std::string>& left) {
-    std::string text;
+    FILE* notes = nullptr;
+    bool wrote = true;
     for (const std::string& path : left) {
         const StagedCardCheck* note = find_card_check(checks, path);
         if (note == nullptr) continue;
         const std::string line = format_staged_card_check(*note);
-        if (!line.empty()) text += line + "\n";
+        if (line.empty()) continue;
+        if (notes == nullptr) notes = std::fopen(kStagedChecks, "wb");
+        if (notes == nullptr || std::fprintf(notes, "%s\n", line.c_str()) <= 0) {
+            wrote = false;
+            break;
+        }
     }
-    if (text.empty()) {
-        std::remove(kStagedChecks);
-        return;
-    }
-    if (FILE* notes = std::fopen(kStagedChecks, "wb")) {
-        const bool wrote = std::fwrite(text.data(), 1, text.size(), notes) == text.size();
-        if (std::fclose(notes) != 0 || !wrote) std::remove(kStagedChecks);
-    }
+    if (notes != nullptr && std::fclose(notes) != 0) wrote = false;
+    // No note left to keep, or a file that may be cut short: none at all.
+    if (notes == nullptr || !wrote) std::remove(kStagedChecks);
 }
 
 // Adds the paths in a staged list to `paths`, each once.
