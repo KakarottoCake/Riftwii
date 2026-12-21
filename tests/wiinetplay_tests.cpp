@@ -1630,6 +1630,11 @@ void test_interrupt_context() {
     assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
     // No thread running yet.
     assert(wnet_interrupt_context(0u, 0u, 0xB032u));
+    assert(wnet_poll_can_sleep(kThread, kThread, 0xB032u));
+    assert(!wnet_poll_can_sleep(kThread, kThread, 0x3032u));
+    assert(!wnet_poll_can_sleep(kThread, kHandlerContext, 0xB032u));
+    assert(!wnet_poll_can_sleep(kThread, kThread, 0xB030u));
+    assert(!wnet_poll_can_sleep(0u, 0u, 0xB032u));
 
     // Held disc reads go back from thread code (interrupts on or off) and
     // from an interrupt's callback in its own context, never from the alarm

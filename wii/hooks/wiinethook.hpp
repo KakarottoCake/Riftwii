@@ -173,10 +173,17 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 // The setup screen's note when the host's TV shape isn't this console's.
 void note_host_tv_shape(bool host_widescreen);
 
+struct WiinetIos {
+    std::uint32_t open{};
+    std::uint32_t close{};
+    std::uint32_t write{};
+    std::uint32_t ioctlv{};
+};
+
 // Plans placement and resolves game hooks for the loaded DOL.
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
-                      std::uint32_t known_ioctlv_async, const std::uint32_t stats_ios[3],
+                      std::uint32_t known_ioctlv_async, const WiinetIos& original,
                       const Fst& fst, const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement = {});

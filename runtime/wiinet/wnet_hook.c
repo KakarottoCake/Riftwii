@@ -22,6 +22,8 @@ typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) ==
 
 typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                         uint32_t* vec, uint32_t cb, void* arg);
+typedef int32_t (*wnet_ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
+                                  uint32_t* vec);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
 typedef void (*wnet_speaker_cb_fn)(int32_t chan, int32_t result);
 
@@ -254,7 +256,8 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, index, &rx.ckpt);
 }
 
-static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
+static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, int retry) {
+    const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     uint32_t n;
     if (wnet_in_outage(c, st, frame)) return;
     for (n = 0u; n < 8u && !st->stopped; ++n) {
@@ -281,7 +284,15 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
          * buffer; invalidating would drop the CPU's write and leave 0 in
          * RAM, and IOS never completes the receive. */
         wnet_flush(st->rx_from, 32u);
-        res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
+        /* On retries let lower-priority loaders run until IOS answers this
+         * same nonblocking poll. Waiting for a retrace would cost a frame. */
+        if (retry && st->poll_ioctlv && wnet_poll_can_sleep(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr())) {
+            wnet_ioctlv_fn poll = (wnet_ioctlv_fn)(uintptr_t)st->poll_ioctlv;
+            wnet_flush(st->vec, sizeof(st->vec));
+            res = poll(c->net_fd, WNET_IOS_RECVFROM, 1u, 2u, st->vec);
+        } else {
+            res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
+        }
         if (res == WNET_IOS_EAGAIN || res <= 0) break;
         wnet_invalidate(st->rx_buf, (uint32_t)res);
         /* Drop stale lines now, before reading what IOS wrote. */
@@ -662,8 +673,8 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 
     if (st->stopped) return;
     /* Include arrivals in this update's relay, not the following one. */
-    wnet_poll_rx(c, st, frame);
-    if (!is_watch) {
+    wnet_poll_rx(c, st, frame, 0);
+    if (!is_watch && !st->stopped) {
         for (i = 0u; i < WNET_MAX_SEATS; ++i) {
             local_in[i].dev_type = WNET_DEV_NONE;
             local_in[i].wpad_err = -1;
@@ -700,7 +711,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             }
             last_tx_tb = now_tb;
         }
-        wnet_poll_rx(c, st, frame);
+        wnet_poll_rx(c, st, frame, 1);
 
         /* Every seat and checkpoint gates this frame. Traffic from a live
          * guest must never restart the deadline for a missing one. */

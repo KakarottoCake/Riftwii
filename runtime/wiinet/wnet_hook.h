@@ -340,6 +340,7 @@ struct rt_wnet_state {
     uint32_t stats_open;
     uint32_t stats_write;
     uint32_t stats_close;
+    uint32_t poll_ioctlv;
 };
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks
@@ -535,6 +536,10 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
  * screen. */
 static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
     return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
+}
+
+static inline int wnet_poll_can_sleep(uint32_t running, uint32_t current_context, uint32_t msr) {
+    return (msr & RT_WNET_MSR_EE) && !wnet_interrupt_context(running, current_context, msr);
 }
 
 /* Whether a clock read may hand held disc reads back to the game

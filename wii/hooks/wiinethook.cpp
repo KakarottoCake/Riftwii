@@ -1496,7 +1496,7 @@ static unsigned music_spans(const Fst& fst, wnet_music_span* spans) {
 
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
-                      std::uint32_t known_ioctlv_async, const std::uint32_t stats_ios[3],
+                      std::uint32_t known_ioctlv_async, const WiinetIos& original,
                       const Fst& fst, const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement) {
@@ -1540,7 +1540,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     IpcSymbols syms;
     IpcApi api{};
     std::string ipc_err;
-    const bool need_api = !ioctl_async || !ioctlv_async || !stats_ios[0];
+    const bool need_api = !ioctl_async || !ioctlv_async || !original.open || !original.ioctlv;
     const bool found_api = need_api && find_ipc_symbols(text, syms, ipc_err) && find_ipc_api(text, syms, api, ipc_err);
     if (ioctl_async == 0 || ioctlv_async == 0) {
         if (!found_api) {
@@ -1754,9 +1754,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     logf("Wii netplay: %u music and movie files can play without waiting for the other console.\n",
          prepared->music_count);
     prepared->fixed_delay = session.fixed_delay;
-    const auto open = stats_ios[0] ? stats_ios[0] : api.sync[kIpcOpen];
-    const auto close = stats_ios[0] ? stats_ios[1] : api.sync[kIpcClose];
-    const auto write = stats_ios[0] ? stats_ios[2] : api.sync[kIpcWrite];
+    prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
+    const auto open = original.open ? original.open : api.sync[kIpcOpen];
+    const auto close = original.open ? original.close : api.sync[kIpcClose];
+    const auto write = original.open ? original.write : api.sync[kIpcWrite];
     if (open && close && write) {
         prepared->stats.magic = WNET_STATS_MAGIC;
         std::memcpy(prepared->stats_path, WNET_STATS_PATH, sizeof(WNET_STATS_PATH));

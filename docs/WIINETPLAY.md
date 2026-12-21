@@ -150,6 +150,12 @@ Only the host's decision counts. At comparison, every player repeats their
 own last sample once if the host voted to raise. If a player leaves or stops responding,
 the host sends a stop to the others and play continues locally.
 
+When an update has to wait, the game thread sleeps only until IOS answers
+each repeated nonblocking receive. Lower-priority loading threads can run
+without making input wait for the next TV refresh. Interrupt handlers,
+callers with interrupts off and games without a known synchronous receive
+keep the asynchronous poll. The first poll and sends are unchanged.
+
 On a safe stop the game writes wait counts to `/shared2/riftwii/waits.bin`.
 The next start imports them into the log (including TEST autorun) and
 deletes the record. A power cut or an exit without working file calls may
