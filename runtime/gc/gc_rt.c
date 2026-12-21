@@ -4574,8 +4574,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
     play->gates[gate].ticks = now - play->periodic_start;
     play->gates[gate].progress = play->issued - issued;
 
-    awaiting_verdict = play->hash_frame && play->frame == play->hash_frame &&
-                       !(play->verdict == play->frame && play->peer_verdict == play->frame);
+    awaiting_verdict = gc_net_check_blocks(play);
     int peer_frame = -1;
     if (play->periodic_combined && play->links <= 1) {
         const uint32_t mask = 0x7FFFFu;
@@ -4596,7 +4595,8 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
 
     if (!ctx->io_job && !play->report.timeout &&
         (gc_net_due(play, now - play->last_send) ||
-         ((awaiting_verdict || !sample_ok || !gc_net_ready(play)) && now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
+         ((awaiting_verdict || play->mismatch || !sample_ok || !gc_net_ready(play)) &&
+          now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
         if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
     }
     /* The same memory card barrier as gc_net_advance: a periodic title's
@@ -4629,8 +4629,7 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
         play->periodic_ok = 0;
     }
 
-    const int awaiting_after = play->hash_frame && play->frame == play->hash_frame &&
-                               !(play->verdict == play->frame && play->peer_verdict == play->frame);
+    const int awaiting_after = gc_net_check_blocks(play);
     if (!play->stopped && !play->mismatch && !awaiting_after && play->report.waiting) {
         play->resumed_frame = play->frame;
         play->report.waiting = 0;
@@ -4644,10 +4643,10 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
             else gc_net_message(play, play->waiting_text, missing);
         }
         if (play->stopped || (!play->mismatch && gc_net_wait(play, elapsed)) ||
-            (play->mismatch && (play->verdict == play->frame || elapsed >= GC_NET_TIMEOUT))) {
+            (play->mismatch && (play->verdict == play->mismatch || elapsed >= GC_NET_TIMEOUT))) {
             play->stopped = 1;
-            play->report.frame = play->frame;
-            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
+            play->report.frame = play->mismatch ? play->mismatch : play->frame;
+            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->mismatch);
             else if (play->report.timeout == GC_NET_SOMEONE) gc_net_message(play, play->timeout_all_text, 0);
             else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)
@@ -4694,12 +4693,14 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
         play->gates[gate].progress = play->issued - issued;
         /* A load that finished since the last release is counted once;
          * the word stays held until every console has counted it. */
-        if (!sampled && play->load_word && play->loads_seen == play->loads_released &&
+        if (!play->stopped && !play->mismatch && !sampled && play->load_word &&
+            play->loads_seen == play->loads_released &&
             *(volatile uint32_t*)(uintptr_t)play->load_word == GC_NET_LOAD_HELD)
             ++play->loads_seen;
-        if (!sampled) sampled = gc_net_sample_input(play);
+        if (!play->stopped && !play->mismatch && !sampled) sampled = gc_net_sample_input(play);
         if (!ctx->io_job && !play->report.timeout && (gc_net_due(play, now - play->last_send) ||
-            ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
+            ((admitted || play->mismatch || !sampled || !gc_net_ready(play)) &&
+             now - play->last_poll >= GC_NET_WAIT_POLL_TICKS))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
         /* Finish the memory card's callback chain before admitting input.
@@ -4707,7 +4708,8 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
          * one console while the other is still reading its directory. */
         const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
         const int card_pending = card && card->alarm_set;
-        if (!play->stopped && !admitted && sampled && !test_held && !card_pending && gc_net_ready(play)) {
+        if (!play->stopped && !play->mismatch && !admitted && sampled && !test_held && !card_pending &&
+            gc_net_ready(play)) {
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
@@ -4720,8 +4722,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             }
             gc_net_measure(play);
         }
-        if (!play->stopped && admitted && !play->mismatch && (play->frame != play->hash_frame ||
-            (play->verdict == play->frame && play->peer_verdict == play->frame))) {
+        if (!play->stopped && admitted && !play->mismatch && !gc_net_check_blocks(play)) {
             if (play->report.waiting) {
                 play->resumed_frame = play->frame;
                 play->report.waiting = 0;
@@ -4736,10 +4737,10 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             else gc_net_message(play, play->waiting_text, missing);
         }
         if (play->stopped || (!play->mismatch && gc_net_wait(play, now - start)) ||
-            (play->mismatch && (play->verdict == play->frame || now - start >= GC_NET_TIMEOUT))) {
+            (play->mismatch && (play->verdict == play->mismatch || now - start >= GC_NET_TIMEOUT))) {
             play->stopped = 1;
-            play->report.frame = play->frame;
-            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
+            play->report.frame = play->mismatch ? play->mismatch : play->frame;
+            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->mismatch);
             else if (play->report.timeout == GC_NET_SOMEONE) gc_net_message(play, play->timeout_all_text, 0);
             else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)

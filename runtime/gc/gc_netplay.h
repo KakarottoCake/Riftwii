@@ -18,6 +18,8 @@ extern "C" {
 #define GC_NET_INPUT 3u
 #define GC_NET_SETUP 4u
 #define GC_NET_INTERVAL 60u
+#define GC_NET_CHECK_LAG 24u
+typedef char gc_net_check_lag_bounds[(GC_NET_CHECK_LAG < GC_NET_INTERVAL && GC_NET_CHECK_LAG < GC_NET_WINDOW) ? 1 : -1];
 #define GC_NET_SECOND 60750000u
 #define GC_NET_TIMEOUT (10u * GC_NET_SECOND)
 /* report.waiting/timeout when the stalled console has no player to name:
@@ -285,6 +287,7 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
 void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
 uint32_t gc_net_send_limit(const struct gc_netplay* play);
 void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
+int gc_net_check_blocks(const struct gc_netplay* play);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
 int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);

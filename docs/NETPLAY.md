@@ -486,8 +486,15 @@ already owns F+4). From F+1 use the new mapping. Never rewrite sent input.
 
 ## Checks and reports
 
-Before running each 60th update, hold it until both sides have compared
-that update and exchanged verdicts. The short 32-bit fingerprint can
+On each 60th update, each console takes its check snapshot right away and
+keeps playing instead of pausing for a round trip. The consoles have 24
+updates to compare that snapshot and trade verdicts, which covers even the
+longest allowed connection (12 updates each way) without a hitch. If either
+verdict is still missing 24 updates later, the game waits there so the
+check finishes before the next 60th update reuses the single snapshot slot.
+If a check finds a difference, every console stops as soon as it learns of
+it, and both the message and the saved report still name the 60th update
+where the snapshot was taken. The short 32-bit fingerprint can
 collide. The full comparison also checks the three generator words verbatim,
 the main loop counter (801d3a54, incremented at 800059dc–800059e4),
 separate running 32-bit input and disc digests, the completion count and
@@ -501,8 +508,9 @@ be visible even when the count agrees. This is not proof of identical RAM.
 No scan of stacks, audio, video, IOS buffers or loader memory. The host
 compares one digest per console (a watching console sends one too, with no
 seats) for that exact frame and ignores duplicates. It keeps the mask of
-differing fields in its own report and sends every guest only the stop
-verdict before releasing or ending the update.
+differing fields in its own report and sends every guest the stop verdict
+when any console differs, so every console stops and records that check's
+update.
 
 The test switch accepts `loss N` (discard every Nth send), `outage MS F`
 (stop network service starting at F), `lag MS` (vary the wait before a

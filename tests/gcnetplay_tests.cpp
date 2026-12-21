@@ -99,6 +99,428 @@ static int session(std::initializer_list<unsigned> allocation) {
     return 0;
 }
 
+static int delayed_checks() {
+    // Direct checks on gc_net_check_blocks around the lag boundary.
+    {
+        auto& play = fresh();
+        play.frame = 100;
+        CHECK(!gc_net_check_blocks(&play));  // no checkpoint captured yet
+        play.hash_frame = 60;
+        play.frame = 60;
+        CHECK(!gc_net_check_blocks(&play));
+        play.frame = 60 + GC_NET_CHECK_LAG - 1;
+        CHECK(!gc_net_check_blocks(&play));
+        play.frame = 60 + GC_NET_CHECK_LAG;
+        CHECK(gc_net_check_blocks(&play));
+        play.verdict = 60;
+        CHECK(gc_net_check_blocks(&play));
+        play.verdict = 0;
+        play.peer_verdict = 60;
+        CHECK(gc_net_check_blocks(&play));
+        play.verdict = 60;
+        CHECK(!gc_net_check_blocks(&play));
+    }
+
+    struct DelayedPacket {
+        unsigned deliver_tick;
+        unsigned receiver;
+        unsigned link;
+        std::vector<uint8_t> bytes;
+    };
+
+    struct SimConfig {
+        unsigned consoles = 2;
+        unsigned travel = 12;
+        unsigned delay = 12;
+        unsigned latency = 12;
+        unsigned target_frame = 240;
+        unsigned max_ticks = 600;
+        unsigned fault_frame = 0;
+        unsigned fault_console = 1;
+        unsigned drop_checkpoint_60_mask = 0;     // bitmask of 0-based console ids to drop first checkpoint-60 send
+        unsigned drop_first_verdict_from = 0;     // 1-based console id
+        unsigned drop_every = 0;
+    };
+
+    struct SimResult {
+        gc_netplay* consoles[4]{};
+        unsigned count = 0;
+        unsigned waited_at_60[4]{};
+        unsigned waited_at_84[4]{};
+        unsigned total_check_waits[4]{};
+        bool reached_61_without_60_verdict[4]{};
+    };
+
+    auto run_sim = [](const SimConfig& cfg, SimResult& out) -> int {
+        out = {};
+        out.count = cfg.consoles;
+        for (unsigned i = 0; i < cfg.consoles; ++i) {
+            auto& c = fresh();
+            out.consoles[i] = &c;
+            c.role = i ? GC_NET_GUEST : GC_NET_HOST;
+            c.delay = cfg.delay;
+            c.latency = cfg.latency;
+            c.first = i;
+            c.seats = 1;
+            c.total = cfg.consoles;
+            c.links = i ? 1u : cfg.consoles - 1u;
+            if (i) {
+                auto& peer = out.consoles[0]->peers[i - 1];
+                peer.first = i;
+                peer.seats = 1;
+                peer.session = c.peers[0].session = 200u + i;
+                c.peers[0].seats = cfg.consoles - 1u;
+            }
+        }
+
+        std::vector<DelayedPacket> in_flight;
+        unsigned last_send[4]{};
+        bool sampled[4]{};
+        bool blocked_at_check[4]{};
+        unsigned dropped_checkpoint_mask = 0;
+        bool dropped_verdict = false;
+        unsigned send_seq = 0;
+
+        auto send_due = [&](unsigned tick) {
+            for (unsigned i = 0; i < cfg.consoles; ++i) {
+                auto& c = *out.consoles[i];
+                const uint32_t elapsed = (tick - last_send[i]) * 1012500u;
+                if (!gc_net_due(&c, elapsed)) continue;
+                c.urgent = 0;
+                last_send[i] = tick;
+                const unsigned links = c.links ? c.links : 1u;
+                for (unsigned link = 0; link < links; ++link) {
+                    uint8_t packet[GC_NET_BYTES];
+                    const uint32_t size = gc_net_encode_for(&c, link, packet);
+                    c.advertised = c.ack + (packet[30] & 31u);
+                    const unsigned receiver = i == 0 ? link + 1u : 0u;
+                    const unsigned recv_link = i == 0 ? 0u : i - 1u;
+                    const uint32_t checkpoint = gc_net_word(packet + 20);
+                    const unsigned status = packet[31] & 3u;
+                    ++send_seq;
+                    bool drop = false;
+                    if (cfg.drop_every && send_seq % cfg.drop_every == 0) drop = true;
+                    if ((cfg.drop_checkpoint_60_mask & (1u << i)) && !(dropped_checkpoint_mask & (1u << i)) &&
+                        checkpoint == 60u) {
+                        dropped_checkpoint_mask |= (1u << i);
+                        drop = true;
+                    }
+                    if (cfg.drop_first_verdict_from == i + 1u && !dropped_verdict && status != 0u) {
+                        dropped_verdict = true;
+                        drop = true;
+                    }
+                    if (!drop) {
+                        in_flight.push_back({tick + cfg.travel, receiver, recv_link,
+                                             std::vector<uint8_t>(packet, packet + size)});
+                    }
+                }
+                c.verdict = c.compared;
+            }
+        };
+
+        for (unsigned tick = 0; tick < cfg.max_ticks; ++tick) {
+            // Deliver packets arriving on this tick.
+            std::vector<DelayedPacket> remaining;
+            for (auto& pkt : in_flight) {
+                if (pkt.deliver_tick == tick) {
+                    CHECK(gc_net_receive_from(out.consoles[pkt.receiver], pkt.link, pkt.bytes.data(),
+                                              static_cast<uint32_t>(pkt.bytes.size())));
+                } else {
+                    remaining.push_back(std::move(pkt));
+                }
+            }
+            in_flight.swap(remaining);
+
+            // Sample before sending, matching gc_net_advance's order (sample ->
+            // network step -> admit -> checkpoint).
+            for (unsigned i = 0; i < cfg.consoles; ++i) {
+                auto& c = *out.consoles[i];
+                if (c.stopped || c.mismatch || blocked_at_check[i] || sampled[i]) continue;
+                uint8_t pads[48]{};
+                pads[0] = static_cast<uint8_t>(i + 1u);
+                pads[9] = static_cast<uint8_t>(c.frame + 1u);
+                gc_net_capture(&c, pads);
+                sampled[i] = gc_net_sample_input(&c) != 0;
+            }
+
+            // Send samples and any urgent verdict triggered by receive.
+            send_due(tick);
+
+            for (unsigned i = 0; i < cfg.consoles; ++i) {
+                auto& c = *out.consoles[i];
+                if (c.stopped) continue;
+                if (c.mismatch) {
+                    if (c.verdict == c.mismatch) {
+                        c.stopped = 1;
+                        c.report.frame = c.mismatch;
+                    }
+                    continue;
+                }
+                if (blocked_at_check[i]) {
+                    if (!gc_net_check_blocks(&c)) {
+                        blocked_at_check[i] = false;
+                    } else {
+                        ++out.total_check_waits[i];
+                        if (c.frame == 60u) ++out.waited_at_60[i];
+                        if (c.frame == 60u + GC_NET_CHECK_LAG) ++out.waited_at_84[i];
+                        continue;
+                    }
+                }
+                if (sampled[i] && gc_net_ready(&c)) {
+                    ++c.frame;
+                    sampled[i] = false;
+                    uint8_t pads[48]{};
+                    gc_net_pads(&c, pads);
+                    gc_net_record(&c, pads);
+                    if (c.frame == 61u && c.peer_verdict < 60u) out.reached_61_without_60_verdict[i] = true;
+                    if (c.frame % GC_NET_INTERVAL == 0u) {
+                        c.report.own.inputs = c.input_hash;
+                        c.report.own.reads = c.read_hash;
+                        c.report.own.count = c.recorded;
+                        c.report.own.logic = c.frame;
+                        c.report.own.history = c.history;
+                        uint32_t hash = c.input_hash ^ c.read_hash;
+                        if (cfg.fault_frame && c.frame == cfg.fault_frame && i == cfg.fault_console) {
+                            c.report.own.random[0] ^= 1u;
+                            hash ^= 1u;
+                        }
+                        gc_net_checkpoint(&c, hash);
+                    }
+                    if (c.mismatch) {
+                        if (c.verdict == c.mismatch) {
+                            c.stopped = 1;
+                            c.report.frame = c.mismatch;
+                        }
+                    } else if (gc_net_check_blocks(&c)) {
+                        blocked_at_check[i] = true;
+                        ++out.total_check_waits[i];
+                        if (c.frame == 60u) ++out.waited_at_60[i];
+                        if (c.frame == 60u + GC_NET_CHECK_LAG) ++out.waited_at_84[i];
+                    }
+                }
+            }
+
+            // Send samples and newly captured checkpoints.
+            send_due(tick);
+
+            bool all_done = true;
+            for (unsigned i = 0; i < cfg.consoles; ++i) {
+                auto& c = *out.consoles[i];
+                if (cfg.fault_frame) {
+                    if (!c.stopped) all_done = false;
+                } else {
+                    if (c.frame < cfg.target_frame) all_done = false;
+                }
+            }
+            if (all_done) break;
+        }
+        return 0;
+    };
+
+    // 1. Two consoles, 12-update one-way trip, matching checks: neither waits
+    // at update 60 or update 84, both advance past 60 before the verdict
+    // returns, and all checks complete with no mismatch.
+    {
+        SimConfig cfg;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK(res.consoles[i]->frame >= 240u);
+            CHECK(res.reached_61_without_60_verdict[i]);
+            CHECK(res.waited_at_60[i] == 0u);
+            CHECK(res.waited_at_84[i] == 0u);
+            CHECK(res.total_check_waits[i] == 0u);
+            CHECK(res.consoles[i]->comparisons >= 3u);
+            CHECK(!res.consoles[i]->mismatch);
+        }
+    }
+
+    // 2. Two consoles, 12-update one-way trip, checkpoint-60 packet lost once
+    // on both sides so the verdict arrives after update 84: neither waits at
+    // 60, both wait at 84 until the verdict arrives, then pass.
+    {
+        SimConfig cfg;
+        cfg.drop_checkpoint_60_mask = 3u;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK(res.consoles[i]->frame >= 240u);
+            CHECK(res.reached_61_without_60_verdict[i]);
+            CHECK(res.waited_at_60[i] == 0u);
+            CHECK(res.waited_at_84[i] > 0u);
+            CHECK(res.consoles[i]->comparisons >= 3u);
+            CHECK(!res.consoles[i]->mismatch);
+        }
+    }
+
+    // 3. Two consoles, 12-update one-way trip, mismatch at update 60:
+    // both move past 60, then stop and name update 60.
+    {
+        SimConfig cfg;
+        cfg.fault_frame = 60;
+        cfg.fault_console = 1;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK(res.consoles[i]->stopped);
+            CHECK(res.consoles[i]->mismatch == 60u);
+            CHECK(res.consoles[i]->report.frame == 60u);
+            CHECK(res.consoles[i]->frame > 60u);
+            CHECK(res.consoles[i]->frame <= 60u + GC_NET_CHECK_LAG);
+        }
+        CHECK(res.consoles[0]->report.differences == 1u);
+    }
+
+    // 4. Two consoles, 12-update one-way trip, lost checkpoint & verdict packets
+    // still recover (both for matching checks and for a lost host stop verdict).
+    {
+        SimConfig cfg;
+        cfg.drop_checkpoint_60_mask = 2u;
+        cfg.drop_first_verdict_from = 1;
+        cfg.drop_every = 11;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK(res.consoles[i]->frame >= 240u);
+            CHECK(res.waited_at_60[i] == 0u);
+            CHECK(res.consoles[i]->comparisons >= 3u);
+            CHECK(!res.consoles[i]->mismatch);
+        }
+    }
+    {
+        SimConfig cfg;
+        cfg.fault_frame = 60;
+        cfg.fault_console = 1;
+        cfg.drop_first_verdict_from = 1;  // drop host's first stop verdict (status 2)
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK(res.consoles[i]->stopped);
+            CHECK(res.consoles[i]->mismatch == 60u);
+            CHECK(res.consoles[i]->report.frame == 60u);
+            CHECK(res.consoles[i]->frame <= 60u + GC_NET_CHECK_LAG);
+        }
+    }
+
+    // 5. Three consoles: matching checks with 12-update guest-to-guest trip
+    // (6 updates each hop) pass 60 and 84 without waiting; delayed verdicts
+    // wait at 84; a mismatch on guest 2 stops all three (including guest 1
+    // after it matched host and moved on) and names 60; lost packets recover.
+    {
+        SimConfig cfg;
+        cfg.consoles = 3;
+        cfg.travel = 6;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 3; ++i) {
+            CHECK(res.consoles[i]->frame >= 240u);
+            CHECK(res.reached_61_without_60_verdict[i]);
+            CHECK(res.waited_at_60[i] == 0u);
+            CHECK(res.waited_at_84[i] == 0u);
+            CHECK(res.total_check_waits[i] == 0u);
+            CHECK(res.consoles[i]->comparisons >= 3u);
+            CHECK(!res.consoles[i]->mismatch);
+        }
+    }
+    {
+        // Three consoles at update 84 with all inputs ready: Host must still
+        // wait at 84 if only Guest 1's verdict has arrived, and unblock as
+        // soon as Guest 2's verdict arrives.
+        auto& host = fresh();
+        auto& guest1 = fresh();
+        auto& guest2 = fresh();
+        gc_netplay* all[3] = {&host, &guest1, &guest2};
+        for (unsigned i = 0; i < 3; ++i) {
+            auto& c = *all[i];
+            c.role = i ? GC_NET_GUEST : GC_NET_HOST;
+            c.delay = 12;
+            c.latency = 6;
+            c.first = i;
+            c.seats = 1;
+            c.total = 3;
+            c.links = i ? 1u : 2u;
+            if (i) {
+                host.peers[i - 1].first = i;
+                host.peers[i - 1].seats = 1;
+                host.peers[i - 1].session = c.peers[0].session = 300u + i;
+                c.peers[0].seats = 2;
+            }
+        }
+        uint8_t pkt[GC_NET_BYTES];
+        for (unsigned i = 0; i < 3; ++i) {
+            all[i]->frame = 60;
+            gc_net_checkpoint(all[i], 0x12345678u);
+            CHECK(!gc_net_check_blocks(all[i]));
+        }
+        // Exchange checkpoint digests (status 0) between host and both guests.
+        for (unsigned i = 1; i < 3; ++i) {
+            uint32_t sz = gc_net_encode(all[i], pkt);
+            CHECK(gc_net_receive_from(&host, i - 1, pkt, sz));
+            sz = gc_net_encode_for(&host, i - 1, pkt);
+            CHECK(gc_net_receive(all[i], pkt, sz));
+        }
+        host.verdict = host.compared;  // host compared and sent its verdict
+        CHECK(host.compared == 60u && guest1.compared == 60u && guest2.compared == 60u);
+        // Only guest 1 sends its verdict back to host; guest 2's has not arrived yet.
+        {
+            uint32_t sz = gc_net_encode(&guest1, pkt);
+            CHECK(gc_net_receive_from(&host, 0, pkt, sz));
+            guest1.verdict = guest1.compared;
+        }
+        host.frame = 60u + GC_NET_CHECK_LAG - 1u;
+        CHECK(!gc_net_check_blocks(&host));
+        host.frame = 60u + GC_NET_CHECK_LAG;
+        CHECK(host.peers[0].verdict == 60u && host.peers[1].verdict == 0u);
+        CHECK(gc_net_check_blocks(&host));  // waits at 84 until guest 2's verdict arrives
+        {
+            uint32_t sz = gc_net_encode(&guest2, pkt);
+            CHECK(gc_net_receive_from(&host, 1, pkt, sz));
+            guest2.verdict = guest2.compared;
+        }
+        CHECK(host.peer_verdict == 60u);
+        CHECK(!gc_net_check_blocks(&host));  // unblocks once every guest's verdict is in
+    }
+    {
+        SimConfig cfg;
+        cfg.consoles = 3;
+        cfg.travel = 12;
+        cfg.fault_frame = 60;
+        cfg.fault_console = 2;  // guest 2 differs; host and guest 1 match
+        cfg.drop_first_verdict_from = 1;  // drop host's first stop verdict too
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 3; ++i) {
+            CHECK(res.consoles[i]->stopped);
+            CHECK(res.consoles[i]->mismatch == 60u);
+            CHECK(res.consoles[i]->report.frame == 60u);
+            CHECK(res.consoles[i]->frame >= 60u);
+            CHECK(res.consoles[i]->frame <= 60u + GC_NET_CHECK_LAG);
+        }
+        // Host and Guest 1 matched locally and moved past 60 before Host's
+        // stop verdict (verdict 2, retried after a drop) halted Guest 1 too.
+        CHECK(res.consoles[0]->frame > 60u && res.consoles[1]->frame > 60u);
+        CHECK(res.consoles[0]->report.differences == 1u);
+    }
+    {
+        SimConfig cfg;
+        cfg.consoles = 3;
+        cfg.travel = 12;
+        cfg.drop_checkpoint_60_mask = 4u;
+        cfg.drop_first_verdict_from = 1;
+        cfg.drop_every = 13;
+        cfg.max_ticks = 900;
+        SimResult res;
+        CHECK(run_sim(cfg, res) == 0);
+        for (unsigned i = 0; i < 3; ++i) {
+            CHECK(res.consoles[i]->frame >= 240u);
+            CHECK(res.waited_at_60[i] == 0u);
+            CHECK(res.consoles[i]->comparisons >= 3u);
+            CHECK(!res.consoles[i]->mismatch);
+        }
+    }
+    return 0;
+}
+
 static int music_lane() {
     auto& console = fresh();
     console.dvd_queue = 0x80309e90;
@@ -343,6 +765,7 @@ int main(int argc, char** argv) {
     CHECK(session({2, 2}) == 0);
     CHECK(session({1, 1, 1, 1}) == 0);
     CHECK(session({0, 2, 0, 2}) == 0);
+    CHECK(delayed_checks() == 0);
     static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
     static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
     CHECK(gc_net_latency(500000, 1500000) == 2);
