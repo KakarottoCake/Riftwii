@@ -237,8 +237,18 @@ std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t
     const unsigned spare = delay > one_way_frames ? delay - one_way_frames : 0u;
     // A batch of n lets the oldest update wait n - 1 updates before sending.
     // Eight let a packet through as late as a frame or two before it was
-    // needed (delay 9), so any Wi-Fi hiccup paused both games.
-    const unsigned limit = 1u + spare / 3u;
+    // needed (delay 9), so any Wi-Fi hiccup paused both games. Every packet
+    // carries all the input the peer hasn't confirmed, so the packets after a
+    // late one stand in for it, and the more of them go out before an input
+    // is needed, the less a held-up packet matters. With a batch of 2 and 4
+    // spare frames (Normal over the internet: the US-Europe testers' 198 ms,
+    // delay 11, 2612-978) the players saw the picture stutter; a model of
+    // that path with Wi-Fi-like hold-ups of 100-250 ms on 3% of packets
+    // hitched 114 frames in half an hour with batches of 2, and 0-3 with
+    // every frame sent. So idle frames only wait when 6 or more are spare
+    // (Smooth on a home network); otherwise every frame goes out, about
+    // 5 KB/s instead of 2.5.
+    const unsigned limit = 1u + spare / 6u;
     const unsigned asked = wanted ? wanted : 1u;
     return static_cast<std::uint8_t>(std::min(asked, limit));
 }

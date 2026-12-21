@@ -183,11 +183,15 @@ void test_setup_config() {
     assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
     assert(parse("role host\nslack 8"));
     assert(wiinet_delay(config, 20) == 1 + 8);
-    /* Idle batching keeps two thirds of the spare frames for late packets:
-     * delay 9 over a home network (one update each way) waits at most 2. */
-    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 3);
+    /* Idle frames are batched only with 6 or more frames spare after the
+     * trip: delay 9 over a home network (one update each way) sends in twos. */
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 2);
     assert(riftwii::wiinet_batch(2, WNET_DEFAULT_DELAY, 20) == 2);
-    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 9, 150) == 1 + (9 - 5) / 3);
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 9, 150) == 1);
+    /* Normal over the internet (US-Europe, 198 ms): every frame goes out. */
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 11, 198) == 1);
+    /* Normal on a home network (delay 5): every frame too. */
+    assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 5, 5) == 1);
     assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, 2, 500) == 1);
     assert(riftwii::wiinet_batch(0, 12, 0) == 1);
     for (unsigned delay = 1; delay <= WNET_MAX_DELAY; ++delay) {
