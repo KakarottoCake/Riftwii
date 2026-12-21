@@ -1610,6 +1610,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // Found by its shape (checked on the US Super Mario Galaxy and Galaxy 2;
     // other regions share the engine but are unchecked).
     out.async_end = find_async_end(text);
+    out.scene_poll = find_scene_poll(text);
     if (out.async_end)
         logf("Wii netplay: the game's background-load check is at 0x%08x, so loads finish at the same update on "
              "every console.\n", out.async_end);
@@ -1804,6 +1805,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.beat_store, h.hook_beat, h.replay_beat, h.continue_beat, "music beat", false, false, false, false, false,
          0, 1},
         {hook.return_to_menu, h.hook_leave, h.replay_leave, h.continue_leave, "OSReturnToMenu", false, false,
+         false, false, false, 0, 1},
+        {hook.scene_poll, h.hook_scene, h.replay_scene, h.continue_scene, "scene load poll", false, false,
          false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
@@ -2015,7 +2018,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     bool beat_shared = false;
     for (const Site& s : sites) {
         if (!s.branch) continue;
-        if (s.function == hook.async_end) load_hold = true;
+        if (s.function == hook.async_end || s.function == hook.scene_poll) load_hold = true;
         if (s.function == hook.beat_store) beat_shared = true;
         if (s.function == hook.load_done && reads_held) load_hold = true;
     }

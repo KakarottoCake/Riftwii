@@ -464,6 +464,44 @@ std::uint32_t find_async_end(const std::vector<CodeRange>& text) {
     return find_one_shape(text, kAsyncEndShape, sizeof(kAsyncEndShape) / sizeof(kAsyncEndShape[0]));
 }
 
+std::uint32_t find_scene_poll(const std::vector<CodeRange>& text) {
+    // Run one loading update, poll the queue, repeat on no message or a
+    // different job. Intercept the second argument setup while r3 is the
+    // queue, not the shared receive function used by unrelated threads.
+    constexpr ShapeWord loop[] = {
+        {0x806D0000u, kKeepRegisters}, {0x38800001u, kExact}, {0x48000001u, kCallOnly},
+        {0x806D0000u, kKeepRegisters}, {0x48000001u, kCallOnly}, {0x80630050u, kExact},
+        {0x38810008u, kExact}, {0x48000001u, kCallOnly}, {0x80010008u, kExact},
+        {0x7C7F1B78u, kExact}, {0x2C000000u, kExact}, {0x4182FFD4u, kExact},
+        {0x806D0000u, kKeepRegisters}, {0x48000001u, kCallOnly}, {0x7C1F1840u, kExact},
+        {0x4082FFC4u, kExact},
+    };
+    // A null queue must skip the nonblocking receive and report no message.
+    constexpr ShapeWord receive[] = {
+        {0x9421FFE0u, kExact}, {0x7C0802A6u, kExact}, {0x2C030000u, kExact},
+        {0x90010024u, kExact}, {0x38000000u, kExact}, {0x93E1001Cu, kExact},
+        {0x7C9F2378u, kExact}, {0x90010008u, kExact}, {0x38000000u, kExact},
+        {0x41820014u, kExact}, {0x38810008u, kExact}, {0x38A00000u, kExact},
+        {0x48000001u, kCallOnly}, {0x7C601B78u, kExact}, {0x2C1F0000u, kExact},
+        {0x41820008u, kExact}, {0x901F0000u, kExact},
+    };
+    const auto start = find_one_shape(text, loop, sizeof(loop) / sizeof(loop[0]));
+    if (!start) return 0;
+    const auto call = start + 7 * 4;
+    std::uint32_t instruction = 0, target = 0;
+    for (const auto& range : text) {
+        if (call >= range.address && read_u32(range, call - range.address, instruction) &&
+            decode_bl(instruction, call, target)) break;
+    }
+    for (const auto& range : text) {
+        if (target >= range.address && target - range.address < range.size &&
+            matches_shape(range, target - range.address, receive, sizeof(receive) / sizeof(receive[0]))) {
+            return call - 4;
+        }
+    }
+    return 0;
+}
+
 std::uint32_t find_load_done(const std::vector<CodeRange>& text) {
     return find_one_shape(text, kLoadDoneShape, sizeof(kLoadDoneShape) / sizeof(kLoadDoneShape[0]));
 }

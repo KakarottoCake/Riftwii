@@ -34,6 +34,10 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
 // the shape is missing or appears more than once.
 std::uint32_t find_async_end(const std::vector<CodeRange>& text);
 
+// Wii Sports' scene loop, just before it polls the loader's message queue.
+// Only a unique loop with a null-safe receive helper is usable.
+std::uint32_t find_scene_poll(const std::vector<CodeRange>& text);
+
 // The step where New Super Mario Bros. Wii's loader thread marks a load
 // finished (its disc library's command done), found by its shape (checked
 // on the US release). 0 when the shape is missing or appears more than once.

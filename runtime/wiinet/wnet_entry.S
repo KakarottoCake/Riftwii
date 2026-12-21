@@ -5,7 +5,7 @@
     .section .text.wnet_entry, "ax", @progbits
     .globl _wnet_blob_start
 _wnet_blob_start:
-    .long 0x52574E54, 2, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long 0x52574E54, 3, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
@@ -23,6 +23,7 @@ _wnet_blob_start:
     .long wnet_hook_canstream - _wnet_blob_start, wnet_replay_canstream - _wnet_blob_start, wnet_continue_canstream - _wnet_blob_start
     .long wnet_hook_spkenabled - _wnet_blob_start, wnet_replay_spkenabled - _wnet_blob_start, wnet_continue_spkenabled - _wnet_blob_start
     .long wnet_hook_leave - _wnet_blob_start, wnet_replay_leave - _wnet_blob_start, wnet_continue_leave - _wnet_blob_start
+    .long wnet_hook_scene - _wnet_blob_start, wnet_replay_scene - _wnet_blob_start, wnet_continue_scene - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .long wnet_complete_speaker - _wnet_blob_start
@@ -361,6 +362,18 @@ wnet_hook_asyncend:
     addi 1, 1, 0x20
     blr
 
+/* Immediately before the scene loop's receive call. Replay sets r4 from
+ * the original stack; the following bl replaces LR and takes r3 and r4. */
+wnet_hook_scene:
+    stwu 1, -0x10(1)
+    mr 4, 3
+    bl 1f
+1:  mflr 3
+    addi 3, 3, wnet_context_data - 1b
+    bl wnet_on_scene_poll
+    addi 1, 1, 0x10
+    b wnet_replay_scene
+
 /* The loader thread marking a load finished (r3 the command):
  * wnet_on_load_done(ctx, command, finish) holds the mark like a disc read
  * and returns non-zero, or returns 0 and the game's own step runs now.
@@ -469,6 +482,7 @@ wnet_hook_beat:
     WNET_REPLAY canstream
     WNET_REPLAY spkenabled
     WNET_REPLAY leave
+    WNET_REPLAY scene
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

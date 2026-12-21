@@ -962,6 +962,50 @@ void test_async_end_finder() {
     assert(riftwii::find_async_end(text) == 0u);
 }
 
+void test_scene_poll() {
+    // Synthetic loading loop and receive helper in separate code ranges.
+    const uint32_t loop[] = {
+        0x806D0100, 0x38800001, 0x48001001, 0x806D0100, 0x48002001, 0x80630050,
+        0x38810008, 0x4BFFFFE5, 0x80010008, 0x7C7F1B78, 0x2C000000, 0x4182FFD4,
+        0x806D0100, 0x48003001, 0x7C1F1840, 0x4082FFC4,
+    };
+    const uint32_t receive[] = {
+        0x9421FFE0, 0x7C0802A6, 0x2C030000, 0x90010024, 0x38000000, 0x93E1001C,
+        0x7C9F2378, 0x90010008, 0x38000000, 0x41820014, 0x38810008, 0x38A00000,
+        0x48004001, 0x7C601B78, 0x2C1F0000, 0x41820008, 0x901F0000,
+    };
+    uint8_t code[sizeof(loop)], helper[sizeof(receive)];
+    for (size_t index = 0; index < sizeof(loop) / 4; ++index) {
+        wnet_put_be32(code + 4 * index, loop[index]);
+    }
+    for (size_t index = 0; index < sizeof(receive) / 4; ++index) {
+        wnet_put_be32(helper + 4 * index, receive[index]);
+    }
+    const riftwii::CodeRange scene{0x80401000u, code, sizeof(code)};
+    const riftwii::CodeRange poll{0x80400000u, helper, sizeof(helper)};
+    assert(!riftwii::find_scene_poll({scene}));
+    wnet_put_be32(code + 7 * 4, 0x4BFFEFE5u);
+    assert(riftwii::find_scene_poll({scene, poll}) == scene.address + 24);
+    assert(!riftwii::find_scene_poll({scene, poll, scene}));
+    wnet_put_be32(helper + 9 * 4, 0x60000000u);
+    assert(!riftwii::find_scene_poll({scene, poll}));
+
+    // A queued message stays available across polls until the last player
+    // has finished and that agreement comes back in the delayed input.
+    uint32_t names[4][WNET_ASYNC_SLOTS] = {};
+    uint32_t masks[4] = {};
+    for (unsigned player = 0; player < 4; ++player) {
+        assert(!wnet_async_answer(names[player], &masks[player], 100 + player, player != 0, 0));
+    }
+    assert(!(masks[0] & masks[1] & masks[2] & masks[3]));
+    assert(!wnet_async_answer(names[0], &masks[0], 100, 1, 0));
+    const auto agreed = masks[0] & masks[1] & masks[2] & masks[3];
+    for (unsigned player = 0; player < 4; ++player) {
+        assert(wnet_async_answer(names[player], &masks[player], 100 + player, 1, agreed));
+        assert(!masks[player]);
+    }
+}
+
 void test_music_beat_finder() {
     const uint32_t words[] = {
         0x9421fff0, 0x7c0802a6, 0x90010014, 0x806d1234, 0x48001001, 0x5460043f,
@@ -1549,6 +1593,7 @@ int main() {
     test_late_packet();
     test_finder_patterns();
     test_async_end_finder();
+    test_scene_poll();
     test_load_done_finder();
     test_music_beat_finder();
     test_music_history();
