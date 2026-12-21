@@ -122,7 +122,7 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `port <local_udp_port>` (default `53800` for host, `53801` for guest)
 - `peer <ip>:<port>`: the host lists one line per guest, up to three; a guest or watcher lists only the host.
 - `players <total>` (2..4, default 2)
-- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, then guests in arrival order up to `total-1`)
+- `local <n>` (local physical Wii Remotes owned by this console, 1..3 and always fewer than `players`, default 1; seat ranges are assigned host `0..local_host-1`, then guests in arrival order up to `total-1`)
 - `start <n>`: the first seat this console owns (0..3). The room writes it for a Wii guest from the roster (the host takes the first seats, then guests in arrival order), so every console knows which seats it sends and which the host relays to it.
 - `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
 - `delay <frames>` fixes the host's delay for testing. With zero or no setting, the host samples replies for three seconds after everyone answers. It uses the slowest guest's 10th percentile as the steady trip and the largest spread above that across guests. Delay never exceeds 16 updates.
