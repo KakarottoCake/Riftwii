@@ -134,13 +134,22 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414932u
+#define WNET_STATS_MAGIC 0x57414933u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
 #define WNET_END_PEER_LEFT 1u  /* another console said it stopped */
 #define WNET_END_NO_ANSWER 2u  /* another console sent nothing for 15 seconds */
 #define WNET_END_OUT_OF_STEP 3u
+
+/* How far the game got (wnet_stats.stage), saved at each step. Two real
+ * consoles went dark on the way to the Wii Menu, which Dolphin never does,
+ * and a log that only says "nothing was saved" names no step. */
+#define WNET_STAGE_PLAYING 1u /* its first second of shared play */
+#define WNET_STAGE_LEAVING 2u /* it called OSReturnToMenu */
+#define WNET_STAGE_STOPPED 3u /* the other consoles were told */
+#define WNET_STAGE_CLOSED 4u  /* the game's socket is closed */
+#define WNET_STAGE_NETWORK_OFF 5u /* the network is shut down: the rest is the game's own way out */
 
 struct wnet_stats {
     uint32_t magic;
@@ -153,7 +162,7 @@ struct wnet_stats {
     uint32_t skipped_packets;
     uint32_t reason;
     uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
-    uint32_t network_closed; /* leaving also shut the network down */
+    uint32_t stage;        /* WNET_STAGE_* */
     uint32_t pad[5];         /* whole cache lines for IOS */
 };
 

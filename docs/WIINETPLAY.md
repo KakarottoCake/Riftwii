@@ -93,7 +93,7 @@ others.
 Where the game's `OSReturnToMenu` can be hooked, leaving sends a best-effort
 STOP before the game shuts down, then closes the socket and shuts the
 network down: the game doesn't know it is on, and restarts IOS next. The
-next start's log says whether that finished. A STOP, a 15-second timeout or a checkpoint
+next start's log says how far that got. A STOP, a 15-second timeout or a checkpoint
 mismatch ends shared play, not the game. Netplay releases held reads and
 hands control back to the game's own clock and physical remotes. Remote 1
 on a guest is therefore back on channel 1, not its old online seat. The
@@ -163,7 +163,9 @@ without making input wait for the next TV refresh. Interrupt handlers,
 callers with interrupts off and games without a known synchronous receive
 keep the asynchronous poll. The first poll and sends are unchanged.
 
-On a safe stop the game writes wait counts to `/shared2/riftwii/waits.bin`.
+The game writes wait counts and how far it got (`WNET_STAGE_*`) to
+`/shared2/riftwii/waits.bin`: a second into shared play, when that ends, and
+at each step of leaving for the menu, so a game that goes dark names its step.
 The next start imports them into the log (including TEST autorun) and
 deletes the record. A power cut or an exit without working file calls may
 leave no report. Packet gaps include reordered packets overtaken in transit.

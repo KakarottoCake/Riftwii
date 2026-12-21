@@ -635,6 +635,8 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
 
 static void wnet_save_stats(const struct rt_wnet_context* context, struct rt_wnet_state* state) {
     int fd;
+    /* IOS's answer comes by interrupt. */
+    if ((wnet_msr() & RT_WNET_MSR_EE) == 0u) return;
     if (!state->stats_open) return;
     fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
     if (fd < 0) return;
@@ -642,6 +644,11 @@ static void wnet_save_stats(const struct rt_wnet_context* context, struct rt_wne
     state->stats.delay = context->delay;
     ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
     ((int (*)(int))state->stats_close)(fd);
+}
+
+static void wnet_save_stage(const struct rt_wnet_context* context, struct rt_wnet_state* state, uint32_t stage) {
+    state->stats.stage = stage;
+    wnet_save_stats(context, state);
 }
 
 /* Switch to the game's own controllers and clock before invoking any
@@ -659,7 +666,7 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
 
     /* Never borrow a suspended gate's packet buffers or enable interrupts
      * inside shutdown. Lost or skipped notices fall back to the timeout. */
-    if (!notify || !(saved & RT_WNET_MSR_EE) || !state->net_done) return;
+    if (!notify || !(saved & RT_WNET_MSR_EE) || !wnet_wait_net_done(state)) return;
     if (context->role != WNET_ROLE_WATCH) {
         wnet_send_player_packet(context, state, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
@@ -669,8 +676,7 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
 
 /* The game restarts IOS next. Nintendo's games shut the network down before
  * that; this one doesn't know it is on. Two real consoles froze going to the
- * Wii Menu with it still open (Dolphin doesn't mind). The report is saved
- * again afterwards, so the log shows whether this finished. */
+ * Wii Menu with it still open (Dolphin doesn't mind). */
 static void wnet_close_network(struct rt_wnet_context* context, struct rt_wnet_state* state) {
     const wnet_ioctl_fn control = (wnet_ioctl_fn)(uintptr_t)state->ios_ioctl;
     int device;
@@ -680,20 +686,23 @@ static void wnet_close_network(struct rt_wnet_context* context, struct rt_wnet_s
     control(context->net_fd, WNET_IOS_CLOSE, state->rx_params, 4u, 0, 0u);
     ((int (*)(int))state->stats_close)(context->net_fd);
     context->net_fd = -1;
+    wnet_save_stage(context, state, WNET_STAGE_CLOSED);
     device = ((int (*)(const char*, int))state->stats_open)(state->network_path, 0);
     /* If it did not open, IOS answers these with an error. */
     control(device, WNET_IOS_NETWORK_CLEANUP, 0, 0u, state->rx_buf, 32u);
     ((int (*)(int))state->stats_close)(device);
-    state->stats.network_closed = 1u;
-    wnet_save_stats(context, state);
+    wnet_save_stage(context, state, WNET_STAGE_NETWORK_OFF);
 }
 
 void wnet_on_leave(struct rt_wnet_context* context) {
     struct rt_wnet_state* state = wnet_st(context);
     if (!state) return;
+    wnet_save_stage(context, state, WNET_STAGE_LEAVING);
     wnet_stop(context, state, state->gate_started && !state->in_wnet);
-    /* Also when the shared game ended earlier and this console went on alone. */
-    if ((wnet_msr() & RT_WNET_MSR_EE) && state->net_done && !state->in_wnet) wnet_close_network(context, state);
+    wnet_save_stage(context, state, WNET_STAGE_STOPPED);
+    /* Also when the shared game ended earlier and this console went on alone,
+     * and even with a request IOS never answered: closing ends it. */
+    if (wnet_msr() & RT_WNET_MSR_EE) wnet_close_network(context, state);
 }
 
 static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* st) {
@@ -710,6 +719,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     int waited = 0;
 
     if (st->stopped) return;
+    if (frame == RT_WNET_CKPT_INTERVAL) wnet_save_stage(c, st, WNET_STAGE_PLAYING);
     /* Include arrivals in this update's relay, not the following one. */
     wnet_poll_rx(c, st, 0);
     if (!is_watch && !st->stopped && wnet_input_due(&st->sync, target)) {
