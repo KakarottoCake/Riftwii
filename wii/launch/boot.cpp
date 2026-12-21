@@ -5676,6 +5676,47 @@ static void take_netplay_host_settings(const NetGameSettings& host) {
     if (!host.any()) logf("Wii netplay: the host sent no language or TV shape; the game keeps this console's\n");
 }
 
+// Every console in a Wii netplay game must show the same number of pictures
+// a second. Each update waits for every console's controls, so one console
+// at 50 Hz would hold the others to 50 updates a second, and each 60 Hz one
+// would show every fifth picture twice: a steady stutter. 60 Hz is the rate
+// every console's TV takes (a PAL TV takes PAL 60, an NTSC TV can't show
+// 50 Hz), so a game that would run at 50 Hz here runs at PAL 60 instead. A
+// European game always gets PAL 60, even on a console set to 60 Hz: some
+// pick their own 50 Hz modes whatever the console says, and then consoles
+// with different settings would still differ.
+static void netplay_use_60hz(const DiscProbe& probe) {
+    VideoMode& mode = g_extras.video.mode;
+    const char region = video_region_letter(probe);
+    const bool pal_console = CONF_GetVideo() == CONF_VIDEO_PAL;
+    const bool console_60hz = !pal_console || CONF_GetEuRGB60() > 0;
+    bool may_run_50hz = false;
+    switch (mode) {
+    case VideoMode::Pal50: may_run_50hz = true; break;
+    case VideoMode::System: may_run_50hz = !console_60hz; break;
+    case VideoMode::Game: {
+        const int standard = region_video_standard(region);
+        may_run_50hz = standard == VI_PAL || (standard < 0 && !console_60hz);
+        break;
+    }
+    default: break;  // NTSC, PAL 60, 480p and 240p all run at 60 Hz
+    }
+    if (!may_run_50hz) return;
+    if (!gx_patch_allowed(probe.header.game_id, GamePatchKind::VideoModes)) {
+        logf("Wii netplay: this game checks its own code, so its picture can't be switched to 60 Hz; if another "
+             "console runs it at a different rate, the game will stutter\n");
+        return;
+    }
+    // 480p stays 480p: RiftWii's 480p is already 60 Hz (EuRGB60's for a
+    // European game). Only through a component cable with 480p on.
+    const bool progressive = CONF_GetProgressiveScan() > 0 && VIDEO_HaveComponentCable();
+    const VideoMode was = mode;
+    mode = progressive ? VideoMode::Progressive : VideoMode::Pal60;
+    logf("Wii netplay: the game runs at 60 Hz on this console (video mode %s instead of %s), as on every console "
+         "in the game, so no console waits for a slower picture\n",
+         to_string(mode), to_string(was));
+}
+
 static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective,
                                    FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
     if (LaunchPackKeepsSaves()) {
@@ -6006,6 +6047,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
         if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);
+        netplay_use_60hz(probe);
         if (!effective.preserve_current_ios) {
             effective.preserve_current_ios = true;
             logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);

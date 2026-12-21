@@ -1330,6 +1330,17 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.sharp = image.sharp ? 1 : 0;
     request.sixty_hz = image.sixty_hz ? 1 : 0;
     request.tv_signal = image.tv_signal;
+    // Netplay: every console shows the same number of pictures a second, or
+    // the faster ones wait for the slowest every few frames and stutter. US
+    // and Japanese games are 60 Hz on every console already; a European
+    // game follows each console's own Game speed, so every console gets 60
+    // Hz (a game without a 60 Hz mode stays 50 Hz everywhere, the same disc).
+    if (playing && gc_pal_game(image.id) && !request.sixty_hz) {
+        request.sixty_hz = 1;
+        if (request.tv_signal == RWP_TV_PAL) request.tv_signal = RWP_TV_EURGB60;
+        logf("GameCube: netplay runs this European game at 60 Hz where it has a 60 Hz mode, on every console, "
+             "whatever each one's Game speed says\n");
+    }
     request.language = image.language;
     request.vi_width = image.vi_width;
     request.screen_offset_set = image.screen_offset_set ? 1 : 0;
