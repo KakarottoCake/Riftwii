@@ -198,7 +198,16 @@ bool PortMap::try_upnp(PortMapResult& result) {
     if (!discover()) return false;
     std::string response;
     int status = 0;
-    if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) return false;
+    if (!http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status)) {
+        // The answer was lost, but the router may have opened the port: ask.
+        // RiftWii's own rule there means it did, so it's used, and closed
+        // like any other instead of staying open for its whole lease.
+        if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status) ||
+            !gcrouter::mapping_still_ours(status, response, local_, port_)) return false;
+        result.upnp_outcome = gcrouter::AddOutcome::Added;
+        upnp_ownership_ = gcrouter::MappingOwnership::Created;
+        return true;
+    }
     unsigned code = 0;
     // A router that only takes forwards that never expire (UPnP error 725)
     // gets none: the launch lets go of the forward (detach) so the game keeps
