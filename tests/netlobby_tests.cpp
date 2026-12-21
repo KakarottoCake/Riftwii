@@ -121,6 +121,22 @@ int main() {
     assert(room.join(hello, remote + 5, 53837, 200) == Reason::Ok);
     assert(room.join(hello, remote + 6, 53838, 200) == Reason::Full);
     assert(playable(host));
+    assert(host.count == max_room_links + 1);
+    const auto full_room = FormatNetplayConfig(config(host, 53830, 0, 0));
+    assert(full_room.find("peer 192.168.1.3:53833\npeer 192.168.1.4:53834\npeer 192.168.1.5:53835\n") !=
+           std::string::npos);
+    assert(full_room.find("watcher 192.168.1.2\nwatcher 192.168.1.7\n") != std::string::npos);
+    for (unsigned member = 1; member < host.count; ++member) {
+        host.recipient = member;
+        const auto guest = FormatNetplayConfig(config(host, 53830, 0x0a000001, 53830));
+        if (host.members[member].seats) {
+            assert(first_seat(host) == member - 1);
+            assert(guest.find("start " + std::to_string(member - 1) + "\n") != std::string::npos);
+        } else {
+            assert(guest.find("start ") == std::string::npos);
+        }
+    }
+    host.recipient = 0;
     // Back to a two-console Wii room for the settings checks below.
     host.count = 2;
     host.members[1] = hello.members[0];

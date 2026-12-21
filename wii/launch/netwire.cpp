@@ -7,6 +7,7 @@
 #include "gc_netplay.h"
 #include "log.hpp"
 #include "riftwii/netkeys.hpp"
+#include "riftwii/netlobby.hpp"
 #include "riftwii/netplaypacks.hpp"
 
 namespace riftwii::wii {
@@ -19,7 +20,7 @@ struct Peer {
     uint16_t port;
     net_link setup, game;
 };
-Peer peers[5];  // Three playing guests and two watchers.
+Peer peers[lobby::max_room_links];
 
 void generate(uint8_t* secret, uint8_t* public_key) {
     EntropyTake(secret, 32);
@@ -27,7 +28,7 @@ void generate(uint8_t* secret, uint8_t* public_key) {
 }
 
 void install(unsigned slot, uint32_t ip, uint16_t port, const net_link* link) {
-    if (slot >= sizeof(peers) / sizeof(peers[0]) || !ip || !link->direction) return;
+    if (slot >= lobby::max_room_links || !ip || !link->direction) return;
     Peer& peer = peers[slot];
     peer.ip = ip;
     peer.port = port;

@@ -519,7 +519,7 @@ void Session::leave(bool launch) {
                                            static_cast<unsigned>(peer.link.rejected));
     }
     if (launch) {
-        for (unsigned index = 0; index < 3; ++index) {
+        for (unsigned index = 0; index < max_room_links; ++index) {
             const auto& peer = channels[index];
             crypto.install(index, peer.endpoint.ip, peer.endpoint.port, &peer.link);
         }

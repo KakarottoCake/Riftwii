@@ -40,7 +40,7 @@ struct Session {
         Endpoint endpoint;
         net_link link{};
         Packet welcome;
-    } channels[3];
+    } channels[max_room_links];
     Channel* channel(Endpoint target);
     void prune();
     Page page = Page::Hub;

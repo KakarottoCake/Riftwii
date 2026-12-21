@@ -25,20 +25,25 @@ void net_tag(const uint8_t*, const uint8_t*, const uint8_t*, uint32_t, const uin
 using namespace riftwii;
 using Bytes = std::vector<uint8_t>;
 
-// Exercise the plugin's actual wire path with two sockets, including IOS
-// omitting the sender port, a lost Welcome and a corrupted Start.
+// Exercise the plugin's actual wire path, including IOS omitting the
+// sender port, a lost Welcome and a corrupted Start.
 static rwp_host services{};
 const rwp_host& riftwii::plugin::host() { return services; }
-static std::deque<Bytes> inbox[2];
+static std::deque<Bytes> inbox[lobby::max_room_links + 1];
 static void quiet_log(const char*, ...) {}
 
-static void paired_room() {
+static void prepare_room(lobby::Session* consoles, unsigned count) {
     using namespace riftwii::lobby;
+    for (auto& queue : inbox) queue.clear();
     services.log = quiet_log;
+    services.translate = [](const char* text) { return text; };
+    services.background_running = []() -> uint32_t { return 0; };
+    services.udp_close = [](int32_t) {};
     services.milliseconds = []() -> uint32_t { return 1000; };
-    services.udp_send = [](int32_t socket, uint32_t, uint16_t, const void* data, uint32_t size) -> int32_t {
+    services.udp_send = [](int32_t, uint32_t, uint16_t port, const void* data, uint32_t size) -> int32_t {
+        assert(port >= 53790 && port <= 53790 + max_room_links);
         const auto* bytes = static_cast<const uint8_t*>(data);
-        inbox[1 - socket].emplace_back(bytes, bytes + size);
+        inbox[port - 53790].emplace_back(bytes, bytes + size);
         return size;
     };
     services.udp_receive = [](int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) -> int32_t {
@@ -46,7 +51,8 @@ static void paired_room() {
         const auto& bytes = inbox[socket].front();
         const auto size = bytes.size();
         assert(size <= capacity);
-        *ip = 0x0a000002 - socket;
+        // All guests share one address, as in a local Dolphin run.
+        *ip = socket ? 0x0a000001 : 0x0a000002;
         *port = 0;
         std::memcpy(data, bytes.data(), size);
         inbox[socket].pop_front();
@@ -56,14 +62,14 @@ static void paired_room() {
     services.stream_open = [](const char*, const char*) -> void* { return &services; };
     services.stream_close = [](void*) -> int32_t { return 0; };
     services.stream_write = [](void*, const void*, uint32_t size) { return size; };
-    Session server, client;
-    for (auto* console : {&server, &client}) {
+    for (unsigned index = 0; index < count; ++index) {
+        auto* console = &consoles[index];
         console->crypto = {[](uint8_t* secret, uint8_t* public_key) {
             static uint8_t seed = 1;
             std::memset(secret, seed++, 32);
             NetPublic(secret, public_key);
         }, NetDerive, net_seal, net_open, nullptr};
-        console->socket = console == &server ? 0 : 1;
+        console->socket = index;
         console->port = 53790 + console->socket;
         auto& identity = console->identity;
         std::strcpy(identity.game, "ABCD01");
@@ -71,15 +77,24 @@ static void paired_room() {
         std::strcpy(identity.title, "Example");
         auto& self = identity.members[0];
         std::strcpy(self.name, "Player");
-        self.ip.set(0x0a000001 + console->socket);
+        self.ip.set(index ? 0x0a000002 : 0x0a000001);
         self.port.set(console->port);
         self.token.set(42 + console->socket);
     }
+    auto& server = consoles[0];
     server.hosting = true;
     server.page = Page::Room;
     server.room.roster = server.identity;
     server.room.roster.session.set(42);
     server.room.roster.type = Type::Roster;
+}
+
+static void paired_room() {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    prepare_room(consoles, 2);
+    auto& server = consoles[0];
+    auto& client = consoles[1];
     client.connect({0x0a000001, server.port});
     client.pump(1000);
     server.pump(1000);
@@ -103,6 +118,46 @@ static void paired_room() {
     server.pump(1621);
     client.pump(1621);
     assert(client.page == Page::Ready);
+}
+
+static void full_wii_room() {
+    using namespace riftwii::lobby;
+    Session consoles[6];
+    prepare_room(consoles, 6);
+    auto& server = consoles[0];
+    for (unsigned index = 1; index < 6; ++index) {
+        auto& client = consoles[index];
+        client.identity.members[0].seats = index == 2 || index == 4 ? 0 : 1;
+        client.connect({0x0a000001, server.port});
+        client.pump(1000);
+    }
+    server.pump(1000);
+    assert(server.room.roster.count == 6);
+    for (unsigned index = 1; index < 6; ++index) {
+        consoles[index].pump(1000);
+        assert(consoles[index].page == Page::Room);
+    }
+    server.pump(1100);
+    server.start(1500);
+    server.pump(1500);
+    for (unsigned index = 1; index < 5; ++index) consoles[index].pump(1500);
+    server.pump(1510);
+    assert(server.page == Page::Starting);
+    consoles[5].pump(1520);
+    server.pump(1530);
+    assert(server.page == Page::Ready);
+    server.pump(1540);
+    for (unsigned index = 1; index < 6; ++index) {
+        consoles[index].pump(1540);
+        assert(consoles[index].page == Page::Ready);
+    }
+    static unsigned installed;
+    server.crypto.install = [](unsigned slot, uint32_t ip, uint16_t port, const net_link* link) {
+        assert(slot < 5 && ip == 0x0a000002 && port == 53791 + slot && link->received);
+        installed |= 1u << slot;
+    };
+    server.leave(true);
+    assert(installed == 0x1f);
 }
 
 static Bytes hex(const char* text) {
@@ -342,6 +397,7 @@ int main() {
     agreement();
     setup_packets();
     paired_room();
+    full_wii_room();
     packets();
     traffic(false);
     traffic(true);

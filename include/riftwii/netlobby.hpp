@@ -15,6 +15,7 @@ constexpr unsigned timeout_ms = 5000;
 // and two watchers; GameCube keeps its four links including spectators.
 constexpr unsigned max_players_wii = 4;
 constexpr unsigned max_watchers_wii = 2;
+constexpr unsigned max_room_links = max_players_wii - 1 + max_watchers_wii;
 // Start asks every console to save its settings and answer Ack; Go, sent
 // only once all have, starts the countdown everywhere.
 enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go };
@@ -50,6 +51,7 @@ struct Packet {
 
 bool valid(const Packet& packet, unsigned bytes);
 unsigned players(const Packet& packet);
+unsigned first_seat(const Packet& packet);
 unsigned watching(const Packet& packet);
 bool playable(const Packet& packet);
 std::string address(uint32_t ip, unsigned port = 0);

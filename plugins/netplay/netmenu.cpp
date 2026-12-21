@@ -236,12 +236,25 @@ void Screen::room(uint32_t now) {
         }
         text(left + column - 65, top + 11, 60, std::to_string(ping) + " ms", 14);
     }
-    std::string watchers = std::string(tr("Watchers")) + ": " + std::to_string(watching(roster));
-    for (unsigned index = 1; index < roster.count; ++index) {
-        if (!roster.members[index].seats) watchers += std::string("  ") + roster.members[index].name;
-    }
     draw(RWP_DRAW_CARD, left, 351, column, 46);
-    text(left + 6, 363, column - 12, watchers, 16);
+    const unsigned observers = watching(roster);
+    std::string watchers = std::string(tr("Watchers")) + ": " + std::to_string(observers);
+    if (!roster.cube && observers == 2) {
+        // Give each name its own row so two long nicknames still fit.
+        const int label_width = column / 3;
+        text(left + 4, 363, label_width, watchers, 15);
+        int top = 353;
+        for (unsigned index = 1; index < roster.count; ++index) {
+            if (roster.members[index].seats) continue;
+            text(left + label_width + 8, top, column - label_width - 14, roster.members[index].name, 15);
+            top += 20;
+        }
+    } else {
+        for (unsigned index = 1; index < roster.count; ++index) {
+            if (!roster.members[index].seats) watchers += std::string("  ") + roster.members[index].name;
+        }
+        text(left + 6, 363, column - 12, watchers, 16);
+    }
     const bool edit = session.hosting && session.page == Page::Room;
     const char* feel = roster.slack == 2 ? tr("Quick") : roster.slack == 4 ? tr("Normal") : tr("Smooth");
     // A Wii room has a fourth choice, the save everyone starts from, so its
@@ -276,7 +289,11 @@ void Screen::room(uint32_t now) {
     text(95, 160, 450, tr("Everyone's ready"), 26, RWP_COLOR_ACCENT);
     const unsigned seats = roster.members[roster.recipient].seats;
     std::string ports = seats ? (roster.cube ? tr("Controller") : tr("Wii Remote")) : tr("Watch only");
-    for (unsigned index = 1; index <= seats; ++index) ports += "  " + std::to_string(index);
+    const unsigned first = first_seat(roster);
+    for (unsigned index = 1; index <= seats; ++index) {
+        ports += "  " + std::to_string(index);
+        if (!roster.cube) ports += " (P" + std::to_string(first + index) + ")";
+    }
     text(95, 207, 450, ports, 21);
     text(95, 244, 450, seats ? tr("Leave the other controllers off.") : tr("Turn off all controllers."), 18);
     text(95, 278, 450, std::to_string(3 - (now - session.started) / 1000), 32, RWP_COLOR_ACCENT);
@@ -519,19 +536,28 @@ static int autorun(rwp_netplay_request& request) {
     }
     if (!hosting) session.connect({request.host_ip, request.host_port});
     const uint32_t began = host().milliseconds();
-    bool joined = false;
+    unsigned members = 1;
+    uint32_t changed = began;
     while (!session.error && !session.notice) {
         const uint32_t now = host().milliseconds();
         if (now - began >= timeout) break;
         session.pump(now);
-        if (!joined && session.channels[0].endpoint.ip) {
-            host().log("The second player joined the room.");
-            joined = true;
+        if (session.room.roster.count != members) {
+            members = session.room.roster.count;
+            changed = now;
+            host().log("The room now has %u consoles.", members);
         }
-        // Wait for an authenticated reply before pressing Start.
-        if (hosting && session.page == Page::Room && session.channels[0].link.received) session.start(now);
+        // Test Wiis boot at different speeds. Give later guests a chance
+        // to join before pressing Start, then require a reply from each.
+        if (hosting && session.page == Page::Room && members > 1 && (request.cube || now - changed >= 6000)) {
+            unsigned answered = 0;
+            for (const auto& channel : session.channels) {
+                if (channel.endpoint.ip && channel.link.received) ++answered;
+            }
+            if (answered + 1 == members) session.start(now);
+        }
         if (session.page == Page::Ready && now - session.started >= announce_go) {
-            host().log("Both players agreed on keys and confirmed the start.");
+            host().log("All %u consoles agreed on keys and confirmed the start.", members);
             request.start = 1;
             break;
         }

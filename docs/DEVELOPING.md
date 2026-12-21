@@ -141,7 +141,10 @@ Two scripts on the card drive a run without hands on a controller:
   host first. The default local ports are 53790 and 53791. Use matching
   test plugins. The room saves `netplay.txt`, passes keys in memory and
   launches automatically. The test room skips router setup; the game
-  launch still uses the normal network settings.
+  launch still uses the normal network settings. For three or four Wiis,
+  start the extra guests with the same host address and a different local
+  port each. The Wii test host waits six seconds after the last room size
+  change and needs a reply from each guest before starting.
   `test_channel_layout` checks the channel's SD header overlay using
   synthetic one- and two-partition tables, without changing a game image.
   `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`

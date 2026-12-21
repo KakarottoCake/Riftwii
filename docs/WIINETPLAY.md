@@ -103,8 +103,8 @@ checkpoints, but the picture no longer freezes for inspection.
 
 - **Freestanding PIC C + entry trampolines**: Built with `-Os -mcpu=750 -msdata=none -ffreestanding -nostdlib -fno-builtin -flto=auto`, linked at two bases (`0x00000000` and `0x12340000`) to verify position independence, and checked for empty `.rodata`/`.data`/`.bss` as well as strict size caps in `tools/check_ingame_mem1.py`.
 - **Small footprint**:
-  - Code blob (`riftwii_wnet.bin`): placed either below `arena1_hi` (target `<= 12 KiB`) or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
-  - State block in MEM2 (`struct wnet_state`, target `<= 16 KiB`): ring buffer of 32 synced frame slots (`4` seats each), TX/RX 32-byte-aligned DMA buffers for `/dev/net/ip/top`, 16 small held `/dev/di` reply descriptors (zero disc staging buffer), and recent checkpoint/frame history for desync dumps.
+  - Code blob (`riftwii_wnet.bin`, up to 24 KiB): placed either below `arena1_hi` or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
+  - State block in MEM2 (`struct rt_wnet_state`, up to 16 KiB): 64 synced frame slots (4 seats each), links for three guests and two watchers, 32-byte-aligned network buffers, 32 disc reply slots without a disc staging buffer, and recent checkpoints for each playing link.
 - **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
 
 ### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
@@ -134,6 +134,14 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
 `You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.`
 
 ### 3. Frame gate and controller sync
+
+The host checks that the playing consoles cover every seat exactly once.
+It measures each guest separately and starts the shared clock at the
+earliest time reported by any playing console, including the host.
+Guests send their seats to the host. The host sends each guest the other
+seats and the agreed disc progress. It checks every guest's checkpoint
+before releasing the group. If a player leaves or stops responding,
+the host sends a stop to the others and play continues locally.
 
 - **Generic hook sites** (found dynamically via `hbmsearch.hpp` / `symsearch.hpp`, never hardcoded per game):
   - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.

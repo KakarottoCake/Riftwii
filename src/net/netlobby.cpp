@@ -35,6 +35,14 @@ unsigned players(const Packet& packet) {
     return total;
 }
 
+// The countdown and the settings file must agree, even when a watcher
+// joined between two players or an earlier player took a second seat.
+unsigned first_seat(const Packet& packet) {
+    unsigned first = 0;
+    for (unsigned index = 0; index < packet.recipient; ++index) first += packet.members[index].seats;
+    return first;
+}
+
 unsigned watching(const Packet& packet) {
     unsigned total = 0;
     for (unsigned index = 0; index < packet.count; ++index) {
@@ -196,9 +204,7 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
     // A Wii guest's seat range starts after the host and the guests that
     // joined before it, matching the order the host lists its peer lines.
     if (!packet.cube && packet.recipient && result.seats) {
-        unsigned first = 0;
-        for (unsigned index = 0; index < packet.recipient; ++index) first += packet.members[index].seats;
-        result.other_lines.push_back("start " + std::to_string(first));
+        result.other_lines.push_back("start " + std::to_string(first_seat(packet)));
     }
     if (packet.recipient) {
         result.role = NetplayConfig::Role::Guest;
