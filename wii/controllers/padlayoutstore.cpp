@@ -29,15 +29,20 @@ bool read_pack_file(const std::string& path, std::string& out, std::size_t cap) 
     return ReadReplacedFile(path, out, cap);
 }
 
-// One player's layout file, `path`, into `text`. A file that is there but
-// can't be read (bigger than kPadLayoutCap, or the card's read failed) is
-// logged, so the player learns why the file they wrote isn't used.
-bool read_player_file(const std::string& path, std::string& text) {
-    if (ReadReplacedFile(path, text, kPadLayoutCap)) return true;
+// After a read of `path` failed: a file that is there all the same (bigger
+// than `cap`, or the read failed) is logged, so the player learns why the
+// file they wrote isn't used.
+void log_unreadable(const std::string& path, std::size_t cap) {
     struct stat st;
     if (stat(path.c_str(), &st) == 0)
-        logf("GameCube controller layout: %s can't be read (over %u bytes, or the card's read failed): skipped\n",
-             path.c_str(), static_cast<unsigned>(kPadLayoutCap));
+        logf("GameCube controller layout: %s can't be read (over %u bytes, or the read failed): skipped\n",
+             path.c_str(), static_cast<unsigned>(cap));
+}
+
+// One player's layout file, `path`, into `text`.
+bool read_player_file(const std::string& path, std::string& text) {
+    if (ReadReplacedFile(path, text, kPadLayoutCap)) return true;
+    log_unreadable(path, kPadLayoutCap);
     return false;
 }
 
@@ -115,13 +120,15 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
         if (!pack_dir.empty()) {
             path = pack_dir + "gestures/" + name + ".txt";
             read = read_pack_file(path, text, kGestureFileCap);
+            if (!read) log_unreadable(path, kGestureFileCap);
         }
         if (!read) {
             path = "sd:/riftwii/gestures/" + name + ".txt";
             read = ReadReplacedFile(path, text, kGestureFileCap);
+            if (!read) log_unreadable(path, kGestureFileCap);
         }
         if (!read) {
-            logf("GameCube controller layout: gesture \"%s\" has no file (the pack's gestures/%s.txt or "
+            logf("GameCube controller layout: gesture \"%s\" has no file it can read (the pack's gestures/%s.txt or "
                  "sd:/riftwii/gestures/%s.txt): its buttons play none\n",
                  name.c_str(), name.c_str(), name.c_str());
         } else if (!parse_gc_gesture(text, g, why)) {

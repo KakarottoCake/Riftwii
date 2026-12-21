@@ -735,8 +735,13 @@ void test_motion() {
         EXPECT_EQ(m5.calibrated, 1u);
         in2.remotes[0].connection = 7;  // handle 6 took slot 0
         Bytes other = AccReport(6, 0x31, 0, 0, 0x80, 0x80, 0x80);
+        EXPECT_EQ(m5.count, 1u);
         rtshot_motion_acl(&m5, &in2, other.data(), std::uint32_t(other.size()), 500);
         EXPECT_EQ(m5.calibrated, 0u);
+        // Nor are the old Wii Remote's samples: the window starts again with the new one's.
+        EXPECT_EQ(m5.count, 1u);
+        EXPECT_EQ(m5.next, 1u);
+        EXPECT_EQ(m5.samples[0].time, 500u);
     }
     // The ring keeps the last RTSHOT_MOTION_SAMPLES, the file oldest first.
     for (std::uint32_t i = 0; i < RTSHOT_MOTION_SAMPLES + 5; ++i) {

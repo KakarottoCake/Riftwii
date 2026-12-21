@@ -51,6 +51,8 @@ def read_raw(data):
     version, count, ticks = struct.unpack(">III", data[4:16])
     if version != 1:
         raise ValueError("motion file version %d" % version)
+    if ticks == 0:
+        raise ValueError("a motion file with no ticks a second")
     if len(data) < HEADER_BYTES + count * SAMPLE_BYTES:
         raise ValueError("a motion file cut short")
     game = data[16:22].split(b"\0")[0].decode("ascii", "replace")
@@ -162,8 +164,14 @@ def main(argv=None):
     mine = [s for s in samples if s[0] == remote]
     if not mine:
         sys.exit("%s: no samples from Wii Remote %d (it has %s)" % (args.recording, remote, remotes))
-    if remote in cal:
+    if remote in cal and all(cal[remote][1][k] > cal[remote][0][k] for k in range(3)):
         calibration = cal[remote]
+    elif remote in cal:
+        # An all-zero answer (or one with 1 g not above zero) can't scale the
+        # samples: dividing by it would fail.
+        calibration = DEFAULT_CAL
+        print("note: Wii Remote %d's calibration in the recording can't be used (1 g isn't above zero); using a "
+              "usual one" % remote, file=sys.stderr)
     else:
         calibration = DEFAULT_CAL
         print("note: no calibration for Wii Remote %d in the recording; using a usual one" % remote, file=sys.stderr)
