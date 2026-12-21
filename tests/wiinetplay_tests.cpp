@@ -615,6 +615,62 @@ void test_lockstep_exchange_and_loss() {
 // pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
 // don't fit in one 512-byte packet. The packet carries what fits, and the
 // rest follows once the peer acks it.
+void test_sampled_delay() {
+    riftwii::WiinetConfig config;
+    riftwii::WiinetTrips trips[3];
+    for (unsigned probe = 0; probe < 100; ++probe) {
+        trips[0].add(12);
+        trips[1].add(probe % 5 ? 100 : 160);
+    }
+    trips[0].add(19000);
+    trips[0].add(800);
+    assert(wiinet_sampled_delay(config, trips) == 3);
+    config.peer_count = 2;
+    assert(wiinet_sampled_delay(config, trips) == 12);
+    config.peer_count = 3;
+    assert(wiinet_sampled_delay(config, trips) == WNET_MAX_DELAY);
+    config.delay = 5;
+    assert(wiinet_sampled_delay(config, trips) == 5);
+    assert(wnet_check_due(60, true) == 60);
+    assert(!wnet_check_due(60, false));
+    assert(wnet_check_due(60 + RT_WNET_CHECK_LAG, false) == 60);
+}
+
+void test_delay_vote() {
+    rt_wnet_state host{}, guest{};
+    wnet_seat_map map{};
+    assert(wnet_seat_map_init(&map, WNET_ROLE_HOST, 3, 1, 0));
+    wnet_sync_init(&host.sync, &map, 4, 1, 0);
+    assert(wnet_seat_map_init(&map, WNET_ROLE_GUEST, 3, 2, 1));
+    wnet_sync_init(&guest.sync, &map, 4, 1, 0);
+    wnet_seat_input inputs[WNET_MAX_SEATS]{};
+    inputs[0].hold = 7;
+    inputs[1].hold = 9;
+    assert(wnet_sync_record_local(&host.sync, 4, inputs, 3));
+    assert(wnet_sync_record_local(&guest.sync, 4, inputs, 5));
+    host.stats.quarter = 3;
+    host.last_local_ckpt.frame = 60;
+    wnet_vote_delay(&host);
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info info{};
+    const auto bytes = wnet_encode_packet(&host.sync, packet, sizeof(packet), &host.last_local_ckpt, 0);
+    assert(bytes && !wnet_checkpoints_ready(&guest, 60));
+    assert(wnet_decode_packet(&guest.sync, packet, bytes, &info));
+    wnet_receive_checkpoint(&guest, 0, &info.ckpt);
+    assert(wnet_checkpoints_ready(&guest, 60));
+    wnet_apply_delay(&guest, 60);
+    const auto* repeat = wnet_sync_get_slot(&guest.sync, 5);
+    assert(guest.sync.delay == 5 && repeat && repeat->local_reads == 5);
+    assert(repeat->seats[1].hold == 7 && repeat->seats[2].hold == 9);
+    guest.last_ckpt_frame = 60;
+    wnet_receive_checkpoint(&guest, 0, &info.ckpt);
+    assert(!wnet_checkpoints_ready(&guest, 120));
+    host.fixed_delay = 1;
+    host.stats.quarter += 10;
+    wnet_vote_delay(&host);
+    assert(!host.last_local_ckpt.raise);
+}
+
 void test_checkpoint_order() {
     rt_wnet_state state{};
     wnet_ckpt current{}, future{}, stale{};
@@ -1157,6 +1213,8 @@ void test_nickname_item() {
 
 void test_music_reads() {
     rt_wnet_state state{};
+    wnet_music_span spans[2]{};
+    state.music = spans;
     constexpr uint32_t title = 0x3ea70000u;
     constexpr uint32_t opening = 0x3cf71000u;
     assert(!wnet_music_read(&state, title, 64u));
@@ -1572,6 +1630,11 @@ void test_interrupt_context() {
     assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
     // No thread running yet.
     assert(wnet_interrupt_context(0u, 0u, 0xB032u));
+    assert(wnet_poll_can_sleep(kThread, kThread, 0xB032u));
+    assert(!wnet_poll_can_sleep(kThread, kThread, 0x3032u));
+    assert(!wnet_poll_can_sleep(kThread, kHandlerContext, 0xB032u));
+    assert(!wnet_poll_can_sleep(kThread, kThread, 0xB030u));
+    assert(!wnet_poll_can_sleep(0u, 0u, 0xB032u));
 
     // Held disc reads go back from thread code (interrupts on or off) and
     // from an interrupt's callback in its own context, never from the alarm
@@ -1631,6 +1694,9 @@ void test_speaker_callback_slots() {
 }  // namespace
 
 int main() {
+    wnet_stats stats{};
+    for (unsigned ticks : {1u, 25u, 26u, 101u, 100u}) wnet_note_wait(&stats, ticks, 100u);
+    assert(stats.waited == 5 && stats.quarter == 3 && stats.whole == 1 && stats.longest_ticks == 101);
     test_clock_start();
     test_controller_sweep();
     test_agreed_reads();
@@ -1646,6 +1712,8 @@ int main() {
     test_lockstep_exchange_and_loss();
     test_extension_change();
     test_checkpoint_order();
+    test_sampled_delay();
+    test_delay_vote();
     test_unified_samples();
     test_full_packets();
     test_late_packet();

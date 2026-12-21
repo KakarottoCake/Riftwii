@@ -5,7 +5,10 @@
     .section .text.wnet_entry, "ax", @progbits
     .globl _wnet_blob_start
 _wnet_blob_start:
-    .long 0x52574E54, 3, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+/* Only the loader reads the header, from its original copy. The game uses
+ * the same bytes for the context after the blob has been installed. */
+wnet_context_data:
+    .long 0x52574E54, 4, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
@@ -27,6 +30,9 @@ _wnet_blob_start:
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .long wnet_complete_speaker - _wnet_blob_start
+    .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
+    .error "Netplay context outgrew the loader header"
+    .endif
 
 /* OSReturnToMenu(void): stop before the SDK dismantles its services. */
 wnet_hook_leave:
@@ -42,153 +48,38 @@ wnet_hook_leave:
     addi 1, 1, 0x10
     b wnet_replay_leave
 
-/* s32 KPADRead(chan, status, count, [err, takes_error]):
- * Calls wnet_on_kpad(ctx, chan, status, count, err, caller_lr) directly. */
-    .globl wnet_hook_kpad
-wnet_hook_kpad:
-    stwu 1, -0x30(1)
+/* These wrappers only prepend the context. Return directly from C to the
+ * game, with the original caller in r8 for KPAD's sweep detection. */
+    .macro WNET_FORWARD name, handler, args
+    .globl wnet_hook_\name
+wnet_hook_\name:
     mflr 0
-    stw 0, 0x34(1)
+    .if \args == 4
     mr 8, 0
     mr 7, 6
+    .endif
+    .if \args >= 3
     mr 6, 5
+    .endif
+    .if \args >= 2
     mr 5, 4
+    .endif
     mr 4, 3
     bl 1f
 1:  mflr 3
     addi 3, 3, wnet_context_data - 1b
-    bl wnet_on_kpad
-    lwz 0, 0x34(1)
     mtlr 0
-    addi 1, 1, 0x30
-    blr
+    b wnet_on_\handler
+    .endm
 
-/* s32 WPADProbe(chan, &type):
- * Calls wnet_on_probe(ctx, chan, type). */
-    .globl wnet_hook_probe
-wnet_hook_probe:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 5, 4
-    mr 4, 3
-    bl 2f
-2:  mflr 3
-    addi 3, 3, wnet_context_data - 2b
-    bl wnet_on_probe
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* void WPADControlMotor(chan, command):
- * Calls wnet_on_motor(ctx, chan, command). */
-    .globl wnet_hook_motor
-wnet_hook_motor:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 5, 4
-    mr 4, 3
-    bl 4f
-4:  mflr 3
-    addi 3, 3, wnet_context_data - 4b
-    bl wnet_on_motor
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* s32 WPADControlSpeaker(chan, command, cb):
- * Calls wnet_on_speaker_control(ctx, chan, command, cb). */
-    .globl wnet_hook_spkctrl
-wnet_hook_spkctrl:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 6, 5
-    mr 5, 4
-    mr 4, 3
-    bl 16f
-16: mflr 3
-    addi 3, 3, wnet_context_data - 16b
-    bl wnet_on_speaker_control
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* s32 WPADSendStreamData(chan, buf, len):
- * Calls wnet_on_send_stream(ctx, chan, buf, len). */
-    .globl wnet_hook_sendstream
-wnet_hook_sendstream:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 6, 5
-    mr 5, 4
-    mr 4, 3
-    bl 17f
-17: mflr 3
-    addi 3, 3, wnet_context_data - 17b
-    bl wnet_on_send_stream
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* BOOL WPADCanSendStreamData(chan):
- * Calls wnet_on_can_stream(ctx, chan). */
-    .globl wnet_hook_canstream
-wnet_hook_canstream:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 4, 3
-    bl 18f
-18: mflr 3
-    addi 3, 3, wnet_context_data - 18b
-    bl wnet_on_can_stream
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* BOOL WPADIsSpeakerEnabled(chan):
- * Calls wnet_on_speaker_enabled(ctx, chan). */
-    .globl wnet_hook_spkenabled
-wnet_hook_spkenabled:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 4, 3
-    bl 19f
-19: mflr 3
-    addi 3, 3, wnet_context_data - 19b
-    bl wnet_on_speaker_enabled
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
-
-/* s32 KPADGetUnifiedWpadStatus(chan, status, count):
- * Calls wnet_on_unified(ctx, chan, status, count). */
-    .globl wnet_hook_unified
-wnet_hook_unified:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    mr 6, 5
-    mr 5, 4
-    mr 4, 3
-    bl 3f
-3:  mflr 3
-    addi 3, 3, wnet_context_data - 3b
-    bl wnet_on_unified
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    blr
+    WNET_FORWARD kpad, kpad, 4
+    WNET_FORWARD probe, probe, 2
+    WNET_FORWARD motor, motor, 2
+    WNET_FORWARD spkctrl, speaker_control, 3
+    WNET_FORWARD sendstream, send_stream, 3
+    WNET_FORWARD canstream, can_stream, 1
+    WNET_FORWARD spkenabled, speaker_enabled, 1
+    WNET_FORWARD unified, unified, 3
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -498,9 +389,3 @@ wnet_native_drop_addr:
 9:  mflr 3
     addi 3, 3, wnet_native_drop - 9b
     bctr
-
-    .balign 32
-    .globl wnet_context_data
-wnet_context_data:
-    .long RT_WNET_CONTEXT_MAGIC
-    .fill RT_WNET_CONTEXT_BYTES / 4 - 1, 4, 0

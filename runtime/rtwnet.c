@@ -800,6 +800,7 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
     if (count > WNET_MAX_BATCH + 8u) count = WNET_MAX_BATCH + 8u;
 
     if (ckpt != 0) pkt_flags |= WNET_PKT_CKPT;
+    if (ckpt && ckpt->raise) pkt_flags |= WNET_PKT_RAISE;
     if (stop_flag) pkt_flags |= WNET_PKT_STOP;
     if (!contiguous) pkt_flags |= WNET_PKT_SEAT_MASK;
 
@@ -1008,6 +1009,7 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
     if (pkt_flags & WNET_PKT_CKPT) {
         if (at + 8u + WNET_CKPT_WORDS * 4u > len) return 0;
         info->ckpt_valid = 1u;
+        info->ckpt.raise = (pkt_flags & WNET_PKT_RAISE) != 0u;
         info->ckpt.frame = wnet_be32(in + at);
         at += 4u;
         info->ckpt.digest = wnet_be32(in + at);

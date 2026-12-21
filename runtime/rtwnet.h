@@ -11,8 +11,13 @@ extern "C" {
 #endif
 
 #define WNET_MAX_SEATS 4u
+/* The other console can be a delay ahead and send another delay into
+ * our future. Keep that slot, the current one and a delta baseline. */
 #define WNET_RING_FRAMES 64u
 #define WNET_MAX_DELAY 16u
+#if WNET_RING_FRAMES < 2 * WNET_MAX_DELAY + 2 || (WNET_RING_FRAMES & (WNET_RING_FRAMES - 1))
+#error Netplay history must cover both delays and wrap with a bit mask
+#endif
 #define WNET_MAX_BATCH 16u
 #define WNET_DEFAULT_DELAY 9u
 #define WNET_DEFAULT_BATCH 8u
@@ -49,6 +54,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_STOP 0x02u
 #define WNET_PKT_WATCH_ACK 0x04u
 #define WNET_PKT_SEAT_MASK 0x08u
+#define WNET_PKT_RAISE 0x10u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -126,6 +132,27 @@ struct wnet_seat_map {
     uint8_t local_start;  /* 0 for host, host_count for guest */
 };
 
+#define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
+#define WNET_STATS_MAGIC 0x57414931u
+
+struct wnet_stats {
+    uint32_t magic;
+    uint32_t frames;
+    uint32_t delay;
+    uint32_t waited;
+    uint32_t quarter;
+    uint32_t whole;
+    uint32_t longest_ticks;
+    uint32_t skipped_packets;
+};
+
+static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {
+    ++stats->waited;
+    if (ticks > period / 4u) ++stats->quarter;
+    if (ticks > period) ++stats->whole;
+    if (ticks > stats->longest_ticks) stats->longest_ticks = ticks;
+}
+
 struct wnet_frame_slot {
     uint32_t frame;
     uint32_t local_ready;
@@ -142,6 +169,7 @@ struct wnet_ckpt {
     uint32_t frame;
     uint32_t digest;
     uint32_t words[WNET_CKPT_WORDS];
+    uint32_t raise; /* A request from a guest, a binding decision from the host. */
 };
 
 struct wnet_rx_info {

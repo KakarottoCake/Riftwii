@@ -1,0 +1,237 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/wiinetconfig.hpp"
+#include "wiinet/wnet_hook.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <queue>
+#include <random>
+#include <vector>
+
+namespace {
+constexpr double kPeriod = 1000.0 / 60;
+constexpr double kWork = 9;  // Milliseconds from returning input to finishing the picture.
+
+struct Link {
+    std::mt19937 random;
+    unsigned base;
+    unsigned burst = 0;
+
+    double travel() {
+        const double roll = std::generate_canonical<double, 32>(random);
+        const auto range = [&](double low, double high) {
+            return std::uniform_real_distribution<double>(low, high)(random);
+        };
+        if (roll < (base ? .005 : .01)) return -1;
+        if (roll > .999) burst = 3;
+        if (burst) {
+            --burst;
+            return base + range(20, 50);
+        }
+        if (base == 0) {
+            if (roll < .03) return range(80, 150);
+            if (roll < .13) return range(20, 60);
+            return range(1, 4);
+        }
+        if (roll < .015) return base + range(60, 120);
+        if (roll < .065) return base + range(20, 50);
+        return base + range(0, 8);
+    }
+};
+
+struct Packet {
+    double arrival;
+    unsigned peer;
+    unsigned sequence;
+    std::vector<uint8_t> bytes;
+    bool operator<(const Packet& other) const { return arrival > other.arrival; }
+};
+
+struct Console {
+    rt_wnet_state state{};
+    std::priority_queue<Packet> inbox;
+    unsigned sent[WNET_MAX_PEERS]{};
+    unsigned received[WNET_MAX_PEERS]{};
+    double period = kPeriod;
+    double next = 0;
+    double entered = 0;
+    double retry = 0;
+    bool waiting = false;
+    unsigned small = 0;
+    unsigned missed = 0;
+    unsigned retraces = 0;
+};
+
+void require(bool ok) {
+    if (!ok) {
+        std::fprintf(stderr, "Netplay stopped or delivered different inputs.\n");
+        std::exit(1);
+    }
+}
+
+void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false) {
+    riftwii::WiinetConfig config;
+    config.peer_count = count - 1;
+    config.slack = slack;
+    const unsigned rtt = base ? base * 2 : 4;
+    riftwii::WiinetTrips samples[WNET_MAX_PEERS];
+    for (unsigned peer = 0; peer < config.peer_count; ++peer) {
+        Link outbound{std::mt19937(102 + peer), base};
+        Link inbound{std::mt19937(503 + peer), base};
+        for (unsigned probe = 0; probe < 120; ++probe) {
+            const double sent = outbound.travel();
+            const double reply = inbound.travel();
+            if (sent >= 0 && reply >= 0) samples[peer].add(sent + reply);
+        }
+    }
+    const unsigned delay = riftwii::wiinet_sampled_delay(config, samples);
+    const unsigned batch = riftwii::wiinet_batch(8, delay, rtt, count > 2);
+    std::vector<Console> room(count);
+    std::vector<Link> paths;
+    uint8_t masks[WNET_MAX_PEERS]{};
+    for (unsigned index = 0; index < count; ++index) {
+        Console& machine = room[index];
+        machine.period *= 1.0 + (2.0 * index / (count - 1) - 1.0) * .0001;
+        machine.next = index * 2.0;
+        wnet_seat_map map{};
+        require(wnet_seat_map_init(&map, index ? WNET_ROLE_GUEST : WNET_ROLE_HOST, count, 1, index));
+        wnet_sync_init(&machine.state.sync, &map, delay, batch, WNET_FLAG_LOW_BW);
+        if (index) masks[index - 1] = 1u << index;
+        for (unsigned peer = 0; peer < WNET_MAX_PEERS; ++peer)
+            paths.push_back({std::mt19937(6789 + index * WNET_MAX_PEERS + peer), base});
+    }
+    require(wnet_sync_set_peers(&room[0].state.sync, masks, count - 1));
+    const unsigned frames = minutes * 3600;
+    std::vector<std::array<uint32_t, WNET_MAX_SEATS>> history(frames);
+    std::vector<unsigned> visits(frames);
+    std::vector<unsigned> delays(frames);
+    unsigned dropped_votes = 0;
+    unsigned finished = 0;
+    while (finished < count * frames) {
+        auto first = std::min_element(room.begin(), room.end(), [](const Console& left, const Console& right) {
+            return left.next < right.next;
+        });
+        Console& machine = *first;
+        const unsigned index = first - room.begin();
+        auto& state = machine.state;
+        auto& sync = state.sync;
+        const unsigned frame = state.cur_frame;
+        const double now = machine.next;
+        const bool checkpoint = frame && frame % RT_WNET_CKPT_INTERVAL == 0;
+        const unsigned due = wnet_check_due(frame, false);
+        const auto send = [&]() {
+            for (unsigned peer = 0; peer < sync.peer_count; ++peer) {
+                uint8_t bytes[WNET_MAX_PACKET_BYTES];
+                const auto size = wnet_encode_packet_peer(&sync, peer, bytes, sizeof(bytes),
+                    state.last_local_ckpt.frame ? &state.last_local_ckpt : nullptr, 0);
+                if (!size) continue;
+                auto& path = paths[index * WNET_MAX_PEERS + peer];
+                if (change && frame >= 240) path.base = 80;
+                const double trip = path.travel();
+                ++machine.sent[peer];
+                // Lose every copy of the initial announcement to one guest
+                // through the switch, forcing it to wait for a retry.
+                if (change && !index && !peer && state.last_local_ckpt.raise && dropped_votes < 25) {
+                    ++dropped_votes;
+                    continue;
+                }
+                if (trip < 0) continue;
+                Console& target = room[index ? 0 : peer + 1];
+                target.inbox.push({now + trip, index ? index - 1 : 0, machine.sent[peer], {bytes, bytes + size}});
+                if (target.waiting) target.next = std::min(target.next, now + trip);
+            }
+            machine.retry = now + 4 * machine.period;
+        };
+        while (!machine.inbox.empty() && machine.inbox.top().arrival <= now) {
+            const auto& packet = machine.inbox.top();
+            auto& sequence = machine.received[packet.peer];
+            // The live transport rejects an older datagram after a newer one.
+            if (packet.sequence > sequence) {
+                sequence = packet.sequence;
+                wnet_rx_info info{};
+                if (wnet_decode_packet_peer(&sync, packet.peer, packet.bytes.data(), packet.bytes.size(), &info) &&
+                    info.ckpt_valid) wnet_receive_checkpoint(&state, packet.peer, &info.ckpt);
+            }
+            machine.inbox.pop();
+        }
+        if (!machine.waiting) {
+            machine.entered = now;
+            machine.retry = now + 4 * machine.period;
+            wnet_seat_input input[WNET_MAX_SEATS]{};
+            input[0].hold = (frame / 13 + index) & 15;
+            const unsigned target = frame + sync.delay;
+            require(wnet_sync_record_local(&sync, target, input, frame / 20));
+            if (wnet_sync_should_send(&sync, target, false)) send();
+        }
+        const bool ready = wnet_sync_frame_ready(&sync, frame);
+        const double wait = now - machine.entered;
+        require(wait < 15000);
+        if (!ready || (due && !wnet_checkpoints_ready(&state, due))) {
+            if (now >= machine.retry) send();
+            machine.waiting = true;
+            machine.next = machine.retry;
+            if (!machine.inbox.empty()) machine.next = std::min(machine.next, machine.inbox.top().arrival);
+            continue;
+        }
+        if (wait > machine.period / 4) ++state.stats.quarter;
+        if (checkpoint) {
+            state.last_local_ckpt.frame = frame;
+            wnet_vote_delay(&state);
+        }
+        if (due) {
+            state.last_ckpt_frame = due;
+            wnet_apply_delay(&state, due);
+            require(!state.stopped);
+        }
+        if (frame < frames) {
+            if (visits[frame]) require(delays[frame] == sync.delay);
+            delays[frame] = sync.delay;
+        }
+        const auto* slot = wnet_sync_get_slot(&sync, frame);
+        for (unsigned seat = 0; frame < frames && seat < count; ++seat) {
+            if (visits[frame]) require(history[frame][seat] == slot->seats[seat].hold);
+            history[frame][seat] = slot->seats[seat].hold;
+        }
+        // A faster console still needs to send while the last one catches up.
+        if (frame < frames) {
+            ++visits[frame];
+            ++finished;
+        }
+        ++state.cur_frame;
+        machine.waiting = false;
+        machine.next = machine.entered + machine.period;
+        if (wait + kWork > machine.period) ++machine.missed;
+        else if (wait > 0) ++machine.small;
+        while (machine.next < now + kWork) {
+            ++machine.retraces;
+            machine.next += machine.period;
+        }
+    }
+    double small = 0, missed = 0, retraces = 0;
+    for (const auto& machine : room) {
+        small += machine.small;
+        missed += machine.missed;
+        retraces += machine.retraces;
+    }
+    const double scale = 60000.0 / (count * std::max_element(room.begin(), room.end(),
+        [](const Console& left, const Console& right) { return left.next < right.next; })->next);
+    if (change) require(dropped_votes == 25 && delays.back() > delay);
+    const char* profile = change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
+    std::printf("%s %u %s %u->%u %.2f %.2f %.2f\n", profile,
+                count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay, delays.back(),
+                small * scale, missed * scale, retraces * scale);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    const int minutes = argc > 1 ? std::atoi(argv[1]) : 5;
+    if (minutes < 1 || minutes > 60) return 2;
+    std::puts("link consoles preset delay absorbed/min hitched/min retraces/min");
+    for (unsigned base : {0u, 32u, 99u})
+        for (unsigned count : {2u, 3u, 4u})
+            for (unsigned slack : {2u, 4u, 8u}) simulate(count, base, slack, minutes);
+    for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 1, true);
+}

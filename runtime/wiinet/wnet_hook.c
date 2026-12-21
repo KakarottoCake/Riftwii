@@ -22,6 +22,8 @@ typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) ==
 
 typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                         uint32_t* vec, uint32_t cb, void* arg);
+typedef int32_t (*wnet_ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
+                                  uint32_t* vec);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
 typedef void (*wnet_speaker_cb_fn)(int32_t chan, int32_t result);
 
@@ -230,8 +232,11 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     for (index = 0; index < players + c->watcher_count; ++index) {
         struct wnet_endpoint* source = &st->endpoints[index];
         if (!wnet_peer_endpoint_matches(source->ip, source->port, st->rx_from[1], port)) continue;
+        const uint32_t previous = source->link.received;
         size_t plain = net_game_open(&source->link, st->rx_buf, len, WNET_MAGIC_INPUT);
         if (!plain) continue;
+        /* A packet overtaken on the wire is as unusable as one lost. */
+        st->stats.skipped_packets += source->link.received - previous - 1u;
         len = plain;
         break;
     }
@@ -251,7 +256,8 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, index, &rx.ckpt);
 }
 
-static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
+static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame, int retry) {
+    const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     uint32_t n;
     if (wnet_in_outage(c, st, frame)) return;
     for (n = 0u; n < 8u && !st->stopped; ++n) {
@@ -278,7 +284,15 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, ui
          * buffer; invalidating would drop the CPU's write and leave 0 in
          * RAM, and IOS never completes the receive. */
         wnet_flush(st->rx_from, 32u);
-        res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
+        /* On retries let lower-priority loaders run until IOS answers this
+         * same nonblocking poll. Waiting for a retrace would cost a frame. */
+        if (retry && st->poll_ioctlv && wnet_poll_can_sleep(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr())) {
+            wnet_ioctlv_fn poll = (wnet_ioctlv_fn)(uintptr_t)st->poll_ioctlv;
+            wnet_flush(st->vec, sizeof(st->vec));
+            res = poll(c->net_fd, WNET_IOS_RECVFROM, 1u, 2u, st->vec);
+        } else {
+            res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
+        }
         if (res == WNET_IOS_EAGAIN || res <= 0) break;
         wnet_invalidate(st->rx_buf, (uint32_t)res);
         /* Drop stale lines now, before reading what IOS wrote. */
@@ -337,10 +351,9 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
 
 static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
     const struct wnet_frame_slot* sl = wnet_sync_get_slot(&st->sync, frame);
-    wnet_build_checkpoint(c, st, frame, sl, &st->pending_local_ckpt);
-    st->has_pending_local_ckpt = 1u;
     st->previous_local_ckpt = st->last_local_ckpt;
-    st->last_local_ckpt = st->pending_local_ckpt;
+    wnet_build_checkpoint(c, st, frame, sl, &st->last_local_ckpt);
+    wnet_vote_delay(st);
     st->has_last_local_ckpt = 1u;
 }
 
@@ -355,7 +368,7 @@ static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_st
 }
 
 static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
-    const struct wnet_ckpt* lc = &st->pending_local_ckpt;
+    const struct wnet_ckpt* lc = &st->last_local_ckpt;
     const struct wnet_ckpt* reports = wnet_checkpoints(st, frame);
     st->last_ckpt_frame = frame;
     st->last_local_digest = lc->digest;
@@ -375,7 +388,6 @@ static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
         wnet_flush(&st->desynced, 64u);
         break;
     }
-    st->has_pending_local_ckpt = 0u;
 }
 
 /* The main thread asleep (OS_THREAD_STATE_WAITING): parked at a fixed point
@@ -630,6 +642,15 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
         wnet_send_player_packet(context, state, state->cur_frame, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
     }
+    if (state->stats_open) {
+        const int fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
+        if (fd >= 0) {
+            state->stats.frames = state->cur_frame;
+            state->stats.delay = context->delay;
+            ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
+            ((int (*)(int))state->stats_close)(fd);
+        }
+    }
 }
 
 void wnet_on_leave(struct rt_wnet_context* context) {
@@ -643,12 +664,17 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     const uint32_t target = frame + c->delay;
     const int is_watch = c->role == WNET_ROLE_WATCH;
     const int need_ckpt = (frame > 0u && (frame % RT_WNET_CKPT_INTERVAL) == 0u);
+    const uint32_t due = wnet_check_due(frame, is_watch);
+    const struct wnet_ckpt* report = st->has_last_local_ckpt ? &st->last_local_ckpt : 0;
     uint32_t i;
     uint32_t last_tx_tb;
     uint32_t wait_start_tb;
+    int waited = 0;
 
     if (st->stopped) return;
-    if (!is_watch) {
+    /* Include arrivals in this update's relay, not the following one. */
+    wnet_poll_rx(c, st, frame, 0);
+    if (!is_watch && !st->stopped) {
         for (i = 0u; i < WNET_MAX_SEATS; ++i) {
             local_in[i].dev_type = WNET_DEV_NONE;
             local_in[i].wpad_err = -1;
@@ -658,59 +684,34 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         (void)wnet_sync_record_local(&st->sync, target, local_in,
                                      (st->local_reads_completed & WNET_READS_MASK) | (st->async_local << 24));
 
-        if (need_ckpt && !st->has_pending_local_ckpt && wnet_sync_frame_ready(&st->sync, frame)) {
-            wnet_capture_checkpoint(c, st, frame);
-        }
-
-        {
-            const struct wnet_ckpt* send_ck = 0;
-            if (st->has_pending_local_ckpt) {
-                send_ck = &st->pending_local_ckpt;
-            } else if (st->has_last_local_ckpt &&
-                       (st->sync.peer_count > 1u || st->sync.peer_ack_frame == WNET_NO_FRAME ||
-                        st->sync.peer_ack_frame < st->last_local_ckpt.frame + c->delay)) {
-                send_ck = &st->last_local_ckpt;
-            }
-            if (wnet_sync_should_send(&st->sync, target, st->has_pending_local_ckpt)) {
-                wnet_send_player_packet(c, st, frame, send_ck, 0);
-            }
+        if (wnet_sync_should_send(&st->sync, target, 0)) {
+            wnet_send_player_packet(c, st, frame, report, 0);
         }
     }
-
-    wnet_poll_rx(c, st, frame);
 
     wait_start_tb = wnet_tb();
     last_tx_tb = wait_start_tb;
     while (!st->stopped && !st->desynced) {
         const int inputs_ready = wnet_sync_frame_ready(&st->sync, frame);
         uint32_t now_tb;
-        int ckpt_ready;
-        if (!is_watch && inputs_ready && need_ckpt && !st->has_pending_local_ckpt) {
-            wnet_capture_checkpoint(c, st, frame);
-            wnet_send_player_packet(c, st, frame, &st->pending_local_ckpt, 0);
-            last_tx_tb = wnet_tb();
-        }
-        ckpt_ready = !need_ckpt || wnet_checkpoints_ready(st, frame);
+        const int ckpt_ready = !due || wnet_checkpoints_ready(st, due);
         if (st->test_hold && frame >= st->test_hold) {
             wait_start_tb = wnet_tb(); /* a harness's hold is not a dead peer */
         } else if (inputs_ready && ckpt_ready) {
             break;
+        } else {
+            waited = 1;
         }
-
-        ++st->stall_count;
         now_tb = wnet_tb();
         if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 4u)) {
             if (is_watch) {
                 wnet_send_watch_ack(c, st, frame, now_tb);
             } else {
-                const struct wnet_ckpt* tx_ck = st->has_pending_local_ckpt
-                                                    ? &st->pending_local_ckpt
-                                                    : (st->has_last_local_ckpt ? &st->last_local_ckpt : 0);
-                wnet_send_player_packet(c, st, frame, tx_ck, 0);
+                wnet_send_player_packet(c, st, frame, report, 0);
             }
             last_tx_tb = now_tb;
         }
-        wnet_poll_rx(c, st, frame);
+        wnet_poll_rx(c, st, frame, 1);
 
         /* Every seat and checkpoint gates this frame. Traffic from a live
          * guest must never restart the deadline for a missing one. */
@@ -720,9 +721,14 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
     }
 
-    if (!st->stopped && !st->desynced && need_ckpt) {
-        if (is_watch) wnet_capture_checkpoint(c, st, frame);
-        wnet_check_checkpoint(st, frame);
+    if (waited) wnet_note_wait(&st->stats, wnet_tb() - wait_start_tb, c->ticks_per_frame);
+    if (!st->stopped && !st->desynced) {
+        if (need_ckpt) wnet_capture_checkpoint(c, st, frame);
+        if (due) {
+            wnet_check_checkpoint(st, due);
+            if (!st->desynced) wnet_apply_delay(st, due);
+            c->delay = st->sync.delay;
+        }
     }
 
     if (st->stopped || st->desynced) {

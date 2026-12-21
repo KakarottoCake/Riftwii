@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 3u
+#define RT_WNET_VERSION 4u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -22,6 +22,15 @@ extern "C" {
 
 #define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
+#define RT_WNET_CHECK_LAG 24u
+
+/* Capture at exactly the old update, but give the report time to travel.
+ * Even a peer ahead by the maximum delay cannot replace it before this gate. */
+static inline uint32_t wnet_check_due(uint32_t frame, int watcher) {
+    const uint32_t lag = watcher ? 0u : RT_WNET_CHECK_LAG;
+    if (frame <= lag || (frame - lag) % RT_WNET_CKPT_INTERVAL) return 0u;
+    return frame - lag;
+}
 
 struct rt_wnet_header {
     uint32_t magic;
@@ -261,8 +270,9 @@ struct rt_wnet_state {
     uint32_t desync_frame;
     uint32_t desync_local[WNET_CKPT_WORDS];
     uint32_t desync_peer[WNET_CKPT_WORDS];
-    struct wnet_ckpt pending_local_ckpt;
-    uint32_t has_pending_local_ckpt;
+    uint32_t last_quarter;
+    uint32_t guest_pressure;
+    uint32_t fixed_delay;
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
@@ -276,7 +286,6 @@ struct rt_wnet_state {
     uint32_t last_tx_bps;
     uint32_t last_rx_pps;
     uint32_t last_rx_bps;
-    uint32_t stall_count;
     uint32_t total_tx_attempts;
     uint32_t fault_injected;
     uint32_t outage_start_tb;
@@ -321,11 +330,17 @@ struct rt_wnet_state {
      * the game's state allocation rather than in the code reservation. */
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     uint32_t single_remote_sweep;
-    /* Filled by the loader from the final disc file table. Keep this last. */
+    /* Only the spans present in the final disc file table follow the state. */
     uint32_t music_count;
     int16_t tempo_offset;
     int16_t beat_offset;
-    struct wnet_music_span music[RT_WNET_MUSIC_SPANS];
+    struct wnet_music_span* music;
+    struct wnet_stats stats __attribute__((aligned(32)));
+    char stats_path[64];
+    uint32_t stats_open;
+    uint32_t stats_write;
+    uint32_t stats_close;
+    uint32_t poll_ioctlv;
 };
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks
@@ -420,6 +435,37 @@ static inline int wnet_checkpoints_ready(struct rt_wnet_state* state, uint32_t f
     return 1;
 }
 
+/* Freeze the vote once, so retransmissions cannot change the decision. Guest
+ * requests received at the comparison become votes for the next interval. */
+static inline void wnet_vote_delay(struct rt_wnet_state* state) {
+    const uint32_t waits = state->stats.quarter - state->last_quarter;
+    state->last_quarter = state->stats.quarter;
+    state->last_local_ckpt.raise = !state->fixed_delay && state->sync.delay < WNET_MAX_DELAY &&
+                                   (waits >= 3u || state->guest_pressure);
+    state->guest_pressure = 0u;
+}
+
+/* Called once, only after every report for this frame passed comparison.
+ * No guest can cross the gate without the host's explicit yes or no. */
+static inline void wnet_apply_delay(struct rt_wnet_state* state, uint32_t frame) {
+    struct wnet_sync* sync = &state->sync;
+    const struct wnet_ckpt* reports = wnet_checkpoints(state, frame);
+    uint32_t raise = reports[0].raise;
+    if (sync->map.role == WNET_ROLE_HOST) {
+        raise = state->last_local_ckpt.raise;
+        for (unsigned peer = 0; peer < sync->peer_count; ++peer) state->guest_pressure |= reports[peer].raise;
+    }
+    if (!raise || sync->delay >= WNET_MAX_DELAY || sync->map.role == WNET_ROLE_WATCH) return;
+    const uint32_t target = sync->latest_local_frame;
+    const struct wnet_frame_slot* last = wnet_sync_get_slot(sync, target);
+    if (!last || !last->local_ready) {
+        state->stopped = 1u;
+        return;
+    }
+    wnet_sync_record_local(sync, target + 1u, last->seats + sync->map.local_start, last->local_reads);
+    ++sync->delay;
+}
+
 static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet_state* state, uint32_t ack) {
     if (ack == WNET_NO_FRAME) ack = 0u;
     if (state->previous_local_ckpt.frame > ack) return &state->previous_local_ckpt;
@@ -451,7 +497,7 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
 }
 
 /* Music and movies follow the sound and video hardware, not the controller
- * gate (the loader lists their files, set_wiinet_music). One extra
+ * gate (the loader lists their files, music_spans). One extra
  * refill must not count as the other console finishing a scene load. Wii
  * disc offsets are in words; sizes and the last DMA block are in bytes. */
 static inline int wnet_music_read(const struct rt_wnet_state* state, uint32_t start_word, uint32_t bytes) {
@@ -490,6 +536,10 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
  * screen. */
 static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
     return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
+}
+
+static inline int wnet_poll_can_sleep(uint32_t running, uint32_t current_context, uint32_t msr) {
+    return (msr & RT_WNET_MSR_EE) && !wnet_interrupt_context(running, current_context, msr);
 }
 
 /* Whether a clock read may hand held disc reads back to the game

@@ -37,6 +37,7 @@ struct WiinetSession {
     std::uint8_t local_count = 1;
     std::uint8_t local_start = 0;
     std::uint8_t delay = 9;
+    bool fixed_delay = false;
     std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;
@@ -172,14 +173,21 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 // The setup screen's note when the host's TV shape isn't this console's.
 void note_host_tv_shape(bool host_widescreen);
 
+struct WiinetIos {
+    std::uint32_t open{};
+    std::uint32_t close{};
+    std::uint32_t write{};
+    std::uint32_t ioctlv{};
+};
+
 // Plans placement and resolves game hooks for the loaded DOL.
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
-                      std::uint32_t known_ioctlv_async, const std::vector<MemoryPatch>& patches,
+                      std::uint32_t known_ioctlv_async, const WiinetIos& original,
+                      const Fst& fst, const std::vector<MemoryPatch>& patches,
                       const std::string& game_id, WiinetHook& out, std::string& why,
                       const BlobHookPlacement& placement = {});
 
-void set_wiinet_music(const WiinetHook& hook, const Fst& fst);
 bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii
