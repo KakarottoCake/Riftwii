@@ -331,6 +331,12 @@ void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc
  * Classic shape. */
 void rtshape_step(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now);
 
+/* A repeated sample (a wireless pad's dropped report, rtsrc's
+ * RTSRC_REPEAT): only the gesture playing moves on by time, so a short one
+ * ends when it should (GitHub CodeRabbit on #837); the buttons, as held
+ * already, press nothing new. Nothing without gestures. */
+void rtshape_gesture_tick(struct rtshape* sh, uint32_t port, uint32_t now);
+
 /* `port`'s controller unplugged: its shake and pointer's last move are
  * forgotten (an old mark never reads as recent after the time base wraps). */
 /* A controller newly plugged in on `port`, its first sample `s`: in the

@@ -259,8 +259,9 @@ struct GcGesture {
 bool parse_gc_gesture(const std::string& text, GcGesture& out, std::string& why);
 // Whether `name` can name a gesture (and its file): letters, digits, - and _.
 bool gc_gesture_name_ok(const std::string& name);
-// Its samples in the stand-in's units (runtime/rtshape.h: 256 a g), rounded.
-std::vector<std::int16_t> gc_gesture_counts(const GcGesture& gesture);
+// Its samples in the stand-in's units (runtime/rtshape.h: 256 a g), rounded,
+// into `out`; false where there's no memory for them (checkedalloc.hpp).
+bool gc_gesture_counts(const GcGesture& gesture, std::vector<std::int16_t>& out);
 
 // Whether the sticks swap jobs (the control stick doing the C-stick's built-in
 // job and the other way round), from the jobs named: one named gives the

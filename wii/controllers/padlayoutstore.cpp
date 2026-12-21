@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "log.hpp"
@@ -156,7 +157,7 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
                 logf("GameCube controller layout: %s: the %s form has no Nunchuk, the Wii Remote's part plays alone\n",
                      path.c_str(), shape_name(shape));
         }
-        gestures.push_back(g);
+        gestures.push_back(std::move(g));  // its samples moved, not copied (GitHub CodeRabbit on #837)
     }
     return gestures;
 }

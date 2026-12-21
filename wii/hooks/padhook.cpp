@@ -3267,6 +3267,23 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // out of the copy, with the hooks the game has no function for
     // (segments_to_drop).
     const bool native = out.standin && out.read == 0 && !out.pack_reads_ports && !is_wii_u();
+    // The layout's gestures (part 4) in the stand-in's units, each through
+    // checked memory (a file's size: checkedalloc.hpp; GitHub CodeRabbit on
+    // #837), before the close-up decides whether the gesture player stays:
+    // with no room for them the layout plays without its gestures.
+    std::vector<std::vector<std::int16_t>> gesture_counts;
+    {
+        const std::size_t n = standin_gesture_count(out);
+        bool room = try_reserve(gesture_counts, n);
+        for (std::size_t k = 0; room && k < n; ++k)
+            room = try_push_back(gesture_counts, std::vector<std::int16_t>()) &&
+                   gc_gesture_counts((*out.layout_gestures)[k], gesture_counts.back());
+        if (!room) {
+            logf("GameCube controller layout: no memory for its gestures: the layout plays without them\n");
+            gesture_counts.clear();
+            out.layout_gestures = nullptr;
+        }
+    }
     const std::uint32_t copied =
         close_up_build(kind, segments_to_drop(kind, out, native, standin_gesture_count(out) != 0));
     if (copied == 0) {
@@ -3294,9 +3311,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // the stand-in's units, only for a layout that names some.
     // (standin_gesture_count, as for the segments above: the gesture
     // player's code is in the copy exactly when these are.)
-    std::vector<std::vector<std::int16_t>> gesture_counts;
-    const std::size_t gesture_n = standin_gesture_count(out);
-    for (std::size_t k = 0; k < gesture_n; ++k) gesture_counts.push_back(gc_gesture_counts((*out.layout_gestures)[k]));
+    // (gesture_counts, above: asked for before the close-up.)
     std::uint32_t gesture_bytes = gesture_counts.empty() ? 0u : align_up(gesture_counts.size() * sizeof(rtshape_gesture));
     for (const std::vector<std::int16_t>& c : gesture_counts)
         gesture_bytes += align_up(static_cast<std::uint32_t>(c.size() * sizeof(std::int16_t)));

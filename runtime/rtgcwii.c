@@ -90,6 +90,8 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
             rtshape_step(&w->shape, i, &p, now);
             if (event == RTSRC_ARRIVED) rtdeliver_arrived(&w->deliver, i, w->hold[i]);
             w->slot.present |= bit;
+        } else if (event == RTSRC_REPEAT) {
+            rtshape_gesture_tick(&w->shape, i, now);
         } else if (event == RTSRC_GONE) {
             w->slot.present &= ~bit;
             w->hold[i] = 0;

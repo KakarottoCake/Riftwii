@@ -315,6 +315,13 @@ std::string gc_picture_width(const GameSettings& game, const GcConsoleSettings& 
 // when Settings says the console's, else -1.
 int gc_language_number(const GameSettings& game, const GcConsoleSettings& console);
 
+// The file a pack at `pack_path` (its XML's path) means by its
+// riftwii-layout `named`, as LaunchModel::pack_gc_layout finds it; empty
+// where it names no usable file (above the card's root, the root itself,
+// or one a network copy can't keep), said in `skipped` if given.
+std::string gc_layout_file(const std::string& pack_path, const std::string& named,
+                           std::vector<std::string>* skipped = nullptr);
+
 class LaunchModel {
 public:
     std::vector<LaunchPackage> packages;

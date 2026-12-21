@@ -557,8 +557,7 @@ RTSHAPE_GESTURE_CODE static void rtshape_gesture_forget(struct rtshape* sh, uint
  * first moment (the last such button, where several are pressed at once);
  * a playing one moves on by time, and at its end stops, or starts again
  * while a button naming it is held where it loops. */
-RTSHAPE_GESTURE_ENTRY static void rtshape_gesture_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* p, uint32_t now) {
-    const uint32_t word = rtshape_layout_word(p);
+RTSHAPE_GESTURE_ENTRY static void rtshape_gesture_step(struct rtshape* sh, uint32_t i, uint32_t word, uint32_t now) {
     const uint32_t pressed = word & ~sh->gesture_down[i];
     const uint32_t* table;
     const struct rtshape_gesture* g;
@@ -618,7 +617,7 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
     /* Only with gestures: the gesture player's segment is left out of every
      * other launch (rtshape_gesture_numbered). */
-    if (i < RTSHAPE_PORTS && sh->gesture != 0) rtshape_gesture_step(sh, i, s, now);
+    if (i < RTSHAPE_PORTS && sh->gesture != 0) rtshape_gesture_step(sh, i, rtshape_layout_word(s), now);
 #endif
 #if defined(RT_PAD_FORM_POINTING)
     if (i < RTSHAPE_PORTS) rtshape_pointing_step(sh, i, s, now);
@@ -673,6 +672,17 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     (void)sh;
     (void)i;
     (void)s;
+    (void)now;
+#endif
+}
+
+void rtshape_gesture_tick(struct rtshape* sh, uint32_t i, uint32_t now) {
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+    /* The buttons as last read: nothing newly pressed. */
+    if (i < RTSHAPE_PORTS && sh->gesture != 0) rtshape_gesture_step(sh, i, sh->gesture_down[i], now);
+#else
+    (void)sh;
+    (void)i;
     (void)now;
 #endif
 }

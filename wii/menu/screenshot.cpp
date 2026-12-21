@@ -133,15 +133,17 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     return true;
 }
 
+// What became of a motion file: saved, dropped (one it can't read), or
+// kept on the NAND for next time (the card refused it).
+enum class MotionSaved { Saved, Dropped, Kept };
+
 // The recording build's motion file (riftwii/shotfile.hpp) from `from` as
-// the next sd:/riftwii/motion/<game ID>-NNNN.txt. False only when the card
-// refused it (the file stays on the NAND for next time); a file it can't
-// read is dropped.
-bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
+// the next sd:/riftwii/motion/<game ID>-NNNN.txt.
+MotionSaved SaveMotion(const char* from, const u8* bytes, std::size_t size) {
     std::string text, game_id, error;
     if (!motion_file_text(bytes, size, text, game_id, error)) {
         logf("Motion recording: %s: %s; dropped\n", from, error.c_str());
-        return true;
+        return MotionSaved::Dropped;
     }
     constexpr const char* kMotionFolder = "sd:/riftwii/motion";
     mkdir("sd:/riftwii", 0777);
@@ -160,14 +162,14 @@ bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
         // 17 Dec). The recording stays on the NAND for next time.
         if (errno != ENOENT) {
             logf("Motion recording: can't check %s (%d); kept for later\n", candidate.c_str(), errno);
-            return false;
+            return MotionSaved::Kept;
         }
         path = candidate;
     }
     if (path.empty()) {
         // Every number taken: the recording stays on the NAND, nothing is overwritten (CodeRabbit CLI).
         logf("Motion recording: %s has no free name left; kept for later\n", kMotionFolder);
-        return false;
+        return MotionSaved::Kept;
     }
     FILE* f = std::fopen(path.c_str(), "wb");
     bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
@@ -180,10 +182,10 @@ bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
     if (!ok) {
         unlink(path.c_str());
         logf("Motion recording: writing %s failed\n", path.c_str());
-        return false;
+        return MotionSaved::Kept;
     }
     logf("Motion recording: %s (%u bytes of text)\n", path.c_str(), static_cast<unsigned>(text.size()));
-    return true;
+    return MotionSaved::Saved;
 }
 
 // Shots still being written when their game ended (the blob writes in
@@ -250,9 +252,13 @@ void ImportOpenShots() {
             // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
             // The card: kept for next time, and the screenshots after it
             // still go (CodeRabbit on GitHub, 17 Dec).
-            if (!SaveMotion(path, g_frame, static_cast<std::size_t>(got))) continue;
+            // One it can't read counts as dropped, not saved (GitHub
+            // CodeRabbit on #837).
+            const MotionSaved saved = SaveMotion(path, g_frame, static_cast<std::size_t>(got));
+            if (saved == MotionSaved::Kept) continue;
             ISFS_Delete(path);
-            ++done;
+            if (saved == MotionSaved::Saved) ++done;
+            else ++dropped;
             continue;
         }
         if (got < 0) {

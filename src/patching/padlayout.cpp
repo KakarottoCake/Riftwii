@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/padlayout.hpp"
 
+#include "riftwii/checkedalloc.hpp"
+
 #include <cctype>
 
 namespace riftwii {
@@ -450,22 +452,17 @@ unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, 
     return count;
 }
 
-// The gesture names renumbered to only those some table names, in order:
-// room again for new names once lines have replaced old ones.
+// The gesture names renumbered to only those a table that plays names (the
+// plain one and the contexts a launch keeps, as gestures_in_use counts them:
+// a context past the limit holds no name's place; GitHub CodeRabbit on #837),
+// in order: room again for new names once lines have replaced old ones.
 void renumber_gestures(GcLayout& layout) {
     std::vector<std::uint32_t> to(layout.gestures.size() + 1, 0);
     std::vector<std::string> names;
-    const auto find_used = [&](const std::uint32_t* buttons, const bool* named) {
-        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
-            if (named != nullptr && !named[k]) continue;
-            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
-            if (n != 0 && n < to.size()) to[n] = 1;
-        }
-    };
-    find_used(layout.buttons, nullptr);
-    for (const GcContext& c : layout.contexts) find_used(c.buttons, c.named);
+    std::vector<bool> used;
+    (void)gestures_in_use(layout, nullptr, kGcLayoutButtons, &used);  // no button skipped
     for (std::size_t n = 1; n < to.size(); ++n) {
-        if (to[n] == 0) continue;
+        if (n >= used.size() || !used[n]) continue;
         names.push_back(layout.gestures[n - 1]);
         to[n] = static_cast<std::uint32_t>(names.size());
     }
@@ -877,15 +874,15 @@ bool parse_gc_gesture(const std::string& file_text, GcGesture& out, std::string&
     return true;
 }
 
-std::vector<std::int16_t> gc_gesture_counts(const GcGesture& gesture) {
-    std::vector<std::int16_t> out;
-    out.reserve(gesture.samples.size());
+bool gc_gesture_counts(const GcGesture& gesture, std::vector<std::int16_t>& out) {
+    out.clear();
+    if (!try_reserve(out, gesture.samples.size())) return false;
     for (const std::int16_t v : gesture.samples) {
         // 256 a g, rounded half away from 0.
         const int scaled = v * 256;
         out.push_back(static_cast<std::int16_t>(scaled >= 0 ? (scaled + 500) / 1000 : -((-scaled + 500) / 1000)));
     }
-    return out;
+    return true;
 }
 
 bool gc_sticks_swapped(GcStickJob control, GcStickJob c, std::vector<std::string>& notes) {

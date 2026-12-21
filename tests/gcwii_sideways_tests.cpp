@@ -1223,6 +1223,32 @@ void TestGesturePlayer() {
     rtgcwii_pads(&h, q.s, 54 * F);
     rtgcwii_pads(&h, q.s, 56 * F);
     EXPECT_EQ(h.shape.gesture_play[0], 0u);
+    // Reports dropped while it plays (a repeated sample, within the grace
+    // period): it still moves on by time and ends when it should, and the
+    // held A presses nothing new (GitHub CodeRabbit on #837).
+    {
+        rtgcwii d = fresh();
+        d.slot.grace = 100 * F;
+        for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) d.shape.layout[k] = w.shape.layout[k];
+        d.shape.layout_on = 1;
+        d.shape.gestures = 2;
+        d.shape.gesture = table;
+        Pads dp;
+        dp.plug(0, 0);
+        rtgcwii_pads(&d, dp.s, 1 * F);
+        dp.plug(0, kGcA);
+        rtgcwii_pads(&d, dp.s, 10 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 1u);
+        Pads dropped;  // no report from port 0
+        rtgcwii_pads(&d, dropped.s, 12 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 1u);
+        EXPECT_EQ(d.shape.gesture_at[0], 1u);  // moment 1, by time
+        rtgcwii_pads(&d, dropped.s, 18 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 0u);  // ended, 8 frames on
+        EXPECT_EQ(d.slot.present & 1u, 1u);      // still plugged in
+        rtgcwii_pads(&d, dropped.s, 20 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 0u);  // A held, not newly pressed
+    }
     // Unplugged: forgotten.
     p.plug(0, kGcA);
     rtgcwii_pads(&w, p.s, 60 * F);

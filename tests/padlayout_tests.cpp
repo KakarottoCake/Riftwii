@@ -515,6 +515,23 @@ void TestGestureWords() {
         EXPECT_EQ(l.gestures[7], std::string("h8"));
     }
     EXPECT_EQ(l.buttons[12], 8u << riftwii::kGcLayoutGestureShift);  // start: h8
+    // A fifth context (past the four a launch keeps) holds no name's place when
+    // the names run out and are renumbered: seven names in it and eight in use
+    // fill the fifteen, and a line replacing one of the eight still gets its
+    // gesture (GitHub CodeRabbit on #837).
+    notes.clear();
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext k1 = held a\ncontext k2 = held b\ncontext k3 = held x\ncontext k4 = held y\n"
+        "context k5 = held z\n[pointing when k1]\na = 1\n[pointing when k2]\na = 2\n[pointing when k3]\na = 1\n"
+        "[pointing when k4]\na = 2\n[pointing when k5]\nup = gesture d1\ndown = gesture d2\nleft = gesture d3\n"
+        "right = gesture d4\nx = gesture d5\ny = gesture d6\nz = gesture d7\n"
+        "[pointing]\nup = gesture g1\ndown = gesture g2\nleft = gesture g3\nright = gesture g4\nx = gesture g5\n"
+        "y = gesture g6\nz = gesture g7\nstart = gesture g8\nup = gesture g9\n",
+        riftwii::GcShape::Pointing, notes);
+    EXPECT_EQ(l.gestures.size(), 8u);
+    if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[7], std::string("g9"));
+    EXPECT_EQ(l.buttons[3], 8u << riftwii::kGcLayoutGestureShift);  // up: g9
+    EXPECT_EQ(l.buttons[2], 1u << riftwii::kGcLayoutGestureShift);  // down: g2, the first kept
     // A name a line has since replaced counts as new again: brought back as a
     // ninth gesture it's skipped, and the eight in use stay (CodeRabbit CLI).
     const auto count_limit_notes = [](const std::vector<std::string>& ns) {
@@ -572,7 +589,8 @@ void TestGestureFile() {
     EXPECT_EQ(g.rate, 200u);
     EXPECT_TRUE(g.loop);
     EXPECT_EQ(g.moments(), 2u);
-    std::vector<std::int16_t> c = riftwii::gc_gesture_counts(g);
+    std::vector<std::int16_t> c;
+    EXPECT_TRUE(riftwii::gc_gesture_counts(g, c));
     EXPECT_EQ(c.size(), 6u);
     if (c.size() == 6) {
         EXPECT_EQ(c[0], 3);     // 12 mg: 3.07

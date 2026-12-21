@@ -1218,6 +1218,13 @@ static void test_pack_gc_layout() {
     // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
     model.packages[2].package.gc_layout = "../../shared/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
+    // The same check on its own, as the mod plan's controls-only exception
+    // asks it: a pack naming the card's root has no usable layout (GitHub
+    // CodeRabbit on #837).
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "/"), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "../../.."), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "pad.txt"),
+              std::string("sd:/riivolution/truck/pad.txt"));
     // One that climbs above the root is no file, and the next pack's layout is used.
     model.add("u.xml", "sd:/riivolution/u.xml",
               "<wiidisc version=\"1\" riftwii-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",

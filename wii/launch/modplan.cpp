@@ -25,6 +25,7 @@
 #include "riftwii/expand.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/launch.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/redirect.hpp"
@@ -740,8 +741,12 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         for (const Option& o : package.options)
             if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
         // Its layout as chosen (CodeRabbit CLI on 98cfea211): a
-        // layout on a choice not picked brings nothing to this launch.
-        const bool stand_in_pack = !package.gc_controllers.empty() || !chosen_gc_layout(package).empty();
+        // layout on a choice not picked brings nothing to this launch, nor
+        // does one naming no usable file (the card's root, or above it), as
+        // the launch finds it (GitHub CodeRabbit on #837).
+        const std::string layout = chosen_gc_layout(package);
+        const bool stand_in_pack =
+            !package.gc_controllers.empty() || (!layout.empty() && !gc_layout_file(xml_sd_path, layout).empty());
         if (stand_in_pack && applies && package.filter.matches(disc) && plan.files.empty() && plan.folders.empty()) {
             logf("Mods: %s: no patches, only its controls (form and layout)\n", xml_sd_path.c_str());
             return true;
