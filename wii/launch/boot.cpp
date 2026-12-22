@@ -2884,6 +2884,16 @@ static const char* FileDeviceOffText(FileDeviceOffReason reason) {
     return "";
 }
 
+// The menu leaves the sound chip at 48 kHz. A game's sound start-up (the
+// SDK's AIInit) wants 32 kHz, and to change over it times the chip's sample
+// counter against the clock until the result is in range. In netplay the clock
+// takes one fixed step per read before the first update, so the result never
+// is, and the game stays on a black screen. libogc makes the same change with
+// the real clock; the game then finds the chip at 32 kHz and skips its own.
+void set_sound_rate_for_netplay() {
+    AUDIO_SetDSPSampleRate(AI_SAMPLERATE_32KHZ);
+}
+
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
@@ -4604,6 +4614,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
     store32(0x800000F4, bi2);
     if (options.install_resident && resident.data_bytes != 0 && resident.data_base != resident.stage_base) {
         // The runtime's data to the bottom of the MEM2 arena, over what was
@@ -5403,12 +5414,13 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify, padmem2, netmem2"
+// closepart, identify, padmem2, netmem2, netaudio"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
 // padmem2 puts the pad code back below the MEM1 arena's top, for a game
 // that turns out not to run code from MEM2 (riftwii/padplace.hpp); netmem2
-// does so for netplay's code and the resident runtime's in a netplay game.
+// does so for netplay's code and the resident runtime's in a netplay game. netaudio
+// skips set_sound_rate_for_netplay.
 bool debug_off(const char* what) {
     const auto it = Settings().other.find("debug_off");
     if (it == Settings().other.end()) return false;

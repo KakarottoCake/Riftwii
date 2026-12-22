@@ -662,6 +662,10 @@ void RunAutorun() {
             ForceCtgprNativeLaunch(true);
             logf("  the CTGP-R pack uses the native launch at the next launch\n");
         } else if (cmd == "launch" || cmd == "room") {
+            // The menu's sound leaves the chip at 48 kHz, and this path never
+            // starts that sound. Games hung on it in netplay, from the menu
+            // only (set_sound_rate_for_netplay).
+            AUDIO_SetDSPSampleRate(AI_SAMPLERATE_48KHZ);
             // The GUI's path without the GUI: identify, scan, restore the
             // saved choices, compile and boot.
             FrontendState state;

@@ -405,7 +405,8 @@ MEM2, for a game that turns out not to run code from MEM2 (it then belongs
 in `game_runs_no_mem2_code`). It leaves a code build and a game that clears
 MEM1's top alone: they keep the pad code at MEM2's top, and one of those
 games that runs no code from MEM2 gets none either way. `netmem2` does the
-same for netplay's code and the resident runtime's in a netplay game. `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
+same for netplay's code and the resident runtime's in a netplay game. `netaudio` leaves the sound chip
+at the menu's 48 kHz for a netplay game (docs/WIINETPLAY.md). `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
 start the game again through the RiftWii channel
 ([HEADLESS.md](HEADLESS.md)). `slotb` keeps the codes that write to memory
 card slot B on a Wii U (a USB Gecko log; RiftWii switches them off there,
