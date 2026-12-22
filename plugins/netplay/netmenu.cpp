@@ -45,7 +45,7 @@ private:
     std::vector<std::string> labels;
     std::vector<Target> targets;
     unsigned focus = 0;
-    bool use_code = false;
+    bool use_code = true;
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
     char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
