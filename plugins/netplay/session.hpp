@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <atomic>
 #include <optional>
 
 #include "riftwii/meet.hpp"
@@ -31,7 +32,7 @@ public:
     void look_up();
     // Forgets a look-up that failed, so the next one can start. Only while
     // none runs.
-    void look_again() { looked_up_ = server_found_; lookup_seen_ = false; }
+    void look_again() { looked_up_ = server_found_.load(); lookup_seen_ = false; }
     // Counts from the first call after the look-up failed.
     bool lookup_failed_for(uint32_t now, uint32_t milliseconds);
     bool looked_up() const { return looked_up_; }
@@ -58,7 +59,7 @@ private:
     int socket_ = -1;
     meet::Addr server_{};
     // Written by the network thread, server_ first.
-    volatile bool looked_up_ = false, server_found_ = false;
+    std::atomic<bool> looked_up_{false}, server_found_{false};
     bool ended_ = false, missed_ = false, logged_room_ = false, lookup_seen_ = false;
     uint32_t ended_at_ = 0, missed_at_ = 0, lookup_seen_at_ = 0;
 #ifdef RT_TEST_BUILD
