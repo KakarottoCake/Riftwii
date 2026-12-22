@@ -291,7 +291,8 @@ bool Open(std::string& error) {
         // read failed).
         const bool has_volume = s.ok() && HasVolume(s.sector_bytes, hash) && (s.sectors != -1 || hash != 0);
         if (g_stuck) return fail_stuck(error);
-        if (s.ok() && hash == 0) some_unread = true;
+        // Only these sizes are tried (HasVolume): another one is no slow start.
+        if (s.ok() && hash == 0 && (s.sector_bytes == 512 || s.sector_bytes == 2048)) some_unread = true;
         if (has_volume) {
             if (readable < 0) readable = static_cast<int>(port);
             if (match && s.sector_bytes == menu_bytes && hash == menu_hash) {
@@ -392,8 +393,10 @@ bool Open(std::string& error) {
         // (OpenWaiting). Giving up at once stopped a tester's GameCube
         // games on a USB drive 0.15 s after the reload.
         const bool started = init >= 0 && counted;
-        error = started ? d2x_sector_size_problem(sector_bytes, nullptr)
-                        : d2x_usb_start_problem(init, sectors, sector_bytes);
+        // A port that answered without a size says more than an empty one.
+        error = started    ? d2x_sector_size_problem(sector_bytes, nullptr)
+                : sizeless ? d2x_sector_size_problem(0, nullptr)
+                           : d2x_usb_start_problem(init, sectors, sector_bytes);
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;
@@ -428,7 +431,10 @@ bool OpenWaiting(std::string& error, int seconds) {
         }
         const u64 waited_ms = ticks_to_millisecs(gettime() - started);
         const int limit = g_maybe_empty ? std::min(seconds, kSilentPortSeconds) : seconds;
-        if (!g_not_ready || waited_ms >= static_cast<u64>(limit) * 1000) return false;
+        if (!g_not_ready || waited_ms >= static_cast<u64>(limit) * 1000) {
+            logf("USB (d2x): gave up on the drive after %u ms (try %d)\n", static_cast<unsigned>(waited_ms), tries);
+            return false;
+        }
         Forget();  // asked again from scratch
         usleep(1000000);
     }

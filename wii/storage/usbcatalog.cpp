@@ -3687,7 +3687,7 @@ bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_
     const bool opened = ums::OpenWaiting(error, kD2xDriveWaitSeconds);
     ProgressStage("Getting the game ready", 3);  // a GameCube launch has no stage of its own here
     if (!opened) {
-        logf("GameCube (USB): d2x did not start the drive in %d s (%s)\n", kD2xDriveWaitSeconds, error.c_str());
+        logf("GameCube (USB): d2x did not start the drive (%s)\n", error.c_str());
         error = d2x_usb_unreadable_error(error);
         g_d2x_usb_drive_failed = true;
         return post_reload_failure(log_path, error);
@@ -3894,7 +3894,7 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
         bool ok = ums::OpenWaiting(error, kD2xDriveWaitSeconds);
         ProgressStage("Opening the game image", 3);
         if (!ok) {
-            logf("USB: d2x did not start the drive in %d s (%s)\n", kD2xDriveWaitSeconds, error.c_str());
+            logf("USB: d2x did not start the drive (%s)\n", error.c_str());
             error = d2x_usb_unreadable_error(error);
             g_d2x_usb_drive_failed = true;
             return post_reload_failure(log_path, error);
