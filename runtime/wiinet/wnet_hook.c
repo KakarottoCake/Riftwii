@@ -1054,7 +1054,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
                 advance = 1;
             }
         } else {
-            st->chan_seen_mask |= bit;
+            wnet_read_same_update(st, (uint32_t)chan, caller_lr);
         }
 
         if (advance) {
@@ -1300,7 +1300,7 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->in_wnet = 1u;
     ++st->cur_frame;
-    st->chan_seen_mask = (1u << WNET_MAX_SEATS) - 1u; /* the next read after a retrace is a new update */
+    st->chan_seen_mask = 0u; /* the next controller sweep reads this update (wnet_read_same_update) */
     st->sweep_caller = 0u;
     wnet_advance_frame(c, st);
     st->gate_vi = wnet_read_vi_retrace(c);

@@ -38,6 +38,25 @@ void test_controller_sweep() {
     assert(wnet_starts_sweep(&state, 0, controller));
     assert(!wnet_starts_sweep(&state, 0, watcher));
     assert(!wnet_starts_sweep(&state, 1, controller));
+
+    // After an update made by clock reads: one sweep reads that update, and
+    // the next one from the same place starts a new one.
+    state.single_remote_sweep = 0u;
+    state.chan_seen_mask = 0u;
+    state.sweep_caller = 0u;
+    for (uint32_t channel = 0; channel < WNET_MAX_SEATS; ++channel) {
+        assert((state.chan_seen_mask & (1u << channel)) == 0u);
+        wnet_read_same_update(&state, channel, controller);
+    }
+    assert(state.sweep_caller == controller);
+    assert(wnet_starts_sweep(&state, 0, controller));
+    assert(!wnet_starts_sweep(&state, 0, watcher));
+
+    // An update that began on another channel isn't given a sweep's place.
+    state.chan_seen_mask = 2u;
+    state.sweep_caller = 0u;
+    wnet_read_same_update(&state, 0, controller);
+    assert(state.sweep_caller == 0u && state.chan_seen_mask == 3u);
 }
 
 // The load word: the lower read count, and the jobs both consoles have seen

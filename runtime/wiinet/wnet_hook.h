@@ -713,6 +713,19 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
     return state->chan_seen_mask == all_channels || (state->single_remote_sweep && state->chan_seen_mask == 1u);
 }
 
+/* A channel's first read in the current update. After an update made by
+ * clock reads (wnet_spin_update) no channel has been read yet, so the next
+ * sweep always gets that update's input, and the sweep after it is the new
+ * one. That sweep used to be a new update only when a retrace had passed
+ * since, which depends on how long each console takes to draw: Excite
+ * Truck's race waits on the clock every frame, and one slow frame gave one
+ * console an update more at that point, so a press reached its truck an
+ * update earlier there. */
+static inline void wnet_read_same_update(struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
+    if (state->chan_seen_mask == 0u && channel == 0u) state->sweep_caller = caller;
+    state->chan_seen_mask |= 1u << channel;
+}
+
 /* The clock reads of `thread`, added when it has none yet. 0 when every slot
  * is taken: it keeps the real clock. A thread gets one after the first
  * update too: Wii Sports Resort's loader reads the clock for the first time
