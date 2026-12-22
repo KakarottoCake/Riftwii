@@ -63,6 +63,8 @@ struct CheckAddress {
     int revision = 0;
     u32 match = 0;
     u32 before = 0;
+    // A whole wait (WaitForEffect) ran out under this IOS.
+    bool no_effect = false;
 };
 CheckAddress g_check;
 const char* g_recovery = nullptr;
@@ -149,7 +151,8 @@ bool FindNandCheckCached(std::size_t& at) {
 // openings were let through at the first try, one open and one close; the
 // other 5 took 1 to 13 more tries, 3 to 37 ms. If IOS still refuses after
 // kEffectMs, the check stays open as before and the callers log what is
-// refused.
+// refused; later openings under that IOS then ask once and don't wait, so a
+// console the patch does nothing for loses that time only once.
 constexpr u32 kEffectMs = 200;
 constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
 
@@ -159,7 +162,7 @@ struct Effect {
     bool reached = false;
 };
 
-Effect WaitForEffect() {
+Effect WaitForEffect(u32 longest_ms) {
     static const char path[64] ATTRIBUTE_ALIGN(32) = "/title/00000001/00000002/content/title.tmd";
     Effect effect;
     const u64 from = gettime();
@@ -173,7 +176,7 @@ Effect WaitForEffect() {
             return effect;
         }
         ++effect.refusals;
-        if (effect.ms >= kEffectMs) return effect;
+        if (longest_ms == 0 || effect.ms >= longest_ms) return effect;
         u32 ignored = 0;
         ES_GetStoredTMDSize(kWiiMenuTitle, &ignored);
         ES_GetNumTitles(&ignored);
@@ -409,7 +412,8 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     note()->checksum = nand_permission_checksum(*note());
     FlushNote();
     g_users = 1;
-    const Effect effect = WaitForEffect();
+    const Effect effect = WaitForEffect(g_check.no_effect ? 0 : kEffectMs);
+    g_check.no_effect = !effect.reached;
     if (effect.refusals == 0) {
         messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
     } else {

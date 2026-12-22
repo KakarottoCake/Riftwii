@@ -441,7 +441,32 @@ int main() {
     check(g_last_log.find("still refuses files (200 refusal(s), 200 ms)") != std::string::npos);
     close_nand_permissions("always stale");
     check(current == kBefore && saved->magic == 0);
+    // The next opening under that IOS asks once and doesn't wait again.
+    probes = es_calls = 0;
+    check(open_nand_permissions("still stale"));
+    check(probes == 1 && es_calls == 0 && current == 0x428BE001u);
+    check(g_last_log.find("still refuses files (1 refusal(s)") != std::string::npos);
+    close_nand_permissions("still stale");
+    // After a handoff or a reload, or once a file was let through, an
+    // opening waits again.
+    CloseAllNandPermissions("handoff");
+    probes = 0;
+    stale_es_calls = 5;
+    check(open_nand_permissions("after a handoff"));
+    check(probes == 4);
+    close_nand_permissions("after a handoff");
+    stale_es_calls = 1000000;
+    check(open_nand_permissions("stale again"));
+    close_nand_permissions("stale again");
     stale_es_calls = 0;
+    check(open_nand_permissions("let through"));
+    close_nand_permissions("let through");
+    probes = 0;
+    stale_es_calls = 5;
+    check(open_nand_permissions("waits again"));
+    check(probes == 4);
+    close_nand_permissions("waits again");
+    check(current == kBefore && saved->magic == 0);
     // An error that isn't the check's is nothing to wait for.
     probes = es_calls = 0;
     probe_error = -106;
