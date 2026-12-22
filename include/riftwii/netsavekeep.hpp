@@ -9,8 +9,9 @@
 
 // After a Wii netplay game played on a copy of the host's save (a guest,
 // or anyone when the room picked Saves: Fresh), the first Home screen asks
-// once whether to keep that save as the game's SD save or delete it. The
-// netplay launch leaves a note beside the copy; keeping it moves the copy
+// whether to keep that save as the game's SD save or delete it. The netplay
+// launch leaves a note beside the copy, which goes once that's settled (so a
+// Wii switched off at the question asks again); keeping it moves the copy
 // into the game's "SD, from Wii save" folder, the one a netplay host plays
 // on, and a save already there is kept beside it as a backup the game's
 // Saves page can restore (the same data.before-<time>-<n> folders Get a

@@ -6138,8 +6138,10 @@ static riftwii::SavePublishOps SdSaveMoves()
 	return ops;
 }
 
-// One game's question, then its note goes.
-static void AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
+// One game's question. True once it's settled, so its note can go: a Wii
+// switched off while it's on screen, or a Keep that fails, asks again at the
+// next start, before the next netplay game replaces the copy.
+static bool AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
 {
 	std::string text;
 	if (FILE* f = std::fopen(askPath.c_str(), "rb")) {
@@ -6152,18 +6154,20 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	const std::string folder = riftwii::wii::NetplaySaveFolder(id);
 	const bool noted = riftwii::netplay_ask_read(text, titleId);
 	const std::string data = folder + riftwii::save_title_dir(titleId) + "/data";
-	// Asked once: the note goes whatever the answer.
-	if (unlink(askPath.c_str()) != 0) {
-		logf("Netplay save: the note %s could not be removed, so this question isn't asked\n", askPath.c_str());
-		return;
-	}
 	if (!noted || folder.empty()) {
 		logf("Netplay save: the note %s couldn't be read\n", askPath.c_str());
-		return;
+		return true;
+	}
+	// Power lost while a newer copy was being swapped in leaves this one
+	// beside its place (UnpackNetSave).
+	const std::string old = folder + ".old";
+	if (!PathThere(folder) && PathThere(old) && std::rename(old.c_str(), folder.c_str()) != 0) {
+		logf("Netplay save: %s could not be moved back to %s\n", old.c_str(), folder.c_str());
+		return false;
 	}
 	if (!FolderHasEntries(data)) {
 		logf("Netplay save: the netplay copy for %s holds no save, so nothing to keep\n", id.c_str());
-		return;
+		return true;
 	}
 	const std::string game = FlatCappedChars(NetplaySaveGameName(state, id), 60);
 	const std::string title = tr("Keep your netplay save?");
@@ -6171,11 +6175,13 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		tr("You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
 		tr("Keep"), tr("Delete"));
 	if (keepOrDelete == 1) {
+		// The note first: a delete cut short must not offer to keep what's left.
+		unlink(askPath.c_str());
 		if (riftwii::wii::DeleteNetplaySave(folder))
 			logf("Netplay save: the copy for %s was deleted\n", id.c_str());
 		else
 			logf("Netplay save: the copy for %s could not be deleted (%s)\n", id.c_str(), folder.c_str());
-		return;
+		return true;
 	}
 	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
 	const std::string titleDir = sd.dir + riftwii::save_title_dir(titleId);
@@ -6193,7 +6199,7 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 			logf("Netplay save: %s keeps its SD save; the netplay copy stays in %s until the next netplay game\n",
 				id.c_str(), folder.c_str());
 			ShowPopup(title, tr("Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game.", {game}), tr("OK"));
-			return;
+			return true;
 		}
 		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
 	} else {
@@ -6204,7 +6210,7 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	if (backup.empty() || !MakeFolders(titleDir)) {
 		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
 		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
-		return;
+		return false;
 	}
 	if (riftwii::save_publish(data, target, backup, true, ops, error)) {
 		if (PathThere(backup))
@@ -6213,10 +6219,11 @@ static void AskAboutNetplaySave(const FrontendState& state, const std::string& i
 			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
 		riftwii::wii::DeleteNetplaySave(folder);
 		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'.", {game}), tr("OK"));
-		return;
+		return true;
 	}
 	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
 	ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+	return false;
 }
 
 static void AskAboutNetplaySavesOnce(const FrontendState& state)
@@ -6235,7 +6242,11 @@ static void AskAboutNetplaySavesOnce(const FrontendState& state)
 		if (!id.empty()) ids.push_back(id);
 	}
 	closedir(dir);
-	for (const std::string& id : ids) AskAboutNetplaySave(state, id, riftwii::netplay_ask_path(id));
+	for (const std::string& id : ids) {
+		const std::string note = riftwii::netplay_ask_path(id);
+		if (AskAboutNetplaySave(state, id, note) && PathThere(note) && unlink(note.c_str()) != 0)
+			logf("Netplay save: the note %s could not be removed, so its question may come back\n", note.c_str());
+	}
 }
 
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
