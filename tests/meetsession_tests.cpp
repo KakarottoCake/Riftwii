@@ -261,6 +261,8 @@ s32 net_recvfrom(s32, void* data, s32 size, int, sockaddr* address, socklen_t* l
     if (g_receive_error != 0) meetsession_test_time += 1000;
     if (length == nullptr) return -1;
     if (g_require_ios8 && *length != 8) {
+        // A wrong length must fail the test, not leave its clock standing still.
+        if (g_receive_error == 0) meetsession_test_time += 1000;
         ++g_rejected_receive_lengths;
         return -22;
     }
