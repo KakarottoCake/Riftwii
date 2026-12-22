@@ -39,6 +39,10 @@ std::string g_failure;
 // The device opened but the drive did not start (not there yet, or slow
 // to come up after the reload): worth asking again (OpenWaiting).
 bool g_not_ready = false;
+// Only the other port's silence says so: that port may just be empty beside a
+// drive that will never do, so OpenWaiting gives it kSilentPortSeconds.
+bool g_maybe_empty = false;
+constexpr int kSilentPortSeconds = 5;
 std::uint8_t* g_bounce = nullptr;
 std::uint32_t g_args[8] ATTRIBUTE_ALIGN(32);
 ioctlv g_vec[3] ATTRIBUTE_ALIGN(32);
@@ -220,6 +224,7 @@ bool Open(std::string& error) {
         return false;
     }
     g_not_ready = false;
+    g_maybe_empty = false;
     static char path[] ATTRIBUTE_ALIGN(32) = "/dev/usb2";
     g_fd = open_limited(path);
     if (g_stuck) return fail_stuck(error);
@@ -393,7 +398,8 @@ bool Open(std::string& error) {
         g_fd = -1;
         g_failed = true;
         g_failure = error;
-        g_not_ready = !started || sizeless;
+        g_not_ready = !started || sizeless || silent;
+        g_maybe_empty = started && !sizeless;
         return false;
     }
     g_sector_bytes = sector_bytes;
@@ -421,7 +427,8 @@ bool OpenWaiting(std::string& error, int seconds) {
             return true;
         }
         const u64 waited_ms = ticks_to_millisecs(gettime() - started);
-        if (!g_not_ready || waited_ms >= static_cast<u64>(seconds) * 1000) return false;
+        const int limit = g_maybe_empty ? std::min(seconds, kSilentPortSeconds) : seconds;
+        if (!g_not_ready || waited_ms >= static_cast<u64>(limit) * 1000) return false;
         Forget();  // asked again from scratch
         usleep(1000000);
     }
