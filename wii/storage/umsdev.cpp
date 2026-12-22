@@ -43,6 +43,7 @@ bool g_not_ready = false;
 // drive that will never do, so OpenWaiting gives it kSilentPortSeconds.
 bool g_maybe_empty = false;
 constexpr int kSilentPortSeconds = 5;
+constexpr unsigned kRetryPauseMs = 1000;  // between two tries
 std::uint8_t* g_bounce = nullptr;
 std::uint32_t g_args[8] ATTRIBUTE_ALIGN(32);
 ioctlv g_vec[3] ATTRIBUTE_ALIGN(32);
@@ -278,7 +279,9 @@ bool Open(std::string& error) {
         logf("USB (d2x): fd %d, port %u, init %d, %u sectors of %u bytes\n", static_cast<int>(g_fd),
              static_cast<unsigned>(port), static_cast<int>(s.init), static_cast<unsigned>(s.sectors),
              static_cast<unsigned>(s.sector_bytes));
-        if (s.init < 0) silent = true;
+        // No size and no sector count either is a request that failed: it keeps
+        // its own error text (d2x_usb_start_problem) and the short wait.
+        if (s.init < 0 || (s.sector_bytes == 0 && s.sectors <= 0)) silent = true;
         else if (s.sector_bytes == 0) sizeless = true;
         if (s.init < 0 || !s.counted) continue;
         if (s.sectors == -1) {
@@ -431,12 +434,13 @@ bool OpenWaiting(std::string& error, int seconds) {
         }
         const u64 waited_ms = ticks_to_millisecs(gettime() - started);
         const int limit = g_maybe_empty ? std::min(seconds, kSilentPortSeconds) : seconds;
-        if (!g_not_ready || waited_ms >= static_cast<u64>(limit) * 1000) {
+        // The pause before the next try counts too, so none starts late.
+        if (!g_not_ready || waited_ms + kRetryPauseMs >= static_cast<u64>(limit) * 1000) {
             logf("USB (d2x): gave up on the drive after %u ms (try %d)\n", static_cast<unsigned>(waited_ms), tries);
             return false;
         }
         Forget();  // asked again from scratch
-        usleep(1000000);
+        usleep(kRetryPauseMs * 1000);
     }
 }
 
