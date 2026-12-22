@@ -88,11 +88,13 @@ PackIndex ReadPackIndex(PackageCatalog& catalog, const PackageCatalog* earlier =
 // are still there looks installed on the Wii: its banner would be read from
 // files that are about to go. Every launch waits for the scan, so no game
 // is copied to the Wii, and no IOS reloaded, while this runs; the hold makes
-// the power button and the other ways out wait too.
+// the power button and the other ways out wait too. When one of them came
+// first, the copies stay for the next start.
 void RemoveLastSessionsCopies() {
     if (g_copiesCleaned) return;
     g_copiesCleaned = true;
     const CardWriteHold hold;
+    if (CardWritesClosed()) return;
     UnstageMovedChannels();
 }
 

@@ -589,7 +589,7 @@ UpdateGUI(void *arg)
 				logf("Exit: waiting for the card writes to finish\n");
 				toldWaiting = true;
 			}
-			if(ExitRequested && !riftwii::wii::CardWritesBusy())
+			if(ExitRequested && riftwii::wii::CloseCardWrites())
 			{
 				// The power button fades out more slowly, as the Wii Menu does.
 				const int step = ExitRequested == kExitPowerButton ? 6 : 15;
@@ -769,6 +769,8 @@ static void* MenuWatchdog(void*)
 				       (userInput[c].pad.btns_h & PAD_BUTTON_START);
 			home = home || (userInput[0].wiidrcdata.btns_h & WIIDRC_BUTTON_HOME);
 		}
+		if (ExitRequested != kExitPowerButton && !home && !g_resetPressed) continue;
+		if (!riftwii::wii::CloseCardWrites()) continue;  // one began since the check above
 		// No log line here: the menu is stuck, usually on the SD card, and a
 		// write to the log could wait on that card and keep the Wii on.
 		if (ExitRequested == kExitPowerButton) {
@@ -781,7 +783,7 @@ static void* MenuWatchdog(void*)
 			riftwii::di::stop_motor(riftwii::di::kStopMotorTimeoutMs, ignored);
 			SYS_ResetSystem(SYS_POWEROFF, 0, 0);
 		}
-		if (home || g_resetPressed) SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+		SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 	}
 	return nullptr;
 }

@@ -44,6 +44,8 @@ int emulators_listed = 0;
 int cleanups = 0;
 int channel_lists = 0;
 int write_holds = 0;
+// The menu is on its way out (the power button) before the clean-up.
+bool leaving = false;
 void* (*worker_entry)(void*) = nullptr;
 void* worker_argument = nullptr;
 
@@ -151,12 +153,18 @@ bool scan_usb_games(UsbCatalog& out, std::string&, bool (*defer_listing)()) {
 
 CardWriteHold::CardWriteHold() { ++write_holds; }
 CardWriteHold::~CardWriteHold() { --write_holds; }
+bool CardWritesClosed() {
+    // Asked under the hold: asked before it, an exit could come in between.
+    EXPECT(write_holds == 1);
+    return leaving;
+}
 
 void UnstageMovedChannels() {
     EXPECT(!network_busy);
     // On the scan, where a launch waits for it, and with exits held back.
     EXPECT(!DriveScanDone());
     EXPECT(write_holds == 1);
+    EXPECT(!leaving);
     // Before the first channel list, which would take the copies for games
     // installed on the Wii.
     EXPECT(channel_lists == 0);
@@ -164,7 +172,7 @@ void UnstageMovedChannels() {
 }
 
 bool list_nand_channels(std::vector<NandChannel>&, std::string&, bool) {
-    EXPECT(cleanups == 1);
+    EXPECT(cleanups == (leaving ? 0 : 1));
     EXPECT(write_holds == 0);
     ++channel_lists;
     return true;
@@ -224,9 +232,21 @@ bool CheckHeap(const char*) { return true; }
 
 }  // namespace riftwii::wii
 
-int main() {
+int main(int argc, char** argv) {
     using namespace riftwii::wii;
     DriveScanPart part;
+    if (argc > 1 && std::string(argv[1]) == "leaving") {
+        // The power button came first: no clean-up starts during the exit's
+        // fade, the copies stay for the next start, and the scan still ends.
+        leaving = true;
+        RequestDriveScan();
+        WaitDriveScan();
+        EXPECT(DriveScanFinished());
+        EXPECT(channel_lists == 1);
+        EXPECT(cleanups == 0);
+        EXPECT(write_holds == 0);
+        return failures == 0 ? 0 : 1;
+    }
     EXPECT(DriveScanDone());
     EXPECT(!DriveScanFinished());
     EXPECT(!TakeSdScan(part));
