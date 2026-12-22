@@ -17702,8 +17702,14 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	gameTxt.SetPosition(-40, 40);
 	NoteCard noteCard;
-	GuiFlowList list(40, 84, 560, 5);
+	// A mod turned on shows its options, which can make the list scroll: the
+	// rows keep one width either way, so the switch pressed stays put. The
+	// scroll bar goes beside the rows on a widescreen menu; at 4:3 there is no
+	// room for it there, and the rows always end short of it.
+	const int beside = std::clamp(WidePageBounds().right - PageBounds{}.right, 0, GuiFlowList::kScrollColumn);
+	GuiFlowList list(40, 84, 560 + beside, 5);
 	list.SetCards(true);
+	list.SetKeepScrollColumn(true);
 	list.SetRows(&rows);
 	list.Select(0);
 	RollingText noteTxt("", 15, skin::kInkSoft);

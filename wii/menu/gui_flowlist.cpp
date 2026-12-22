@@ -43,7 +43,7 @@ constexpr int kArrowRepeat = 8;  // frames between rows while an arrow is held
 // While the list scrolls, its arrows and track take the right end of the
 // list's own width (so a scrolling list and a short one span the same
 // space, the page's 40 to 600): the rows end this far in.
-constexpr int kScrollColumn = kArrow + 8;
+static_assert(GuiFlowList::kScrollColumn == kArrow + 8);
 constexpr int kIconSide = 32;       // a row's picture (FlowRow::icon)
 constexpr int kIconRoom = kIconSide + 10;  // what it and the gap after it take from the label
 // A row's badge (FlowRow::badge): skin::ControlIcon's 40 px picture drawn at
@@ -246,8 +246,8 @@ bool GuiFlowList::Actionable(int row) const {
 int GuiFlowList::ControlsRight() const { return RowsRight() - kPad; }
 
 // Where the rows end: the list's right edge, or short of its scroll
-// column while it scrolls.
-int GuiFlowList::RowsRight() const { return x0 + rowWidth - (Count() > visible ? kScrollColumn : 0); }
+// column while it scrolls (always, with SetKeepScrollColumn).
+int GuiFlowList::RowsRight() const { return x0 + rowWidth - (keepScrollColumn || Count() > visible ? kScrollColumn : 0); }
 
 // A card's edges: indented under its heading as its text is, short of the
 // scroll arrows while they show.
