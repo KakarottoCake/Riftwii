@@ -6657,8 +6657,8 @@ msgstr "Non sostituire"
 msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
 msgstr "Il tuo salvataggio SD di {1} resta com'è. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete."
 
-msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'."
-msgstr "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii', e quando ospiti questo gioco in rete con i Salvataggi su 'Sulla Wii'."
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
+msgstr "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii', e quando ospiti questo gioco in rete con i Salvataggi su 'Sulla Wii'. Una stanza con Salvataggi: Nuovi non lo usa."
 
 msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
 msgstr "Impossibile tenere il salvataggio. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete. Dettagli in session.log."

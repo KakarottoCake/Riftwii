@@ -6218,7 +6218,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		else
 			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
 		riftwii::wii::DeleteNetplaySave(folder);
-		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'.", {game}), tr("OK"));
+		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.", {game}), tr("OK"));
 		return true;
 	}
 	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
