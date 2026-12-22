@@ -25,7 +25,8 @@ struct WiinetGameSymbols {
 };
 
 // Finds OSGetTick, __OSGetSystemTime, OSGetTime, the code that holds the
-// graphics chip in reset while it waits on __OSGetSystemTime, VI's sdata retraceCount
+// graphics chip in reset while it waits on the plain clock read
+// (os_get_system_time), VI's sdata retraceCount
 // word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
 // game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
 // instruction structure.

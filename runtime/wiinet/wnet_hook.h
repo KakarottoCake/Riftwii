@@ -6,14 +6,11 @@
 #include <stdint.h>
 #include "rtwnet.h"
 #include "netcrypt.h"
-#include "wnet_layout.h" /* RT_WNET_CONTEXT_MAGIC, RT_WNET_CONTEXT_BYTES */
+#include "wnet_layout.h" /* the marks, RT_WNET_VERSION, RT_WNET_CONTEXT_BYTES */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 7u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -193,11 +190,12 @@ static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
 /* A clock read by the SDK's graphics reset (GXAbortFrame, and the same code
  * in its shutdown), told by the address it returns to. It holds the graphics
  * chip in reset for 50 ticks, under a microsecond, and waits on the clock for
- * that with interrupts off. Shared time stands still between updates, so the
- * reset lasted for 1000 reads and a whole network update, with interrupts let
- * in halfway: New Super Mario Bros. Wii goes through it between the HOME menu
- * and the Wii Menu, and a real Wii went black for good on that way. These
- * reads get the real clock and nothing else happens in them. They don't count
+ * that by the plain clock read (os_get_system_time), with interrupts off.
+ * Shared time stands still between updates, so the reset lasted for 1000 reads
+ * and a whole network update ran inside it, with interrupts let in. New Super
+ * Mario Bros. Wii goes through it between the HOME menu and the Wii Menu, and
+ * a real Wii went black twice on that way. That update may be why; a long
+ * reset alone isn't, as the same Wii came through one. These reads get the real clock and nothing else happens in them. They don't count
  * toward an update either: how many there are depends on each console's own
  * speed, so counting them would move the consoles' updates apart. */
 static inline int wnet_clock_reset_read(const struct rt_wnet_context* c, uint32_t caller) {

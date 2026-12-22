@@ -8,7 +8,7 @@ _wnet_blob_start:
 /* Only the loader reads the header, from its original copy. The game uses
  * the same bytes for the context after the blob has been installed. */
 wnet_context_data:
-    .long 0x52574E54, 6, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long RT_WNET_MAGIC, RT_WNET_VERSION, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start

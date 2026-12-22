@@ -257,6 +257,26 @@ def blob_bytes(path):
     return size - (end - start), end - start
 
 
+def check_wnet_header(path):
+    """The netplay blob's mark and version, as built, are those the loader takes.
+
+    The loader refuses any other blob at the launch, so netplay would be off
+    in a build that otherwise looks right."""
+    layout = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runtime", "wiinet", "wnet_layout.h")
+    with open(layout, encoding="utf-8") as f:
+        text = f.read()
+    with open(path, "rb") as f:
+        header = f.read(8)
+    for at, name in ((0, "RT_WNET_MAGIC"), (4, "RT_WNET_VERSION")):
+        m = re.search(r"#define %s (\w+)" % name, text)
+        if not m:
+            raise SystemExit("check_ingame_mem1: no %s in %s" % (name, layout))
+        built = int.from_bytes(header[at:at + 4], "big")
+        if built != int(m.group(1), 0):
+            raise SystemExit("check_ingame_mem1: %s's header has 0x%x where the loader expects %s %s"
+                             % (path, built, name, m.group(1)))
+
+
 def main(argv):
     record = len(argv) > 1 and argv[1] == "--record"
     if record:
@@ -274,6 +294,8 @@ def main(argv):
             print("check_ingame_mem1: %s has no cap: give it one in tools/check_ingame_mem1.py" % name,
                   file=sys.stderr)
             return 1
+        if name == "wnet":
+            check_wnet_header(path)
         sizes[name], gestures[name] = blob_bytes(path)
     missing = sorted(set(CAPS) - set(sizes))
     if missing:

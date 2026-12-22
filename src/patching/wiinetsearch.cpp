@@ -92,8 +92,8 @@ std::uint32_t find_os_get_time(const std::vector<CodeRange>& text, std::uint32_t
 
 // Whether the function whose stwu is at `begin` holds the graphics chip in
 // reset while it waits on the clock: it stores 1 to the processor
-// interface's reset register (0xCC003018), calls __OSGetSystemTime, stores 0
-// there and calls it again. `end` is past the function's blr.
+// interface's reset register (0xCC003018), calls the plain clock read
+// (os_get_system_time), stores 0 there and calls it again. `end` is past the function's blr.
 bool holds_graphics_reset(const CodeRange& r, std::size_t begin, std::uint32_t sys_time, std::size_t& end) {
     constexpr std::size_t kLongest = 512;  // the longest seen is 436 bytes
     bool is_device_base[32] = {};

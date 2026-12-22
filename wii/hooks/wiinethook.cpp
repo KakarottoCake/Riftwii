@@ -107,8 +107,9 @@ struct SetupPacket {
 
 // Consoles that play an update differently must not meet: 2 for the shared
 // decision on the delay, 3 for waiting on background threads, their clocks
-// and the Wii Motion Plus.
-constexpr std::uint8_t kSetupVersion = 4;
+// and the Wii Motion Plus, 5 for the graphics reset's clock reads, which no
+// longer count toward an update.
+constexpr std::uint8_t kSetupVersion = 5;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1553,8 +1554,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game's graphics reset is at 0x%08x (%u bytes) and keeps the real clock.\n",
              wsyms.gx_reset_start, wsyms.gx_reset_bytes);
     } else if (out.os_get_system_time) {
-        wiinet_services->logf_fn("Wii netplay: the game's graphics reset was not found, so it waits on the shared clock; a Wii may "
-             "go black where the game resets its graphics, as on the way to the Wii Menu.\n");
+        wiinet_services->logf_fn("Wii netplay: the game's graphics reset was not found, so it waits on the shared clock, as "
+             "before; that may be why some games go black on the way to the Wii Menu.\n");
     }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
