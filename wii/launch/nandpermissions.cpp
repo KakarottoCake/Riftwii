@@ -159,7 +159,8 @@ constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
 struct Effect {
     unsigned refusals = 0;
     unsigned ms = 0;
-    bool reached = false;
+    bool reached = false;  // IOS stopped refusing: the file opened, or
+    int error = 0;         // this error, which isn't the check's
 };
 
 Effect WaitForEffect(u32 longest_ms) {
@@ -173,6 +174,7 @@ Effect WaitForEffect(u32 longest_ms) {
         // Any other error is not this check's, so there is nothing to wait for.
         if (fd != -102) {
             effect.reached = true;
+            if (fd < 0) effect.error = static_cast<int>(fd);
             return effect;
         }
         ++effect.refusals;
@@ -416,6 +418,10 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     g_check.no_effect = !effect.reached;
     if (effect.refusals == 0) {
         messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
+    } else if (effect.error != 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS refused files at first, then gave "
+                     "error %d (%u refusal(s), %u ms).\n",
+                     who, IOS_GetVersion(), match, effect.error, effect.refusals, effect.ms);
     } else {
         messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS %s (%u refusal(s), %u ms).\n", who,
                      IOS_GetVersion(), match,

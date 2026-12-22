@@ -53,6 +53,7 @@ unsigned closings = 0;
 // open is refused this many ES calls after the store.
 unsigned stale_es_calls = 0;
 s32 probe_error = 0;  // another error than the check's, when not 0
+s32 late_error = 0;   // the same, but only once the check lets files through
 unsigned probes = 0;
 unsigned probe_closes = 0;
 unsigned es_calls = 0;
@@ -105,7 +106,8 @@ s32 IOS_Open(const char* path, u32) {
     ++now_ms;
     if (std::strcmp(path, "/title/00000001/00000002/content/title.tmd") != 0) return -4;
     if (probe_error != 0) return probe_error;
-    return (current & 0xFFFFu) == 0xE001u && stale_es_calls == 0 ? 7 : -102;
+    if ((current & 0xFFFFu) != 0xE001u || stale_es_calls != 0) return -102;
+    return late_error != 0 ? late_error : 7;
 }
 s32 IOS_Close(s32 fd) {
     if (fd == 7) ++probe_closes;
@@ -461,6 +463,17 @@ int main() {
     stale_es_calls = 0;
     check(open_nand_permissions("let through"));
     close_nand_permissions("let through");
+    // Refused, then another error: no more tries, and the log doesn't say
+    // the file was let through.
+    probes = probe_closes = 0;
+    stale_es_calls = 5;
+    late_error = -106;
+    check(open_nand_permissions("late error"));
+    check(probes == 4 && probe_closes == 0);
+    check(g_last_log.find("then gave error -106 (3 refusal(s), 4 ms)") != std::string::npos);
+    check(g_last_log.find("let them through") == std::string::npos);
+    close_nand_permissions("late error");
+    late_error = 0;
     probes = 0;
     stale_es_calls = 5;
     check(open_nand_permissions("waits again"));
