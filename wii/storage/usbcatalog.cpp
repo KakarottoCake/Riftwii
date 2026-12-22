@@ -2761,7 +2761,8 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     // required signing for the loader's reads does not get an unsigned
     // game connection because the second login happened to negotiate none.
     if (g_rvz_share->signing() && !out.net.signing) {
-        error = "RVZ: the game's connection to the network share came up unsigned, although the share signs";
+        logf("RVZ: the game's connection to the network share came up unsigned, although the share signs\n");
+        error = signing_lost_error();
         net_close(out.net.socket);
         out.net = netshare::StreamHandle{};
         return false;
