@@ -194,10 +194,12 @@ static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
  * Shared time stands still between updates, so the reset lasted for 1000 reads
  * and a whole network update ran inside it, with interrupts let in. New Super
  * Mario Bros. Wii goes through it between the HOME menu and the Wii Menu, and
- * a real Wii went black twice on that way. That update may be why; a long
- * reset alone isn't, as the same Wii came through one. These reads get the real clock and nothing else happens in them. They don't count
- * toward an update either: how many there are depends on each console's own
- * speed, so counting them would move the consoles' updates apart. */
+ * a real Wii went black twice out of two on that way; with these reads on the
+ * real clock it left twice out of two (a recorder on its SD Gecko showed them
+ * just before OSReturnToMenu, with shared play still on). Nothing else happens
+ * in these reads. They don't count toward an update either: how many there are
+ * depends on each console's own speed, so counting them would move the
+ * consoles' updates apart. */
 static inline int wnet_clock_reset_read(const struct rt_wnet_context* c, uint32_t caller) {
     return caller - c->gx_reset_start < c->gx_reset_bytes;
 }

@@ -1557,7 +1557,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
              wsyms.gx_reset_start, wsyms.gx_reset_bytes);
     } else if (out.os_get_system_time) {
         wiinet_services->logf_fn("Wii netplay: the game's graphics reset was not found, so it waits on the shared clock, as "
-             "before; that may be why some games go black on the way to the Wii Menu.\n");
+             "before.\n");
     }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
