@@ -666,6 +666,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.os_get_time = find_os_get_time(text, out.os_get_system_time);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
+    out.small_data_base = r13;
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
     out.rng_seed = find_lcg_rng_seed(text, all, r13);

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 5u
+#define RT_WNET_VERSION 6u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -57,6 +57,7 @@ struct rt_wnet_header {
     uint32_t hook_leave, replay_leave, continue_leave;
     uint32_t hook_scene, replay_scene, continue_scene;
     uint32_t hook_info, replay_info, continue_info;
+    uint32_t hook_motion, replay_motion, continue_motion;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -208,16 +209,42 @@ struct wnet_music_span {
 
 #define RT_WNET_MUSIC_SPANS 512u
 
-#define WNET_PRE_CLOCK_SLOTS 8u
+#define WNET_PRE_CLOCK_SLOTS 16u
 struct wnet_pre_clock {
     uint32_t thread; /* OSThread address, 0 for a free slot */
     uint32_t reads;
+    uint32_t frame; /* the update of the newest read, once play has begun */
 };
 
 struct wnet_endpoint {
     uint32_t ip;
     uint16_t port;
     struct net_link link;
+};
+
+/* Motion Plus, for a game whose library has it (riftwii/motionplus.hpp),
+ * after the state. The owner's console lets the game's library work out the
+ * rotation in the seat's own work block, where the game's calls for that
+ * seat (center the direction) land on every console; the result is shared
+ * like the buttons. */
+#define WNET_MOTION_SAMPLES 4u /* a Remote sends 200 a second, so three or four an update */
+#define WNET_BUSY_THREADS 4u
+struct wnet_motion_state {
+    struct wnet_motion ring[WNET_RING_FRAMES * WNET_MAX_SEATS];
+    struct wnet_motion local[WNET_MAX_SEATS];
+    uint8_t samples[WNET_MOTION_SAMPLES * WNET_KPAD_SAMPLE_BYTES] __attribute__((aligned(4)));
+    uint32_t work_pointer;    /* where the game keeps its library's work pointer */
+    uint32_t channel_bytes;   /* one channel's part of the work */
+    uint32_t ready_offset;    /* in it: a write to the Remote finished */
+    uint32_t result_offset;   /* the rotation's place in the KPAD status */
+    uint32_t kpad_block;      /* KPAD's per-channel block */
+    uint32_t kpad_stride;
+    uint32_t asked_offset;    /* in it: the mode the game asked this seat's player for (a byte; the loader
+                               * has the game write it here, as the next one belongs to the Remote) */
+    uint32_t wanted_offset;   /* in it: the mode the library puts the channel's own Remote in (a byte) */
+    uint32_t callback_offset; /* in it: the library's "mode changed" callback, muted. The loader has the game
+                               * set its own in the word after it, for the same reason. */
+    uint8_t changing[WNET_MAX_SEATS];   /* the game was told a change began */
 };
 
 struct rt_wnet_state {
@@ -239,6 +266,7 @@ struct rt_wnet_state {
     uint32_t desynced;
     uint32_t cur_frame;
     uint32_t main_thread;
+    uint32_t busy_threads[WNET_BUSY_THREADS]; /* never waited for again until seen asleep (wnet_settle_threads) */
     uint32_t chan_seen_mask;
     uint32_t gate_vi;
     uint32_t last_gate_tb;
@@ -283,7 +311,8 @@ struct rt_wnet_state {
      * each read moves that thread's clock one fixed
      * step, so how the threads take turns can't change what any of them
      * sees. After the first update only background threads keep stepping
-     * per read; the game thread follows the agreed updates. */
+     * per read (wnet_clock_step); the game thread follows the agreed
+     * updates. */
     struct wnet_pre_clock pre_clock[WNET_PRE_CLOCK_SLOTS];
     /* Set by the clock wrapper (the SDK's __OSGetSystemTime) called with
      * interrupts off, which is the alarm code: the plain read it makes next
@@ -324,7 +353,24 @@ struct rt_wnet_state {
     uint32_t poll_ioctlv;
     uint32_t ios_ioctl; /* the game's IOS_Ioctl, 0 when not found */
     char network_path[32];
+    struct wnet_motion_state* motion; /* null for a game without Motion Plus */
 };
+
+/* The work's header before the first channel: two words. */
+#define WNET_MOTION_WORK_HEADER 8u
+
+/* What to tell the game about its request for a Motion Plus mode, as the
+ * library does from an interrupt: 0 when a change begins, 1 when the Remote
+ * is in the mode it asked for, -1 for nothing new. */
+static inline int32_t wnet_motion_news(uint8_t* changing, uint8_t wanted, uint8_t mode, int connected) {
+    if (!connected) {
+        *changing = 0u;
+        return -1;
+    }
+    if ((mode != wanted) == (*changing != 0u)) return -1;
+    *changing = mode != wanted;
+    return mode == wanted;
+}
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks
  * that IOS still owns, but never wait for another shared update. */
@@ -510,7 +556,9 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
         status[53] = seat->r_trig;
         status[bytes - 2] = 7;
     } else {
-        status[bytes - 2] = seat->dev_type == WNET_DEV_FREESTYLE ? 4 : 1;
+        status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION
+                            : seat->dev_type == WNET_DEV_FREESTYLE ? 4
+                                                                   : 1;
     }
 }
 
@@ -591,20 +639,30 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
     return state->chan_seen_mask == all_channels || (state->single_remote_sweep && state->chan_seen_mask == 1u);
 }
 
-/* The start-up read count of `thread`, adding it when `add` and a slot is
- * free; 0 when it isn't listed (a thread that never read the clock before
- * the first update, or every slot taken: it keeps the real clock). */
-static inline uint32_t* wnet_pre_clock_reads(struct wnet_pre_clock* slots, uint32_t thread, int add) {
+/* The clock reads of `thread`, added when it has none yet. 0 when every slot
+ * is taken: it keeps the real clock. A thread gets one after the first
+ * update too: Wii Sports Resort's loader reads the clock for the first time
+ * then, to start the game's random numbers. */
+static inline struct wnet_pre_clock* wnet_thread_clock(struct wnet_pre_clock* slots, uint32_t thread) {
     uint32_t i;
     for (i = 0u; i < WNET_PRE_CLOCK_SLOTS; ++i) {
-        if (slots[i].thread == thread) return &slots[i].reads;
-        if (slots[i].thread == 0u) {
-            if (!add) return 0;
-            slots[i].thread = thread;
-            return &slots[i].reads;
-        }
+        if (slots[i].thread == 0u) slots[i].thread = thread;
+        if (slots[i].thread == thread) return &slots[i];
     }
     return 0;
+}
+
+#define WNET_CLOCK_STEPS 256u /* reads that make up a frame */
+
+/* A read at update `frame`: how many steps the thread's clock is ahead of
+ * the agreed updates now. Updates that went by take up the steps before,
+ * so a thread that often looks at the clock doesn't run fast. */
+static inline uint32_t wnet_clock_step(struct wnet_pre_clock* clock, uint32_t frame) {
+    const uint32_t passed = frame - clock->frame;
+    const uint32_t frames_ahead = clock->reads / WNET_CLOCK_STEPS;
+    clock->reads = passed > frames_ahead ? 0u : clock->reads - passed * WNET_CLOCK_STEPS;
+    clock->frame = frame;
+    return ++clock->reads;
 }
 
 /* Each start-up read advances the thread by 1/256 of a frame. */

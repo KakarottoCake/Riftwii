@@ -101,10 +101,17 @@ struct SetupPacket {
     std::uint32_t seed_lo = 0;
 };
 
+// Consoles that play an update differently must not meet: 2 for the shared
+// decision on the delay, 3 for waiting on background threads, their clocks
+// and the Wii Motion Plus.
+constexpr std::uint8_t kSetupVersion = 3;
+// A console with another version called while this one was connecting.
+bool g_other_setup_version = false;
+
 void encode_setup(const SetupPacket& p, std::uint8_t buf[24]) {
     std::memset(buf, 0, 24);
     wnet_put_be32(buf + 0, WNET_MAGIC_SETUP);
-    buf[4] = 2;  // Both ends must honor the checkpoint delay decision.
+    buf[4] = kSetupVersion;
     buf[5] = p.role;
     buf[6] = p.local_count;
     buf[7] = p.total_players;
@@ -118,7 +125,11 @@ void encode_setup(const SetupPacket& p, std::uint8_t buf[24]) {
 }
 
 bool decode_setup(const std::uint8_t* buf, std::size_t len, SetupPacket& p) {
-    if (len < 24 || wnet_be32(buf) != WNET_MAGIC_SETUP || buf[4] != 2) return false;
+    if (len < 24 || wnet_be32(buf) != WNET_MAGIC_SETUP) return false;
+    if (buf[4] != kSetupVersion) {
+        g_other_setup_version = true;
+        return false;
+    }
     p.role = buf[5];
     p.local_count = buf[6];
     p.total_players = buf[7];
@@ -280,8 +291,9 @@ constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPo
 // without it would see its loads finish at its own pace.
 constexpr std::uint32_t kPolicyLoadHold = 0x10u;
 constexpr std::uint32_t kPolicyBeat = 0x40u;
-constexpr std::uint32_t kPolicyMask =
-    RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold | kWiinetPolicySettings | kPolicyBeat;
+constexpr std::uint32_t kPolicyMotionPlus = 0x80u;
+constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold |
+                                      kWiinetPolicySettings | kPolicyBeat | kPolicyMotionPlus;
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicySettingsError[] =
     "Wii netplay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
@@ -314,14 +326,15 @@ void drain_policy_packets(s32 sock) {
 
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
     logf("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s, "
-         "load holding %s, host's language and TV shape %s, host's music beat %s; the other console: clock sync %s, "
-         "disc read holding %s, load holding %s, host's language and TV shape %s, host's music beat %s).\n",
+         "load holding %s, host's language and TV shape %s, host's music beat %s, Motion Plus %s; the other console: "
+         "clock sync %s, disc read holding %s, load holding %s, host's language and TV shape %s, host's music beat %s, "
+         "Motion Plus %s).\n",
          (local & RT_WNET_FLAG_CLOCK) ? "on" : "off", (local & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
          (local & kPolicyLoadHold) ? "on" : "off", (local & kWiinetPolicySettings) ? "yes" : "no",
-         (local & kPolicyBeat) ? "yes" : "no",
+         (local & kPolicyBeat) ? "yes" : "no", (local & kPolicyMotionPlus) ? "shared" : "not shared",
          (other & RT_WNET_FLAG_CLOCK) ? "on" : "off", (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
          (other & kPolicyLoadHold) ? "on" : "off", (other & kWiinetPolicySettings) ? "yes" : "no",
-         (other & kPolicyBeat) ? "yes" : "no");
+         (other & kPolicyBeat) ? "yes" : "no", (other & kPolicyMotionPlus) ? "shared" : "not shared");
 }
 
 struct PolicyPeer {
@@ -622,6 +635,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     }
 
     sockaddr_in addresses[kMaxWiinetPeers]{};
+    g_other_setup_version = false;
     out.peer_count = cfg.peer_count;
     for (unsigned index = 0; index < cfg.peer_count; ++index) {
         out.peers[index] = {cfg.peer_ips[index], cfg.peer_ports[index]};
@@ -893,7 +907,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         IOS_Close(net_fd);
         net_close(sock);
         out.port_map.close();
-        error = "Wii netplay: timed out waiting for peer";
+        error = g_other_setup_version ? "Wii netplay: the other console has another version of RiftWii. Put the same "
+                                        "version on every console, then try again."
+                                      : "Wii netplay: timed out waiting for peer";
         return false;
     }
 
@@ -1612,7 +1628,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const std::vector<WiinetStreamSpan> streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full);
     if (streams_full)
         logf("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
-    out.state_bytes = align_up(sizeof(rt_wnet_state) + streams.size() * sizeof(wnet_music_span));
+    std::string no_motion;
+    out.motion_plus = find_motion_plus(text, kpad.address, kpad.status_bytes, probe, wsyms.small_data_base, no_motion);
+    if (out.motion_plus.found())
+        logf("Wii netplay: the game uses a Wii Motion Plus, so every player's is shared (mode check at 0x%08x, work "
+             "at 0x%08x, %u bytes a channel).\n",
+             out.motion_plus.status, out.motion_plus.work_pointer, out.motion_plus.channel_bytes);
+    else if (!no_motion.empty())
+        logf("Wii netplay: a Wii Motion Plus isn't shared in this game: %s was not found (a game that never uses one "
+             "has none).\n",
+             no_motion.c_str());
+    const std::size_t motion_at = sizeof(rt_wnet_state) + streams.size() * sizeof(wnet_music_span);
+    out.state_bytes = align_up(motion_at + (out.motion_plus.found() ? sizeof(wnet_motion_state) : 0));
     const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
     const std::uint32_t arena2_end =
         placement.arena2_hi != 0 ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
@@ -1769,6 +1796,23 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         why = "the players or watchers do not fit this session";
         return false;
     }
+    if (out.motion_plus.found()) {
+        // After the players are set up, which starts the shared input afresh.
+        const MotionPlusSites& found = out.motion_plus;
+        auto* motion = reinterpret_cast<wnet_motion_state*>(out.state_base + motion_at);
+        motion->work_pointer = found.work_pointer;
+        motion->channel_bytes = found.channel_bytes;
+        motion->ready_offset = found.ready_offset;
+        motion->result_offset = found.result_offset;
+        motion->kpad_block = found.kpad_block;
+        motion->kpad_stride = found.kpad_stride;
+        motion->asked_offset = found.spare_offset;
+        motion->wanted_offset = found.wanted_offset;
+        motion->callback_offset = found.callback_offset;
+        prepared->motion = motion;
+        prepared->sync.motion = motion->ring;
+        prepared->sync.motion_local = motion->local;
+    }
     DCFlushRange(prepared, out.state_bytes);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
@@ -1827,6 +1871,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.scene_poll, h.hook_scene, h.replay_scene, h.continue_scene, "scene load poll", false, false,
          false, false, false, 0, 1},
         {hook.wpad_info, h.hook_info, h.replay_info, h.continue_info, "WPADGetInfoAsync", false, false,
+         false, false, false, 0, 1},
+        {hook.motion_plus.status, h.hook_motion, h.replay_motion, h.continue_motion, "WPADGetMplsStatus", false, false,
          false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
@@ -1980,6 +2026,30 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         store_words(s.function, &s.branch, 1);
         sync_code(s.function & ~31u, 32);
     }
+    bool motion_plus_shared = false;
+    if (hook.motion_plus.found()) {
+        bool answers = false;
+        for (const Site& s : sites) {
+            if (s.branch && s.replay == h.replay_motion) answers = true;
+        }
+        motion_plus_shared = answers;
+        if (answers) {
+            MotionPlusWord words[kMotionPlusWords];
+            motion_plus_netplay_words(hook.motion_plus, words);
+            for (const MotionPlusWord& word : words) {
+                store_words(word.address, &word.value, 1);
+                sync_code(word.address & ~31u, 32);
+            }
+        } else {
+            // Its answers must come from netplay too, or not at all.
+            auto* state = reinterpret_cast<rt_wnet_state*>(hook.state_base);
+            state->motion = nullptr;
+            state->sync.motion = nullptr;
+            state->sync.motion_local = nullptr;
+            DCFlushRange(state, sizeof(*state));
+            logf("Wii netplay: the Wii Motion Plus isn't shared: its mode check could not be hooked.\n");
+        }
+    }
     // The hold and clock decisions made while planning are only valid when
     // the hooks they rely on are actually installed. A missing alarm wrapper
     // also turns the shared clock off: its plain read would otherwise see
@@ -2051,7 +2121,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     else if (hook.beat_store)
         logf("Wii netplay: the music beat stays local because the update hook could not be installed.\n");
     hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u) |
-                                            (beat_shared ? kPolicyBeat : 0u));
+                                            (beat_shared ? kPolicyBeat : 0u) |
+                                            (motion_plus_shared ? kPolicyMotionPlus : 0u));
     return true;
 }
 

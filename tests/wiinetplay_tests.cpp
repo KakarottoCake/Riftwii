@@ -146,19 +146,32 @@ void test_clock_spin_and_frame_time() {
     assert(wnet_game_time(slow, elapsed, 1012500u) == elapsed + 1012500u);
 
     // Each thread keeps its own start-up count, so the order threads read in
-    // can't change what one of them sees; a thread that never read before
-    // the first update (or with every slot taken) isn't listed.
+    // can't change what one of them sees; a thread that finds every slot
+    // taken isn't listed.
     struct wnet_pre_clock slots[WNET_PRE_CLOCK_SLOTS] = {};
-    uint32_t* a = wnet_pre_clock_reads(slots, 0x80500000u, 1);
-    uint32_t* b = wnet_pre_clock_reads(slots, 0x80600000u, 1);
+    struct wnet_pre_clock* a = wnet_thread_clock(slots, 0x80500000u);
+    struct wnet_pre_clock* b = wnet_thread_clock(slots, 0x80600000u);
     assert(a != nullptr && b != nullptr && a != b);
-    ++*a; ++*a; ++*b;
-    assert(*wnet_pre_clock_reads(slots, 0x80500000u, 0) == 2u);
-    assert(*wnet_pre_clock_reads(slots, 0x80600000u, 1) == 1u);
-    assert(wnet_pre_clock_reads(slots, 0x80700000u, 0) == nullptr);
-    for (uint32_t t = 2; t < WNET_PRE_CLOCK_SLOTS; ++t) assert(wnet_pre_clock_reads(slots, 0x80700000u + t, 1) != nullptr);
-    assert(wnet_pre_clock_reads(slots, 0x80800000u, 1) == nullptr);
-    assert(*wnet_pre_clock_reads(slots, 0x80500000u, 0) == 2u);
+    assert(wnet_clock_step(a, 0) == 1u && wnet_clock_step(a, 0) == 2u && wnet_clock_step(b, 0) == 1u);
+    assert(wnet_thread_clock(slots, 0x80500000u) == a && wnet_thread_clock(slots, 0x80600000u)->reads == 1u);
+    for (uint32_t t = 2; t < WNET_PRE_CLOCK_SLOTS; ++t) assert(wnet_thread_clock(slots, 0x80700000u + t) != nullptr);
+    assert(wnet_thread_clock(slots, 0x80800000u) == nullptr);
+    assert(wnet_thread_clock(slots, 0x80500000u)->reads == 2u);
+
+    // Once updates pass, they take up the steps a thread was ahead: its
+    // clock never goes back, and doesn't run fast however often it reads.
+    uint32_t frame = 5, before = 0;
+    for (uint32_t read = 0; read < 100000; ++read) {
+        if (read % 40 == 0) ++frame;
+        if (read % 9000 == 0) frame += 3;
+        const uint32_t now = frame * WNET_CLOCK_STEPS + wnet_clock_step(a, frame);
+        assert(now > before && now <= (frame + 1) * WNET_CLOCK_STEPS);
+        before = now;
+    }
+    // A thread that waits on the clock while the game stands still gets there.
+    for (uint32_t read = 0; read < 1000; ++read) wnet_clock_step(b, frame);
+    assert(b->reads == 1000u && wnet_clock_step(b, frame + 1) == 1000u - WNET_CLOCK_STEPS + 1u);
+    assert(wnet_clock_step(b, frame + 9) == 1u);
 }
 
 void test_setup_config() {

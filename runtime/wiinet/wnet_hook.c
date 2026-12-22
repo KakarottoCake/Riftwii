@@ -52,6 +52,8 @@ int32_t wnet_replay_spkenabled(int32_t chan);
 int32_t wnet_on_speaker_enabled(struct rt_wnet_context* c, int32_t chan);
 int32_t wnet_replay_info(int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_on_info(struct rt_wnet_context* c, int32_t chan, uint8_t* info, uint32_t callback);
+int32_t wnet_replay_motion(int32_t chan);
+int32_t wnet_on_motion_mode(struct rt_wnet_context* c, int32_t chan);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
@@ -417,6 +419,47 @@ static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_complet
     }
 }
 
+static void wnet_swap_words(uint32_t a, uint32_t b, uint32_t bytes) {
+    uint32_t* const first = (uint32_t*)(uintptr_t)a;
+    uint32_t* const second = (uint32_t*)(uintptr_t)b;
+    uint32_t i;
+    for (i = 0u; i < bytes / 4u; ++i) {
+        const uint32_t word = first[i];
+        first[i] = second[i];
+        second[i] = word;
+    }
+}
+
+/* One local Remote's status with Motion Plus. The library works on the
+ * channel's own block, so a guest's seat lends its block to the Remote's
+ * channel for the call. Up to four samples are taken, as each turns the
+ * direction a little further. Returns the read's result, its newest status
+ * at the start of motion->samples. */
+static int32_t wnet_read_motion(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t phys, int32_t* err) {
+    struct wnet_motion_state* const motion = st->motion;
+    struct wnet_motion* const reading = &motion->local[phys];
+    const uint32_t work = *(const volatile uint32_t*)(uintptr_t)motion->work_pointer;
+    const uint32_t seat = c->local_start + phys;
+    const int lend = seat != phys && wnet_in_ram(work);
+    const uint32_t native = work + phys * motion->channel_bytes;
+    const uint32_t lent = work + seat * motion->channel_bytes;
+    volatile uint8_t* const native_ready = (volatile uint8_t*)(uintptr_t)(native + motion->ready_offset);
+    int32_t result;
+    if (lend) {
+        /* A finished write to the Remote is reported to its channel's block. */
+        if (*native_ready != 0u) *(volatile uint8_t*)(uintptr_t)(lent + motion->ready_offset) = *native_ready;
+        wnet_swap_words(native + WNET_MOTION_WORK_HEADER, lent + WNET_MOTION_WORK_HEADER, motion->channel_bytes);
+    }
+    result = wnet_replay_kpad((int32_t)phys, motion->samples, WNET_MOTION_SAMPLES, err, c->kpad_takes_error);
+    if (lend) {
+        wnet_swap_words(native + WNET_MOTION_WORK_HEADER, lent + WNET_MOTION_WORK_HEADER, motion->channel_bytes);
+        *native_ready = 0u;
+    }
+    reading->mode = (uint8_t)wnet_replay_motion((int32_t)phys);
+    if (result > 0 && *err == 0) wnet_kpad_to_motion(motion->samples + motion->result_offset, reading);
+    return result;
+}
+
 static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* st,
                               struct wnet_seat_input out[WNET_MAX_SEATS]) {
     uint8_t scratch[WNET_KPAD_SAMPLE_BYTES];
@@ -430,8 +473,13 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
         uint32_t i;
         for (i = 0u; i < sizeof(scratch); ++i) scratch[i] = 0u;
         probe_res = wnet_replay_probe((int32_t)phys, &probe_dev);
-        kpad_res = wnet_replay_kpad((int32_t)phys, scratch, 1u, &kpad_err, c->kpad_takes_error);
-        wnet_kpad_to_input(scratch, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        if (st->motion != 0) {
+            kpad_res = wnet_read_motion(c, st, phys, &kpad_err);
+            wnet_kpad_to_input(st->motion->samples, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        } else {
+            kpad_res = wnet_replay_kpad((int32_t)phys, scratch, 1u, &kpad_err, c->kpad_takes_error);
+            wnet_kpad_to_input(scratch, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        }
         /* The emulated remote can report "not ready" (-2) for the first few
          * frames of a launch. Games treat a probe of -2 as no controller yet
          * and some then stop calling KPADRead until it becomes ready; that
@@ -589,6 +637,56 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
     wnet_route_native(c, st);
 }
 
+static uint32_t wnet_motion_slot(const struct wnet_motion_state* motion, uint32_t chan, uint32_t offset) {
+    return motion->kpad_block + chan * motion->kpad_stride + offset;
+}
+
+static uint8_t wnet_motion_asked(const struct wnet_motion_state* motion, uint32_t seat) {
+    return *(const volatile uint8_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->asked_offset);
+}
+
+static uint32_t wnet_motion_callback(const struct wnet_motion_state* motion, uint32_t seat) {
+    return *(const volatile uint32_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->callback_offset + 4u);
+}
+
+/* The game asks each channel for a Motion Plus mode and waits for a callback.
+ * Only a channel with a Remote of its own ever gets one, so another player's
+ * was switched on again and again (Wii Sports Resort's blinking "OK!").
+ * Every console tells the game about every seat from the shared input
+ * instead, and a guest's Remote is switched as its seat's player was. */
+static void wnet_share_motion_modes(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    struct wnet_motion_state* const motion = st->motion;
+    const struct wnet_motion* row;
+    uint32_t seat;
+    if (motion == 0) return;
+    for (seat = 0u; seat < c->local_count; ++seat) {
+        *(volatile uint8_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->wanted_offset) =
+            wnet_motion_asked(motion, st->stopped ? seat : seat + c->local_start);
+        *(volatile uint32_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->callback_offset) =
+            st->stopped ? wnet_motion_callback(motion, seat) : wnet_native_drop_addr();
+    }
+    if (st->stopped) return;
+    row = wnet_motion_row(&st->sync, st->cur_frame);
+    for (seat = 0u; seat < c->total_players; ++seat) {
+        const uint32_t callback = wnet_motion_callback(motion, seat);
+        const int32_t news = wnet_motion_news(&motion->changing[seat], wnet_motion_asked(motion, seat),
+                                              row[seat].mode, st->cur_slot.seats[seat].dev_type != WNET_DEV_NONE);
+        if (news >= 0 && wnet_in_ram(callback)) ((wnet_remote_cb_fn)(uintptr_t)callback)((int32_t)seat, news);
+    }
+}
+
+/* WPAD's "which Motion Plus mode is this channel in": the library's own
+ * questions, from its interrupt and while a local Remote is read, are about
+ * the Remote; the game's are about the seat. */
+int32_t wnet_on_motion_mode(struct rt_wnet_context* c, int32_t chan) {
+    struct rt_wnet_state* st = wnet_st(c);
+    if (st == 0 || st->motion == 0 || st->stopped || st->in_sampler || !st->gate_started ||
+        wnet_in_interrupt_context())
+        return wnet_replay_motion(chan);
+    if ((uint32_t)chan >= c->total_players) return 0;
+    return wnet_motion_row(&st->sync, st->cur_frame)[chan].mode;
+}
+
 static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t agreed_frame,
                                   int stop_flag) {
     uint32_t now_tb;
@@ -660,6 +758,7 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
         return;
     }
     wnet_route_native(context, state);
+    wnet_share_motion_modes(context, state);
     wnet_irq_restore(saved);
     wnet_release_di_reads(state, 0xFFFFFFFFu);
     wnet_answer_remotes(state);
@@ -703,6 +802,63 @@ void wnet_on_leave(struct rt_wnet_context* context) {
     /* Also when the shared game ended earlier and this console went on alone,
      * and even with a request IOS never answered: closing ends it. */
     if (wnet_msr() & RT_WNET_MSR_EE) wnet_close_network(context, state);
+}
+
+/* The game's other threads that could run now, up to one for a yes. With
+ * `give_up`, those are noted as always busy instead. */
+static int wnet_threads_have_work(struct rt_wnet_state* st, int give_up) {
+    uint32_t thread = *(const volatile uint32_t*)(uintptr_t)0x800000DCu; /* the SDK's list of threads */
+    uint32_t n, k;
+    for (n = 0u; n < 64u && wnet_in_ram(thread); ++n) {
+        const volatile uint32_t* const words = (const volatile uint32_t*)(uintptr_t)thread;
+        const uint32_t state = words[0x2C8u / 4u] >> 16;
+        const int ready = state == 1u && (int32_t)words[0x2CCu / 4u] <= 0; /* waits for the CPU, not suspended */
+        for (k = 0u; k < WNET_BUSY_THREADS && st->busy_threads[k] != thread; ++k) {
+        }
+        if (k < WNET_BUSY_THREADS) {
+            if (!ready) st->busy_threads[k] = 0u;
+        } else if (ready && thread != st->main_thread) {
+            if (!give_up) return 1;
+            for (k = 0u; k < WNET_BUSY_THREADS; ++k) {
+                if (st->busy_threads[k] != 0u) continue;
+                st->busy_threads[k] = thread;
+                break;
+            }
+        }
+        thread = words[0x2FCu / 4u];
+    }
+    return 0;
+}
+
+typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
+
+/* A game loads and unpacks on background threads, and its game thread sees
+ * the job done whenever this console got there: Wii Sports Resort started
+ * its random numbers ten updates apart. So at each update the background
+ * threads first finish what they can do; the reads they then wait for come
+ * back at an agreed update again. One of its start-up files takes over a
+ * second to unpack; a thread that is still busy after five seconds isn't
+ * waited for until it has slept. */
+static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    const uint32_t start = wnet_tb();
+    uint32_t last_tx = start;
+    if (st->poll_ioctlv == 0u) return; /* the wait could not let them run */
+    while (!st->stopped && wnet_threads_have_work(st, 0)) {
+        const uint32_t now = wnet_tb();
+        if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
+            (void)wnet_threads_have_work(st, 1);
+            return;
+        }
+        if ((uint32_t)(now - last_tx) >= c->ticks_per_frame * 4u && c->role != WNET_ROLE_WATCH) {
+            wnet_send_player_packet(c, st, 0, 0);
+            last_tx = now;
+        }
+        /* A short job ends within a few polls. For a longer one the poll
+         * itself would take most of the time: sleep to the next retrace. */
+        if ((uint32_t)(now - start) > WNET_TICKS_PER_SEC / 500u && c->retrace_queue != 0u && c->os_sleep_thread != 0u)
+            ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
+        wnet_poll_rx(c, st, 1);
+    }
 }
 
 static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* st) {
@@ -794,8 +950,12 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             st->cur_slot = *ready_slot;
             wnet_answer_remotes(st);
             wnet_notify_seats(c, st);
+            wnet_share_motion_modes(c, st);
             min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
-            if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(st, min_reads);
+            if (c->flags & RT_WNET_FLAG_DI_HOLD) {
+                wnet_release_di_reads(st, min_reads);
+                wnet_settle_threads(c, st);
+            }
         }
     }
     if (is_watch) {
@@ -814,7 +974,6 @@ static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
 
 /* Wait until the next retrace after the last update (or a frame's time when
  * the game has no retrace counter). */
-typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
 
 static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
     if (c->retrace_count_ptr != 0u && c->retrace_queue != 0u && c->os_sleep_thread != 0u &&
@@ -845,6 +1004,8 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
     struct rt_wnet_state* st = wnet_st(c);
     int32_t* out_err;
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
+        /* The game goes on asking for Motion Plus where netplay looks. */
+        if (st != 0 && st->stopped) wnet_share_motion_modes(c, st);
         return wnet_replay_kpad(chan, status, count, err, c != 0 ? c->kpad_takes_error : 0u);
     }
     out_err = c->kpad_takes_error ? err : 0;
@@ -904,8 +1065,13 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         if (out_err != 0) *out_err = -1;
         return 0;
     }
-    return wnet_input_to_kpad(&st->cur_slot.seats[chan], &st->prev_seats[chan], status, c->kpad_status_bytes,
-                              out_err);
+    {
+        const int32_t result = wnet_input_to_kpad(&st->cur_slot.seats[chan], &st->prev_seats[chan], status,
+                                                  c->kpad_status_bytes, out_err);
+        if (result > 0 && st->motion != 0)
+            wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan], status + st->motion->result_offset);
+        return result;
+    }
 }
 
 int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
@@ -1143,7 +1309,8 @@ static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st
  * Interrupts and threads that didn't read then keep the real clock. */
 static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
     struct rt_wnet_state* st = wnet_st(c);
-    uint32_t th, game, *reads, n = 0u, steps = 0u, msr;
+    struct wnet_pre_clock* clock;
+    uint32_t th, game, frame, steps = 0u, msr;
     uint64_t startup;
     if (wnet_clock_may_hand_over(wnet_msr())) wnet_release_stale_di(c, st);
     if (st == 0 || (c->flags & RT_WNET_FLAG_CLOCK) == 0u) return 0;
@@ -1166,10 +1333,11 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
      * below (another thread's update could change it in between). */
     msr = wnet_irq_off();
     game = st->main_thread;
-    reads = wnet_pre_clock_reads(st->pre_clock, th, !st->gate_started);
-    if (reads != 0) {
-        steps = *reads;
-        if (!st->gate_started || th != game) n = steps = ++*reads;
+    frame = st->cur_frame;
+    clock = wnet_thread_clock(st->pre_clock, th);
+    if (clock != 0) {
+        steps = clock->reads;
+        if (!st->gate_started || th != game) steps = wnet_clock_step(clock, st->gate_started ? frame : 0u);
     }
     wnet_irq_restore(msr);
     startup = wnet_pre_gate_time(steps, c->ticks_per_frame);
@@ -1181,14 +1349,15 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
         if (st->initialized && !st->in_wnet && th == game) {
             if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
             if (st->stopped) return 0;
-        } else if (n == 0u || !st->initialized) {
+            frame = st->cur_frame;
+        } else if (th == game || clock == 0 || !st->initialized) {
             return 0;
         }
         /* Another thread still steps once per read, so a thread that waits
          * on the clock while the game thread waits on it gets there. */
-        const uint64_t elapsed = wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+        const uint64_t elapsed = wnet_frame_time(frame, c->ticks_per_frame);
         *out = th == game ? wnet_game_time(startup, elapsed, c->ticks_per_frame) : startup + elapsed;
-    } else if (reads == 0) {
+    } else if (clock == 0) {
         return 0;
     } else {
         *out = startup;

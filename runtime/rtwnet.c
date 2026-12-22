@@ -13,6 +13,7 @@
 #define WNET_CH_ACC 0x04u
 #define WNET_CH_EXT 0x08u
 #define WNET_CH_MUSIC 0x10u
+#define WNET_CH_MOTION 0x20u
 
 #define WNET_FLOAT_ONE 0x3F800000u
 #define WNET_FLOAT_MINUS_ONE 0xBF800000u
@@ -127,6 +128,66 @@ uint32_t wnet_fixed_to_float_bits(int32_t q, uint32_t scale) {
         mant = (uint32_t)((q64 << (23 - b)) & 0x7FFFFFu);
     }
     return sign | (exp << 23) | mant;
+}
+
+/* q / 2^shift as float bits, exact for the 16-bit readings it is for. */
+static uint32_t wnet_shifted_to_float_bits(int32_t q, uint32_t shift) {
+    const uint32_t sign = q < 0 ? 0x80000000u : 0u;
+    uint32_t mant = (uint32_t)(q < 0 ? -q : q);
+    uint32_t exp = 127u + 23u - shift;
+    if (q == 0) return 0u;
+    while ((mant & 0x800000u) == 0u) {
+        mant <<= 1;
+        --exp;
+    }
+    return sign | (exp << 23) | (mant & 0x7FFFFFu);
+}
+
+/* The scales: a speed of 1.0 is a full turn a second and the sensor stops
+ * short of 6; angles are in turns; axes are at most 1.0. */
+static uint32_t wnet_motion_shift(uint32_t index) {
+    return index < WNET_MOTION_ANGLE ? 12u : index < WNET_MOTION_AXES ? 10u : 14u;
+}
+
+void wnet_kpad_to_motion(const uint8_t* rotation, struct wnet_motion* out) {
+    uint32_t i;
+    for (i = 0u; i < WNET_MOTION_VALUES; ++i)
+        out->value[i] = (int16_t)wnet_float_bits_to_fixed(wnet_be32(rotation + i * 4u),
+                                                          (int32_t)(1u << wnet_motion_shift(i)), -32767, 32767);
+}
+
+void wnet_motion_to_kpad(const struct wnet_motion* motion, uint8_t* rotation) {
+    const int16_t* const x = motion->value + WNET_MOTION_AXES;
+    const int16_t* const y = x + 3;
+    uint32_t i;
+    if (motion->mode == 0u) {
+        /* The library's own start: no turning, the axes straight. */
+        for (i = 0u; i < WNET_MOTION_KPAD_BYTES; i += 4u) wnet_put_be32(rotation + i, 0u);
+        for (i = 24u; i < WNET_MOTION_KPAD_BYTES; i += 16u) wnet_put_be32(rotation + i, WNET_FLOAT_ONE);
+        return;
+    }
+    for (i = 0u; i < WNET_MOTION_VALUES; ++i)
+        wnet_put_be32(rotation + i * 4u, wnet_shifted_to_float_bits(motion->value[i], wnet_motion_shift(i)));
+    for (i = 0u; i < 3u; ++i) {
+        const uint32_t a = i == 2u ? 0u : i + 1u;
+        const uint32_t b = i == 0u ? 2u : i - 1u;
+        const int32_t z = ((int32_t)x[a] * y[b] - (int32_t)x[b] * y[a]) >> 14;
+        wnet_put_be32(rotation + (WNET_MOTION_VALUES + i) * 4u, wnet_shifted_to_float_bits(z, 14u));
+    }
+}
+
+/* Calls, not copies of the code: readings are compared and copied in many
+ * places, and the in-game code has little room. */
+static __attribute__((noinline)) void wnet_copy_motion(struct wnet_motion* to, const struct wnet_motion* from) {
+    *to = *from;
+}
+
+static __attribute__((noinline)) int wnet_motion_equal(const struct wnet_motion* a, const struct wnet_motion* b) {
+    uint32_t i;
+    if (a->mode != b->mode) return 0;
+    for (i = 0u; i < WNET_MOTION_VALUES; ++i)
+        if (a->value[i] != b->value[i]) return 0;
+    return 1;
 }
 
 int16_t wnet_quantize_pos(uint32_t float_bits) {
@@ -290,6 +351,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
 }
 
 static uint8_t wnet_data_format_for(uint8_t dev_type, int8_t dpd_valid) {
+    if (wnet_is_motion_device(dev_type)) return WNET_FORMAT_MOTION;
     if (dev_type == WNET_DEV_FREESTYLE) return dpd_valid > 0 ? 5u : 4u;
     if (dev_type == WNET_DEV_CLASSIC) return dpd_valid > 0 ? 8u : 7u;
     return dpd_valid > 0 ? 2u : 1u;
@@ -522,16 +584,24 @@ int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_P
 
 static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev);
 
-static int wnet_seat_equal(const struct wnet_seat_input* a, const struct wnet_seat_input* b) {
-    return seat_diff_mask(a, b) == 0u;
+/* What differs in a seat's input and Motion Plus reading at `frame`, which is
+ * in the ring, from the ones given. */
+static __attribute__((noinline)) uint8_t wnet_seat_changes(const struct wnet_sync* s, uint32_t frame, uint32_t seat,
+                                                           const struct wnet_seat_input* prev,
+                                                           const struct wnet_motion* prev_motion) {
+    const struct wnet_motion* const motion = wnet_motion_row(s, frame);
+    const uint8_t mask = seat_diff_mask(&s->ring[frame & (WNET_RING_FRAMES - 1u)].seats[seat], prev);
+    return motion != 0 && !wnet_motion_equal(&motion[seat], prev_motion) ? mask | WNET_CH_MOTION : mask;
 }
 
 int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
                            const struct wnet_seat_input local_inputs[WNET_MAX_SEATS], uint32_t reads_completed) {
     struct wnet_frame_slot* sl;
     const struct wnet_frame_slot* prev_sl = 0;
+    struct wnet_motion* motion;
     uint32_t i;
     if (s == 0) return 0;
+    motion = wnet_motion_row(s, target_frame);
     if (target_frame > 0u) prev_sl = wnet_sync_get_slot(s, target_frame - 1u);
     sl = &s->ring[target_frame & (WNET_RING_FRAMES - 1u)];
     if (sl->frame != target_frame) {
@@ -543,6 +613,7 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
         sl->local_reads = 0u;
         sl->remote_reads = 0xFFFFFFFFu;
         for (k = 0u; k < WNET_MAX_SEATS; ++k) wnet_init_rest_seat(&sl->seats[k]);
+        if (motion != 0) wnet_zero(motion, sizeof(*motion) * WNET_MAX_SEATS);
     }
     sl->local_reads = reads_completed;
     sl->local_ready = 1u;
@@ -564,6 +635,7 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
             q.dpd_valid = prev_sl->seats[seat].dpd_valid;
         }
         sl->seats[seat] = q;
+        if (motion != 0) wnet_copy_motion(&motion[seat], &s->motion_local[i]);
         s->seat_recv[seat] = target_frame;
     }
     if (s->peer_count == 0u) {
@@ -614,8 +686,11 @@ int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int 
         const uint32_t mask = (s->map.role == WNET_ROLE_HOST && s->peer_count > 1u)
                                   ? wnet_total_mask(s)
                                   : wnet_local_mask(s);
+        const struct wnet_motion* const before = wnet_motion_row(s, target_frame - 1u);
         for (i = 0u; i < WNET_MAX_SEATS; ++i) {
-            if ((mask & (1u << i)) != 0u && !wnet_seat_equal(&cur->seats[i], &prev->seats[i])) return 1;
+            if ((mask & (1u << i)) != 0u &&
+                wnet_seat_changes(s, target_frame, i, &prev->seats[i], before != 0 ? before + i : 0) != 0u)
+                return 1;
         }
     }
     return 0;
@@ -640,7 +715,8 @@ static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wn
     return m;
 }
 
-static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c) {
+static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c,
+                                const struct wnet_motion* motion) {
     if (at >= cap) return cap + 1u;
     out[at++] = mask;
     if (mask & WNET_CH_MUSIC) {
@@ -690,13 +766,23 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
             out[at++] = c->r_trig;
         }
     }
+    if (mask & WNET_CH_MOTION) {
+        uint32_t i;
+        if (at + WNET_MOTION_WIRE_BYTES > cap) return cap + 1u;
+        out[at++] = motion->mode;
+        for (i = 0u; i < WNET_MOTION_VALUES; ++i, at += 2u) wnet_put_be16(out + at, (uint16_t)motion->value[i]);
+    }
     return at;
 }
 
-static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct wnet_seat_input* c) {
+/* `motion` is null for a game without Motion Plus: a packet with a reading
+ * then comes from a console that found more in the game than this one. */
+static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct wnet_seat_input* c,
+                                struct wnet_motion* motion) {
     uint8_t mask;
     if (at >= len) return len + 1u;
     mask = in[at++];
+    if ((mask & WNET_CH_MOTION) != 0u && motion == 0) return len + 1u;
     if (mask & WNET_CH_MUSIC) {
         if (at + 4u > len) return len + 1u;
         c->music = wnet_be32(in + at);
@@ -756,6 +842,12 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
             c->r_trig = in[at++];
         }
     }
+    if (mask & WNET_CH_MOTION) {
+        uint32_t i;
+        if (at + WNET_MOTION_WIRE_BYTES > len) return len + 1u;
+        motion->mode = in[at++];
+        for (i = 0u; i < WNET_MOTION_VALUES; ++i, at += 2u) motion->value[i] = (int16_t)wnet_be16(in + at);
+    }
     return at;
 }
 
@@ -775,8 +867,11 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
     uint8_t pkt_flags = 0u;
     size_t at = 16u;
     struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
+    struct wnet_motion prev_motion[WNET_MAX_SEATS];
     uint32_t prev_reads = 0u;
     int contiguous;
+
+    wnet_zero(prev_motion, sizeof(prev_motion));
 
     selected = seat_mask & wnet_total_mask(s);
     avail = WNET_NO_FRAME;
@@ -847,7 +942,10 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
                                      : (ref->local_ready != 0u));
         if (ref_ok) {
             prev_reads = wnet_encode_reads(ref, all_reads);
-            for (i = 0u; i < sel_count; ++i) prev_seats[i] = ref->seats[sel[i]];
+            for (i = 0u; i < sel_count; ++i) {
+                prev_seats[i] = ref->seats[sel[i]];
+                if (s->motion != 0) wnet_copy_motion(&prev_motion[i], &wnet_motion_row(s, base - 1u)[sel[i]]);
+            }
         } else {
             if (is_watch) return 0u;
             for (i = 0u; i < sel_count; ++i) wnet_init_rest_seat(&prev_seats[i]);
@@ -863,9 +961,11 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
     f = 0u;
     while (f < count) {
         const struct wnet_frame_slot* sl = wnet_sync_get_slot(s, base + f);
+        const struct wnet_motion* const motion = wnet_motion_row(s, base + f);
         const size_t frame_at = at; /* where this frame's bytes start */
         int full = 0;
         uint32_t changed_seats = 0u;
+        uint8_t changes[WNET_MAX_SEATS];
         uint32_t cur_reads;
         int reads_changed;
         if (sl == 0 || sl->local_ready == 0u || (is_watch && sl->remote_ready == 0u)) {
@@ -875,7 +975,8 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
         cur_reads = wnet_encode_reads(sl, all_reads);
         reads_changed = cur_reads != prev_reads;
         for (i = 0u; i < sel_count; ++i) {
-            if (!wnet_seat_equal(&sl->seats[sel[i]], &prev_seats[i])) changed_seats |= 1u << i;
+            changes[i] = wnet_seat_changes(s, base + f, sel[i], &prev_seats[i], &prev_motion[i]);
+            if (changes[i] != 0u) changed_seats |= 1u << i;
         }
 
         if (!is_watch && (s->flags & WNET_FLAG_LOW_BW) != 0u && changed_seats == 0u && !reads_changed) {
@@ -886,7 +987,7 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
                 if (nx == 0 || nx->local_ready == 0u) break;
                 if (wnet_encode_reads(nx, all_reads) != prev_reads) break;
                 for (i = 0u; i < sel_count; ++i) {
-                    if (!wnet_seat_equal(&nx->seats[sel[i]], &prev_seats[i])) diff = 1u;
+                    diff |= wnet_seat_changes(s, base + f + run, sel[i], &prev_seats[i], &prev_motion[i]);
                 }
                 if (diff) break;
                 ++run;
@@ -907,13 +1008,13 @@ static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint3
             for (i = 0u; i < sel_count; ++i) {
                 if ((changed_seats & (1u << i)) != 0u) {
                     const struct wnet_seat_input* c = &sl->seats[sel[i]];
-                    const uint8_t m = seat_diff_mask(c, &prev_seats[i]);
-                    at = encode_seat_delta(out, at, cap, m, c);
+                    at = encode_seat_delta(out, at, cap, changes[i], c, motion != 0 ? motion + sel[i] : 0);
                     if (at > cap) {
                         full = 1;
                         break;
                     }
                     prev_seats[i] = *c;
+                    if (motion != 0) wnet_copy_motion(&prev_motion[i], &motion[sel[i]]);
                 }
             }
             if (full) {
@@ -954,8 +1055,9 @@ size_t wnet_encode_packet_peer(struct wnet_sync* s, uint32_t peer_index, uint8_t
  * local input rewriting them would erase. */
 static void wnet_store_remote_frame(struct wnet_sync* s, uint32_t peer_index, struct wnet_peer* peer,
                                     uint32_t frame, uint32_t reads, const struct wnet_seat_input* seats,
-                                    const uint8_t* sel, uint32_t sel_count) {
+                                    const struct wnet_motion* motion, const uint8_t* sel, uint32_t sel_count) {
     struct wnet_frame_slot* sl;
+    struct wnet_motion* const row = wnet_motion_row(s, frame);
     uint32_t i;
     if (peer->recv_frame != WNET_NO_FRAME && frame <= peer->recv_frame) return;
     sl = &s->ring[frame & (WNET_RING_FRAMES - 1u)];
@@ -965,10 +1067,14 @@ static void wnet_store_remote_frame(struct wnet_sync* s, uint32_t peer_index, st
         sl->remote_ready = 0u;
         sl->local_reads = 0u;
         sl->remote_reads = 0xFFFFFFFFu;
+        if (row != 0) wnet_zero(row, sizeof(*row) * WNET_MAX_SEATS);
     }
     sl->peer_reads[peer_index] = reads;
     sl->remote_reads = wnet_agreed_reads(sl->remote_reads, reads);
-    for (i = 0u; i < sel_count; ++i) sl->seats[sel[i]] = seats[i];
+    for (i = 0u; i < sel_count; ++i) {
+        sl->seats[sel[i]] = seats[i];
+        if (row != 0) wnet_copy_motion(&row[sel[i]], &motion[i]);
+    }
     if (s->map.role == WNET_ROLE_WATCH) {
         sl->local_ready = 1u;
         sl->local_reads = reads;
@@ -981,6 +1087,7 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
     uint8_t pkt_flags, count, sel[WNET_MAX_SEATS];
     size_t at = 16u;
     struct wnet_seat_input cur_seats[WNET_MAX_SEATS];
+    struct wnet_motion cur_motion[WNET_MAX_SEATS];
     uint32_t cur_reads = 0u;
     struct wnet_peer* peer;
 
@@ -1044,6 +1151,7 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
         if (peer_index == 0u) s->peer_ack_frame = ack_frame;
     }
 
+    wnet_zero(cur_motion, sizeof(cur_motion));
     /* Establish reference baseline from (base - 1). */
     if (base > 0u) {
         const struct wnet_frame_slot* ref = wnet_sync_get_slot(s, base - 1u);
@@ -1054,7 +1162,10 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
             for (i = 0u; i < sel_count; ++i) wnet_init_rest_seat(&cur_seats[i]);
         } else {
             cur_reads = ref->peer_reads[peer_index];
-            for (i = 0u; i < sel_count; ++i) cur_seats[i] = ref->seats[sel[i]];
+            for (i = 0u; i < sel_count; ++i) {
+                cur_seats[i] = ref->seats[sel[i]];
+                if (s->motion != 0) wnet_copy_motion(&cur_motion[i], &wnet_motion_row(s, base - 1u)[sel[i]]);
+            }
         }
     } else {
         for (i = 0u; i < sel_count; ++i) wnet_init_rest_seat(&cur_seats[i]);
@@ -1071,7 +1182,8 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
             if (f + run > count) return 0;
             if (apply) {
                 for (r = 0u; r < run; ++r)
-                    wnet_store_remote_frame(s, peer_index, peer, base + f + r, cur_reads, cur_seats, sel, sel_count);
+                    wnet_store_remote_frame(s, peer_index, peer, base + f + r, cur_reads, cur_seats, cur_motion, sel,
+                                            sel_count);
             }
             f += run;
         } else {
@@ -1082,12 +1194,12 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
             }
             for (i = 0u; i < sel_count; ++i) {
                 if ((hdr & (1u << i)) != 0u) {
-                    at = decode_seat_delta(in, at, len, &cur_seats[i]);
+                    at = decode_seat_delta(in, at, len, &cur_seats[i], s->motion != 0 ? &cur_motion[i] : 0);
                     if (at > len) return 0;
                 }
             }
             if (apply)
-                wnet_store_remote_frame(s, peer_index, peer, base + f, cur_reads, cur_seats, sel, sel_count);
+                wnet_store_remote_frame(s, peer_index, peer, base + f, cur_reads, cur_seats, cur_motion, sel, sel_count);
             ++f;
         }
     }

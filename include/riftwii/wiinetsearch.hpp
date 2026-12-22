@@ -19,6 +19,7 @@ struct WiinetGameSymbols {
     std::uint32_t os_sleep_thread = 0;     // set with the two above
     std::uint32_t rng_seed = 0;
     std::uint32_t sc_find_byte_array = 0;
+    std::uint32_t small_data_base = 0;     // what r13 holds, 0 when not found
 };
 
 // Finds OSGetTick, __OSGetSystemTime, OSGetTime, VI's sdata retraceCount

@@ -126,6 +126,27 @@ struct wnet_seat_input {
     uint32_t music;     /* Seat zero: tempo, beat and accent, high to low. */
 };
 
+/* A Wii Motion Plus reading for one seat on one frame, kept beside the seat
+ * inputs only for a game that uses one (wnet_sync.motion): the turning speed
+ * and the turned angle, then where the Remote's X and Y axes point. Z follows
+ * from those two. `mode` is the Motion Plus mode the Remote is in (WPAD's:
+ * 0 off, 4 on, 5 and 7 with a Nunchuk or Classic Controller behind it). */
+#define WNET_MOTION_SPEED 0u
+#define WNET_MOTION_ANGLE 3u
+#define WNET_MOTION_AXES 6u
+#define WNET_MOTION_VALUES 12u
+struct wnet_motion {
+    int16_t value[WNET_MOTION_VALUES];
+    uint8_t mode;
+    uint8_t pad[3]; /* whole words */
+} __attribute__((aligned(4)));
+#define WNET_MOTION_KPAD_BYTES 60u /* speed, angle, three axes: 15 floats */
+#define WNET_MOTION_WIRE_BYTES (1u + WNET_MOTION_VALUES * 2u)
+#define WNET_FORMAT_MOTION 16u     /* WPAD's data format with Motion Plus on */
+
+/* Any Motion Plus device WPAD reports: alone, or with an extension. */
+static inline int wnet_is_motion_device(uint8_t dev_type) { return dev_type >= 5u && dev_type <= 7u; }
+
 struct wnet_seat_map {
     uint8_t role;         /* WNET_ROLE_HOST or WNET_ROLE_GUEST */
     uint8_t total_players;/* 2..4 */
@@ -240,6 +261,12 @@ struct wnet_sync {
     uint32_t seat_recv[WNET_MAX_SEATS];
     struct wnet_peer peers[WNET_MAX_PEERS];
 
+    /* Motion Plus: WNET_RING_FRAMES rows of WNET_MAX_SEATS readings, beside
+     * the ring, and this console's own newest readings by local Remote. Both
+     * null for a game without one. */
+    struct wnet_motion* motion;
+    struct wnet_motion* motion_local;
+
     struct wnet_seat_input prev_decoded_tx; /* cache not used for packets; ring stores exact history */
     struct wnet_frame_slot ring[WNET_RING_FRAMES];
 };
@@ -276,6 +303,14 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
                         int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err);
+
+/* A reading from and to the KPAD status's rotation (WNET_MOTION_KPAD_BYTES). */
+void wnet_kpad_to_motion(const uint8_t* rotation, struct wnet_motion* out);
+void wnet_motion_to_kpad(const struct wnet_motion* motion, uint8_t* rotation);
+/* A frame's readings by seat, or null without Motion Plus. */
+static inline struct wnet_motion* wnet_motion_row(const struct wnet_sync* s, uint32_t frame) {
+    return s->motion != 0 ? s->motion + (frame & (WNET_RING_FRAMES - 1u)) * WNET_MAX_SEATS : 0;
+}
 
 /* Sync ring and packet encoding/decoding. */
 void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32_t delay,

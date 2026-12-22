@@ -8,7 +8,7 @@ _wnet_blob_start:
 /* Only the loader reads the header, from its original copy. The game uses
  * the same bytes for the context after the blob has been installed. */
 wnet_context_data:
-    .long 0x52574E54, 5, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long 0x52574E54, 6, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
     .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
     .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
     .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
@@ -28,6 +28,7 @@ wnet_context_data:
     .long wnet_hook_leave - _wnet_blob_start, wnet_replay_leave - _wnet_blob_start, wnet_continue_leave - _wnet_blob_start
     .long wnet_hook_scene - _wnet_blob_start, wnet_replay_scene - _wnet_blob_start, wnet_continue_scene - _wnet_blob_start
     .long wnet_hook_info - _wnet_blob_start, wnet_replay_info - _wnet_blob_start, wnet_continue_info - _wnet_blob_start
+    .long wnet_hook_motion - _wnet_blob_start, wnet_replay_motion - _wnet_blob_start, wnet_continue_motion - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
@@ -84,6 +85,7 @@ wnet_hook_\name:
     WNET_FORWARD spkenabled, speaker_enabled
     WNET_FORWARD unified, unified
     WNET_FORWARD info, info
+    WNET_FORWARD motion, motion_mode
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -367,6 +369,7 @@ wnet_hook_beat:
     WNET_REPLAY leave
     WNET_REPLAY scene
     WNET_REPLAY info
+    WNET_REPLAY motion
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

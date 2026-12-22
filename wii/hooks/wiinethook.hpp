@@ -11,6 +11,7 @@
 #include "riftwii/netplaypacks.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/fst.hpp"
+#include "riftwii/motionplus.hpp"
 #include "riftwii/patch.hpp"
 
 #include "portmap.hpp"
@@ -68,6 +69,7 @@ struct WiinetHook {
     bool active = false;
     std::uint32_t kpad_read = 0;
     std::uint32_t kpad_status_bytes = 0;
+    MotionPlusSites motion_plus;  // found() for a game that uses a Wii Motion Plus
     bool kpad_takes_error = false;
     std::uint32_t wpad_probe = 0;
     std::uint32_t kpad_unified = 0;
@@ -127,7 +129,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 19;
+constexpr std::uint32_t kWiinetVeneerCount = 20;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

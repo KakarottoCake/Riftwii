@@ -98,6 +98,7 @@
 #include "netmiis.hpp"
 #include "netsavepack.hpp"
 #include "riftwii/miidb.hpp"
+#include "riftwii/motionplus.hpp"
 #include "riftwii/netplaysave.hpp"
 #include "channel.hpp"
 #include "loadersettings.hpp"
@@ -812,6 +813,18 @@ void apply_shared_miis(const std::vector<MemoryRegion>& loaded) {
     }
     if (places != 0) logf("Netplay Miis: the game reads the host's Miis (%u place(s) patched)\n", places);
     else logf("Netplay Miis: the game's program names no Mii file, so it has none to share\n");
+}
+
+// Wii netplay: a console that never showed the Motion Plus video would
+// leave the shared game for it (Wii Sports Resort), and the others wait.
+void apply_motion_plus_video_seen(const std::vector<MemoryRegion>& loaded) {
+    for (const MemoryRegion& r : loaded) {
+        std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
+        if (patch_motion_plus_video_seen(bytes, r.length) == 0) continue;
+        DCFlushRange(bytes, r.length);
+        ICInvalidateRange(bytes, r.length);
+        logf("Wii netplay: the game takes the Motion Plus video as seen on every console\n");
+    }
 }
 
 // A resident SD reader/writer must keep using an IOS under which this card
@@ -4405,7 +4418,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     // The menu's extras, over the game as loaded and patched.
     apply_video(loaded, card.fd < 0, language);  // not while the runtime's card handle is open
-    if (g_netplay_miis) apply_shared_miis(loaded);
+    if (g_netplay_miis) {
+        apply_shared_miis(loaded);
+        apply_motion_plus_video_seen(loaded);
+    }
     bool codes_first = false;  // run the codes once before the game starts
     if (!g_extras.cheat_gct.empty() || g_extras.wiird_debugger) {
         std::string why;
