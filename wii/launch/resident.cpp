@@ -15,11 +15,10 @@
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_rt_rvz_rel.h"
-#include "riftwii_rt_rvz_zst.h"
-#include "riftwii_rt_zst.h"
 #include "zstd.h"
 #include "rt_hook.h"
 #include "rtfs.h"
+#include "stash.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -154,10 +153,14 @@ bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, s
 bool install_resident(const DolHeader& dol, const ResidentOptions& options, ResidentInstall& out,
                       std::string& error, const FileDeviceConfirmation& confirm_file_device) {
     const bool rvz = options.rvz.enabled;
-    // The blob is embedded zstd-compressed (Makefile.runtime).
+    // The blob is in the start-up stash, zstd-compressed (Makefile.runtime).
+    const stash::LaunchBlob packed = stash::GetLaunchBlob(rvz ? "rt_rvz.zst" : "rt.zst");
+    if (packed.size == 0) {
+        error = stash::kNoLaunchBlob;
+        return false;
+    }
     std::vector<std::uint8_t> blob_bytes;
-    if (!unpack_blob(rvz ? riftwii_rt_rvz_zst : riftwii_rt_zst, rvz ? riftwii_rt_rvz_zst_size : riftwii_rt_zst_size,
-                     blob_bytes, error)) {
+    if (!unpack_blob(packed.data, packed.size, blob_bytes, error)) {
         return false;
     }
     ResidentBlob blob;

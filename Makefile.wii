@@ -242,7 +242,7 @@ BINFILES	:=	$(filter-out disc_case3d.png,$(BINFILES))
 # (riftwii_gc*) are the gamecube plugin's (plugins/gamecube/gcblobs.S),
 # and the pad builds (riftwii_pad*) the pads plugin's (plugins/pads), not
 # the DOL's; the DOL keeps the pad builds' sizes (riftwii_pad_sizes.h).
-BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bin riftwii_wnet.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
+BINFILES	+=	riftwii_rt_rvz.rel riftwii_fault.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
 # the heap's after the start. The GPL's text and the credits (credits.cpp),
@@ -250,6 +250,10 @@ BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bi
 # (wii/lang/*.po), zstd-compressed: the English lines once (msgids.zst),
 # then each language's translated lines alone (<lang>.str.zst), as
 # tools/split_po.py splits them. All menu fonts are external files.
+# Then code only a launch reads (stash::GetLaunchBlob), under its file's name
+# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs and
+# the screenshots.
+export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
 export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
 					disc_case.zst $(PROJECT_ROOT)/wii/assets/disc_case3d.png \
 					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
@@ -367,14 +371,14 @@ PLUGIN_FILES = $(wildcard $(PROJECT_ROOT)/build-plugins/plugins/*.rwp)
 PACK		?=	1
 UNPACKED	:=	$(CURDIR)/riftwii-unpacked.dol
 DOLPACK_STUB	:=	$(PROJECT_ROOT)/build-runtime/dolpack.bin
-$(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(PROJECT_ROOT)/tools/dol_stash.py $(PROJECT_ROOT)/tools/make_plugin.py \
+$(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(LAUNCHBLOBS) $(PROJECT_ROOT)/tools/dol_stash.py $(PROJECT_ROOT)/tools/make_plugin.py \
 		$(PROJECT_ROOT)/tools/check_mem1_line.py \
 		$(PROJECT_ROOT)/tools/pack_dol.py $(DOLPACK_STUB)
 	@echo output ... $(notdir $@)
 	@$(PYTHON) $(PROJECT_ROOT)/tools/check_mem1_line.py $<
 	@elf2dol $< "$(UNPACKED)"
 	@$(PYTHON) $(PROJECT_ROOT)/tools/dol_stash.py "$(UNPACKED)" --version "$(RIFTWII_VERSION)" --limit $(STASH_LIMIT) \
-		--elf "$<" $(foreach f,$(STASHFILES),$(notdir $(f))=$(f))
+		--elf "$<" $(foreach f,$(STASHFILES),$(notdir $(f))=$(f)) $(foreach f,$(LAUNCHBLOBS),$(patsubst riftwii_%,%,$(notdir $(f)))=$(f))
 	@$(PYTHON) $(PROJECT_ROOT)/tools/make_plugin.py check --dol "$(UNPACKED)" --stamp "$(RIFTWII_BUILD_STAMP)" \
 		--version "$(RIFTWII_VERSION)" $(PLUGIN_FILES)
 ifeq ($(PACK),0)
@@ -496,11 +500,6 @@ builtinpads.zst : $(PROJECT_ROOT)/tools/make_builtin_pads.py $(PROJECT_ROOT)/src
 
 # The RVZ runtime blob's relocations (tools/rtreloc.py).
 %.rel.o %_rel.h : %.rel
-	@echo $(notdir $<)
-	$(bin2o)
-
-# The runtime blobs, zstd-compressed by Makefile.runtime.
-%.zst.o %_zst.h : %.zst
 	@echo $(notdir $<)
 	$(bin2o)
 

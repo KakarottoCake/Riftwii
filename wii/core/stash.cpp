@@ -92,6 +92,12 @@ bool Find(const char* name, const u8*& data, u32& size) {
     return riftwii::stash_find(image(), name, data, size);
 }
 
+LaunchBlob GetLaunchBlob(const char* name) {
+    LaunchBlob blob;
+    if (!Find(name, blob.data, blob.size)) return {};
+    return blob;
+}
+
 bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     text.clear();
     if (no_memory != nullptr) *no_memory = false;

@@ -187,7 +187,7 @@ if(BUILD_TESTING)
     endforeach()
     add_executable(wlogblob_tests tests/wlogblob_tests.cpp wii/hooks/wpadhook.cpp
         $<TARGET_OBJECTS:wlog_full_host> $<TARGET_OBJECTS:wlog_trace_host> $<TARGET_OBJECTS:wlog_translate_host>)
-    target_include_directories(wlogblob_tests PRIVATE tests/wlog_mock tests/wii_mock wii/hooks wii/core wii/controllers)
+    target_include_directories(wlogblob_tests PRIVATE tests/wlog_mock tests/wii_mock tests/stash_mock wii/hooks wii/core wii/controllers)
     target_link_libraries(wlogblob_tests PRIVATE riftwii)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(wlogblob_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -419,15 +419,14 @@ if(BUILD_TESTING)
     add_test(NAME gcrealcard_nomem1 COMMAND gcrealcard_io_tests no-mem1)
     # Exercise the menu's real budget calculation without requiring a Wii
     # build. These headers stand in for bin2o's generated blob declarations.
-    set(memorybudget_blobs riftwii_fault_bin riftwii_pad_sizes riftwii_rt_rvz_zst
-        riftwii_rt_zst riftwii_shot_bin riftwii_vsd_bin)
+    set(memorybudget_blobs riftwii_fault_bin riftwii_pad_sizes riftwii_vsd_bin)
     foreach(blob IN LISTS memorybudget_blobs)
         file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/memorybudget_mock/${blob}.h"
             CONTENT "#include \"memorybudget_blobs.hpp\"\n")
     endforeach()
     add_executable(memorybudget_tests tests/memorybudget_tests.cpp wii/menu/memorybudget.cpp)
     target_include_directories(memorybudget_tests PRIVATE
-        "${CMAKE_CURRENT_BINARY_DIR}/memorybudget_mock" tests/memorybudget_mock
+        "${CMAKE_CURRENT_BINARY_DIR}/memorybudget_mock" tests/memorybudget_mock tests/stash_mock
         wii/menu wii/core wii/controllers wii/launch wii/storage wii/online
         runtime/resident runtime/pad runtime/shot runtime/fault runtime/vsd vendor-zstd)
     target_link_libraries(memorybudget_tests PRIVATE riftwii)
