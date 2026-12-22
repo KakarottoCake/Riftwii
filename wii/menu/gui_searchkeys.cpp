@@ -162,7 +162,9 @@ void GuiSearchKeys::Build(const std::string& titleText, const std::string& noteT
             keys.push_back({tr("Space"), ' ', Key::Act::Space, 4, kKeyLeft, wide, nullptr});
             keys.push_back({tr("Clear"), 0, Key::Act::Clear, 4, kKeyLeft + 4 * kKeyPitch, mid, nullptr});
             keys.push_back({tr("Cancel"), 0, Key::Act::Cancel, 4, kKeyLeft + 6 * kKeyPitch, mid, nullptr});
-            keys.push_back({tr("Search"), 0, Key::Act::Search, 4, kKeyLeft + 8 * kKeyPitch, mid, nullptr});
+            // A plugin's own text (a netplay room's code or address) is no search.
+            const bool search = titleText != tr("Type here");
+            keys.push_back({search ? tr("Search") : tr("OK"), 0, Key::Act::Search, 4, kKeyLeft + 8 * kKeyPitch, mid, nullptr});
         }
     }
     for (Key& k : keys) {

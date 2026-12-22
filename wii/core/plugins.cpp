@@ -417,6 +417,7 @@ static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* da
 static PortMap lobby_mapping;
 
 static uint32_t OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    if (pluginhost::TestNetplayMenu()) return 0;
     const uint32_t ticket = port_claims.mapping_opened(port);
     if (ticket == 0) return 0;
     in_addr local{}, mask{}, gateway{};
@@ -657,10 +658,11 @@ const rwp_host kHost = {
     OpenMapping,
     CloseMapping,
     []() { return static_cast<uint32_t>(ticks_to_millisecs(gettime())); },
+    pluginhost::NetResolve,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 76 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 77 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 

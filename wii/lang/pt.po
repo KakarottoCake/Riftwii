@@ -6309,6 +6309,24 @@ msgstr "Pública"
 msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
 msgstr "Pública coloca sua sala em riftwii.com/rooms e qualquer pessoa pode entrar. Não listada limita a amigos que tenham o código."
 
+msgid "Friends join with this code."
+msgstr "Seus amigos entram com este código."
+
+msgid "A room code has 8 letters and numbers, like KART-42QX."
+msgstr "Um código de sala tem 8 letras e números, como KART-42QX."
+
+msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
+msgstr "Não foi possível conectar diretamente ao anfitrião. Tente entrar com o endereço dele, mostrado na sala. Talvez ele precise antes configurar o jogo pela internet."
+
+msgid "That code is for a LAN play room, not a netplay room."
+msgstr "Esse código é de uma sala de jogo em LAN, não de uma sala de netplay."
+
+msgid "The meeting server could not open a room (error {1})."
+msgstr "O servidor de encontro não conseguiu abrir uma sala (erro {1})."
+
+msgid "The room is closed: its host left or started the game. Ask the host for a new room."
+msgstr "A sala está fechada: o anfitrião saiu ou começou o jogo. Peça uma nova sala a ele."
+
 msgid "A friend could not connect directly."
 msgstr "Um amigo não conseguiu se conectar diretamente."
 
@@ -6477,9 +6495,6 @@ msgstr "Não foi possível apagar netplay.txt. Verifique o cartão SD."
 msgid "Allow watchers"
 msgstr "Permitir público"
 
-msgid "Coming soon"
-msgstr "Em breve"
-
 msgid "Connect"
 msgstr "Conectar"
 
@@ -6560,9 +6575,6 @@ msgstr "Curto"
 
 msgid "Room code"
 msgstr "Código da sala"
-
-msgid "Room codes need RiftWii's meeting service; use the host address for now."
-msgstr "Os códigos precisam do serviço de encontros do RiftWii; por enquanto use o endereço do anfitrião."
 
 msgid "Same game / Same mods"
 msgstr "Mesmo jogo e mods"

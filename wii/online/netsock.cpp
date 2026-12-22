@@ -749,7 +749,7 @@ bool ParseServerFolder(const std::string& name, NetServer& out) {
     return true;
 }
 
-bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error) {
+bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool can_stop) {
     const char* text = address.c_str();
     std::uint32_t dotted = 0;
     if (read_ipv4(text, dotted) && *text == '\0') {
@@ -772,7 +772,11 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
                                            ? PublicLookup::NotAsked
                                            : resolve_through_public_dns(address, found, public_all_silent);
     bool resolved = public_lookup == PublicLookup::Found;
-    if (!resolved && !cancelled()) {
+    if (!resolved && !cancelled() && can_stop) {
+        in_addr local{}, mask{}, router{};
+        if (if_configex(&local, &mask, &router, true, 1) >= 0 && router.s_addr != 0)
+            resolved = ask_dns_server(ntohl(router.s_addr), address, next_dns_id(), found) == DnsReply::Address;
+    } else if (!resolved && !cancelled()) {
         hostent* host = net_gethostbyname(address.c_str());
         if (host != nullptr && host->h_addr_list != nullptr && host->h_addr_list[0] != nullptr) {
             std::uint32_t ip;
@@ -794,8 +798,10 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     error = "cannot find the address of " + address;
     // None of the public servers answered (or they were skipped): if they
     // did earlier on this connection, the connection may be gone. They are
-    // asked once more unless every one of them was just asked.
-    if (public_lookup == PublicLookup::NoAnswer) check_connection(public_all_silent);
+    // asked once more unless every one of them was just asked. Not for a
+    // plugin's look-up: its room's sockets are open, and the home network
+    // they use can be up without the internet.
+    if (public_lookup == PublicLookup::NoAnswer && !can_stop) check_connection(public_all_silent);
     return false;
 }
 

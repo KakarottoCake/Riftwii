@@ -8,6 +8,7 @@
 #include "progress.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgpconfig.hpp"
+#include "riftwii/meet.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <fat.h>
@@ -60,23 +61,35 @@ std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
 bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::string& error) {
     std::string role, address, port, extra;
     words.next(role);
-    error = "Use room host [port] or room join IP:port [port].";
+    error = "Use room host [code] [port] or room join IP:port|code [port].";
     rwp_netplay_request request{};
     if (role == "join" || role == "watch") {
-        if (!words.next(address) || address.find_first_not_of("0123456789.:") != std::string::npos) return false;
-        unsigned octets[4], remote;
-        char trailing;
-        if (std::sscanf(address.c_str(), "%3u.%3u.%3u.%3u:%5u%c", &octets[0], &octets[1],
-                        &octets[2], &octets[3], &remote, &trailing) != 5) return false;
-        for (unsigned octet : octets) {
-            if (octet > 255) return false;
-            request.host_ip = (request.host_ip << 8) | octet;
+        request.joining = 1;
+        meet::Code code;
+        if (!words.next(address)) return false;
+        if (meet::parse_room_code(address, code)) {
+            std::snprintf(request.code, sizeof(request.code), "%s", meet::format_room_code(code).c_str());
+        } else {
+            if (address.find_first_not_of("0123456789.:") != std::string::npos) return false;
+            unsigned octets[4], remote;
+            char trailing;
+            if (std::sscanf(address.c_str(), "%3u.%3u.%3u.%3u:%5u%c", &octets[0], &octets[1],
+                            &octets[2], &octets[3], &remote, &trailing) != 5) return false;
+            for (unsigned octet : octets) {
+                if (octet > 255) return false;
+                request.host_ip = (request.host_ip << 8) | octet;
+            }
+            if (!request.host_ip || !remote || remote > 65535) return false;
+            request.host_port = remote;
         }
-        if (!request.host_ip || !remote || remote > 65535) return false;
-        request.host_port = remote;
     } else if (role != "host") return false;
     request.local_port = role == "host" ? 53790 : 53791;
-    if (words.next(port)) {
+    bool more = words.next(port);
+    if (more && role == "host" && port == "code") {
+        std::strcpy(request.code, "code");
+        more = words.next(port);
+    }
+    if (more) {
         if (port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos || words.next(extra)) return false;
         const int number = std::atoi(port.c_str());
         if (number < 1 || number > 65535) return false;
@@ -100,7 +113,12 @@ bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::st
     std::strcpy(request.nickname, role.c_str());
     std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
     std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+    // Test cards keep `online = off` so a script in the menu can't send
+    // anything. This command asks for the network by name, for itself.
+    const bool online = Settings().online;
+    Settings().online = true;
     const int result = plugin::Launch("netplay", &request, sizeof(request), error);
+    Settings().online = online;
     plugin::ShutdownAll("the autorun room closed");
     if (result != RWP_LAUNCH_DONE || !request.start) {
         if (error.empty()) error = "The room did not start the game.";

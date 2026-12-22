@@ -29,6 +29,8 @@ typedef struct rwp_netplay_request {
     uint16_t local_port;
     uint16_t host_port;
     uint32_t host_ip;
+    uint8_t joining;
+    char code[10]; /* a guest's room code; for a host, anything asks for one */
     void (*pause_frame)(void);
 #endif
 } rwp_netplay_request;

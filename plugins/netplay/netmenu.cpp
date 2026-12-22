@@ -45,10 +45,10 @@ private:
     std::vector<std::string> labels;
     std::vector<Target> targets;
     unsigned focus = 0;
-    bool use_code = false;
+    bool use_code = true;
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
-    char code[7]{}, ip[16]{}, port[6]{};
+    char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
 
     rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
         commands.emplace_back();
@@ -106,7 +106,7 @@ private:
     void port_guide();
     void frame(uint32_t now);
     void act(Action action, uint32_t now);
-    void connect();
+    void connect(uint32_t now);
     Action input(const rwp_input& keys);
 };
 
@@ -134,12 +134,18 @@ void Screen::join(uint32_t now) {
     button(Code, left, 87, half, 46, tr("Room code"), use_code);
     button(Address, left + half + 10, 87, half, 46, tr("Host address"), !use_code);
     if (use_code) {
-        const int cell = width / 6;
+        // As typed, without the dash and spaces.
+        std::string typed;
+        for (const char* at = code; *at; ++at) {
+            if (*at != '-' && *at != ' ') typed += *at >= 'a' && *at <= 'z' ? static_cast<char>(*at - 32) : *at;
+        }
+        constexpr int cells = meet::kCodeLen;
+        const int cell = width / cells;
         targets.push_back({EditCode, left, 145, width, 51});
-        for (int index = 0; index < 6; ++index) {
+        for (int index = 0; index < cells; ++index) {
             const int x = left + cell * index;
             draw(RWP_DRAW_CARD, x + 3, 145, cell - 6, 51).flags = focus == 2 ? RWP_LIT : 0;
-            text(x, 155, cell, index < static_cast<int>(std::strlen(code)) ? std::string(1, code[index]) : "-", 24);
+            text(x, 155, cell, index < static_cast<int>(typed.size()) ? std::string(1, typed[index]) : "-", 24);
         }
     } else {
         button(EditIp, left, 145, width - 148, 51, ip[0] ? ip : tr("Type the host's address"));
@@ -174,9 +180,22 @@ void Screen::room(uint32_t now) {
     const int right = left + column + 10;
     const int side = width - column - 10;
     draw(RWP_DRAW_CARD, left, 82, column, 78);
-    text(left + 8, 94, column - 16, title, 20);
-    text(left + 8, 126, column - 16, std::string(tr("Room code")) + ": " +
-         (session.published.empty() ? tr("Coming soon") : session.published), 16, RWP_COLOR_INK_SOFT);
+    if (session.hosting) {
+        bool is_code;
+        const std::string code_text = session.code_text(is_code);
+        if (is_code) {
+            text(left + 8, 87, column - 16, title, 17);
+            text(left + 8, 111, column - 16, std::string(tr("Room code")) + ": " + code_text, 20, RWP_COLOR_ACCENT);
+            text(left + 8, 139, column - 16, session.codes.missed_friend(now)
+                     ? tr("A friend could not connect directly.") : tr("Friends join with this code."),
+                 14, RWP_COLOR_INK_SOFT);
+        } else {
+            text(left + 8, 87, column - 16, title, 17);
+            text(left + 8, 114, column - 16, code_text, 15, RWP_COLOR_INK_SOFT, 2);
+        }
+    } else {
+        text(left + 8, 109, column - 16, title, 20);
+    }
     draw(RWP_DRAW_CARD, right, 82, side, 78);
     const bool busy = host().background_running();
     const bool internet = session.hosting && !busy && session.external[0];
@@ -384,17 +403,16 @@ Action Screen::input(const rwp_input& keys) {
     return hit && (keys.pressed & RWP_KEY_A) ? targets[focus].action : None;
 }
 
-void Screen::connect() {
+void Screen::connect(uint32_t now) {
     Endpoint endpoint;
     if (use_code) {
-        if (!session.codes.resolve(code, endpoint)) {
-            if (host().ask_choice(tr("Room code"), tr("Room codes need RiftWii's meeting service; use the host address for now."),
-                                  tr("Host address"), tr("Back"))) {
-                use_code = false;
-                focus = 2;
-            }
+        meet::Code wanted;
+        if (!meet::parse_room_code(code, wanted)) {
+            host().ask_choice(tr("Room code"), tr("A room code has 8 letters and numbers, like KART-42QX."), tr("OK"), nullptr);
             return;
         }
+        session.join_by_code(wanted, now);
+        return;
     } else {
         std::string typed = ip, normalized, error;
         if (port[0]) typed += std::string(":") + port;
@@ -411,7 +429,7 @@ void Screen::connect() {
         }
         endpoint.port = number;
     }
-    session.connect(endpoint);
+    session.connect(endpoint, now);
 }
 
 void Screen::act(Action action, uint32_t now) {
@@ -429,7 +447,7 @@ void Screen::act(Action action, uint32_t now) {
         case EditCode: host().ask_search(code, sizeof(code), nullptr, nullptr); break;
         case EditIp: host().ask_search(ip, sizeof(ip), nullptr, nullptr); break;
         case EditPort: host().ask_search(port, sizeof(port), nullptr, nullptr); break;
-        case Connect: connect(); break;
+        case Connect: connect(now); break;
         case Controls: roster.slack = roster.slack == 8 ? 2 : roster.slack * 2; break;
         case Allow: roster.watchers = !roster.watchers; break;
         case Fresh: roster.fresh = !roster.fresh; break;
@@ -461,7 +479,7 @@ void Screen::act(Action action, uint32_t now) {
             guide = false;
             focus = 0;
             break;
-        case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint); break;
+        case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint, now); break;
         case None: break;
     }
 }
@@ -524,9 +542,9 @@ static LaunchCleanup g_launch;
 
 #ifdef RT_TEST_BUILD
 static int autorun(rwp_netplay_request& request) {
-    constexpr uint32_t timeout = 120000;
+    constexpr uint32_t timeout = 300000;  // by code, the guest's Dolphin starts after the host's room
     constexpr uint32_t announce_go = 3000;
-    const bool hosting = !request.host_ip;
+    const bool hosting = !request.joining;
     void* const raw = host().mem1_alloc(sizeof(Session));
     if (raw == nullptr) return RWP_LAUNCH_NO_MEMORY;
     g_launch.session_raw = raw;
@@ -540,13 +558,21 @@ static int autorun(rwp_netplay_request& request) {
     };
     session.init(request);
     session.test_port = request.local_port;
+    session.use_codes = request.code[0] != 0;
     // The command's own word is this console's name in the room.
     if (!session.open(hosting, std::strcmp(request.nickname, "watch") == 0)) {
         host().log("The room could not open: %s", session.error);
         return finish(RWP_LAUNCH_FAILED);
     }
-    if (!hosting) session.connect({request.host_ip, request.host_port});
     const uint32_t began = host().milliseconds();
+    if (!hosting && session.use_codes) {
+        meet::Code wanted;
+        if (!meet::parse_room_code(request.code, wanted)) {
+            session.leave(false);
+            return finish(RWP_LAUNCH_FAILED);
+        }
+        session.join_by_code(wanted, began);
+    } else if (!hosting) session.connect({request.host_ip, request.host_port}, began);
     unsigned members = 1;
     uint32_t changed = began;
     while (!session.error && !session.notice) {

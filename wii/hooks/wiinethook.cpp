@@ -707,6 +707,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         host_sp.seed_lo = static_cast<std::uint32_t>(agreed_seed);
         if (static_cast<std::uint32_t>(now_tb - last_packs_tb) >= kTicksPerSec / 4u) {
             send_packs();
+            // The host sends to a watcher only once it heard from it, which
+            // its router may not let happen until something went out.
+            if (cfg.watcher_count != 0) RoomOpenWays(sock);
             last_packs_tb = now_tb;
         }
         sockaddr_in from{};

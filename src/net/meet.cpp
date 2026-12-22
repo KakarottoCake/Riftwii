@@ -38,6 +38,7 @@ public:
     Reader(const std::uint8_t* data, std::size_t size) : data_(data), left_(size) {}
     bool ok() const { return ok_; }
     bool done() const { return ok_ && left_ == 0; }
+    std::size_t remaining() const { return left_; }
     void bytes(void* out, std::size_t n) {
         if (!ok_ || left_ < n) {
             ok_ = false;
@@ -221,6 +222,14 @@ bool decode(const std::uint8_t* data, std::size_t size, Message& out) {
             m.timeout_s = r.u16();
             m.keepalive_s = r.u16();
             m.pub = r.addr();
+            // Version 2 adds the Create's nonce and the room's flags; a
+            // version 1 server's reply ends here. Any other length is refused.
+            if (r.ok() && r.remaining() == kNonceLen + 1) {
+                m.has_nonce = true;
+                r.bytes(m.nonce.data(), m.nonce.size());
+                m.created_flags = r.u8();
+                if ((m.created_flags & ~kCreatePublic) != 0) return false;
+            }
             code_checked = false;
             break;
         case kJoined:
@@ -274,14 +283,16 @@ bool decode(const std::uint8_t* data, std::size_t size, Message& out) {
     return true;
 }
 
-void encode_create(const std::array<std::uint8_t, kCookieLen>& cookie, const RoomRequest& request, Datagram& out) {
+void encode_create(const std::array<std::uint8_t, kCookieLen>& cookie, const RoomRequest& request,
+                   const std::array<std::uint8_t, kNonceLen>& nonce, Datagram& out) {
     Writer w(out, kCreate);
     w.bytes(cookie.data(), cookie.size());
     write_request_tail(w, request);
     w.u8(request.max_players);
     w.u32(request.pack_hash);
     w.addr(reportable_local(request.local));
-    w.u8(request.is_public ? 1 : 0);
+    w.u8(request.is_public ? kCreatePublic : 0);
+    w.bytes(nonce.data(), nonce.size());
 }
 
 void encode_join(const std::array<std::uint8_t, kCookieLen>& cookie, const Code& code, const RoomRequest& request,
@@ -335,7 +346,7 @@ void Client::join(const Code& code, std::uint32_t now_ms, Sink& sink) {
 void Client::send_request(std::uint32_t now_ms, Sink& sink) {
     Datagram d;
     if (asked_kind_ == kCreate) {
-        encode_create(cookie_, request_, d);
+        encode_create(cookie_, request_, nonce_, d);
     } else {
         encode_join(cookie_, code_, request_, d);
     }
@@ -366,15 +377,31 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
             cookie_ = m.cookie;
             send_request(now_ms, sink);
             return;
-        case kCreated:
-            if (state_ == State::asking && asked_kind_ == kCreate && m.member_id == 0) enter_room(m, now_ms);
+        case kCreated: {
+            // Only the reply to this attempt's Create: an earlier attempt's
+            // (same port, other nonce, maybe the other public flag) or a
+            // version 1 server's (no nonce) is dropped, and this one waits.
+            const std::uint8_t want_flags = request_.is_public ? kCreatePublic : 0;
+            if (state_ != State::asking || asked_kind_ != kCreate || m.member_id != 0) return;
+            if (m.has_nonce && m.nonce == nonce_ && m.created_flags == want_flags) {
+                enter_room(m, now_ms);
+            } else if (dropped_created_ != 0xFF) {
+                ++dropped_created_;
+            }
             return;
+        }
         case kJoined:
             if (state_ == State::asking && asked_kind_ == kJoin && m.member_id != 0 && m.code == code_)
                 enter_room(m, now_ms);
             return;
         case kError:
-            if (state_ == State::asking && m.for_kind == asked_kind_) fail(Failure::refused, m.reason);
+            // The server refuses only a request that carried its cookie
+            // (riftwii-meet answers any other with a Challenge), so an Error
+            // before this attempt's Challenge is an earlier attempt's, late
+            // on the same port: dropped. Error names no attempt, so one that
+            // comes later still counts (PROTOCOL.md's known limit).
+            if (state_ == State::asking && m.for_kind == asked_kind_ && cookie_ != decltype(cookie_){})
+                fail(Failure::refused, m.reason);
             return;
         case kPeer:
             if (state_ == State::in_room && m.code == code_) on_peer(m, now_ms);
@@ -469,9 +496,11 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     if (!usable_public(in.pub) || in.pub == public_ || is_private_ipv4(in.pub.ip) || shared_cgn) return;
     PeerEntry entry = in;
     // A member's local address is its own claim: punched only behind the
-    // same public address, only if private and with a port.
+    // same public address, only if private and with a port. Never this
+    // console's own socket; the same address with another port is a second
+    // Dolphin on this computer.
     if ((entry.flags & kPeerSameNat) == 0 || !is_private_ipv4(entry.local.ip) || entry.local.port == 0 ||
-        entry.local.ip == request_.local.ip)
+        entry.local == request_.local)
         entry.local = Addr{};
     if (Member* known = find_mutable(entry.id)) {
         const bool moved = known->entry.pub != entry.pub || known->entry.local != entry.local;

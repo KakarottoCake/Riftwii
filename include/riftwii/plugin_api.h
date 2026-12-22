@@ -443,6 +443,11 @@ typedef struct rwp_host {
     uint32_t (*port_open_upnp)(uint16_t port, char* external, uint32_t capacity);
     void (*port_close_upnp)(uint32_t ticket, uint32_t handoff);
     uint32_t (*milliseconds)(void);
+    /* Added after milliseconds (check RWP_HOST_HAS). The IPv4 address of a
+     * server's name into *ip, in host order: 1, or 0 when it can't be
+     * found. Blocks while it asks: on the network thread, where
+     * background_cancel stops it within a tenth of a second. */
+    int32_t (*net_resolve)(const char* name, uint32_t* ip);
 } rwp_host;
 
 /* What a plugin gives RiftWii: a constant table in its image, found by

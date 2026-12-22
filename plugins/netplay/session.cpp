@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace riftwii::lobby {
 namespace {
@@ -12,6 +13,25 @@ namespace {
 // before the game opens it again. Rooms are announced on the last of ten.
 constexpr uint16_t room_port = 53790, discovery_port = 53799;
 constexpr char path[] = "sd:/riftwii/netplay.txt";
+// The meeting server's datagrams are told apart from the room's by size
+// and first bytes: the room's are always longer.
+static_assert(sizeof(Packet) > meet::kMaxDatagram);
+// Before a host without a code asks for one again.
+constexpr uint32_t ask_again_ms = 30000;
+
+// Time since `then`, 0 when it is after `now`: a stamp can be taken later
+// than the frame it is compared in.
+uint32_t since(uint32_t now, uint32_t then) {
+    const auto passed = static_cast<int32_t>(now - then);
+    return passed > 0 ? static_cast<uint32_t>(passed) : 0;
+}
+
+std::string with_number(const char* text, unsigned number) {
+    std::string out = text;
+    const auto place = out.find("{1}");
+    if (place != std::string::npos) out.replace(place, 3, std::to_string(number));
+    return out;
+}
 
 const char* refusal(Reason reason) {
     switch (reason) {
@@ -21,6 +41,27 @@ const char* refusal(Reason reason) {
         case Reason::Full: return tr("The room is full.");
         case Reason::WatchersOff: return tr("The host turned off watching.");
         default: return tr("Could not reach the host.");
+    }
+}
+
+const char* no_server() {
+    return tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
+}
+
+// What a guest is told when the server refuses the code.
+std::string code_refusal(uint8_t reason) {
+    switch (reason) {
+        case meet::kErrNoSuchRoom:
+            return tr("No room has that code. Check it with the host. A room closes when its host starts the game.");
+        case meet::kErrRoomFull:
+        case meet::kErrAddressSeats: return tr("That room is full.");
+        case meet::kErrGameMismatch:
+        case meet::kErrRevisionMismatch: return tr("That room is for another game or another version of this game.");
+        case meet::kErrModeMismatch: return tr("That code is for a LAN play room, not a netplay room.");
+        case meet::kErrPackMismatch: return refusal(Reason::Mods);
+        case meet::kErrRateLimited:
+        case meet::kErrServerBusy: return tr("The meeting server is busy. Wait a moment and try again.");
+        default: return with_number(tr("The meeting server could not put this Wii in that room (error {1})."), reason);
     }
 }
 
@@ -42,9 +83,20 @@ void network(void* arg) {
     session.downloads_off = !session.online && starts;
 }
 
+void look_up_server(void* arg) {
+    static_cast<Session*>(arg)->codes.look_up();
+}
+
+// The server's address after the router's answer, not before: the host
+// asks for its code once the port is as it will stay, so the address the
+// server sees is the one friends reach.
 void map_port(void* arg) {
     auto& session = *static_cast<Session*>(arg);
     session.map_ticket = host().port_open_upnp(session.port, session.external, sizeof(session.external));
+    // Cleared before `leaving` is read, as leave() sets that before it
+    // reads this: one of the two always stops the look-up.
+    session.mapping = false;
+    if (!session.leaving && !session.codes.server_found()) look_up_server(arg);
 }
 
 // This Wii's public address for a host whose router didn't give it (no
@@ -86,6 +138,106 @@ void unmap_port(void* arg) {
 
 }  // namespace
 
+void RoomCode::look_up() {
+    uint32_t ip = 0;
+    if (RWP_HOST_HAS(&host(), net_resolve) && host().net_resolve(meet::kServerHost, &ip) && ip &&
+        !meet::is_private_ipv4(ip)) {
+        server_ = {ip, meet::kServerPort};
+        server_found_ = true;
+    } else {
+        host().log("Meeting server: its address could not be found, so there are no room codes.");
+    }
+    looked_up_ = true;
+}
+
+void RoomCode::begin(int socket, const meet::RoomRequest& request, const meet::Code* code,
+                     const rwp_net_crypto& pick, uint32_t now) {
+    uint8_t secret[32], random[32];
+    pick.generate(secret, random);
+    std::array<uint8_t, meet::kNonceLen> nonce;
+    std::memcpy(nonce.data(), random, nonce.size());
+    socket_ = socket;
+    ended_ = logged_room_ = false;
+    client_.emplace(server_, request, nonce);
+    host().log("Meeting server: asking %s to %s a room.", meet::log_ip(server_.ip).c_str(), code ? "join" : "open");
+    if (code) client_->join(*code, now, *this);
+    else client_->create(now, *this);
+}
+
+void RoomCode::send(const meet::Addr& to, const meet::Datagram& datagram) {
+    // One that fails is like a lost one: the client sends again.
+    host().udp_send(socket_, to.ip, to.port, datagram.bytes.data(), datagram.size);
+}
+
+bool RoomCode::lookup_failed_for(uint32_t now, uint32_t milliseconds) {
+    if (!lookup_seen_) {
+        lookup_seen_ = true;
+        lookup_seen_at_ = now;
+    }
+    return since(now, lookup_seen_at_) >= milliseconds;
+}
+
+bool RoomCode::receive(const uint8_t* data, unsigned size, Endpoint sender, uint32_t now) {
+    if (size > meet::kMaxDatagram || size < 4 || std::memcmp(data, "RWBA", 4)) return false;
+    if (!client_) return true;
+    if (sender.port) {
+        client_->receive(data, size, {sender.ip, sender.port}, now, *this);
+        return true;
+    }
+    // Some IOS builds omit the sender's port. Offer the datagram as from
+    // each known address with this IP: the client takes a Punch only with
+    // that member's own number and secret, so at most one of them fits.
+    if (sender.ip == server_.ip) client_->receive(data, size, server_, now, *this);
+    meet::Addr known[2 * meet::kMaxPeers];
+    unsigned count = 0;
+    for (unsigned index = 0; index < client_->member_count(); ++index) {
+        const auto& entry = client_->member(index).entry;
+        if (entry.pub.ip == sender.ip) known[count++] = entry.pub;
+        if (entry.local.port && entry.local.ip == sender.ip) known[count++] = entry.local;
+    }
+    for (unsigned index = 0; index < count; ++index) client_->receive(data, size, known[index], now, *this);
+    return true;
+}
+
+void RoomCode::tick(uint32_t now) {
+    if (!client_) return;
+    client_->tick(now, *this);
+    if (client_->unreachable_count()) {
+        if (!missed_) host().log("Meeting server: a friend could not connect directly.");
+        missed_ = true;
+        missed_at_ = now;
+    }
+    const auto state = client_->state();
+    if (state == meet::Client::State::in_room && !logged_room_) {
+        logged_room_ = true;
+        host().log("Meeting server: in the room as member %u (this router's outside address %s).",
+                   static_cast<unsigned>(client_->member_id()), meet::log_ip(client_->public_addr().ip).c_str());
+    }
+#ifdef RT_TEST_BUILD
+    // For a scripted pair: the second console's script takes it from here.
+    // Said again, as the last line can wait in Dolphin's SD image buffer.
+    if (state == meet::Client::State::in_room && (!told_ || since(now, told_at_) >= 5000)) {
+        told_ = true;
+        told_at_ = now;
+        host().log("Test build only, room code: %s.", meet::format_room_code(client_->code()).c_str());
+    }
+#endif
+    if (ended_ || (state != meet::Client::State::failed && state != meet::Client::State::closed)) return;
+    ended_ = true;
+    ended_at_ = now;
+    if (state == meet::Client::State::closed)
+        host().log("Meeting server: it closed the room (reason %u).", static_cast<unsigned>(client_->closed_reason()));
+    else if (client_->failure() == meet::Client::Failure::no_answer) host().log("Meeting server: no answer.");
+    else host().log("Meeting server: it refused (error %u).", static_cast<unsigned>(client_->error_reason()));
+}
+
+void RoomCode::leave() {
+    if (client_) client_->leave(*this);
+    client_.reset();
+    ended_ = missed_ = false;
+    socket_ = -1;
+}
+
 // "Check again" in the room's guide: asks the router once more, after the
 // player changed its settings (turned UPnP on, forwarded the port).
 void Session::recheck() {
@@ -93,7 +245,13 @@ void Session::recheck() {
     rechecked = true;
     forwarded = false;
     external[0] = 0;
+    start_mapping();
+}
+
+void Session::start_mapping() {
+    mapping = true;
     mapped = host().background_start(map_port, this) == 0;
+    if (!mapped) mapping = false;
 }
 
 // "I've forwarded it": the room offers internet play without the router's
@@ -163,6 +321,8 @@ bool Session::open(bool create, bool watch) {
     for (auto& item : channels) item = {};
     announce_failed = heard_room = false;
     attempt = 0;
+    joining = leaving = mapping = false;
+    codes.look_again();
     // The host takes the room port and guests the ones after it. When a
     // port is taken (another room, another program on the same network
     // stack), the next one is used: the room shows its address with the
@@ -206,9 +366,7 @@ bool Session::open(bool create, bool watch) {
         // The local test pair does not need a router rule.
         if (!test_port)
 #endif
-            mapped = host().background_start(map_port, this) == 0;
-        published.clear();
-        codes.publish({self.ip.get(), port}, published);
+            start_mapping();
         page = Page::Room;
     } else {
         discovery = host().udp_open(discovery_port);
@@ -222,7 +380,7 @@ bool Session::open(bool create, bool watch) {
     return true;
 }
 
-void Session::connect(Endpoint endpoint) {
+void Session::connect(Endpoint endpoint, uint32_t now) {
     host().log("Connecting to a room at %u.%u.x.x port %u.", static_cast<unsigned>(endpoint.ip >> 24),
                static_cast<unsigned>((endpoint.ip >> 16) & 0xffu), static_cast<unsigned>(endpoint.port));
     server = endpoint;
@@ -230,8 +388,107 @@ void Session::connect(Endpoint endpoint) {
     attempt = 0;
     wanted_seats = 0;
     page = Page::Connecting;
-    last_host = host().milliseconds();
-    last_send = last_host - 1000;
+    last_host = now;
+    last_send = now - 1000;
+}
+
+void Session::fail(std::string why) {
+    error_text = std::move(why);
+    error = error_text.c_str();
+}
+
+void Session::join_by_code(const meet::Code& code, uint32_t now) {
+    wanted = code;
+    joining = true;
+    page = Page::Connecting;
+    last_host = now;
+}
+
+// The meeting service's part of a frame. Nothing here waits.
+void Session::pump_code(uint32_t now) {
+    if (!use_codes) return;
+    const bool wants_room = hosting && page == Page::Room &&
+                            (!codes.client() || codes.ended_for(now, ask_again_ms));
+    const bool wants_join = joining && !codes.client();
+    // Read first: a job seen as ended has its answer in.
+    const bool busy = host().background_running();
+    if (!codes.server_found() && !busy && (wants_room || wants_join)) {
+        // A host's look-up comes with the router's answer (map_port). Here
+        // when that job could not start, for a guest, and once more every
+        // ask_again_ms for a host whose look-up failed.
+        if (!codes.looked_up() || (hosting && codes.lookup_failed_for(now, ask_again_ms))) {
+            codes.look_again();
+#ifdef RT_TEST_BUILD
+            if (test_port) look_up_server(this);
+            else
+#endif
+                if (host().background_start(look_up_server, this) != 0 && joining &&
+                    since(now, last_host) >= timeout_ms) error = no_server();
+        } else if (joining) {
+            error = no_server();
+        }
+    }
+    if ((wants_room || wants_join) && codes.server_found() && !busy) {
+        meet::RoomRequest request;
+        request.mode = meet::kModeNetplay;
+        std::memcpy(request.game.data(), identity.game, request.game.size());
+        request.disc_rev = identity.revision;
+        // The room itself holds to its limits; guests give their seat at
+        // the server back as soon as they are in.
+        request.max_players = identity.cube ? 4 : max_players_wii + max_watchers_wii;
+        request.pack_hash = identity.mods.get();
+        request.local = {identity.members[0].ip.get(), port};
+        codes.begin(socket, request, joining ? &wanted : nullptr, crypto, now);
+    }
+    codes.tick(now);
+    if (!joining || !codes.client()) return;
+
+    const meet::Client& client = *codes.client();
+    if (const auto way = client.opened_path_of(0)) {
+        // The port the host sees this console at, for a host whose IOS
+        // doesn't say (receive()): this console's own when the host's local
+        // address answered, else the router's outside one. Behind one
+        // router too: one that loops its public address back shows the
+        // host the outside port (tests/netcrypt_tests.cpp, one_router).
+        const bool home = meet::is_private_ipv4(way->ip);
+        identity.members[0].port.set(home ? port : client.public_addr().port);
+        joining = false;
+        connect({way->ip, way->port}, now);
+        return;
+    }
+    if (client.state() == meet::Client::State::failed) {
+        fail(client.failure() == meet::Client::Failure::refused ? code_refusal(client.error_reason()) : no_server());
+    } else if (client.state() == meet::Client::State::closed) {
+        // The host's answer can come just after the server's Closed.
+        if (codes.ended_for(now, 1000))
+            error = client.closed_reason() == 1
+                        ? tr("The room is closed: its host left or started the game. Ask the host for a new room.")
+                        : tr("The meeting server closed the room.");
+    } else if (client.state() == meet::Client::State::in_room) {
+        const auto* room_host = client.find(0);
+        if (!room_host || room_host->gave_up) {
+            host().log("Meeting server: the host %s.", room_host ? "could not be reached directly" : "is not in the room");
+            error = tr("Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first.");
+        }
+    }
+}
+
+std::string Session::code_text(bool& is_code) const {
+    is_code = false;
+    const auto* client = codes.client();
+    if (client && client->state() == meet::Client::State::in_room) {
+        is_code = true;
+        return meet::format_room_code(client->code());
+    }
+    if (codes.looked_up() && !codes.server_found()) return tr("No room code: the meeting server could not be reached.");
+    if (!client || client->state() == meet::Client::State::asking) return tr("Getting a room code...");
+    if (client->state() == meet::Client::State::closed) return tr("The meeting server closed the room.");
+    if (client->failure() != meet::Client::Failure::refused)
+        return tr("No room code: the meeting server could not be reached.");
+    const auto reason = client->error_reason();
+    if (reason == meet::kErrRateLimited || reason == meet::kErrServerBusy)
+        return tr("The meeting server is busy. Wait a moment and try again.");
+    return with_number(tr("The meeting server could not open a room (error {1})."), reason);
 }
 
 Session::Channel* Session::channel(Endpoint target) {
@@ -403,6 +660,9 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         channels[0].endpoint = server;
         page = Page::Room;
         room.roster = packet;
+        // The way is open both ways and the room's own messages keep it
+        // open: the seat at the meeting server goes back.
+        codes.leave();
     }
     if (packet.session.get() != room.roster.session.get()) return;
     last_host = now;
@@ -449,6 +709,7 @@ void Session::pump(uint32_t now) {
         const int size = host().udp_receive(source, &sender.ip, &sender.port, buffer, sizeof(buffer));
         if (size <= 0) break;
         if (!sender.ip) continue;
+        if (!browse && codes.receive(buffer, size, sender, now)) continue;
         const bool protected_packet = size == sizeof(Packet) + NET_OVERHEAD;
         if (protected_packet) {
             bool verified = false;
@@ -469,7 +730,9 @@ void Session::pump(uint32_t now) {
             if (!hosting && (page != Page::Connecting ||
                              (packet.type != Type::Welcome && packet.type != Type::Refuse))) continue;
         }
-        if (!sender.port) sender.port = packet.members[hosting ? packet.recipient : 0].port.get();
+        // The room's own host is known by the address this guest dialled:
+        // its packets only tell the port behind its router.
+        if (!sender.port) sender.port = !hosting && !browse ? server.port : packet.members[hosting ? packet.recipient : 0].port.get();
         if (!browse) {
             receive(packet, sender, now);
         } else if (packet.type == Type::Announce && packet.count == 1) {
@@ -486,10 +749,12 @@ void Session::pump(uint32_t now) {
         }
     }
     if (browse) return;
+    pump_code(now);
+    if (joining || error) return;
     if (page == Page::Ready) {
         // The host repeats Go through its countdown, so a guest that
         // missed one still counts down.
-        if (hosting && now - last_send >= 120) {
+        if (hosting && since(now, last_send) >= 120) {
             last_send = now;
             Packet message = room.roster;
             message.echo.set(attempt);
@@ -502,8 +767,8 @@ void Session::pump(uint32_t now) {
         return;
     }
     if (!hosting) {
-        if (now - last_host >= timeout_ms) error = refusal(Reason::Ok);
-        if (page == Page::Connecting && now - last_send >= 400) {
+        if (since(now, last_host) >= timeout_ms) error = refusal(Reason::Ok);
+        if (page == Page::Connecting && since(now, last_send) >= 400) {
             send(identity, Type::Hello, server);
             last_send = now;
         }
@@ -520,11 +785,11 @@ void Session::pump(uint32_t now) {
         last_send = now - 1000;
         return;
     }
-    if (starting && now - started >= timeout_ms) {
+    if (starting && since(now, started) >= timeout_ms) {
         call_off(now, tr("A player did not answer, so the game did not start. Try again."));
         return;
     }
-    if (now - last_send < (starting ? 120u : 650u)) return;
+    if (since(now, last_send) < (starting ? 120u : 650u)) return;
     last_send = now;
     Packet message = room.roster;
     for (unsigned index = 1; index < message.count; ++index) {
@@ -576,11 +841,20 @@ void Session::leave(bool launch) {
         }
         host().remove_path(path);
     }
+    // Before the socket goes: the server closes a host's room, and the game
+    // opens the same port next, so the routers' ways in stay good.
+    codes.leave();
+    joining = false;
     if (socket >= 0) host().udp_close(socket);
     if (discovery >= 0) host().udp_close(discovery);
     socket = discovery = -1;
     // Any background job (the router request or the address lookup) writes
     // into this session, so it has to finish before the session goes away.
+    // A look-up is told to stop, which takes a tenth of a second; a request
+    // to the router ends by itself (a few seconds), as one cut short could
+    // leave the port open with nobody to close it.
+    leaving = true;
+    if (!mapping) host().background_cancel();
     wait();
     if (mapped) {
         if (launch) {

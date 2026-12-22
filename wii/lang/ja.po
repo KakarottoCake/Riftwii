@@ -6309,6 +6309,24 @@ msgstr "公開"
 msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
 msgstr "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。"
 
+msgid "Friends join with this code."
+msgstr "友だちはこのコードで参加できます。"
+
+msgid "A room code has 8 letters and numbers, like KART-42QX."
+msgstr "ルームコードはKART-42QXのような8文字の英数字です。"
+
+msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
+msgstr "ホストに直接接続できませんでした。ホストのルームに表示されるアドレスで参加してみてください。先にホストがインターネットで遊ぶ設定をする必要があるかもしれません。"
+
+msgid "That code is for a LAN play room, not a netplay room."
+msgstr "そのコードはLANプレイのルームのもので、ネットプレイのルームではありません。"
+
+msgid "The meeting server could not open a room (error {1})."
+msgstr "マッチングサーバーがルームを開けませんでした（エラー{1}）。"
+
+msgid "The room is closed: its host left or started the game. Ask the host for a new room."
+msgstr "ルームは閉じられました。ホストが退出したか、ゲームを始めました。ホストに新しいルームを頼んでください。"
+
 msgid "A friend could not connect directly."
 msgstr "直接つながれなかった友だちがいます。"
 
@@ -6477,9 +6495,6 @@ msgstr "netplay.txtを削除できませんでした。SDカードを確認し�
 msgid "Allow watchers"
 msgstr "観戦を許可"
 
-msgid "Coming soon"
-msgstr "近日公開"
-
 msgid "Connect"
 msgstr "接続"
 
@@ -6560,9 +6575,6 @@ msgstr "短い"
 
 msgid "Room code"
 msgstr "部屋コード"
-
-msgid "Room codes need RiftWii's meeting service; use the host address for now."
-msgstr "部屋コードにはRiftWiiのマッチングサービスが必要です。今はホストのアドレスを使ってください。"
 
 msgid "Same game / Same mods"
 msgstr "同じゲームとMOD"
