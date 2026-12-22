@@ -628,6 +628,7 @@ void test_d2x_usb_capacity() {
     // that, and a failed request keeps its number.
     EXPECT_EQ(d2x_usb_start_problem(-100, 1, 0, true), std::string("d2x sees no USB drive in this port"));
     EXPECT_EQ(d2x_usb_start_problem(0, -22, 0, true), std::string("the USB drive did not start through d2x (0, -22)"));
+    EXPECT_EQ(d2x_usb_start_problem(-5, 1, 0, true), std::string("the USB drive did not start through d2x (-5, 1)"));
 
     for (const std::int32_t error : {-2, -4, -6, -12, -22, -1017, -0x100000}) {
         EXPECT_FALSE(d2x_usb_capacity_available(error, 512));
