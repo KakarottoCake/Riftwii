@@ -64,6 +64,11 @@ struct Session {
     // the router gave none; `rechecked` after "Check again".
     bool forwarded = false, rechecked = false, looked_up = false;
     uint32_t last_send = 0, last_host = 0, started = 0, attempt = 0;
+    // A guest's request for another number of controllers: how many (0: no
+    // request open) and when it was made. Repeated with each roster that
+    // doesn't show it yet, in case the packet was lost.
+    unsigned wanted_seats = 0;
+    uint32_t wanted_since = 0;
     const char* error = nullptr;   // shown, then the room closes
     const char* notice = nullptr;  // shown, and the room stays
 
@@ -72,6 +77,10 @@ struct Session {
     void connect(Endpoint endpoint);
     void pump(uint32_t now);
     void start(uint32_t now);
+    // This console plays with one more controller, back to 1 after the most
+    // that fit.
+    void next_seats(uint32_t now);
+    void ask_seats();
     void call_off(uint32_t now, const char* why);
     void leave(bool launch);
     bool save();

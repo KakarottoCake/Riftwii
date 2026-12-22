@@ -17,8 +17,10 @@ constexpr unsigned max_players_wii = 4;
 constexpr unsigned max_watchers_wii = 2;
 constexpr unsigned max_room_links = max_players_wii - 1 + max_watchers_wii;
 // Start asks every console to save its settings and answer Ack; Go, sent
-// only once all have, starts the countdown everywhere.
-enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go };
+// only once all have, starts the countdown everywhere. Seats is a guest
+// asking the host for another number of controllers; the answer is the next
+// Roster.
+enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go, Seats };
 enum class Reason : uint8_t { Ok, Build, Game, Mods, Full, WatchersOff };
 
 // Byte-only wire fields keep the layout identical on PowerPC and the host.
@@ -54,6 +56,9 @@ unsigned players(const Packet& packet);
 unsigned first_seat(const Packet& packet);
 unsigned watching(const Packet& packet);
 bool playable(const Packet& packet);
+// The most controllers this member can have beside everyone else's; 0 for a
+// watcher, who joined without a seat and keeps none.
+unsigned seat_limit(const Packet& packet, unsigned index);
 std::string address(uint32_t ip, unsigned port = 0);
 // The public IPv4 address in an address-lookup site's answer: a dotted
 // address, perhaps with spaces or a line break around it, at most 64 bytes.
@@ -69,6 +74,9 @@ struct Room {
     int find(uint32_t ip, unsigned port) const;
     Reason join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now);
     void remove(unsigned index);
+    // A guest's request for `seats` controllers. False, and no change, when
+    // they don't fit or the guest is a watcher.
+    bool reseat(unsigned index, unsigned seats);
     void expire(uint32_t now);
     bool ready() const;
 };

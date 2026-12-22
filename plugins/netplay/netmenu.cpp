@@ -223,8 +223,13 @@ void Screen::room(uint32_t now) {
         std::string name = player.name;
         if (!member) name += std::string("  (") + tr("Host") + ")";
         text(left + 44, top + 1, column - 135, name, 16, RWP_COLOR_INK, 1);
-        text(left + 44, top + 21, column - 135, std::string(roster.cube ? tr("Controller") : tr("Wii Remote")) +
-             " " + std::to_string(++controller), 14, RWP_COLOR_INK_SOFT, 1);
+        // The number counts the controllers on that console, not the players,
+        // so a Wii with one Wii Remote shows none: "Wii Remote 1" beside P2
+        // read as player 1. A GameCube controller's is the port to use.
+        std::string controls = roster.cube ? tr("Controller") : tr("Wii Remote");
+        ++controller;
+        if (roster.cube || player.seats > 1) controls += " " + std::to_string(controller);
+        text(left + 44, top + 21, column - 135, controls, 14, RWP_COLOR_INK_SOFT, 1);
         if (member == self) {
             text(left + column - 90, top + 11, 84, tr("This Wii"), 14, RWP_COLOR_ACCENT);
             continue;
@@ -264,7 +269,9 @@ void Screen::room(uint32_t now) {
     const int step = wii ? 35 : 45;
     const int tall = wii ? 31 : 40;
     button(edit ? Controls : None, right, 170, side, tall, std::string(tr("Button delay")) + ": " + feel);
-    button(edit ? Seats : None, right, 170 + step, side, tall, std::string(tr("Controllers on this Wii")) + ": " +
+    // Every player sets their own console's number; the rest is the host's.
+    const bool edit_seats = session.page == Page::Room && roster.members[roster.recipient].seats;
+    button(edit_seats ? Seats : None, right, 170 + step, side, tall, std::string(tr("Controllers on this Wii")) + ": " +
            std::to_string(roster.members[roster.recipient].seats));
     button(edit ? Allow : None, right, 170 + 2 * step, side, tall, std::string(tr("Allow watchers")) + ": " +
            (roster.watchers ? tr("On") : tr("Off")));
@@ -291,7 +298,7 @@ void Screen::room(uint32_t now) {
     std::string ports = seats ? (roster.cube ? tr("Controller") : tr("Wii Remote")) : tr("Watch only");
     const unsigned first = first_seat(roster);
     for (unsigned index = 1; index <= seats; ++index) {
-        ports += "  " + std::to_string(index);
+        if (roster.cube || seats > 1) ports += "  " + std::to_string(index);
         if (!roster.cube) ports += " (P" + std::to_string(first + index) + ")";
     }
     text(95, 207, 450, ports, 21);
@@ -427,9 +434,12 @@ void Screen::act(Action action, uint32_t now) {
         case Allow: roster.watchers = !roster.watchers; break;
         case Fresh: roster.fresh = !roster.fresh; break;
         case Seats: {
-            auto& seats = session.hosting ? roster.members[0].seats : session.identity.members[0].seats;
-            const unsigned limit = session.hosting ? 4 - players(roster) + seats : 3;
-            seats = seats >= limit ? 1 : seats + 1;
+            if (session.page == Page::Room) {
+                session.next_seats(now);
+                break;
+            }
+            auto& seats = session.identity.members[0].seats;
+            seats = seats >= 3 ? 1 : seats + 1;
             break;
         }
         case Start: session.start(now); break;

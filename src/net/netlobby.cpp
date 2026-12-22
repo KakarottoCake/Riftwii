@@ -53,7 +53,7 @@ unsigned watching(const Packet& packet) {
 
 bool valid(const Packet& packet, unsigned bytes) {
     static_assert(sizeof(Packet) < 1000 && alignof(Packet) == 1);
-    if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Go ||
+    if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Seats ||
         packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
         packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.fresh > (packet.cube ? 0 : 1) ||
         packet.free > 4 ||
@@ -66,6 +66,11 @@ bool valid(const Packet& packet, unsigned bytes) {
             member.port.get() > 65535 || !member.token.get()) return false;
     }
     return players(packet) <= 4 && watching(packet) <= 8;
+}
+
+unsigned seat_limit(const Packet& packet, unsigned index) {
+    if (index >= packet.count || !packet.members[index].seats) return 0;
+    return 4 - players(packet) + packet.members[index].seats;
 }
 
 bool playable(const Packet& packet) {
@@ -134,6 +139,12 @@ void Room::remove(unsigned index) {
     }
     roster.members[index] = Member{};
     acknowledged[index] = false;
+}
+
+bool Room::reseat(unsigned index, unsigned seats) {
+    if (!index || !seats || seats > seat_limit(roster, index)) return false;
+    roster.members[index].seats = static_cast<uint8_t>(seats);
+    return true;
 }
 
 void Room::expire(uint32_t now) {

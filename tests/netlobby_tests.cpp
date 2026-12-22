@@ -69,6 +69,17 @@ int main() {
     hello.members[0].seats = 3;
     assert(join(hello) == Reason::Ok && join(hello) == Reason::Ok);
     assert(players(host) == 4 && host.count == 2 && !room.ready());
+    // A guest in the room may change its number of controllers, up to the
+    // seats the others leave free; a watcher and the host's own row can't.
+    assert(seat_limit(host, 0) == 1 && seat_limit(host, 1) == 3 && seat_limit(host, 2) == 0);
+    assert(!room.reseat(1, 4) && !room.reseat(1, 0) && !room.reseat(0, 1) && !room.reseat(2, 1));
+    assert(players(host) == 4);
+    assert(room.reseat(1, 1) && players(host) == 2 && seat_limit(host, 0) == 3);
+    assert(room.reseat(1, 3) && players(host) == 4);
+    Packet request = host;
+    request.type = Type::Seats;
+    request.recipient = 1;
+    assert(valid(request, sizeof(request)));
     assert(room.join(hello, remote, 53832, 101) == Reason::Full);
     room.acknowledged[1] = true;
     assert(room.ready());
@@ -100,6 +111,7 @@ int main() {
     // One player and a watcher is a room (a tester's host could never start).
     assert(!playable(host));
     assert(join(hello) == Reason::Ok && playable(host));
+    assert(!room.reseat(1, 1) && !seat_limit(host, 1));
     const auto alone = config(host, 53830, 0, 0);
     assert(alone.peers.empty() && alone.seats == 1 && alone.other_lines[0] == "watcher 192.168.1.2");
     hello.members[0].seats = 1;

@@ -228,6 +228,7 @@ void Session::connect(Endpoint endpoint) {
     server = endpoint;
     crypto.generate(secret, identity.public_key);
     attempt = 0;
+    wanted_seats = 0;
     page = Page::Connecting;
     last_host = host().milliseconds();
     last_send = last_host - 1000;
@@ -293,6 +294,34 @@ void Session::start(uint32_t now) {
     page = Page::Starting;
 }
 
+void Session::next_seats(uint32_t now) {
+    Packet& roster = room.roster;
+    const unsigned self = hosting ? 0 : roster.recipient;
+    const unsigned limit = seat_limit(roster, self);
+    if (!limit) return;
+    // Presses made faster than the host answers count on from the last one.
+    const unsigned seats = wanted_seats ? wanted_seats : roster.members[self].seats;
+    const unsigned next = seats >= limit ? 1 : seats + 1;
+    if (hosting) {
+        roster.members[0].seats = static_cast<uint8_t>(next);
+        return;
+    }
+    wanted_seats = next;
+    wanted_since = now;
+    ask_seats();
+}
+
+void Session::ask_seats() {
+    // Someone else may have taken the seats since the button was pressed.
+    if (wanted_seats > seat_limit(room.roster, room.roster.recipient)) {
+        wanted_seats = 0;
+        return;
+    }
+    Packet request = room.roster;
+    request.members[request.recipient].seats = static_cast<uint8_t>(wanted_seats);
+    send(request, Type::Seats, server);
+}
+
 void Session::call_off(uint32_t now, const char* why) {
     // Back to the room on every console: a guest still waiting on Go goes
     // back when the next roster comes, and the saved files go.
@@ -343,6 +372,11 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
             // room that is still playable starts over from the room.
             if (page == Page::Starting) call_off(now, tr("A player left, so the game did not start."));
         }
+        if (packet.type == Type::Seats && page == Page::Room &&
+            room.reseat(index, packet.members[packet.recipient].seats)) {
+            // Show everyone at once.
+            last_send = now - 1000;
+        }
         if (packet.type == Type::Ack && page == Page::Starting) {
             room.seen[index] = now;
             if (packet.echo.get() == attempt) room.acknowledged[index] = true;
@@ -362,7 +396,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     if (!packet.recipient || !packet.session.get() || packet.mods.get() != identity.mods.get() ||
         std::strcmp(packet.game, identity.game) || std::strcmp(packet.build, identity.build) ||
         packet.revision != identity.revision || packet.cube != identity.cube ||
-        packet.members[packet.recipient].seats != identity.members[0].seats) return;
+        !packet.members[packet.recipient].seats != !identity.members[0].seats) return;
     if (page == Page::Connecting) {
         if (packet.type != Type::Welcome) return;
         if (!crypto.derive(&channels[0].link, secret, &identity, &packet, false)) return;
@@ -383,6 +417,11 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
             page = Page::Room;
         }
         if (page == Page::Room) room.roster = packet;
+        if (wanted_seats) {
+            const bool given = packet.members[packet.recipient].seats == wanted_seats;
+            if (given || now - wanted_since >= 3000) wanted_seats = 0;
+            else ask_seats();
+        }
     }
     if (packet.type == Type::Start && playable(packet)) {
         const uint32_t start_attempt = packet.echo.get();
