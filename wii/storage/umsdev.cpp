@@ -258,6 +258,7 @@ bool Open(std::string& error) {
     Started s, any;
     int found = -1, readable = -1, matched = -1;
     bool some_unread = false;  // a drive that started but whose sector 0 could not be read
+    bool pending = false;      // a port whose drive answered without a size: it may still be starting
     std::uint32_t last = 0;
     for (int attempt = 0; attempt < 2 && (match ? matched < 0 : readable < 0); ++attempt) {
         const std::uint32_t port = attempt == 0 ? g_port : 1u - g_port;
@@ -271,6 +272,7 @@ bool Open(std::string& error) {
         logf("USB (d2x): fd %d, port %u, init %d, %u sectors of %u bytes\n", static_cast<int>(g_fd),
              static_cast<unsigned>(port), static_cast<int>(s.init), static_cast<unsigned>(s.sectors),
              static_cast<unsigned>(s.sector_bytes));
+        if (s.init >= 0 && s.sector_bytes == 0) pending = true;
         if (s.init < 0 || !s.counted) continue;
         if (s.sectors == -1) {
             logf("USB (d2x): the drive has more sectors than d2x can count (over 2 TiB with 512-byte sectors); "
@@ -324,6 +326,7 @@ bool Open(std::string& error) {
         g_fd = -1;
         g_failed = true;
         g_failure = error;
+        g_not_ready = pending;  // the menu's drive may be the one still starting
         return false;
     }
     if (match && matched < 0 && found >= 0 && any.sector_bytes != menu_bytes) {
@@ -352,6 +355,7 @@ bool Open(std::string& error) {
         g_fd = -1;
         g_failed = true;
         g_failure = error;
+        g_not_ready = pending;
         return false;
     }
     const int chosen = matched >= 0 ? matched : readable >= 0 ? readable : found;
