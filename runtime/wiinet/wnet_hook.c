@@ -432,9 +432,9 @@ static void wnet_swap_words(uint32_t a, uint32_t b, uint32_t bytes) {
 
 /* One local Remote's status with Motion Plus. The library works on the
  * channel's own block, so a guest's seat lends its block to the Remote's
- * channel for the call. Up to four samples are taken, as each turns the
- * direction a little further. Returns the read's result, its newest status
- * at the start of motion->samples. */
+ * channel for the call. Every reading is taken, as each turns the direction
+ * a little further. Returns the read's result, its newest status at the
+ * start of st->readings. */
 static int32_t wnet_read_motion(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t phys, int32_t* err) {
     struct wnet_motion_state* const motion = st->motion;
     struct wnet_motion* const reading = &motion->local[phys];
@@ -450,19 +450,18 @@ static int32_t wnet_read_motion(struct rt_wnet_context* c, struct rt_wnet_state*
         if (*native_ready != 0u) *(volatile uint8_t*)(uintptr_t)(lent + motion->ready_offset) = *native_ready;
         wnet_swap_words(native + WNET_MOTION_WORK_HEADER, lent + WNET_MOTION_WORK_HEADER, motion->channel_bytes);
     }
-    result = wnet_replay_kpad((int32_t)phys, motion->samples, WNET_MOTION_SAMPLES, err, c->kpad_takes_error);
+    result = wnet_replay_kpad((int32_t)phys, st->readings, WNET_KPAD_ASKED, err, c->kpad_takes_error);
     if (lend) {
         wnet_swap_words(native + WNET_MOTION_WORK_HEADER, lent + WNET_MOTION_WORK_HEADER, motion->channel_bytes);
         *native_ready = 0u;
     }
     reading->mode = (uint8_t)wnet_replay_motion((int32_t)phys);
-    if (result > 0 && *err == 0) wnet_kpad_to_motion(motion->samples + motion->result_offset, reading);
+    if (result > 0 && *err == 0) wnet_kpad_to_motion(st->readings + motion->result_offset, reading);
     return result;
 }
 
 static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* st,
                               struct wnet_seat_input out[WNET_MAX_SEATS]) {
-    uint8_t scratch[WNET_KPAD_SAMPLE_BYTES];
     uint32_t phys;
     st->in_sampler = 1u;
     for (phys = 0u; phys < c->local_count && phys < WNET_MAX_SEATS; ++phys) {
@@ -471,15 +470,15 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
         int32_t kpad_err = 0;
         int32_t kpad_res;
         uint32_t i;
-        for (i = 0u; i < sizeof(scratch); ++i) scratch[i] = 0u;
+        for (i = 0u; i < WNET_KPAD_SAMPLE_BYTES; ++i) st->readings[i] = 0u; /* the newest: a failed read leaves it */
         probe_res = wnet_replay_probe((int32_t)phys, &probe_dev);
         if (st->motion != 0) {
             kpad_res = wnet_read_motion(c, st, phys, &kpad_err);
-            wnet_kpad_to_input(st->motion->samples, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
         } else {
-            kpad_res = wnet_replay_kpad((int32_t)phys, scratch, 1u, &kpad_err, c->kpad_takes_error);
-            wnet_kpad_to_input(scratch, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+            kpad_res = wnet_replay_kpad((int32_t)phys, st->readings, WNET_KPAD_ASKED, &kpad_err, c->kpad_takes_error);
         }
+        wnet_kpad_to_input(st->readings, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        wnet_add_older_readings(st->readings, c->kpad_status_bytes, kpad_res, &out[phys]);
         /* The emulated remote can report "not ready" (-2) for the first few
          * frames of a launch. Games treat a probe of -2 as no controller yet
          * and some then stop calling KPADRead until it becomes ready; that
@@ -1074,10 +1073,13 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         return 0;
     }
     {
-        const int32_t result = wnet_input_to_kpad(&st->cur_slot.seats[chan], &st->prev_seats[chan], status,
-                                                  c->kpad_status_bytes, out_err);
-        if (result > 0 && st->motion != 0)
-            wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan], status + st->motion->result_offset);
+        const int32_t result = wnet_input_to_kpads(&st->cur_slot.seats[chan], &st->prev_seats[chan], status,
+                                                   c->kpad_status_bytes, count, out_err);
+        int32_t reading;
+        for (reading = 0; st->motion != 0 && reading < result; ++reading) {
+            wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan],
+                                status + (uint32_t)reading * c->kpad_status_bytes + st->motion->result_offset);
+        }
         return result;
     }
 }

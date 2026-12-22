@@ -913,6 +913,105 @@ void test_extension_change() {
     assert(slot && slot->seats[0].cl_hold == 0 && slot->seats[0].rstick_y == 0);
 }
 
+// A Remote's motion between two updates: a throw's quick peak reaches every
+// console's game, a still Remote costs nothing, and a press shows once.
+void test_motion_readings() {
+    constexpr uint32_t size = 132u;
+    const auto put = [](uint8_t* statuses, uint32_t at, float x, float y, float z, uint32_t hold) {
+        uint8_t* const status = statuses + at * size;
+        std::memset(status, 0, size);
+        status[WNET_KPAD_DEV_TYPE] = WNET_DEV_CORE;
+        wnet_put_be32(status + WNET_KPAD_HOLD, hold);
+        wnet_put_be32(status + WNET_KPAD_ACC_X, float_bits(x));
+        wnet_put_be32(status + WNET_KPAD_ACC_Y, float_bits(y));
+        wnet_put_be32(status + WNET_KPAD_ACC_Z, float_bits(z));
+    };
+    const auto read = [&](const uint8_t* statuses, int32_t count) {
+        struct wnet_seat_input input;
+        wnet_kpad_to_input(statuses, size, count, 0, WNET_DEV_CORE, &input);
+        wnet_add_older_readings(statuses, size, count, &input);
+        return input;
+    };
+    const auto field = [](const uint8_t* statuses, uint32_t at, uint32_t offset) {
+        return bits_float(wnet_be32(statuses + at * size + offset));
+    };
+
+    struct wnet_seat_map map_host, map_guest;
+    assert(wnet_seat_map_init(&map_host, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&map_guest, WNET_ROLE_GUEST, 2, 1, 1));
+    struct wnet_sync host, guest;
+    wnet_sync_init(&host, &map_host, 2, 1, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&guest, &map_guest, 2, 1, WNET_FLAG_LOW_BW);
+    struct wnet_seat_input inputs[WNET_MAX_SEATS] = {};
+    uint8_t packet[WNET_MAX_PACKET_BYTES], asked[4 * size];
+    struct wnet_rx_info info;
+    const auto share = [&](uint32_t frame, const struct wnet_seat_input& input) {
+        inputs[0] = input;
+        assert(wnet_sync_record_local(&host, frame, inputs, 0));
+        assert(wnet_sync_record_local(&guest, frame, inputs, 0));
+        const size_t bytes = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+        assert(bytes && !wnet_decode_packet(&guest, packet, bytes - 1, &info));
+        assert(wnet_decode_packet(&guest, packet, bytes, &info));
+        const size_t back = wnet_encode_packet(&guest, packet, sizeof(packet), nullptr, 0);
+        assert(back && wnet_decode_packet(&host, packet, back, &info));
+        const struct wnet_frame_slot* const slot = wnet_sync_get_slot(&guest, frame);
+        assert(slot && std::memcmp(&slot->seats[0], &input, sizeof(input)) == 0);
+        return bytes;
+    };
+
+    // At rest, with the little noise a real Remote has.
+    for (uint32_t at = 0; at < 4; ++at) put(asked, at, 0.03f * float(at % 2), -1.0f, 0.0f, 0u);
+    const struct wnet_seat_input rest = read(asked, 4);
+    assert(!rest.moving && rest.older[0] == 0 && rest.older[5] == 0);
+    share(2, rest);
+    const size_t still_bytes = share(3, rest);
+
+    // A throw with a button pressed in the update: its peak is the oldest of
+    // four readings, over before the newest.
+    put(asked, 0, 0.0f, -1.5f, 0.5f, 0x0400u);
+    put(asked, 1, 0.0f, -2.0f, 1.0f, 0x0400u);
+    put(asked, 2, 0.0f, -2.5f, 1.5f, 0u);
+    put(asked, 3, 0.0f, -3.5f, 1.5f, 0u);
+    const struct wnet_seat_input swing = read(asked, 4);
+    assert(swing.moving);
+    share(4, swing);
+    const size_t moving_bytes = share(5, swing);
+    assert(moving_bytes == still_bytes + 1u + sizeof(swing.older));  // what changed, and the readings
+    assert(share(6, rest) > 0);                                       // still again: none carried over
+
+    uint8_t out[WNET_KPAD_READINGS * size + 4];
+    std::memset(out, 0xEE, sizeof(out));
+    int32_t err = -9;
+    assert(wnet_input_to_kpads(&swing, &rest, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS) && err == 0);
+    assert(out[WNET_KPAD_READINGS * size] == 0xEE);
+    assert(field(out, 0, WNET_KPAD_ACC_Y) == -1.5f && field(out, 1, WNET_KPAD_ACC_Y) == -2.0f);
+    assert(field(out, 2, WNET_KPAD_ACC_Y) == -3.5f);  // the peak, not the weaker reading beside it
+    assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
+    assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
+    uint32_t presses = 0;
+    for (uint32_t at = 0; at < WNET_KPAD_READINGS; ++at) presses += wnet_be32(out + at * size + WNET_KPAD_TRIG) != 0u;
+    assert(presses == 1 && wnet_be32(out + WNET_KPAD_TRIG) == 0x0400u);
+    assert(wnet_be32(out + size + WNET_KPAD_HOLD) == 0u);
+
+    // One reading for a game that asks for one, and never past what it asked.
+    std::memset(out, 0xEE, sizeof(out));
+    assert(wnet_input_to_kpads(&swing, &rest, out, size, 1u, &err) == 1 && out[size] == 0xEE);
+    assert(field(out, 0, WNET_KPAD_ACC_Y) == -1.5f);
+    assert(wnet_input_to_kpads(&swing, &rest, out, size, 2u, &err) == 2 && out[2 * size] == 0xEE);
+
+    // A still Remote gives as many readings, all alike.
+    assert(wnet_input_to_kpads(&rest, &rest, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    assert(field(out, 2, WNET_KPAD_ACC_Y) == -1.0f && field(out, 2, WNET_KPAD_ACC_SPEED) == 0.0f);
+
+    // No Remote: no readings, as before.
+    struct wnet_seat_input none = {};
+    none.dev_type = WNET_DEV_NONE;
+    none.wpad_err = -1;
+    assert(wnet_input_to_kpads(&none, &rest, out, size, 16u, &err) == 0 && err == -1);
+    // Fewer readings than usual (Bluetooth hiccup) still work.
+    assert(read(asked, 2).older[1] == -64 && read(asked, 2).older[4] == -64 && !read(asked, 1).moving);
+}
+
 void test_full_packets() {
     wnet_seat_map host_map{}, guest_map{};
     assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 2, 0));
@@ -1939,6 +2038,7 @@ int main() {
     test_sampled_delay();
     test_delay_vote();
     test_unified_samples();
+    test_motion_readings();
     test_full_packets();
     test_late_packet();
     test_finder_patterns();

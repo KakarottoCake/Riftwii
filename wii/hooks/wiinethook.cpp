@@ -108,7 +108,7 @@ struct SetupPacket {
 // Consoles that play an update differently must not meet: 2 for the shared
 // decision on the delay, 3 for waiting on background threads, their clocks
 // and the Wii Motion Plus.
-constexpr std::uint8_t kSetupVersion = 4;
+constexpr std::uint8_t kSetupVersion = 5;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 

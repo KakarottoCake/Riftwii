@@ -105,7 +105,17 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_2006_DPD_VALID 0x84u
 #define WNET_KPAD_2006_WPAD_ERR 0x85u
 
-/* Synced and quantized controller snapshot for one seat on one frame (24 bytes). */
+/* A Wii Remote reports its motion 200 times a second and KPADRead hands a
+ * game every reading since the last call, three or four an update. Wii
+ * Sports adds a throw up from them: with only the newest one the quick peak
+ * was lost and the rest counted a third (a tester's throws came out weak).
+ * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
+ * update: the newest and, while the Remote moves, the ones before it. */
+#define WNET_KPAD_READINGS 3u
+#define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
+#define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
+
+/* Synced and quantized controller snapshot for one seat on one frame (32 bytes). */
 struct wnet_seat_input {
     uint16_t hold;      /* Wii Remote buttons */
     uint16_t cl_hold;   /* Classic Controller buttons (dev_type == WNET_DEV_CLASSIC) */
@@ -124,6 +134,11 @@ struct wnet_seat_input {
     int8_t wpad_err;    /* 0 connected, -1 no controller, -2 not ready */
     int8_t dpd_valid;   /* 0..2 */
     uint32_t music;     /* Seat zero: tempo, beat and accent, high to low. */
+    /* While `moving`: x, y, z of the readings before the newest, the nearest
+     * first. All zero while the Remote is still, which costs no traffic. */
+    int8_t older[(WNET_KPAD_READINGS - 1u) * 3u];
+    uint8_t moving;
+    uint8_t pad;
 };
 
 /* A Wii Motion Plus reading for one seat on one frame, kept beside the seat
@@ -301,6 +316,14 @@ void wnet_put_be16(uint8_t* p, uint16_t v);
 /* Convert raw KPADStatus <-> quantized wnet_seat_input symmetrically. */
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
                         int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out);
+/* The readings before the newest, from the `kpad_result` statuses KPADRead
+ * gave (newest first), into an input wnet_kpad_to_input filled. */
+void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
+                             struct wnet_seat_input* out);
+/* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
+ * newest first as KPADRead gives them. A press shows in the newest alone. */
+int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
+                            uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err);
 

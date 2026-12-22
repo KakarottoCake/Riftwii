@@ -232,7 +232,6 @@ struct wnet_endpoint {
  * rotation in the seat's own work block, where the game's calls for that
  * seat (center the direction) land on every console; the result is shared
  * like the buttons. */
-#define WNET_MOTION_SAMPLES 4u /* a Remote sends 200 a second, so three or four an update */
 #define WNET_BUSY_THREADS 4u
 #define WNET_LEAD_MOST 2u    /* updates to spare, as much as a vote on the delay can say */
 #define WNET_LOWER_AFTER 5u    /* checks, so seconds, before a first step below the measured delay; each retreat */
@@ -243,7 +242,6 @@ struct wnet_endpoint {
 struct wnet_motion_state {
     struct wnet_motion ring[WNET_RING_FRAMES * WNET_MAX_SEATS];
     struct wnet_motion local[WNET_MAX_SEATS];
-    uint8_t samples[WNET_MOTION_SAMPLES * WNET_KPAD_SAMPLE_BYTES] __attribute__((aligned(4)));
     uint32_t work_pointer;    /* where the game keeps its library's work pointer */
     uint32_t channel_bytes;   /* one channel's part of the work */
     uint32_t ready_offset;    /* in it: a write to the Remote finished */
@@ -267,6 +265,9 @@ struct rt_wnet_state {
     uint32_t rx_params[8];                 /* 32 bytes */
     uint32_t rx_from[8];                   /* 32 bytes */
     uint32_t vec[16];                      /* 64 bytes (IOSIoctlVec pairs) */
+
+    /* What the game's library gives for one local Remote, the newest first. */
+    uint8_t readings[WNET_KPAD_ASKED * WNET_KPAD_SAMPLE_BYTES] __attribute__((aligned(4)));
 
     struct wnet_sync sync;
     struct wnet_frame_slot cur_slot;
