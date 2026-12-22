@@ -39,6 +39,11 @@ std::string g_failure;
 // The device opened but the drive did not start (not there yet, or slow
 // to come up after the reload): worth asking again (OpenWaiting).
 bool g_not_ready = false;
+// Only the other port's silence says so: that port may just be empty beside a
+// drive that will never do, so OpenWaiting gives it kSilentPortSeconds.
+bool g_maybe_empty = false;
+constexpr int kSilentPortSeconds = 5;
+constexpr unsigned kRetryPauseMs = 1000;  // between two tries
 std::uint8_t* g_bounce = nullptr;
 std::uint32_t g_args[8] ATTRIBUTE_ALIGN(32);
 ioctlv g_vec[3] ATTRIBUTE_ALIGN(32);
@@ -220,6 +225,7 @@ bool Open(std::string& error) {
         return false;
     }
     g_not_ready = false;
+    g_maybe_empty = false;
     static char path[] ATTRIBUTE_ALIGN(32) = "/dev/usb2";
     g_fd = open_limited(path);
     if (g_stuck) return fail_stuck(error);
@@ -256,9 +262,12 @@ bool Open(std::string& error) {
     std::uint64_t menu_hash = 0;
     const bool match = usb_picked_drive(menu_bytes, menu_hash);
     Started s, any;
+    Started failed;            // a port whose size request failed (some_failed), for the error text
+    bool some_failed = false;
     int found = -1, readable = -1, matched = -1;
     bool some_unread = false;  // a drive that started but whose sector 0 could not be read
-    bool pending = false;      // a port whose drive answered without a size: it may still be starting
+    bool sizeless = false;     // a port whose drive answered without a size: it is still starting
+    bool silent = false;       // a port that answered with an error: empty, or its drive is still starting
     std::uint32_t last = 0;
     for (int attempt = 0; attempt < 2 && (match ? matched < 0 : readable < 0); ++attempt) {
         const std::uint32_t port = attempt == 0 ? g_port : 1u - g_port;
@@ -269,10 +278,23 @@ bool Open(std::string& error) {
         s = start_drive();
         if (g_stuck) return fail_stuck(error);
         last = port;
-        logf("USB (d2x): fd %d, port %u, init %d, %u sectors of %u bytes\n", static_cast<int>(g_fd),
-             static_cast<unsigned>(port), static_cast<int>(s.init), static_cast<unsigned>(s.sectors),
+        // A failed request answers with a small negative number; a big drive's
+        // count is past 2^31, so only the failure is shown with its sign.
+        const std::string shown_sectors = s.sectors < 0 && !s.counted
+                                              ? std::to_string(s.sectors)
+                                              : std::to_string(static_cast<std::uint32_t>(s.sectors));
+        logf("USB (d2x): fd %d, port %u, init %d, %s sectors of %u bytes\n", static_cast<int>(g_fd),
+             static_cast<unsigned>(port), static_cast<int>(s.init), shown_sectors.c_str(),
              static_cast<unsigned>(s.sector_bytes));
-        if (s.init >= 0 && s.sector_bytes == 0) pending = true;
+        // No size and no sector count either is a request that failed: it keeps
+        // its own error text (d2x_usb_start_problem) and the short wait.
+        const bool size_failed = s.init >= 0 && s.sector_bytes == 0 && s.sectors <= 0;
+        if (size_failed) {
+            failed = s;
+            some_failed = true;
+        }
+        if (s.init < 0 || size_failed) silent = true;
+        else if (s.sector_bytes == 0) sizeless = true;
         if (s.init < 0 || !s.counted) continue;
         if (s.sectors == -1) {
             logf("USB (d2x): the drive has more sectors than d2x can count (over 2 TiB with 512-byte sectors); "
@@ -284,7 +306,8 @@ bool Open(std::string& error) {
         // read failed).
         const bool has_volume = s.ok() && HasVolume(s.sector_bytes, hash) && (s.sectors != -1 || hash != 0);
         if (g_stuck) return fail_stuck(error);
-        if (s.ok() && hash == 0) some_unread = true;
+        // Only these sizes are tried (HasVolume): another one is no slow start.
+        if (s.ok() && hash == 0 && (s.sector_bytes == 512 || s.sector_bytes == 2048)) some_unread = true;
         if (has_volume) {
             if (readable < 0) readable = static_cast<int>(port);
             if (match && s.sector_bytes == menu_bytes && hash == menu_hash) {
@@ -326,7 +349,7 @@ bool Open(std::string& error) {
         g_fd = -1;
         g_failed = true;
         g_failure = error;
-        g_not_ready = pending;  // the menu's drive may be the one still starting
+        g_not_ready = sizeless || silent;  // the menu's drive may be the one still starting
         return false;
     }
     if (match && matched < 0 && found >= 0 && any.sector_bytes != menu_bytes) {
@@ -355,7 +378,7 @@ bool Open(std::string& error) {
         g_fd = -1;
         g_failed = true;
         g_failure = error;
-        g_not_ready = pending;
+        g_not_ready = sizeless || silent;
         return false;
     }
     const int chosen = matched >= 0 ? matched : readable >= 0 ? readable : found;
@@ -374,6 +397,12 @@ bool Open(std::string& error) {
             }
         }
         g_port = static_cast<std::uint32_t>(chosen);
+    } else if (some_failed && !(s.init >= 0 && s.counted)) {
+        // The failed request says more than an empty port or a drive that is
+        // still starting, whichever port was asked last. A drive that did
+        // answer, with a size RiftWii can't use, keeps its own message and
+        // wait.
+        s = failed;
     }
     const s32 init = s.init;
     const s32 sectors = s.sectors;
@@ -385,15 +414,15 @@ bool Open(std::string& error) {
         // (OpenWaiting). Giving up at once stopped a tester's GameCube
         // games on a USB drive 0.15 s after the reload.
         const bool started = init >= 0 && counted;
-        error = started || (init >= 0 && sector_bytes == 0)
-                    ? d2x_sector_size_problem(sector_bytes, nullptr)
-                    : "the USB drive did not start through d2x (" + std::to_string(init) + ", " +
-                          std::to_string(sectors) + ")";
+        // A port that answered without a size says more than an empty one.
+        error = started ? d2x_sector_size_problem(sector_bytes, nullptr)
+                        : d2x_usb_start_problem(init, sectors, sector_bytes, sizeless);
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;
         g_failure = error;
-        g_not_ready = !started;
+        g_not_ready = !started || sizeless || silent;
+        g_maybe_empty = started && !sizeless;
         return false;
     }
     g_sector_bytes = sector_bytes;
@@ -421,9 +450,14 @@ bool OpenWaiting(std::string& error, int seconds) {
             return true;
         }
         const u64 waited_ms = ticks_to_millisecs(gettime() - started);
-        if (!g_not_ready || waited_ms >= static_cast<u64>(seconds) * 1000) return false;
+        const int limit = g_maybe_empty ? std::min(seconds, kSilentPortSeconds) : seconds;
+        // The pause before the next try counts too, so none starts late.
+        if (!g_not_ready || waited_ms + kRetryPauseMs >= static_cast<u64>(limit) * 1000) {
+            logf("USB (d2x): gave up on the drive after %u ms (try %d)\n", static_cast<unsigned>(waited_ms), tries);
+            return false;
+        }
         Forget();  // asked again from scratch
-        usleep(1000000);
+        usleep(kRetryPauseMs * 1000);
     }
 }
 

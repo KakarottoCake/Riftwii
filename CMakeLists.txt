@@ -278,6 +278,7 @@ if(BUILD_TESTING)
         target_compile_options(homescan_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME homescan COMMAND homescan_tests)
+    add_test(NAME homescan_leaving COMMAND homescan_tests leaving)
     # Translated credits use the Wii's real wrapping code, with a stand-in
     # stash that holds only a credits paragraph.
     add_executable(credits_tests tests/credits_tests.cpp wii/menu/credits.cpp)

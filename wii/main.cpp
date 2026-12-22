@@ -712,9 +712,6 @@ int main() {
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
-    // Games copied to the Wii from the SD card for the last session go
-    // again, so they take no room on the Wii past the game they were for.
-    if (sd_mounted) riftwii::wii::UnstageMovedChannels();
     if (sd_mounted) riftwii::wii::ReserveUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
     const bool own_font_tried = !selected_wii_font;

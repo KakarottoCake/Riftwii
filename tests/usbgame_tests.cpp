@@ -621,6 +621,14 @@ void test_d2x_usb_capacity() {
     // 1, and no sector size.
     EXPECT_FALSE(d2x_usb_capacity_available(1, 0));
     EXPECT_FALSE(d2x_usb_capacity_available(1000000, 0));
+    EXPECT_EQ(d2x_usb_start_problem(0, 1, 0), std::string("d2x sees no USB drive in this port"));
+    EXPECT_EQ(d2x_usb_start_problem(0, -22, 0), std::string("the USB drive did not start through d2x (0, -22)"));
+    EXPECT_EQ(d2x_usb_start_problem(-100, 1, 0), std::string("the USB drive did not start through d2x (-100, 1)"));
+    // Beside a port whose drive is still starting, an empty port doesn't hide
+    // that, and a failed request keeps its number.
+    EXPECT_EQ(d2x_usb_start_problem(-100, 1, 0, true), std::string("d2x sees no USB drive in this port"));
+    EXPECT_EQ(d2x_usb_start_problem(0, -22, 0, true), std::string("the USB drive did not start through d2x (0, -22)"));
+    EXPECT_EQ(d2x_usb_start_problem(-5, 1, 0, true), std::string("the USB drive did not start through d2x (-5, 1)"));
 
     for (const std::int32_t error : {-2, -4, -6, -12, -22, -1017, -0x100000}) {
         EXPECT_FALSE(d2x_usb_capacity_available(error, 512));

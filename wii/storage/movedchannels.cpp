@@ -344,7 +344,7 @@ bool read_staged(const char* file, std::vector<std::string>& paths) {
     const bool read = std::ferror(list) == 0;
     const bool closed = std::fclose(list) == 0;
     // Sorted in place and repeats dropped once, not searched per line: a
-    // full list would take quadratic time before the menu appears. Sorting
+    // full list would take quadratic time before Home's games are in. Sorting
     // also keeps each title's paths together, so cleanup opens its
     // content.bin once.
     std::sort(paths.begin(), paths.end());

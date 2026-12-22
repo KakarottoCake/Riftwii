@@ -23,7 +23,9 @@ struct sockaddr_in {
     unsigned char sin_family;
     std::uint16_t sin_port;
     in_addr sin_addr;
+    char sin_zero[8];
 };
+static_assert(sizeof(sockaddr_in) == 16);
 
 #undef htons
 #undef ntohs
