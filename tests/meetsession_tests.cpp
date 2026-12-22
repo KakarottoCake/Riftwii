@@ -327,6 +327,12 @@ void TestHostRefusal() {
     EXPECT_TRUE(has_log("refused, error 10"));
     EXPECT_TRUE(has_log("3 datagram(s), 34 bytes"));
     EXPECT_TRUE(room.Status().find("meeting server is busy") != std::string::npos);
+
+    // The same room asked again and refused again says so again.
+    g_logs.clear();
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    room.Pump();
+    EXPECT_TRUE(has_log("refused, error 10"));
 }
 
 void TestLaunchSendFailure() {
