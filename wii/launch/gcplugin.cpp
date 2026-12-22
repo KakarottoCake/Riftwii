@@ -941,7 +941,8 @@ s32 bind_udp(s32 sock, std::uint32_t& port) {
 // and addresses. For player-selected LAN modes, network or DNS failures
 // stop launch cleanly with a message; in test switch mode, stage 2 stays
 // active instead.
-bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net_started, std::string& error) {
+bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net_started, PortMap& mapping,
+                         std::string& error) {
     bool has_test_switch = false;
     std::uint32_t mode = RWP_GC_LAN_OFF;
     std::uint32_t bind_port = GC_BBA_NET_PORT;
@@ -1042,7 +1043,8 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
 
     struct in_addr local_ip{};
     struct in_addr netmask{};
-    const s32 cfg_rc = if_configex(&local_ip, &netmask, nullptr, true, 1);
+    struct in_addr gateway{};
+    const s32 cfg_rc = if_configex(&local_ip, &netmask, &gateway, true, 1);
     const u32 host_ip = (cfg_rc >= 0 && local_ip.s_addr != 0) ? ntohl(local_ip.s_addr) : net_gethostip();
     if (host_ip == 0) {
         logf("GameCube: Broadband Adapter could not read this Wii's IP address; sent frames will be dropped.\n");
@@ -1123,6 +1125,13 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         NetStop();
         net_started = false;
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
+    }
+
+    // Hosting over the internet: ask the router to open the port too, so a
+    // friend given the host's IP address can reach the game as well as one
+    // brought in by the meeting server. Its result is logged.
+    if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
+        open_gc_port_map(mapping, ntohl(gateway.s_addr), host_ip, static_cast<std::uint16_t>(bind_port));
     }
 
     // A room code: the meeting server finds the host and opens a path to it
@@ -1440,7 +1449,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     if (playing) {
         prepare_netplay_network(request, bba_net_started, mapping);
     } else {
-        bba_ok = prepare_bba_network(image, request, bba_net_started, error);
+        bba_ok = prepare_bba_network(image, request, bba_net_started, mapping, error);
     }
     struct BbaNetGuard {
         rwp_gc_launch& req;
