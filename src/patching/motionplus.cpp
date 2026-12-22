@@ -193,43 +193,45 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
             if (word <= out.wanted_offset || word > out.wanted_offset + kNear) continue;
             if (out.callback_offset != 0 && word >= out.callback_offset) continue;
             out.callback_offset = word;
-            out.callback_store = r.address + static_cast<std::uint32_t>(off) + 16;
-            out.callback_store_word = store;
+            out.set_callback = r.address + static_cast<std::uint32_t>(off);
+            for (unsigned k = 0; k < 5; ++k) out.set_callback_words[k] = be32(p + k * 4);
         }
     }
     if (out.callback_offset == 0) return lost("the game's Motion Plus callback");
-    if (out.callback_offset + 8 > out.kpad_stride) return lost("a spare word in the controller block");
-    // The callback is a word after single bytes. The byte before it is
-    // padding where no instruction near the library reads or writes it, and
-    // so is the word after it.
-    out.spare_offset = out.callback_offset - 1;
-    constexpr std::uint32_t kLibraryBytes = 0x6000;
-    for (std::uint32_t at = kpad_read - kLibraryBytes; at < kpad_read + kLibraryBytes; at += 4) {
-        const std::uint32_t w = code.at(at);
-        const bool byte_access = opcode(w) == 34 || opcode(w) == 38;  // lbz, stb
-        const bool any_access = opcode(w) >= 32 && opcode(w) <= 55;   // every load and store with an offset
-        const std::uint32_t offset_used = w & 0xFFFFu;
-        if (byte_access && offset_used == out.spare_offset) return lost("a spare byte in the controller block");
-        if (any_access && offset_used >= out.callback_offset + 4 && offset_used < out.callback_offset + 8)
-            return lost("a spare word in the controller block");
-    }
     out.status = status;
     return out;
 }
 
-void motion_plus_netplay_words(const MotionPlusSites& sites, MotionPlusWord (&words)[kMotionPlusWords]) {
-    constexpr std::uint32_t kStoreMode = 0x98830000;  // stb r4,offset(r3)
+void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked, std::uint32_t callbacks,
+                               MotionPlusWord (&words)[kMotionPlusWords]) {
+    constexpr std::uint32_t kStoreMode = 0x98830000;  // stb r4,0(r3)
     constexpr std::uint32_t kNothing = 0x60000000;    // nop
-    words[0] = {sites.enable + 16, kStoreMode | sites.spare_offset};
-    words[1] = {sites.enable + 32, kNothing};
-    words[2] = {sites.disable + 20, kStoreMode | sites.spare_offset};
-    words[3] = {sites.disable + 36, kNothing};
+    // lis and addi, whose half is signed.
+    const auto high = [](std::uint32_t address) { return (address + 0x8000u) >> 16; };
+    const auto low = [](std::uint32_t address) { return address & 0xFFFFu; };
+    std::size_t n = 0;
+    const auto put = [&words, &n](std::uint32_t address, std::uint32_t value) { words[n++] = {address, value}; };
+    // Both switches: the block and its stride become `asked` and 1. What
+    // they read next (whether the channel is ready) only skipped the second
+    // store, which is gone.
+    for (const std::uint32_t at : {sites.enable, sites.disable}) {
+        const std::uint32_t later = at == sites.disable ? 4u : 0u;  // its li r4,0 after the lis
+        put(at, 0x1C030001);                                       // mulli r0,r3,1
+        put(at + 4, 0x3C600000 | high(asked));                     // lis r3
+        put(at + 8 + later, 0x38630000 | low(asked));              // addi r3,r3
+        put(at + 16 + later, kStoreMode);
+        put(at + 32 + later, kNothing);
+    }
+    // The callback's: the same instructions with `callbacks` and 4.
+    put(sites.set_callback, (sites.set_callback_words[0] & 0xFFFF0000u) | 4u);
+    put(sites.set_callback + 4, (sites.set_callback_words[1] & 0xFFFF0000u) | high(callbacks));
+    put(sites.set_callback + 8, (sites.set_callback_words[2] & 0xFFFF0000u) | low(callbacks));
+    put(sites.set_callback + 16, sites.set_callback_words[4] & 0xFFFF0000u);
     // Measuring the zero point goes at each Remote's own pace, on its own
     // console only: the game hears that it is done, and can't end it early.
-    words[4] = {sites.progress, sites.progress_done};
-    words[5] = {sites.progress + 4, kReturn};
-    words[6] = {sites.end_measuring, kReturn};
-    words[7] = {sites.callback_store, sites.callback_store_word + 4};
+    put(sites.progress, sites.progress_done);
+    put(sites.progress + 4, kReturn);
+    put(sites.end_measuring, kReturn);
 }
 
 unsigned patch_motion_plus_video_seen(std::uint8_t* bytes, std::size_t size) {

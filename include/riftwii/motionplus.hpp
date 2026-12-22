@@ -13,8 +13,8 @@ namespace riftwii {
 
 // The Wii Motion Plus part of a game's controller library, for Wii netplay
 // (docs/WIINETPLAY.md, section 3), found by the shape of its functions.
-// Seen in Wii Sports Resort's second release (the program on the Wii Sports
-// + Wii Sports Resort disc, SDK of December 2009). The library keeps one
+// Seen in both releases of Wii Sports Resort (its own disc, RZTE01, and
+// the program on the Wii Sports + Wii Sports Resort disc). The library keeps one
 // work block a channel, which the game's own calls (center the direction,
 // how strongly to correct it) write to and the controller read updates.
 struct MotionPlusSites {
@@ -26,12 +26,11 @@ struct MotionPlusSites {
     std::uint32_t kpad_block = 0;       // KPAD's per-channel block
     std::uint32_t kpad_stride = 0;
     std::uint32_t wanted_offset = 0;    // in it: the mode the game asked for
-    std::uint32_t spare_offset = 0;     // in it: a byte the library leaves alone
     std::uint32_t enable = 0;           // the calls that write the asked mode: KPAD's switch on
     std::uint32_t disable = 0;          // and off
     std::uint32_t callback_offset = 0;  // in it: the game's "the mode changed" callback
-    std::uint32_t callback_store = 0;   // the instruction that sets it; the word after it is unused
-    std::uint32_t callback_store_word = 0;
+    std::uint32_t set_callback = 0;     // the five instructions that set it: mulli, lis, addi, add, stw
+    std::uint32_t set_callback_words[5] = {};
     // The library's zero-point progress, and the call that ends it early.
     std::uint32_t progress = 0;
     std::uint32_t progress_done = 0;    // its own instruction for "not measuring" (lfs f1,D(r2))
@@ -46,19 +45,20 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
                                  std::uint32_t kpad_status_bytes, std::uint32_t wpad_probe,
                                  std::uint32_t small_data_base, std::string& missing);
 
-// Has the two calls of `sites` write the asked mode to spare_offset, and
-// only there: in netplay a channel's Remote can belong to another player
-// than the game means. The callback goes to the word after its own for the
-// same reason: Wii Sports Resort sets a new one for each step, and the
-// Remote of another player could call it before netplay looked. Also answers
-// "done" about measuring the zero point, which only the Remote's own
-// console does.
+// Has the game write the asked mode to `asked` (a byte a channel) and its
+// callback to `callbacks` (a word a channel), netplay's own memory, instead
+// of the library's block: in netplay a channel's Remote can belong to
+// another player than the game means, and Wii Sports Resort sets a new
+// callback for each step, which that Remote could call before netplay
+// looked. Also answers "done" about measuring the zero point, which only
+// the Remote's own console does.
 struct MotionPlusWord {
     std::uint32_t address = 0;
     std::uint32_t value = 0;
 };
-constexpr std::size_t kMotionPlusWords = 8;
-void motion_plus_netplay_words(const MotionPlusSites& sites, MotionPlusWord (&words)[kMotionPlusWords]);
+constexpr std::size_t kMotionPlusWords = 17;
+void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked, std::uint32_t callbacks,
+                               MotionPlusWord (&words)[kMotionPlusWords]);
 
 // Whether a console has shown the Motion Plus video is one of its own
 // settings (SYSCONF's MPLS.MOVIE), and Wii Sports Resort leaves for the

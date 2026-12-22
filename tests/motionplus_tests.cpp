@@ -207,32 +207,35 @@ void test_search() {
     assert(sites.status == kMode && sites.work_pointer == 0x804F9000 && sites.channel_bytes == 0xDC0);
     assert(sites.ready_offset == 0xCC && sites.result_offset == 176);
     assert(sites.kpad_block == 0x80769240 && sites.kpad_stride == 1680);
-    assert(sites.wanted_offset == 0x681 && sites.callback_offset == 0x688 && sites.spare_offset == 0x687);
+    assert(sites.wanted_offset == 0x681 && sites.callback_offset == 0x688);
     assert(sites.progress_done == 0xC0228B68);
 
-    // The words netplay changes: the asked mode goes to the spare byte only.
+    // The words netplay changes: the asked mode and the callback go to its
+    // own memory, by channel, and nothing is stored in the library's block.
     MotionPlusWord words[kMotionPlusWords];
-    motion_plus_netplay_words(sites, words);
+    motion_plus_netplay_words(sites, 0x9002FF10, 0x9001A5C0, words);
     Program changed = p;
     for (const MotionPlusWord& word : words) changed.put(word.address, {word.value});
-    const std::uint8_t* enable = changed.bytes.data() + (sites.enable - kBase);
-    assert(be32(enable + 16) == 0x98830687 && be32(enable + 32) == 0x60000000 && be32(enable + 36) == 0x4E800020);
-    const std::uint8_t* disable = changed.bytes.data() + (sites.disable - kBase);
-    assert(be32(disable + 20) == 0x98830687 && be32(disable + 36) == 0x60000000 && be32(disable + 40) == 0x4E800020);
-    constexpr std::uint32_t p_setter = kBase + 0x8000 + 0x3A0 + 16;
-    assert(sites.callback_store == p_setter && be32(changed.bytes.data() + (p_setter - kBase)) == 0x93E4068C);
+    const auto code_is = [&changed](std::uint32_t address, std::initializer_list<std::uint32_t> expected) {
+        for (const std::uint32_t w : expected) {
+            if (be32(changed.bytes.data() + (address - kBase)) != w) return false;
+            address += 4;
+        }
+        return true;
+    };
+    // The half in addi is signed: 0x90030000 - 0xF0.
+    assert(code_is(sites.enable, {0x1C030001, 0x3C609003, 0x3863FF10, 0x7C630214, 0x98830000, 0x88030684, 0x2C000000,
+                                  0x4D820020, 0x60000000, 0x4E800020}));
+    assert(code_is(sites.disable, {0x1C030001, 0x3C609003, 0x38800000, 0x3863FF10, 0x7C630214, 0x98830000, 0x88030684,
+                                   0x2C000000, 0x4D820020, 0x60000000, 0x4E800020}));
+    assert(sites.set_callback == kBase + 0x8000 + 0x3A0);
+    assert(code_is(sites.set_callback, {0x1C1E0004, 0x3C809002, 0x3884A5C0, 0x7C840214, 0x93E40000}));
     const std::uint8_t* progress = changed.bytes.data() + (sites.progress - kBase);
     assert(be32(progress) == 0xC0228B68 && be32(progress + 4) == 0x4E800020);
 
-    // A library that has the byte in use, a status with no room for the
-    // rotation, a missing piece: nothing, with a reason.
-    Program used = p;
-    used.put(kBase + 0x9000, {0x88030687});
-    assert(!find(used).found() && !missing.empty());
+    // A status with no room for the rotation, a missing piece: nothing,
+    // with a reason.
     assert(!find_motion_plus(p.text(), kRead, 192, kProbe, 0x80500000, missing).found() && !missing.empty());
-    used = p;
-    used.put(kBase + 0x9000, {0x8003068C});
-    assert(!find(used).found() && !missing.empty());
     Program twice = p;
     twice.put(kBase + 0xA000, {0x1C030690, 0x3C608077, 0x38639240, 0x7C630214, 0x98830681, 0x88030684, 0x2C000000,
                                0x4D820020, 0x98830680, 0x4E800020});
