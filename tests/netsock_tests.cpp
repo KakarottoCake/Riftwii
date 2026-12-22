@@ -291,6 +291,28 @@ std::vector<std::uint8_t> typed_dns_config() {
     return config;
 }
 
+// A look-up that must stop when told to (a netplay room's) never goes
+// through IOS's own, which can't be: the router is asked directly.
+void test_stoppable_look_up() {
+    using namespace riftwii::wii;
+    constexpr std::uint32_t kRouter = 0xC0A80101u;
+    NetServer found;
+    std::string error;
+    reply = Reply::Dns;
+    answering = {kRouter};
+    nand_config.clear();
+    mock_gateway = kRouter;
+    mock_router_address = 0x0A0B0C0Du;  // what IOS would say
+    fresh_network();
+    expect(ResolveServer("room.example", 0, found, error, true) && found.ip == kAnsweredAddress,
+           "The router was not asked directly");
+    expect(asked.back() == kRouter, "The router was not asked last");
+    mock_gateway = 0;
+    fresh_network();
+    expect(!ResolveServer("other.example", 0, found, error, true), "IOS's look-up was used where it can't be stopped");
+    mock_router_address = 0;
+}
+
 // IOS cannot find the name (the mock's net_gethostbyname never does); the
 // DNS server saved in the NAND can.
 void test_saved_dns_fallback() {
@@ -685,6 +707,7 @@ int main() {
     // A real clock never reads 0, which the code takes for "never".
     netsock_test_time = 1000;
     test_saved_dns_fallback();
+    test_stoppable_look_up();
     test_public_dns_first();
     test_public_dns_fallback();
     test_public_dns_failures_move_on();

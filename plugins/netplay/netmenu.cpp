@@ -106,7 +106,7 @@ private:
     void port_guide();
     void frame(uint32_t now);
     void act(Action action, uint32_t now);
-    void connect();
+    void connect(uint32_t now);
     Action input(const rwp_input& keys);
 };
 
@@ -396,7 +396,7 @@ Action Screen::input(const rwp_input& keys) {
     return hit && (keys.pressed & RWP_KEY_A) ? targets[focus].action : None;
 }
 
-void Screen::connect() {
+void Screen::connect(uint32_t now) {
     Endpoint endpoint;
     if (use_code) {
         meet::Code wanted;
@@ -404,7 +404,7 @@ void Screen::connect() {
             host().ask_choice(tr("Room code"), tr("A room code has 8 letters and numbers, like KART-42QX."), tr("OK"), nullptr);
             return;
         }
-        session.join_by_code(wanted);
+        session.join_by_code(wanted, now);
         return;
     } else {
         std::string typed = ip, normalized, error;
@@ -422,7 +422,7 @@ void Screen::connect() {
         }
         endpoint.port = number;
     }
-    session.connect(endpoint);
+    session.connect(endpoint, now);
 }
 
 void Screen::act(Action action, uint32_t now) {
@@ -440,7 +440,7 @@ void Screen::act(Action action, uint32_t now) {
         case EditCode: host().ask_search(code, sizeof(code), nullptr, nullptr); break;
         case EditIp: host().ask_search(ip, sizeof(ip), nullptr, nullptr); break;
         case EditPort: host().ask_search(port, sizeof(port), nullptr, nullptr); break;
-        case Connect: connect(); break;
+        case Connect: connect(now); break;
         case Controls: roster.slack = roster.slack == 8 ? 2 : roster.slack * 2; break;
         case Allow: roster.watchers = !roster.watchers; break;
         case Fresh: roster.fresh = !roster.fresh; break;
@@ -469,7 +469,7 @@ void Screen::act(Action action, uint32_t now) {
             guide = false;
             focus = 0;
             break;
-        case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint); break;
+        case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint, now); break;
         case None: break;
     }
 }
@@ -554,15 +554,15 @@ static int autorun(rwp_netplay_request& request) {
         host().log("The room could not open: %s", session.error);
         return finish(RWP_LAUNCH_FAILED);
     }
+    const uint32_t began = host().milliseconds();
     if (!hosting && session.use_codes) {
         meet::Code wanted;
         if (!meet::parse_room_code(request.code, wanted)) {
             session.leave(false);
             return finish(RWP_LAUNCH_FAILED);
         }
-        session.join_by_code(wanted);
-    } else if (!hosting) session.connect({request.host_ip, request.host_port});
-    const uint32_t began = host().milliseconds();
+        session.join_by_code(wanted, began);
+    } else if (!hosting) session.connect({request.host_ip, request.host_port}, began);
     unsigned members = 1;
     uint32_t changed = began;
     while (!session.error && !session.notice) {

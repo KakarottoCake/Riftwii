@@ -49,9 +49,18 @@ void RunJob() {
 
 }  // namespace
 
+bool TestNetplayMenu() {
+#ifdef RIFTWII_TEST_BUILD
+    struct stat marker;
+    return stat("sd:/riftwii/test_netplay_menu", &marker) == 0;
+#else
+    return false;
+#endif
+}
+
 int32_t NetReady(char* error, uint32_t error_bytes) {
     // The player's switch for everything RiftWii downloads.
-    if (!Settings().online) {
+    if (!Settings().online && !TestNetplayMenu()) {
         CopyError("downloads are off in Settings > Online", error, error_bytes);
         return 0;
     }
@@ -67,7 +76,7 @@ int32_t NetResolve(const char* name, uint32_t* ip) {
     if (name == nullptr || ip == nullptr) return 0;
     NetServer server;
     std::string why;
-    if (!ResolveServer(name, 0, server, why)) {
+    if (!ResolveServer(name, 0, server, why, true)) {
         logf("Network: %s\n", why.c_str());
         return 0;
     }

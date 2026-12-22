@@ -182,6 +182,10 @@ Two scripts on the card drive a run without hands on a controller:
   `wii/menu/guiscript.hpp`). After a restart the menu reads
   `guiscript-restart.txt` instead. Pull the screenshots (and
   `crashscreen.bmp`) out of the SD image afterwards.
+- `sd:/riftwii/test_netplay_menu` (an empty file, test builds only) lets
+  such a script open the netplay pages with `online = off` on the card. The
+  room then asks the live meeting server for a code, and does not ask the
+  router to open its port.
 
 - GameCube games have test switches too: empty files in
   `sd:/riftwii/gc/test/`, read only from there so a stray file among a

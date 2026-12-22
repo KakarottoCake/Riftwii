@@ -39,6 +39,7 @@ static void prepare_room(lobby::Session* consoles, unsigned count) {
     services.log = quiet_log;
     services.translate = [](const char* text) { return text; };
     services.background_running = []() -> uint32_t { return 0; };
+    services.background_cancel = [] {};
     services.udp_close = [](int32_t) {};
     services.milliseconds = []() -> uint32_t { return 1000; };
     services.udp_send = [](int32_t, uint32_t, uint16_t port, const void* data, uint32_t size) -> int32_t {
@@ -97,7 +98,7 @@ static void paired_room() {
     prepare_room(consoles, 2);
     auto& server = consoles[0];
     auto& client = consoles[1];
-    client.connect({0x0a000001, server.port});
+    client.connect({0x0a000001, server.port}, 1000);
     client.pump(1000);
     server.pump(1000);
     assert(inbox[1].size() == 3);
@@ -130,7 +131,7 @@ static void full_wii_room() {
     for (unsigned index = 1; index < 6; ++index) {
         auto& client = consoles[index];
         client.identity.members[0].seats = index == 2 || index == 4 ? 0 : 1;
-        client.connect({0x0a000001, server.port});
+        client.connect({0x0a000001, server.port}, 1000);
         client.pump(1000);
     }
     server.pump(1000);
@@ -177,8 +178,9 @@ struct Home {
 };
 static Home homes[2];
 static uint32_t clock_ms;
-static bool resolves, answers, symmetric, hides_ports;
-static uint8_t refuse;
+static bool resolves, answers, symmetric, hides_ports, one_home, loops_back;
+static uint8_t refuse, refuse_host;
+static unsigned lookups;
 static unsigned created, joined, left;
 static uint32_t registered_pack;
 static uint8_t registered_max;
@@ -187,7 +189,7 @@ static bool same(Endpoint a, Endpoint b) { return a.ip == b.ip && a.port == b.po
 
 static void deliver(Endpoint from, Endpoint to, const Bytes& bytes) {
     for (auto& home : homes) {
-        if (!same(home.outside, to)) continue;
+        if (!same(home.outside, to) || (one_home && !loops_back && from.ip == to.ip)) continue;
         for (const auto& known : home.sent_to) {
             if (same(known, from)) {
                 home.inbox.emplace_back(from, bytes);
@@ -213,9 +215,9 @@ static void put(Bytes& out, Endpoint at) {
 }
 static void put_peer(Bytes& out, uint8_t id, Endpoint outside) {
     out.push_back(id);
-    out.push_back(id ? 0 : meet::kPeerHost);
+    out.push_back((id ? 0 : meet::kPeerHost) | (one_home ? meet::kPeerSameNat : 0));
     put(out, outside);
-    out.insert(out.end(), 6, 0);  // no local address: another network
+    put(out, one_home ? homes[id].local : Endpoint{});  // none from another network
     out.insert(out.end(), 8, 0x5a);
 }
 
@@ -228,6 +230,11 @@ static void serve(Endpoint from, const Bytes& in) {
     if (kind != meet::kCreate && kind != meet::kJoin) return;
     if (!std::memcmp(&in[8], nothing.data(), 16)) {
         deliver(server, from, message(meet::kChallenge, Bytes(16, 0x33)));
+        return;
+    }
+    const uint8_t error = kind == meet::kCreate ? refuse_host : refuse;
+    if (error) {
+        deliver(server, from, message(meet::kError, {kind, error}));
         return;
     }
     Bytes out;
@@ -245,10 +252,6 @@ static void serve(Endpoint from, const Bytes& in) {
         put(out, &in[44], 8);
         out.push_back(0);
         deliver(server, from, message(meet::kCreated, out));
-        return;
-    }
-    if (refuse) {
-        deliver(server, from, message(meet::kError, {meet::kJoin, refuse}));
         return;
     }
     ++joined;
@@ -270,14 +273,18 @@ static void set_up(lobby::Session* consoles) {
     using namespace riftwii::lobby;
     prepare_room(consoles, 2);
     resolves = answers = true;
-    symmetric = hides_ports = false;
-    refuse = 0;
-    created = joined = left = 0;
+    symmetric = hides_ports = one_home = false;
+    refuse = refuse_host = 0;
+    lookups = created = joined = left = 0;
     clock_ms = 1000;
     homes[0] = {{0xc0a80114, 53790}, {0xcb007101, 40001}, {}, {}};  // 203.0.113.1
     homes[1] = {{0xc0a80114, 53791}, {0xcb007202, 50777}, {}, {}};  // 203.0.114.2, the same address at home
     services.size = sizeof(services);
-    services.milliseconds = []() -> uint32_t { return clock_ms; };
+    // As on a Wii, time passes within a frame: a stamp taken in pump() is
+    // later than the time pump() was given.
+    services.milliseconds = []() -> uint32_t { return clock_ms += 2; };
+    services.background_running = []() -> uint32_t { return 0; };
+    services.background_cancel = [] {};
     services.remove_path = [](const char*) -> int32_t { return 0; };
     services.background_start = [](void (*job)(void*), void* arg) -> int32_t {
         job(arg);
@@ -285,6 +292,7 @@ static void set_up(lobby::Session* consoles) {
     };
     services.net_resolve = [](const char* name, uint32_t* ip) -> int32_t {
         assert(!std::strcmp(name, "meet.riftwii.com"));
+        ++lookups;
         if (resolves) *ip = server.ip;
         return resolves;
     };
@@ -299,6 +307,11 @@ static void set_up(lobby::Session* consoles) {
         if (same(to, server)) {
             serve(home.outside, copy);
             return size;
+        }
+        if (one_home) {
+            for (auto& other : homes) {
+                if (same(other.local, to)) other.inbox.emplace_back(home.local, copy);
+            }
         }
         // A symmetric router shows every destination another port.
         Endpoint from = home.outside;
@@ -353,7 +366,7 @@ static void room_by_code(bool ports_hidden) {
     hides_ports = ports_hidden;
     const auto code = host_code(consoles);
     assert(created == 1 && registered_max == 6 && registered_pack == 0x01020304);
-    consoles[1].join_by_code(code);
+    consoles[1].join_by_code(code, clock_ms);
     run(consoles, 1000);
     assert(!consoles[1].error && consoles[1].page == Page::Room && consoles[0].room.roster.count == 2);
     // The host holds the guest at its outside port, and the guest gave its
@@ -403,19 +416,147 @@ static void refusals() {
         {meet::kErrGameMismatch, "That room is for another game or another version of this game."},
         {meet::kErrRevisionMismatch, "That room is for another game or another version of this game."},
         {meet::kErrPackMismatch, "Your mods or cheats differ from the host's."},
+        {meet::kErrModeMismatch, "That code is for a LAN play room, not a netplay room."},
+        {meet::kErrServerBusy, "The meeting server is busy. Wait a moment and try again."},
+        {meet::kErrBadRequest, "The meeting server could not put this Wii in that room (error 1)."},
+        {meet::kErrHostWithGuests, "The meeting server could not put this Wii in that room (error 12)."},
     };
     for (const auto& item : cases) {
         Session consoles[2];
         set_up(consoles);
         const auto code = host_code(consoles);
         refuse = item.reason;
-        consoles[1].join_by_code(code);
+        consoles[1].join_by_code(code, clock_ms);
         run(consoles, 500);
         assert(consoles[1].error && !std::strcmp(consoles[1].error, item.text));
         assert(consoles[0].room.roster.count == 1);
         consoles[1].leave(false);
         assert(!consoles[1].codes.client());
     }
+    Session consoles[2];
+    set_up(consoles);
+    refuse_host = meet::kErrAddressRooms;
+    run(consoles, 100);
+    bool is_code;
+    assert(consoles[0].code_text(is_code) == "The meeting server could not open a room (error 9)." && !is_code);
+    assert(consoles[0].page == Page::Room && !consoles[0].error);
+}
+
+// The server closes the room while the guest is still looking for the way.
+static void closed_while_joining() {
+    using namespace riftwii::lobby;
+    for (const uint8_t reason : {1, 3}) {
+        Session consoles[2];
+        set_up(consoles);
+        const auto code = host_code(consoles);
+        symmetric = true;
+        consoles[1].join_by_code(code, clock_ms);
+        run(consoles, 200);
+        assert(consoles[1].joining && !consoles[1].error);
+        Bytes closed;
+        put(closed, "KART42QX", 8);
+        closed.push_back(reason);
+        deliver(server, homes[1].outside, message(meet::kClosed, closed));
+        run(consoles, 1500);
+        assert(consoles[1].error && !std::strcmp(consoles[1].error, reason == 1
+            ? "The room is closed: its host left or started the game. Ask the host for a new room."
+            : "The meeting server closed the room."));
+    }
+}
+
+// Two consoles behind one router, on an IOS that hides ports. When the
+// router loops its public address back, the host sees the guest at its
+// outside port, else at its own.
+static void one_router(bool loops) {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    set_up(consoles);
+    one_home = hides_ports = true;
+    loops_back = loops;
+    homes[1].local.ip = 0xc0a80115;
+    homes[1].outside.ip = homes[0].outside.ip;
+    consoles[1].identity.members[0].ip.set(homes[1].local.ip);
+    const auto code = host_code(consoles);
+    consoles[1].join_by_code(code, clock_ms);
+    run(consoles, 1000);
+    assert(!consoles[1].error && consoles[1].page == Page::Room);
+    assert(same(consoles[0].channels[0].endpoint, loops ? homes[1].outside : homes[1].local));
+}
+
+// The network thread, one job at a time, that ends when the test says so.
+static void (*job)(void*);
+static void* job_arg;
+static unsigned cancels, closes;
+static void finish_job() {
+    if (auto* const run_it = job) {
+        run_it(job_arg);
+        job = nullptr;
+    }
+}
+
+static void leaving_does_not_wait() {
+    using namespace riftwii::lobby;
+    const auto threads = [] {
+        job = nullptr;
+        cancels = closes = 0;
+        services.background_start = [](void (*start)(void*), void* arg) -> int32_t {
+            assert(!job);
+            job = start;
+            job_arg = arg;
+            return 0;
+        };
+        services.background_running = []() -> uint32_t { return job != nullptr; };
+        services.background_cancel = [] {
+            ++cancels;
+            resolves = false;
+            finish_job();
+        };
+        services.port_open_upnp = [](uint16_t, char*, uint32_t) -> uint32_t { return 7; };
+        services.port_close_upnp = [](uint32_t ticket, uint32_t) { closes += ticket == 7; };
+        services.screen_frame = [](const rwp_draw*, uint32_t, rwp_input*) -> int32_t {
+            finish_job();
+            return 0;
+        };
+    };
+    {
+        // A guest who leaves while the name is looked up: the look-up is
+        // told to stop and is over before the session goes.
+        Session consoles[2];
+        set_up(consoles);
+        threads();
+        consoles[1].join_by_code(meet::Code{'K', 'A', 'R', 'T', '4', '2', 'Q', 'X'}, clock_ms);
+        consoles[1].pump(clock_ms);
+        assert(job && !consoles[1].error);
+        consoles[1].leave(false);
+        assert(cancels == 1 && !job && lookups == 1);
+    }
+    {
+        // A host who leaves while the router is asked: that request ends by
+        // itself, its rule is given back, and no look-up follows it.
+        Session consoles[2];
+        set_up(consoles);
+        threads();
+        consoles[0].recheck();
+        assert(job && consoles[0].mapping);
+        consoles[0].leave(false);
+        assert(!cancels && !job && !lookups && closes == 1);
+    }
+}
+
+// The name of the server can't be looked up at first: the host tries again
+// by itself.
+static void look_up_again() {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    set_up(consoles);
+    resolves = false;
+    run(consoles, 20000);
+    bool is_code;
+    assert(lookups == 1 && !consoles[0].codes.server_found());
+    assert(consoles[0].code_text(is_code) == "No room code: the meeting server could not be reached.");
+    resolves = true;
+    run(consoles, 11000);
+    assert(lookups == 2 && consoles[0].code_text(is_code) == "KART-42QX" && is_code);
 }
 
 static void no_way_through() {
@@ -424,7 +565,7 @@ static void no_way_through() {
     set_up(consoles);
     const auto code = host_code(consoles);
     symmetric = true;
-    consoles[1].join_by_code(code);
+    consoles[1].join_by_code(code, clock_ms);
     run(consoles, 7000);
     assert(consoles[1].error && !std::strncmp(consoles[1].error, "Could not connect to the host directly.", 39));
     assert(consoles[0].page == Page::Room && !consoles[0].error);
@@ -438,7 +579,7 @@ static void server_away() {
         set_up(consoles);
         resolves = found;
         answers = false;
-        consoles[1].join_by_code(meet::Code{'K', 'A', 'R', 'T', '4', '2', 'Q', 'X'});
+        consoles[1].join_by_code(meet::Code{'K', 'A', 'R', 'T', '4', '2', 'Q', 'X'}, clock_ms);
         run(consoles, 8000);
         assert(consoles[1].error && !std::strncmp(consoles[1].error, "Could not reach the meeting server.", 35));
         bool is_code;
@@ -449,7 +590,7 @@ static void server_away() {
         consoles[1].leave(false);
         consoles[1].socket = 1;
         homes[0].sent_to.push_back(homes[1].outside);  // the host's port is forwarded
-        consoles[1].connect(homes[0].outside);
+        consoles[1].connect(homes[0].outside, clock_ms);
         run(consoles, 1000);
         assert(consoles[1].page == Page::Room);
         if (!found) continue;
@@ -702,6 +843,11 @@ int main() {
     internet::room_by_code(false);
     internet::room_by_code(true);
     internet::refusals();
+    internet::closed_while_joining();
+    internet::one_router(false);
+    internet::one_router(true);
+    internet::leaving_does_not_wait();
+    internet::look_up_again();
     internet::no_way_through();
     internet::server_away();
     packets();

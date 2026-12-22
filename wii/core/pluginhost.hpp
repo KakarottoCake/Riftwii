@@ -11,6 +11,9 @@
 namespace riftwii::wii::pluginhost {
 
 int32_t NetReady(char* error, uint32_t error_bytes);
+// Test builds only: sd:/riftwii/test_netplay_menu on the card lets a script
+// see the netplay pages with `online = off`, and leaves the router alone.
+bool TestNetplayMenu();
 int32_t NetResolve(const char* name, uint32_t* ip);
 int32_t HttpGet(const char* url, uint8_t* buffer, uint32_t capacity, uint32_t* length, char* error,
                 uint32_t error_bytes);

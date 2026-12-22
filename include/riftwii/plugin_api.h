@@ -445,7 +445,8 @@ typedef struct rwp_host {
     uint32_t (*milliseconds)(void);
     /* Added after milliseconds (check RWP_HOST_HAS). The IPv4 address of a
      * server's name into *ip, in host order: 1, or 0 when it can't be
-     * found. Blocks while it asks: on the network thread. */
+     * found. Blocks while it asks: on the network thread, where
+     * background_cancel stops it within a tenth of a second. */
     int32_t (*net_resolve)(const char* name, uint32_t* ip);
 } rwp_host;
 

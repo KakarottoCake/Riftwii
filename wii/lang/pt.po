@@ -6315,8 +6315,17 @@ msgstr "Seus amigos entram com este código."
 msgid "A room code has 8 letters and numbers, like KART-42QX."
 msgstr "Um código de sala tem 8 letras e números, como KART-42QX."
 
-msgid "Could not connect to the host directly. Ask the host to choose Set up internet play in the room, then join with the host's address."
-msgstr "Não foi possível conectar diretamente ao anfitrião. Peça que ele escolha Configurar jogo pela internet na sala e entre com o endereço dele."
+msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
+msgstr "Não foi possível conectar diretamente ao anfitrião. Tente entrar com o endereço dele, mostrado na sala. Talvez ele precise antes configurar o jogo pela internet."
+
+msgid "That code is for a LAN play room, not a netplay room."
+msgstr "Esse código é de uma sala de jogo em LAN, não de uma sala de netplay."
+
+msgid "The meeting server could not open a room (error {1})."
+msgstr "O servidor de encontro não conseguiu abrir uma sala (erro {1})."
+
+msgid "The room is closed: its host left or started the game. Ask the host for a new room."
+msgstr "A sala está fechada: o anfitrião saiu ou começou o jogo. Peça uma nova sala a ele."
 
 msgid "A friend could not connect directly."
 msgstr "Um amigo não conseguiu se conectar diretamente."

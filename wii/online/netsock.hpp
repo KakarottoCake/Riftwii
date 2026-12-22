@@ -81,7 +81,10 @@ bool ParseServerFolder(const std::string& name, NetServer& out);
 // names (one word, or under .lan, .local, .home, .internal, .localdomain
 // or .home.arpa) go only to the Wii's own settings. Public addresses are
 // kept for ten minutes, until a connection to one fails.
-bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error);
+// `can_stop`: for a cancellable job that must end soon after it is told to.
+// IOS's own look-up can't be stopped, so the router is asked directly.
+bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error,
+                   bool can_stop = false);
 // RiiFS servers on the local network that answer a broadcast ping on
 // `port` within `timeout_ms`.
 std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms);

@@ -134,12 +134,18 @@ below. The server never carries them. Codes are not listed anywhere.
 - The host's place at the server is kept while the room is open and given
   back when it closes or starts the game. A guest gives its place back as
   soon as it is in the room. When the server can't be reached, the card
-  says so and the room works by address. A host whose request got no
-  answer, or whose room the server closed, asks again after 30 seconds.
+  says so and the room works by address. A host asks again 30 seconds
+  after its request, or the look-up of the server's name, failed, and
+  after the server closed its room.
 - `netplay.txt` gets the address and port the packets really came from, so
-  a router that gives a console another outside port is fine. The game
-  opens the same local port again within the routers' memory of it, and the
-  consoles send to each other first during the setup.
+  a router that gives a console another outside port should work, as long
+  as it keeps giving that one. The game opens the same local port again,
+  and the consoles send to each other first during the setup.
+- Not checked: whether routers keep that outside port while the game
+  starts, when nothing is sent for some seconds. One that gives a new port
+  then ends the setup, as the other console waits for the old one. Only
+  simulated homes (`tests/netcrypt_tests.cpp`) and two Dolphins behind one
+  router have run so far.
 - It can't work when a router uses another outside port for every address
   it sends to (a "symmetric NAT", as on some mobile and shared
   connections). The guest is told to join by address after the host set up
