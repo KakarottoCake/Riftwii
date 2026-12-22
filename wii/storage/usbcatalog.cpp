@@ -147,9 +147,10 @@ std::unique_ptr<RvzImage> g_rvz;
 // still the same one.
 std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
-// And whether the share session that read the headers for it signed: the
-// game must not then be read over an unsigned one after the reload (#751).
-bool g_stub_signed = false;
+// And whether a share session of this Play signed: the game must not then
+// be read over an unsigned one, after the reload or when another cIOS slot
+// is tried (#751). Only a new Play clears it (begin_image_play).
+bool g_play_signed = false;
 std::string signing_lost_error() {
     return std::string("RVZ: ") +
            tr("this SMB server signed when the game was opened but does not now, so the game was not started");
@@ -174,17 +175,27 @@ public:
             return false;
         }
         netshare::Entry entry;
-        if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
+        if (!client_->connect(game_.share, error)) {
+            // A login that failed over its signing is no reason for the
+            // next one to go without.
+            if (client_->signing_failed()) signed_once_ = true;
+            return false;
+        }
+        // Kept across reconnect: the group table and header were read over a
+        // signed session, so the game's must be too (#751 review). Noted
+        // before the first read, which may be the one that fails.
+        if (client_->signing_active()) signed_once_ = true;
+        if (!client_->stat(game_.path, entry, error)) return false;
         size_ = entry.size;
         entry_ = entry;
-        // Kept across reconnect: the group table and header were read over a
-        // signed session, so the game's must be too (#751 review).
-        if (client_->signing_active()) signed_once_ = true;
         return true;
     }
 
     // Whether the loader's own session signs (SMB signing, #715).
     bool signing() const { return client_ && client_->signing_active(); }
+    // Whether any session of this file signed or had to, one that then
+    // failed too.
+    bool signed_once() const { return signed_once_; }
     // Whether reconnect found the server no longer signing after it had.
     bool signing_lost() const { return signing_lost_; }
 
@@ -1141,11 +1152,22 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
 
 // The same for an RVZ, ISO or WBFS on a network share: the loader reads it
 // over its own connection, which starts the network if it is not up.
-bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
+// `must_sign`: this Play already read the game over a session that signed,
+// so one that does not is refused before anything of the image is read.
+bool open_share_rvz_reads(const netshare::Game& game, std::string& error, bool must_sign = false) {
     close_rvz_reads();
     auto source = std::make_shared<ShareFileSource>(game);
-    if (!NetStart(error, true) || !source->connect(error)) {
+    const bool connected = NetStart(error, true) && source->connect(error);
+    // Noted even when this open then fails (a reply whose signature is
+    // wrong, say): the next cIOS slot must not go on without signing.
+    if (source->signed_once()) g_play_signed = true;
+    if (!connected) {
         error = game.share.label() + ": " + error;
+        return false;
+    }
+    if (must_sign && !source->signing()) {
+        error = signing_lost_error();
+        logf("%s\n", error.c_str());
         return false;
     }
     g_rvz_share = source;
@@ -1167,9 +1189,9 @@ bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
     return true;
 }
 
-// An RVZ game's reads, opened from wherever it is.
+// An RVZ game's reads for its launch, opened from wherever it is.
 bool open_game_rvz_reads(const ImageGame& game, const ImageVolume* volume, std::string& error) {
-    if (game.share) return open_share_rvz_reads(*game.share, error);
+    if (game.share) return open_share_rvz_reads(*game.share, error, g_play_signed);
     return open_rvz_reads(volume, game.path, error);
 }
 
@@ -1189,14 +1211,6 @@ bool write_if_changed(const std::string& path, const std::vector<std::uint8_t>& 
 // pair one disc's headers with another's data: same size and same stub, or
 // the launch stops.
 bool same_file_as_stub(std::string& error) {
-    // First, before any read goes over a session that does not sign. The
-    // flag is spent here, whichever way this goes.
-    const bool was_signed = g_stub_signed;
-    g_stub_signed = false;
-    if (was_signed && !(g_rvz_share && g_rvz_share->signing())) {
-        error = signing_lost_error();
-        return false;
-    }
     if (g_rvz_file->size() != g_stub_file_bytes) {
         error = "the game's file changed size during the IOS reload (" + std::to_string(g_stub_file_bytes) + " bytes, now " +
                 std::to_string(g_rvz_file->size()) + ")";
@@ -1218,7 +1232,6 @@ bool same_file_as_stub(std::string& error) {
 // sd:/riftwii/rvz/<ID>.stub) and the fragment list that places it.
 bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::string& error) {
     UsbLocked locked;
-    g_stub_signed = false;
     if (rvz_refused(game, error)) return false;
     // The stub goes on the SD card whichever drive holds the RVZ: d2x
     // boots the headers from there, and the loader writes nothing to USB.
@@ -1232,7 +1245,6 @@ bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::
     RvzStub stub;
     const bool built = build_rvz_stub(*g_rvz, stub, error);
     g_stub_file_bytes = g_rvz_file->size();
-    g_stub_signed = g_rvz_share && g_rvz_share->signing();
     if (built) g_stub_digest = sha1(stub.bytes.data(), stub.bytes.size());
     close_rvz_reads();
     if (!built) {
@@ -3770,6 +3782,8 @@ bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_
          static_cast<unsigned long long>(first_sector));
     return true;
 }
+
+void begin_image_play() { g_play_signed = false; }
 
 bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, std::size_t& storage_bytes,
                          const char* log_path, std::string& error, bool block_ios_reload) {

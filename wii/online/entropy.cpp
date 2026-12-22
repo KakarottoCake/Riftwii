@@ -164,19 +164,18 @@ public:
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
 seedfile::Refresh WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
-    // After a refresh that kept the files as they are, the card has not
-    // changed for the next one to find otherwise: once per start, not on
-    // every take.
-    static bool kept = false;
+    // After a refresh that kept the files as they are, the next take that
+    // tries the card again is a minute away (seedfile::KeptPause).
+    static seedfile::KeptPause pause;
+    const std::uint64_t now = ticks_to_millisecs(gettime());
     seedfile::Refresh result = seedfile::Refresh::Kept;
-    if (!kept) {
+    if (pause.due(now)) {
         CardWriteHold hold;
         std::uint8_t bytes[seedfile::kMaxFileBytes];
         const std::size_t count = seedfile::encode(next, qualifying, bytes);
         CardSeedStore store;
         result = seedfile::refresh(store, kSeedPaths, bytes, count);
-        if (result == seedfile::Refresh::Kept) {
-            kept = true;
+        if (pause.note(result, now)) {
             logf("TLS: the card's seed file was not renewed: a marked or unreadable seed file (or no card) is kept as it is\n");
         } else if (result == seedfile::Refresh::Failed) {
             logf("TLS: the card's seed file could not be renewed (the files that were there stay)\n");

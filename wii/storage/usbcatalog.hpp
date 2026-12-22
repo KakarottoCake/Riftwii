@@ -367,6 +367,10 @@ int wii_u_adapter_slot(std::string* why = nullptr);
 // that reads a USB keyboard starts on another slot first, so never.
 bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 
+// A new Play of an image starts, before its first activate_image_game: what
+// an earlier one needed of its network share (a signed session) is forgotten.
+// Not between the cIOS slots one Play tries, which must keep it.
+void begin_image_play();
 // The transition after the GUI has stopped. It leaves d2x owning the selected
 // image device and remounts SD, so XML and redirect files remain available. `storage` is
 // caller-owned memory that must outlive d2x configuration and the game boot.

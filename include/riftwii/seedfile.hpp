@@ -138,6 +138,27 @@ inline bool load(Store& store, const Paths& paths, std::uint8_t seed[kSeedBytes]
 
 enum class Refresh { Written, Kept, Failed };
 
+// How long a refresh that kept the files as they are holds the next ones
+// back: not a card read on every take, but the card may be readable again
+// (or put back) while the program runs, so not for good either.
+class KeptPause {
+public:
+    static constexpr std::uint64_t kMilliseconds = 60 * 1000;
+    // Whether a refresh is due at `now` (milliseconds of a clock that only goes up).
+    bool due(std::uint64_t now) const { return !kept_ || now - since_ >= kMilliseconds; }
+    // Notes a refresh's result; true for the first Kept in a row, the one worth logging.
+    bool note(Refresh result, std::uint64_t now) {
+        const bool first = result == Refresh::Kept && !kept_;
+        kept_ = result == Refresh::Kept;
+        since_ = now;
+        return first;
+    }
+
+private:
+    bool kept_ = false;
+    std::uint64_t since_ = 0;
+};
+
 // Replaces the seed with `data` (`size` bytes as encode() made them): the
 // new seed goes to `staging` (to `alt` while `staging` cannot be read and no
 // whole marked seed exists, so that file is never written into, truncated or
