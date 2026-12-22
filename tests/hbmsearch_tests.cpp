@@ -1770,8 +1770,86 @@ void TestCalcSelectsLoose() {
     EXPECT_TRUE(!found.calc_selects);
 }
 
+// The 2006 HOME Menu (Excite Truck, Wii Sports, Twilight Princess): no
+// banner, so HBMCalc is found by its own code: the call into the menu with
+// the menu's pointer loaded the same way before and after, then the tail
+// that gives the button (at 172; 176 in Mario Party 8). HBMCalc's own answer
+// is the one, whatever comes after HBMDraw. `select_leaf`: the game links
+// HBMGetSelectBtnNum there (Excite Truck); else a short wrapper of the
+// game's own, which must not be taken for it.
+std::uint32_t put_hbm_2006(Section& text, std::int32_t button_at, bool select_leaf, bool same_pointer = true,
+                     std::uint32_t ended = 18) {
+    const std::uint32_t calc = text.here();
+    text.put(stwu_r1(0x10));
+    text.put(kMflrR0);
+    text.put(mr(4, 3));
+    text.put(stw(0, 1, 20));
+    text.put(lwz(3, 13, same_pointer ? -11112 : -11108));
+    text.put(bl(text.here(), 0x80100000));
+    text.put(lwz(3, 13, -11112));
+    text.put(lwz(0, 3, 16));
+    text.put(0x2C000000u | ended);  // cmpwi r0,18: the menu has ended
+    text.put(0x4182000Cu);          // beq: to the button
+    text.put(li(3, -1));
+    text.put(0x48000008u);          // b: to the epilogue
+    text.put(lwz(3, 3, button_at));
+    text.put(lwz(0, 1, 20));
+    text.put(0x7C0803A6u);  // mtlr r0
+    text.put(addi(1, 1, 16));
+    text.put(kBlr);
+    text.put(stwu_r1(0x10));  // HBMDraw
+    text.put(kMflrR0);
+    text.put(bl(text.here(), 0x80100000));
+    text.put(kBlr);
+    if (select_leaf) {
+        text.put(lwz(3, 13, -11112));
+        text.put(lwz(0, 3, 16));
+        text.put(0x2C000000u | ended);
+        text.put(0x4182000Cu);
+        text.put(li(3, -1));
+        text.put(kBlr);
+        text.put(lwz(3, 3, button_at));
+        text.put(kBlr);
+    } else {
+        text.put(stwu_r1(0x10));
+        text.put(kMflrR0);
+        text.put(bl(text.here(), 0x80100000));
+        text.put(kBlr);
+    }
+    return calc;
+}
+
+void TestHbm2006() {
+    for (const std::int32_t button_at : {172, 176}) {
+        for (const bool leaf : {true, false}) {
+            Section text{0x80100000, {}};
+            text.put(stwu_r1(0x10));
+            text.put(kBlr);
+            const std::uint32_t calc = put_hbm_2006(text, button_at, leaf);
+            const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range()}, 0);
+            EXPECT_EQ(found.init, 0u);
+            EXPECT_EQ(found.calc, calc);
+            EXPECT_EQ(found.select, 0u);
+            EXPECT_TRUE(found.calc_selects);
+        }
+    }
+    // Not the menu's: the button elsewhere, another state, the pointer not
+    // the one the call was made with, or two functions that fit.
+    for (int odd = 0; odd < 4; ++odd) {
+        Section text{0x80100000, {}};
+        text.put(stwu_r1(0x10));
+        text.put(kBlr);
+        put_hbm_2006(text, odd == 0 ? 168 : 172, true, odd != 2, odd == 1 ? 17 : 18);
+        if (odd == 3) put_hbm_2006(text, 172, true);
+        const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range()}, 0);
+        EXPECT_EQ(found.calc, 0u);
+        EXPECT_EQ(found.select, 0u);
+        EXPECT_TRUE(!found.calc_selects);
+    }
+}
+
 void TestNoBanner() {
-    // A 2006 program: its HOME Menu registers no banner.
+    // No HOME Menu at all.
     Section data{0x80300000, {}};
     data.put_text("<< RVL_SDK - KPAD \trelease build: Oct  5 2006 >>");
     Section text{0x80100000, {}};
@@ -2443,6 +2521,7 @@ int main() {
     TestCalcSelects(0x5083003Eu);  // rlwimi r3,r4,0,0,31
     TestCalcSelects(0x7C832238u);  // eqv r3,r4,r4
     TestCalcSelectsLoose();
+    TestHbm2006();
     TestNoBanner();
     TestKpadUnified();
     TestKpadConnect();

@@ -251,14 +251,15 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 // from `entry`; 0 when not found.
 std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry);
 
-// HBMInit and HBMCalc. Every HOME Menu build carries its version banner,
-// "<< RVL_SDK - HBM release build: ... >>", and one data word pointing at
-// it; exactly one function loads that word (through r13, or `lis` and
-// `lwz`) and calls a function (OSRegisterVersion): HBMInit. The SDK's
-// wrappers follow it in a fixed order, so HBMCalc, which runs once a frame
-// exactly while the HOME Menu is open, is the function right after
-// HBMInit's `blr` (past any padding), starting with `stwu` and calling out
-// within its first 32 words. Both 0 when anything doesn't fit.
+// HBMInit and HBMCalc. Every HOME Menu build since 2007 carries its
+// version banner, "<< RVL_SDK - HBM release build: ... >>", and one data
+// word pointing at it; exactly one function loads that word (through
+// r13, or `lis` and `lwz`) and calls a function (OSRegisterVersion):
+// HBMInit. The SDK's wrappers follow it in a fixed order, so HBMCalc,
+// which runs once a frame exactly while the HOME Menu is open, is the
+// function right after HBMInit's `blr` (past any padding), starting with
+// `stwu` and calling out within its first 32 words. Both 0 when anything
+// doesn't fit.
 // `select` answers which button the menu ended on (-1 while it runs). In
 // the C++ HOME Menu (2008 on: Dr. Mario Online Rx, Contra ReBirth, the
 // later Virtual Console builds) HBMCalc returns it from a short leaf it
@@ -268,6 +269,11 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
 // or a short leaf answering -1 (2007: Brawl, Mario Kart Wii, Cruis'n USA).
 // 0 when neither fits (the HOME Menu works without it; the stand-in then
 // can't tell the Operations Guide from Close).
+// The 2006 HOME Menu (Excite Truck, Wii Sports, Twilight Princess) has no
+// banner: with none in the program, HBMCalc is the one function with the
+// C++ menu's exact ending (one call into the menu, then -1 or the button
+// from the menu's object). HBMCalc's own answer is the button there
+// (calc_selects); `init` and `select` stay 0.
 struct HbmFunctions {
     std::uint32_t init = 0;
     std::uint32_t calc = 0;
