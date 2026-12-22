@@ -183,8 +183,8 @@ struct ResidentPlacement {
 // mem2_top: data (and code with code_in_mem2) at the top of the MEM2 arena,
 // where they are built (data_base == stage_base), and the arena's end comes
 // down to them; MEM2's start stays. Code in MEM1 still lowers its arena top.
-// mem2_floor bounds this reservation above a game's private MEM2 and the
-// loader's live memory. For games that
+// mem2_floor bounds where the data is built, above a game's private MEM2 and
+// the loader's live memory. For games that
 // clear the top of MEM1 and use the bottom of MEM2 as they like (Resident
 // Evil 4: its audio RAM from 0x90004000).
 // mem1_veneer_bytes (with code_in_mem2, not mem2_top): that much of the

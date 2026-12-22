@@ -53,7 +53,6 @@ struct WiinetServices {
     std::string (*format)(const char*, std::initializer_list<std::string>);
     s32 (*receive)(s32, void*, s32, u32, sockaddr*, socklen_t*);
     PortMapResult (*map)(PortMap&, u32, u32, u16);
-    void (*unmap)(PortMap&);
     // Step 2: save packing/unpacking and shared Miis (netsavepack.cpp, netmiis.cpp).
     int* (*errno_fn)();
     int (*ferror_fn)(std::FILE*);

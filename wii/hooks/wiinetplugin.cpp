@@ -27,8 +27,6 @@ s32 room_receive_wii(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* 
 
 PortMapResult port_map_open(PortMap& mapping, u32 gw, u32 local, u16 port) { return mapping.open(gw, local, port); }
 
-void port_map_close(PortMap& mapping) { mapping.close(); }
-
 int* errno_ptr() { return &errno; }
 
 int file_error(std::FILE* f) { return std::ferror(f); }
@@ -56,7 +54,6 @@ const WiinetServices kServices = {
     translate_format,
     room_receive_wii,
     port_map_open,
-    port_map_close,
     errno_ptr,
     file_error,
     opendir,
@@ -156,7 +153,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     request.config = const_cast<WiinetConfig*>(&cfg);
     request.packs = &packs;
     request.session = &out;
-    return call_wiinet(request, error);
+    if (call_wiinet(request, error)) return true;
+    close_wiinet_session(out);
+    return false;
 }
 
 void close_wiinet_session(WiinetSession& session) {
@@ -243,7 +242,9 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     request.action = WiinetAction::Install;
     request.hook = &hook;
     request.ledger = &ledger;
-    return call_wiinet(request, why);
+    if (call_wiinet(request, why)) return true;
+    hook.active = false;  // also when the plugin ran out of memory half way: boot refuses the launch
+    return false;
 }
 
 unsigned patch_wiinet_motion_plus_video_seen(std::uint8_t* bytes, std::size_t size) {

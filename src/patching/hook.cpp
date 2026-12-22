@@ -288,7 +288,7 @@ bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, 
             return false;
         }
         const std::uint32_t stage = static_cast<std::uint32_t>(arena2_end - bytes) & ~31u;
-        if (stage < kMem2ArenaFloor || (mem2_top && stage < mem2_floor) || (!mem2_top && stage < end)) {
+        if (stage < kMem2ArenaFloor || stage < mem2_floor || (!mem2_top && stage < end)) {
             error = "resident data does not fit in the MEM2 arena";
             return false;
         }

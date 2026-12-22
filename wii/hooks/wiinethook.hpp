@@ -71,6 +71,7 @@ struct WiinetHook {
     std::uint32_t kpad_read = 0;
     std::uint32_t kpad_status_bytes = 0;
     MotionPlusSites motion_plus;  // found() for a game that uses a Wii Motion Plus
+    std::uint32_t motion_words[kMotionPlusWords] = {};  // the game's own at those places, checked before they change
     bool kpad_takes_error = false;
     std::uint32_t wpad_probe = 0;
     std::uint32_t kpad_unified = 0;

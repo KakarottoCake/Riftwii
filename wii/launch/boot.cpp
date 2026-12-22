@@ -3935,6 +3935,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             ro.veneers_at_arena_top = true;
         }
         plugin::ArenaRange(ro.plugin_arena_lo, ro.plugin_arena_hi);
+        // Its data is built below a loaded plugin, so nearer to this
+        // program's own memory in MEM2, with room for that to grow.
+        const std::uint32_t own_memory_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+        if (ro.plugin_arena_lo != 0) ro.mem2_floor = std::max(ro.mem2_floor, own_memory_end);
         resident_low_veneers = ro.mem1_veneers == kCodeVeneers;
         if (!install_resident(dol, ro, resident, error, confirm_file_device)) return false;
         if (keeps_mem2_bottom && resident.new_arena2_hi != 0) {
