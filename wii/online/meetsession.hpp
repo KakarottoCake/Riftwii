@@ -85,6 +85,8 @@ private:
     bool open_failed_ = false;
     bool listed_ = false;  // the room is on riftwii.com/rooms (the request's public flag)
     bool no_memory_ = false;  // no MEM2 for the path table: no room
+    unsigned received_datagrams_ = 0;
+    unsigned received_bytes_ = 0;
     std::string shown_;
     // What was last logged, so each change is logged once.
     meet::Client::State logged_state_ = meet::Client::State::idle;
