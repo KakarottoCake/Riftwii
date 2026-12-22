@@ -50,6 +50,7 @@ struct MappingEntry {
     std::uint16_t internal_port = 0;
     bool enabled = true;
     std::string description;
+    unsigned seconds_left = 0;  // 0: no end, or the router didn't say
 };
 
 struct SsdpReply {
@@ -57,7 +58,12 @@ struct SsdpReply {
     std::string_view data;
 };
 
-constexpr unsigned lease = 7200;
+// How long a router is asked to keep the port open: 8 hours. The loader
+// can't ask again once the game runs, so this has to outlast a session (it
+// was 2 hours, #799). It still ends by itself, as nothing closes the port
+// after a game that never returns.
+constexpr unsigned lease = 28800;
+static_assert(lease <= 0xffff, "mapping() writes the time in 16 bits");
 constexpr auto discover = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
                           "MAN: \"ssdp:discover\"\r\nMX: 1\r\n"
                           "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n";
@@ -83,11 +89,19 @@ MappingOwnership ownership_after_lookup(int http_status, std::string_view xml, s
  * rule we Created, this also checks its description is RiftWii's and the
  * rule still points at this console and port. */
 bool mapping_still_ours(int http_status, std::string_view xml, std::uint32_t local, std::uint16_t port);
+// Whether a rule that is already there is RiftWii's own for this console and
+// port and ends too soon for a game started now (under half of `lease` left),
+// so it is worth opening again. Never for the player's own rule, nor for one
+// without an end.
+bool worth_renewing(int http_status, std::string_view xml, std::uint32_t local, std::uint16_t port);
 bool should_delete_on_close(MappingOwnership ownership);
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove);
 // The outside port a NAT-PMP mapping answer grants for inside `port`, or 0
 // when it isn't a successful answer for that port.
 std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t port);
+// The seconds that answer grants, which can be fewer than were asked for;
+// 0 when granted() is 0.
+unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip);
 bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip);

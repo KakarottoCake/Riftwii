@@ -277,6 +277,10 @@ bool parse_mapping_entry(View xml, MappingEntry& entry) {
     entry.internal_port = static_cast<std::uint16_t>(port);
     entry.enabled = enabled;
     entry.description = std::string(field(xml, "<NewPortMappingDescription>", "</NewPortMappingDescription>"));
+    // The time left on the rule. A missing or odd one doesn't spoil the entry,
+    // and one of six digits or more is longer than RiftWii asks for anyway.
+    unsigned seconds = 0;
+    entry.seconds_left = number(field(xml, "<NewLeaseDuration>", "</NewLeaseDuration>"), 99999, seconds) ? seconds : 0;
     return true;
 }
 
@@ -294,6 +298,12 @@ bool mapping_still_ours(int http_status, View xml, std::uint32_t local, std::uin
     if (!parse_mapping_entry(xml, entry)) return false;
     return entry.enabled && entry.internal_client == local && entry.internal_port == port &&
            entry.description == kMappingDescription;
+}
+
+bool worth_renewing(int http_status, View xml, std::uint32_t local, std::uint16_t port) {
+    MappingEntry entry;
+    return mapping_still_ours(http_status, xml, local, port) && parse_mapping_entry(xml, entry) &&
+           entry.seconds_left != 0 && entry.seconds_left < lease / 2;
 }
 
 bool should_delete_on_close(MappingOwnership ownership) {
@@ -316,6 +326,11 @@ std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t por
     const bool answer = size == 16 && half(data) == 129 && !half(data + 2) && half(data + 8) == port;
     const bool leased = answer && (half(data + 12) || half(data + 14));
     return leased ? static_cast<std::uint16_t>(half(data + 10)) : 0;
+}
+
+unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t port) {
+    if (!granted(data, size, port)) return 0;
+    return (static_cast<unsigned>(half(data + 12)) << 16) | static_cast<unsigned>(half(data + 14));
 }
 
 bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port) {

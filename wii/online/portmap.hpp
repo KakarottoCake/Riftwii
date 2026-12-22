@@ -16,6 +16,9 @@ struct PortMapResult {
     bool port_taken = false;
     bool lookup_saw_other = false;
     std::uint16_t offered_port = 0;
+    // How much longer the router said it keeps the port open; 0 when it didn't
+    // say, or the rule has no end.
+    unsigned seconds_open = 0;
     std::string external_ip;
     std::string masked_external_ip;
     gcrouter::AddressClass address_class = gcrouter::AddressClass::Zero;
@@ -37,6 +40,8 @@ private:
     bool http(const std::string& action, std::string& response, int& status);
     bool discover();
     bool try_upnp(PortMapResult& result);
+    bool renew_upnp();
+    unsigned upnp_seconds_left();
     bool pmp(bool remove, PortMapResult& result);
     gcrouter::Endpoint endpoint_;
     std::uint32_t gateway_ = 0, local_ = 0;

@@ -36,7 +36,8 @@ int main() {
     CHECK(external("<NewExternalIPAddress>203.0.113.5</NewExternalIPAddress>", ip));
     CHECK(ip == "203.0.113.5");
     const auto packet = mapping(53790, false);
-    CHECK(packet[1] == 1 && packet[4] == 210 && packet[5] == 30 && packet[10] == 28 && packet[11] == 32);
+    CHECK(packet[1] == 1 && packet[4] == 210 && packet[5] == 30 && packet[10] == 112 && packet[11] == 128);
+    CHECK(add.find("<NewLeaseDuration>28800</NewLeaseDuration>") != std::string::npos);
     CHECK(mapping(53790, true)[11] == 0);
     CHECK(mapping(53790, true)[4] == 210 && mapping(53790, true)[5] == 30);
     CHECK(mapping(53790, true)[6] == 0 && mapping(53790, true)[7] == 0);
@@ -45,6 +46,13 @@ int main() {
     for (unsigned size = 0; size < 16; ++size) CHECK(!mapped(response, size, 53790));
     CHECK(!mapped(response, 16, 53791));
     CHECK(granted(response, 16, 53790) == 53790);
+    // A router may grant less than was asked for (here 7200 seconds), or more
+    // than 16 bits hold.
+    CHECK(granted_seconds(response, 16, 53790) == 7200);
+    CHECK(granted_seconds(response, 16, 53791) == 0 && granted_seconds(response, 15, 53790) == 0);
+    response[13] = 1;
+    CHECK(granted_seconds(response, 16, 53790) == 65536 + 7200);
+    response[13] = 0;
     // A grant on another outside port is told apart, so it can be given
     // back, and isn't taken as the port asked for.
     std::uint8_t elsewhere[] = {0, 129, 0, 0, 0, 0, 0, 1, 210, 30, 210, 40, 0, 0, 28, 32};
@@ -135,6 +143,31 @@ int main() {
         "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
         "</u:GetSpecificPortMappingEntryResponse>";
     CHECK(ownership_after_lookup(200, our_entry, gateway + 1, 53790) == MappingOwnership::Reused);
+    // The time left on a rule that is already there, when the router says.
+    MappingEntry timed;
+    CHECK(parse_mapping_entry(our_entry, timed) && timed.seconds_left == 0);
+    CHECK(parse_mapping_entry(our_entry + "<NewLeaseDuration>600</NewLeaseDuration>", timed) &&
+          timed.seconds_left == 600);
+    CHECK(parse_mapping_entry(our_entry + "<NewLeaseDuration>soon</NewLeaseDuration>", timed) &&
+          timed.seconds_left == 0);
+    // Only RiftWii's own rule for this console is opened again, and only when
+    // it ends within half the time a new one gets.
+    const std::string own_end = "</u:GetSpecificPortMappingEntryResponse>";
+    const auto left = [&](const char* seconds) {
+        std::string entry = our_entry;
+        entry.insert(entry.find(own_end), std::string("<NewLeaseDuration>") + seconds + "</NewLeaseDuration>");
+        return entry;
+    };
+    CHECK(worth_renewing(200, left("600"), gateway + 1, 53790));
+    CHECK(worth_renewing(200, left("14399"), gateway + 1, 53790));
+    CHECK(!worth_renewing(200, left("14400"), gateway + 1, 53790));
+    CHECK(!worth_renewing(200, left("0"), gateway + 1, 53790));  // no end
+    CHECK(!worth_renewing(200, our_entry, gateway + 1, 53790));  // the router didn't say
+    CHECK(!worth_renewing(200, left("600"), gateway + 2, 53790) && !worth_renewing(200, left("600"), gateway + 1, 53791));
+    CHECK(!worth_renewing(500, left("600"), gateway + 1, 53790));
+    std::string players = left("600");
+    players.replace(players.find("RiftWii"), 7, "Console");
+    CHECK(!worth_renewing(200, players, gateway + 1, 53790));
     CHECK(should_delete_on_close(MappingOwnership::Created));
     CHECK(!should_delete_on_close(MappingOwnership::Reused));  // a reused rule is never ours to delete
     CHECK(!should_delete_on_close(MappingOwnership::None));
