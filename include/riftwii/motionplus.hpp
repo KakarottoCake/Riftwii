@@ -31,7 +31,8 @@ struct MotionPlusSites {
     std::uint32_t callback_offset = 0;  // in it: the game's "the mode changed" callback
     std::uint32_t set_callback = 0;     // the five instructions that set it: mulli, lis, addi, add, stw
     std::uint32_t set_callback_words[5] = {};
-    // The library's zero-point progress, and the call that ends it early.
+    // The library's zero-point progress, and the call that ends it early;
+    // 0 for a game that has neither (Wii Play: Motion).
     std::uint32_t progress = 0;
     std::uint32_t progress_done = 0;    // its own instruction for "not measuring" (lfs f1,D(r2))
     std::uint32_t end_measuring = 0;

@@ -535,7 +535,7 @@ void test_kpad_roundtrip_symmetry() {
     wnet_put_be32(raw + WNET_KPAD_FS_STICK_Y, float_bits(-0.75f));
 
     wnet_seat_input in{};
-    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, &in);
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, nullptr, &in);
     assert(in.dev_type == WNET_DEV_FREESTYLE);
     assert(in.hold == 0x0904u);
     assert(in.dpd_valid == 2);
@@ -558,7 +558,7 @@ void test_kpad_roundtrip_symmetry() {
     wnet_put_be32(cl + WNET_KPAD_CL_AXES, float_bits(-0.8f));
     wnet_put_be32(cl + WNET_KPAD_CL_AXES + 16u, float_bits(1.0f));
     wnet_seat_input cl_in{};
-    wnet_kpad_to_input(cl, sizeof(cl), 1, 0, WNET_DEV_CLASSIC, &cl_in);
+    wnet_kpad_to_input(cl, sizeof(cl), 1, 0, WNET_DEV_CLASSIC, nullptr, &cl_in);
     assert(cl_in.dev_type == WNET_DEV_CLASSIC);
     assert(cl_in.cl_hold == 0x0010u);
     assert(cl_in.l_trig == 255);
@@ -571,13 +571,13 @@ void test_kpad_roundtrip_symmetry() {
 
     raw[WNET_KPAD_WPAD_ERR] = 0xfe;
     wnet_seat_input transient{};
-    wnet_kpad_to_input(raw, 132, 1, 0, WNET_DEV_CORE, &transient);
+    wnet_kpad_to_input(raw, 132, 1, 0, WNET_DEV_CORE, nullptr, &transient);
     assert(transient.dev_type == WNET_DEV_CORE && transient.wpad_err == 0);
     assert(transient.hold == 0 && transient.acc_y == -32 && transient.dpd_valid == 0);
 
     /* Disconnected remote returns 0 samples and err = -1. */
     wnet_seat_input none{};
-    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, &none);
+    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, nullptr, &none);
     assert(none.dev_type == WNET_DEV_NONE);
     assert(wnet_input_to_kpad(&none, nullptr, out_a, sizeof(out_a), &err_a) == 0);
     assert(err_a == -1 && out_a[WNET_KPAD_DEV_TYPE] == WNET_DEV_NONE);
@@ -599,7 +599,7 @@ void test_kpad_2006_layout() {
     wnet_put_be32(raw + WNET_KPAD_FS_STICK_Y, float_bits(-0.75f));
 
     wnet_seat_input in{};
-    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, &in);
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, nullptr, &in);
     assert(in.dev_type == WNET_DEV_FREESTYLE && in.wpad_err == 0);
     assert(in.hold == 0x0800u && in.dpd_valid == 2);
     assert(in.stick_x > 0 && in.stick_y < 0);
@@ -611,18 +611,18 @@ void test_kpad_2006_layout() {
     assert(out[WNET_KPAD_2006_DPD_VALID] == 2 && out[WNET_KPAD_2006_WPAD_ERR] == 0);
     assert(wnet_be32(out + WNET_KPAD_HOLD) == 0x0800u);
     wnet_seat_input back{};
-    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_FREESTYLE, &back);
+    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_FREESTYLE, nullptr, &back);
     assert(std::memcmp(&back, &in, sizeof(in)) == 0);
 
     // A sample with an error: only the probe's device counts.
     raw[WNET_KPAD_2006_WPAD_ERR] = 0xfe;
     wnet_seat_input transient{};
-    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, &transient);
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, nullptr, &transient);
     assert(transient.dev_type == WNET_DEV_CORE && transient.hold == 0 && transient.dpd_valid == 0);
 
     // A Wii Remote that's gone: the error goes where a 2006 game looks.
     wnet_seat_input none{};
-    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, &none);
+    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, nullptr, &none);
     assert(wnet_input_to_kpad(&none, nullptr, out, sizeof(out), &err) == 0 && err == -1);
     assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_NONE && out[WNET_KPAD_2006_WPAD_ERR] == 0xFFu);
 }
@@ -996,6 +996,86 @@ void test_unified_samples() {
     }
 }
 
+void test_pointer_tilt() {
+    static_assert(sizeof(wnet_seat_input) == 32);
+    wnet_seat_map host_map{}, guest_map{}, watch_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    assert(wnet_seat_map_init(&watch_map, WNET_ROLE_WATCH, 2, 0, 0));
+    wnet_sync host{}, guest{}, watch{};
+    wnet_sync_init(&host, &host_map, 1, 8, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&guest, &guest_map, 1, 8, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&watch, &watch_map, 1, 8, WNET_FLAG_LOW_BW);
+    wnet_watch_peer watcher{};
+    wnet_watch_peer_init(&watcher, 0x7F000001u, 53802u, 1u);
+
+    constexpr double radians = 3.141592653589793 / 180.0;
+    uint32_t frame = 0;
+    const auto turn = [&](double degrees, uint8_t valid) {
+        const auto& previous = wnet_sync_get_slot(&guest, frame)->seats[1];
+        ++frame;
+        uint8_t raw[2][192]{};
+        for (auto& status : raw) {
+            status[WNET_KPAD_DPD_VALID] = valid;
+            wnet_put_be32(status + WNET_KPAD_ACC_Y, float_bits(-1.0f));
+            wnet_put_be32(status + WNET_KPAD_HORIZON_X, float_bits(std::cos(degrees * radians)));
+            wnet_put_be32(status + WNET_KPAD_HORIZON_Y, float_bits(std::sin(degrees * radians)));
+        }
+        wnet_seat_input seats[WNET_MAX_SEATS]{};
+        seats[0].acc_y = -32;
+        assert(wnet_sync_record_local(&host, frame, seats, 0));
+        wnet_kpad_to_input(raw[0], 192, 2, 0, WNET_DEV_CORE, &previous, &seats[0]);
+        wnet_add_older_readings(raw[0], 192, 2, &seats[0]);
+        assert(wnet_sync_record_local(&guest, frame, seats, 0));
+
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        wnet_rx_info info{};
+        const size_t bytes = wnet_encode_packet(&guest, packet, sizeof(packet), nullptr, 0);
+        assert(bytes >= 17 && packet[15] == 1);
+        if (bytes == 19) {
+            // Only tilt changed. Neither a short buffer nor a truncated
+            // datagram may leave a partial frame behind.
+            assert(!wnet_encode_packet(&guest, packet, bytes - 1, nullptr, 0));
+            assert(wnet_encode_packet(&guest, packet, bytes, nullptr, 0) == bytes);
+            assert(!wnet_decode_packet(&host, packet, bytes - 1, &info));
+            assert(!wnet_sync_frame_ready(&host, frame));
+        }
+        assert(wnet_decode_packet(&host, packet, bytes, &info));
+        guest.peers[0].ack_frame = frame;
+        const size_t relayed = wnet_encode_watch_packet(&host, &watcher, frame, packet, sizeof(packet), nullptr, 0);
+        assert(wnet_decode_watch_packet(&watch, packet, relayed, &info));
+        watcher.ack_frame = frame;
+
+        uint8_t local[192], remote[192];
+        const auto& recorded = wnet_sync_get_slot(&guest, frame)->seats[1];
+        assert(wnet_input_to_kpad(&recorded, &previous, local, sizeof(local), nullptr));
+        for (const auto* receiver : {&host, &watch}) {
+            const auto& received = wnet_sync_get_slot(receiver, frame)->seats[1];
+            const auto& prior = wnet_sync_get_slot(receiver, frame - 1)->seats[1];
+            assert(received.tilt == recorded.tilt);
+            assert(wnet_input_to_kpad(&received, &prior, remote, sizeof(remote), nullptr));
+            assert(std::memcmp(local, remote, sizeof(local)) == 0);
+        }
+        const double horizontal = bits_float(wnet_be32(local + WNET_KPAD_HORIZON_X));
+        const double vertical = bits_float(wnet_be32(local + WNET_KPAD_HORIZON_Y));
+        if (valid) {
+            const double angle = std::atan2(vertical, horizontal) / radians;
+            assert(std::abs(std::remainder(angle - degrees, 360.0)) < 1.0);
+            assert(std::abs(std::hypot(horizontal, vertical) - 1.0) < 0.000001);
+        } else {
+            assert(recorded.tilt == 0 && horizontal == 1.0 && vertical == 0.0);
+        }
+        return bytes;
+    };
+
+    assert(turn(90, 2) == 22);
+    assert(turn(90.85, 2) == 17);
+    assert(turn(89.15, 2) == 17);
+    assert(turn(132, 2) == 19);
+    assert(turn(132, 0) == 21);
+    for (int tenth = 0; tenth <= 3600; ++tenth) turn(tenth / 10.0, 1);
+}
+
 void test_extension_change() {
     wnet_seat_map host_map{}, guest_map{};
     assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
@@ -1038,7 +1118,7 @@ void test_motion_readings() {
     };
     const auto read = [&](const uint8_t* statuses, int32_t count) {
         struct wnet_seat_input input;
-        wnet_kpad_to_input(statuses, size, count, 0, WNET_DEV_CORE, &input);
+        wnet_kpad_to_input(statuses, size, count, 0, WNET_DEV_CORE, nullptr, &input);
         wnet_add_older_readings(statuses, size, count, &input);
         return input;
     };
@@ -1150,6 +1230,7 @@ void test_full_packets() {
             in.l_trig = static_cast<uint8_t>(f * 5);
             in.r_trig = static_cast<uint8_t>(f * 6);
             in.dpd_valid = 2;
+            in.tilt = static_cast<uint8_t>(f * 13 + seat);
             g_in[seat].dev_type = WNET_DEV_CORE;
             g_in[seat].acc_y = -32;
         }
@@ -1834,6 +1915,7 @@ wnet_seat_input star_input(uint32_t seat, uint32_t frame) {
     q.pos_x = static_cast<int16_t>(static_cast<int32_t>((frame * 11u + seat * 53u) % 1023u) - 511);
     q.pos_y = static_cast<int16_t>(static_cast<int32_t>((frame * 17u + seat * 29u + 100u) % 1023u) - 511);
     q.dpd_valid = static_cast<int8_t>((frame + seat) % 3u);
+    if (q.dpd_valid) q.tilt = static_cast<uint8_t>(frame * 17u + seat);
     q.acc_x = static_cast<int8_t>(static_cast<int32_t>((frame * 5u + seat * 19u) % 255u) - 127);
     q.acc_y = static_cast<int8_t>(static_cast<int32_t>((frame * 3u + seat * 7u + 50u) % 255u) - 127);
     q.acc_z = static_cast<int8_t>(static_cast<int32_t>((frame * 7u + seat * 13u) % 255u) - 127);
@@ -2145,6 +2227,7 @@ int main() {
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_extension_change();
+    test_pointer_tilt();
     test_early_inputs();
     test_checkpoint_order();
     test_sampled_delay();

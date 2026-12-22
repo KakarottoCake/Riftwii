@@ -15,6 +15,7 @@
 #define WNET_CH_MUSIC 0x10u
 #define WNET_CH_MOTION 0x20u
 #define WNET_CH_OLDER 0x40u /* the update's older motion readings: never carried over to the next one */
+#define WNET_CH_TILT 0x80u
 
 #define WNET_FLOAT_ONE 0x3F800000u
 #define WNET_FLOAT_MINUS_ONE 0xBF800000u
@@ -287,8 +288,55 @@ static __attribute__((noinline)) void wnet_read_acc(const uint8_t* status, int8_
     for (i = 0u; i < 3u; ++i) acc[i] = wnet_quantize_acc(wnet_be32(status + WNET_KPAD_ACC_X + i * 4u));
 }
 
+/* Rotate to the nearest axis. Within 45 degrees of it, tan(angle / 2)
+ * is minor / (length + major). Scale by 32 / tan(22.5 degrees), about
+ * 309/4, so the diagonals meet at step 32 without a lookup table. */
+static uint8_t wnet_read_tilt(const uint8_t* status, const struct wnet_seat_input* previous) {
+    int32_t major = wnet_float_bits_to_fixed(wnet_be32(status + WNET_KPAD_HORIZON_X), 16384, -16384, 16384);
+    int32_t minor = wnet_float_bits_to_fixed(wnet_be32(status + WNET_KPAD_HORIZON_Y), 16384, -16384, 16384);
+    const int32_t length = (int32_t)wnet_isqrt32(major * major + minor * minor);
+    int32_t axis = 0;
+    if (length == 0) return 0u;
+    while (major < minor || major < -minor) {
+        const int32_t saved = major;
+        major = minor;
+        minor = -saved;
+        axis += 64;
+    }
+
+    /* Keep 32nds of a step until after the jitter check. Hold the last
+     * shared direction just past a rounding boundary, even across zero.
+     * A slow turn still accumulates against that same shared direction. */
+    const int32_t offset = minor * (309 * 8) / (length + major);
+    if (previous && previous->dpd_valid) {
+        const int32_t last = (int8_t)(previous->tilt - axis);
+        const int32_t change = offset - last * 32;
+        if (change >= -20 && change <= 20) return previous->tilt;
+    }
+    return (uint8_t)(axis + (offset + (offset < 0 ? -16 : 16)) / 32);
+}
+
+static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
+    /* Invert the half-angle using (1-t*t, 2*t) / (1+t*t), then undo
+     * the quarter turns. Every possible wire byte is a valid direction. */
+    const int32_t numerator = ((int32_t)((tilt + 32u) & 63u) - 32) * 4;
+    const int32_t scale = 309 * 309 + numerator * numerator;
+    int32_t horizontal = 309 * 309 - numerator * numerator;
+    int32_t vertical = 2 * 309 * numerator;
+    uint32_t turns = ((tilt + 32u) >> 6) & 3u;
+    while (turns > 0u) {
+        const int32_t saved = horizontal;
+        horizontal = -vertical;
+        vertical = saved;
+        --turns;
+    }
+    wnet_put_be32(status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(horizontal, scale));
+    wnet_put_be32(status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(vertical, scale));
+}
+
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
-                        int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out) {
+                        int32_t probe_res, uint32_t probe_dev, const struct wnet_seat_input* previous,
+                        struct wnet_seat_input* out) {
     uint8_t dev;
     uint32_t ex, i;
     /* Neighbouring byte fields are filled in short loops, to keep the in-game
@@ -319,6 +367,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     out->dpd_valid = (int8_t)kpad_status[old ? WNET_KPAD_2006_DPD_VALID : WNET_KPAD_DPD_VALID];
     if (out->dpd_valid < 0) out->dpd_valid = 0;
     if (out->dpd_valid > 2) out->dpd_valid = 2;
+    if (out->dpd_valid) out->tilt = wnet_read_tilt(kpad_status, previous);
     out->pos_x = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X));
     out->pos_y = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X + 4u));
     wnet_read_acc(kpad_status, bytes + offsetof(struct wnet_seat_input, acc_x));
@@ -343,7 +392,7 @@ static __attribute__((noinline)) int32_t wnet_acc_square(const int8_t* acc) {
 
 static void wnet_hold_still(struct wnet_seat_input* seat) {
     const uint32_t from = offsetof(struct wnet_seat_input, older);
-    wnet_zero((uint8_t*)seat + from, sizeof(*seat) - from);
+    wnet_zero((uint8_t*)seat + from, offsetof(struct wnet_seat_input, tilt) - from);
 }
 
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
@@ -445,9 +494,9 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
             wnet_put_be32(kpad_status + WNET_KPAD_POS_X + i * 4u, wnet_dequantize_pos(pos[i]));
     }
 
-    /* Horizon and distance describe the sensor bar, not gravity. We send
-     * pointer position only, so use KPAD's no-bar defaults (SMNE01). */
-    wnet_put_be32(kpad_status + WNET_KPAD_HORIZON_X, WNET_FLOAT_ONE);
+    /* Wii Play's Pose Mii turns with the bar, not gravity. Without a bar
+     * keep KPAD's level default (SMNE01). Distance stays fixed at one. */
+    wnet_put_tilt(kpad_status, cur->dpd_valid ? cur->tilt : 0u);
     wnet_put_be32(kpad_status + WNET_KPAD_DIST, WNET_FLOAT_ONE);
 
     if (mag256 > 0u) {
@@ -732,6 +781,7 @@ static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wn
     uint8_t m = cur->moving ? WNET_CH_OLDER : 0u;
     if (cur->hold != prev->hold) m |= WNET_CH_BTN;
     if (cur->music != prev->music) m |= WNET_CH_MUSIC;
+    if (cur->tilt != prev->tilt && cur->dpd_valid) m |= WNET_CH_TILT;
     if (cur->pos_x != prev->pos_x || cur->pos_y != prev->pos_y || cur->dpd_valid != prev->dpd_valid)
         m |= WNET_CH_POS;
     if (cur->acc_x != prev->acc_x || cur->acc_y != prev->acc_y || cur->acc_z != prev->acc_z) m |= WNET_CH_ACC;
@@ -771,6 +821,10 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
         out[at++] = (uint8_t)(packed >> 16);
         out[at++] = (uint8_t)(packed >> 8);
         out[at++] = (uint8_t)packed;
+    }
+    if (mask & WNET_CH_TILT) {
+        if (at >= cap) return cap + 1u;
+        out[at++] = c->tilt;
     }
     if (mask & WNET_CH_ACC) {
         if (at + 3u > cap) return cap + 1u;
@@ -837,12 +891,18 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
         packed = ((uint32_t)in[at] << 16) | ((uint32_t)in[at + 1u] << 8) | (uint32_t)in[at + 2u];
         at += 3u;
         c->dpd_valid = (int8_t)((packed >> 20) & 0x3u);
+        if (c->dpd_valid > 2) return len + 1u;
+        if (!c->dpd_valid) c->tilt = 0u;
         px = (int16_t)((packed >> 10) & 0x3FFu);
         py = (int16_t)(packed & 0x3FFu);
         if (px & 0x200) px |= (int16_t)~0x3FF;
         if (py & 0x200) py |= (int16_t)~0x3FF;
         c->pos_x = px;
         c->pos_y = py;
+    }
+    if (mask & WNET_CH_TILT) {
+        if (at >= len || !c->dpd_valid) return len + 1u;
+        c->tilt = in[at++];
     }
     if (mask & WNET_CH_ACC) {
         if (at + 3u > len) return len + 1u;

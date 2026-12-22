@@ -233,6 +233,19 @@ void test_search() {
     const std::uint8_t* progress = changed.bytes.data() + (sites.progress - kBase);
     assert(be32(progress) == 0xC0228B68 && be32(progress + 4) == 0x4E800020);
 
+    // A game that never asks for the progress (Wii Play: Motion, SC8E01)
+    // has neither it nor the end in its program: the rest is still shared,
+    // and the three places of the list repeat the first change.
+    Program unmeasured = p;
+    unmeasured.put(kBase + 0x8000 + 0x200, {0, 0, 0, 0, 0, 0, 0, 0});
+    unmeasured.put(kBase + 0x8000 + 0x240, {0, 0, 0, 0, 0, 0, 0, 0});
+    const MotionPlusSites plain = find(unmeasured);
+    assert(plain.found() && missing.empty() && plain.progress == 0 && plain.end_measuring == 0);
+    MotionPlusWord plain_words[kMotionPlusWords];
+    motion_plus_netplay_words(plain, 0x9002FF10, 0x9001A5C0, plain_words);
+    for (std::size_t i = kMotionPlusWords - 3; i < kMotionPlusWords; ++i)
+        assert(plain_words[i].address == plain.enable && plain_words[i].value == plain_words[0].value);
+
     // A status with no room for the rotation, a missing piece: nothing,
     // with a reason.
     assert(!find_motion_plus(p.text(), kRead, 192, kProbe, 0x80500000, missing).found() && !missing.empty());

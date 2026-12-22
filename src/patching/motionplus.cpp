@@ -133,19 +133,22 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     out.status = 0;  // set last: it says that everything was found
     if (status == 0) return lost("the Motion Plus mode");
 
-    // The progress of measuring the zero point, and ending it.
+    // The progress of measuring the zero point, and ending it. A game that
+    // never asks either has neither in its program (Wii Play: Motion,
+    // SC8E01, keeps only the start), and then there is nothing to change.
     const std::uint32_t progress[] = {0x808D0000u | offset, scale, 0x2C040000u, 0x7C640214u, 0x4082000Cu, 0xC0220000u,
                                       kReturn, 0x88030000u};
     const std::uint32_t progress_mask[] = {kAll, kAll, kAll, kAll, kAll, kHigh, kAll, kHigh};
     out.progress = code.only(progress, progress_mask);
-    if (out.progress == 0) return lost("the zero point's progress");
-    out.progress_done = code.at(out.progress + 20);
-    const std::uint32_t measuring = code.at(out.progress + 28) & 0xFFFFu;
-    const std::uint32_t end[] = {0x80AD0000u | offset, 0x2C050000u, kReturnIfEqual, scale, 0x38800000u, 0x7C650214u,
-                                 0x98830000u | measuring, kReturn};
-    const std::uint32_t end_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll};
-    out.end_measuring = code.only(end, end_mask);
-    if (out.end_measuring == 0) return lost("the end of measuring the zero point");
+    if (out.progress != 0) {
+        out.progress_done = code.at(out.progress + 20);
+        const std::uint32_t measuring = code.at(out.progress + 28) & 0xFFFFu;
+        const std::uint32_t end[] = {0x80AD0000u | offset, 0x2C050000u, kReturnIfEqual, scale, 0x38800000u,
+                                     0x7C650214u, 0x98830000u | measuring, kReturn};
+        const std::uint32_t end_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll};
+        out.end_measuring = code.only(end, end_mask);
+        if (out.end_measuring == 0) return lost("the end of measuring the zero point");
+    }
     const std::uint32_t ready[] = {0x80AD0000u | offset, scale, 0x2C050000u, 0x7C650214u, kReturnIfEqual, 0x2C040000u,
                                    0x40820010u, 0x38000001u, 0x98030000u, kReturn, 0x3800FFFFu, 0x98030000u, kReturn};
     const std::uint32_t ready_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll, kHigh, kAll, kAll, kHigh, kAll};
@@ -231,9 +234,15 @@ void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked
     put(sites.set_callback + 16, sites.set_callback_words[4] & 0xFFFF0000u);
     // Measuring the zero point goes at each Remote's own pace, on its own
     // console only: the game hears that it is done, and can't end it early.
-    put(sites.progress, sites.progress_done);
-    put(sites.progress + 4, kReturn);
-    put(sites.end_measuring, kReturn);
+    // Without them (the game never measures that way) the three places
+    // repeat the first change, so the list keeps its length.
+    if (sites.progress != 0) {
+        put(sites.progress, sites.progress_done);
+        put(sites.progress + 4, kReturn);
+        put(sites.end_measuring, kReturn);
+    } else {
+        while (n < kMotionPlusWords) put(words[0].address, words[0].value);
+    }
 }
 
 unsigned patch_motion_plus_video_seen(std::uint8_t* bytes, std::size_t size) {
