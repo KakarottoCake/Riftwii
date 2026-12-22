@@ -774,7 +774,11 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
     request.netplay_role = test_settings.role;
     request.netplay_delay = test_settings.delay;
     request.netplay_jitter = test_settings.jitter;
-    request.sync_card = sync_netplay_card;
+    request.sync_card = [](uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
+        const uint32_t session = sync_netplay_card(card, bytes, disc, options);
+        if (!session) LogRoomTraffic();
+        return session;
+    };
 
     const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
     u32 device_id = 0;

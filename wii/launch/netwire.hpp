@@ -22,4 +22,8 @@ s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* addres
 // reading. Above 0: the bytes of a checked datagram.
 s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* address, socklen_t* length,
                 bool cube_input = false);
+// For a setup that failed: what was sent and what arrived since the room
+// closed, so a report shows whether the other console was silent or its
+// packets came and were dropped. Nothing when there was no traffic at all.
+void LogRoomTraffic();
 }

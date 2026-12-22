@@ -6175,6 +6175,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     struct WiinetSessionGuard {
         WiinetSession& session;
         ~WiinetSessionGuard() {
+            // Only a launch that failed gets here: a started game never returns.
+            LogRoomTraffic();
             close_wiinet_session(session);
             release_wiinet_plugin("the Wii netplay launch stopped");
         }

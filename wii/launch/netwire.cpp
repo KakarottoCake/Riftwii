@@ -23,6 +23,19 @@ struct Peer {
 };
 Peer peers[lobby::max_room_links];
 
+// The setup's traffic since the room closed (LogRoomTraffic).
+struct Traffic {
+    uint32_t sent, refused;
+    s32 send_error;           // the last refusal's, 0 for none
+    uint32_t good;            // from a room console, and passed its check
+    uint32_t unverified;      // from a room console's address and port, but failed its check
+    uint32_t other_port;      // from a room console's address, another port
+    uint16_t other_port_seen;
+    uint32_t stranger;        // from any other address
+    uint32_t too_long;
+};
+Traffic traffic;
+
 void generate(uint8_t* secret, uint8_t* public_key) {
     EntropyTake(secret, 32);
     NetPublic(secret, public_key);
@@ -49,6 +62,7 @@ Peer* find(uint32_t ip, uint16_t port) {
 
 rwp_net_crypto RoomCrypto() {
     for (auto& peer : peers) peer = {};
+    traffic = {};
     return {generate, NetDerive, net_seal, net_open, install};
 }
 
@@ -88,6 +102,25 @@ void RoomOpenWays(s32 socket) {
     }
 }
 
+void LogRoomTraffic() {
+    const uint32_t arrived =
+        traffic.good + traffic.unverified + traffic.other_port + traffic.stranger + traffic.too_long;
+    if (!traffic.sent && !arrived) return;  // it failed before the consoles' setup, or without netplay
+    logf("Netplay: since the room closed this console sent %u packets (%u refused, last error %d) and %u arrived.\n",
+         static_cast<unsigned>(traffic.sent), static_cast<unsigned>(traffic.refused),
+         static_cast<int>(traffic.send_error), static_cast<unsigned>(arrived));
+    if (!arrived) {
+        logf("Netplay: nothing came from any console. The other console stopped before its setup, or a router let "
+             "nothing through; the other console's report tells which.\n");
+        return;
+    }
+    logf("Netplay: %u of them were good, %u failed their check, %u came from a player's address but another port "
+         "(last %u), %u from elsewhere, %u were too long.\n",
+         static_cast<unsigned>(traffic.good), static_cast<unsigned>(traffic.unverified),
+         static_cast<unsigned>(traffic.other_port), static_cast<unsigned>(traffic.other_port_seen),
+         static_cast<unsigned>(traffic.stranger), static_cast<unsigned>(traffic.too_long));
+}
+
 s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* address, socklen_t length) {
     const auto& target = *reinterpret_cast<sockaddr_in*>(address);
     auto* peer = find(ntohl(target.sin_addr.s_addr), ntohs(target.sin_port));
@@ -96,7 +129,13 @@ s32 RoomSend(s32 socket, const void* data, s32 size, u32 flags, sockaddr* addres
     std::memcpy(wire, data, size);
     const auto bytes = net_seal(&peer->setup, wire, size, sizeof(wire));
     if (!bytes) return -1;
-    return net_sendto(socket, wire, bytes, flags, address, length);
+    const s32 result = net_sendto(socket, wire, bytes, flags, address, length);
+    ++traffic.sent;
+    if (result < 0) {
+        ++traffic.refused;
+        traffic.send_error = result;
+    }
+    return result;
 }
 
 s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* address, socklen_t* length,
@@ -104,11 +143,17 @@ s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* addre
     alignas(32) uint8_t wire[kNetPackBytes + NET_OVERHEAD + 1];
     const s32 got = net_recvfrom(socket, wire, sizeof(wire), flags, address, length);
     if (got <= 0) return got;
-    if (got > capacity + NET_OVERHEAD || got >= static_cast<s32>(sizeof(wire))) return 0;
+    if (got > capacity + NET_OVERHEAD || got >= static_cast<s32>(sizeof(wire))) {
+        ++traffic.too_long;
+        return 0;
+    }
     auto& from = *reinterpret_cast<sockaddr_in*>(address);
+    bool known_address = false, known_port = false;
     for (auto& peer : peers) {
         if (!peer.ip || peer.ip != ntohl(from.sin_addr.s_addr)) continue;
+        known_address = true;
         if (from.sin_port && ntohs(from.sin_port) != peer.port) continue;
+        known_port = true;
         auto bytes = net_open(&peer.setup, wire, got);
         // GameCube may already be sending input when its last setup reply
         // was lost. Preserve that receive counter for the in-game blob.
@@ -117,7 +162,16 @@ s32 RoomReceive(s32 socket, void* data, s32 capacity, u32 flags, sockaddr* addre
         if (!bytes) continue;
         from.sin_port = htons(peer.port);
         std::memcpy(data, wire, bytes);
+        ++traffic.good;
         return bytes;
+    }
+    if (known_port) {
+        ++traffic.unverified;
+    } else if (known_address) {
+        ++traffic.other_port;
+        traffic.other_port_seen = ntohs(from.sin_port);
+    } else {
+        ++traffic.stranger;
     }
     return 0;
 }
