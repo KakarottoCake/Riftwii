@@ -718,14 +718,22 @@ void ImportNetplayWaits() {
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u.\n", stats.reason_frame);
-            else
+            else if (stats.reason != WNET_END_LEFT || stats.stage > WNET_STAGE_PLAYING)
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
                                                           : "this console left the game");
-            logf(stats.network_closed ? "Wii netplay: the game closed the network before it left for the menu.\n"
-                                      : "Wii netplay: the game never got as far as closing the network to leave for the "
-                                        "menu.\n");
+            static const char* const kStages[] = {
+                "it was still playing",
+                "it started to leave for the menu, but didn't get as far as telling the other consoles",
+                "it told the other consoles that it was leaving, but didn't get as far as closing its connection",
+                "it closed its connection, but didn't get as far as shutting the network down",
+                "it shut the network down; anything after that is the game's own way back to the menu"};
+            if (stats.stage >= WNET_STAGE_PLAYING && stats.stage <= WNET_STAGE_NETWORK_OFF)
+                logf("Wii netplay: the last thing that game saved: %s.\n", kStages[stats.stage - WNET_STAGE_PLAYING]);
+        } else {
+            logf("Wii netplay: last game saved nothing: it stopped within its first second of shared play, or it "
+                 "can't write to the Wii's memory (read %d).\n", static_cast<int>(got));
         }
     }
     NandClose();
