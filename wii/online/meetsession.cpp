@@ -342,11 +342,15 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
             }
         }
         if (now - started >= kGiveUpMs) {
+            if (opened) break;
             logf("Meeting server: joining took too long.\n");
             logf("Meeting server: %u datagram(s), %u bytes, arrived during the join attempt.\n",
                  received.datagrams, received.bytes);
             client.leave(sink);
-            player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
+            player_error =
+                joined_logged
+                    ? tr("Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address.")
+                    : tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
             return false;
         }
     }

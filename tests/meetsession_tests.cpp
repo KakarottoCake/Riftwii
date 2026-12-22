@@ -52,6 +52,9 @@ int g_rejected_receive_lengths = 0;
 int g_sends = 0;
 socklen_t g_bind_length = 0;
 std::uint16_t g_bind_port = 0;
+bool g_answer_join = false;
+std::array<std::uint8_t, 8> g_last_punch_nonce{};
+void (*g_on_empty_recv)() = nullptr;
 
 int g_failures = 0;
 
@@ -81,6 +84,9 @@ void reset() {
     g_sends = 0;
     g_bind_length = 0;
     g_bind_port = 0;
+    g_answer_join = false;
+    g_last_punch_nonce = {};
+    g_on_empty_recv = nullptr;
     meetsession_test_time = 0;
 }
 
@@ -206,9 +212,33 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, so
     }
     if (g_reject_sends) return -22;
     const auto* addr = reinterpret_cast<const sockaddr_in*>(address);
-    if (addr->sin_addr.s_addr == 0xC6336407u && addr->sin_port == 40001) return size;
-    if (addr->sin_addr.s_addr != kFakeServerIp || addr->sin_port != kFakeServerPort) return -1;
     const auto* bytes = static_cast<const std::uint8_t*>(data);
+    if ((addr->sin_addr.s_addr == 0xC6336407u && addr->sin_port == 40001) ||
+        (addr->sin_addr.s_addr == 0xC6336408u && addr->sin_port == 40002)) {
+        if (size == 34 && std::memcmp(bytes, "RWBA", 4) == 0 && bytes[5] == 0x1B) {
+            std::memcpy(g_last_punch_nonce.data(), bytes + 26, 8);
+        }
+        return size;
+    }
+    if (addr->sin_addr.s_addr != kFakeServerIp || addr->sin_port != kFakeServerPort) return -1;
+    if (g_answer_join && size == 50 && std::memcmp(bytes, "RWBA", 4) == 0 && bytes[5] == 0x12) {
+        bool zero_cookie = true;
+        for (std::size_t i = 8; i < 24; ++i) zero_cookie = zero_cookie && bytes[i] == 0;
+        if (zero_cookie) {
+            enqueue(challenge());
+        } else {
+            meetsession_test_time = 5500;
+            std::vector<std::uint8_t> joined = {'R', 'W', 'B', 'A', 1, 0x13, 0, 60,
+                                                'K', 'A', 'R', 'T', '4', '2', 'Q', 'X'};
+            for (std::uint8_t i = 0; i < 16; ++i) joined.push_back(static_cast<std::uint8_t>(0x40 + i));
+            joined.insert(joined.end(), {1, 0, 30, 0, 10, 203, 0, 113, 6, 0xD2, 0x15, 0, 1, 1,
+                                         0, 1, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0,
+                                         1, 2, 3, 4, 5, 6, 7, 8});
+            enqueue(joined);
+        }
+        ++g_sends;
+        return size;
+    }
     if (size < 8 || std::memcmp(bytes, "RWBA", 4) != 0 || bytes[5] != 0x10) {
         return size;  // Leaf/Keepalive to the fake server: taken, no reply.
     }
@@ -235,7 +265,10 @@ s32 net_recvfrom(s32, void* data, s32 size, int, sockaddr* address, socklen_t* l
         return -22;
     }
     if (g_receive_error != 0) return g_receive_error;
-    if (g_inbox.empty()) return -EAGAIN;
+    if (g_inbox.empty()) {
+        if (g_on_empty_recv != nullptr) g_on_empty_recv();
+        return -EAGAIN;
+    }
     Pending next = std::move(g_inbox.front());
     g_inbox.pop_front();
     const s32 take = static_cast<s32>(std::min<std::size_t>(next.bytes.size(), static_cast<std::size_t>(size)));
@@ -321,6 +354,74 @@ void TestLaunchSendFailure() {
     EXPECT_TRUE(!has_log("this router lets them in"));
 }
 
+void TestJoinOpenPathSurvivesGiveUpTimeout() {
+    reset();
+    EXPECT_TRUE(MeetWarmUp());
+    g_answer_join = true;
+    static int step = 0;
+    step = 0;
+    g_on_empty_recv = []() {
+        ++step;
+        if (step == 2) {
+            meetsession_test_time = 9500;
+            enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+                     0, 2, 0, 1, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+        } else if (step == 4) {
+            meetsession_test_time = 13500;
+            riftwii::meet::Code code{};
+            riftwii::meet::parse_room_code("KART42QX", code);
+            riftwii::meet::Datagram reply;
+            riftwii::meet::encode_punch(code, 0, true, {1, 2, 3, 4, 5, 6, 7, 8}, g_last_punch_nonce, reply);
+            enqueue({reply.bytes.begin(), reply.bytes.begin() + reply.size});
+            g_inbox.back().from.sin_addr.s_addr = 0xC6336408u;
+            g_inbox.back().from.sin_port = 40002;
+        } else if (step >= 6) {
+            meetsession_test_time = 15000;
+        }
+    };
+    const auto request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780);
+    riftwii::meet::Code code{};
+    EXPECT_TRUE(riftwii::meet::parse_room_code("KART42QX", code));
+    riftwii::meet::Addr host{};
+    std::string error;
+    EXPECT_TRUE(MeetJoinRoom(3, code, request, host, error));
+    EXPECT_TRUE(host.ip == 0xC6336408u && host.port == 40002);
+    EXPECT_TRUE(has_log("a direct path to the host is open"));
+    EXPECT_TRUE(!has_log("joining took too long"));
+    EXPECT_TRUE(g_rejected_send_lengths == 0);
+    EXPECT_TRUE(g_rejected_receive_lengths == 0);
+}
+
+void TestJoinTimeoutInRoomReportsHostUnreachable() {
+    reset();
+    EXPECT_TRUE(MeetWarmUp());
+    g_answer_join = true;
+    static int step = 0;
+    step = 0;
+    g_on_empty_recv = []() {
+        ++step;
+        if (step == 2) {
+            meetsession_test_time = 9500;
+            enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+                     0, 2, 0, 1, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+        } else if (step == 4) {
+            meetsession_test_time = 13500;
+            enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+                     0, 3, 0, 1, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+        } else if (step >= 6) {
+            meetsession_test_time = 15000;
+        }
+    };
+    const auto request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780);
+    riftwii::meet::Code code{};
+    EXPECT_TRUE(riftwii::meet::parse_room_code("KART42QX", code));
+    riftwii::meet::Addr host{};
+    std::string error;
+    EXPECT_TRUE(!MeetJoinRoom(3, code, request, host, error));
+    EXPECT_TRUE(error.find("Could not connect to the host directly") != std::string::npos);
+    EXPECT_TRUE(has_log("joining took too long"));
+}
+
 void TestSendFailureIsLogged() {
     reset();
     g_reject_sends = true;
@@ -346,6 +447,8 @@ int main() {
     TestReceiveFailureDuringJoin();
     TestHostRefusal();
     TestLaunchSendFailure();
+    TestJoinOpenPathSurvivesGiveUpTimeout();
+    TestJoinTimeoutInRoomReportsHostUnreachable();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
