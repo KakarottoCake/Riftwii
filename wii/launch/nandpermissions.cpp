@@ -4,6 +4,7 @@
 
 #include <gccore.h>
 #include <ogc/cache.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 #include <ogc/mutex.h>
 
@@ -135,6 +136,48 @@ bool FindNandCheckCached(std::size_t& at) {
     const auto leave_cache = [](std::size_t, std::size_t) {};
 #endif
     return find_nand_check_in_pieces(code, size, kPiece, at, leave_cache);
+}
+
+// The opening's store reads back at once, yet IOS may go on refusing files
+// (-102) for a while: on a vWii at 7 of 984 openings (to 21 Dec 2026), 4 to
+// 27 ms after the store, with later files let through by the same patch.
+// Most likely IOS's own processor still has the old branch in its
+// instruction cache, from ES reading files before the opening; the PowerPC
+// can't empty that cache. So the opening asks for a file only ES may read
+// (every Wii has the Wii Menu's TMD) until IOS stops refusing it. Four
+// requests in a row, with little else for IOS to do, were all refused,
+// while files after a few ES calls were not, so ES is put to work between
+// the tries. Usually the first try is let through: one open and one close.
+// If IOS still refuses after kEffectMs, the check stays open as before and
+// the callers log what is refused.
+constexpr u32 kEffectMs = 200;
+constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
+
+struct Effect {
+    unsigned refusals = 0;
+    unsigned ms = 0;
+    bool reached = false;
+};
+
+Effect WaitForEffect() {
+    static const char path[64] ATTRIBUTE_ALIGN(32) = "/title/00000001/00000002/content/title.tmd";
+    Effect effect;
+    const u64 from = gettime();
+    for (;;) {
+        const s32 fd = IOS_Open(path, ISFS_OPEN_READ);
+        if (fd >= 0) IOS_Close(fd);
+        effect.ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - from));
+        // Any other error is not this check's, so there is nothing to wait for.
+        if (fd != -102) {
+            effect.reached = true;
+            return effect;
+        }
+        ++effect.refusals;
+        if (effect.ms >= kEffectMs) return effect;
+        u32 ignored = 0;
+        ES_GetStoredTMDSize(kWiiMenuTitle, &ignored);
+        ES_GetNumTitles(&ignored);
+    }
 }
 
 enum class CloseResult {
@@ -366,7 +409,15 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     note()->checksum = nand_permission_checksum(*note());
     FlushNote();
     g_users = 1;
-    messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
+    const Effect effect = WaitForEffect();
+    if (effect.refusals == 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
+    } else {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS %s (%u refusal(s), %u ms).\n", who,
+                     IOS_GetVersion(), match,
+                     effect.reached ? "refused files at first, then let them through" : "still refuses files",
+                     effect.refusals, effect.ms);
+    }
     return true;
 }
 
