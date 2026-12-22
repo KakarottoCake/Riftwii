@@ -397,9 +397,11 @@ bool Open(std::string& error) {
             }
         }
         g_port = static_cast<std::uint32_t>(chosen);
-    } else if (some_failed) {
-        // The failed request says more than the other port's drive that is
-        // still starting, whichever port was asked last.
+    } else if (some_failed && !(s.init >= 0 && s.counted)) {
+        // The failed request says more than an empty port or a drive that is
+        // still starting, whichever port was asked last. A drive that did
+        // answer, with a size RiftWii can't use, keeps its own message and
+        // wait.
         s = failed;
     }
     const s32 init = s.init;
