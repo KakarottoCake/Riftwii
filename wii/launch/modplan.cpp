@@ -15,6 +15,7 @@
 #include "i18n.hpp"
 #include "log.hpp"
 #include "loadersettings.hpp"
+#include "boot.hpp"
 #include "netpacks.hpp"
 #include "progress.hpp"
 #include "riftwii/apply.hpp"
@@ -24,6 +25,7 @@
 #include "riftwii/expand.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/launch.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
@@ -730,6 +732,27 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     }
     if (expanded.empty() && plan.memory.empty() && plan.savegames.empty() && plan.shifts.empty() &&
         plan.dlc.empty()) {
+        // A stand-in pack (#658 step 5) may bring only its controls: its form
+        // and layout, which the menu read before the launch. Nothing to
+        // patch is then no mistake (New Super Mario Bros. Wii's run button),
+        // but only when it has no file or folder patches at all and it
+        // applies (a choice picked, or no options, and its disc filter
+        // matches: GitHub CodeRabbit on fork #30): a folder that matched
+        // nothing on this disc, or every option Off, still says so below.
+        bool applies = package.options.empty();
+        for (const Option& o : package.options)
+            if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
+        // Its layout as chosen (CodeRabbit CLI on 98cfea211): a
+        // layout on a choice not picked brings nothing to this launch, nor
+        // does one naming no usable file (the card's root, or above it), as
+        // the launch finds it (GitHub CodeRabbit on #837).
+        const std::string layout = chosen_gc_layout(package);
+        const bool stand_in_pack =
+            !package.gc_controllers.empty() || (!layout.empty() && !gc_layout_file(xml_sd_path, layout).empty());
+        if (stand_in_pack && applies && package.filter.matches(disc) && plan.files.empty() && plan.folders.empty()) {
+            logf("Mods: %s: no patches, only its controls (form and layout)\n", xml_sd_path.c_str());
+            return true;
+        }
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
         return false;
@@ -792,6 +815,7 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     // Network packs: what the chosen options need comes from the PC first.
     ProgressStage("Reading the mod packs", 8);
     if (!SyncNetworkPackages(packages, probe, mod.warnings, error)) return false;
+    ReloadNetworkPadLayout();  // a network pack's layout came down just now
     // Listings from an earlier compile may predate files libfat wrote since.
     forget_sd_layout();
     WiiProvider provider(fst);

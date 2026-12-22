@@ -12,6 +12,8 @@
 #include <iostream>
 
 extern "C" {
+#include "rtdeliver.h"
+#include "rtgcad.h"
 #include "rtgcwii.h"
 #include "rthome.h"
 }
@@ -382,18 +384,95 @@ void TestShake() {
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
-    // Shaking wins over tilt (the swing's next count, on its ramp).
+    // Shaking wins over tilt (the swing's next count, on its ramp), turned
+    // with it (TestShakeTurnsWithTilt).
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 65);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
-    EXPECT_EQ(f.acc[1], f.acc[0]);
-    EXPECT_EQ(f.acc[2], -f.acc[0]);
+    EXPECT_TRUE(f.acc[1] != f.acc[0]);
     // Still held: the swing moves on down its ramp, not stuck at the peak
     // (CodeRabbit on #650).
     rtgcwii_pads(&w, p.s, 81);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
+}
+
+int s16_at(const std::uint8_t* p);  // a raw report's signed 16 bits (below)
+
+// The shake's part along up (the tilt's opposite, over RTHOME_AXIS_FULL).
+int along_up(const std::int32_t acc[3], const std::int32_t tilt[3]) {
+    return -(acc[0] * tilt[0] + acc[1] * tilt[1] + acc[2] * tilt[2]) / RTHOME_AXIS_FULL;
+}
+
+bool near(int a, int b, int slack) { return a - b <= slack && b - a <= slack; }
+
+// Tilted, the shake turns with the Wii Remote: held level it is (v, v, -v),
+// so turned it keeps x at v and v along the tilted up, whichever way it
+// leans. Unturned, tilted right it lay almost across up (about -v/4 along
+// it) and Fluidity took no jump from it, tilted left it jumped (awesome,
+// console 14 Dec; Dolphin, 15 Dec). Its strength stays the same.
+void TestShakeTurnsWithTilt() {
+    for (int way = -1; way <= 1; ++way) {
+        rtgcwii w = fresh();
+        Pads p;
+        std::uint8_t* s = p.plug(0);
+        s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));  // C-stick: left, centre, right
+        rtgcwii_pads(&w, p.s, 1);
+        rtshape_out still;
+        rtgcwii_sideways(&w, 0, 0, &still);
+        p.plug(0, kGcR);
+        s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));
+        rtgcwii_pads(&w, p.s, 17);
+        rtshape_out f;
+        rtgcwii_sideways(&w, 0, 0, &f);
+        const int v = -static_cast<int>(RTGCWII_SHAKE_G);  // the first count: the negative top
+        EXPECT_EQ(f.vertical[1], still.vertical[1]);  // acc_vertical keeps the tilt under the shake
+        EXPECT_EQ(f.acc[0], v);
+        EXPECT_TRUE(near(along_up(f.acc, still.acc), v, 3));
+        const int len2 = f.acc[0] * f.acc[0] + f.acc[1] * f.acc[1] + f.acc[2] * f.acc[2];
+        EXPECT_TRUE(near(len2, 3 * v * v, 3 * v * v / 100));
+        if (way == 0) {
+            EXPECT_EQ(f.acc[1], v);  // level: as it always was
+            EXPECT_EQ(f.acc[2], -v);
+        } else {
+            EXPECT_TRUE(f.acc[2] != -v);
+        }
+    }
+}
+
+// The raw samples (rtgcwii_unified) turn the same way: a sample from during
+// the shake has it turned with the tilt, one from before it the tilt alone,
+// not the Wii Remote lying level.
+void TestRawShakeTurnsWithTilt() {
+    rtgcwii w = fresh();
+    w.shape.shake_flip = 40;
+    Pads p;
+    std::uint8_t* s = p.plug(0);
+    s[4] = 72;  // tilted right
+    for (std::uint32_t t = 900; t < 1000; t += 10) rtgcwii_pads(&w, p.s, t);
+    p.plug(0, kGcR);
+    s[4] = 72;
+    for (std::uint32_t t = 1000; t <= 1100; t += 10) rtgcwii_pads(&w, p.s, t);
+    constexpr std::uint32_t kBytes = 66, kCount = 16;
+    std::uint8_t out[kBytes * kCount];
+    w.format[0] = 1;
+    EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 40, 0), kCount);
+    // Raw axes are KPAD's (-x, z, -y): back to KPAD's, over RTHOME_AXIS_FULL.
+    auto kpad = [](const std::uint8_t* e, std::int32_t acc[3]) {
+        acc[0] = -s16_at(e + 2) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+        acc[1] = -s16_at(e + 6) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+        acc[2] = s16_at(e + 4) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+    };
+    std::int32_t tilt[3], acc[3];
+    kpad(out + (kCount - 1) * kBytes, tilt);  // 600 ticks back, before the shake
+    EXPECT_TRUE(near(tilt[2], -static_cast<int>(RTGCWII_TILT_SIN), 2));
+    EXPECT_TRUE(tilt[1] < 0 && tilt[1] > -RTHOME_AXIS_FULL);
+    kpad(out, acc);  // now, during it
+    EXPECT_TRUE(acc[0] != 0);
+    // Within a twentieth: a raw report has 104 steps a g (unturned, tilted
+    // right, about -acc[0] / 4).
+    EXPECT_TRUE(near(along_up(acc, tilt), acc[0], (acc[0] < 0 ? -acc[0] : acc[0]) / 20));
 }
 
 // The words, and a channel with no stand-in.
@@ -701,6 +780,484 @@ void TestRetell() {
     EXPECT_EQ(w2.slot.told_at[0], 0u);
 }
 
+// The game's own layout (#658 step 5), as the loader copies it in: the
+// sideways form's built-in table with Y as 1 and A as 2 (New Super Mario
+// Bros. Wii's run button), X as the shake and R as nothing, and the sticks
+// swapped (Excite Truck's tilt on the main stick).
+void TestPackLayout() {
+    rtgcwii w = fresh();
+    const std::uint32_t table[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp,    // left: the remote's Up (held sideways)
+        kWrDown,  // right
+        kWrLeft,  // down
+        kWrRight, // up
+        kWrMinus, // z
+        0,        // r: nothing
+        0,        // l
+        0,        // (no button)
+        kWr2,     // a
+        kWrB,     // b
+        RTSHAPE_LAYOUT_SHAKE,  // x
+        kWr1,     // y
+        kWrPlus,  // start
+    };
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = table[k];
+    w.shape.layout_on = 1;
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcY | kGcA);
+    rtgcwii_pads(&w, p.s, 1);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1 | kWr2);  // Y runs, A jumps
+    // A USB pad's - and HOME stay its own with a layout on, so the HOME Menu
+    // still opens (CodeRabbit CLI)...
+    w.extra[0] = GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 5);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1 | kWr2 | kWrMinus | 0x8000u);
+    // ...and an Xbox 360 pad's Guide, which also holds the combo in the
+    // GameCube status, is HOME alone: the table's Z (-) and Start (+) aren't
+    // read from it.
+    p.plug(0, kGcStart | kGcL | kGcR | kGcZ);
+    w.extra[0] = GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 9);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0x8000u);
+    w.extra[0] = 0;
+    // Sticks not swapped yet: the control stick past half way is the D-pad.
+    p.plug(0, 0);
+    s[2] = static_cast<std::uint8_t>(-72);  // control stick full left
+    rtgcwii_pads(&w, p.s, 17);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrUp);
+    // Swapped: the control stick tilts, the C-stick is the D-pad.
+    w.shape.layout_sticks = RTSHAPE_STICKS_SWAP;
+    s[2] = 72;  // control stick full right
+    rtgcwii_pads(&w, p.s, 33);
+    rtshape_out f;
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // no D-pad from the control stick now
+    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);  // steering right
+    s[2] = 0;
+    s[4] = static_cast<std::uint8_t>(-72);  // C-stick full left
+    rtgcwii_pads(&w, p.s, 49);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrUp);  // the D-pad's screen left
+    EXPECT_EQ(f.acc[2], 0);                 // no tilt from the C-stick
+    s[4] = 0;
+    // The shake follows the table: R (button or analog) no longer shakes, X does.
+    p.plug(0, kGcR);
+    s[7] = 200;
+    rtgcwii_pads(&w, p.s, 65);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);
+    p.plug(0, kGcX);
+    s[7] = 0;
+    rtgcwii_pads(&w, p.s, 81);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // the shake presses no button
+    // Off again: the built-in layout (R shakes, Y is B, A is 2).
+    w.shape.layout_on = 0;
+    p.plug(0, kGcY | kGcA);
+    rtgcwii_pads(&w, p.s, 97);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrB | kWr2);
+}
+
+// Contexts in the stand-in (#658 step 5, part 2): a chord (B held: the
+// sticks trade jobs, Wario Land: Shake It!'s aimed throw) and a memory value
+// (a game-mode byte, then the same through a pointer), picked once a sample
+// from the controller's own sample, the first that holds winning.
+void TestPackContexts() {
+    rtgcwii w = fresh();
+    const std::uint32_t plain[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp, kWrDown, kWrLeft, kWrRight, kWrMinus, RTSHAPE_LAYOUT_SHAKE, 0, 0, kWr2, kWr1, kWrA, kWrB, kWrPlus,
+    };
+    // The contexts' area, as the loader puts it after the state.
+    rtshape_context contexts[2];
+    std::memset(contexts, 0, sizeof(contexts));
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) {
+        w.shape.layout[k] = plain[k];
+        contexts[0].layout[k] = plain[k];
+        contexts[1].layout[k] = plain[k];
+    }
+    w.shape.layout_on = 1;
+    // Context 1: B held, the sticks swapped.
+    contexts[0].when = RTSHAPE_WHEN_HELD;
+    contexts[0].value = kGcB;
+    contexts[0].sticks = RTSHAPE_STICKS_SWAP;
+    // Context 2: the byte at 0x80400000 is 2: A is the Wii Remote's A.
+    contexts[1].when = RTSHAPE_WHEN_EQUAL;
+    contexts[1].bytes = 1;
+    contexts[1].address = 0x80400000u;
+    contexts[1].value = 2;
+    contexts[1].layout[8] = kWrA;
+    w.shape.contexts = 2;
+    w.shape.context = contexts;
+    std::uint8_t memory[16] = {};
+    rtshape_test_memory = memory;
+    rtshape_test_memory_at = 0x80400000u;
+    rtshape_test_memory_bytes = sizeof(memory);
+
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcB);
+    s[2] = 72;  // control stick full right, B held: the throw's aim
+    rtgcwii_pads(&w, p.s, 1);
+    rtshape_out f;
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(w.shape.active[0], 1u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1);         // B still grabs (1); no D-pad from the stick
+    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);       // the main stick tilts
+    // B let go: the plain layout, the stick is the D-pad again (screen right: the remote's Down).
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 17);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrDown);
+    EXPECT_EQ(f.acc[2], 0);
+    s[2] = 0;
+    // An Xbox 360 pad's Guide holds the combo (L, R, Z and Start) in the
+    // GameCube status: a context held on Z doesn't read it (CodeRabbit CLI).
+    contexts[0].value = kGcZ;
+    p.plug(0, kGcStart | kGcL | kGcR | kGcZ);
+    w.extra[0] = GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 21);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    w.extra[0] = 0;
+    contexts[0].value = kGcB;
+    // The game-mode byte becomes 2: A is the Wii Remote's A there.
+    memory[0] = 2;
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 33);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrA);
+    // Both hold: the first in the file wins (B held).
+    p.plug(0, kGcA | kGcB);
+    rtgcwii_pads(&w, p.s, 49);
+    EXPECT_EQ(w.shape.active[0], 1u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr2 | kWr1);
+    // Through a pointer: the word at 0x80400004 points at the value, + 8.
+    contexts[1].when = RTSHAPE_WHEN_EQUAL | RTSHAPE_WHEN_POINTER;
+    contexts[1].address = 0x80400004u;
+    contexts[1].offset = 8;
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 65);
+    EXPECT_EQ(w.shape.active[0], 0u);  // the pointer is 0: no match
+    memory[4] = 0x80; memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;  // -> 0x80400000 + 8
+    memory[8] = 2;
+    rtgcwii_pads(&w, p.s, 81);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrA);
+    // A pointer outside memory: no match.
+    memory[4] = 0x70;
+    rtgcwii_pads(&w, p.s, 97);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // Nor one outside memory that the offset would carry back in
+    // (0x7FFFFFFC + 0x400004 = 0x80400000, the value 2 there; CodeRabbit CLI).
+    memory[4] = 0x7F; memory[5] = 0xFF; memory[6] = 0xFF; memory[7] = 0xFC;
+    memory[0] = 2;
+    contexts[1].offset = 0x400004u;
+    rtgcwii_pads(&w, p.s, 98);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // Nor an offset that wraps past the top of the address space.
+    memory[4] = 0x80; memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
+    contexts[1].offset = 0x80000000u;  // 0x80400000 + 0x80000000 wraps to 0x00400000
+    rtgcwii_pads(&w, p.s, 99);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    contexts[1].offset = 8;
+    memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
+    // Unplugged: the slot forgets its context.
+    memory[4] = 0x80;
+    rtgcwii_pads(&w, p.s, 113);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    p.s[10] = 0xFF;  // no controller in port 1
+    for (std::uint32_t t = 200; t < 200 + 2 * kGrace; t += 16) rtgcwii_pads(&w, p.s, t);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // No area (a layout without contexts): nothing is picked.
+    w.shape.context = nullptr;
+    // (The clock goes on from the unplugging, and the controller is back
+    // first, so nothing picked isn't just the slot still empty; CodeRabbit CLI.)
+    p.plug(0, kGcB);
+    rtgcwii_pads(&w, p.s, 200 + 2 * kGrace);
+    rtgcwii_pads(&w, p.s, 216 + 2 * kGrace);
+    EXPECT_TRUE(rtgcwii_on(&w, 0));
+    EXPECT_EQ(w.shape.active[0], 0u);
+    rtshape_test_memory = nullptr;
+}
+
+
+// The layout's shake (part 3): a burst of shake_burst frames per press that
+// plays out after a quick tap, comes again after the rest while held, each
+// one starting the other way, at the layout's peak; without options the
+// held wave as before.
+void TestShakeBurst() {
+    const std::uint32_t F = RTSHAPE_TICKS_PER_FRAME;
+    rtgcwii w = fresh();
+    const std::uint32_t plain[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp, kWrDown, kWrLeft, kWrRight, kWrMinus, RTSHAPE_LAYOUT_SHAKE, 0, 0, kWr2, kWr1, kWrA, kWrB, kWrPlus,
+    };
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = plain[k];
+    w.shape.layout_on = 1;
+    w.shape.shake_burst = 10;
+    w.shape.shake_peak = 512;  // 2.0 g
+    Pads p;
+    rtshape_out f;
+    // A tap of two frames: the burst still plays its ten.
+    p.plug(0, kGcR);
+    rtgcwii_pads(&w, p.s, 1 * F);
+    rtgcwii_sideways(&w, 0, 1 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+    const std::int32_t first_start = f.acc[0];
+    EXPECT_TRUE(first_start == 512 || first_start == -512);  // the peak, not 3.4 g
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 3 * F);
+    rtgcwii_sideways(&w, 0, 3 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // let go, still swinging
+    rtgcwii_pads(&w, p.s, 12 * F);
+    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // ten frames over: at rest
+    // Held: the next burst at once, starting the other way; held past it, a rest; then the next.
+    p.plug(0, kGcR);
+    rtgcwii_pads(&w, p.s, 20 * F);
+    rtgcwii_sideways(&w, 0, 20 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+    EXPECT_EQ(f.acc[0], -first_start);
+    rtgcwii_pads(&w, p.s, 31 * F);
+    rtgcwii_sideways(&w, 0, 31 * F, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // resting though held
+    rtgcwii_pads(&w, p.s, 39 * F);
+    rtgcwii_sideways(&w, 0, 39 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // 10 + 8 frames on: the next burst
+    EXPECT_EQ(f.acc[0], first_start);
+    // A tap, let go, then pressed again before a sample saw the burst end:
+    // the second burst begins as the first ends, no rest, from its first count
+    // (CodeRabbit CLI).
+    rtgcwii t = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) t.shape.layout[k] = plain[k];
+    t.shape.layout_on = 1;
+    t.shape.shake_burst = 10;
+    Pads r;
+    r.plug(0, kGcR);
+    rtgcwii_pads(&t, r.s, 1 * F);
+    rtgcwii_sideways(&t, 0, 1 * F, &f);
+    const std::int32_t tap_start = f.acc[0];
+    r.plug(0, 0);
+    rtgcwii_pads(&t, r.s, 3 * F);
+    r.plug(0, kGcR);
+    rtgcwii_pads(&t, r.s, 12 * F);
+    rtgcwii_sideways(&t, 0, 12 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // shaking at once, not resting till frame 19
+    EXPECT_EQ(f.acc[0], -tap_start);              // from its first count, the other way round
+    // Two taps inside one burst: the second's burst still plays as the first ends
+    // (CodeRabbit CLI), and one tap alone plays only its own.
+    rtgcwii u = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) u.shape.layout[k] = plain[k];
+    u.shape.layout_on = 1;
+    u.shape.shake_burst = 10;
+    Pads v;
+    const std::uint32_t taps[] = {kGcR, 0, kGcR, 0};
+    const std::uint32_t at[] = {1, 3, 5, 7};
+    for (unsigned k = 0; k < 4; ++k) {
+        v.plug(0, taps[k]);
+        rtgcwii_pads(&u, v.s, at[k] * F);
+    }
+    rtgcwii_pads(&u, v.s, 12 * F);
+    rtgcwii_sideways(&u, 0, 12 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // the second tap's burst
+    rtgcwii_pads(&u, v.s, 23 * F);
+    rtgcwii_sideways(&u, 0, 23 * F, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // and no third
+    // The waiting tap's burst begins with R up already: a tap during it
+    // waits in its turn, as one during the first did (GitHub CodeRabbit on
+    // fork #30).
+    rtgcwii u2 = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) u2.shape.layout[k] = plain[k];
+    u2.shape.layout_on = 1;
+    u2.shape.shake_burst = 10;
+    const std::uint32_t taps2[] = {kGcR, 0, kGcR, 0, 0, kGcR, 0};
+    const std::uint32_t at2[] = {1, 3, 5, 7, 11, 12, 13};
+    for (unsigned k = 0; k < 7; ++k) {
+        v.plug(0, taps2[k]);
+        rtgcwii_pads(&u2, v.s, at2[k] * F);
+    }
+    rtgcwii_pads(&u2, v.s, 22 * F);
+    rtgcwii_sideways(&u2, 0, 22 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // the third tap's burst, after the second's
+    // No options: the held wave, as without a layout (shakes as long as R is held, the usual peak).
+    rtgcwii h = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = plain[k];
+    h.shape.layout_on = 1;
+    Pads q;
+    q.plug(0, kGcR);
+    for (std::uint32_t t = 1; t <= 60; t += 5) rtgcwii_pads(&h, q.s, t * F);
+    rtgcwii_sideways(&h, 0, 60 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+}
+
+
+// The gesture player (part 4): a press plays the gesture once from its first
+// moment by time, holding doesn't repeat it, a looping one starts again while
+// held; KPAD's raw samples get each sample's own moment; the button's Wii
+// buttons beside it still press.
+void TestGesturePlayer() {
+    const std::uint32_t F = RTSHAPE_TICKS_PER_FRAME;
+    static const std::int16_t swing[] = {0, -256, 0, 100, -200, 50, 300, 0, -100, 0, -256, 0};
+    rtshape_gesture table[2] = {};
+    table[0].moments = 4;
+    table[0].ticks = 2 * F;  // a moment every two frames
+    table[0].flags = RTSHAPE_GESTURE_REMOTE;
+    table[0].samples = swing;
+    table[1] = table[0];
+    table[1].flags = RTSHAPE_GESTURE_REMOTE | RTSHAPE_GESTURE_LOOP;
+    table[1].moments = 2;
+    rtgcwii w = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = 0;
+    w.shape.layout[8] = (1u << RTSHAPE_LAYOUT_GESTURE_SHIFT) | kWrA;  // A: the swing, and A
+    w.shape.layout[9] = 2u << RTSHAPE_LAYOUT_GESTURE_SHIFT;           // B: the loop
+    w.shape.layout_on = 1;
+    w.shape.gestures = 2;
+    w.shape.gesture = table;
+    Pads p;
+    rtshape_out f;
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 1 * F);  // plugged in, nothing held
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 10 * F);
+    rtgcwii_sideways(&w, 0, 10 * F, &f);
+    EXPECT_EQ(f.hold & kWrA, kWrA);
+    EXPECT_EQ(f.hold & RTSHAPE_LAYOUT_GESTURE, 0u);  // never a Wii button
+    EXPECT_EQ(f.acc[0], 0);
+    EXPECT_EQ(f.acc[1], -256);
+    EXPECT_EQ(f.acc_value, 256);
+    EXPECT_EQ(f.acc_speed, 0);
+    rtgcwii_pads(&w, p.s, 12 * F);
+    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    EXPECT_EQ(f.acc[0], 100);  // moment 1, by time
+    EXPECT_EQ(f.acc[2], 50);
+    EXPECT_EQ(f.acc_speed, 125);  // |(100, 56, 50)|
+    // Near 1 g (229 of 256): KPAD's tilt reading from it (CodeRabbit CLI).
+    EXPECT_EQ(f.vertical[0], 249);
+    EXPECT_EQ(f.vertical[1], -55);
+    // KPAD's raw samples: three of them, a frame apart, back from now.
+    {
+        constexpr std::uint32_t kEntry = RTGCWII_WPAD_FS_BYTES + 2;
+        std::uint8_t entries[3 * kEntry];
+        EXPECT_EQ(rtgcwii_unified(&w, 0, entries, kEntry, 3, 12 * F, F, 0), 3u);
+        // Each entry's x as WPAD has it (GitHub CodeRabbit on fork #30): the
+        // newest moment 1's 100, a frame back moment 0's 0.
+        const auto x_of = [&](std::uint32_t i) {
+            const std::uint8_t* e = entries + i * kEntry;
+            return static_cast<std::int16_t>((e[2] << 8) | e[3]);
+        };
+        EXPECT_EQ(x_of(0), -100 * RTDELIVER_ACC_G / RTHOME_AXIS_FULL);
+        EXPECT_EQ(x_of(1), 0);
+    }
+    std::int32_t acc[3], fs[3];
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 0);  // a frame back: still moment 0
+    // Before it began: none, so the form's own motion (or a shake held
+    // then) stays, not rest over it (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, 3 * F, acc, fs), 0u);
+    // Held past its end: done, the tilt's rest again, not repeated.
+    rtgcwii_pads(&w, p.s, 18 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    // A raw sample from before its end still gets its moment (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 18 * F, 3 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 300);
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 18 * F, 0, acc, fs), 0u);  // from its end on: none
+    rtgcwii_pads(&w, p.s, 30 * F);
+    rtgcwii_sideways(&w, 0, 30 * F, &f);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    EXPECT_EQ(f.acc[0], 0);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // the form's own rest
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 30 * F, 0, acc, fs), 0u);
+    // B: a looping gesture, held: again from the start.
+    p.plug(0, kGcB);
+    rtgcwii_pads(&w, p.s, 40 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    rtgcwii_pads(&w, p.s, 45 * F);  // 5 frames in, 4 a time round: its moment 0 again
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    EXPECT_EQ(w.shape.gesture_at[0], 0u);
+    // A raw sample from the round before: its moment 1, not rest (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 45 * F, 2 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 100);
+    rtgcwii_pads(&w, p.s, 47 * F);
+    EXPECT_EQ(w.shape.gesture_at[0], 1u);
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 47 * F + F / 2);  // let go: plays to its end
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    rtgcwii_pads(&w, p.s, 53 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    // A press of B cuts the swing short: raw samples from before B began still
+    // get the swing's moments (CodeRabbit CLI).
+    {
+        rtgcwii c = fresh();
+        for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) c.shape.layout[k] = w.shape.layout[k];
+        c.shape.layout_on = 1;
+        c.shape.gestures = 2;
+        c.shape.gesture = table;
+        Pads cp;
+        cp.plug(0, 0);
+        rtgcwii_pads(&c, cp.s, 1 * F);
+        cp.plug(0, kGcA);
+        rtgcwii_pads(&c, cp.s, 10 * F);
+        cp.plug(0, kGcA | kGcB);
+        rtgcwii_pads(&c, cp.s, 14 * F);
+        EXPECT_EQ(c.shape.gesture_play[0], 2u);
+        EXPECT_EQ(rtshape_gesture_at(&c.shape, 0, 14 * F + F / 2, F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+        EXPECT_EQ(acc[0], 100);  // the swing's moment 1, 3.5 frames into it
+        // A loop held about 18 s: its start moves on, keeping enough rounds that a
+        // raw sample 7 frames back still gets a moment, not rest (CodeRabbit CLI).
+        const std::uint32_t long_after = 14 * F + 0x40000000u + 3u * F;
+        rtgcwii_pads(&c, cp.s, long_after - F);
+        rtgcwii_pads(&c, cp.s, long_after);
+        EXPECT_EQ(c.shape.gesture_play[0], 2u);
+        EXPECT_EQ(rtshape_gesture_at(&c.shape, 0, long_after, 7 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+        EXPECT_TRUE(acc[0] == 0 || acc[0] == 100);  // one of the loop's two moments
+        EXPECT_TRUE((long_after - (c.shape.gesture_from[0] & ~1u)) < 0x40000000u);  // moved on
+    }
+    // Plugged in with A already held: no press (rtshape_arrived), so no gesture.
+    rtgcwii h = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = w.shape.layout[k];
+    h.shape.layout_on = 1;
+    h.shape.gestures = 2;
+    h.shape.gesture = table;
+    Pads q;
+    q.plug(0, kGcA);
+    rtgcwii_pads(&h, q.s, 54 * F);
+    rtgcwii_pads(&h, q.s, 56 * F);
+    EXPECT_EQ(h.shape.gesture_play[0], 0u);
+    // Reports dropped while it plays (a repeated sample, within the grace
+    // period): it still moves on by time and ends when it should, and the
+    // held A presses nothing new (GitHub CodeRabbit on #837).
+    {
+        rtgcwii d = fresh();
+        d.slot.grace = 100 * F;
+        for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) d.shape.layout[k] = w.shape.layout[k];
+        d.shape.layout_on = 1;
+        d.shape.gestures = 2;
+        d.shape.gesture = table;
+        Pads dp;
+        dp.plug(0, 0);
+        rtgcwii_pads(&d, dp.s, 1 * F);
+        dp.plug(0, kGcA);
+        rtgcwii_pads(&d, dp.s, 10 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 1u);
+        Pads dropped;  // no report from port 0
+        rtgcwii_pads(&d, dropped.s, 12 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 1u);
+        EXPECT_EQ(d.shape.gesture_at[0], 1u);  // moment 1, by time
+        rtgcwii_pads(&d, dropped.s, 18 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 0u);  // ended, 8 frames on
+        EXPECT_EQ(d.slot.present & 1u, 1u);      // still plugged in
+        rtgcwii_pads(&d, dropped.s, 20 * F);
+        EXPECT_EQ(d.shape.gesture_play[0], 0u);  // A held, not newly pressed
+    }
+    // Unplugged: forgotten.
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 60 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 1u);
+    rtshape_reset(&w.shape, 0);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    EXPECT_EQ(w.shape.gesture_down[0], 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -712,10 +1269,16 @@ int main() {
     TestPointerInHomeMenu();
     TestAbInHomeMenu();
     TestShake();
+    TestShakeTurnsWithTilt();
+    TestRawShakeTurnsWithTilt();
     TestWords();
     TestWpadStatus();
     TestRetell();
     TestClassicHomeMenuPointer();
+    TestPackLayout();
+    TestPackContexts();
+    TestShakeBurst();
+    TestGesturePlayer();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

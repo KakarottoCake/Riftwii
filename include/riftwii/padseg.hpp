@@ -4,11 +4,12 @@
 
 // The pad builds' droppable segments (runtime/pad/pad.ld): code a game may
 // never run, which a launch leaves out of the copy it places so the game
-// keeps that memory. Each stand-in build ends with four, in this order:
+// keeps that memory. Each stand-in build ends with five, in this order:
 // WPADGetInfoAsync's hook (the 2006 KPAD games' info answer), WPADRead's
 // hook (a game that reads WPAD itself), KPADGetUnifiedWpadStatus's hook (a
-// later KPAD's, found in few games) and the Wii's own ports' code (a Wii
-// with no PADRead of the game's). tools/pad_segments.py finds, at build
+// later KPAD's, found in few games), the Wii's own ports' code (a Wii
+// with no PADRead of the game's) and the gesture player (a layout that
+// names a gesture; empty but in the Wii Remote forms' builds). tools/pad_segments.py finds, at build
 // time, every word a segment's absence changes and appends a table of them
 // after the build's bytes; the close-up here reads it at the launch.
 //
@@ -30,7 +31,8 @@ enum PadSegment : unsigned {
     kPadSegmentWread = 1,    // WPADRead's hook
     kPadSegmentUnified = 2,  // KPADGetUnifiedWpadStatus's hook
     kPadSegmentNative = 3,   // the Wii's own ports' code
-    kPadSegments = 4,
+    kPadSegmentGesture = 4,  // the gesture player (runtime/rtshape.c)
+    kPadSegments = 5,
 };
 
 constexpr std::uint32_t pad_segment_bit(PadSegment segment) { return 1u << segment; }
