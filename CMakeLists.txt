@@ -380,6 +380,16 @@ if(BUILD_TESTING)
         target_compile_options(netsock_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME netsock COMMAND netsock_tests)
+    # The GameCube LAN room's host flow against a fake meeting server that
+    # refuses socket addresses labelled with 16 bytes, as a real Wii does.
+    add_executable(meetsession_tests tests/meetsession_tests.cpp wii/online/meetsession.cpp)
+    target_include_directories(meetsession_tests BEFORE PRIVATE tests/meetsession_mock)
+    target_include_directories(meetsession_tests PRIVATE include wii/online)
+    target_link_libraries(meetsession_tests PRIVATE riftwii)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(meetsession_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME meetsession COMMAND meetsession_tests)
     # The in-memory HTTP client's body limits, against a fragmented response.
     add_executable(httpmem_tests tests/httpmem_tests.cpp wii/online/httpmem.cpp)
     target_include_directories(httpmem_tests PRIVATE tests/netsock_mock wii/online)
