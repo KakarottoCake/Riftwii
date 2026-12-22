@@ -142,15 +142,17 @@ void logf(const char* format, ...) {
 
 bool NetStart(std::string&, bool) { return true; }
 
-bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&) {
+static bool resolve_to_fake_server(std::uint16_t port, NetServer& out) {
     out.ip = kFakeServerIp;
     out.port = port;
     return true;
 }
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&) {
+    return resolve_to_fake_server(port, out);
+}
 // The netplay branch's form, which can be stopped.
-bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool) {
-    out.ip = 0;
-    return ResolveServer(address, port, out, error);
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&, bool) {
+    return resolve_to_fake_server(port, out);
 }
 
 bool wii_remotes_released() { return true; }
