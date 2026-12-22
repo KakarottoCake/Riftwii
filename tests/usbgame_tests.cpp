@@ -617,6 +617,11 @@ void test_d2x_usb_capacity() {
     EXPECT_FALSE(d2x_usb_capacity_available(-1, 513));
     EXPECT_FALSE(d2x_usb_capacity_available(-1, 64 * 1024));
 
+    // d2x on bases 57 to 59 before the drive is ready: the failed request's
+    // 1, and no sector size.
+    EXPECT_FALSE(d2x_usb_capacity_available(1, 0));
+    EXPECT_FALSE(d2x_usb_capacity_available(1000000, 0));
+
     for (const std::int32_t error : {-2, -4, -6, -12, -22, -1017, -0x100000}) {
         EXPECT_FALSE(d2x_usb_capacity_available(error, 512));
     }

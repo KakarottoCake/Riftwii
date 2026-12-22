@@ -931,6 +931,7 @@ bool UsbDiscSource::file_offset(std::uint64_t disc_offset, std::uint64_t length,
 }
 
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes) {
+    if (sector_bytes == 0) return false;  // no size written: not an answer yet
     if (sectors == -1) {
         // Only the sizes whose sector 0 the caller can check: a hard drive's
         // 512 and a DVD drive's 2048. A 4K drive reaches -1 only past 16 TiB.
