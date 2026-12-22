@@ -597,12 +597,10 @@ static __attribute__((noinline)) uint8_t wnet_seat_changes(const struct wnet_syn
 int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
                            const struct wnet_seat_input local_inputs[WNET_MAX_SEATS], uint32_t reads_completed) {
     struct wnet_frame_slot* sl;
-    const struct wnet_frame_slot* prev_sl = 0;
     struct wnet_motion* motion;
     uint32_t i;
     if (s == 0) return 0;
     motion = wnet_motion_row(s, target_frame);
-    if (target_frame > 0u) prev_sl = wnet_sync_get_slot(s, target_frame - 1u);
     sl = &s->ring[target_frame & (WNET_RING_FRAMES - 1u)];
     if (sl->frame != target_frame) {
         /* Clear stale slot fields when wrapping ring. */
@@ -619,22 +617,12 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
     sl->local_ready = 1u;
     for (i = 0u; i < s->map.local_count; ++i) {
         const uint32_t seat = s->map.local_start + i;
-        struct wnet_seat_input q = local_inputs[i];
-        /* Low-traffic mode sends the pointer every 2nd frame: odd frames repeat
-         * the previous frame's quantized pointer (sender and receiver both see
-         * the identical values). The accelerometer goes every frame: games
-         * detect a shake from its change between frames, and a repeated frame
-         * shows no change. New Super Mario Bros. Wii wants the up-down reading
-         * to change by 0.28 g or more four frames running, so with every
-         * other frame repeated a shake never counted (testers, two real Wiis). */
-        if ((s->flags & WNET_FLAG_LOW_BW) != 0u && (target_frame & 1u) != 0u && prev_sl != 0 &&
-            prev_sl->local_ready != 0u && q.dev_type == prev_sl->seats[seat].dev_type &&
-            q.wpad_err == prev_sl->seats[seat].wpad_err) {
-            q.pos_x = prev_sl->seats[seat].pos_x;
-            q.pos_y = prev_sl->seats[seat].pos_y;
-            q.dpd_valid = prev_sl->seats[seat].dpd_valid;
-        }
-        sl->seats[seat] = q;
+        /* Every reading goes out every frame. Sending the pointer or the
+         * accelerometer every other one saved under 1 KB/s and cost more: a
+         * pointer at 30 steps a second, and shakes that never counted (New
+         * Super Mario Bros. Wii wants the up-down reading to change by 0.28 g
+         * or more four frames running). */
+        sl->seats[seat] = local_inputs[i];
         if (motion != 0) wnet_copy_motion(&motion[seat], &s->motion_local[i]);
         s->seat_recv[seat] = target_frame;
     }

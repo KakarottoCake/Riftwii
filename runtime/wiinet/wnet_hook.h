@@ -23,6 +23,10 @@ extern "C" {
 #define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
 #define RT_WNET_CHECK_LAG 24u
+/* A waiting console sends again this often: both can be waiting for the
+ * same lost packet, and nobody has a new input to send then. At four frames
+ * rooms on poor Wi-Fi stood still for up to twice as long in tools/wiinet_sim.cpp. */
+#define RT_WNET_RESEND_FRAMES 1u
 
 /* Capture at exactly the old update, but give the report time to travel.
  * Even a peer ahead by the maximum delay cannot replace it before this gate. */

@@ -630,11 +630,8 @@ void test_lockstep_exchange_and_loss() {
         /* The accelerometer is never held: a shake is its change between frames. */
         assert(hs->seats[0].acc_y == static_cast<int8_t>(-32 + (f - 128) * 4));
         assert(gs->seats[0].acc_y == hs->seats[0].acc_y);
-        /* On odd frame 129, pointer held frame 128's quantized value on both consoles. */
-        if (f == 129) {
-            assert(hs->seats[0].pos_x == 128 * 3);
-            assert(gs->seats[0].pos_x == 128 * 3);
-        }
+        /* Nor is the pointer: a new place every frame. */
+        assert(hs->seats[0].pos_x == static_cast<int16_t>(f * 3));
         assert(gs->remote_reads == (f >= 132 ? 2u : 1u));
     }
 }
@@ -1620,7 +1617,7 @@ uint32_t star_reads(uint32_t console, uint32_t frame) {
     return low | (high << 24);
 }
 
-void build_star_expected(uint32_t total, uint32_t delay, uint32_t frames, bool low_bw,
+void build_star_expected(uint32_t total, uint32_t delay, uint32_t frames,
                          std::vector<wnet_seat_input>& expected) {
     expected.assign(static_cast<size_t>(total) * frames, wnet_seat_input{});
     for (uint32_t seat = 0u; seat < total; ++seat) {
@@ -1631,14 +1628,6 @@ void build_star_expected(uint32_t total, uint32_t delay, uint32_t frames, bool l
                 continue;
             }
             e = star_input(seat, frame);
-            if (low_bw && (frame & 1u) != 0u) {
-                const wnet_seat_input& prev = expected[static_cast<size_t>(seat) * frames + frame - 1u];
-                if (e.dev_type == prev.dev_type && e.wpad_err == prev.wpad_err) {
-                    e.pos_x = prev.pos_x;
-                    e.pos_y = prev.pos_y;
-                    e.dpd_valid = prev.dpd_valid;
-                }
-            }
         }
     }
 }
@@ -1663,7 +1652,7 @@ void run_star_room(std::vector<uint32_t> counts, const std::vector<uint32_t>& on
     assert(riftwii::wiinet_relays(cfg) == (consoles > 2u));
 
     std::vector<wnet_seat_input> expected;
-    build_star_expected(total, delay, frames, low_bw, expected);
+    build_star_expected(total, delay, frames, expected);
 
     std::vector<StarConsole> c(consoles);
     uint32_t start = 0u;

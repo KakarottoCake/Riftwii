@@ -19,12 +19,23 @@ struct Link {
     std::mt19937 random;
     unsigned base;
     unsigned burst = 0;
+    bool poor = false;  // a crowded or weak Wi-Fi: 5% lost, 15% late, a dropout every few seconds
 
     double travel() {
         const double roll = std::generate_canonical<double, 32>(random);
         const auto range = [&](double low, double high) {
             return std::uniform_real_distribution<double>(low, high)(random);
         };
+        if (poor) {
+            if (burst) {
+                --burst;
+                return -1;
+            }
+            if (roll > .996) burst = static_cast<unsigned>(range(4, 13));
+            if (roll < .05) return -1;
+            if (roll < .20) return base + range(15, 90);
+            return base + range(0, 15);
+        }
         if (roll < (base ? .005 : .01)) return -1;
         if (roll > .999) burst = 3;
         if (burst) {
@@ -73,15 +84,15 @@ void require(bool ok) {
 }
 
 void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false,
-              bool busy = false) {
+              bool busy = false, bool poor = false) {
     riftwii::WiinetConfig config;
     config.peer_count = count - 1;
     config.slack = slack;
     const unsigned rtt = base ? base * 2 : 4;
     riftwii::WiinetTrips samples[WNET_MAX_PEERS];
     for (unsigned peer = 0; peer < config.peer_count; ++peer) {
-        Link outbound{std::mt19937(102 + peer), base};
-        Link inbound{std::mt19937(503 + peer), base};
+        Link outbound{std::mt19937(102 + peer), base, 0, poor};
+        Link inbound{std::mt19937(503 + peer), base, 0, poor};
         for (unsigned probe = 0; probe < 120; ++probe) {
             const double sent = outbound.travel();
             const double reply = inbound.travel();
@@ -106,7 +117,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         machine.state.lead_goal = riftwii::wiinet_lead_goal(config);
         if (index) masks[index - 1] = 1u << index;
         for (unsigned peer = 0; peer < WNET_MAX_PEERS; ++peer)
-            paths.push_back({std::mt19937(6789 + index * WNET_MAX_PEERS + peer), base});
+            paths.push_back({std::mt19937(6789 + index * WNET_MAX_PEERS + peer), base, 0, poor});
     }
     require(wnet_sync_set_peers(&room[0].state.sync, masks, count - 1));
     const unsigned frames = minutes * 3600;
@@ -149,7 +160,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
                 target.inbox.push({now + trip, index ? index - 1 : 0, machine.sent[peer], {bytes, bytes + size}});
                 if (target.waiting) target.next = std::min(target.next, now + trip);
             }
-            machine.retry = now + 4 * machine.period;
+            machine.retry = now + RT_WNET_RESEND_FRAMES * machine.period;
         };
         while (!machine.inbox.empty() && machine.inbox.top().arrival <= now) {
             const auto& packet = machine.inbox.top();
@@ -165,7 +176,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         }
         if (!machine.waiting) {
             machine.entered = now;
-            machine.retry = now + 4 * machine.period;
+            machine.retry = now + RT_WNET_RESEND_FRAMES * machine.period;
             wnet_seat_input input[WNET_MAX_SEATS]{};
             input[0].hold = (frame / 13 + index) & 15;
             const unsigned target = frame + sync.delay;
@@ -237,7 +248,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
     }
     // More delay can't help a console that is only slow.
     if (busy) require(highest <= delay + 1);
-    const char* profile = busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
+    const char* profile = poor ? "poor" : busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
     double mean = 0;
     for (const unsigned used : delays) mean += used;
     std::printf("%s %u %s %u->%u->%u (%.1f ms on average) %.2f %.2f %.2f\n", profile,
@@ -254,6 +265,8 @@ int main(int argc, char** argv) {
     for (unsigned base : {0u, 32u, 99u})
         for (unsigned count : {2u, 3u, 4u})
             for (unsigned slack : {2u, 4u, 8u}) simulate(count, base, slack, minutes);
+    for (unsigned base : {5u, 40u})
+        for (unsigned count : {2u, 3u, 4u}) simulate(count, base, 4, minutes, false, false, true);
     for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 5, true);
     for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 4, 1, false, true);
 }
