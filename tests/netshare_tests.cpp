@@ -1357,6 +1357,30 @@ void smb_signing() {
         EXPECT(!client.connect(bad, error) && error == "invalid share settings");
         EXPECT(!client.signing_failed());
     }
+    // A login that signed, then a share the server denies: no signing
+    // failure, but still known as a signed session after the disconnect, so
+    // a Play's next connection may not go without (#751). Forgotten by the
+    // next connect, which here meets a server that doesn't sign.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.refused_command = 3;
+        server.refused_status = 0xc0000022;
+        Client client(server);
+        EXPECT(!client.signed_session());
+        EXPECT(!client.connect(address, error));
+        EXPECT(client.connect_failure() == ConnectFailure::ShareAccessDenied);
+        EXPECT(server.tree_connects == 1);
+        EXPECT(!client.signing_active() && !client.signing_failed() && client.signed_session());
+        server.refused_command = 0xffff;
+        server.require_signing = false;
+        server.saw_auth = false;
+        server.have_key = false;
+        EXPECT(client.connect(address, error));
+        EXPECT(!client.signing_active() && !client.signed_session());
+    }
     // And the unsigned final reply too.
     {
         Server server;
