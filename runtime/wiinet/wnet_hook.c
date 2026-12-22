@@ -554,6 +554,13 @@ static void wnet_route_native(const struct rt_wnet_context* c, struct rt_wnet_st
                 wnet_native_slot(slot, &st->native_connect_cb[chan], drop, st->stopped);
             }
             slot = block + c->extension_offset;
+            /* The library empties this one when the channel's own Remote
+             * connects, which on a guest isn't the seat's: keep the game's.
+             * Super Mario Galaxy 2 missed player 1's Nunchuk there and asked
+             * for it on the guest only. */
+            if (!st->stopped && st->announced[chan] && st->native_ext_cb[chan] &&
+                *(volatile uint32_t*)(uintptr_t)slot == 0u)
+                *(volatile uint32_t*)(uintptr_t)slot = drop;
             wnet_native_slot(slot, &st->native_ext_cb[chan], drop, st->stopped);
         }
     }
