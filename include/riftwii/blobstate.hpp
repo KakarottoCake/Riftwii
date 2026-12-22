@@ -13,6 +13,7 @@ struct BlobHookPlacement {
     std::uint32_t mem1_veneer = 0;
     std::uint32_t arena2_hi = 0;       // zero: use the current arena end
     std::uint32_t loader_mem2_hi = 0;  // caller supplies the live loader end for a veneer
+    bool code_in_mem2 = false;         // code and state at MEM2's bottom, its jumps at the MEM1 arena's top
 };
 
 struct BlobStatePlacement {

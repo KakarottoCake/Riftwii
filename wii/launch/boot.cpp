@@ -2256,11 +2256,31 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             original.ioctlv = resident->originals[RT_IPC_SYNC(kIpcIoctlvCmd)];
             original.ioctl = resident->originals[RT_IPC_SYNC(kIpcIoctlCmd)];
         }
+        BlobHookPlacement placement = hook_placement(mem2_top_extras ? kWiinetVeneers : 0);
+        // Its 24 KB of code runs from MEM2 like the pad code's, where the
+        // game's memory set-up is one RiftWii knows how to follow; MEM1 is
+        // what games run out of. Not for Twilight Princess, which keeps
+        // MEM2's bottom.
+        Mem2CodePlan mem2;
+        if (!mem2_top_extras && ctx.state_top_floor == 0) {
+            std::string mem2_no;
+            if (debug_off("netmem2")) {
+                mem2_no = "debug_off";
+            } else {
+                static const std::vector<MemoryRegion> kNoRegions;
+                mem2 = plan_mem2_code(dol, patches, ctx.loaded != nullptr ? *ctx.loaded : kNoRegions, true);
+                if (mem2.reason[0] != '\0') mem2_no = mem2.reason;
+                else mem2_extra_code_known(mem2.scan, mem2_no);
+            }
+            placement.code_in_mem2 = mem2_no.empty();
+            if (!mem2_no.empty()) logf("Wii netplay: its code goes to MEM1: %s\n", mem2_no.c_str());
+        }
         if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
                               *ctx.wiinet, known_ioctl, known_ioctlv, original, *ctx.wiinet_fst, patches,
-                              g_extras.game_id, out.wiinet, why,
-                              hook_placement(mem2_top_extras ? kWiinetVeneers : 0))) {
+                              g_extras.game_id, out.wiinet, why, placement)) {
             logf("Wii netplay: off: %s\n", why.c_str());
+        } else if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty()) {
+            out.mem2_extra_code = std::move(mem2.scan);
         }
     }
     reserve_top(out.wiinet.active, out.wiinet.new_arena2_hi);
@@ -3682,10 +3702,27 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // among them, so the Reset still goes through the runtime) stay at the
     // MEM1 arena's top, where a pack's loader leaves them alone as it left
     // the code. Said now, while boot.log is open.
-    const bool runtime_jumps_at_arena_top = options.install_resident && !runtime_code_in_mem2 &&
-                                            game_needs_runtime_code_in_mem2(probe.header.game_id) &&
-                                            !game_runs_no_mem2_code(probe.header.game_id);
-    if (runtime_jumps_at_arena_top) {
+    bool runtime_jumps_at_arena_top = options.install_resident && !runtime_code_in_mem2 &&
+                                      game_needs_runtime_code_in_mem2(probe.header.game_id) &&
+                                      !game_runs_no_mem2_code(probe.header.game_id);
+    // Netplay adds its own code and more to the game's memory, so the
+    // runtime (80 KB with an RVZ) goes to MEM2 the same way, where the
+    // game's MEM2 set-ups are known. Not where MEM2 is what runs short.
+    if (wii_netplay && options.install_resident && !runtime_code_in_mem2 && !runtime_jumps_at_arena_top &&
+        !clears_mem1_top && !keeps_mem2_bottom && !game_needs_most_of_mem2(probe.header.game_id) &&
+        !debug_off("netmem2")) {
+        Mem2CodePlan mem2 = plan_mem2_code(dol, options.memory_patches, loaded, true);
+        std::string why;
+        if (mem2.reason[0] != '\0') {
+            logf("Runtime: its code stays in MEM1: %s\n", mem2.reason);
+        } else if (!mem2_extra_code_known(mem2.scan, why)) {
+            logf("Runtime: its code stays in MEM1: %s\n", why.c_str());
+        } else {
+            logf("Runtime: its code in MEM2 with its data, to leave the game more MEM1 in netplay\n");
+            runtime_mem2 = std::move(mem2.scan);
+            runtime_jumps_at_arena_top = true;
+        }
+    } else if (runtime_jumps_at_arena_top) {
         logf("Runtime: its code in MEM2 with its data, only its jumps into it at the MEM1 arena's top: the game's "
              "own heaps need that MEM1 (Brawl's match)\n");
     }
@@ -4345,13 +4382,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // plain handler is used and an ordinary code list is relocated past
         // them to kLowCodeListStart.
         const bool low_veneers = resident_low_veneers || extras.shot.veneer != 0 || extras.fault.veneer != 0 ||
-                                 extras.wlog.veneer != 0 || extras.wiinet.veneer != 0 || g_extras.code_list_start != 0;
+                                 extras.wlog.veneer != 0 || extras.wiinet.veneer == kWiinetVeneers ||
+                                 g_extras.code_list_start != 0;
         // End the ordinary list before the first reserved jump slot.
         std::uint32_t list_end = return_plan.code_list_end;
         if (extras.pad.active && extras.pad.place == PadPlace::Mem2Top)
             list_end = std::min(list_end, kPadVeneers);
-        if (extras.wiinet.active && extras.wiinet.veneer != 0)
-            list_end = std::min(list_end, extras.wiinet.veneer);
+        if (extras.wiinet.active && extras.wiinet.veneer == kWiinetVeneers) list_end = std::min(list_end, kWiinetVeneers);
         bool debugger_handler = false;
         if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler))
             logf("Codes are off: %s\n", why.c_str());
@@ -4395,7 +4432,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         GameCodeMemory memory;
         std::string why;
         if (!install_mem2_extra_code(runtime_mem2, memory, extras.ledger, why)) {
-            error = "RiftWii's runtime can't run from the top of MEM2: " + why;
+            error = "RiftWii's runtime can't run from MEM2: " + why;
             return false;
         }
         unsigned rewritten = 0;
@@ -5366,11 +5403,12 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify, padmem2"
+// closepart, identify, padmem2, netmem2"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
 // padmem2 puts the pad code back below the MEM1 arena's top, for a game
-// that turns out not to run code from MEM2 (riftwii/padplace.hpp).
+// that turns out not to run code from MEM2 (riftwii/padplace.hpp); netmem2
+// does so for netplay's code and the resident runtime's in a netplay game.
 bool debug_off(const char* what) {
     const auto it = Settings().other.find("debug_off");
     if (it == Settings().other.end()) return false;

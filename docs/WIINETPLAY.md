@@ -104,7 +104,7 @@ checkpoints, but the picture no longer freezes for inspection.
 
 - **Freestanding PIC C + entry trampolines**: Built with `-Os -mcpu=750 -msdata=none -ffreestanding -nostdlib -fno-builtin -flto=auto`, linked at two bases (`0x00000000` and `0x12340000`) to verify position independence, and checked for empty `.rodata`/`.data`/`.bss` as well as strict size caps in `tools/check_ingame_mem1.py`.
 - **Small footprint**:
-  - Code blob (`riftwii_wnet.bin`, up to 24 KiB): placed either below `arena1_hi` or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
+  - Code blob (`riftwii_wnet.bin`, up to 24 KiB): with its state at the bottom of the MEM2 arena, reached through 19 jumps (304 bytes) at the top of the MEM1 arena, because games are short of MEM1. The resident runtime's code moves to MEM2 the same way in netplay. Mario Party 9 then loses 11,360 bytes below its file table instead of 87,008. A game that clears MEM1's top has the code at `arena2_hi` and the jumps in low MEM1. A game that runs no code from MEM2, or a launch with `debug_off = netmem2`, keeps the code below `arena1_hi`.
   - State block in MEM2 (`struct rt_wnet_state`, up to 16 KiB): 64 synced frame slots (4 seats each), links for three guests and two watchers, 32-byte-aligned network buffers, 32 disc reply slots without a disc staging buffer, and recent checkpoints for each playing link.
 - **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
   The installed context reuses the loader header. The state reserves eight

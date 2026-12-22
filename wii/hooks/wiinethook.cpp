@@ -1611,6 +1611,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const std::uint32_t arena2_end =
         placement.arena2_hi != 0 ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
     BlobStatePlacement state;
+    bool jumps_at_arena_top = false;
     if (placement.mem1_veneer != 0) {
         const std::uint32_t loader_top = std::max(placement.loader_mem2_hi, placement.state_top_floor);
         Mem2TopBlobLayout placed;
@@ -1620,6 +1621,14 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         out.state_base = placed.state_base;
         out.veneer = placement.mem1_veneer;
         out.new_arena2_hi = placed.new_arena2_hi;
+    } else if (constexpr std::uint32_t kJumpBytes = (kWiinetVeneerCount * 16u + 31u) & ~31u;
+               placement.code_in_mem2 && arena1_hi >= kJumpBytes && ((arena1_hi - kJumpBytes) & ~31u) >= mem1_floor &&
+               plan_blob_state(arena2_lo, arena2_end, out.code_bytes + out.state_bytes, 0, state)) {
+        // Games have little MEM1 to spare: only the jumps take any.
+        out.veneer = (arena1_hi - kJumpBytes) & ~31u;
+        out.code_base = state.base;
+        out.state_base = state.base + out.code_bytes;
+        jumps_at_arena_top = true;
     } else {
         out.code_base = (arena1_hi - out.code_bytes) & ~31u;
         const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes, placement.state_top_floor, state);
@@ -1639,7 +1648,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         }
     }
 
-    out.new_arena1_hi = placement.mem1_veneer != 0 ? arena1_hi : out.code_base;
+    out.new_arena1_hi = placement.mem1_veneer != 0 ? arena1_hi : jumps_at_arena_top ? out.veneer : out.code_base;
     out.new_arena2_lo = placement.mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
