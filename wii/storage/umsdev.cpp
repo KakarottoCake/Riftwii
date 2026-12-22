@@ -385,10 +385,8 @@ bool Open(std::string& error) {
         // (OpenWaiting). Giving up at once stopped a tester's GameCube
         // games on a USB drive 0.15 s after the reload.
         const bool started = init >= 0 && counted;
-        error = started || (init >= 0 && sector_bytes == 0)
-                    ? d2x_sector_size_problem(sector_bytes, nullptr)
-                    : "the USB drive did not start through d2x (" + std::to_string(init) + ", " +
-                          std::to_string(sectors) + ")";
+        error = started ? d2x_sector_size_problem(sector_bytes, nullptr)
+                        : d2x_usb_start_problem(init, sectors, sector_bytes);
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;

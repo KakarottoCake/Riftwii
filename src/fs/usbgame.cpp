@@ -941,6 +941,13 @@ bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes
     return sectors > 0 || sectors < -0x100000;
 }
 
+std::string d2x_usb_start_problem(std::int32_t init, std::int32_t sectors, std::uint32_t sector_bytes) {
+    // A request that could not even be queued also leaves the size at zero.
+    // Keep its error rather than claiming d2x found an empty port.
+    if (init >= 0 && sectors > 0 && sector_bytes == 0) return d2x_sector_size_problem(0, nullptr);
+    return "the USB drive did not start through d2x (" + std::to_string(init) + ", " + std::to_string(sectors) + ")";
+}
+
 std::string d2x_sector_size_problem(std::uint32_t sector_bytes, const char* needs) {
     if (sector_bytes == 0) return "d2x sees no USB drive in this port";
     std::string text = "the USB drive has " + std::to_string(sector_bytes) + "-byte sectors";
