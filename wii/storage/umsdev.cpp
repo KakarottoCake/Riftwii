@@ -397,9 +397,8 @@ bool Open(std::string& error) {
         // games on a USB drive 0.15 s after the reload.
         const bool started = init >= 0 && counted;
         // A port that answered without a size says more than an empty one.
-        error = started    ? d2x_sector_size_problem(sector_bytes, nullptr)
-                : sizeless ? d2x_sector_size_problem(0, nullptr)
-                           : d2x_usb_start_problem(init, sectors, sector_bytes);
+        error = started ? d2x_sector_size_problem(sector_bytes, nullptr)
+                        : d2x_usb_start_problem(init, sectors, sector_bytes, sizeless);
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;
