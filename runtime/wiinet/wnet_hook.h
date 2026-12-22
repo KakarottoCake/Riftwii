@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
-#define RT_WNET_VERSION 6u
+#define RT_WNET_VERSION 7u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -102,6 +102,8 @@ struct rt_wnet_context {
     uint32_t unified_bytes;
     uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
     uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
+    uint32_t gx_reset_start;  /* the SDK's graphics reset code (wnet_clock_reset_read), */
+    uint32_t gx_reset_bytes;  /* 0 if it wasn't found */
 };
 
 struct rt_wnet_di_slot {
@@ -186,6 +188,20 @@ static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
     if (!outer && !*inner) return 0;
     *inner = outer;
     return 1;
+}
+
+/* A clock read by the SDK's graphics reset (GXAbortFrame, and the same code
+ * in its shutdown), told by the address it returns to. It holds the graphics
+ * chip in reset for 50 ticks, under a microsecond, and waits on the clock for
+ * that with interrupts off. Shared time stands still between updates, so the
+ * reset lasted for 1000 reads and a whole network update, with interrupts let
+ * in halfway: New Super Mario Bros. Wii goes through it between the HOME menu
+ * and the Wii Menu, and a real Wii went black for good on that way. These
+ * reads get the real clock and nothing else happens in them. They don't count
+ * toward an update either: how many there are depends on each console's own
+ * speed, so counting them would move the consoles' updates apart. */
+static inline int wnet_clock_reset_read(const struct rt_wnet_context* c, uint32_t caller) {
+    return caller - c->gx_reset_start < c->gx_reset_bytes;
 }
 
 /* The clock and disc-hold hooks that can actually run after installation,

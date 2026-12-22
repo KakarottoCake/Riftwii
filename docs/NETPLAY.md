@@ -42,7 +42,9 @@ copies no replay tool's or emulator's source.
    observe that comes from real time must either be the same on every
    console or be agreed like an input. Done so far: the game clock, when
    disc reads finish (released at agreed updates) and the TV field
-   (`VIGetNextField` answers from the update count). Still open: when the
+   (`VIGetNextField` answers from the update count). The opposite case: the
+   SDK's graphics reset times the chip itself, so its clock reads stay real
+   and don't count toward an update (`wnet_clock_reset_read`). Still open: when the
    sound interrupt or another thread adds a request to the disc queue.
    Before calling a game fixed, ask what else it reads from the hardware's
    timing: the retrace count, the beam position, the time base, the sound

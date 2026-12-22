@@ -126,6 +126,116 @@ void test_clock_alarm_read() {
     assert(wnet_effective_policy(RT_WNET_FLAG_ACTIVE, 1, 1) == 0u);
 }
 
+// The game thread's clock reads with interrupts off, in the order of
+// wnet_on_ostime and wnet_clock_value: true for the real clock.
+struct MaskedReads {
+    rt_wnet_context context{};
+    uint32_t inner = 0, reads = 0, updates = 0;
+    bool real(uint32_t outer, uint32_t caller) {
+        if (wnet_clock_reset_read(&context, caller)) return true;
+        if (wnet_clock_alarm_read(&inner, outer)) return true;
+        updates += wnet_clock_read_updates(&reads);
+        return false;
+    }
+};
+
+// The graphics reset's waits keep the real clock, make no update and don't
+// count toward one, however long a console takes over them. Everything else
+// is as without it.
+void test_clock_graphics_reset() {
+    constexpr uint32_t kStart = 0x80105000u, kBytes = 0x320u, kGame = 0x80200000u;
+    MaskedReads fast, slow;
+    for (MaskedReads* console : {&fast, &slow}) {
+        console->context.gx_reset_start = kStart;
+        console->context.gx_reset_bytes = kBytes;
+        // Super Mario Galaxy 2's own reads with interrupts off stay shared.
+        for (uint32_t i = 0; i < 10; ++i) assert(!console->real(0u, kGame));
+    }
+    for (uint32_t i = 0; i < 6; ++i) assert(fast.real(0u, kStart + 0x40u));
+    for (uint32_t i = 0; i < 5000; ++i) assert(slow.real(0u, kStart + 0x40u));
+    assert(fast.updates == 0u && slow.updates == 0u && fast.reads == 10u && slow.reads == 10u);
+    // So both make their next update at the same read.
+    for (uint32_t i = 11; i < WNET_CLOCK_SPIN_READS; ++i) assert(!fast.real(0u, kGame) && !slow.real(0u, kGame));
+    assert(fast.updates == 0u && slow.updates == 0u);
+    assert(!fast.real(0u, kGame) && !slow.real(0u, kGame) && fast.updates == 1u && slow.updates == 1u);
+
+    // The alarm code's pair stays real, and the reset leaves its mark alone.
+    assert(slow.real(1u, kGame) && slow.inner == 1u);
+    assert(slow.real(0u, kStart + 4u) && slow.inner == 1u);
+    assert(slow.real(0u, kGame) && slow.inner == 0u);
+
+    assert(wnet_clock_reset_read(&slow.context, kStart) && wnet_clock_reset_read(&slow.context, kStart + kBytes - 4u));
+    assert(!wnet_clock_reset_read(&slow.context, kStart - 4u) && !wnet_clock_reset_read(&slow.context, kStart + kBytes));
+
+    // A game without a known reset: no address is one.
+    MaskedReads unknown;
+    assert(!unknown.real(0u, 0u) && !unknown.real(0u, kStart + 0x40u) && unknown.reads == 2u);
+}
+
+// Finding that code: the reset register set, a wait on the clock, cleared,
+// another wait, all in one function.
+void test_find_graphics_reset() {
+    constexpr uint32_t kBase = 0x80100000u, kClock = 0x20u;
+    std::vector<uint8_t> code(0x1000, 0);
+    const auto put = [&](uint32_t at, uint32_t word) {
+        for (int i = 0; i < 4; ++i) code[at + i] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const auto call = [&](uint32_t at, uint32_t target) { put(at, 0x48000001u | ((target - at) & 0x03FFFFFCu)); };
+    const uint32_t clock[] = {0x7C6D42E6u, 0x7C8C42E6u, 0x7CAD42E6u, 0x7C032800u, 0x4082FFF0u, 0x4E800020u};
+    for (uint32_t i = 0; i < 6; ++i) put(kClock + 4 * i, clock[i]);
+    // A function of 0x40 bytes that does so.
+    const auto reset = [&](uint32_t at) {
+        put(at + 0x00, 0x9421FFE0u);  // stwu r1, -32(r1)
+        call(at + 0x04, kClock);      // the wait for the copy before it
+        put(at + 0x08, 0x3C60CC00u);  // lis r3, 0xCC00
+        put(at + 0x0C, 0x38000001u);  // li r0, 1
+        put(at + 0x10, 0x90033018u);  // stw r0, 0x3018(r3)
+        call(at + 0x14, kClock);
+        put(at + 0x18, 0x7C9E2378u);  // mr r30, r4
+        call(at + 0x1C, kClock);
+        put(at + 0x20, 0x3C60CC00u);
+        put(at + 0x24, 0x3BA00000u);  // li r29, 0
+        put(at + 0x28, 0x93A33018u);  // stw r29, 0x3018(r3)
+        call(at + 0x2C, kClock);
+        call(at + 0x30, kClock);
+        put(at + 0x34, 0x60000000u);
+        put(at + 0x38, 0x38210020u);  // addi r1, r1, 32
+        put(at + 0x3C, 0x4E800020u);
+    };
+    const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto found = [&](uint32_t start, uint32_t bytes) {
+        const riftwii::WiinetGameSymbols syms = riftwii::find_wiinet_game_symbols(text, text, kBase);
+        assert(syms.os_get_system_time == kBase + kClock);
+        return syms.gx_reset_start == start && syms.gx_reset_bytes == bytes;
+    };
+    assert(found(0, 0));
+    reset(0x200);
+    assert(found(kBase + 0x200, 0x40));
+    // The shutdown's copy next to it, 12 bytes of padding between them.
+    reset(0x24C);
+    assert(found(kBase + 0x200, 0x8C));
+    // One far away isn't the SDK's pair: nothing is taken.
+    reset(0x800);
+    assert(found(0, 0));
+    std::fill(code.begin() + 0x800, code.begin() + 0x840, 0);
+    std::fill(code.begin() + 0x24C, code.begin() + 0x28C, 0);
+    assert(found(kBase + 0x200, 0x40));
+    // Another register, no wait while the reset is on, or never let go.
+    put(0x210, 0x90033014u);
+    assert(found(0, 0));
+    reset(0x200);
+    put(0x214, 0x60000000u);
+    put(0x21C, 0x60000000u);
+    assert(found(0, 0));
+    reset(0x200);
+    put(0x224, 0x3BA00001u);
+    assert(found(0, 0));
+    // Code that ends in the middle of it.
+    reset(0x200);
+    const std::vector<riftwii::CodeRange> cut = {{kBase, code.data(), 0x230}};
+    assert(riftwii::find_wiinet_game_symbols(cut, cut, kBase).gx_reset_bytes == 0u);
+}
+
 // A busy wait on the clock makes an update after a fixed number of reads
 // (the same read on both consoles); a normal frame's few reads don't.
 void test_clock_spin_and_frame_time() {
@@ -1925,6 +2035,8 @@ int main() {
     test_agreed_reads();
     test_async_answer();
     test_clock_alarm_read();
+    test_clock_graphics_reset();
+    test_find_graphics_reset();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

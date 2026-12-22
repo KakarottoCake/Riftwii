@@ -56,7 +56,7 @@ int32_t wnet_replay_motion(int32_t chan);
 int32_t wnet_on_motion_mode(struct rt_wnet_context* c, int32_t chan);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer);
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer, uint32_t caller);
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
 uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t name);
@@ -1374,8 +1374,11 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
     return 1;
 }
 
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer) {
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer, uint32_t caller) {
     uint64_t t;
+    /* Before anything else: an update or a disc read handed over here would
+     * run while the graphics chip is held in reset. */
+    if (wnet_clock_reset_read(c, caller)) return 0;
     if (out == 0 || !wnet_clock_value(c, &t, outer)) return 0;
     *out = wnet_clock_seed(c) + t;
     return 1;

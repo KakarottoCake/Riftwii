@@ -90,6 +90,71 @@ std::uint32_t find_os_get_time(const std::vector<CodeRange>& text, std::uint32_t
     return 0;
 }
 
+// Whether the function whose stwu is at `begin` holds the graphics chip in
+// reset while it waits on the clock: it stores 1 to the processor
+// interface's reset register (0xCC003018), calls __OSGetSystemTime, stores 0
+// there and calls it again. `end` is past the function's blr.
+bool holds_graphics_reset(const CodeRange& r, std::size_t begin, std::uint32_t sys_time, std::size_t& end) {
+    constexpr std::size_t kLongest = 512;  // the longest seen is 436 bytes
+    bool is_device_base[32] = {};
+    bool is_constant[32] = {};
+    std::uint32_t constant[32] = {};
+    unsigned step = 0;  // of the four above
+    for (std::size_t off = begin + 4; off < begin + kLongest; off += 4) {
+        std::uint32_t w = 0, target = 0;
+        if (!read_u32(r, off, w) || (w & 0xFFFF8000u) == 0x94218000u) return false;
+        if (w == 0x4E800020u) {
+            end = off + 4;
+            return step == 4;
+        }
+        const unsigned rd = (w >> 21) & 31u, ra = (w >> 16) & 31u;
+        if ((w >> 26) == 15u && ra == 0) {  // lis
+            is_device_base[rd] = (w & 0xFFFFu) == 0xCC00u;
+            is_constant[rd] = false;
+        } else if ((w >> 26) == 14u) {  // li, addi
+            is_device_base[rd] = false;
+            is_constant[rd] = ra == 0;
+            constant[rd] = w & 0xFFFFu;
+        } else if ((w >> 26) == 36u && (w & 0xFFFFu) == 0x3018u && is_device_base[ra]) {  // stw
+            const std::uint32_t wanted = step == 0 ? 1u : 0u;
+            if ((step != 0 && step != 2) || !is_constant[rd] || constant[rd] != wanted) return false;
+            ++step;
+        } else if ((step == 1 || step == 3) &&
+                   decode_bl(w, r.address + static_cast<std::uint32_t>(off), target) && target == sys_time) {
+            ++step;
+        }
+    }
+    return false;
+}
+
+// GXAbortFrame and the copy of its reset in the graphics shutdown, which the
+// SDK's library keeps next to each other (a game may have only one). One
+// stretch covers both; anything else isn't the code this knows.
+void find_graphics_reset(const std::vector<CodeRange>& text, std::uint32_t sys_time, std::uint32_t& start,
+                         std::uint32_t& bytes) {
+    constexpr std::uint32_t kPadding = 32;
+    start = bytes = 0;
+    if (sys_time == 0) return;
+    std::uint32_t first = 0, last = 0;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + 4 <= r.size; off += 4) {
+            std::uint32_t w = 0;
+            std::size_t end = 0;
+            if (!read_u32(r, off, w) || (w & 0xFFFF8000u) != 0x94218000u) continue;
+            if (!holds_graphics_reset(r, off, sys_time, end)) continue;
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(off);
+            if (first == 0) {
+                first = at;
+            } else if (at < last || at - last > kPadding) {
+                return;
+            }
+            last = r.address + static_cast<std::uint32_t>(end);
+        }
+    }
+    start = first;
+    bytes = last - first;
+}
+
 std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32_t sleep_thread,
                                  std::uint32_t r13_base, std::uint32_t& retrace_queue) {
     retrace_queue = 0;
@@ -664,6 +729,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.os_get_tick = find_os_get_tick(text);
     out.os_get_system_time = find_os_get_system_time(text);
     out.os_get_time = find_os_get_time(text, out.os_get_system_time);
+    find_graphics_reset(text, out.os_get_system_time, out.gx_reset_start, out.gx_reset_bytes);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.small_data_base = r13;

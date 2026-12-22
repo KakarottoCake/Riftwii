@@ -14,6 +14,8 @@ struct WiinetGameSymbols {
     std::uint32_t os_get_tick = 0;
     std::uint32_t os_get_system_time = 0;
     std::uint32_t os_get_time = 0;
+    std::uint32_t gx_reset_start = 0;      // GXAbortFrame and its twin in the graphics shutdown,
+    std::uint32_t gx_reset_bytes = 0;      // 0 when not found
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
     std::uint32_t os_sleep_thread = 0;     // set with the two above
@@ -22,7 +24,8 @@ struct WiinetGameSymbols {
     std::uint32_t small_data_base = 0;     // what r13 holds, 0 when not found
 };
 
-// Finds OSGetTick, __OSGetSystemTime, OSGetTime, VI's sdata retraceCount
+// Finds OSGetTick, __OSGetSystemTime, OSGetTime, the code that holds the
+// graphics chip in reset while it waits on __OSGetSystemTime, VI's sdata retraceCount
 // word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
 // game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
 // instruction structure.

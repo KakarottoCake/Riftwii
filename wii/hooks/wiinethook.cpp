@@ -1549,6 +1549,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.os_get_time = session.clock_sync ? wsyms.os_get_time : 0u;
     out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
     out.os_get_system_time = session.clock_sync ? wsyms.os_get_system_time : 0u;
+    if (out.os_get_system_time && wsyms.gx_reset_bytes) {
+        wiinet_services->logf_fn("Wii netplay: the game's graphics reset is at 0x%08x (%u bytes) and keeps the real clock.\n",
+             wsyms.gx_reset_start, wsyms.gx_reset_bytes);
+    } else if (out.os_get_system_time) {
+        wiinet_services->logf_fn("Wii netplay: the game's graphics reset was not found, so it waits on the shared clock; a Wii may "
+             "go black where the game resets its graphics, as on the way to the Wii Menu.\n");
+    }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
     out.os_sleep_thread = wsyms.os_sleep_thread;
@@ -1687,6 +1694,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->retrace_count_ptr = out.retrace_count_addr;
     ctx->retrace_queue = out.retrace_queue_addr;
     ctx->os_sleep_thread = out.os_sleep_thread;
+    ctx->gx_reset_start = wsyms.gx_reset_start;
+    ctx->gx_reset_bytes = wsyms.gx_reset_bytes;
     ctx->ticks_per_frame = kTicksPerFrame;
     ctx->clock_seed_hi = session.clock_seed_hi;
     ctx->clock_seed_lo = session.clock_seed_lo;
