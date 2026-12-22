@@ -264,16 +264,22 @@ struct wnet_request {
     volatile int32_t result;
 };
 
+/* One packet on its way out: IOS's until the request is done. */
+struct wnet_send {
+    uint8_t buf[WNET_MAX_PACKET_BYTES + 32]; /* tag, sequence and DMA alignment */
+    uint32_t params[16];
+    struct wnet_request request;
+};
+#define WNET_SENDS 3u /* a host's packets of one update, one for each other player */
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
-    uint8_t tx_buf[WNET_MAX_PACKET_BYTES + 32]; /* tag, sequence and DMA alignment */
+    struct wnet_send sends[WNET_SENDS];
     uint8_t rx_buf[WNET_MAX_PACKET_BYTES + 32];
-    uint32_t tx_params[16];                /* 64 bytes */
     uint32_t rx_params[8];                 /* 32 bytes */
     uint32_t rx_from[8];                   /* 32 bytes */
-    /* A send and a receive can be with IOS at the same time, also while the
-     * game runs on: tx_* and rx_* belong to IOS until theirs is done. */
-    struct wnet_request tx;
+    /* Sends and a receive can be with IOS at the same time, also while the
+     * game runs on: rx_* belong to IOS until this one is done. */
     struct wnet_request rx;
 
     /* What the game's library gives for one local Remote, the newest first. */
@@ -297,6 +303,7 @@ struct rt_wnet_state {
     uint32_t in_sampler;
     uint32_t in_wnet;
 
+    uint32_t next_send;        /* the slot of `sends` for the next packet */
     uint32_t rx_waiting;       /* `rx` was left with IOS; its answer is read at the next poll */
 
     /* /dev/di completion tracking (count-in-the-input rule). */
@@ -456,7 +463,7 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->base_delay = context->delay;
     state->lead = WNET_LEAD_MOST;
     state->lower_after = WNET_LOWER_AFTER;
-    state->tx.done = 1u;
+    for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
     state->rx.done = 1u;
     state->initialized = 1u;
     return 1;
