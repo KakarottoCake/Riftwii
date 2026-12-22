@@ -139,17 +139,17 @@ bool FindNandCheckCached(std::size_t& at) {
 }
 
 // The opening's store reads back at once, yet IOS may go on refusing files
-// (-102) for a while: on a vWii at 7 of 984 openings (to 21 Dec 2026), 4 to
-// 27 ms after the store, with later files let through by the same patch.
+// (-102) for a while, and then let them through with nothing written again.
 // Most likely IOS's own processor still has the old branch in its
 // instruction cache, from ES reading files before the opening; the PowerPC
 // can't empty that cache. So the opening asks for a file only ES may read
-// (every Wii has the Wii Menu's TMD) until IOS stops refusing it. Four
-// requests in a row, with little else for IOS to do, were all refused,
-// while files after a few ES calls were not, so ES is put to work between
-// the tries. Usually the first try is let through: one open and one close.
-// If IOS still refuses after kEffectMs, the check stays open as before and
-// the callers log what is refused.
+// (every Wii has the Wii Menu's TMD) until IOS stops refusing it, with ES
+// calls between the tries to give IOS other code to run: four requests in a
+// row without any were all refused. On a vWii (21 Dec 2026) 13 of 18
+// openings were let through at the first try, one open and one close; the
+// other 5 took 1 to 13 more tries, 3 to 37 ms. If IOS still refuses after
+// kEffectMs, the check stays open as before and the callers log what is
+// refused.
 constexpr u32 kEffectMs = 200;
 constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
 
