@@ -206,6 +206,7 @@ void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked
                                MotionPlusWord (&words)[kMotionPlusWords]) {
     constexpr std::uint32_t kStoreMode = 0x98830000;  // stb r4,0(r3)
     constexpr std::uint32_t kNothing = 0x60000000;    // nop
+    constexpr std::uint32_t kNotReady = 0x38000000;   // li r0,0
     // lis and addi, whose half is signed.
     const auto high = [](std::uint32_t address) { return (address + 0x8000u) >> 16; };
     const auto low = [](std::uint32_t address) { return address & 0xFFFFu; };
@@ -220,6 +221,7 @@ void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked
         put(at + 4, 0x3C600000 | high(asked));                     // lis r3
         put(at + 8 + later, 0x38630000 | low(asked));              // addi r3,r3
         put(at + 16 + later, kStoreMode);
+        put(at + 20 + later, kNotReady);  // was read from the block
         put(at + 32 + later, kNothing);
     }
     // The callback's: the same instructions with `callbacks` and 4.

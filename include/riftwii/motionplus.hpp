@@ -56,7 +56,7 @@ struct MotionPlusWord {
     std::uint32_t address = 0;
     std::uint32_t value = 0;
 };
-constexpr std::size_t kMotionPlusWords = 17;
+constexpr std::size_t kMotionPlusWords = 19;
 void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked, std::uint32_t callbacks,
                                MotionPlusWord (&words)[kMotionPlusWords]);
 

@@ -75,8 +75,9 @@ static bool NetplaySaves(NetplaySaveUse& use, std::string& error) {
     use = NetplaySaveUse{};
     if (!NetplayArmed()) return true;
     WiinetConfig cfg;
-    if (!read_wiinet_config(cfg, error)) return false;
+    const bool read = read_wiinet_config(cfg, error);
     ArmNetplay();
+    if (!read) return false;
     if (cfg.enabled) {
         use.role = cfg.role;
         use.fresh = cfg.fresh_save;
@@ -882,6 +883,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                      protection_before, now);
                 if (now != 0x3400) logf("CTGP-R channel: the readback is not 0x3400, the move did not take\n");
             }
+            release_wiinet_plugin("another app starts");  // it never comes back here
             if (StartHomebrewApp(app, error, !ctgpr_channel)) return true;
             if (moved) {
                 write16(0xCD8B420C, protection_before);

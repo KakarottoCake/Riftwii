@@ -224,9 +224,9 @@ void test_search() {
         return true;
     };
     // The half in addi is signed: 0x90030000 - 0xF0.
-    assert(code_is(sites.enable, {0x1C030001, 0x3C609003, 0x3863FF10, 0x7C630214, 0x98830000, 0x88030684, 0x2C000000,
+    assert(code_is(sites.enable, {0x1C030001, 0x3C609003, 0x3863FF10, 0x7C630214, 0x98830000, 0x38000000, 0x2C000000,
                                   0x4D820020, 0x60000000, 0x4E800020}));
-    assert(code_is(sites.disable, {0x1C030001, 0x3C609003, 0x38800000, 0x3863FF10, 0x7C630214, 0x98830000, 0x88030684,
+    assert(code_is(sites.disable, {0x1C030001, 0x3C609003, 0x38800000, 0x3863FF10, 0x7C630214, 0x98830000, 0x38000000,
                                    0x2C000000, 0x4D820020, 0x60000000, 0x4E800020}));
     assert(sites.set_callback == kBase + 0x8000 + 0x3A0);
     assert(code_is(sites.set_callback, {0x1C1E0004, 0x3C809002, 0x3884A5C0, 0x7C840214, 0x93E40000}));

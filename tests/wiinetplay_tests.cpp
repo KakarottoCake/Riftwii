@@ -129,6 +129,14 @@ void test_clock_spin_and_frame_time() {
     // Before the first update each main-thread read is 1/256 of a frame, so
     // a game's start-up seed is the same on both consoles and the clock never
     // runs backwards into the frame time that follows.
+    // The disc driver's own reads, with interrupts off, don't move the clock.
+    wnet_pre_clock startup{};
+    assert(wnet_startup_step(&startup, 1) == 1u && wnet_startup_step(&startup, 0) == 1u);
+    assert(wnet_startup_step(&startup, 0) == 1u && wnet_startup_step(&startup, 1) == 2u);
+    // A loop with interrupts off that waits for time to pass still ends.
+    for (uint32_t read = 0; read < WNET_MASKED_READS; ++read) assert(wnet_startup_step(&startup, 0) == 2u);
+    assert(wnet_startup_step(&startup, 0) == 3u && wnet_startup_step(&startup, 0) == 4u);
+    assert(wnet_startup_step(&startup, 1) == 5u && wnet_startup_step(&startup, 0) == 5u);
     assert(wnet_pre_gate_time(0, 1012500u) == 0u);
     assert(wnet_pre_gate_time(1, 1012500u) == 3955u);
     assert(wnet_pre_gate_time(256, 1012500u) <= 1012500u);

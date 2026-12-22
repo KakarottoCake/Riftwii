@@ -218,6 +218,7 @@ struct wnet_pre_clock {
     uint32_t thread; /* OSThread address, 0 for a free slot */
     uint32_t reads;
     uint32_t frame; /* the update of the newest read, once play has begun */
+    uint32_t masked; /* reads in a row with interrupts off, before play */
 };
 
 struct wnet_endpoint {
@@ -552,7 +553,7 @@ static inline void wnet_decide_delay(struct rt_wnet_state* state, const struct w
         state->next_change = WNET_PKT_RAISE;
         state->recent_waits = 0u;
         state->early_checks = 0u;
-        if (state->lower_after < WNET_LOWER_LAST) state->lower_after *= 2u;
+        state->lower_after = state->lower_after < WNET_LOWER_LAST / 2u ? state->lower_after * 2u : WNET_LOWER_LAST;
         return;
     }
     /* A check that wasn't early takes back a few that were. */
@@ -735,6 +736,22 @@ static inline uint32_t wnet_clock_step(struct wnet_pre_clock* clock, uint32_t fr
     const uint32_t frames_ahead = clock->reads / WNET_CLOCK_STEPS;
     clock->reads = passed > frames_ahead ? 0u : clock->reads - passed * WNET_CLOCK_STEPS;
     clock->frame = frame;
+    return ++clock->reads;
+}
+
+#define WNET_MASKED_READS 64u
+
+/* A read before play has begun. The SDK reads the clock itself with
+ * interrupts off: the disc driver logs each command it issues, on this
+ * thread when the drive is idle and from the drive's interrupt when it is
+ * still busy. That depends on the disc's timing, and one read more or less
+ * gave Wii Party another random seed on each console (it seeds from the clock
+ * as it starts). So those reads don't move the clock, unless they come
+ * many in a row: a loop that waits for time to pass has to end. */
+static inline uint32_t wnet_startup_step(struct wnet_pre_clock* clock, int interrupts_on) {
+    if (interrupts_on) clock->masked = 0u;
+    else if (++clock->masked <= WNET_MASKED_READS) return clock->reads;
+    clock->frame = 0u;
     return ++clock->reads;
 }
 

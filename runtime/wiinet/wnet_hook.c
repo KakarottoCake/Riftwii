@@ -1345,7 +1345,8 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
     clock = wnet_thread_clock(st->pre_clock, th);
     if (clock != 0) {
         steps = clock->reads;
-        if (!st->gate_started || th != game) steps = wnet_clock_step(clock, st->gate_started ? frame : 0u);
+        if (!st->gate_started) steps = wnet_startup_step(clock, (msr & RT_WNET_MSR_EE) != 0u);
+        else if (th != game) steps = wnet_clock_step(clock, frame);
     }
     wnet_irq_restore(msr);
     startup = wnet_pre_gate_time(steps, c->ticks_per_frame);

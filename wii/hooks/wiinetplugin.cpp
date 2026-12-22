@@ -99,6 +99,7 @@ bool call_wiinet(WiinetRequest& request, std::string& error) {
         error = message;
         return false;
     }
+    if (error.empty()) error = "Netplay could not be set up. RiftWii's log says why.";
     return false;
 }
 
