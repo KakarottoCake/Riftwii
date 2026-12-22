@@ -90,6 +90,8 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
 #endif
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+#define RT_PAD_FORM_REMOTE 1
+static void pad_classic_kpad_enter(struct rt_pad_context* c);
 int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 #endif
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -497,7 +499,7 @@ uint32_t pad_on_suspend(struct rt_pad_context* c, uint32_t thread) {
  * from a call made with interrupts on (rtleave_read_leaves): like a
  * sleep, a call from the game's own code, where OSReturnToMenu can take
  * over. The same quiet-save rule as pad_on_sleep's. */
-uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
+static uint32_t pad_leave_from_read(struct rt_pad_context* c) {
     int resident_wrote, quiet, from_thread;
     uint32_t resident_last_write, msr, t, running;
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every read: the quick way out */
@@ -537,6 +539,16 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
     }
     interrupts_restore(msr);
     return quiet ? c->return_to_menu : 0;
+}
+
+/* Before the game's KPAD read runs: where to leave to instead
+ * (pad_leave_from_read), 0: the read runs. */
+uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
+    const uint32_t leave = pad_leave_from_read(c);
+#ifdef RT_PAD_FORM_REMOTE
+    if (leave == 0) pad_classic_kpad_enter(c);
+#endif
+    return leave;
 }
 #endif
 
@@ -697,12 +709,10 @@ static uint8_t* pad_ex(uint32_t status_bytes, uint8_t* status) {
 #define PAD_FORMAT_FREESTYLE_ACC 4u
 #define PAD_FORMAT_FREESTYLE_ACC_DPD 5u
 #if defined(RT_PAD_FORM_NUNCHUK)
-#define RT_PAD_FORM_REMOTE 1
 #define PAD_DEV_STANDIN PAD_DEV_FREESTYLE
 #define PAD_FORMAT_STANDIN PAD_FORMAT_FREESTYLE_ACC
 #define PAD_FORMAT_STANDIN_DPD PAD_FORMAT_FREESTYLE_ACC_DPD  /* with the camera on (KPADEnableDPD sets it) */
 #elif defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-#define RT_PAD_FORM_REMOTE 1
 #define PAD_DEV_STANDIN PAD_DEV_CORE
 #define PAD_FORMAT_STANDIN PAD_FORMAT_CORE_ACC
 #define PAD_FORMAT_STANDIN_DPD PAD_FORMAT_CORE_ACC_DPD
@@ -1466,8 +1476,25 @@ static void pad_classic_hide(uint32_t status_bytes, uint8_t* s) {
  * (the Classic Controller as it is), another thread's probe meanwhile the
  * game's usual one (CodeRabbit CLI). */
 static int pad_classic_own_read(const struct rtgcwii* w) {
-    return w->classic_kpad_busy != 0 && w->classic_kpad_busy == *(volatile uint32_t*)(uintptr_t)0x800000E4u;
+    const uint32_t running = *(volatile uint32_t*)(uintptr_t)0x800000E4u;
+#ifdef RT_PAD_FORM_REMOTE
+    /* Or the game's own read, with the 2006 KPAD: that read asks WPADProbe
+     * about its channel each time, and stops taking the channel's reports
+     * when told there's no controller. Told the truth, it brings the
+     * Classic Controller's samples (pad_classic_take), and what it brought
+     * is hidden from the game after (pad_on_kpad). */
+    if (running != 0 && w->classic_kpad_game == running) return 1;
+#endif
+    return running != 0 && w->classic_kpad_busy == running;
 }
+
+#ifdef RT_PAD_FORM_REMOTE
+/* The game's KPAD read starts on this thread (pad_on_kpad notes its end). */
+static void pad_classic_kpad_enter(struct rt_pad_context* c) {
+    if (c->gcwii && c->kpad_status_bytes == PAD_KPAD_2006_BYTES)
+        ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_kpad_game = *(volatile uint32_t*)(uintptr_t)0x800000E4u;
+}
+#endif
 
 /* Whether the game is shown nothing at all on `chan` (Grant, 30 Nov): its
  * Wii Remote has a Classic Controller playing as a GameCube controller, so
@@ -1478,11 +1505,10 @@ static int pad_classic_own_read(const struct rtgcwii* w) {
  * the combo off then): its stand-in is how the Classic Controller's HOME
  * opens the game's HOME Menu on this channel (pad_classic_home). And only
  * where the pad code reads the Classic Controller itself (WPADRead found,
- * or the KPAD read, which the 2006 KPAD's isn't), as a game shown nothing
- * there stops reading it. Otherwise (no HOME Menu found, the game refused
- * the stand-in, or neither read) the Wii Remote stays, with its Classic
- * Controller taken off, and its HOME is the Wii Remote's own; the launch
- * log says which.
+ * or the KPAD read), as a game shown nothing there stops reading it.
+ * Otherwise (no HOME Menu found, the game refused the stand-in, or neither
+ * read) the Wii Remote stays, with its Classic Controller taken off, and
+ * its HOME is the Wii Remote's own; the launch log says which.
  * (Only while it plays in a port: one with no port to play in, every port
  * taken by GameCube controllers, is the game's own Classic Controller, so
  * the person still has a controller; CodeRabbit CLI and on #670. In the
@@ -1624,15 +1650,23 @@ static int pad_classic_plays(const struct rtgcwii* w, uint32_t chan) {
  * buttons. A Classic Controller with an error in its sample (a dropped
  * report) keeps its last sample; a bare Wii Remote or one with a Nunchuk
  * is none (taken off); a device WPAD is still working out (its "unknown"
- * and "not found" types, 250 and up) changes nothing yet. */
+ * and "not found" types, 250 and up) changes nothing yet. The 2006 KPAD has
+ * the device and the error elsewhere (pad_put_device), the Classic
+ * Controller's buttons, sticks and triggers where the later ones do. */
 static int pad_classic_kpad_found(uint32_t status_bytes, uint8_t* status, int32_t result, int32_t err,
                                   struct rtsrc_sample* sample, uint32_t* hold) {
-    uint32_t axes[6], k;
+    uint32_t axes[6], k, dev_at = PAD_KPAD_DEV_TYPE, err_at = PAD_KPAD_WPAD_ERR;
     uint8_t dev;
     int found;
     if (result <= 0) return err == PAD_WPAD_NO_CONTROLLER ? -1 : 0;
-    dev = status[PAD_KPAD_DEV_TYPE];
-    found = dev == PAD_DEV_CLASSIC ? ((int8_t)status[PAD_KPAD_WPAD_ERR] == 0 ? 1 : 0) : dev < PAD_DEV_WORKING_OUT ? -1 : 0;
+#ifdef RT_PAD_FORM_REMOTE
+    if (status_bytes == PAD_KPAD_2006_BYTES) {
+        dev_at = PAD_KPAD_DEV_TYPE + 3u;  /* a whole word there: its low byte */
+        err_at = PAD_KPAD_2006_WPAD_ERR;
+    }
+#endif
+    dev = status[dev_at];
+    found = dev == PAD_DEV_CLASSIC ? (status[err_at] == 0 ? 1 : 0) : dev < PAD_DEV_WORKING_OUT ? -1 : 0;
     if (found <= 0) return found;
     status = pad_ex(status_bytes, status);
     for (k = 0; k < 6; ++k) axes[k] = pad_get32(status + PAD_KPAD_CL_AXES + 4u * k);
@@ -1911,8 +1945,15 @@ static void pad_classic_format_taken(struct rtgcwii* w, int32_t chan, uint32_t g
  * (for the polls' asks; rtslot_format_seen: not a bare one just after a
  * Classic Controller's was taken). Interrupts off. */
 static void pad_classic_kpad_format(const struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan,
-                                    uint8_t format, uint32_t t) {
-    rtslot_format_seen(&w->classic_wpad, chan, format, PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
+                                    const uint8_t* status, uint32_t t) {
+#ifdef RT_PAD_FORM_REMOTE
+    /* The 2006 KPAD's status has none (its device's word is there): it asks
+     * WPADSetDataFormat for a Classic Controller's itself when it finds
+     * one, which is noted as any ask of the game's. */
+    if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) return;
+#endif
+    rtslot_format_seen(&w->classic_wpad, chan, status[PAD_KPAD_DATA_FORMAT], PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms,
+                       t);
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -2029,9 +2070,10 @@ static void pad_classic_hide_kpad(const struct rt_pad_context* c, const struct r
  * into `status` (room for `count`), with `err` its error output
  * (RTGCWII_NO_ERROR: none): where WPADRead wasn't found
  * (pad_classic_poll), the newest Classic Controller sample is the
- * source's. Interrupts off. The 2006 KPAD knows no Classic Controller.
- * The format the newest status shows is noted for the polls
- * (pad_classic_formats), which ask for the one the channel should have.
+ * source's. Interrupts off. The format the newest status shows is noted for
+ * the polls (pad_classic_formats), which ask for the one the channel should
+ * have. The GameCube controller choice's pad code doesn't read the 2006
+ * KPAD's (classic_route).
  * The statuses themselves are left as they are: what the game is given
  * waits for the pad refresh (pad_on_kpad). */
 static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan, uint8_t* status,
@@ -2039,13 +2081,16 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
     struct rtsrc_sample sample;
     uint32_t hold = 0;
     int found;
-    if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return;
+    if (chan >= RTSRC_PORTS || !pad_classic_on(w)) return;
+#ifndef RT_PAD_FORM_REMOTE
+    if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) return;
+#endif
     found = pad_classic_kpad_found(c->kpad_status_bytes, status, result, err, &sample, &hold);
     if (w->classic_wpad_read == 0) pad_classic_sample(c, w, chan, found, &sample, hold, t);
     /* What the channel reports in now (a Classic Controller in a bare Wii
      * Remote's format brings no buttons or sticks: the polls ask for its
      * own). */
-    if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
+    if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status, t);
     /* In every form: the pad code's own read of this channel, begun before
      * this one, doesn't overwrite it (pad_classic_kpad_poll). */
     w->classic_game_kpad[chan] = t | 1u;
@@ -2075,8 +2120,13 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
      * no further either: classic_route plans no KPAD route then; KakarottoCake
      * on #670.) */
     if (!w->classic_kpad || c->kpad_status_bytes > sizeof(w->classic_kpad_status) ||
-        c->kpad_status_bytes < PAD_KPAD_END || c->kpad_status_bytes == PAD_KPAD_2006_BYTES)
+        c->kpad_status_bytes < PAD_KPAD_END)
         return;
+#ifdef RT_PAD_FORM_REMOTE
+    /* Nor while the game's own read of the 2006 KPAD runs, whose probe may
+     * have come here: KPAD's read isn't started inside itself. */
+    if (w->classic_kpad_game) return;
+#endif
     msr = interrupts_off();
     t = now();
     if (w->classic_kpad_busy ||
@@ -2145,7 +2195,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         t = now();
         pad_classic_sample(c, w, chan, found, &sample, hold, t);
         /* The format the report shows, for the polls' asks. */
-        if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], t);
+        if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, w->classic_kpad_status, t);
         interrupts_restore(msr);
     }
     w->classic_kpad_busy = 0;
@@ -2291,6 +2341,10 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     int hidden = 0;
     const int32_t brought = result;  /* the statuses the game's own read wrote */
     uint32_t probes = 0;             /* the slot's answers after this read's own */
+#endif
+#ifdef RT_PAD_FORM_REMOTE
+    /* The game's own read is over (pad_classic_kpad_enter). */
+    if (c->gcwii) ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_kpad_game = 0;
 #endif
     if (!c->home_on && !c->gcwii) return result;
     if (chan < 0 || !pad_in_ram(status) || c->kpad_status_bytes < PAD_KPAD_END) return result;
@@ -2492,6 +2546,9 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
 int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int32_t result) {
     uint32_t msr, t, stand_in;
     enum rtslot_owner owner;
+    /* A Classic Controller's channel told as it is to the KPAD read this
+     * probe comes from, though it's empty for the game. */
+    int told_kpad = 0;
     if (c->gcwii && chan >= 0) {
         struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
 #ifdef RT_PAD_CLASSIC_SOURCE
@@ -2542,9 +2599,13 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         const int hidden_now = pad_classic_hidden(c, w, (uint32_t)chan);
         if (hidden_now && !hidden && result == 0) rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
         if (hidden && !hidden_now) rtslot_probed(&w->slot, (uint32_t)chan, result);
-        if (hidden_now && !pad_classic_own_read(w)) {
-            result = PAD_WPAD_NO_CONTROLLER;
-            if (pad_in_ram(type)) *type = PAD_DEV_NONE;
+        if (hidden_now) {
+            if (pad_classic_own_read(w)) {
+                told_kpad = 1;
+            } else {
+                result = PAD_WPAD_NO_CONTROLLER;
+                if (pad_in_ram(type)) *type = PAD_DEV_NONE;
+            }
         }
         interrupts_restore(msr);
 #endif
@@ -2594,7 +2655,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     t = now();  /* again: that PADRead may have noted a later time */
     owner = chan >= 0 ? pad_owner(c, (uint32_t)chan, t) : RTSLOT_NOBODY;
     if (owner != RTSLOT_HOME) {
-        if (chan >= 0) rthome_probed(&c->home, (uint32_t)chan, result);
+        if (chan >= 0) rthome_probed(&c->home, (uint32_t)chan, told_kpad ? RTSLOT_WPAD_NO_CONTROLLER : result);
         if (owner == RTSLOT_STANDIN && result != 0) {
             if (pad_in_ram(type)) *type = PAD_DEV_STANDIN;
             interrupts_restore(msr);
@@ -2611,8 +2672,9 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         /* The game's own WPADProbe found a real controller on the HOME
          * Menu's channel (a recheck in the read above saw the slot's last
          * one go): its answer and type stand, and the HOME Menu's stand-in
-         * hears of it as on any other channel (CodeRabbit on #650). */
-        rthome_probed(&c->home, (uint32_t)chan, result);
+         * hears of it as on any other channel (CodeRabbit on #650). Not of
+         * one only KPAD's read is told of: the channel stays the stand-in's. */
+        if (!told_kpad) rthome_probed(&c->home, (uint32_t)chan, result);
         interrupts_restore(msr);
         return result;
     }
