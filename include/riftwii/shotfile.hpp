@@ -60,4 +60,28 @@ bool write_yuyv_png(const std::uint8_t* yuyv, std::uint32_t width, std::uint32_t
 // menu) and number 7. Finding a free number is the caller's.
 std::string shot_file_name(const std::string& prefix, unsigned number);
 
+// The recording build's motion file (runtime/rtshot.h's RTSHOT_MOTION_*,
+// for recording gestures; never in a release): the Wii Remotes'
+// accelerometer samples before the screenshot combo, with each one's
+// calibration. Saved by the menu as text for tools/gesture_trim.py:
+//
+//     riftwii-motion 1
+//     game RSPE01
+//     ticks 60750000                      # the time base, a second
+//     calibration 0 512 512 512 616 616 616   # Wii Remote 0: zero x y z, 1 g x y z (10-bit)
+//     # remote time x y z (time in ticks from the first sample; raw 10-bit counts)
+//     0 0 512 612 512
+constexpr std::uint32_t kMotionMagic = 0x52574D4Fu;  // "RWMO"
+constexpr std::uint32_t kMotionVersion = 1;
+constexpr std::size_t kMotionHeaderBytes = 96;
+constexpr std::size_t kMotionSampleBytes = 12;
+constexpr std::uint32_t kMotionMaxSamples = 1024;
+constexpr unsigned kMotionRemotes = 4;
+
+// Whether `bytes` starts like a motion file.
+bool is_motion_file(const std::uint8_t* bytes, std::size_t size);
+// The motion file as that text; false with `error` for one it can't use.
+bool motion_file_text(const std::uint8_t* bytes, std::size_t size, std::string& text, std::string& game_id,
+                      std::string& error);
+
 }  // namespace riftwii

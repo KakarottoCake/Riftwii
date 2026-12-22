@@ -43,6 +43,16 @@ override RT_DEFINES += -DRT_TEST_BUILD
 endif
 RT_TEST_STAMP := $(OUT)/test-build.stamp
 $(shell mkdir -p $(OUT) && [ "$$(cat $(RT_TEST_STAMP) 2>/dev/null)" = "TEST=$(TEST)" ] || echo "TEST=$(TEST)" > $(RT_TEST_STAMP))
+# The recording build (make -f Makefile.wii TEST=1 RECORD=1): the screenshot
+# blob keeps the Wii Remotes' motion and its combo saves that instead of a
+# picture (runtime/rtshot.h). Only the screenshot blob's objects change.
+RECORD  ?= 0
+SHOT_DEFINES :=
+ifeq ($(RECORD),1)
+SHOT_DEFINES := -DRTSHOT_RECORD
+endif
+RT_RECORD_STAMP := $(OUT)/record-build.stamp
+$(shell mkdir -p $(OUT) && [ "$$(cat $(RT_RECORD_STAMP) 2>/dev/null)" = "RECORD=$(RECORD)" ] || echo "RECORD=$(RECORD)" > $(RT_RECORD_STAMP))
 BLOB    := $(OUT)/riftwii_rt.bin
 
 # -Os: the runtime lives in the game's own memory, and some mods leave it
@@ -110,7 +120,7 @@ $(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_a
 	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1)_alt.elf $(OUT)/$(1)/riftwii_$(1)_alt.bin
 	@cmp $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1)_alt.bin || { echo "runtime: $(1) pad blob differs between link bases; not position independent"; exit 1; }
 	$(PYTHON) tools/pad_segments.py $(1) $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1).elf $(PREFIX)nm $(OBJCOPY) $$@ \
-		--guarded pad_native_read -- $$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 $(OUT)/$(1)/riftwii_$(1).lto.o -lgcc
+		--guarded pad_native_read rtshape_gesture_step rtshape_gesture_motion rtshape_gesture_at -- $$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 $(OUT)/$(1)/riftwii_$(1).lto.o -lgcc
 	@echo "$(1) pad blob ($(3)): $$$$(stat -c %s $(OUT)/$(1)/riftwii_$(1).img) bytes"
 endef
 
@@ -401,14 +411,15 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 # The cap on how much of a game's memory the in-game code may take
 # (tools/check_ingame_mem1.py): fails the build when a blob, or the MEM1 of
 # the heaviest ordinary launch, passes it. The pad builds by their names in
-# padhook.cpp's order.
+# padhook.cpp's order. The recording build (RECORD=1) has its own allowance
+# for the screenshot blob's recording.
 MEMCAP := $(OUT)/ingame-memory.ok
 MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) shot=$(SHOTBLOB) \
                 wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
                 $(foreach f,$(PADBUILDS),$(patsubst riftwii_%.bin,%,$(notdir $(f)))=$(f))
 $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
-           $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
-	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
+           $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(RT_RECORD_STAMP)
+	$(PYTHON) tools/check_ingame_mem1.py $(if $(filter 1,$(RECORD)),--record) include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
 	@touch $@
 
 # The stack each pad build's hooks take on the game's own stack, measured
@@ -737,14 +748,14 @@ $(GCRVZBLOB) $(GCRVZREL): $(GCRVZOUT)/riftwii_gc_rvz.elf $(GCRVZOUT)/riftwii_gc_
 $(SHOTOUT):
 	@mkdir -p $(SHOTOUT)
 
-$(SHOTOUT)/shot_entry.o: $(SHOTSRC)/shot_entry.S $(SHOTSRC)/shot_hook.h | $(SHOTOUT)
-	$(CC) $(CFLAGS) -I$(SHOTSRC) -c -o $@ $<
+$(SHOTOUT)/shot_entry.o: $(SHOTSRC)/shot_entry.S $(SHOTSRC)/shot_hook.h $(RT_RECORD_STAMP) | $(SHOTOUT)
+	$(CC) $(CFLAGS) $(SHOT_DEFINES) -I$(SHOTSRC) -c -o $@ $<
 
-$(SHOTOUT)/shot_hook.o: $(SHOTSRC)/shot_hook.c $(SHOTSRC)/shot_hook.h runtime/rtshot.h | $(SHOTOUT)
-	$(CC) $(CFLAGS) -I$(SHOTSRC) -c -o $@ $<
+$(SHOTOUT)/shot_hook.o: $(SHOTSRC)/shot_hook.c $(SHOTSRC)/shot_hook.h runtime/rtshot.h $(RT_RECORD_STAMP) | $(SHOTOUT)
+	$(CC) $(CFLAGS) $(SHOT_DEFINES) -I$(SHOTSRC) -c -o $@ $<
 
-$(SHOTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h | $(SHOTOUT)
-	$(CC) $(CFLAGS) -c -o $@ $<
+$(SHOTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h $(RT_RECORD_STAMP) | $(SHOTOUT)
+	$(CC) $(CFLAGS) $(SHOT_DEFINES) -c -o $@ $<
 
 $(SHOTOUT)/riftwii_shot.elf: $(SHOTOBJS) $(SHOTSRC)/shot.ld
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SHOTSRC)/shot.ld 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SHOTOBJS) -lgcc

@@ -11002,10 +11002,11 @@ static std::string GcDefaultName(const std::string& fromPack, bool usbClassic)
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
 // needs every byte): said with every form (CodeRabbit on #609). Nor does a
-// game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
-// Resident Evil 4 among them): said for that game wherever a form would be
-// used (Classic Controllers as GameCube controllers too), as boot.log says
-// it at launch.
+// game that clears MEM1's top and can't run code from MEM2 (`clearsMem1Top`:
+// riftwii::game_clears_mem1_top and game_runs_no_mem2_code; no game now,
+// as Resident Evil 4, 007 Quantum of Solace and Ghostbusters get it at
+// MEM2's top): said for that game wherever a form would be used (Classic
+// Controllers as GameCube controllers too), as boot.log says it at launch.
 static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top, bool usbClassic)
 {
 	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
@@ -11026,7 +11027,7 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
 	}
 	if (!fromPack.empty())
-		// Default, with a pack that asks for a form (riftwii-gc-controllers).
+		// Default, with a pack that asks for a form (riftwii-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
 		          {GcFormName(fromPack)}) + notHere;
 	const std::string usb = usbClassic ? " " + std::string(tr("USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.")) : std::string();
@@ -14801,6 +14802,9 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		head.kind = p.valid ? FlowRow::Kind::Toggle : FlowRow::Kind::Header;
 		head.heading = true;
 		head.label = PackLabel(p);
+		// A pack made for "Controllers act as" (#658 step 5: it asks for a
+		// form or brings a layout) carries a GameCube controller's picture.
+		if (p.valid && (!p.package.gc_controllers.empty() || p.package.names_gc_layout())) head.badge = "gamecube";
 		head.value = !p.valid ? tr("Broken") : p.enabled ? tr("On") : tr("Off");
 		head.on = p.enabled;
 		head.dim = !p.valid;

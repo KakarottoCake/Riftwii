@@ -124,6 +124,9 @@ static int32_t shot_submit(struct rt_shot_context* c, struct rt_shot_state* st) 
         if (st->phase == RT_SHOT_WRITE) {
             data = (c->flags & RT_SHOT_FLAG_DIRECT) ? (void*)st->header : (void*)(uintptr_t)c->frame;
             length = st->bytes;
+#ifdef RTSHOT_RECORD
+            if (st->motion_job) data = st->motion_file;
+#endif
         }
         return SHOT_API(shot_write_fn, c->write_async)(st->file_fd, data, length, c->complete_nand, 0);
     case RT_SHOT_PROBE:
@@ -209,7 +212,11 @@ static void job_step(struct rt_shot_context* c, struct rt_shot_state* st, int32_
             {
                 const uint32_t expected = st->phase == RT_SHOT_WRITE ? st->bytes : st->pixel_bytes;
                 if (result >= 0 && result != (int32_t)expected) result = -1;
-                if (result >= 0 && st->phase == RT_SHOT_WRITE && (c->flags & RT_SHOT_FLAG_DIRECT))
+                int whole = 0;  /* the file needs no second write */
+#ifdef RTSHOT_RECORD
+                whole = st->motion_job != 0;
+#endif
+                if (result >= 0 && st->phase == RT_SHOT_WRITE && (c->flags & RT_SHOT_FLAG_DIRECT) && !whole)
                     next = RT_SHOT_WRITE_PIXELS;
             }
             break;
@@ -245,6 +252,21 @@ static void job_step(struct rt_shot_context* c, struct rt_shot_state* st, int32_
 /* The picture on screen into the frame buffer, then the job starts.
  * Interrupts are off. */
 #ifndef RTSHOT_HOST_TEST
+static int begin_job(struct rt_shot_context* c, struct rt_shot_state* st);
+
+#ifdef RTSHOT_RECORD
+/* The recording build's combo: the Wii Remotes' motion into its file, then
+ * the same NAND job as a picture's. Interrupts are off. */
+static int capture_motion(struct rt_shot_context* c, struct rt_shot_state* st) {
+    if (st->phase != RT_SHOT_IDLE || c->shots + c->failures >= RT_SHOT_MAX) return 0;
+    st->bytes = rtshot_motion_file(&st->motion, st->motion_file, (const uint8_t*)(uintptr_t)0x80000000u,
+                                   c->ticks_per_second);
+    flush(st->motion_file, st->bytes);
+    st->motion_job = 1;
+    return begin_job(c, st);
+}
+#endif
+
 static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
     struct rtshot_frame f;
     const uint16_t vtr = *(volatile uint16_t*)0xCC002000u;
@@ -303,6 +325,15 @@ static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
     st->bytes = RTSHOT_HEADER_BYTES + f.stride * f.lines;
     flush(out, st->bytes);
 start_job:
+#ifdef RTSHOT_RECORD
+    st->motion_job = 0;
+#endif
+    return begin_job(c, st);
+}
+
+/* The NAND job for the file prepared (st->bytes), from /dev/fs's opening.
+ * Interrupts are off. */
+static int begin_job(struct rt_shot_context* c, struct rt_shot_state* st) {
     st->error = 0;
     st->fs_fd = -1;
     st->file_fd = -1;
@@ -333,7 +364,23 @@ static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
     (void)st;
     return 0;
 }
+#ifdef RTSHOT_RECORD
+static int capture_motion(struct rt_shot_context* c, struct rt_shot_state* st) {
+    (void)c;
+    (void)st;
+    return 0;
+}
 #endif
+#endif
+
+/* The combo: a picture, or in the recording build the motion. */
+static int capture_combo(struct rt_shot_context* c, struct rt_shot_state* st) {
+#ifdef RTSHOT_RECORD
+    return capture_motion(c, st);
+#else
+    return capture(c, st);
+#endif
+}
 
 /* The hooks ---------------------------------------------------------- */
 
@@ -374,7 +421,7 @@ int32_t shot_after_ioctlv(struct rt_shot_context* c, uint32_t slot, int32_t resu
 void shot_on_pad(struct rt_shot_context* c, uint8_t* status) {
     struct rt_shot_state* st = state_of(c);
     const uint32_t msr = interrupts_off();
-    if (rtshot_pads(&st->input, status)) capture(c, st);
+    if (rtshot_pads(&st->input, status)) capture_combo(c, st);
     interrupts_restore(msr);
 }
 
@@ -382,7 +429,9 @@ void shot_on_pad(struct rt_shot_context* c, uint8_t* status) {
 void shot_on_take(struct rt_shot_context* c) {
     struct rt_shot_state* st = state_of(c);
     const uint32_t msr = interrupts_off();
-    capture(c, st);
+    /* As the PAD and Bluetooth reads do: the recording build's motion from
+     * a stand-in port too (GitHub CodeRabbit on fork #30). */
+    (void)capture_combo(c, st);
     interrupts_restore(msr);
 }
 
@@ -399,7 +448,11 @@ int32_t shot_on_bt(struct rt_shot_context* c, int32_t result, uint32_t tag) {
     if (result > 0) {
         const uint32_t size = (uint32_t)result < w->length ? (uint32_t)result : w->length;
         const uint32_t reports = st->input.reports;
-        if (rtshot_acl(&st->input, (uint8_t*)(uintptr_t)w->data, size)) capture(c, st);
+        const int combo = rtshot_acl(&st->input, (uint8_t*)(uintptr_t)w->data, size);
+#ifdef RTSHOT_RECORD
+        rtshot_motion_acl(&st->motion, &st->input, (const uint8_t*)(uintptr_t)w->data, size, now());
+#endif
+        if (combo) capture_combo(c, st);
         if ((c->flags & RT_SHOT_FLAG_DEMO) && st->input.reports != reports) {
             const uint32_t t = now();
             if (c->demo_start == 0) c->demo_start = t | 1u;

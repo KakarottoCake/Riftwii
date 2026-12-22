@@ -12,6 +12,7 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padfeatures.hpp"
+#include "riftwii/padlayout.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/symsearch.hpp"
@@ -122,8 +123,8 @@ struct PadHook {
     bool code_build = false;
     // The slim pad build (no stand-in, no HOME Menu by controller, no Reset
     // block, only what was plugged in at launch): true only for code builds.
-    // RE4/007 run the full build at MEM2's top; Twilight Princess keeps it
-    // in MEM1. Set by fetch_pad_build so plan_pad_hook picks the same build.
+    // RE4/007/Ghostbusters run the full build at MEM2's top; Twilight
+    // Princess keeps it in MEM1. Set by fetch_pad_build so plan_pad_hook picks the same build.
     bool slim_build = false;
     // In MEM2, a game whose SDK keeps MEM2 for data only (2009 on): its MEM2
     // set-ups, each rewritten by install_pad_hook to map MEM2 for code too
@@ -224,6 +225,15 @@ struct PadHook {
     // find_pad_functions got as far as taking the adapter's handle (its
     // refusals before that are about the game, not the adapter).
     bool handle_tried = false;
+    // The game's own layout for the stand-in's form (#658 step 5,
+    // riftwii/padlayout.hpp), copied into the shapes' state; nullptr: the
+    // form's built-in layout. layout_swap: the sticks trade jobs.
+    const GcLayout* layout = nullptr;
+    bool layout_swap = false;
+    const std::vector<GcLaunchContext>* layout_contexts = nullptr;  // its contexts, nullptr for none
+    // Its gestures (part 4), by number - 1 (one with no moments: its file
+    // couldn't be used, its buttons play none); nullptr for none.
+    const std::vector<GcGesture>* layout_gestures = nullptr;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;

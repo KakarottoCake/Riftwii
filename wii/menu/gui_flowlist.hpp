@@ -44,6 +44,10 @@ struct FlowRow {
     // An Action that does something rather than open or show a setting
     // (Test, Rescan): on cards its value is drawn as a button of its own.
     bool button = false;
+    // A controller's picture just after the label (skin::ControlIcon's
+    // type: "gamecube" marks a pack made for "Controllers act as"), at the
+    // label's height; empty for none.
+    std::string badge;
 };
 
 class GuiFlowList : public GuiElement {
@@ -148,6 +152,7 @@ private:
     // Each shown row's stepper: the room between its arrows (kChipW, or on
     // cards as much as its value needs), set with the rows' texts.
     int stepperMiddle[kMaxVisible + 1] = {};
+    int labelMax[kMaxVisible + 1] = {};  // each shown row's label's widest (a badge goes after its text)
     int StepperWidth(int row) const;
     bool dirty = true;
     bool cards = false;

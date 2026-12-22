@@ -19,6 +19,7 @@
 #include "nandpermissions.hpp"
 #include "online.hpp"
 #include "padcalstore.hpp"
+#include "padlayoutstore.hpp"
 #include "textfile.hpp"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/homeorder.hpp"
@@ -622,7 +623,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.speaker_off = state.model.game.speaker == "off";
     extras.crash_logs = state.model.game.crash_logs != "off";
     // The game's own setting, or with it Off, the form an enabled pack asks
-    // for (riftwii-gc-controllers).
+    // for (riftwii-controllers).
     const std::string gc_controllers = state.model.effective_gc_controllers();
     extras.gc_standin = gc_controllers == "classic" || gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
                         gc_controllers == "pointing" || gc_controllers == "gamecube";
@@ -645,6 +646,16 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     if (!extras.gc_standin) HidPadsPreload(true);
     extras.gc_usb_classic = !extras.gc_standin && UsbClassicOnDefault(state);
     if (extras.gc_usb_classic) extras.gc_standin = true;
+    // The game's own layout for that form (#658 step 5): an enabled stand-in
+    // pack's layout file, the player's own over it, read while the card is
+    // RiftWii's. The GameCube controller choice has none.
+    if (extras.gc_standin && !extras.gc_standin_gamecube) {
+        std::vector<std::string> skipped;
+        extras.gc_layout_pack = state.model.pack_gc_layout(&skipped);
+        for (const std::string& s : skipped) logf("GameCube controller layout: %s (skipped)\n", s.c_str());
+        extras.gc_layout = LoadPadLayout(extras.game_id, extras.gc_standin_shape(), extras.gc_layout_pack,
+                                         extras.gc_layout_swap, extras.gc_layout_contexts, extras.gc_layout_gestures);
+    }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
     const std::string& adapter = Settings().gc_adapter;

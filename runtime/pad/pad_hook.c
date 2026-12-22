@@ -889,13 +889,14 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
 #define PAD_SI_COMCSR_READ ((3u << 16) | (8u << 8))  /* three bytes out, eight back */
 #define PAD_SI_SR_ERRORS(chan) (0x0F000000u >> (8u * (chan)))
 #define PAD_SI_SR_NO_ANSWER(chan) (0x08000000u >> (8u * (chan)))
-/* The Wii's own ports' code is the last segment (.seg.native and
+/* The Wii's own ports' code is a segment (.seg.native and
  * rtnative.o, pad.ld), left out of a copy where it can't run (native.on 0:
  * a Wii U, a game with its own PADRead, a pack that reads the ports): the
  * extra 2.8 KB at the top of MEM1 left New Super Mario Bros. Wii no room for
  * its HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
- * native.on: pad_native_read is the one call into a segment the build tool
- * allows (tools/pad_segments.py, its guarded entries). */
+ * native.on: pad_native_read is one of the calls into a segment the build
+ * tool allows (tools/pad_segments.py, its guarded entries; the gesture
+ * player's three in runtime/rtshape.c are the others). */
 #define PAD_NATIVE_CODE __attribute__((noinline, section(".seg.native")))
 PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t command, uint32_t* high,
                                       uint32_t* low) {
