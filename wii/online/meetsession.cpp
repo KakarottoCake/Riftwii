@@ -400,6 +400,8 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     open_failed_ = false;
     received_ = {};
     logged_state_ = meet::Client::State::idle;
+    logged_connected_ = 0;
+    logged_unreachable_ = 0;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
     server_ip_ = server.ip;
