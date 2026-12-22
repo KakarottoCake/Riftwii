@@ -290,14 +290,21 @@ void send_to_watcher(s32 sock, const WiinetWatcherSlot& w, const void* data, std
 // disc-read hooks differ from the host's, so play must not start.
 constexpr std::uint8_t kPolicyOffer = 8, kPolicyAccept = 9, kPolicyAck = 10, kPolicyRelease = 11,
                         kPolicyRefuse = 12, kPolicyReleaseAck = 13;
-// Not a context flag: set when the game's background-load hook (Galaxy's
-// job check or New Super Mario Bros. Wii's load mark) went in. One console
-// without it would see its loads finish at its own pace.
-constexpr std::uint32_t kPolicyLoadHold = 0x10u;
+// Not context flags: which of the game's background-load hooks went in. One
+// console without the same ones would see its loads finish at its own pace,
+// so each has its own bit: Galaxy's job check, New Super Mario Bros. Wii's
+// load mark and Wii Sports' scene poll.
+constexpr std::uint32_t kPolicyJobHold = 0x10u;
+constexpr std::uint32_t kPolicyLoadMark = 0x01u;
+constexpr std::uint32_t kPolicySceneHold = 0x02u;
+constexpr std::uint32_t kPolicyLoadHolds = kPolicyJobHold | kPolicyLoadMark | kPolicySceneHold;
 constexpr std::uint32_t kPolicyBeat = 0x40u;
 constexpr std::uint32_t kPolicyMotionPlus = 0x80u;
-constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHold |
+constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kPolicyLoadHolds |
                                       kWiinetPolicySettings | kPolicyBeat | kPolicyMotionPlus;
+static_assert((kPolicyLoadHolds & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kWiinetPolicySettings | kPolicyBeat |
+                                   kPolicyMotionPlus)) == 0u,
+              "every setup mark needs its own bit");
 constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicySettingsError[] =
     "Wii netplay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
@@ -328,16 +335,27 @@ void drain_policy_packets(s32 sock) {
     }
 }
 
+// Which background loads a console holds, in the log's words.
+const char* load_holds_name(std::uint8_t policy) {
+    switch (policy & kPolicyLoadHolds) {
+        case 0u: return "off";
+        case kPolicyJobHold: return "background jobs";
+        case kPolicyLoadMark: return "finished loads";
+        case kPolicySceneHold: return "scene loads";
+        default: return "several kinds";
+    }
+}
+
 void log_policy_mismatch(std::uint8_t local, std::uint8_t other) {
     wiinet_services->logf_fn("Wii netplay: stopped: the consoles set the game up differently (this Wii: clock sync %s, disc read holding %s, "
          "load holding %s, host's language and TV shape %s, host's music beat %s, Motion Plus %s; the other console: "
          "clock sync %s, disc read holding %s, load holding %s, host's language and TV shape %s, host's music beat %s, "
          "Motion Plus %s).\n",
          (local & RT_WNET_FLAG_CLOCK) ? "on" : "off", (local & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
-         (local & kPolicyLoadHold) ? "on" : "off", (local & kWiinetPolicySettings) ? "yes" : "no",
+         load_holds_name(local), (local & kWiinetPolicySettings) ? "yes" : "no",
          (local & kPolicyBeat) ? "yes" : "no", (local & kPolicyMotionPlus) ? "shared" : "not shared",
          (other & RT_WNET_FLAG_CLOCK) ? "on" : "off", (other & RT_WNET_FLAG_DI_HOLD) ? "on" : "off",
-         (other & kPolicyLoadHold) ? "on" : "off", (other & kWiinetPolicySettings) ? "yes" : "no",
+         load_holds_name(other), (other & kWiinetPolicySettings) ? "yes" : "no",
          (other & kPolicyBeat) ? "yes" : "no", (other & kPolicyMotionPlus) ? "shared" : "not shared");
 }
 
@@ -2075,19 +2093,20 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     // (wnet_on_load_done does nothing without the hold), so it counts as a
     // load hold only then; the background-job answer needs no disc hold.
     const bool reads_held = (policy & RT_WNET_FLAG_DI_HOLD) != 0u;
-    bool load_hold = false;
+    std::uint32_t load_holds = 0;
     bool beat_shared = false;
     for (const Site& s : sites) {
         if (!s.branch) continue;
-        if (s.function == hook.async_end || s.function == hook.scene_poll) load_hold = true;
+        if (s.function == hook.async_end) load_holds |= kPolicyJobHold;
+        if (s.function == hook.scene_poll) load_holds |= kPolicySceneHold;
         if (s.function == hook.beat_store) beat_shared = true;
-        if (s.function == hook.load_done && reads_held) load_hold = true;
+        if (s.function == hook.load_done && reads_held) load_holds |= kPolicyLoadMark;
     }
     if (beat_shared)
         wiinet_services->logf_fn("Wii netplay: every console uses the host's music beat for gameplay.\n");
     else if (hook.beat_store)
         wiinet_services->logf_fn("Wii netplay: the music beat stays local because the update hook could not be installed.\n");
-    hook.policy = static_cast<std::uint8_t>(policy | (load_hold ? kPolicyLoadHold : 0u) |
+    hook.policy = static_cast<std::uint8_t>(policy | load_holds |
                                             (beat_shared ? kPolicyBeat : 0u) |
                                             (motion_plus_shared ? kPolicyMotionPlus : 0u));
     return true;
