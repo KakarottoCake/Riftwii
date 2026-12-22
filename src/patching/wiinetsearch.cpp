@@ -4,6 +4,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/symsearch.hpp"
+#include "codescan.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -119,9 +120,15 @@ bool holds_graphics_reset(const CodeRange& r, std::size_t begin, std::uint32_t s
             const std::uint32_t wanted = step == 0 ? 1u : 0u;
             if ((step != 0 && step != 2) || !is_constant[rd] || constant[rd] != wanted) return false;
             ++step;
-        } else if ((step == 1 || step == 3) &&
-                   decode_bl(w, r.address + static_cast<std::uint32_t>(off), target) && target == sys_time) {
-            ++step;
+        } else {
+            // Any other write to a register loses what it held, and so does
+            // a call for the ones it may change.
+            const bool call = decode_bl(w, r.address + static_cast<std::uint32_t>(off), target);
+            if (call && (step == 1 || step == 3) && target == sys_time) ++step;
+            for (unsigned g = 0; g < 32; ++g) {
+                if ((call && ((codescan::kVolatileRegisters >> g) & 1u)) || codescan::writes_register(w, g))
+                    is_device_base[g] = is_constant[g] = false;
+            }
         }
     }
     return false;
@@ -129,7 +136,8 @@ bool holds_graphics_reset(const CodeRange& r, std::size_t begin, std::uint32_t s
 
 // GXAbortFrame and the copy of its reset in the graphics shutdown, which the
 // SDK's library keeps next to each other (a game may have only one). One
-// stretch covers both; anything else isn't the code this knows.
+// stretch covers both, with only padding between them (a clock read there
+// would lose the shared clock); anything else isn't the code this knows.
 void find_graphics_reset(const std::vector<CodeRange>& text, std::uint32_t sys_time, std::uint32_t& start,
                          std::uint32_t& bytes) {
     constexpr std::uint32_t kPadding = 32;
@@ -145,8 +153,12 @@ void find_graphics_reset(const std::vector<CodeRange>& text, std::uint32_t sys_t
             const std::uint32_t at = r.address + static_cast<std::uint32_t>(off);
             if (first == 0) {
                 first = at;
-            } else if (at < last || at - last > kPadding) {
-                return;
+            } else {
+                if (at < last || at - last > kPadding) return;
+                for (std::uint32_t gap = last; gap < at; gap += 4) {
+                    std::uint32_t between = 0;
+                    if (!read_u32(r, gap - r.address, between) || (between != 0 && between != 0x60000000u)) return;
+                }
             }
             last = r.address + static_cast<std::uint32_t>(end);
         }

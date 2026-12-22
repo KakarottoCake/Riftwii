@@ -214,6 +214,13 @@ void test_find_graphics_reset() {
     // The shutdown's copy next to it, 12 bytes of padding between them.
     reset(0x24C);
     assert(found(kBase + 0x200, 0x8C));
+    put(0x240, 0x60000000u);  // a nop is padding too
+    assert(found(kBase + 0x200, 0x8C));
+    // Code between them may read the shared clock: nothing is taken.
+    call(0x244, kClock);
+    assert(found(0, 0));
+    put(0x240, 0);
+    put(0x244, 0);
     // One far away isn't the SDK's pair: nothing is taken.
     reset(0x800);
     assert(found(0, 0));
@@ -229,6 +236,21 @@ void test_find_graphics_reset() {
     assert(found(0, 0));
     reset(0x200);
     put(0x224, 0x3BA00001u);
+    assert(found(0, 0));
+    // The register holds something else by the time of the store: a load
+    // over the chip's address, a move over the 1, a call after the address.
+    reset(0x200);
+    put(0x204, 0x3C60CC00u);  // lis r3, 0xCC00
+    put(0x208, 0x80610008u);  // lwz r3, 8(r1)
+    assert(found(0, 0));
+    put(0x204, 0x38000001u);  // li r0, 1
+    put(0x208, 0x3C60CC00u);
+    assert(found(kBase + 0x200, 0x40));
+    put(0x20C, 0x7C802378u);  // mr r0, r4
+    assert(found(0, 0));
+    reset(0x200);
+    put(0x218, 0x3C60CC00u);  // before the second wait's call
+    put(0x220, 0x60000000u);
     assert(found(0, 0));
     // Code that ends in the middle of it.
     reset(0x200);
