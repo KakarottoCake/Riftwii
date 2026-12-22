@@ -5690,7 +5690,10 @@ static bool use_shared_miis(const std::uint8_t* list, std::size_t size, std::str
 static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8_t>& save, HostSaveNote note,
                              std::string& error) {
     const std::vector<std::uint8_t> miis = ReadOwnMiis();
-    const std::vector<std::uint8_t> bundle = wiinet_shared_join(miis, save);
+    // A console without Miis still gives a one-byte list; an empty one is a
+    // failure, which the others would only find after taking the save.
+    const std::vector<std::uint8_t> bundle =
+        miis.empty() ? std::vector<std::uint8_t>{} : wiinet_shared_join(miis, save);
     if (bundle.empty()) {
         error = "Netplay: there's no room in memory to send the save.";
         return false;
