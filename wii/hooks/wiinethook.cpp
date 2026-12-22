@@ -108,8 +108,8 @@ struct SetupPacket {
 
 // Consoles that play an update differently must not meet: 2 for the shared
 // decision on the delay, 3 for waiting on background threads, their clocks
-// and the Wii Motion Plus.
-constexpr std::uint8_t kSetupVersion = 5;
+// and the Wii Motion Plus, 6 for pointer tilt.
+constexpr std::uint8_t kSetupVersion = 6;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1753,6 +1753,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const auto control = original.ioctl ? original.ioctl : api.sync[kIpcIoctlCmd];
     if (open && close && write && control) {
         prepared->stats.magic = WNET_STATS_MAGIC;
+        const std::string motion_plus = out.motion_plus.found() ? "every player's is shared"
+                                        : no_motion.empty()     ? "the game has no code for one"
+                                                                : "not shared, because " + no_motion + " was not found";
+        motion_plus.copy(prepared->stats.motion_plus, sizeof(prepared->stats.motion_plus) - 1);
         std::memcpy(prepared->stats_path, WNET_STATS_PATH, sizeof(WNET_STATS_PATH));
         prepared->stats_open = open;
         prepared->stats_write = write;

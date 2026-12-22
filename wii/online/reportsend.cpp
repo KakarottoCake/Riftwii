@@ -718,6 +718,9 @@ void ImportNetplayWaits() {
             if (stats.frames)
                 logf("Wii netplay: its own work took %u us a frame on average.\n",
                      static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
+            stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
+            if (stats.motion_plus[0])
+                logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
             if (stats.settled)
                 logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
                      "%u TV refreshes given up, longest %u ms.\n",
@@ -725,7 +728,9 @@ void ImportNetplayWaits() {
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
-                     "frame %u.\n", stats.reason_frame);
+                     "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
+                     stats.reason_frame, stats.own_words[0], stats.own_words[1], stats.own_words[2], stats.own_words[3],
+                     stats.other_words[0], stats.other_words[1], stats.other_words[2], stats.other_words[3]);
             else if (stats.reason != WNET_END_LEFT || stats.stage > WNET_STAGE_PLAYING)
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"

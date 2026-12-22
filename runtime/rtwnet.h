@@ -138,7 +138,7 @@ struct wnet_seat_input {
      * first. All zero while the Remote is still, which costs no traffic. */
     int8_t older[(WNET_KPAD_READINGS - 1u) * 3u];
     uint8_t moving;
-    uint8_t pad;
+    uint8_t tilt;       /* sensor-bar direction, 64 steps per quadrant, zero when level */
 };
 
 /* A Wii Motion Plus reading for one seat on one frame, kept beside the seat
@@ -170,7 +170,7 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414934u
+#define WNET_STATS_MAGIC 0x57414935u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
@@ -207,6 +207,13 @@ struct wnet_stats {
     uint32_t settle_longest;
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
+    /* WNET_END_OUT_OF_STEP: what the check compared (wnet_ckpt.words), here
+     * and on the console that differed. */
+    uint32_t own_words[WNET_CKPT_WORDS];
+    uint32_t other_words[WNET_CKPT_WORDS];
+    /* The loader's: how the game's Motion Plus was set up. The log ends
+     * before the game's program is searched. Whole cache lines for IOS. */
+    char motion_plus[64];
 };
 
 static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {
@@ -322,7 +329,8 @@ void wnet_put_be16(uint8_t* p, uint16_t v);
 
 /* Convert raw KPADStatus <-> quantized wnet_seat_input symmetrically. */
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
-                        int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out);
+                        int32_t probe_res, uint32_t probe_dev, const struct wnet_seat_input* previous,
+                        struct wnet_seat_input* out);
 /* The readings before the newest, from the `kpad_result` statuses KPADRead
  * gave (newest first), into an input wnet_kpad_to_input filled. */
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,

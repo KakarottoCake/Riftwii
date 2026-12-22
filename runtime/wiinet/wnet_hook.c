@@ -410,6 +410,10 @@ static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
         st->desynced = 1u;
         st->stats.reason = WNET_END_OUT_OF_STEP;
         st->stats.reason_frame = frame;
+        for (word = 0; word < WNET_CKPT_WORDS; ++word) {
+            st->stats.own_words[word] = lc->words[word];
+            st->stats.other_words[word] = pc->words[word];
+        }
         break;
     }
 }
@@ -498,6 +502,7 @@ static int32_t wnet_read_motion(struct rt_wnet_context* c, struct rt_wnet_state*
 static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* st,
                               struct wnet_seat_input out[WNET_MAX_SEATS]) {
     uint32_t phys;
+    const struct wnet_frame_slot* previous = wnet_sync_get_slot(&st->sync, st->sync.latest_local_frame);
     st->in_sampler = 1u;
     for (phys = 0u; phys < c->local_count && phys < WNET_MAX_SEATS; ++phys) {
         uint32_t probe_dev = WNET_DEV_NONE;
@@ -512,7 +517,9 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
         } else {
             kpad_res = wnet_replay_kpad((int32_t)phys, st->readings, WNET_KPAD_ASKED, &kpad_err, c->kpad_takes_error);
         }
-        wnet_kpad_to_input(st->readings, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, &out[phys]);
+        const uint32_t seat = st->sync.map.local_start + phys;
+        wnet_kpad_to_input(st->readings, c->kpad_status_bytes, kpad_res, probe_res, probe_dev,
+                           previous ? &previous->seats[seat] : 0, &out[phys]);
         wnet_add_older_readings(st->readings, c->kpad_status_bytes, kpad_res, &out[phys]);
         /* The emulated remote can report "not ready" (-2) for the first few
          * frames of a launch. Games treat a probe of -2 as no controller yet
