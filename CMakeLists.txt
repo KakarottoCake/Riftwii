@@ -295,7 +295,7 @@ if(BUILD_TESTING)
     endif()
     add_executable(nandpermissions_tests tests/nandpermissions_tests.cpp wii/launch/nandpermissions.cpp)
     target_include_directories(nandpermissions_tests PRIVATE
-        tests/installer_mock tests/movedchannels_mock tests/wii_mock wii/launch wii/core)
+        tests/nandpermissions_mock tests/movedchannels_mock tests/installer_mock tests/wii_mock wii/launch wii/core)
     find_package(Threads REQUIRED)
     target_link_libraries(nandpermissions_tests PRIVATE riftwii Threads::Threads)
     add_test(NAME nandpermissions COMMAND nandpermissions_tests)
