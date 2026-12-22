@@ -6282,8 +6282,26 @@ msgstr "ルームコードを取得しています..."
 msgid "The meeting server closed the room."
 msgstr "マッチングサーバーがルームを閉じました。"
 
-msgid "Room code: {1}"
-msgstr "ルームコード: {1}"
+msgid "Public room code: {1}"
+msgstr "公開ルームのコード: {1}"
+
+msgid "Unlisted room code: {1}"
+msgstr "非公開ルームのコード: {1}"
+
+msgid "The code is on riftwii.com/rooms, so anyone can join."
+msgstr "コードはriftwii.com/roomsに載るので、誰でも参加できます。"
+
+msgid "Room"
+msgstr "ルーム"
+
+msgid "Unlisted"
+msgstr "非公開"
+
+msgid "Public"
+msgstr "公開"
+
+msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
+msgstr "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。"
 
 msgid "A friend could not connect directly."
 msgstr "直接つながれなかった友だちがいます。"
@@ -6310,7 +6328,7 @@ msgid "Friends choose Join over the internet and enter this code."
 msgstr "友だちは「インターネットで参加」を選んでこのコードを入力します。"
 
 msgid "Nobody can join after you press Start."
-msgstr "スタートを押した後は参加できません。"
+msgstr "「はじめる」を押した後は参加できません。"
 
 msgid "Friends ready: {1}"
 msgstr "準備できた友だち: {1}"

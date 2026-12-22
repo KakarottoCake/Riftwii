@@ -25,7 +25,8 @@ when the segment is left out, with the hook's replay and way-back words),
 for another header word that names a place in the segment, such as the
 ports' native_from (zeroed too, so it reads 0 once the segment is left
 out), and for a call to a guarded entry (a direct call the core only makes
-while the segment's code can run: pad_native_read). Anything else fails
+while the segment's code can run: pad_native_read, and the gesture
+player's three entries, called only where the stand-in has gestures). Anything else fails
 the build. A word changed by both is a reference across the whole segment: it
 is corrected by the segment's size when the segment is left out.
 
@@ -53,7 +54,7 @@ import subprocess
 import sys
 import tempfile
 
-SEGMENTS = ("info", "wread", "unified", "native")  # pad.ld's order; padseg.hpp's PadSegment
+SEGMENTS = ("info", "wread", "unified", "native", "gesture")  # pad.ld's order; padseg.hpp's PadSegment
 GAP = 32
 MAGIC = 0x50534547  # 'PSEG'
 VERSION = 1

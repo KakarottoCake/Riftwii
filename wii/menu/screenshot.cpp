@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -132,6 +133,61 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     return true;
 }
 
+// What became of a motion file: saved, dropped (one it can't read), or
+// kept on the NAND for next time (the card refused it).
+enum class MotionSaved { Saved, Dropped, Kept };
+
+// The recording build's motion file (riftwii/shotfile.hpp) from `from` as
+// the next sd:/riftwii/motion/<game ID>-NNNN.txt.
+MotionSaved SaveMotion(const char* from, const u8* bytes, std::size_t size) {
+    std::string text, game_id, error;
+    if (!motion_file_text(bytes, size, text, game_id, error)) {
+        logf("Motion recording: %s: %s; dropped\n", from, error.c_str());
+        return MotionSaved::Dropped;
+    }
+    constexpr const char* kMotionFolder = "sd:/riftwii/motion";
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kMotionFolder, 0777);
+    const std::string prefix = game_id.empty() ? "game" : game_id;
+    std::string path;
+    for (unsigned n = 1; n < 10000 && path.empty(); ++n) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s-%04u.txt", prefix.c_str(), n);
+        const std::string candidate = std::string(kMotionFolder) + "/" + name;
+        struct stat st;
+        errno = 0;
+        if (stat(candidate.c_str(), &st) == 0) continue;
+        // Only a name that isn't there is free: one the card can't check may
+        // be an earlier recording, never overwritten (CodeRabbit on GitHub,
+        // 17 Dec). The recording stays on the NAND for next time.
+        if (errno != ENOENT) {
+            logf("Motion recording: can't check %s (%d); kept for later\n", candidate.c_str(), errno);
+            return MotionSaved::Kept;
+        }
+        path = candidate;
+    }
+    if (path.empty()) {
+        // Every number taken: the recording stays on the NAND, nothing is overwritten (CodeRabbit CLI).
+        logf("Motion recording: %s has no free name left; kept for later\n", kMotionFolder);
+        return MotionSaved::Kept;
+    }
+    FILE* f = std::fopen(path.c_str(), "wb");
+    bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    // Flushed and synced before the NAND copy goes, as a screenshot is (CodeRabbit CLI).
+    if (f) {
+        ok = std::fflush(f) == 0 && ok;
+        ok = fsync(fileno(f)) == 0 && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
+    if (!ok) {
+        unlink(path.c_str());
+        logf("Motion recording: writing %s failed\n", path.c_str());
+        return MotionSaved::Kept;
+    }
+    logf("Motion recording: %s (%u bytes of text)\n", path.c_str(), static_cast<unsigned>(text.size()));
+    return MotionSaved::Saved;
+}
+
 // Shots still being written when their game ended (the blob writes in
 // part/ and moves a file out once it is whole): never whole, deleted.
 void DropUnfinishedShots() {
@@ -192,14 +248,31 @@ void ImportOpenShots() {
         ISFS_Close(fd);
         ShotInfo info;
         std::string error;
-        if (got < 0 || !parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
-            // Cut short by a power-off, or not ours: it would only fill the NAND.
-            // The NAND's own answer: a size it could not give (-1), or a read it refused.
-            if (got < 0)
-                logf("Screenshot: %s: unreadable (size %d, read %d); deleted\n", path, static_cast<int>(size),
-                     static_cast<int>(got));
-            else
-                logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
+        if (got > 0 && is_motion_file(g_frame, static_cast<std::size_t>(got))) {
+            // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
+            // The card: kept for next time, and the screenshots after it
+            // still go (CodeRabbit on GitHub, 17 Dec).
+            // One it can't read counts as dropped, not saved (GitHub
+            // CodeRabbit on #837).
+            const MotionSaved saved = SaveMotion(path, g_frame, static_cast<std::size_t>(got));
+            if (saved == MotionSaved::Kept) continue;
+            ISFS_Delete(path);
+            if (saved == MotionSaved::Saved) ++done;
+            else ++dropped;
+            continue;
+        }
+        if (got < 0) {
+            // The NAND's own answer: a size it could not give, or a read it
+            // refused. Not yet known to be broken, so kept for next time
+            // (CodeRabbit on GitHub, 17 Dec); a shot cut short by a power-off
+            // never leaves part/ (DropUnfinishedShots).
+            logf("Screenshot: %s: can't be read now (size %d, read %d); kept for next time\n", path,
+                 static_cast<int>(size), static_cast<int>(got));
+            continue;
+        }
+        if (!parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
+            // Read, and not a picture of ours: it would only fill the NAND.
+            logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
             ISFS_Delete(path);
             ++dropped;
             continue;

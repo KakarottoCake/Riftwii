@@ -661,6 +661,118 @@ void test_wide() {
 
 }  // namespace
 
+// The recording build's motion (runtime/rtshot.h): each accelerometer report
+// into the ring with its 10-bit axes, the calibration read's answer kept per
+// Wii Remote, the file oldest first, and the menu's text from it.
+Bytes AccReport(std::uint16_t handle, std::uint8_t id, std::uint8_t b0, std::uint8_t b1, std::uint8_t x, std::uint8_t y,
+                std::uint8_t z) {
+    Bytes acl = Report(handle, id, b0, b1);
+    acl[12] = x;
+    acl[13] = y;
+    acl[14] = z;
+    return acl;
+}
+
+void test_motion() {
+    rtshot_input in{};
+    static rtshot_motion m;
+    std::memset(&m, 0, sizeof(m));
+    // A report rtshot_acl hasn't seen: no Wii Remote yet, nothing kept.
+    Bytes r = AccReport(1, 0x31, 0, 0, 0x80, 0x80, 0x99);
+    rtshot_motion_acl(&m, &in, r.data(), std::uint32_t(r.size()), 100);
+    EXPECT_EQ(m.count, 0u);
+    // X's low bits in the first button byte's bits 5-6, Y's and Z's bit 1 in the second's bits 5 and 6.
+    Feed(in, r);
+    r = AccReport(1, 0x31, 0x60, 0x60, 0x80, 0x81, 0x99);
+    Feed(in, r);
+    rtshot_motion_acl(&m, &in, r.data(), std::uint32_t(r.size()), 200);
+    EXPECT_EQ(m.count, 1u);
+    EXPECT_EQ(m.samples[0].axes[0], (0x80u << 2) | 3u);
+    EXPECT_EQ(m.samples[0].axes[1], (0x81u << 2) | 2u);
+    EXPECT_EQ(m.samples[0].axes[2], (0x99u << 2) | 2u);
+    EXPECT_EQ(m.samples[0].time, 200u);
+    // Buttons only (0x30) carry no motion.
+    r = Report(1, 0x30, 0, 0);
+    Feed(in, r);
+    rtshot_motion_acl(&m, &in, r.data(), std::uint32_t(r.size()), 300);
+    EXPECT_EQ(m.count, 1u);
+    // The calibration read's answer (0x21): 16 bytes from 0x0016, no error.
+    Bytes hid = {0xA1, 0x21, 0, 0, 0xF0, 0x00, 0x16, 0x80, 0x81, 0x82, 0x1B, 0x9A, 0x9B, 0x9C, 0x24, 0x40, 0x55,
+                 0, 0, 0, 0, 0, 0};
+    Bytes cal = {1, 0x20, std::uint8_t(hid.size() + 4), 0, std::uint8_t(hid.size()), 0, 0x41, 0};
+    cal.insert(cal.end(), hid.begin(), hid.end());
+    rtshot_motion_acl(&m, &in, cal.data(), std::uint32_t(cal.size()), 400);
+    EXPECT_EQ(m.calibrated, 1u);
+    EXPECT_EQ(m.calibration[0][0], 0x80);
+    // An answer from elsewhere, or with an error, is not the calibration.
+    rtshot_motion m2{};
+    cal[8 + 6] = 0x20;
+    rtshot_motion_acl(&m2, &in, cal.data(), std::uint32_t(cal.size()), 400);
+    cal[8 + 6] = 0x16;
+    cal[8 + 4] = 0xF7;
+    rtshot_motion_acl(&m2, &in, cal.data(), std::uint32_t(cal.size()), 400);
+    EXPECT_EQ(m2.calibrated, 0u);
+    // A 16-byte answer from 0x0010 holds it too, six bytes in.
+    rtshot_motion m3{};
+    Bytes from10 = cal;
+    from10[8 + 4] = 0xF0;
+    from10[8 + 6] = 0x10;
+    for (unsigned k = 0; k < 16; ++k) from10[8 + 7 + k] = std::uint8_t(k < 6 ? 0xEE : hid[7 + k - 6]);
+    rtshot_motion_acl(&m3, &in, from10.data(), std::uint32_t(from10.size()), 400);
+    EXPECT_EQ(m3.calibrated, 1u);
+    EXPECT_EQ(m3.calibration[0][0], 0x80);
+    EXPECT_EQ(m3.calibration[0][9], hid[16]);
+    // One from 0x0018 doesn't.
+    from10[8 + 6] = 0x18;
+    rtshot_motion m4{};
+    rtshot_motion_acl(&m4, &in, from10.data(), std::uint32_t(from10.size()), 400);
+    EXPECT_EQ(m4.calibrated, 0u);
+    // Another connection in the same slot: the old calibration isn't its (CodeRabbit CLI).
+    {
+        rtshot_input in2 = in;
+        rtshot_motion m5 = m2;
+        std::memcpy(&m5, &m, offsetof(rtshot_motion, samples));
+        EXPECT_EQ(m5.calibrated, 1u);
+        in2.remotes[0].connection = 7;  // handle 6 took slot 0
+        Bytes other = AccReport(6, 0x31, 0, 0, 0x80, 0x80, 0x80);
+        EXPECT_EQ(m5.count, 1u);
+        rtshot_motion_acl(&m5, &in2, other.data(), std::uint32_t(other.size()), 500);
+        EXPECT_EQ(m5.calibrated, 0u);
+        // Nor are the old Wii Remote's samples: the window starts again with the new one's.
+        EXPECT_EQ(m5.count, 1u);
+        EXPECT_EQ(m5.next, 1u);
+        EXPECT_EQ(m5.samples[0].time, 500u);
+    }
+    // The ring keeps the last RTSHOT_MOTION_SAMPLES, the file oldest first.
+    for (std::uint32_t i = 0; i < RTSHOT_MOTION_SAMPLES + 5; ++i) {
+        r = AccReport(1, 0x33, 0, 0, std::uint8_t(i), 0x80, 0x80);
+        rtshot_motion_acl(&m, &in, r.data(), std::uint32_t(r.size()), 1000 + i * 10);
+    }
+    EXPECT_EQ(m.count, RTSHOT_MOTION_SAMPLES);
+    static std::uint8_t file[RTSHOT_MOTION_FILE_BYTES];
+    const std::uint8_t id[6] = {'R', 'S', 'P', 'E', '0', '1'};
+    const std::uint32_t bytes = rtshot_motion_file(&m, file, id, 60750000u);
+    EXPECT_EQ(bytes, RTSHOT_MOTION_FILE_BYTES);
+    std::string text, game, error;
+    EXPECT_TRUE(riftwii::is_motion_file(file, bytes));
+    EXPECT_TRUE(riftwii::motion_file_text(file, bytes, text, game, error));
+    EXPECT_TRUE(game == "RSPE01");
+    // 0x80 0x81 0x82 with low bits 0x1B (x 01, y 10, z 11): 513 518 523; 1 g 0x9A.. with 0x24 (x 10, y 01, z 00).
+    EXPECT_TRUE(text.find("calibration 0 513 518 523 618 621 624\n") != std::string::npos);
+    EXPECT_TRUE(text.find("ticks 60750000\n") != std::string::npos);
+    // The oldest kept: the sixth of the loop (i = 4 dropped with the rest), at time 0.
+    const std::string first = "\n0 0 " + std::to_string(5u << 2) + " 512 512\n";
+    EXPECT_TRUE(text.find(first) != std::string::npos);
+    EXPECT_TRUE(!riftwii::motion_file_text(file, bytes - 1, text, game, error));  // cut short
+    // An ID that isn't A-Z and 0-9 stops there: it names the exported file.
+    file[18] = '/';
+    EXPECT_TRUE(riftwii::motion_file_text(file, bytes, text, game, error));
+    EXPECT_TRUE(game == "RS");
+    file[18] = 'P';
+    file[7] = 2;
+    EXPECT_TRUE(!riftwii::motion_file_text(file, bytes, text, game, error));  // a version it doesn't know
+}
+
 int main() {
     test_png_round_trip();
     test_png_alpha();
@@ -674,6 +786,7 @@ int main() {
     test_vi_frame();
     test_shot_file();
     test_wide();
+    test_motion();
     if (g_failures == 0) {
         std::cout << "ALL SHOT TESTS PASSED" << std::endl;
         return 0;
