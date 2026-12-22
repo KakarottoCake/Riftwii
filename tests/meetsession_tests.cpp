@@ -376,7 +376,7 @@ void TestJoinOpenPathSurvivesGiveUpTimeout() {
             g_inbox.back().from.sin_addr.s_addr = 0xC6336408u;
             g_inbox.back().from.sin_port = 40002;
         } else if (step >= 6) {
-            meetsession_test_time = 15000;
+            meetsession_test_time = std::max<decltype(meetsession_test_time)>(15000, meetsession_test_time + 100);
         }
     };
     const auto request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780);
@@ -386,6 +386,8 @@ void TestJoinOpenPathSurvivesGiveUpTimeout() {
     std::string error;
     EXPECT_TRUE(MeetJoinRoom(3, code, request, host, error));
     EXPECT_TRUE(host.ip == 0xC6336408u && host.port == 40002);
+    // The host's repeated punches are answered for two seconds, past the limit.
+    EXPECT_TRUE(meetsession_test_time >= 15500);
     EXPECT_TRUE(has_log("a direct path to the host is open"));
     EXPECT_TRUE(!has_log("joining took too long"));
     EXPECT_TRUE(g_rejected_send_lengths == 0);

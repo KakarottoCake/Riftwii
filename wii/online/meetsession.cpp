@@ -341,8 +341,8 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
                 return false;
             }
         }
-        if (now - started >= kGiveUpMs) {
-            if (opened) break;
+        // An open path gets its whole kGraceMs, even past the limit.
+        if (!opened && now - started >= kGiveUpMs) {
             logf("Meeting server: joining took too long.\n");
             logf("Meeting server: %u datagram(s), %u bytes, arrived during the join attempt.\n",
                  received.datagrams, received.bytes);
@@ -399,6 +399,7 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     sock_ = sock;
     open_failed_ = false;
     received_ = {};
+    logged_state_ = meet::Client::State::idle;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
     server_ip_ = server.ip;
