@@ -63,9 +63,7 @@
 #include "faulthook.hpp"
 #include "shothook.hpp"
 #include "wiinethook.hpp"
-#ifdef RIFTWII_TEST_BUILD
 #include "netwire.hpp"
-#endif
 #include "vsdhook.hpp"
 #include "rtwlog.h"
 #include "wpadhook.hpp"
