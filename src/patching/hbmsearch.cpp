@@ -1103,18 +1103,22 @@ static bool writes_r3(std::uint32_t insn) {
     }
 }
 
-static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc) {
+constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
+constexpr std::uint32_t kButtonAt172 = 0x806300ACu;  // lwz r3,172(r3)
+
+static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc,
+                                std::uint32_t button_load = kButtonAt176) {
     // After its one call, exactly the five games' tail: the menu's pointer
     // back into r3 (`lwz r3,d(rX)`), then its state tested and either -1 or
     // the button returned, then only the epilogue to the `blr` (nothing
     // more writes r3). Nothing looser is taken (CodeRabbit CLI).
-    static const std::uint32_t kTail[] = {
+    const std::uint32_t tail[] = {
         0x80030010u,  // lwz r0,16(r3): the menu's state
         0x2C000012u,  // cmpwi r0,18: ended?
         0x4182000Cu,  // beq: to the button
         0x3860FFFFu,  // li r3,-1: still running
         0x48000008u,  // b: to the epilogue
-        0x806300B0u,  // lwz r3,176(r3): the button
+        button_load,  // the button
     };
     std::uint32_t call = 0;
     unsigned calls = 0;
@@ -1128,7 +1132,7 @@ static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_
     if (calls != 1) return false;
     std::uint32_t at = call + 4, w = 0;
     if (!word_at(text, at, w) || opcode(w) != 32 || reg_d(w) != 3) return false;  // the pointer reloaded
-    for (const std::uint32_t expected : kTail) {
+    for (const std::uint32_t expected : tail) {
         at += 4;
         if (!word_at(text, at, w) || w != expected) return false;
     }
@@ -1139,6 +1143,39 @@ static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_
         if (writes_r3(w)) return false;
     }
     return false;
+}
+
+// The 2006 HOME Menu (Excite Truck, Wii Sports, Twilight Princess, Wii
+// Play, WarioWare: Smooth Moves): the same C++ menu before it registered a
+// banner. Its HBMCalc is known by its own code alone: one call into the
+// menu with the menu's pointer loaded the same way before and after it,
+// then calc_returns_select's tail, the button at 172 (at 176 in the last of
+// them, Mario Party 8). Exactly one such function, or none is taken. That
+// tail is the proof that HBMCalc gives the button itself, so an
+// HBMGetSelectBtnNum the game may also have (Excite Truck) isn't looked for.
+static HbmFunctions find_hbm_without_banner(const std::vector<CodeRange>& text) {
+    HbmFunctions found;
+    unsigned matches = 0;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t k = 1; k + 2 < words; ++k) {
+            const auto word = [&](std::size_t n) { return be32(r.bytes + 4 * n); };
+            // The tail's test, right after the pointer's reload and the call.
+            if (word(k + 2) != 0x80030010u || !is_call(word(k)) || word(k + 1) != word(k - 1)) continue;
+            const std::uint32_t call = r.address + static_cast<std::uint32_t>(4 * k);
+            const std::uint32_t calc = function_start(text, call, 8);
+            std::uint32_t first = 0;
+            if (calc == 0 || !word_at(text, calc, first) || !is_stwu_r1(first)) continue;
+            if (!calc_returns_select(text, calc, kButtonAt172) && !calc_returns_select(text, calc, kButtonAt176))
+                continue;
+            found.calc = calc;
+            ++matches;
+        }
+    }
+    if (matches != 1) return HbmFunctions{};
+    found.calc_selects = true;
+    return found;
 }
 
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
@@ -1156,6 +1193,7 @@ HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::v
             ++banners;
         }
     }
+    if (banners == 0) return find_hbm_without_banner(text);
     if (banners != 1) return HbmFunctions{};
     // 2. The word pointing at it (__HBMVersion), outside the code.
     std::uint32_t pointer = 0;
