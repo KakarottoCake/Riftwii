@@ -692,6 +692,13 @@ void test_lost_connection_reconnects() {
     expect(ResolveServer("before.example", 80, found, error) && asked.size() == 1,
            "A name from the lost connection was not asked again");
 
+    // A look-up made beside open sockets (a netplay room's, for the meeting
+    // server) never closes them: the home network can still be up.
+    answering.clear();
+    cleanup_calls.clear();
+    expect(!ResolveServer("room.example", 0, found, error, true), "A name was found with no server answering");
+    expect(cleanup_calls.empty() && !NetFailed(), "A room's failed look-up closed the network under the room");
+
     // A network that never let the public servers answer is not judged by
     // them: a failed lookup there leaves the network up.
     answering.clear();

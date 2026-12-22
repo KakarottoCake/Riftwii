@@ -798,8 +798,10 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     error = "cannot find the address of " + address;
     // None of the public servers answered (or they were skipped): if they
     // did earlier on this connection, the connection may be gone. They are
-    // asked once more unless every one of them was just asked.
-    if (public_lookup == PublicLookup::NoAnswer) check_connection(public_all_silent);
+    // asked once more unless every one of them was just asked. Not for a
+    // plugin's look-up: its room's sockets are open, and the home network
+    // they use can be up without the internet.
+    if (public_lookup == PublicLookup::NoAnswer && !can_stop) check_connection(public_all_silent);
     return false;
 }
 

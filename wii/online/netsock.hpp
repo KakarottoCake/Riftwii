@@ -83,6 +83,7 @@ bool ParseServerFolder(const std::string& name, NetServer& out);
 // kept for ten minutes, until a connection to one fails.
 // `can_stop`: for a cancellable job that must end soon after it is told to.
 // IOS's own look-up can't be stopped, so the router is asked directly.
+// It also never closes the network when no server answers.
 bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error,
                    bool can_stop = false);
 // RiiFS servers on the local network that answer a broadcast ping on
