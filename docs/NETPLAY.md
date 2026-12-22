@@ -35,6 +35,7 @@ copies no replay tool's or emulator's source.
    clock. That is why it survives slowdowns and skipped frames. Our gates
    are at the game's controller read or video wait. An "update" is one
    time the game asked, not one sixtieth of a second.
+   Excite Truck broke this rule through us: after an update made by its clock reads, its next controller read was another update only when a TV refresh had passed, so a slow frame gave one console an update more and the trucks drifted apart. That read now always belongs to the update before it (`wnet_read_same_update`).
 
 2. **Every source of real time has to be shared.** A replay fixes the
    clock and the start-up state, not only the buttons. Anything a game can
