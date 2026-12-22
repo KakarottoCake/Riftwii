@@ -177,6 +177,9 @@ struct Exchange {
     // exchange as before signing was added, and the Wii spends no time on
     // CMACs (a READ's reply is up to 32 KiB here, 64 KiB in the game).
     bool signing = false;
+    // A login of this connection signed. Unlike `signing`, kept through
+    // disconnect, whatever ended the connection.
+    bool signed_session = false;
     // A guest or anonymous login to a server that requires signing: there
     // is no key to sign with. Samba lets such a session on unsigned, so it
     // goes on; a refusal later in the connection is put down to signing.
@@ -501,6 +504,7 @@ struct Exchange {
             signing_key = smb30_signing_key(session_key.data());
             have_signing_key = true;
             signing = server_requires_signing;
+            if (signing) signed_session = true;
         }
         if (last_status == kStatusPending) return true;  // Interim replies are never signed.
         if (is_signed && have_signing_key) {
@@ -620,6 +624,7 @@ bool Client::connect(const Address& address, std::string& error) {
     // The last attempt's signing failure is for that attempt only: clear
     // it before anything here can fail, settings included.
     state_->exchange.signing_failure = SigningFailure::None;
+    state_->exchange.signed_session = false;
     // Address is public for the launch side. Validate even callers that did
     // not obtain it from parse_address; do not round-trip through a log URL.
     // The host must come back from the parser unchanged ("server/extra"
@@ -755,6 +760,10 @@ bool Client::connect(const Address& address, std::string& error) {
 
 bool Client::signing_active() const {
     return state_ && state_->exchange.signing;
+}
+
+bool Client::signed_session() const {
+    return state_ && state_->exchange.signed_session;
 }
 
 bool Client::signing_failed() const {

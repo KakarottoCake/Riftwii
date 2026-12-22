@@ -149,7 +149,7 @@ std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
 // And whether a share session of this Play signed: the game must not then
 // be read over an unsigned one, after the reload or when another cIOS slot
-// is tried (#751). Only a new Play clears it (begin_image_play).
+// is tried (#751). Only a new Play clears it (open_share_game).
 bool g_play_signed = false;
 std::string signing_lost_error() {
     return std::string("RVZ: ") +
@@ -175,16 +175,14 @@ public:
             return false;
         }
         netshare::Entry entry;
-        if (!client_->connect(game_.share, error)) {
-            // A login that failed over its signing is no reason for the
-            // next one to go without.
-            if (client_->signing_failed()) signed_once_ = true;
-            return false;
-        }
+        const bool connected = client_->connect(game_.share, error);
         // Kept across reconnect: the group table and header were read over a
         // signed session, so the game's must be too (#751 review). Noted
-        // before the first read, which may be the one that fails.
-        if (client_->signing_active()) signed_once_ = true;
+        // whether or not the connection came up: one that signed and then
+        // failed, or failed over its signing, is no reason for the next one
+        // to go without.
+        if (client_->signed_session() || client_->signing_failed()) signed_once_ = true;
+        if (!connected) return false;
         if (!client_->stat(game_.path, entry, error)) return false;
         size_ = entry.size;
         entry_ = entry;
@@ -2660,6 +2658,8 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
 
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
     out = ImageGame{};
+    // Every Play of a share's game starts here, before its first connection.
+    g_play_signed = false;
     if (!open_share_rvz_reads(share_game, error)) return false;
     const RvzHead head = g_rvz->head();
     const std::uint64_t file_bytes = g_rvz_file->size();
@@ -3782,8 +3782,6 @@ bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_
          static_cast<unsigned long long>(first_sector));
     return true;
 }
-
-void begin_image_play() { g_play_signed = false; }
 
 bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, std::size_t& storage_bytes,
                          const char* log_path, std::string& error, bool block_ios_reload) {

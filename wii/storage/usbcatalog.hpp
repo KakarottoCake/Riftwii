@@ -241,6 +241,8 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
 bool serve_disc_from_rvz(const std::string& sd_path, std::string& error);
 // A Wii RVZ on a network share as an image game: connects, reads its
 // headers and what check_rvz says, as a scan does for one on a drive.
+// The first step of a Play from a share, so what an earlier Play needed of
+// its connections (signing, #751) is forgotten here and nowhere later.
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error);
 // Just before the game starts: closes the loader's own connection to the
 // share of an RVZ read over the network (the runtime keeps its own), which
@@ -367,10 +369,6 @@ int wii_u_adapter_slot(std::string* why = nullptr);
 // that reads a USB keyboard starts on another slot first, so never.
 bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 
-// A new Play of an image starts, before its first activate_image_game: what
-// an earlier one needed of its network share (a signed session) is forgotten.
-// Not between the cIOS slots one Play tries, which must keep it.
-void begin_image_play();
 // The transition after the GUI has stopped. It leaves d2x owning the selected
 // image device and remounts SD, so XML and redirect files remain available. `storage` is
 // caller-owned memory that must outlive d2x configuration and the game boot.

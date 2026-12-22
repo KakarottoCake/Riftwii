@@ -140,7 +140,9 @@ enum class Refresh { Written, Kept, Failed };
 
 // How long a refresh that kept the files as they are holds the next ones
 // back: not a card read on every take, but the card may be readable again
-// (or put back) while the program runs, so not for good either.
+// (or put back) while the program runs, so not for good either. A refresh
+// that Failed holds nothing back: the next take tries again, as the seed on
+// the card should not stay the one already used.
 class KeptPause {
 public:
     static constexpr std::uint64_t kMilliseconds = 60 * 1000;

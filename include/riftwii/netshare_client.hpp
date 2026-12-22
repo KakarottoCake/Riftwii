@@ -103,6 +103,9 @@ public:
     // Whether this connection signs its requests (SMB signing, #715): the
     // loader's session, which a launch must not hand over unsigned.
     bool signing_active() const;
+    // Whether the last connect's login signed, also when that connection
+    // has failed or been closed since (a share the server then denied, say).
+    bool signed_session() const;
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this
