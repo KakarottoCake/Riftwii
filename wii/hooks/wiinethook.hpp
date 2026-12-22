@@ -192,4 +192,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
 
 bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why);
 
+// Marks the Wii Motion Plus safety video as seen in a loaded game section.
+unsigned patch_wiinet_motion_plus_video_seen(std::uint8_t* bytes, std::size_t size);
+
+// Save/Mii bundle helpers served by the wiinet plugin (riftwii/netplaysave.hpp).
+std::vector<std::uint8_t> wiinet_empty_save();
+std::vector<std::uint8_t> wiinet_shared_join(const std::vector<std::uint8_t>& miis,
+                                             const std::vector<std::uint8_t>& save);
+bool wiinet_shared_split(const std::uint8_t* bundle, std::size_t size,
+                         const std::uint8_t*& miis, std::size_t& miis_size,
+                         const std::uint8_t*& save, std::size_t& save_size);
+
+// Unloads the wiinet plugin when it is loaded, returning its MEM2 arena.
+void release_wiinet_plugin(const char* why);
+
 }  // namespace riftwii::wii

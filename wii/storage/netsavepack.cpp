@@ -251,13 +251,6 @@ bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std
     return true;
 }
 
-std::string NetplaySaveFolder(const std::string& game_id) {
-    if (game_id.size() != 6) return std::string();
-    for (const char c : game_id)
-        if (!std::isalnum(static_cast<unsigned char>(c))) return std::string();
-    return "sd:/riftwii/netplay/save/" + game_id;
-}
-
 namespace {
 
 // The bundle's folders and files into `data_dir`, which is there. In a
@@ -405,15 +398,6 @@ bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::st
     logf("Netplay save: copied %u file(s) of the Wii's save (fingerprint %08x) into %s\n", files,
          static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;
-}
-
-bool DeleteNetplaySave(const std::string& folder) {
-    // Only a game's own folder (six letters and digits): never "." or "..".
-    if (folder.size() <= 25 || folder != NetplaySaveFolder(folder.substr(25))) return false;
-    remove_tree(folder);
-    // Gone only when the card says so: a card that can't be read isn't.
-    struct stat st;
-    return stat(folder.c_str(), &st) != 0 && errno == ENOENT;
 }
 
 }  // namespace riftwii::wii

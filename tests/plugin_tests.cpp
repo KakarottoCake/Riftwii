@@ -6,6 +6,7 @@
 // order (plugins before the DOL); and a file written by
 // tools/make_plugin.py read back by the C++ reader.
 #include "../plugins/common/rwptrack.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/plugin_api.h"
 #include "riftwii/plugin_mp3.h"
 #include "riftwii/pluginfile.hpp"
@@ -984,10 +985,61 @@ static void TestPortClaims() {
     EXPECT_FALSE(claims.socket_opened(99, 53792));
 }
 
+static void TestPluginArenaAvoidance() {
+    // No plugin loaded: ranges pass through unchanged.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x933D0000u, 0x10000u, 0u, 0u), 0x933D0000u);
+    std::uint32_t top_end = 0x933E0000u;
+    std::uint32_t floor = 0x92000000u;
+    riftwii::plugin_arena_top_bounds(top_end, floor, 0x91040000u, 0u, 0u);
+    EXPECT_EQ(top_end, 0x933E0000u);
+    EXPECT_EQ(floor, 0x92000000u);
+
+    // Plugin sits at [0x93380000, 0x933E0000) (the top 384 KiB of libogc's
+    // arena 2 on both Wii and Dolphin).
+    const std::uint32_t plugin_lo = 0x93380000u;
+    const std::uint32_t plugin_hi = 0x933E0000u;
+    const std::uint32_t loader_live_hi = 0x91040000u;
+
+    // Dolphin: 0x80003128 is 0x935E0000, leaving 2 MiB above the plugin.
+    // A small staged buffer fits strictly above plugin_hi: ceiling stays put.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x935E0000u, 0x20000u, plugin_lo, plugin_hi), 0x935E0000u);
+    // A buffer that would cross plugin_hi drops its ceiling to plugin_lo.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x935E0000u, 0x220000u, plugin_lo, plugin_hi), plugin_lo);
+    // Real Wii: top_end == plugin_hi, so any placement drops ceiling to plugin_lo.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x933E0000u, 0x10000u, plugin_lo, plugin_hi), plugin_lo);
+    // Already strictly below plugin_lo: ceiling stays put.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x93300000u, 0x80000u, plugin_lo, plugin_hi), 0x93300000u);
+
+    // Top-of-MEM2 extra hooks (plan_game_extras):
+    // Dolphin (top_end > plugin_hi): keeps top_end and raises floor to plugin_hi.
+    top_end = 0x935C0000u;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, 0x935C0000u);
+    EXPECT_EQ(floor, plugin_hi);
+
+    // Real Wii (top_end == plugin_hi): caps top_end to plugin_lo and uses
+    // loader_live_hi as the floor instead of SYS_GetArena2Hi() (== plugin_lo).
+    top_end = plugin_hi;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, plugin_lo);
+    EXPECT_EQ(floor, loader_live_hi);
+
+    // Resident already dropped below plugin_lo (top_end < plugin_lo): keeps
+    // top_end below plugin_lo and switches floor to loader_live_hi.
+    top_end = 0x93300000u;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, 0x93300000u);
+    EXPECT_EQ(floor, loader_live_hi);
+}
+
 int main(int argc, char** argv) {
     TestRunningDolPath();
     TestMp3PluginInterface();
     TestPortClaims();
+    TestPluginArenaAvoidance();
     TestSha256();
     TestGoodHeader();
     TestDamagedHeaders();

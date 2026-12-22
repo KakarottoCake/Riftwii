@@ -256,6 +256,7 @@ jobs:
             --plugin build-plugins/ctgpr.rwp \
             --plugin build-plugins/pads.rwp \
             --plugin build-plugins/netplay.rwp \
+            --plugin build-plugins/wiinet.rwp \
             --plugin build-plugins/appstore.rwp \
             --plugin build-plugins/mp3.rwp \
             $baseline --json-out size-report.json > size-report.md

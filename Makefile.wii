@@ -70,6 +70,10 @@ EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppac
 # (Makefile.plugin's appstore_SRC, docs/APPSTORE.md), loaded only while the
 # store is open. The host tests still build them (CMakeLists.txt).
 EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp src/net/netlobby.cpp src/net/netplayconfig.cpp
+# Only the Wii netplay launch needs these. Host tests still compile them directly.
+EXCLUDES	+=	wii/hooks/wiinethook.cpp wii/storage/netsavepack.cpp wii/storage/netmiis.cpp \
+				src/patching/wiinetsearch.cpp src/patching/motionplus.cpp \
+				src/net/wiinetconfig.cpp src/net/netplaysave.cpp runtime/rtwnet.c
 # The USB controller layouts' text is the host build's only: the Wii keeps
 # it in the start-up stash (builtinpads.zst below,
 # wii/controllers/builtinpadstash.cpp).

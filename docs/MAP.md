@@ -76,7 +76,7 @@ headers, generated data and assets with the code that uses them.
 | The Wii Remote log, the Bluetooth trace and the Wii U Pro Controller translator | `runtime/wlog/`, `runtime/rtwlog.h`, `runtime/rtpro.c`, `wii/hooks/wpadhook.cpp`, `src/patching/wpadlog.cpp`, `docs/BLUETOOTH.md` |
 | RiftWii's own crash screen | `wii/core/crash.cpp` |
 | Online play (Wiimmfi, WiiLink WFC) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `vendor-wwfc/` |
-| Netplay: one game on several Wiis, only the players' input sent (test builds; [NETPLAY.md, "Design rules"](NETPLAY.md#design-rules-gamecube-and-wii)) | GameCube: the `gcnet` plugin (built from `plugins/gamecube/` with `-DGC_NETPLAY=1`), `runtime/gc/gc_netplay.c`, `gc_net_advance` in `runtime/gc/gc_rt.c`, `src/patching/gcnetsearch.cpp`, the netplay hooks in `plugins/gamecube/gcnative.cpp`, [NETPLAY.md](NETPLAY.md); Wii: `runtime/rtwnet.c`, `runtime/wiinet/`, `wii/hooks/wiinethook.cpp`, `src/net/wiinetconfig.cpp`, `src/patching/wiinetsearch.cpp`, `src/patching/motionplus.cpp`, `tests/wiinetplay_tests.cpp`, `tests/motionplus_tests.cpp`, [WIINETPLAY.md](WIINETPLAY.md); both: the mod pack check before the setup finishes, `src/net/netplaypacks.cpp` (`tests/netplaypacks_tests.cpp`) and `wii/launch/netplaylist.cpp`; the rooms (a game's Netplay button): the `netplay` plugin in `plugins/netplay/`, `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp`, `wii/launch/netplayarm.cpp`, [PLUGINS.md](PLUGINS.md) |
+| Netplay: one game on several Wiis, only the players' input sent (test builds; [NETPLAY.md, "Design rules"](NETPLAY.md#design-rules-gamecube-and-wii)) | GameCube: the `gcnet` plugin (built from `plugins/gamecube/` with `-DGC_NETPLAY=1`), `runtime/gc/gc_netplay.c`, `gc_net_advance` in `runtime/gc/gc_rt.c`, `src/patching/gcnetsearch.cpp`, the netplay hooks in `plugins/gamecube/gcnative.cpp`, [NETPLAY.md](NETPLAY.md); Wii: the `wiinet` plugin (`plugins/wiinet/wiinetentry.cpp`, linking `wii/hooks/wiinethook.cpp`, `wii/storage/netsavepack.cpp`, `wii/storage/netmiis.cpp`, `src/net/wiinetconfig.cpp`, `src/net/netplaysave.cpp`, `src/patching/wiinetsearch.cpp`, `src/patching/motionplus.cpp`, `runtime/rtwnet.c`) with its DOL shim `wii/hooks/wiinetplugin.cpp` and `wii/storage/netsavedel.cpp`, in-game blob `runtime/wiinet/`, `tests/wiinetplay_tests.cpp`, `tests/motionplus_tests.cpp`, [WIINETPLAY.md](WIINETPLAY.md); both: the mod pack check before the setup finishes, `src/net/netplaypacks.cpp` (`tests/netplaypacks_tests.cpp`) and `wii/launch/netplaylist.cpp`; the rooms (a game's Netplay button): the `netplay` plugin in `plugins/netplay/`, `src/net/netlobby.cpp`, `src/net/netplayconfig.cpp`, `wii/launch/netplayarm.cpp`, [PLUGINS.md](PLUGINS.md) |
 | Video mode, borders, deflicker | `src/patching/videopatch.cpp` |
 | Game language | `src/patching/gamelang.cpp` |
 | Fixes for particular games, automatic cIOS choice (from USB Loader GX) | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc` (`tools/gx_kirby_table.py`), the GX lines in `wii/launch/boot.cpp`, `image_cios_order` in `wii/storage/usbcatalog.cpp` |
@@ -106,7 +106,7 @@ headers, generated data and assets with the code that uses them.
 | `Makefile.wii` | The Wii app (`riftwii.dol`); builds the runtime blobs and BearSSL first and embeds them |
 | `Makefile.runtime` | The in-game blobs (resident runtime, RVZ runtime, adapter, screenshot, crash and virtual SD card), each checked position independent |
 | `Makefile.plugin` | The plugins (`plugins/<name>/`), run by `Makefile.wii` with the DOL's version and build stamp; each linked at two bases and checked relocatable |
-| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `selftest/` (stage (a)'s test plugin, loaded only by the test switch), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads) |
+| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `selftest/` (stage (a)'s test plugin, loaded only by the test switch), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
@@ -248,6 +248,8 @@ The build compiles every folder into one, so no two files share a name.
 | `vsdhook.cpp` | Finding `sd.raw` for a launch and installing the virtual SD card blob |
 | `vsdimage.cpp` | `sd.raw` as the menu's read-only `vsd:` drive |
 | `wpadsettings.cpp` | Whether a launch carries the Wii Remote log and the Pro Controller translator (`wpad_log`, `pro_controller`, a Pro seen in the menu) |
+| `wiinetplugin.cpp` | DOL-side shim for the `wiinet` plugin (Wii netplay config, session, save/Mii transfer and hook install) |
+| `wiinethook.cpp` | Wii netplay session setup and hook installation, compiled into the `wiinet` plugin |
 
 ### `wii/controllers/`: the GameCube adapter, USB keyboards, mice and pen tablets in the menu, and the Wii Remote queues
 
@@ -290,6 +292,7 @@ The build compiles every folder into one, so no two files share a name.
 | `externalcard.cpp` | GameCube memory card images listed from a folder for import, and the path of a game's card from another source (`ListImportCards`, `ExternalCardPath`) |
 | `gamefiles.cpp` | Manage game > Delete: the game's image files and RiftWii's own files for it, planned first, partial failures listed |
 | `wadfolder.cpp` | `.wad` files found on the SD card and USB drive and prepared as Home tiles, rechecked before the IOS reload |
+| `netsavedel.cpp` | Netplay save folder lookup and deletion kept in the DOL for Home's keep/delete prompt (`netsavepack.cpp` and `netmiis.cpp` live in the `wiinet` plugin) |
 
 ### `wii/online/`: network, downloads, https, problem reports, RiiTag
 

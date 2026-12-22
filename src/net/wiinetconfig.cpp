@@ -4,35 +4,80 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
-#include <cstdio>
-#include <cstdlib>
+#include <cstdint>
 
 #include "rtwnet.h"
 
 namespace riftwii {
 namespace {
 
+// A whole number from 0 to `limit`, decimal digits only; false leaves `out` alone.
+bool parse_number(const std::string& text, std::uint32_t limit, std::uint32_t& out) {
+    if (text.empty()) return false;
+    std::uint64_t number = 0;
+    for (const char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        number = number * 10u + static_cast<std::uint64_t>(ch - '0');
+        if (number > limit) return false;
+    }
+    out = static_cast<std::uint32_t>(number);
+    return true;
+}
+
+// Unsigned decimal prefix (stops at first non-digit), matching strtoul(..., 10).
+bool parse_bool_flag(const std::string& text) {
+    std::size_t at = 0;
+    while (at < text.size() && (text[at] == ' ' || (text[at] >= '\t' && text[at] <= '\r'))) ++at;
+    if (at < text.size() && (text[at] == '+' || text[at] == '-')) ++at;
+    bool nonzero = false;
+    while (at < text.size() && text[at] >= '0' && text[at] <= '9') {
+        if (text[at] != '0') nonzero = true;
+        ++at;
+    }
+    return nonzero;
+}
+
+// Hexadecimal word with optional 0x prefix, matching strtoul(..., 16).
+std::uint32_t parse_hex_u32(const std::string& text) {
+    std::size_t at = 0;
+    while (at < text.size() && (text[at] == ' ' || (text[at] >= '\t' && text[at] <= '\r'))) ++at;
+    if (at + 1 < text.size() && text[at] == '0' && (text[at + 1] == 'x' || text[at + 1] == 'X')) at += 2;
+    std::uint64_t value = 0;
+    for (; at < text.size(); ++at) {
+        const char ch = text[at];
+        unsigned digit = 0;
+        if (ch >= '0' && ch <= '9') digit = static_cast<unsigned>(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') digit = static_cast<unsigned>(ch - 'a' + 10);
+        else if (ch >= 'A' && ch <= 'F') digit = static_cast<unsigned>(ch - 'A' + 10);
+        else break;
+        value = (value << 4) | digit;
+        if (value > 0xFFFFFFFFull) value = 0xFFFFFFFFull;
+    }
+    return static_cast<std::uint32_t>(value);
+}
+
 bool parse_ipv4(const std::string& text, std::uint32_t& out_ip, std::uint16_t& out_port, bool has_default_port) {
     std::string host = text;
     const std::size_t colon = text.find(':');
     if (colon != std::string::npos) {
         host = text.substr(0, colon);
-        const char* ps = text.c_str() + colon + 1;
-        char* end = nullptr;
-        const unsigned long pv = std::strtoul(ps, &end, 10);
-        if (end == ps || *end != '\0' || pv == 0 || pv > 65535ul) return false;
+        std::uint32_t pv = 0;
+        if (!parse_number(text.substr(colon + 1), 65535u, pv) || pv == 0) return false;
         out_port = static_cast<std::uint16_t>(pv);
     } else if (!has_default_port) {
         return false;
     }
-    unsigned a = 0, b = 0, c = 0, d = 0;
-    char extra = '\0';
-    if (std::sscanf(host.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 || a > 255 || b > 255 || c > 255 ||
-        d > 255) {
-        return false;
+    std::uint32_t octets[4] = {};
+    std::size_t at = 0;
+    for (unsigned part = 0; part < 4; ++part) {
+        const std::size_t dot = host.find('.', at);
+        if (part < 3 && dot == std::string::npos) return false;
+        if (part == 3 && dot != std::string::npos) return false;
+        const std::string piece = part < 3 ? host.substr(at, dot - at) : host.substr(at);
+        if (!parse_number(piece, 255u, octets[part])) return false;
+        at = dot + 1;
     }
-    out_ip = (a << 24) | (b << 16) | (c << 8) | d;
+    out_ip = (octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3];
     return true;
 }
 
@@ -54,16 +99,6 @@ std::string next_word(const std::string& line, std::size_t& at) {
     if (end == std::string::npos) end = line.size();
     at = end;
     return line.substr(start, end - start);
-}
-
-// A whole number from 0 to `limit`, digits only; false leaves `out` alone.
-bool parse_number(const std::string& text, std::uint32_t limit, std::uint32_t& out) {
-    if (text.empty() || text.find_first_not_of("0123456789") != std::string::npos) return false;
-    errno = 0;
-    const unsigned long number = std::strtoul(text.c_str(), nullptr, 10);
-    if (errno == ERANGE || number > limit) return false;
-    out = static_cast<std::uint32_t>(number);
-    return true;
 }
 
 }  // namespace
@@ -113,8 +148,8 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 out.local_port = (out.role == WNET_ROLE_HOST) ? 53800 : (out.role == WNET_ROLE_WATCH ? 53802 : 53801);
             if (!peer_port_set) out.peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
         } else if (key == "port") {
-            const unsigned long port = std::strtoul(val.c_str(), nullptr, 10);
-            if (!port || port > 65535 || val.find_first_not_of("0123456789") != std::string::npos) {
+            std::uint32_t port = 0;
+            if (!parse_number(val, 65535u, port) || port == 0) {
                 error = "sd:/riftwii/netplay.txt: invalid local port";
                 return false;
             }
@@ -142,8 +177,8 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             const bool timing = key == "delay" || key == "slack";
             const unsigned limit = timing ? WNET_MAX_DELAY
                                           : (key == "start" ? WNET_MAX_SEATS - 1u : WNET_MAX_SEATS);
-            const unsigned long number = std::strtoul(val.c_str(), nullptr, 10);
-            if (val.find_first_not_of("0123456789") != std::string::npos || number > limit) {
+            std::uint32_t number = 0;
+            if (!parse_number(val, limit, number)) {
                 error = "sd:/riftwii/netplay.txt: invalid value for " + key;
                 return false;
             }
@@ -189,11 +224,11 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             }
             out.max_batch = static_cast<std::uint8_t>(batch);
         } else if (key == "low_bw") {
-            out.low_bw = std::strtoul(val.c_str(), nullptr, 10) != 0;
+            out.low_bw = parse_bool_flag(val);
         } else if (key == "clock") {
-            out.clock_sync = std::strtoul(val.c_str(), nullptr, 10) != 0;
+            out.clock_sync = parse_bool_flag(val);
         } else if (key == "di_hold") {
-            out.di_hold = std::strtoul(val.c_str(), nullptr, 10) != 0;
+            out.di_hold = parse_bool_flag(val);
         } else if (key == "fault") {
             // A test switch: a bad value must stop the run, or it passes
             // without the fault it was meant to have. It takes two numbers;
@@ -212,10 +247,10 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             out.fault_type = first;
             out.fault_frame = second;
         } else if (key == "rng") {
-            out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
+            out.rng_addrs[0] = parse_hex_u32(val);
             for (int r = 1; r < 4; ++r) {
                 const std::string extra = next_word(line, word_at);
-                if (!extra.empty()) out.rng_addrs[r] = static_cast<std::uint32_t>(std::strtoul(extra.c_str(), nullptr, 16));
+                if (!extra.empty()) out.rng_addrs[r] = parse_hex_u32(extra);
             }
         }
     }

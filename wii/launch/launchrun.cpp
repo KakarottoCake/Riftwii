@@ -68,18 +68,20 @@ struct NetplaySaveUse {
 
 // Reading the file uses up the room's arm (netplayarm.hpp), so it is armed
 // again for boot_game's own read; a launch the room didn't arm is no netplay.
-static NetplaySaveUse NetplaySaves() {
-    NetplaySaveUse use;
-    if (!NetplayArmed()) return use;
+// Also loads the wiinet plugin early, while the SD card / USB drive is still
+// mounted and before any IOS reload; a missing or wrong-version plugin stops
+// the launch immediately with the loader's refusal text.
+static bool NetplaySaves(NetplaySaveUse& use, std::string& error) {
+    use = NetplaySaveUse{};
+    if (!NetplayArmed()) return true;
     WiinetConfig cfg;
-    std::string error;
-    const bool read = read_wiinet_config(cfg, error);
+    if (!read_wiinet_config(cfg, error)) return false;
     ArmNetplay();
-    if (read && cfg.enabled) {
+    if (cfg.enabled) {
         use.role = cfg.role;
         use.fresh = cfg.fresh_save;
     }
-    return use;
+    return true;
 }
 
 namespace {
@@ -259,9 +261,23 @@ void ClearIosReloadBlock(std::string& error) {
     error += "; restart the console before starting another game";
 }
 
+Session::~Session() {
+    release_wiinet_plugin("the Wii netplay launch ended");
+    TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
+    if (keep_reload_block) return;
+    std::string ignored;
+    ClearIosReloadBlock(ignored);
+}
+
 bool Session::ensure_probe(std::string& error) {
     if (probed) return true;
     ProgressStage(source.kind == LaunchSource::Kind::Disc ? "Reading the disc" : "Opening the game image", 3);
+    // Load the wiinet plugin first when netplay is armed, while the SD card
+    // and USB drive are still mounted and before any IOS reload. Wii netplay
+    // never uses the pads plugin (boot.cpp turns off adapter/stand-in/home),
+    // so skip pads when netplay is armed.
+    NetplaySaveUse netplay;
+    if (!NetplaySaves(netplay, error)) return false;
     // The pads plugin is read from where RiftWii runs (the USB drive or the
     // SD card, wii/core/plugins.cpp), so it is loaded before anything takes
     // that storage away: an image's activation and a disc's cIOS reload for
@@ -278,8 +294,8 @@ bool Session::ensure_probe(std::string& error) {
     const bool plugins_off_sd = plugin::Directory().rfind("sd:", 0) != 0;
     const bool storage_goes =
         source.kind != LaunchSource::Kind::Disc || (usb_packs && MenuCiosSlot() == 0) || plugins_off_sd;
-    if (storage_goes && !pads_plugin) pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
-    const NetplaySaveUse netplay = NetplaySaves();
+    if (storage_goes && !pads_plugin && !netplay.any())
+        pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
     if (source.kind != LaunchSource::Kind::Disc) {
         bool active = false;
         // Saves on the SD card kept by d2x (wii/storage/d2xsave.hpp): the

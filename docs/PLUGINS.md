@@ -742,6 +742,34 @@ acknowledgement) are `src/net/netlobby.cpp`, host-tested in
 | The host side | The network entries in `wii/core/plugins.cpp` |
 | Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it with the others |
 
+## The wiinet plugin
+
+Wii netplay's launch-only code (reading `netplay.txt`, opening the UDP
+session, transferring the shared save and Miis, finding the game's hooks
+and installing `runtime/wiinet/`) lives in the `wiinet` plugin
+(`plugins/wiinet/`), separate from the menu's `netplay` plugin. A launch
+without Wii netplay never loads it.
+
+| Piece | Where |
+| --- | --- |
+| The request | `wii/hooks/wiinetplugin.hpp`: `WiinetRequest` (C++ request checked by `size` and `layout`, as in `ctgpr` and `ctgpupd`) and `WiinetServices` (DOL callbacks for logging, UDP/UPnP, FAT/directory calls and NAND/ISFS) |
+| The DOL's side | `wii/hooks/wiinetplugin.cpp` (shim for `read_wiinet_config`, session setup, save/Mii transfer, hook planning/install and `release_wiinet_plugin`; keeps `NetplayFileUsable` check and `close_wiinet_session` in the DOL so non-netplay launches and failure cleanup never load the plugin) and `wii/storage/netsavedel.cpp` (`NetplaySaveFolder` and `DeleteNetplaySave` for Home's keep/delete prompt) |
+| The plugin | `plugins/wiinet/wiinetentry.cpp`, linking `wii/hooks/wiinethook.cpp`, `wii/storage/netsavepack.cpp`, `wii/storage/netmiis.cpp`, `src/patching/wiinetsearch.cpp`, `src/patching/motionplus.cpp`, `src/net/wiinetconfig.cpp`, `src/net/netplaysave.cpp`, `runtime/rtwnet.c` and its own copies of shared helpers (`Makefile.plugin`'s `wiinet_SRC`) |
+| Out of the DOL | `Makefile.wii`: those eight launch-only sources in `EXCLUDES` |
+| Updates | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it with the others; CI tracks `wiinet.rwp` |
+
+**Arena lifetime.** `Session::ensure_probe()` loads `wiinet` early (via
+`read_wiinet_config`, while SD/USB are mounted and before any IOS reload)
+so a missing or mismatched plugin stops the launch immediately with the
+loader's refusal sentence. While `wiinet` is loaded, `PadsPluginForLaunch`
+is skipped (netplay already disables the pad hook) and `boot.cpp`,
+`resident.cpp` and `vsdhook.cpp` keep staged MEM2 data, top-of-MEM2 hooks
+and `<memory>` patches clear of `[plugin_lo, plugin_hi)`
+(`avoid_plugin_arena`, `plugin_arena_top_bounds` in `blobstate.hpp`).
+Right after `confirm_wiinet_policy`, `release_wiinet_plugin` calls
+`plugin::ShutdownAll`, returning the arena before WFC patching,
+`SYS_ResetSystem` and resident copy-down.
+
 ## 1. Goals and non-goals
 
 Goals:

@@ -283,6 +283,19 @@ void test_setup_config() {
     assert(!parse("role guest\nlocal 1\npeer 1.1.1.1\npeer 1.1.1.2\n"));
     assert(!parse("role guest\nlocal 1\nstart 4\nplayers 4\n"));
     assert(!parse("role guest\nlocal 2\nstart 2\nplayers 3\n"));
+    // Hand-written hex, flag, and IPv4 parsers (no sscanf/strtoul in plugin).
+    assert(parse("role host\nlocal 1\nrng 0x80123456 80abcdef\nclock 0\ndi_hold 0\nlow_bw 0\n"));
+    assert(config.rng_addrs[0] == 0x80123456u && config.rng_addrs[1] == 0x80ABCDEFu);
+    assert(config.rng_addrs[2] == 0u && config.rng_addrs[3] == 0u);
+    assert(!config.clock_sync && !config.di_hold && !config.low_bw);
+    assert(parse("role host\nlocal 1\nrng FFFFFFFF\nclock 1\ndi_hold 1\nlow_bw 1\n"));
+    assert(config.rng_addrs[0] == 0xFFFFFFFFu && config.clock_sync && config.di_hold && config.low_bw);
+    assert(!parse("role host\nlocal 1\npeer 256.0.0.1:53801\n"));
+    assert(!parse("role host\nlocal 1\npeer 192.168.1:53801\n"));
+    assert(!parse("role host\nlocal 1\npeer 192.168.1.1x:53801\n"));
+    assert(!parse("role host\nlocal 1\npeer 192.168.1.1.2\n"));
+    assert(!parse("role host\nlocal 1\npeer 192.168.1.1:0\n"));
+    assert(!parse("role host\nlocal 1\npeer 192.168.1.1:65536\n"));
 }
 
 uint32_t float_bits(float v) {

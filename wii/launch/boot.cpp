@@ -43,6 +43,7 @@
 #include "menuios.hpp"
 #include "menumusic.hpp"
 #include "log.hpp"
+#include "plugins.hpp"
 #include "disclight.hpp"
 #include "memlimits.hpp"
 #include "mem1tail.h"
@@ -820,7 +821,7 @@ void apply_shared_miis(const std::vector<MemoryRegion>& loaded) {
 void apply_motion_plus_video_seen(const std::vector<MemoryRegion>& loaded) {
     for (const MemoryRegion& r : loaded) {
         std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
-        if (patch_motion_plus_video_seen(bytes, r.length) == 0) continue;
+        if (patch_wiinet_motion_plus_video_seen(bytes, r.length) == 0) continue;
         DCFlushRange(bytes, r.length);
         ICInvalidateRange(bytes, r.length);
         logf("Wii netplay: the game takes the Motion Plus video as seen on every console\n");
@@ -2028,6 +2029,11 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     // and copied down at the handover too: MEM2-top blobs stay below both,
     // wherever they go (CodeRabbit on #670).
     std::uint32_t mem2_top_end = blob_top_limit(read32(0x80003128), resident_stage, ctx.vsd_stage, ctx.arena2_hi);
+    std::uint32_t mem2_top_floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+        const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+        plugin_arena_top_bounds(mem2_top_end, mem2_top_floor, loader_live_hi, plugin_lo, plugin_hi);
+    }
     // Reserve each state below the preceding one, above the loader and the
     // game's private MEM2. Failed plans leave the previous limit intact.
     const auto reserve_top = [&](bool active, std::uint32_t end) {
@@ -2041,7 +2047,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         placement.state_top_floor = ctx.state_top_floor;
         placement.mem1_veneer = veneer;
         if (veneer != 0 || ctx.state_top_floor != 0) placement.arena2_hi = mem2_top_end;
-        placement.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+        placement.loader_mem2_hi = mem2_top_floor;
         return placement;
     };
     // The GameCube adapter: below the runtime, or on its own.
@@ -3918,12 +3924,17 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             if (clears_mem1_top || code_build) ro.mem1_veneers = kCodeVeneers;
             ro.mem2_top = true;
             if (keeps_mem2_bottom) {
-                ro.mem2_floor = std::max(kGameMem2BottomEnd,
-                                         reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
+                std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+                if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+                    const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+                    floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
+                }
+                ro.mem2_floor = std::max(kGameMem2BottomEnd, floor);
             }
         } else if (runtime_jumps_at_arena_top) {
             ro.veneers_at_arena_top = true;
         }
+        plugin::ArenaRange(ro.plugin_arena_lo, ro.plugin_arena_hi);
         resident_low_veneers = ro.mem1_veneers == kCodeVeneers;
         if (!install_resident(dol, ro, resident, error, confirm_file_device)) return false;
         if (keeps_mem2_bottom && resident.new_arena2_hi != 0) {
@@ -4112,8 +4123,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
     if (keeps_mem2_bottom) {
-        extras_context.state_top_floor = std::max(kGameMem2BottomEnd,
-                                                  reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
+        std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+            const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+            floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
+        }
+        extras_context.state_top_floor = std::max(kGameMem2BottomEnd, floor);
     }
     extras_context.runs_no_mem2_code = runs_no_mem2_code;
     extras_context.pad_place = pad_place;
@@ -4331,6 +4346,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         for (const auto& piece : mem::HeapPieces()) {
             if (piece.second > piece.first) exclusions.push_back(MemoryRegion{piece.first, piece.second - piece.first});
         }
+        // Keep pack memory patches out of an active launch plugin (wiinet).
+        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+            exclusions.push_back(MemoryRegion{plugin_lo, plugin_hi - plugin_lo});
+        }
         if (vsd.active) {
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
@@ -4527,6 +4546,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  host.aspect == kNetSettingUnset ? "TV shape" : host.aspect == 1 ? "16:9" : "4:3");
         }
         if (!confirm_wiinet_policy(wiinet, policy, error)) return false;
+        // Every call into the wiinet plugin is done; give its MEM2 arena back
+        // before WFC, libogc shutdown and the handover copy-down.
+        release_wiinet_plugin("Wii netplay is installed");
     }
     if (!options.ctgpr) {
         apply_debug_crash(dol);
@@ -5664,7 +5686,7 @@ static bool use_shared_miis(const std::uint8_t* list, std::size_t size, std::str
 static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8_t>& save, HostSaveNote note,
                              std::string& error) {
     const std::vector<std::uint8_t> miis = ReadOwnMiis();
-    const std::vector<std::uint8_t> bundle = net_shared_join(miis, save);
+    const std::vector<std::uint8_t> bundle = wiinet_shared_join(miis, save);
     if (bundle.empty()) {
         error = "Netplay: there's no room in memory to send the save.";
         return false;
@@ -5674,14 +5696,17 @@ static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8
 
 // A pack that keeps its own save still needs the shared Miis.
 static bool share_miis_only(WiinetSession& wiinet, bool host, std::string& error) {
-    NetSaveWriter none;
-    const std::vector<std::uint8_t> save = none.finish();
+    const std::vector<std::uint8_t> save = wiinet_empty_save();
     if (host) return send_host_shared(wiinet, save, HostSaveNote::Fresh, error);
     std::vector<std::uint8_t> bundle;
-    if (!receive_wiinet_save(wiinet, net_shared_join(ReadSharedMiis(), save), bundle, error)) return false;
-    NetShared shared;
-    net_shared_split(bundle.data(), bundle.size(), shared);
-    return use_shared_miis(shared.miis, shared.miis_size, error);
+    if (!receive_wiinet_save(wiinet, wiinet_shared_join(ReadSharedMiis(), save), bundle, error)) return false;
+    const std::uint8_t *miis = nullptr, *part_save = nullptr;
+    std::size_t miis_size = 0, part_save_size = 0;
+    if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
+        error = "Netplay: the host's Mii list was damaged.";
+        return false;
+    }
+    return use_shared_miis(miis, miis_size, error);
 }
 
 // The host's side: the save its own game is about to use, sent to the
@@ -5703,8 +5728,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     if (fresh) {
         const std::string folder = netplay_folder_for(probe, error);
         if (folder.empty()) return false;
-        NetSaveWriter none;
-        const std::vector<std::uint8_t> bundle = none.finish();
+        const std::vector<std::uint8_t> bundle = wiinet_empty_save();
         logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
         return send_host_shared(wiinet, bundle, HostSaveNote::Fresh, error) &&
                play_on_netplay_folder(probe, effective, folder, bundle, true, error);
@@ -5898,12 +5922,16 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
         copy.clear();
     }
     std::vector<std::uint8_t> bundle;
-    if (!copy.empty()) copy = net_shared_join(ReadSharedMiis(), copy);
+    if (!copy.empty()) copy = wiinet_shared_join(ReadSharedMiis(), copy);
     if (!receive_wiinet_save(wiinet, std::move(copy), bundle, error)) return false;
-    NetShared shared;
-    net_shared_split(bundle.data(), bundle.size(), shared);  // checked on arrival
-    if (!use_shared_miis(shared.miis, shared.miis_size, error)) return false;
-    bundle.erase(bundle.begin(), bundle.begin() + (shared.save - bundle.data()));
+    const std::uint8_t *miis = nullptr, *part_save = nullptr;
+    std::size_t miis_size = 0, part_save_size = 0;
+    if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
+        error = "Netplay: the host's save was damaged.";
+        return false;
+    }
+    if (!use_shared_miis(miis, miis_size, error)) return false;
+    bundle.erase(bundle.begin(), bundle.begin() + (part_save - bundle.data()));
     return play_on_netplay_folder(probe, effective, folder, bundle, wiinet.role != WNET_ROLE_WATCH, error);
 }
 
@@ -6138,7 +6166,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     WiinetSession wiinet;
     struct WiinetSessionGuard {
         WiinetSession& session;
-        ~WiinetSessionGuard() { close_wiinet_session(session); }
+        ~WiinetSessionGuard() {
+            close_wiinet_session(session);
+            release_wiinet_plugin("the Wii netplay launch stopped");
+        }
     } wiinet_guard{wiinet};
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an
@@ -6335,7 +6366,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // loaded (fetch_pad_build). Not for CTGP-R: it takes no pad code
     // (plan_game_extras is skipped for it), and the plugin would only sit in
     // the arena through the handover.
-    const PadsPluginForLaunch pads_plugin(LaunchMayTakePadCode(options.ctgpr != nullptr));
+    const PadsPluginForLaunch pads_plugin(LaunchMayTakePadCode(options.ctgpr != nullptr || wiinet.active));
     // Everything IOS holds for us dies with a reload: the Wii Remote stack
     // (which also saves its pairings to NAND on shutdown, so it must go
     // while IPC is still alive), the log, DI and the SD card. With the

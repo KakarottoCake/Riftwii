@@ -34,7 +34,7 @@ PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
 LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube gcnet ctgpr ctgpupd pads appstore netplay mp3
+PLUGINS := selftest gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -106,6 +106,16 @@ appstore_CXX := yes
 
 netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp src/net/meet.cpp
 netplay_CXX := yes
+
+wiinet_SRC := wii/hooks/wiinethook.cpp wii/storage/netsavepack.cpp wii/storage/netmiis.cpp \
+              src/patching/wiinetsearch.cpp src/patching/motionplus.cpp \
+              src/net/wiinetconfig.cpp runtime/rtwnet.c src/net/netplaysave.cpp src/net/netplaypacks.cpp \
+              src/patching/hook.cpp src/patching/codeledger.cpp src/patching/hbmsearch.cpp \
+              src/patching/codescan.cpp src/patching/osrestart.cpp \
+              src/patching/symsearch.cpp src/patching/gxpatches.cpp src/patching/padplace.cpp \
+              src/patching/mempatch.cpp src/data/miidb.cpp
+wiinet_CXX := yes
+wiinet_CXXFLAGS := -D__wii__ -Iwii/core -Iwii/hooks -Iwii/launch -Iwii/online -Iwii/storage -Iruntime/wiinet
 appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 
 # The MP3 decoder (docs/PLUGINS.md): libmad's decoder objects extracted from

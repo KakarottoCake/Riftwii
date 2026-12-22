@@ -136,6 +136,10 @@ struct ResidentOptions {
     bool mem2_top = false;
     // A game may own memory below this address regardless of its arena start.
     std::uint32_t mem2_floor = 0;
+    // Active plugin arena [lo, hi) in MEM2 (wiinet during a Wii netplay launch):
+    // staged resident data stays clear of it.
+    std::uint32_t plugin_arena_lo = 0;
+    std::uint32_t plugin_arena_hi = 0;
     // Instead of mem1_veneers: the code goes to MEM2 with the data and its
     // veneers to the MEM1 arena's top, where the code would have been
     // (kResidentArenaTopVeneerBytes; game_needs_runtime_code_in_mem2). The

@@ -982,6 +982,22 @@ void ShutdownAll(const char* why) {
     if (resume_mp3) MenuMusicResumeAfterPluginShutdown();
 }
 
+bool Loaded(const char* name) {
+    if (name == nullptr) return false;
+    const Slot* slot = Find(name);
+    return slot != nullptr && slot->loaded;
+}
+
+bool ArenaRange(u32& lo, u32& hi) {
+    if (g_arena_hi == 0 || !ArenaInUse()) {
+        lo = hi = 0;
+        return false;
+    }
+    lo = g_arena_lo;
+    hi = g_arena_hi;
+    return true;
+}
+
 void RemoveOtherVersions() {
     const std::string directory = Directory();
     DIR* dir = opendir(directory.c_str());
