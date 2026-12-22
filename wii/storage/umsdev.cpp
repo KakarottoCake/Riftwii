@@ -262,6 +262,8 @@ bool Open(std::string& error) {
     std::uint64_t menu_hash = 0;
     const bool match = usb_picked_drive(menu_bytes, menu_hash);
     Started s, any;
+    Started failed;            // a port whose size request failed (some_failed), for the error text
+    bool some_failed = false;
     int found = -1, readable = -1, matched = -1;
     bool some_unread = false;  // a drive that started but whose sector 0 could not be read
     bool sizeless = false;     // a port whose drive answered without a size: it is still starting
@@ -276,12 +278,22 @@ bool Open(std::string& error) {
         s = start_drive();
         if (g_stuck) return fail_stuck(error);
         last = port;
-        logf("USB (d2x): fd %d, port %u, init %d, %u sectors of %u bytes\n", static_cast<int>(g_fd),
-             static_cast<unsigned>(port), static_cast<int>(s.init), static_cast<unsigned>(s.sectors),
+        // A failed request answers with a small negative number; a big drive's
+        // count is past 2^31, so only the failure is shown with its sign.
+        const std::string shown_sectors = s.sectors < 0 && !s.counted
+                                              ? std::to_string(s.sectors)
+                                              : std::to_string(static_cast<std::uint32_t>(s.sectors));
+        logf("USB (d2x): fd %d, port %u, init %d, %s sectors of %u bytes\n", static_cast<int>(g_fd),
+             static_cast<unsigned>(port), static_cast<int>(s.init), shown_sectors.c_str(),
              static_cast<unsigned>(s.sector_bytes));
         // No size and no sector count either is a request that failed: it keeps
         // its own error text (d2x_usb_start_problem) and the short wait.
-        if (s.init < 0 || (s.sector_bytes == 0 && s.sectors <= 0)) silent = true;
+        const bool size_failed = s.init >= 0 && s.sector_bytes == 0 && s.sectors <= 0;
+        if (size_failed) {
+            failed = s;
+            some_failed = true;
+        }
+        if (s.init < 0 || size_failed) silent = true;
         else if (s.sector_bytes == 0) sizeless = true;
         if (s.init < 0 || !s.counted) continue;
         if (s.sectors == -1) {
@@ -385,6 +397,10 @@ bool Open(std::string& error) {
             }
         }
         g_port = static_cast<std::uint32_t>(chosen);
+    } else if (some_failed) {
+        // The failed request says more than the other port's drive that is
+        // still starting, whichever port was asked last.
+        s = failed;
     }
     const s32 init = s.init;
     const s32 sectors = s.sectors;
