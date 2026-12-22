@@ -335,7 +335,7 @@ Three things were in the way, all on the Wii side:
   (`wnet_clock_may_hand_over`).
 - Its movies (Mobiclip `.mo` in `mov/`) counted as shared reads: the
   host read its opening movie one held read every two seconds, the
-  guest's player never started. Movies (`.mo`, `.thp`) now play at each
+  guest's player never started. Movies (`.mo`, `.thp`, and since Excite Truck Bink's `.bik`) now play at each
   console's own pace like `.brstm` music (`set_wiinet_music`).
 - Netplay's wait for the next retrace was a busy loop at the game
   thread's priority. The guest's game thread read the controller again

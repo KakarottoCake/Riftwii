@@ -680,7 +680,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
 namespace {
 
 bool is_wiinet_stream_file(const std::string& name) {
-    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp"};
+    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp", ".bik"};
     for (const char* suffix : kSuffixes) {
         const std::size_t length = std::strlen(suffix);
         if (name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0) return true;

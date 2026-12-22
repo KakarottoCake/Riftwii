@@ -1402,7 +1402,7 @@ void test_stream_spans() {
     const File files[] = {
         {"c.brstm", 0x3000, 0x1000}, {"a.brstm", 0x1000, 0xFF1}, {"data.arc", 0x4000, 0x1000},
         {"b.BRSTM", 0x2000, 0x1000}, {"d.mo", 0x5000, 0x800},     {"e.thp", 0x9000, 0x20},
-        {"empty.brstm", 0x9800, 0},
+        {"empty.brstm", 0x9800, 0},   {"f.bik", 0xC000, 0x40},
     };
     const std::uint32_t count = 1 + sizeof(files) / sizeof(files[0]);
     word(0x01000000u), word(0), word(count);
@@ -1416,10 +1416,11 @@ void test_stream_spans() {
     assert(riftwii::Fst::parse(bytes.data(), bytes.size(), true, fst, error));
     bool full = true;
     const auto spans = riftwii::find_wiinet_streams(fst, 8, full);
-    assert(!full && spans.size() == 3);
+    assert(!full && spans.size() == 4);
     assert(spans[0].start_word == 0x1000 / 4 && spans[0].bytes == 0x3000);
     assert(spans[1].start_word == 0x5000 / 4 && spans[1].bytes == 0x800);
     assert(spans[2].start_word == 0x9000 / 4 && spans[2].bytes == 0x20);
+    assert(spans[3].start_word == 0xC000 / 4 && spans[3].bytes == 0x40);
     assert(riftwii::find_wiinet_streams(fst, 2, full).size() == 2 && full);
 }
 

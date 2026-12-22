@@ -59,7 +59,7 @@ struct MusicBeatSite {
 MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
 
 // A stretch of the disc that holds only files streamed at the sound and video
-// hardware's pace: music (.brstm) and movies (Mobiclip .mo, THP).
+// hardware's pace: music (.brstm) and movies (Mobiclip .mo, THP, Bink .bik).
 struct WiinetStreamSpan {
     std::uint32_t start_word = 0;  // disc offsets are in words
     std::uint32_t bytes = 0;
