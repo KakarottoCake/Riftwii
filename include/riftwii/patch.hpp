@@ -114,6 +114,11 @@ struct Patch {
     std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on a
+    // <patch>: a layout file for the choices that pick this patch, written
+    // like the <wiidisc> one (Package::gc_layout) and used over it, so one
+    // option can pick a layout per choice (chosen_gc_layout). Empty for none.
+    std::string gc_layout;
 };
 
 struct Choice {
@@ -158,12 +163,30 @@ struct Package {
     std::vector<Option> options;
     std::map<std::string, Patch> patches;
     std::vector<NetworkServer> networks;
-    // RiftWii's own `riftwii-gc-controllers` on <wiidisc>: the GameCube
-    // controllers' stand-in form the pack's code expects ("classic",
-    // "nunchuk", "sideways", "pointing"), empty for none. While the pack is on, a game
-    // whose own setting is Default ("off") takes it (LaunchModel::pack_gc_controllers);
-    // other loaders ignore the attribute.
+    // RiftWii's own `riftwii-controllers` (or the older
+    // `riftwii-gc-controllers`) on <wiidisc>: the stand-in form the pack's
+    // controls expect ("classic", "nunchuk", "sideways", "pointing"), empty
+    // for none. While the pack is on, a game whose own setting is Default
+    // ("off") takes it (LaunchModel::pack_gc_controllers); other loaders
+    // ignore the attribute.
     std::string gc_controllers;
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on
+    // <wiidisc> (#658 step 5): the pack's layout file for the stand-in
+    // (riftwii/padlayout.hpp), as the
+    // pack wrote it: a path from the XML's own folder, or from the card's
+    // root when it starts with '/'; empty for none. LaunchModel::pack_gc_layout
+    // resolves it against the folder the XML was read from, and the player's
+    // own layout file is read over it.
+    std::string gc_layout;
+    // True when the pack names a layout file anywhere: on <wiidisc>, or on
+    // one of its patches, chosen or not (the mods list's badge; what a launch
+    // uses is chosen_gc_layout).
+    bool names_gc_layout() const {
+        if (!gc_layout.empty()) return true;
+        for (const auto& entry : patches)
+            if (!entry.second.gc_layout.empty()) return true;
+        return false;
+    }
     // Non-fatal notes: unknown attributes/elements that were ignored, defaults
     // that were clamped. Parsing succeeds; a frontend should surface these.
     std::vector<std::string> warnings;
@@ -242,6 +265,22 @@ bool substitute_params(const std::string& input, const std::vector<Param>& param
 // "0" to turn the option off. Fails, leaving the package untouched, when
 // the option or choice does not exist or the name is ambiguous.
 bool select_choice(Package& package, const std::string& option, const std::string& choice, std::string& error);
+
+// The layout file a pack names for what is chosen of it, as written: the
+// first chosen patch (options in order) that names one of its own, else the
+// one on <wiidisc>; empty for none. A patch id defined more than once is
+// every definition. LaunchModel::pack_gc_layout resolves it to a path.
+std::string chosen_gc_layout(const Package& package);
+
+// The files a pack's chosen layout needs beside its XML, as paths from the
+// same root as `pack_folder` (the folder the XML is in, "/riivolution"):
+// the layout file and the `gestures` folder next to it, where the pack's own
+// gestures are (wii/controllers/padlayoutstore.cpp). A network pack's copy
+// has to bring them, as no patch names them. False, and both left empty,
+// when nothing chosen names a layout or it isn't a file under the root
+// (LaunchModel::pack_gc_layout skips the same).
+bool chosen_gc_layout_files(const Package& package, const std::string& pack_folder, std::string& layout,
+                            std::string& gestures_folder);
 
 // Resolves the selected choices of `package` for `disc` into a Plan with all
 // paths substituted and resolved. Returns an empty plan when the package's

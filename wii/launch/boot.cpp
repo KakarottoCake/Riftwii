@@ -47,6 +47,8 @@
 #include "memlimits.hpp"
 #include "mem1tail.h"
 #include "nandchannels.hpp"
+#include "netpacks.hpp"
+#include "padlayoutstore.hpp"
 #include "stash.hpp"
 #include "playtimemark.hpp"
 #include "netsock.hpp"
@@ -1599,8 +1601,9 @@ bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.
 
 // The GameCube controllers' stand-in (Controllers act as) is left out of a
 // code build or a game that clears MEM1's top and cannot run code
-// from MEM2 (Ghostbusters): its code would sit where the game wipes or
-// needs it. A game
+// from MEM2 (none listed now; Ghostbusters was, until #734, made possible
+// by #669's MEM2 set-up rewrite): its code would sit where the game wipes
+// or needs it. A game
 // that checks its own code (MetaFortress) gets no pad hook at all, so no
 // stand-in either. The same holds for the other way
 // round, Classic Controllers as GameCube controllers (#658), which is
@@ -1782,7 +1785,7 @@ struct ExtrasContext {
     bool code_mods_on = false;
     bool clears_mem1_top = false;
     std::uint32_t state_top_floor = 0;  // nonzero: state stays at MEM2's top
-    bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (Ghostbusters)
+    bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (no game listed now)
     // Where the pad code goes (riftwii/padplace.hpp, choose_pad_place).
     PadPlace pad_place = PadPlace::Mem1;
     bool retail_bca = false;  // the BCA read is to be answered as a retail disc's
@@ -1968,7 +1971,8 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     const char* whole_mem1_why = whole_mem1_reason(ctx.code_build, ctx.clears_mem1_top);
     const bool whole_mem1 = whole_mem1_why != nullptr;
     // Games that clear MEM1's top and can run code from MEM2 (Resident Evil 4,
-    // 007 Quantum of Solace) keep every extra at MEM2's top, reached through
+    // 007 Quantum of Solace, and Ghostbusters with its MEM2 set-ups
+    // rewritten) keep every extra at MEM2's top, reached through
     // veneers in low memory, so MEM1's top and MEM2's bottom stay untouched.
     bool mem2_top_extras = !ctx.code_build && ctx.clears_mem1_top && !ctx.runs_no_mem2_code;
     std::string mem2_why;
@@ -2017,6 +2021,10 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         out.pad.place = ctx.pad_place;  // find_pad_functions started the hook afresh
         out.pad.code_build = ctx.code_build;
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
+        out.pad.layout = g_extras.gc_layout.present ? &g_extras.gc_layout : nullptr;
+        out.pad.layout_swap = g_extras.gc_layout.present && g_extras.gc_layout_swap;
+        out.pad.layout_contexts = g_extras.gc_layout.present ? &g_extras.gc_layout_contexts : nullptr;
+        out.pad.layout_gestures = g_extras.gc_layout.present ? &g_extras.gc_layout_gestures : nullptr;
         // The stand-in and its form stay as prepare_gc_pads set them: its
         // pad build (fetch_pad_build) was picked from those, so the plan
         // must describe the same build.
@@ -3494,8 +3502,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // so Project+ there has no other way to use GameCube controllers). So
     // does a game that clears MEM1's top, as its runtime does: Resident Evil
     // 4 wipes MEM1 up to its FST at New Game and leaves the MEM2 arena's top
-    // and the low-memory veneers alone. Not one that runs no code from MEM2
-    // (Ghostbusters): there it stays off, and in any other such game it
+    // and the low-memory veneers alone; so does Ghostbusters, its MEM2
+    // set-ups rewritten for code (#669, #734). Not one that runs no code from MEM2
+    // (none listed now): there it stays off, and in any other such game it
     // stays below the MEM1 arena's top, as before the move.
     PadPlaceInput place_input;
     place_input.code_build = code_build;
@@ -5282,6 +5291,17 @@ void SetLaunchExtras(LaunchExtras extras) {
 const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
+
+void ReloadNetworkPadLayout() {
+    const std::string cache = std::string(kNetworkControlsCache) + "/";
+    if (!g_extras.gc_standin || g_extras.gc_standin_gamecube ||
+        g_extras.gc_layout_pack.compare(0, cache.size(), cache) != 0)
+        return;
+    logf("GameCube controller layout: reading it again after the network copy\n");
+    g_extras.gc_layout = LoadPadLayout(g_extras.game_id, g_extras.gc_standin_shape(), g_extras.gc_layout_pack,
+                                       g_extras.gc_layout_swap, g_extras.gc_layout_contexts,
+                                       g_extras.gc_layout_gestures);
+}
 
 bool TakeGcAdapterForGameCube(bool game_on_usb, std::int32_t& fd, std::uint32_t& version, std::int32_t& known_dev,
                               std::int32_t& ven_fd) {

@@ -22,6 +22,7 @@
 #include "otpkey.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/zipread.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -41,6 +42,16 @@ constexpr const char* kStagedOld = "sd:/riftwii/staged_channels.old";
 // Only a complete, closed .new is renamed here. At start this publication
 // is finished before another rewrite or append can change the list.
 constexpr const char* kStagedReady = "sd:/riftwii/staged_channels.ready";
+// Staging's notes on the card's copies it checked (StagedCardCheck), one
+// line each. Only a shortcut for cleanup: a note proves only what still
+// matches it, and a missing or damaged one costs a full read of the
+// card's copy, so this file needs none of the staged list's care. It
+// guards against damage, not against someone writing to the card on
+// purpose: a note made up to fit damaged bytes would pass, but whoever can
+// write it can as well replace RiftWii itself, which the card also holds.
+constexpr const char* kStagedChecks = "sd:/riftwii/staged_channels.sums";
+// About 460 notes; a fuller file is not added to or read.
+constexpr long kMaxChecksBytes = 64 * 1024;
 constexpr std::size_t kMaxKeysBytes = 0x400;
 constexpr std::size_t kMaxStagedListBytes = 64 * 1024;
 // Read older lists that grew past the append limit, without accepting an
@@ -196,6 +207,116 @@ bool append_staged(const std::string& nand_path, std::string& error) {
     return true;
 }
 
+// Adds a note to kStagedChecks. False when it could not be written; the
+// next start then reads that card copy back in full, as without notes.
+bool append_card_check(const StagedCardCheck& check) {
+    const std::string line = format_staged_card_check(check);
+    if (line.empty()) return false;
+    FILE* notes = std::fopen(kStagedChecks, "a+b");
+    if (!notes) return false;
+    const bool sought = std::fseek(notes, 0, SEEK_END) == 0;
+    const long size = sought ? std::ftell(notes) : -1;
+    const long line_bytes = static_cast<long>(line.size()) + 2;
+    bool ok = size >= 0 && size <= kMaxChecksBytes - line_bytes;
+    // A line cut short by an earlier failed write would swallow this one,
+    // so this one starts on a line of its own.
+    bool new_line_first = false;
+    if (ok && size > 0) {
+        ok = std::fseek(notes, -1, SEEK_END) == 0;
+        const int last = ok ? std::fgetc(notes) : EOF;
+        ok = ok && last != EOF;
+        new_line_first = last != '\n';
+    }
+    // A stream read from must be positioned before it is written to.
+    ok = ok && std::fseek(notes, 0, SEEK_END) == 0;
+    if (ok && new_line_first) ok = std::fputc('\n', notes) != EOF;
+    if (ok) ok = std::fprintf(notes, "%s\n", line.c_str()) > 0;
+    const bool closed = std::fclose(notes) == 0;
+    return ok && closed;
+}
+
+bool path_before(const StagedCardCheck& a, const StagedCardCheck& b) { return a.path < b.path; }
+
+// Staging's notes, sorted by path, one for each path. Left empty
+// when the file is missing, too big or unreadable, or there is no memory
+// for it: cleanup then reads every copy back.
+void read_card_checks(std::vector<StagedCardCheck>& out) {
+    out.clear();
+    FILE* notes = std::fopen(kStagedChecks, "rb");
+    if (!notes) return;
+    const bool sought = std::fseek(notes, 0, SEEK_END) == 0;
+    const long size = sought ? std::ftell(notes) : -1;
+    if (size < 0 || size > kMaxChecksBytes || std::fseek(notes, 0, SEEK_SET) != 0) {
+        std::fclose(notes);
+        return;
+    }
+    // The whole file is read at once, so each line is taken whole, by its
+    // length: a line longer than a note, or with a NUL in it, is damage and
+    // counts for nothing. Room is asked for first, as the sizes come from
+    // the card.
+    std::vector<char> text;
+    const std::size_t bytes = static_cast<std::size_t>(size);
+    const std::size_t most_notes = bytes / (kStagedCardCheckBytes + 1) + 1;
+    bool read = try_resize(text, bytes) && try_reserve(out, most_notes);
+    read = read && (bytes == 0 || std::fread(text.data(), 1, bytes, notes) == bytes);
+    std::fclose(notes);
+    if (!read) return;
+    for (std::size_t start = 0; start < bytes && out.size() < out.capacity();) {
+        const char* line = text.data() + start;
+        const void* newline = std::memchr(line, '\n', bytes - start);
+        std::size_t length = newline ? static_cast<std::size_t>(static_cast<const char*>(newline) - line) : bytes - start;
+        start += length + 1;
+        if (length > 0 && line[length - 1] == '\r') --length;
+        StagedCardCheck check;
+        if (length == kStagedCardCheckBytes && std::memchr(line, '\0', length) == nullptr &&
+            parse_staged_card_check(std::string(line, length), check)) {
+            out.push_back(check);
+        }
+    }
+    // A path with more than one note (copied again while its last copy
+    // could not be removed) has none: which one is right is not known, and
+    // the full check costs only that start.
+    std::sort(out.begin(), out.end(), path_before);
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < out.size();) {
+        std::size_t next = i + 1;
+        while (next < out.size() && out[next].path == out[i].path) ++next;
+        if (next - i == 1) out[kept++] = out[i];
+        i = next;
+    }
+    out.resize(kept);
+}
+
+// The note for `path` among sorted notes, or nullptr.
+const StagedCardCheck* find_card_check(const std::vector<StagedCardCheck>& checks, const std::string& path) {
+    StagedCardCheck key;
+    key.path = path;
+    const auto at = std::lower_bound(checks.begin(), checks.end(), key, path_before);
+    return at != checks.end() && at->path == path ? &*at : nullptr;
+}
+
+// Keeps the notes of the copies still on the Wii, and drops the rest. Each
+// is written as it is formatted, so no buffer grows with the card's file.
+// A write cut short only loses notes, which costs full reads next time.
+void rewrite_card_checks(const std::vector<StagedCardCheck>& checks, const std::vector<std::string>& left) {
+    FILE* notes = nullptr;
+    bool wrote = true;
+    for (const std::string& path : left) {
+        const StagedCardCheck* note = find_card_check(checks, path);
+        if (note == nullptr) continue;
+        const std::string line = format_staged_card_check(*note);
+        if (line.empty()) continue;
+        if (notes == nullptr) notes = std::fopen(kStagedChecks, "wb");
+        if (notes == nullptr || std::fprintf(notes, "%s\n", line.c_str()) <= 0) {
+            wrote = false;
+            break;
+        }
+    }
+    if (notes != nullptr && std::fclose(notes) != 0) wrote = false;
+    // No note left to keep, or a file that may be cut short: none at all.
+    if (notes == nullptr || !wrote) std::remove(kStagedChecks);
+}
+
 // Adds the paths in a staged list to `paths`, each once.
 bool read_staged(const char* file, std::vector<std::string>& paths) {
     FILE* list = std::fopen(file, "rb");
@@ -337,18 +458,8 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
         error = "it is not a size a content.bin has";
         return false;
     }
-    std::vector<std::uint8_t> start;
-    const std::size_t search = std::min<std::size_t>(kContentBinSearchBytes, static_cast<std::size_t>(file_size));
-    if (!try_resize(start, search)) {
-        error = "out of memory for " + path;
-        return false;
-    }
     ContentBinLayout layout;
-    if (!read_at(file_, 0, start.data(), start.size()) ||
-        !find_content_bin_layout(start.data(), start.size(), static_cast<std::uint64_t>(file_size), layout, error)) {
-        if (error.empty()) error = path + " could not be read";
-        return false;
-    }
+    if (!find_layout(static_cast<std::uint64_t>(file_size), layout, error)) return false;
     std::vector<std::uint8_t> tmd_bytes;
     if (!try_resize(tmd_bytes, static_cast<std::size_t>(layout.tmd_size))) {
         error = "out of memory for " + path;
@@ -371,7 +482,41 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
     TmdContents installed;
     if (!read_stored_tmd(title_id, installed, error) || !content_bin_matches_tmd(tmd_, installed, error)) return false;
     if (!content_bin_places(layout, tmd_, places_, error)) return false;
-    return key_for(layout.console_id, key_, error);
+    console_id_ = layout.console_id;
+    if (!key_for(layout.console_id, key_, error)) return false;
+    key_check_ = content_key_check(key_.prng);
+    return true;
+}
+
+bool MovedChannel::find_layout(std::uint64_t file_size, ContentBinLayout& out, std::string& error) {
+    // The "Bk" header is looked for one piece of the file's start at a
+    // time, stopping at the piece that holds it: usually the first, as the
+    // icon before it is a few KB. Reading the whole search range first cost
+    // 1 MiB of card reads per open, and the game list opens each moved
+    // channel more than once (its entry, then its banner).
+    const std::uint64_t search_end = std::min<std::uint64_t>(kContentBinSearchBytes, file_size);
+    std::vector<std::uint8_t> piece;
+    if (!try_resize(piece, std::min<std::uint64_t>(kChunkBytes, search_end))) {
+        error = "out of memory for " + path_;
+        return false;
+    }
+    std::uint64_t offset = 0;
+    for (;;) {
+        const std::size_t length = static_cast<std::size_t>(std::min<std::uint64_t>(piece.size(), search_end - offset));
+        if (!read_at(file_, offset, piece.data(), length)) {
+            error = path_ + " could not be read";
+            return false;
+        }
+        std::uint64_t next_offset = 0;
+        const ContentBinPiece found =
+            search_content_bin_piece(piece.data(), length, offset, file_size, out, next_offset, error);
+        if (found != ContentBinPiece::kKeepLooking) return found == ContentBinPiece::kFound;
+        // The last piece ends the search with its "not found" error. A
+        // full piece always moves the search on, but a short one need not.
+        const bool last_piece = offset + length >= search_end;
+        if (last_piece || next_offset <= offset || next_offset >= search_end) return false;
+        offset = next_offset;
+    }
 }
 
 const WadContentPlace* MovedChannel::place_of(std::uint32_t content_id) const {
@@ -383,7 +528,8 @@ const WadContentPlace* MovedChannel::place_of(std::uint32_t content_id) const {
 bool MovedChannel::has(std::uint32_t content_id) const { return place_of(content_id) != nullptr; }
 
 bool MovedChannel::stream(std::uint32_t content_id,
-                          const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error) {
+                          const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error,
+                          std::uint32_t* raw_crc32) {
     const WadContentPlace* place = place_of(content_id);
     char name[32];
     std::snprintf(name, sizeof name, "content %08x", static_cast<unsigned>(content_id));
@@ -397,12 +543,14 @@ bool MovedChannel::stream(std::uint32_t content_id,
         return false;
     }
     WadContentDecrypter decrypter(key_.prng, place->content);
+    std::uint32_t crc = 0;
     for (std::uint64_t done = 0; done < place->stored;) {
         const std::size_t piece = static_cast<std::size_t>(std::min<std::uint64_t>(kChunkBytes, place->stored - done));
         if (!read_at(file_, place->offset + done, chunk.data(), piece)) {
             error = path_ + " could not be read";
             return false;
         }
+        if (raw_crc32 != nullptr) crc = zip_crc32_update(crc, chunk.data(), piece);
         const std::size_t own = decrypter.decrypt(chunk.data(), piece);
         if (own != 0 && !sink(chunk.data(), own)) {
             if (error.empty()) error = std::string(name) + " could not be written";
@@ -414,7 +562,46 @@ bool MovedChannel::stream(std::uint32_t content_id,
         error = std::string(name) + " does not match its hash (a damaged content.bin)";
         return false;
     }
+    if (raw_crc32 != nullptr) *raw_crc32 = crc;
     return true;
+}
+
+bool MovedChannel::card_check(std::uint32_t content_id, std::uint32_t raw_crc32, StagedCardCheck& out) const {
+    const WadContentPlace* place = place_of(content_id);
+    if (place == nullptr) return false;
+    out.console_id = console_id_;
+    out.key_check = key_check_;
+    out.index = place->content.index;
+    out.offset = place->offset;
+    out.size = place->content.size;
+    out.crc32 = raw_crc32;
+    out.sha1 = place->content.sha1;
+    return true;
+}
+
+bool MovedChannel::still_matches(std::uint32_t content_id, const StagedCardCheck& check) {
+    StagedCardCheck now;
+    if (!card_check(content_id, 0, now)) return false;
+    // Every input of the full check, as StagedCardCheck lists them: a
+    // keys.bin replaced with another key for the same console, say, must
+    // not pass on a note made with the first one.
+    if (now.console_id != check.console_id || now.key_check != check.key_check || now.index != check.index ||
+        now.offset != check.offset || now.size != check.size || now.sha1 != check.sha1) {
+        return false;
+    }
+    // The bytes are read where the card's own layout puts them; the note's
+    // numbers were only compared.
+    const WadContentPlace* place = place_of(content_id);
+    std::vector<std::uint8_t> chunk;
+    if (!try_resize(chunk, kChunkBytes)) return false;
+    std::uint32_t crc = 0;
+    for (std::uint64_t done = 0; done < place->stored;) {
+        const std::size_t piece = static_cast<std::size_t>(std::min<std::uint64_t>(kChunkBytes, place->stored - done));
+        if (!read_at(file_, place->offset + done, chunk.data(), piece)) return false;
+        crc = zip_crc32_update(crc, chunk.data(), piece);
+        done += piece;
+    }
+    return crc == check.crc32;
 }
 
 bool MovedChannel::read(std::uint32_t content_id, std::uint64_t bytes, std::vector<std::uint8_t>& out,
@@ -553,6 +740,7 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
             ok = false;
             break;
         }
+        std::uint32_t raw_crc32 = 0;
         ok = moved.stream(c.id, [&](const std::uint8_t* data, std::size_t length) {
             std::memcpy(buffer.get(), data, length);
             result = ISFS_Write(fd, buffer.get(), length);
@@ -564,8 +752,16 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
             done += length;
             if (progress && total) progress(static_cast<double>(done) / static_cast<double>(total));
             return true;
-        }, error);
+        }, error, &raw_crc32);
         ISFS_Close(fd);
+        // The card's copy just passed its hash check: a note of its bytes
+        // lets the next start confirm it without decrypting it again.
+        StagedCardCheck check;
+        check.path = to;
+        if (ok && !(moved.card_check(c.id, raw_crc32, check) && append_card_check(check))) {
+            logf("Wii channels: no note was kept for %s; the next start reads the card's copy back in full before "
+                 "removing it\n", to.c_str());
+        }
     }
     if (!ok) undo();
     if (ok) logf("Wii channels: %s's contents are on the Wii until RiftWii starts again\n", code.c_str());
@@ -586,6 +782,7 @@ void UnstageMovedChannels() {
     }
     if (paths.empty()) {
         write_staged(paths);
+        std::remove(kStagedChecks);
         return;
     }
     // The list stays for the next start when the files cannot be removed now.
@@ -600,7 +797,14 @@ void UnstageMovedChannels() {
     if (!permissions.IsOpen()) {
         logf("Wii channels: removing the SD card channels' copies without the NAND permission check opened\n");
     }
-    unsigned removed = 0, kept = 0;
+    std::vector<StagedCardCheck> checks;
+    read_card_checks(checks);
+    unsigned noted = 0;
+    for (const std::string& path : paths) noted += find_card_check(checks, path) != nullptr ? 1 : 0;
+    // With the last line below, the log's times show how long this took.
+    logf("Wii channels: checking %u content file(s) copied to the Wii for SD card channels last time (%u with "
+         "staging's note)\n", static_cast<unsigned>(paths.size()), noted);
+    unsigned removed = 0, kept = 0, by_note = 0, read_in_full = 0;
     std::vector<std::string> left;
     // The content.bin of the title the last paths were under, opened once.
     std::uint64_t open_title = 0;
@@ -648,11 +852,21 @@ void UnstageMovedChannels() {
             ++kept;
             continue;
         }
-        // The card's copy must still read back whole, to its hash, before
-        // the Wii's goes: with a damaged content.bin, the copy on the Wii is
-        // the only good one, and the next start uses it as it is.
-        std::string why;
-        const bool card_whole = moved->stream(content_id, [](const std::uint8_t*, std::size_t) { return true; }, why);
+        // The card's copy must still be whole, to its hash, before the
+        // Wii's goes: with a damaged content.bin, the copy on the Wii is the
+        // only good one, and the next start uses it as it is. Staging's
+        // note shows that cheaply while the card's bytes are still the ones
+        // it checked (no decrypting or hashing); otherwise, or with no
+        // note, they are read back, decrypted and hashed in full.
+        const StagedCardCheck* note = find_card_check(checks, path);
+        bool card_whole = note != nullptr && moved->still_matches(content_id, *note);
+        if (card_whole) {
+            ++by_note;
+        } else {
+            ++read_in_full;
+            std::string why;
+            card_whole = moved->stream(content_id, [](const std::uint8_t*, std::size_t) { return true; }, why);
+        }
         if (!card_whole) {
             left.push_back(path);
             continue;
@@ -666,12 +880,14 @@ void UnstageMovedChannels() {
         }
     }
     NandClose();
+    rewrite_card_checks(checks, left);
     if (!write_staged(left)) {
         logf("Wii channels: the SD card channels' cleanup list could not be rewritten; its recovery copies are kept\n");
     }
     logf("Wii channels: removed %u content file(s) copied to the Wii for SD card channels last time%s%s\n", removed,
          kept ? " (some kept: not copies RiftWii made, or not included in their channel's card file)" : "",
          left.empty() ? "" : " (some could not be removed or checked; tried again next time)");
+    logf("Wii channels: %u card copy(ies) confirmed by staging's note, %u read back in full\n", by_note, read_in_full);
 }
 
 }  // namespace riftwii::wii
