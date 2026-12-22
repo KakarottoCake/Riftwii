@@ -70,6 +70,10 @@ std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
 // and on to each other guest.
 std::uint8_t wiinet_delay_peers(const WiinetConfig& config, const std::uint32_t* rtt_ms, unsigned count);
 std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips* trips);
+// In the game: how many updates both ends together must have to spare before
+// the delay drops below that (rt_wnet_state's lead_goal). 0: it never does,
+// for a delay netplay.txt sets.
+std::uint8_t wiinet_lead_goal(const WiinetConfig& config);
 // Whether this console relays other players' inputs through the host (a
 // host with more than one guest): the return trip through the host is two
 // one-way trips instead of one.

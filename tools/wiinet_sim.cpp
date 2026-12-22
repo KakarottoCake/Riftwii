@@ -101,6 +101,9 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         require(wnet_seat_map_init(&map, index ? WNET_ROLE_GUEST : WNET_ROLE_HOST, count, 1, index));
         wnet_sync_init(&machine.state.sync, &map, delay, batch, WNET_FLAG_LOW_BW);
         machine.state.base_delay = delay;
+        machine.state.lead = WNET_LEAD_MOST;
+        machine.state.lower_after = WNET_LOWER_AFTER;
+        machine.state.lead_goal = riftwii::wiinet_lead_goal(config);
         if (index) masks[index - 1] = 1u << index;
         for (unsigned peer = 0; peer < WNET_MAX_PEERS; ++peer)
             paths.push_back({std::mt19937(6789 + index * WNET_MAX_PEERS + peer), base});
@@ -171,6 +174,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
                 if (wnet_sync_should_send(&sync, target, false)) send();
             }
         }
+        if (!machine.waiting) wnet_note_lead(&state);
         const bool ready = wnet_sync_frame_ready(&sync, frame);
         const double wait = now - machine.entered;
         require(wait < 15000);
@@ -234,8 +238,11 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
     // More delay can't help a console that is only slow.
     if (busy) require(highest <= delay + 1);
     const char* profile = busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
-    std::printf("%s %u %s %u->%u->%u %.2f %.2f %.2f\n", profile,
+    double mean = 0;
+    for (const unsigned used : delays) mean += used;
+    std::printf("%s %u %s %u->%u->%u (%.1f ms on average) %.2f %.2f %.2f\n", profile,
                 count, slack == 2 ? "Quick" : slack == 4 ? "Normal" : "Smooth", delay, highest, delays.back(),
+                mean / frames * kPeriod,
                 small * scale, missed * scale, retraces * scale);
 }
 }  // namespace

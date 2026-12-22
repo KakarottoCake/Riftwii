@@ -733,6 +733,82 @@ void test_delay_vote() {
     assert(!host.next_change);
 }
 
+// The rule that takes the delay below the measured one.
+void test_early_inputs() {
+    rt_wnet_state host{};
+    host.sync.peer_count = 1;
+    host.sync.map.role = WNET_ROLE_HOST;
+    host.sync.map.total_players = 2;
+    host.base_delay = host.sync.delay = 7;
+    host.lead_goal = 3;
+    host.lead = WNET_LEAD_MOST;
+    host.lower_after = WNET_LOWER_AFTER;
+    wnet_ckpt* guest = host.peer_ckpts[0];
+    const auto check = [&host, guest](std::uint32_t own, std::uint32_t vote) {
+        host.own_lead = own;
+        guest->change = vote;
+        host.next_change = 0;
+        wnet_decide_delay(&host, guest);
+        return host.next_change;
+    };
+    constexpr std::uint32_t kTwo = WNET_PKT_RAISE | WNET_PKT_LOWER;
+    // One update to spare on each end isn't enough; three together are.
+    for (unsigned i = 0; i < 100; ++i) assert(!check(1, WNET_PKT_LOWER));
+    host.quiet_checks = 0;
+    for (unsigned i = 1; i < WNET_LOWER_AFTER; ++i) assert(!check(2, WNET_PKT_LOWER));
+    assert(check(1, kTwo) == WNET_PKT_LOWER);
+    // Waits below the measured delay bring it back, and the next try waits longer.
+    host.sync.delay = 6;
+    for (unsigned i = 1; i < WNET_RECENT_WAITS; ++i) assert(!check(2, WNET_PKT_RAISE));
+    assert(check(2, WNET_PKT_RAISE) == WNET_PKT_RAISE && host.lower_after == 2 * WNET_LOWER_AFTER);
+    host.sync.delay = 7;
+    for (unsigned i = 1; i < 2 * WNET_LOWER_AFTER; ++i) assert(!check(2, kTwo));
+    // A check with nothing to spare takes back a few, not all of them.
+    assert(!check(0, kTwo));
+    for (unsigned i = 0; i < WNET_LATE_COSTS; ++i) assert(!check(2, kTwo));
+    assert(check(2, kTwo) == WNET_PKT_LOWER);
+    // A delay set by netplay.txt has no goal and stays.
+    host.lead_goal = 0;
+    host.quiet_checks = 0;
+    for (unsigned i = 0; i < 100; ++i) assert(!check(2, kTwo));
+
+    // What a console votes: the updates it already had everybody's input for.
+    rt_wnet_state own{};
+    own.lead = WNET_LEAD_MOST;
+    own.sync.map.role = WNET_ROLE_GUEST;
+    own.sync.delay = own.base_delay = 7;
+    own.cur_frame = 10;
+    const auto arrived = [&own](std::uint32_t frame) {
+        wnet_frame_slot& slot = own.sync.ring[frame % WNET_RING_FRAMES];
+        slot.frame = frame;
+        slot.remote_ready = 1;
+    };
+    for (const std::uint32_t frame : {10u, 11u, 12u, 13u}) arrived(frame);
+    wnet_note_lead(&own);
+    assert(own.lead == 2);
+    own.cur_frame = 12;  // 12 and 13 are here
+    wnet_note_lead(&own);
+    assert(own.lead == 1);
+    own.cur_frame = 11;  // the fewest counts
+    wnet_note_lead(&own);
+    assert(own.lead == 1);
+    wnet_vote_delay(&own);
+    assert(own.last_local_ckpt.change == WNET_PKT_LOWER && own.lead == WNET_LEAD_MOST);
+    own.cur_frame = 14;
+    wnet_note_lead(&own);
+    wnet_vote_delay(&own);
+    assert(own.last_local_ckpt.change == 0);
+
+    riftwii::WiinetConfig config;
+    assert(riftwii::wiinet_lead_goal(config) == 3);
+    config.slack = 2;
+    assert(riftwii::wiinet_lead_goal(config) == 2);
+    config.slack = 8;
+    assert(riftwii::wiinet_lead_goal(config) == 4);
+    config.delay = 5;
+    assert(riftwii::wiinet_lead_goal(config) == 0);
+}
+
 void test_checkpoint_order() {
     rt_wnet_state state{};
     wnet_ckpt current{}, future{}, stale{};
@@ -1828,6 +1904,7 @@ int main() {
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_extension_change();
+    test_early_inputs();
     test_checkpoint_order();
     test_sampled_delay();
     test_delay_vote();

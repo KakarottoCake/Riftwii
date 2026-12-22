@@ -28,7 +28,7 @@
 #include "riftwii/padplace.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wiinetsearch.hpp"
-#include "riftwii_wnet_bin.h"
+#include "stash.hpp"
 #include "wnet_hook.h"
 #include "rtwnet.h"
 
@@ -55,7 +55,8 @@ constexpr int kIosNonBlock = 4;
 
 std::uint32_t align_up(std::uint32_t v) { return (v + 31u) & ~31u; }
 
-const rt_wnet_header& header() { return *reinterpret_cast<const rt_wnet_header*>(riftwii_wnet_bin); }
+stash::LaunchBlob blob() { return stash::GetLaunchBlob("wnet.bin"); }
+const rt_wnet_header& header() { return *reinterpret_cast<const rt_wnet_header*>(blob().data); }
 
 void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
     volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
@@ -926,6 +927,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     out.local_start = local_start;
     out.delay = agreed_delay;
     out.fixed_delay = cfg.role == WNET_ROLE_HOST && cfg.delay != 0;
+    out.lead_goal = wiinet_lead_goal(cfg);
     out.max_batch = agreed_batch;
     out.low_bw = (agreed_flags & RT_WNET_FLAG_LOW_BW) != 0;
     out.clock_sync = (agreed_flags & RT_WNET_FLAG_CLOCK) != 0;
@@ -1490,9 +1492,14 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
                       const BlobHookPlacement& placement) {
     out = WiinetHook{};
     if (!session.active) return true;
+    const std::uint32_t blob_bytes = blob().size;
+    if (blob_bytes < sizeof(rt_wnet_header)) {
+        why = stash::kNoLaunchBlob;
+        return false;
+    }
     const rt_wnet_header& h = header();
-    if (riftwii_wnet_bin_size < sizeof(rt_wnet_header) || h.magic != RT_WNET_MAGIC ||
-        h.version != RT_WNET_VERSION || h.size > riftwii_wnet_bin_size ||
+    if (h.magic != RT_WNET_MAGIC ||
+        h.version != RT_WNET_VERSION || h.size > blob_bytes ||
         h.context_offset != 0 || h.size < sizeof(rt_wnet_header)) {
         why = "the embedded Wii netplay blob is damaged";
         return false;
@@ -1695,7 +1702,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         state->beat_offset = beat.beat_offset;
         if (!beat.store) logf("Wii netplay: the music beat stays local because no unique update matched.\n");
     }
-    std::memcpy(reinterpret_cast<void*>(out.code_base), riftwii_wnet_bin, h.size);
+    std::memcpy(reinterpret_cast<void*>(out.code_base), blob().data, h.size);
     rt_wnet_context* ctx = reinterpret_cast<rt_wnet_context*>(out.code_base + h.context_offset);
     static_assert(sizeof(*ctx) <= sizeof(h), "the installed context must fit in the loader header");
     std::memset(ctx, 0, sizeof(*ctx));
@@ -1775,6 +1782,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     logf("Wii netplay: music and movies play without waiting for the other console (%u places on the disc).\n",
          static_cast<unsigned>(prepared->music_count));
     prepared->fixed_delay = session.fixed_delay;
+    prepared->lead_goal = session.lead_goal;
     prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
     const auto open = original.open ? original.open : api.sync[kIpcOpen];
     const auto close = original.open ? original.close : api.sync[kIpcClose];
@@ -1806,7 +1814,6 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         motion->result_offset = found.result_offset;
         motion->kpad_block = found.kpad_block;
         motion->kpad_stride = found.kpad_stride;
-        motion->asked_offset = found.spare_offset;
         motion->wanted_offset = found.wanted_offset;
         motion->callback_offset = found.callback_offset;
         prepared->motion = motion;
@@ -2035,7 +2042,9 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         motion_plus_shared = answers;
         if (answers) {
             MotionPlusWord words[kMotionPlusWords];
-            motion_plus_netplay_words(hook.motion_plus, words);
+            const auto* motion = reinterpret_cast<rt_wnet_state*>(hook.state_base)->motion;
+            motion_plus_netplay_words(hook.motion_plus, reinterpret_cast<std::uint32_t>(motion->asked),
+                                      reinterpret_cast<std::uint32_t>(motion->game_cb), words);
             for (const MotionPlusWord& word : words) {
                 store_words(word.address, &word.value, 1);
                 sync_code(word.address & ~31u, 32);

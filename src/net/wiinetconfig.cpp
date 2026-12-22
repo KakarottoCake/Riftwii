@@ -313,6 +313,11 @@ std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips*
     return std::min(WNET_MAX_DELAY, flight + margin + (relay ? 2u : 0u));
 }
 
+std::uint8_t wiinet_lead_goal(const WiinetConfig& config) {
+    if (config.delay != 0) return 0;
+    return config.slack == 2 ? 2 : config.slack == 8 ? 4 : 3;
+}
+
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
     if (config.delay != 0) return static_cast<std::uint8_t>(std::min<unsigned>(WNET_MAX_DELAY, config.delay));
     // A fixed 9 (WNET_DEFAULT_DELAY) was chosen to batch idle updates eight

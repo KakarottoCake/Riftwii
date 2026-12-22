@@ -649,11 +649,11 @@ static uint32_t wnet_motion_slot(const struct wnet_motion_state* motion, uint32_
 }
 
 static uint8_t wnet_motion_asked(const struct wnet_motion_state* motion, uint32_t seat) {
-    return *(const volatile uint8_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->asked_offset);
+    return *(const volatile uint8_t*)&motion->asked[seat];
 }
 
 static uint32_t wnet_motion_callback(const struct wnet_motion_state* motion, uint32_t seat) {
-    return *(const volatile uint32_t*)(uintptr_t)wnet_motion_slot(motion, seat, motion->callback_offset + 4u);
+    return *(const volatile uint32_t*)&motion->game_cb[seat];
 }
 
 /* The game asks each channel for a Motion Plus mode and waits for a callback.
@@ -900,6 +900,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
     }
 
+    wnet_note_lead(st);
     wait_start_tb = wnet_tb();
     last_tx_tb = wait_start_tb;
     while (!st->stopped && !st->desynced) {
