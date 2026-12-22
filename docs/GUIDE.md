@@ -922,6 +922,8 @@ changes at once.
   names, covers, cheats, game details, themes and updates. Files already
   on the card still work when it is off. **Settings > Online > Get the
   latest game names** downloads the names again.
+- **FTP server** (Settings > Online > FTP server) lets you [copy files while
+  browsing the menu](#transfer-files-over-ftp). It works with Downloads off.
 - **Download missing covers** (Settings > Online > Download missing
   covers): retries the covers, boxes
   and 3D covers Home is missing when you return to Home, with downloads on.
@@ -1011,6 +1013,106 @@ changes at once.
   the defaults and
   restarts RiftWii. It keeps games' own choices, favorites, play history,
   mods, parental controls and any extra game folders you set.
+
+### Transfer files over FTP
+
+1. Connect your computer and Wii to the same trusted home network. Select
+   **FTP** on Home to start the server. Select it again to stop it.
+   The first start asks you to confirm a network warning. Open **Settings >
+   Online > FTP server** for the same switch, settings and live activity.
+   Both routes respect the Settings PIN.
+2. Point at **FTP** on Home to see the Wii's IP address and port when the
+   server is ready. They also appear at the top right of the FTP settings
+   screen. Enter them in your file transfer
+   app and choose plain FTP and anonymous login.
+   The default port is 21. Change it under **Advanced settings**. Start
+   with passive mode. Active mode also works with the signed-in device's
+   own IPv4 address and a port above 1023. Transfer one file at a time.
+3. Open **sd** or **usb**. These appear when the SD card or the main FAT32
+   USB drive is mounted. Put mod XML files in `/sd/riivolution` and the
+   pack's files in the folders its instructions name. Home looks again
+   after transfers settle. Reopen a game's page to see its new options.
+   Reopen the theme browser to find a new theme.
+4. Check **Live activity** for the result. You can leave this screen while
+   copying. On Home the FTP button is grey when off, green when ready,
+   blue while starting or transferring, and red if the server failed.
+   Point at the button during a transfer to see the percentage downloaded
+   or the amount uploaded. When you launch a game, RiftWii waits for a
+   transfer to finish. Choose **Stop** to cancel the transfer and proceed.
+   FTP closes its connections and releases its worker memory before the
+   game starts. It does not run in the game.
+
+FTP and **Start automatically** are off by default. Stop FTP before changing
+its settings. By default, anyone on the local network can read, upload,
+replace and delete files on the shared SD card and USB drive without a
+password. Use only a trusted network. FTP sends passwords and files
+without encryption. Use a unique password.
+Turning on **Password protection** asks for a password, disables anonymous
+login and lets you change the user name (initially `riftwii`).
+
+- **Advanced settings** lets you turn off deletion and replacement
+  separately. Turning either back on asks for confirmation. With
+  replacement off, an upload cannot overwrite an existing file.
+  The running app, RiftWii settings and network credentials stay private.
+  Under `/sd/riftwii`, use the folders for themes, covers, 3D
+  covers, cheats, music, screenshots, languages and packs.
+- **Advanced settings > Allow NAND writing** requires a password and a
+  separate confirmation. It exposes Wii disc game saves under `/nand` by
+  title number, subject to the Wii's own permissions. Back up first.
+  The setting lasts for this session only. System files stay hidden.
+- **Live activity** keeps the last 64 events in memory. New events appear
+  at the bottom. Press **Up** or **Down** to read earlier events or point
+  at the scroll arrows. **Left** jumps to the oldest event. **Right** returns
+  to the latest and follows new events. The number above the panel shows
+  your position in the history. Press **A** on an event to read the full
+  entry. Press **−** or
+  point at **Clear activity** and press **A** to clear the display. Saved
+  logs stay on the card. Press **B** to return to FTP settings.
+- The bar shows how much of the current file has transferred. Downloads
+  show a percentage. During an upload the Wii sees the bytes as they arrive
+  and learns the final size when the upload finishes, so the bar moves
+  until then.
+- **Session total** counts completed files and their combined size across
+  connected devices since you started FTP. Your computer or phone shows
+  the remaining queue. Clearing the display keeps the totals. Starting
+  the server again resets them.
+- **Advanced settings > Save FTP logs** is off by default. Turn it on to keep
+  `sd:/riftwii/logs/ftp.log`. At 128 KiB the previous log moves to
+  `ftp.old`. Both views show the time, the client's IP address and the
+  event. Logs can include file names. Passwords are excluded.
+- **Advanced settings > Share FTP logs** is off by default. With SD card
+  access on, enable it and confirm the privacy warning to let clients
+  download `ftp.log` and `ftp.old` from `/sd/riftwii/logs`. Anyone who
+  signs in can read both files, including anonymous users when password
+  protection is off. Only existing FTP logs appear. They stay read-only
+  even if you allow deletion and replacement. Other logs stay hidden.
+  Sharing works independently of **Save FTP logs**, so you can retrieve
+  existing logs without saving new events.
+- Your saved choices take precedence when you update. **Advanced settings >
+  Restore FTP defaults** resets just the FTP options, including the port,
+  login and file permissions. It removes the saved FTP password and leaves
+  the server off. The next start asks you to confirm the warning again.
+- If a phone signs in but shows an empty list, check **Live activity**.
+  **PASV** or **EPSV** means the phone needs to connect to a second port
+  on the Wii. **PORT/EPRT** means the Wii connects back to the phone.
+  For example, **Folder listed / MLSD sd usb 29 B** means the Wii sent
+  both drive names in 29 bytes. **[0] 0 B** means the list was empty.
+  **FIN?** means the client had yet to close its end when the Wii finished
+  waiting. If a transfer fails, compare the time and port in the client
+  log with the Wii log. **No data connection** or **Data port expired**
+  means you should try the other mode in your app.
+- Three clients can stay connected. When all slots are taken, a new login
+  can replace the oldest connection idle for at least five seconds. Idle
+  logins close after two minutes. If a passive data connection has not
+  arrived two seconds after a transfer request, RiftWii tries a fresh
+  socket on the same port. An arrow between two socket numbers in the
+  log shows this retry. Other logins stay connected during the retry.
+  A pending transfer keeps its slot. While one client is waiting to connect
+  for data, others can still log in, browse and transfer files.
+- Unfinished logins, unused data ports and stalled data connections time
+  out after 15 seconds. After a **425** reply, retry the transfer. The log
+  identifies the affected port and any error the Wii reported. FTP stops
+  before a launch or exit.
 
 ### Disc slot light
 

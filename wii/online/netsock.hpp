@@ -17,6 +17,8 @@ namespace riftwii::wii {
 // An explicit diagnostic may bypass the automatic-download retry cooldown.
 bool NetStart(std::string& error, bool retry = false);
 void NetStop();
+// A single non-blocking send. The FTP worker shares the existing IOS send lock.
+std::int32_t NetSendOnce(std::int32_t socket, const void* data, std::size_t length);
 // After all launch-time network work, while the log and card are open.
 // Cancels cancellable jobs, waits for the rest and closes IOS's sockets.
 void NetStopForLaunch();

@@ -114,6 +114,99 @@ For things that worked, a short "works" with the game, where it ran from
   the menu and the game read the drive with the games.
 - [ ] **Credits and license** (Settings) opens and scrolls.
 
+### Background file transfers
+
+Use a trusted network and disposable files. See [Transfer files over
+FTP](GUIDE.md#transfer-files-over-ftp) for the connection settings.
+
+- [ ] Select **FTP** on Home. Cancel the first-use warning and check that
+  FTP stays off. Confirm it and check that the server starts without
+  leaving Home. Point at the button to see the address and port. Stop it
+  with one click, then start it again with one click. Check that **Settings
+  > Online > FTP server** still opens the full menu and its switch shows
+  the same state. Both routes should respect the Settings PIN. On a fresh
+  card, SD and USB access, deletion and replacement start on. FTP,
+  automatic startup, password protection, both log options and NAND
+  writing start off. The warning should mention anonymous replacement
+  and deletion.
+- [ ] Connect anonymously. Copy a file to SD and one to a mounted FAT32
+  USB drive while browsing Home. Download both and compare the bytes.
+  Upload a mod XML and check that Home finds the pack without a restart.
+- [ ] On a fresh card check port 21 under **Advanced settings**. A saved
+  port should survive a restart. Try an unavailable port and check the
+  failure message. Turn off both drives and check the startup message.
+  Check that the top right of the FTP screen shows the Wii's IP and port
+  when the server is ready, and that the address clears when FTP stops.
+  In File Manager Plus on Android, open the root and browse both drives.
+  Try passive and active mode where the client offers them. Check the
+  time and client IP in **Live activity** and the saved log.
+- [ ] Compare **Live activity** with **Launch screen** set to **Log**.
+  Check the banner, log panel, spacing and bar at 4:3 and 16:9. Transfer a
+  long filename and one with accents. Check that the time, client address
+  and event remain readable. Press **A** to read a wrapped entry.
+  Scroll up while new events arrive, including past 64 events. The selected
+  entry should stay in view while it is still in the history. Try the
+  pointer arrows and **Left** and **Right**. At the newest entry, the log
+  should follow incoming events. Clear the view, transfer again, and check
+  that the saved log still contains the earlier entries. Back out and reopen.
+- [ ] Check **Live activity** during an upload and a large
+  download. The file bar should move during an upload without guessing
+  its size. The session total should keep earlier files as the next one
+  starts. Check the counts after clearing the display, listing a folder
+  and disconnecting. Failed transfers and folder listings should add
+  nothing to the completed totals. Restart FTP to reset the totals.
+- [ ] In FileZilla, list the root with **PWD**, **TYPE I**, **PASV** and
+  **MLSD**. Check that both drive names appear without a connection reset.
+  With SD and USB enabled and mounted, run
+  `python tools/dolphin/ftp_listing.py <Wii-IP> --expect sd usb`
+  on the same network. The script checks the 29 listing bytes, the end
+  of the data connection and the 226 reply separately. Omit `--expect sd usb`
+  for an SD-only test. Add `--user <name>` for password protection.
+- [ ] While FTP is running, try changing the port. Dismiss the warning,
+  turn FTP off and on, and repeat. Check that the menu still responds
+  and a client can list the drives after every restart.
+- [ ] Keep three clients signed in and idle, including one sending keepalive
+  messages. Connect a fourth and upload a file. Repeat without restarting
+  FTP. Leave a transfer stalled for 15 seconds, then try another upload.
+- [ ] Leave a passive upload waiting for its data connection. From a
+  second login, list the drives and upload another file before the first
+  request times out. Retry on the original login after its 425 reply.
+  The failed request should leave any existing file untouched.
+- [ ] Keep a browser login idle for 71 seconds. From a new connection on
+  the same device, replace a disposable file with replacement enabled.
+  Wait for the two-minute idle timeout, reconnect and upload again.
+- [ ] With only one login, send PASV and MLSD, wait three seconds after
+  the 150 reply, then connect to the announced port. Check that the log
+  shows two socket numbers for that port and the listing ends with 226.
+  Add `--retry` to the listing script above to exercise both orders.
+  Repeat with EPSV.
+- [ ] Check live activity. Turn on **Advanced settings > Save FTP logs** and check that a full
+  log moves to `ftp.old`. Neither log should contain login credentials.
+- [ ] With both FTP logs and another log on the test SD card, check that
+  `/sd/riftwii/logs` is hidden. Cancel **Advanced settings > Share FTP logs**
+  and check that it stays off. Confirm the warning and start FTP from the
+  same menu. Only `ftp.log` and `ftp.old` should appear in that folder.
+  Download both with anonymous login, then with password protection on.
+  Check that uploads, deletion and replacement there fail even when
+  enabled elsewhere. Turn off **Save FTP logs** and check that existing
+  logs remain available. Turn off sharing or SD access and check that
+  both the folder and direct downloads are blocked.
+- [ ] Replace and delete disposable files without changing the defaults.
+  Disable both permissions and check that they stay off after a restart.
+  Cancel each warning, then enable each separately. Enable a password and
+  check that anonymous login is refused. Cancel **Restore FTP defaults**,
+  then confirm it. Check that only FTP settings reset, the login fields
+  disappear, FTP stays off and the next start asks for confirmation.
+- [ ] Check **Advanced settings > Allow NAND writing**. It should require a
+  password and confirmation. Use only a backed-up, disposable disc game
+  save if testing writes. Check that system files are hidden and that
+  stopping FTP switches NAND writing off.
+- [ ] Point at Home's FTP button during an upload and a download. Check
+  that the amount received or percentage updates beside the stop action.
+  Launch a game during an upload. Let the transfer finish, then repeat
+  and choose **Stop**. Check that the first file is complete, the cancelled
+  transfer left no partial file, and the server stopped before each launch.
+
 ## 2. Updates
 
 - [ ] **Check for updates** offers the newest release and nothing

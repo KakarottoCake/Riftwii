@@ -20,6 +20,9 @@
 #include <cstring>
 
 #include "log.hpp"
+#ifdef GEKKO
+#include "ftpserver.hpp"
+#endif
 #include "netconfig.hpp"
 #include "riftwii/dnsquery.hpp"
 
@@ -521,6 +524,9 @@ void forget_connection() {
 
 // Closes IOS's socket service (see NetStop).
 void shut_down_stack() {
+#ifdef GEKKO
+    FtpStop();
+#endif
     close_send_handle();
     net_deinit();
     // libogc closes /dev/net/ip/top separately from the socket service
@@ -670,6 +676,10 @@ void NetStopMenuRetry() {
     if (g_job != retry_job || LWP_GetSelf() == g_job_thread) return;
     NetCancelBackground();
     NetWaitForBackground();
+}
+
+std::int32_t NetSendOnce(std::int32_t socket, const void* data, std::size_t length) {
+    return ios_send_once(socket, data, length);
 }
 
 void NetStop() {

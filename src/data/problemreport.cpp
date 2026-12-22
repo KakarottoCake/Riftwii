@@ -302,6 +302,7 @@ std::string hide_settings_secrets(const std::string& settings) {
         std::string line = settings.substr(at, end - at);
         std::size_t key = line.find_first_not_of(" \t");
         if (key != std::string::npos && (secret_key(line, key, "riitag_key") || secret_key(line, key, "riitag_id") ||
+                                         secret_key(line, key, "ftp_password") || secret_key(line, key, "ftp_user") ||
                                          secret_key(line, key, "parental_pin"))) {
             const std::size_t eq = line.find('=', key);
             if (eq != std::string::npos) {

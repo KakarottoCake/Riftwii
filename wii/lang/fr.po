@@ -6401,3 +6401,210 @@ msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher."
+
+msgid "Cannot open data port"
+msgstr "Impossible d’ouvrir le port de données"
+
+msgid "Data port expired"
+msgstr "Délai du port de données dépassé"
+
+msgid "No data connection"
+msgstr "Pas de connexion de données"
+
+msgid "Folder listed"
+msgstr "Liste du dossier envoyée"
+
+msgid "Path unavailable"
+msgstr "Chemin indisponible"
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "Serveur FTP"
+
+msgid "Start FTP"
+msgstr "Démarrer le FTP"
+
+msgid "Stop FTP"
+msgstr "Arrêter le FTP"
+
+msgid "Enable FTP server"
+msgstr "Activer le serveur FTP"
+
+msgid "Live activity"
+msgstr "Activité en direct"
+
+msgid "File"
+msgstr "Fichier"
+
+msgid "Session total"
+msgstr "Total de la session"
+
+msgid "Files: {1}"
+msgstr "Fichiers : {1}"
+
+msgid "No activity yet."
+msgstr "Aucune activité pour le moment."
+
+msgid "Clear activity"
+msgstr "Effacer l’activité"
+
+msgid "Start automatically"
+msgstr "Démarrage automatique"
+
+msgid "FTP port"
+msgstr "Port FTP"
+
+msgid "SD card access"
+msgstr "Accès à la carte SD"
+
+msgid "USB access"
+msgstr "Accès USB"
+
+msgid "Password protection"
+msgstr "Protection par mot de passe"
+
+msgid "Allow file deletion"
+msgstr "Autoriser la suppression"
+
+msgid "Allow file replacement"
+msgstr "Autoriser le remplacement"
+
+msgid "Save FTP logs"
+msgstr "Enregistrer les journaux FTP"
+
+msgid "Share FTP logs"
+msgstr "Partager les journaux FTP"
+
+msgid "Anyone who connects can read IP addresses and file names in both FTP logs, even with anonymous login."
+msgstr "Toute personne connectée, même en mode anonyme, pourra lire les adresses IP et les noms de fichiers des deux journaux FTP."
+
+msgid "Advanced settings"
+msgstr "Paramètres avancés"
+
+msgid "Allow NAND writing"
+msgstr "Autoriser l’écriture sur la NAND"
+
+msgid "IP: {1}"
+msgstr "IP : {1}"
+
+msgid "Clients: {1}"
+msgstr "Clients : {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "Impossible de démarrer le FTP. Vérifiez le réseau et le port."
+
+msgid "Transfer files while you browse the menu."
+msgstr "Transférez des fichiers pendant que vous utilisez le menu."
+
+msgid "Could not save the FTP log."
+msgstr "Impossible d’enregistrer le journal FTP."
+
+msgid "Stop FTP before changing these settings."
+msgstr "Arrêtez le FTP avant de modifier ces paramètres."
+
+msgid "Enter a port from 1 to 65535."
+msgstr "Entrez un port entre 1 et 65535."
+
+msgid "Choose another user name."
+msgstr "Choisissez un autre nom d’utilisateur."
+
+msgid "FTP clients can permanently delete files and folders. RiftWii cannot undo this."
+msgstr "Les clients FTP pourront supprimer définitivement des fichiers et dossiers. RiftWii ne pourra pas les restaurer."
+
+msgid "FTP uploads can replace existing files. The old contents will be lost."
+msgstr "Les envois FTP pourront remplacer les fichiers existants. L’ancien contenu sera perdu."
+
+msgid "Turn on password protection first."
+msgstr "Activez d’abord la protection par mot de passe."
+
+msgid "FTP can change game saves in Wii memory until FTP stops. You could lose saves. Back up your NAND first."
+msgstr "Le FTP pourra modifier les sauvegardes de la Wii jusqu’à son arrêt. Vous risquez de les perdre. Sauvegardez d’abord la NAND."
+
+msgid "Start FTP?"
+msgstr "Démarrer le FTP ?"
+
+msgid "Anyone on your local network can read, upload, replace and delete files on SD and USB. Use a trusted network. You can turn on password protection in FTP settings."
+msgstr "Sur votre réseau, chacun peut lire, envoyer, remplacer et supprimer les fichiers SD et USB. Utilisez un réseau de confiance. Vous pouvez activer un mot de passe dans les réglages FTP."
+
+msgid "FTP sends files and passwords without encryption. Without a password, anyone on this network can use the file permissions you allow. Use a trusted network."
+msgstr "FTP envoie les fichiers et mots de passe sans chiffrement. Sans mot de passe, tous les utilisateurs du réseau auront les droits accordés. Utilisez un réseau de confiance."
+
+msgid "Restore FTP defaults"
+msgstr "Réinitialiser le FTP"
+
+msgid "Reset only FTP settings? This removes the password and lets anonymous users replace and delete files. FTP stays off until you start it."
+msgstr "Réinitialiser le FTP seul ? Le mot de passe sera supprimé. Les utilisateurs anonymes pourront remplacer et supprimer des fichiers. Le FTP restera éteint jusqu’au prochain démarrage manuel."
+
+msgid "FTP could not open port {1}. Try another port in Advanced settings."
+msgstr "FTP ne peut pas ouvrir le port {1}. Essayez un autre port dans les paramètres avancés."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "Impossible de lancer le service FTP. Redémarrez RiftWii et réessayez."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "Connexion FTP perdue. Vérifiez le réseau et relancez le FTP."
+
+msgid "Turn on SD card or USB access before starting FTP."
+msgstr "Activez l’accès à la carte SD ou au périphérique USB avant de lancer le FTP."
+
+msgid "Check your user name and set a new password in FTP settings."
+msgstr "Vérifiez le nom d’utilisateur et définissez un nouveau mot de passe dans les paramètres FTP."
+
+msgid "Could not save FTP settings."
+msgstr "Impossible d’enregistrer les paramètres FTP."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "En attente de la fin du transfert FTP..."
+
+msgid "Client connected"
+msgstr "Client connecté"
+
+msgid "Client disconnected"
+msgstr "Client déconnecté"
+
+msgid "Idle session closed"
+msgstr "Session inactive fermée"
+
+msgid "Uploading"
+msgstr "Réception"
+
+msgid "Downloading"
+msgstr "Envoi"
+
+msgid "Transfer complete"
+msgstr "Transfert terminé"
+
+msgid "Transfer failed"
+msgstr "Échec du transfert"
+
+msgid "User signed in"
+msgstr "Utilisateur connecté"
+
+msgid "Anonymous login"
+msgstr "Connexion anonyme"
+
+msgid "Login failed"
+msgstr "Échec de la connexion"
+
+msgid "Created folder"
+msgstr "Dossier créé"
+
+msgid "Deleted"
+msgstr "Supprimé"
+
+msgid "Wii memory unavailable"
+msgstr "Mémoire Wii indisponible"
+
+msgid "Server started"
+msgstr "Serveur démarré"
+
+msgid "Server stopped"
+msgstr "Serveur arrêté"
+
+msgid "Server failed"
+msgstr "Erreur du serveur"
+
+msgid "Network unavailable"
+msgstr "Réseau indisponible"
