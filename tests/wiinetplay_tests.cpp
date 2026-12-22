@@ -1619,7 +1619,7 @@ void test_stop_session() {
     host.watcher_ports[0] = 53792;
     rt_wnet_state state{};
     assert(wnet_prepare_state(&host, &state, 60750000u));
-    assert(state.initialized && state.net_done && !state.gate_started);
+    assert(state.initialized && state.tx.done && state.rx.done && !state.gate_started);
     assert(state.watchers[0].active && state.watchers[0].ack_frame == 5);
     assert(state.watchers[0].port == 53792 && !state.watchers[1].active);
     assert(wnet_sync_frame_ready(&state.sync, 5));

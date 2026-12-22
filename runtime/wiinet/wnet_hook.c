@@ -9,9 +9,9 @@ typedef char wnet_ctx_size_check[sizeof(struct rt_wnet_context) == RT_WNET_CONTE
 typedef char wnet_state_mod4_check[(sizeof(struct rt_wnet_state) % 4u) == 0u ? 1 : -1];
 typedef char wnet_rx_align_check[(offsetof(struct rt_wnet_state, rx_buf) % 32u) == 0u ? 1 : -1];
 typedef char wnet_txp_align_check[(offsetof(struct rt_wnet_state, tx_params) % 32u) == 0u ? 1 : -1];
+typedef char wnet_txq_align_check[(offsetof(struct rt_wnet_state, tx) % 32u) == 0u && sizeof(struct wnet_request) == 32u ? 1 : -1];
 typedef char wnet_rxp_align_check[(offsetof(struct rt_wnet_state, rx_params) % 32u) == 0u ? 1 : -1];
 typedef char wnet_rxf_align_check[(offsetof(struct rt_wnet_state, rx_from) % 32u) == 0u ? 1 : -1];
-typedef char wnet_vec_align_check[(offsetof(struct rt_wnet_state, vec) % 32u) == 0u ? 1 : -1];
 
 #define WNET_IOS_CLOSE 3u
 #define WNET_IOS_RECVFROM 12u
@@ -139,51 +139,51 @@ static struct rt_wnet_state* wnet_st(const struct rt_wnet_context* c) {
 }
 
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg) {
-    struct rt_wnet_state* st = wnet_st(c);
-    (void)arg;
-    if (st == 0) return;
-    st->net_res = result;
-    st->net_done = 1u;
+    struct wnet_request* const request = (struct wnet_request*)arg;
+    (void)c;
+    request->result = result;
+    request->done = 1u;
 }
 
 /* Wait for a request already submitted to IOS to finish while briefly
  * letting interrupts run, so a caller that keeps its own interrupts off
  * (an early-SDK KPADRead) does not keep the completion callback from
  * running. Never submits another request or touches the request's buffers. */
-static int wnet_wait_net_done(struct rt_wnet_state* st) {
+static int wnet_wait_done(const struct wnet_request* request) {
     uint32_t msr, start;
-    if (st->net_done) return 1;
+    if (request->done) return 1;
     msr = wnet_msr();
     if ((msr & RT_WNET_MSR_EE) == 0u) wnet_irq_restore(RT_WNET_MSR_EE);
     start = wnet_tb();
-    while (!st->net_done) {
+    while (!request->done) {
         if ((uint32_t)(wnet_tb() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
     }
     wnet_irq_restore(msr);
-    return st->net_done != 0u;
+    return request->done != 0u;
 }
 
-static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t ioctl,
-                               uint32_t in_cnt, uint32_t out_cnt) {
-    wnet_ioctlv_async_fn fn = (wnet_ioctlv_async_fn)(uintptr_t)c->ioctlv_async;
-    int32_t q;
-    if (fn == 0 || c->net_fd < 0 || c->socket < 0) return -1;
-    if (!wnet_wait_net_done(st)) return -1000;
-    st->net_done = 0u;
-    st->net_res = -1;
-    wnet_flush(st->vec, sizeof(st->vec));
-    q = fn(c->net_fd, ioctl, in_cnt, out_cnt, st->vec, c->complete_net, st);
-    if (q < 0) {
-        st->net_done = 1u;
-        return q;
-    }
-    return wnet_wait_net_done(st) ? st->net_res : -1000;
+/* Hands a finished request to IOS again and doesn't wait for the answer: that
+ * took half a millisecond each, with the game standing still. */
+static void wnet_submit(struct rt_wnet_context* c, struct wnet_request* request, uint32_t ioctl,
+                        uint32_t in_cnt, uint32_t out_cnt) {
+    const wnet_ioctlv_async_fn fn = (wnet_ioctlv_async_fn)(uintptr_t)c->ioctlv_async;
+    request->result = -1;
+    if (fn == 0 || c->net_fd < 0 || c->socket < 0) return;
+    request->done = 0u;
+    wnet_flush(request->vec, sizeof(request->vec));
+    if (fn(c->net_fd, ioctl, in_cnt, out_cnt, request->vec, c->complete_net, request) < 0) request->done = 1u;
 }
 
+/* tx_buf holds the packet, so the send before it is done. */
 static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len,
                              unsigned link) {
     struct wnet_endpoint* destination = &st->endpoints[link];
     uint32_t i;
+    if (st->tx.result > 0) { /* the send before this one */
+        ++st->sync.tx_packets;
+        st->sync.tx_bytes += (uint32_t)st->tx.result;
+        st->tx.result = 0;
+    }
     if (len == 0u || len > WNET_MAX_PACKET_BYTES) return;
     len = net_seal(&destination->link, st->tx_buf, len, sizeof(st->tx_buf));
     if (!len) return;
@@ -203,17 +203,14 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->tx_params[3] = (8u << 24) | (WNET_IOS_AF_INET << 16) | destination->port;
     st->tx_params[4] = destination->ip;
 
-    st->vec[0] = (uint32_t)(uintptr_t)st->tx_buf;
-    st->vec[1] = (uint32_t)len;
-    st->vec[2] = (uint32_t)(uintptr_t)st->tx_params;
-    st->vec[3] = 40u;
+    st->tx.vec[0] = (uint32_t)(uintptr_t)st->tx_buf;
+    st->tx.vec[1] = (uint32_t)len;
+    st->tx.vec[2] = (uint32_t)(uintptr_t)st->tx_params;
+    st->tx.vec[3] = 40u;
 
     wnet_flush(st->tx_buf, (uint32_t)len);
     wnet_flush(st->tx_params, 40u);
-    if (wnet_net_ioctlv(c, st, WNET_IOS_SENDTO, 2u, 0u) == (int32_t)len) {
-        ++st->sync.tx_packets;
-        st->sync.tx_bytes += (uint32_t)len;
-    }
+    wnet_submit(c, &st->tx, WNET_IOS_SENDTO, 2u, 0u);
 }
 
 static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len) {
@@ -253,43 +250,72 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     if (rx.ckpt_valid) wnet_receive_checkpoint(st, index, &rx.ckpt);
 }
 
+static void wnet_prepare_receive(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    st->rx_params[0] = (uint32_t)c->socket;
+    /* Same as sends: no per-call nonblocking flag, the socket already is. */
+    st->rx_params[1] = 0u;
+    /* The sender's address comes back in the same 8-byte form. */
+    st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
+    st->rx_from[1] = 0u;
+    st->rx.vec[0] = (uint32_t)(uintptr_t)st->rx_params;
+    st->rx.vec[1] = 8u;
+    st->rx.vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
+    st->rx.vec[3] = sizeof(st->rx_buf);
+    st->rx.vec[4] = (uint32_t)(uintptr_t)st->rx_from;
+    st->rx.vec[5] = 8u;
+
+    wnet_flush(st->rx_params, 8u);
+    wnet_invalidate(st->rx_buf, sizeof(st->rx_buf));
+    /* Flush, not invalidate: IOS reads the length byte of the from
+     * buffer; invalidating would drop the CPU's write and leave 0 in
+     * RAM, and IOS never completes the receive. */
+    wnet_flush(st->rx_from, 32u);
+}
+
+/* Reads the packets that have arrived. An update's own poll (`retry` 0) waits
+ * for IOS until it has one from every other console. Whether there are more is
+ * left for IOS to answer while the game runs, and read at the next poll,
+ * before that one asks for itself: a late packet's successor never waits
+ * behind it. */
 static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, int retry) {
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     uint32_t n;
+    uint32_t fresh = 0u;
     for (n = 0u; n < 8u && !st->stopped; ++n) {
+        const uint32_t left = st->rx_waiting;
         int32_t res;
         /* A timeout ends our wait, not IOS's ownership of the vectors
-         * and buffers. No sender or receiver may reuse them until done. */
-        if (!wnet_wait_net_done(st)) return;
-        st->rx_params[0] = (uint32_t)c->socket;
-        /* Same as sends: no per-call nonblocking flag, the socket already is. */
-        st->rx_params[1] = 0u;
-        /* The sender's address comes back in the same 8-byte form. */
-        st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
-        st->rx_from[1] = 0u;
-        st->vec[0] = (uint32_t)(uintptr_t)st->rx_params;
-        st->vec[1] = 8u;
-        st->vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
-        st->vec[3] = sizeof(st->rx_buf);
-        st->vec[4] = (uint32_t)(uintptr_t)st->rx_from;
-        st->vec[5] = 8u;
-
-        wnet_flush(st->rx_params, 8u);
-        wnet_invalidate(st->rx_buf, sizeof(st->rx_buf));
-        /* Flush, not invalidate: IOS reads the length byte of the from
-         * buffer; invalidating would drop the CPU's write and leave 0 in
-         * RAM, and IOS never completes the receive. */
-        wnet_flush(st->rx_from, 32u);
-        /* On retries let lower-priority loaders run until IOS answers this
-         * same nonblocking poll. Waiting for a retrace would cost a frame. */
-        if (retry && st->poll_ioctlv && wnet_poll_can_sleep(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr())) {
-            wnet_ioctlv_fn poll = (wnet_ioctlv_fn)(uintptr_t)st->poll_ioctlv;
-            wnet_flush(st->vec, sizeof(st->vec));
-            res = poll(c->net_fd, WNET_IOS_RECVFROM, 1u, 2u, st->vec);
+         * and buffers. No receiver may reuse them until done. */
+        if (!wnet_wait_done(&st->rx)) return;
+        st->rx_waiting = 0u;
+        if (left) {
+            res = st->rx.result;
         } else {
-            res = wnet_net_ioctlv(c, st, WNET_IOS_RECVFROM, 1u, 2u);
+            wnet_prepare_receive(c, st);
+            /* On retries let lower-priority loaders run until IOS answers this
+             * same nonblocking poll. Waiting for a retrace would cost a frame. */
+            if (retry && st->poll_ioctlv && wnet_poll_can_sleep(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr())) {
+                wnet_ioctlv_fn poll = (wnet_ioctlv_fn)(uintptr_t)st->poll_ioctlv;
+                wnet_flush(st->rx.vec, sizeof(st->rx.vec));
+                res = poll(c->net_fd, WNET_IOS_RECVFROM, 1u, 2u, st->rx.vec);
+            } else {
+                wnet_submit(c, &st->rx, WNET_IOS_RECVFROM, 1u, 2u);
+                if (!retry && fresh >= st->sync.peer_count) {
+                    st->rx_waiting = 1u;
+                    return;
+                }
+                if (!wnet_wait_done(&st->rx)) {
+                    st->rx_waiting = 1u;
+                    return;
+                }
+                res = st->rx.result;
+            }
+            ++fresh;
         }
-        if (res == WNET_IOS_EAGAIN || res <= 0) break;
+        if (res <= 0) { /* mostly WNET_IOS_EAGAIN: nothing there */
+            if (left) continue;
+            break;
+        }
         wnet_invalidate(st->rx_buf, (uint32_t)res);
         /* Drop stale lines now, before reading what IOS wrote. */
         wnet_invalidate(st->rx_from, 32u);
@@ -356,7 +382,7 @@ static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_w
 static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_state* st,
                                     const struct wnet_ckpt* ckpt, int stop_flag) {
     for (unsigned peer = 0; peer < st->sync.peer_count; ++peer) {
-        if (!wnet_wait_net_done(st)) return;
+        if (!wnet_wait_done(&st->tx)) return;
         const size_t bytes = wnet_encode_packet_peer(&st->sync, peer, st->tx_buf, WNET_MAX_PACKET_BYTES,
                                                      ckpt, stop_flag);
         wnet_udp_send_to(c, st, bytes, peer);
@@ -713,7 +739,7 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
             }
             if (!wnet_watch_should_send(&st->sync, w, agreed_frame, now_tb, c->ticks_per_frame)) continue;
         }
-        if (!wnet_wait_net_done(st)) return;
+        if (!wnet_wait_done(&st->tx)) return;
         ck = stop_flag ? 0 : wnet_watch_checkpoint(st, w->ack_frame);
         n = wnet_encode_watch_packet(&st->sync, w, agreed_frame, st->tx_buf, WNET_MAX_PACKET_BYTES, ck, stop_flag);
         if (n > 0u) {
@@ -725,7 +751,7 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t now_tb) {
     size_t n;
-    if (!wnet_wait_net_done(st) || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
+    if (!wnet_wait_done(&st->tx) || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
     if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
     n = wnet_encode_watch_ack(&st->sync, (uint16_t)c->local_port, st->tx_buf, sizeof(st->tx_buf));
     if (n > 0u) {
@@ -771,7 +797,7 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
 
     /* Never borrow a suspended gate's packet buffers or enable interrupts
      * inside shutdown. Lost or skipped notices fall back to the timeout. */
-    if (!notify || !(saved & RT_WNET_MSR_EE) || !wnet_wait_net_done(state)) return;
+    if (!notify || !(saved & RT_WNET_MSR_EE) || !wnet_wait_done(&state->tx)) return;
     if (context->role != WNET_ROLE_WATCH) {
         wnet_send_player_packet(context, state, 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
@@ -787,6 +813,9 @@ static void wnet_close_network(struct rt_wnet_context* context, struct rt_wnet_s
     int device;
     /* The loader sets both or neither. */
     if (!state->stats_open || context->net_fd < 0) return;
+    /* The last send, which says that this console left, and a receive. */
+    (void)wnet_wait_done(&state->tx);
+    if (wnet_wait_done(&state->rx)) state->rx_waiting = 0u;
     state->rx_params[0] = (uint32_t)context->socket;
     control(context->net_fd, WNET_IOS_CLOSE, state->rx_params, 4u, 0, 0u);
     ((int (*)(int))state->stats_close)(context->net_fd);
@@ -848,12 +877,13 @@ typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
 static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     const uint32_t start = wnet_tb();
     uint32_t last_tx = start;
+    uint32_t took = 0u;
     if (st->poll_ioctlv == 0u) return; /* the wait could not let them run */
     while (!st->stopped && wnet_threads_have_work(st, 0)) {
         const uint32_t now = wnet_tb();
         if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
             (void)wnet_threads_have_work(st, 1);
-            return;
+            break;
         }
         if ((uint32_t)(now - last_tx) >= c->ticks_per_frame * 4u && c->role != WNET_ROLE_WATCH) {
             wnet_send_player_packet(c, st, 0, 0);
@@ -861,9 +891,17 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
         }
         /* A short job ends within a few polls. For a longer one the poll
          * itself would take most of the time: sleep to the next retrace. */
-        if ((uint32_t)(now - start) > WNET_TICKS_PER_SEC / 500u && c->retrace_queue != 0u && c->os_sleep_thread != 0u)
+        if ((uint32_t)(now - start) > WNET_TICKS_PER_SEC / 500u && c->retrace_queue != 0u && c->os_sleep_thread != 0u) {
             ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
+            ++st->stats.settle_refreshes;
+        }
         wnet_poll_rx(c, st, 1);
+        took = wnet_tb() - start;
+    }
+    if (took != 0u) {
+        ++st->stats.settled;
+        st->stats.settle_ticks += took;
+        if (took > st->stats.settle_longest) st->stats.settle_longest = took;
     }
 }
 
@@ -879,8 +917,10 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     uint32_t last_tx_tb;
     uint32_t wait_start_tb;
     int waited = 0;
+    uint32_t idle_tb; /* when the update began, moved on by the time only spent waiting */
 
     if (st->stopped) return;
+    idle_tb = wnet_tb();
     if (frame == RT_WNET_CKPT_INTERVAL) wnet_save_stage(c, st, WNET_STAGE_PLAYING);
     /* Include arrivals in this update's relay, not the following one. */
     wnet_poll_rx(c, st, 0);
@@ -933,7 +973,11 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
     }
 
-    if (waited) wnet_note_wait(&st->stats, wnet_tb() - wait_start_tb, c->ticks_per_frame);
+    if (waited) {
+        const uint32_t ticks = wnet_tb() - wait_start_tb;
+        wnet_note_wait(&st->stats, ticks, c->ticks_per_frame);
+        idle_tb += ticks;
+    }
     if (!st->stopped && !st->desynced) {
         if (need_ckpt) wnet_capture_checkpoint(c, st, frame);
         if (due) {
@@ -961,7 +1005,9 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) {
                 wnet_release_di_reads(st, min_reads);
+                const uint32_t settled = st->stats.settle_ticks;
                 wnet_settle_threads(c, st);
+                idle_tb += st->stats.settle_ticks - settled;
             }
         }
     }
@@ -970,6 +1016,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     } else {
         wnet_send_to_watchers(c, st, frame, 0);
     }
+    st->stats.own_time += (wnet_tb() - idle_tb) / 16u;
 }
 
 static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {

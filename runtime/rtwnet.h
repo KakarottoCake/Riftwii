@@ -170,7 +170,7 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414933u
+#define WNET_STATS_MAGIC 0x57414934u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
@@ -199,7 +199,14 @@ struct wnet_stats {
     uint32_t reason;
     uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
     uint32_t stage;        /* WNET_STAGE_* */
-    uint32_t pad[5];         /* whole cache lines for IOS */
+    /* Updates that waited for the game's background threads
+     * (wnet_settle_threads): how many, the time in all, the longest, and the
+     * TV refreshes given up for them. */
+    uint32_t settled;
+    uint32_t settle_ticks;
+    uint32_t settle_longest;
+    uint32_t settle_refreshes;
+    uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
 };
 
 static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {

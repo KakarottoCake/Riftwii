@@ -257,6 +257,13 @@ struct wnet_motion_state {
     uint8_t changing[WNET_MAX_SEATS];   /* the game was told a change began */
 };
 
+/* One request to IOS, a cache line of its own. `done` once IOS answered. */
+struct wnet_request {
+    uint32_t vec[6];           /* IOSIoctlVec pairs */
+    volatile uint32_t done;
+    volatile int32_t result;
+};
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
     uint8_t tx_buf[WNET_MAX_PACKET_BYTES + 32]; /* tag, sequence and DMA alignment */
@@ -264,7 +271,10 @@ struct rt_wnet_state {
     uint32_t tx_params[16];                /* 64 bytes */
     uint32_t rx_params[8];                 /* 32 bytes */
     uint32_t rx_from[8];                   /* 32 bytes */
-    uint32_t vec[16];                      /* 64 bytes (IOSIoctlVec pairs) */
+    /* A send and a receive can be with IOS at the same time, also while the
+     * game runs on: tx_* and rx_* belong to IOS until theirs is done. */
+    struct wnet_request tx;
+    struct wnet_request rx;
 
     /* What the game's library gives for one local Remote, the newest first. */
     uint8_t readings[WNET_KPAD_ASKED * WNET_KPAD_SAMPLE_BYTES] __attribute__((aligned(4)));
@@ -287,9 +297,7 @@ struct rt_wnet_state {
     uint32_t in_sampler;
     uint32_t in_wnet;
 
-    /* Nonblocking async IOS_IoctlvAsync completion state. */
-    volatile uint32_t net_done;
-    volatile int32_t net_res;
+    uint32_t rx_waiting;       /* `rx` was left with IOS; its answer is read at the next poll */
 
     /* /dev/di completion tracking (count-in-the-input rule). */
     uint32_t local_reads_completed;
@@ -448,7 +456,8 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->base_delay = context->delay;
     state->lead = WNET_LEAD_MOST;
     state->lower_after = WNET_LOWER_AFTER;
-    state->net_done = 1u;
+    state->tx.done = 1u;
+    state->rx.done = 1u;
     state->initialized = 1u;
     return 1;
 }

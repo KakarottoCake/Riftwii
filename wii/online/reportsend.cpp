@@ -715,6 +715,14 @@ void ImportNetplayWaits() {
                  "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
                  stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
                  static_cast<unsigned>(stats.longest_ticks * 1000000ull / 60750000u), stats.skipped_packets);
+            if (stats.frames)
+                logf("Wii netplay: its own work took %u us a frame on average.\n",
+                     static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
+            if (stats.settled)
+                logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
+                     "%u TV refreshes given up, longest %u ms.\n",
+                     static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
+                     static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u.\n", stats.reason_frame);
