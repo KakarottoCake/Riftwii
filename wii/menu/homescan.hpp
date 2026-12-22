@@ -15,7 +15,9 @@
 // seconds to list, and the menu used to answer no press until it had. The
 // SD card is read first and handed over as soon as it is done, so Home
 // shows its games (and the Wii's channels) while the USB drive is read;
-// the drive's games follow.
+// the drive's games follow. A start's first scan also removes the copies an
+// SD card channel game left on the Wii (UnstageMovedChannels), before it
+// lists the Wii's channels.
 //
 // The scan owns the drives' state in usbcatalog.cpp (the mounted volumes,
 // the title list) and the network while it runs: until DriveScanDone, the

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "homescan.hpp"
 #include "memlimits.hpp"
+#include "movedchannels.hpp"
 #include "netsock.hpp"
+#include "online.hpp"
 #include "sharednandfind.hpp"
 #include "usbscanlimit.hpp"
 
@@ -38,6 +40,12 @@ int usb_limit_depth = 0;
 std::uint64_t listing_milliseconds = 0;
 int wads_listed = 0;
 int emulators_listed = 0;
+// The clean-up of the last session's copies, and the hold it runs under.
+int cleanups = 0;
+int channel_lists = 0;
+int write_holds = 0;
+// The menu is on its way out (the power button) before the clean-up.
+bool leaving = false;
 void* (*worker_entry)(void*) = nullptr;
 void* worker_argument = nullptr;
 
@@ -143,7 +151,32 @@ bool scan_usb_games(UsbCatalog& out, std::string&, bool (*defer_listing)()) {
     return true;
 }
 
-bool list_nand_channels(std::vector<NandChannel>&, std::string&, bool) { return true; }
+CardWriteHold::CardWriteHold() { ++write_holds; }
+CardWriteHold::~CardWriteHold() { --write_holds; }
+bool CardWritesClosed() {
+    // Asked under the hold: asked before it, an exit could come in between.
+    EXPECT(write_holds == 1);
+    return leaving;
+}
+
+void UnstageMovedChannels() {
+    EXPECT(!network_busy);
+    // On the scan, where a launch waits for it, and with exits held back.
+    EXPECT(!DriveScanDone());
+    EXPECT(write_holds == 1);
+    EXPECT(!leaving);
+    // Before the first channel list, which would take the copies for games
+    // installed on the Wii.
+    EXPECT(channel_lists == 0);
+    ++cleanups;
+}
+
+bool list_nand_channels(std::vector<NandChannel>&, std::string&, bool) {
+    EXPECT(cleanups == (leaving ? 0 : 1));
+    EXPECT(write_holds == 0);
+    ++channel_lists;
+    return true;
+}
 bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool) { return true; }
 SharedNandLookup look_up_channel_nand() { return {}; }
 PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
@@ -199,9 +232,21 @@ bool CheckHeap(const char*) { return true; }
 
 }  // namespace riftwii::wii
 
-int main() {
+int main(int argc, char** argv) {
     using namespace riftwii::wii;
     DriveScanPart part;
+    if (argc > 1 && std::string(argv[1]) == "leaving") {
+        // The power button came first: no clean-up starts during the exit's
+        // fade, the copies stay for the next start, and the scan still ends.
+        leaving = true;
+        RequestDriveScan();
+        WaitDriveScan();
+        EXPECT(DriveScanFinished());
+        EXPECT(channel_lists == 1);
+        EXPECT(cleanups == 0);
+        EXPECT(write_holds == 0);
+        return failures == 0 ? 0 : 1;
+    }
     EXPECT(DriveScanDone());
     EXPECT(!DriveScanFinished());
     EXPECT(!TakeSdScan(part));
@@ -220,6 +265,7 @@ int main() {
     EXPECT(worker_starts == 0);
     EXPECT(sd_reads == 0);
     EXPECT(probe_entries_into_probe == 0);
+    EXPECT(cleanups == 0);
 
     network_busy = false;
     StartDriveScan();
@@ -230,6 +276,7 @@ int main() {
     FinishWorker();
     EXPECT(DriveScanDone());
     EXPECT(DriveScanFinished());
+    EXPECT(cleanups == 1);
     EXPECT(TakeSdScan(part));
     EXPECT(part.catalog.status == "new SD result");
     // The card's pack catalog stays with the scan for the USB drive's part
@@ -346,5 +393,9 @@ int main() {
     WaitDriveScan();
     EXPECT(TakeSdScan(part));
     EXPECT(TakeUsbScan(part));
+    // Later looks list the channels again, but clean up nothing more.
+    EXPECT(channel_lists == sd_reads);
+    EXPECT(cleanups == 1);
+    EXPECT(write_holds == 0);
     return failures == 0 ? 0 : 1;
 }

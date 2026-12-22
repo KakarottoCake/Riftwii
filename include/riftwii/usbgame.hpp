@@ -305,6 +305,12 @@ std::string d2x_sector_size_problem(std::uint32_t sector_bytes, const char* need
 // one sector.
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes);
 
+// Why initialization or the capacity check failed, before checking sector size.
+// other_port_starting: another port answered without a size, which says more
+// than this one if it is empty, but not more than its failed request.
+std::string d2x_usb_start_problem(std::int32_t init, std::int32_t sectors, std::uint32_t sector_bytes,
+                                  bool other_port_starting = false);
+
 // Whether the first sector d2x read for a Wii game is the game the menu
 // listed: a disc starts with its six-character game ID. True when it
 // cannot be judged (the first fragment is not the disc's start, or the
