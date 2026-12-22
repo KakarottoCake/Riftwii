@@ -15,8 +15,10 @@
 #include "mem1tail.h"
 #include "sdwritecheck.hpp"
 #include "memlimits.hpp"
+#include "movedchannels.hpp"
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "online.hpp"
 #include "sharednandfind.hpp"
 #include "wadfolder.hpp"
 
@@ -37,6 +39,8 @@ bool g_prioritizePlay = false;
 // use g_done under the lock, which is false while a request waits too.
 bool g_pending = false;
 bool (*g_wait)() = nullptr;  // SetDriveScanWait
+// Only the scan uses it: this start's clean-up below has been tried.
+bool g_copiesCleaned = false;
 
 struct Lock {
     Lock() { LWP_MutexLock(g_lock); }
@@ -74,10 +78,29 @@ PackIndex ReadPackIndex(PackageCatalog& catalog, const PackageCatalog* earlier =
     return packs;
 }
 
+// Games copied to the Wii from the SD card for the last session go again,
+// so they take no room on the Wii past the game they were for. Checking the
+// card's copies first takes seconds (2.3 s for a Nintendo 64 game), which
+// held up the menu while main() did it. Once a start: what could not be
+// removed waits for the next one.
+//
+// It comes before the Wii's channels are listed, since a game whose copies
+// are still there looks installed on the Wii: its banner would be read from
+// files that are about to go. Every launch waits for the scan, so no game
+// is copied to the Wii, and no IOS reloaded, while this runs; the hold makes
+// the power button and the other ways out wait too.
+void RemoveLastSessionsCopies() {
+    if (g_copiesCleaned) return;
+    g_copiesCleaned = true;
+    const CardWriteHold hold;
+    UnstageMovedChannels();
+}
+
 void ReadSdCard(DriveScanPart& part) {
     SetStatus("Reading the SD card...");
     part.ok = scan_sd_games(part.catalog, part.error);
     mem::CheckHeap("after the SD scan");
+    RemoveLastSessionsCopies();
     std::string channelStatus;
     list_nand_channels(part.channels, channelStatus, true);
     // And those in the emulated NAND on the card that WADs go into: USB

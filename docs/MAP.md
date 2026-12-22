@@ -188,7 +188,7 @@ The build compiles every folder into one, so no two files share a name.
 | `screenshot.cpp` | Menu screenshots and importing the games' ones |
 | `covers.cpp` | Cover art: download, cache, textures |
 | `madecover.cpp` | Made-up covers for games without one: the blank cover with the name printed on it |
-| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's |
+| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's; a start's first look also removes the copies an SD card channel game left on the Wii |
 | `homeremember.cpp` | The games of the last look, read from and written to `sd:/riftwii/homelist.txt`: Home shows them at once at the next start, while the drives are read again |
 | `artfolder.cpp` | "Is this picture stored?" for every game Home lists: each pictures folder listed once (an `ArtFolderLook`) instead of walked once per question |
 | `guiscript.cpp` | Scripted menu input for tests (`sd:/riftwii/guiscript.txt`) |
