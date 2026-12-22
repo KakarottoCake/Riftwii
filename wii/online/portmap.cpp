@@ -125,6 +125,11 @@ void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t 
         logf("%s: The router opened UDP port %u for guests (%s).\n",
              scope, port, result.used_upnp ? "UPnP" : "NAT-PMP");
     }
+    if (result.seconds_open != 0 && result.seconds_open < gcrouter::lease) {
+        logf("%s: The router closes it again in about %u minutes. A longer game over the internet can lose its guests "
+             "then.\n",
+             scope, (result.seconds_open + 59) / 60);
+    }
     if (result.external_ip.empty()) {
         logf("%s: The router did not report an outside address, so look up your public address separately if guests need it.\n",
              scope);
@@ -197,6 +202,35 @@ bool PortMap::discover() {
     return http({}, response, status) && status == 200 && gcrouter::control(response, gateway_, endpoint_);
 }
 
+// Closes RiftWii's own rule and opens it again for the whole time. False only
+// when no rule of RiftWii's is there afterwards: a removal or an answer that
+// went missing, or a router that refused, can leave a good one in place
+// (CodeRabbit on #799).
+bool PortMap::renew_upnp() {
+    std::string response;
+    int status = 0;
+    unsigned code = 0;
+    (void)http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status);
+    if (http(gcrouter::request(endpoint_, gcrouter::Action::Add, local_, port_), response, status) &&
+        gcrouter::classify_add_reply(status, response, code) == gcrouter::AddOutcome::Added)
+        return true;
+    return http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status) &&
+           gcrouter::mapping_still_ours(status, response, local_, port_);
+}
+
+// An Add's answer doesn't say how long the router really gave, which can be
+// less than was asked for. The rule does.
+unsigned PortMap::upnp_seconds_left() {
+    std::string response;
+    int status = 0;
+    gcrouter::MappingEntry entry;
+    if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status) ||
+        gcrouter::ownership_after_lookup(status, response, local_, port_) == gcrouter::MappingOwnership::None ||
+        !gcrouter::parse_mapping_entry(response, entry))
+        return 0;
+    return entry.seconds_left;
+}
+
 bool PortMap::try_upnp(PortMapResult& result) {
     if (!discover()) return false;
     std::string response;
@@ -233,6 +267,18 @@ bool PortMap::try_upnp(PortMapResult& result) {
         }
         upnp_ownership_ = gcrouter::ownership_after_lookup(status, response, local_, port_);
         if (upnp_ownership_ == gcrouter::MappingOwnership::Reused) {
+            // RiftWii's own rule from an earlier start: with little time left
+            // it is opened again, as nothing can once the game runs.
+            if (gcrouter::worth_renewing(status, response, local_, port_)) {
+                if (!renew_upnp()) {
+                    upnp_ownership_ = gcrouter::MappingOwnership::None;
+                    return false;
+                }
+                result.upnp_outcome = gcrouter::AddOutcome::Added;
+                result.upnp_error_code = 0;
+                upnp_ownership_ = gcrouter::MappingOwnership::Created;
+                return true;
+            }
             result.reused_upnp = true;
             return true;
         }
@@ -268,6 +314,7 @@ bool PortMap::pmp(bool remove, PortMapResult& result) {
     }
     if (outside != port_) return false;
     pmp_ownership_ = gcrouter::MappingOwnership::Created;
+    result.seconds_open = gcrouter::granted_seconds(reply, static_cast<unsigned>(got), port_);
     const std::uint8_t query[2] = {};
     if (socket.send(gateway_, 5351, query, sizeof(query))) {
         got = socket.receive(gateway_, 5351, reply, sizeof(reply), 750);
@@ -291,6 +338,7 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
     pmp_ownership_ = gcrouter::MappingOwnership::None;
     const bool upnp = try_upnp(result);
     if (upnp) {
+        result.seconds_open = upnp_seconds_left();
         std::string response;
         int status = 0;
         std::uint32_t ext_ip = 0;
