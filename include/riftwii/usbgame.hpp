@@ -299,7 +299,10 @@ std::string d2x_sector_size_problem(std::uint32_t sector_bytes, const char* need
 // d2x returns the unsigned sector count as a signed IOS result. Small
 // negative values are errors, except -1 with 512- or 2048-byte sectors: a drive
 // too large for its 32-bit count. The caller must also check init and read
-// sector zero before accepting that unknown capacity.
+// sector zero before accepting that unknown capacity. A sector size of 0 is
+// no capacity either: d2x on bases 57 to 59 starts the drive in the
+// background, and until it is ready its request fails with 1, which reads as
+// one sector.
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes);
 
 // Whether the first sector d2x read for a Wii game is the game the menu

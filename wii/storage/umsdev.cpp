@@ -330,10 +330,8 @@ bool Open(std::string& error) {
         // The only drive that started has other sectors than the menu's:
         // not the games' drive (that one may still be starting). Asked
         // again instead of reading the other drive.
-        // A size of 0 is d2x finding no drive in that port at all.
-        error = any.sector_bytes == 0 ? d2x_sector_size_problem(0, nullptr)
-                                      : "d2x sees only a USB drive other than the games' (" +
-                                            std::to_string(any.sector_bytes) + "-byte sectors)";
+        error = "d2x sees only a USB drive other than the games' (" + std::to_string(any.sector_bytes) +
+                "-byte sectors)";
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;
@@ -378,14 +376,20 @@ bool Open(std::string& error) {
     const std::uint32_t sector_bytes = s.sector_bytes;
     const bool counted = s.counted;
     if (!s.ok()) {
-        error = init < 0 || !counted ? "the USB drive did not start through d2x (" + std::to_string(init) + ", " +
-                                           std::to_string(sectors) + ")"
-                                     : d2x_sector_size_problem(sector_bytes, nullptr);
+        // A size of 0 is d2x finding no drive, or not yet: a drive can take
+        // a moment to be listed after the IOS reload, so it is asked again
+        // (OpenWaiting). Giving up at once stopped a tester's GameCube
+        // games on a USB drive 0.15 s after the reload.
+        const bool started = init >= 0 && counted;
+        error = started || (init >= 0 && sector_bytes == 0)
+                    ? d2x_sector_size_problem(sector_bytes, nullptr)
+                    : "the USB drive did not start through d2x (" + std::to_string(init) + ", " +
+                          std::to_string(sectors) + ")";
         IOS_Close(g_fd);
         g_fd = -1;
         g_failed = true;
         g_failure = error;
-        g_not_ready = init < 0 || !counted;
+        g_not_ready = !started;
         return false;
     }
     g_sector_bytes = sector_bytes;
