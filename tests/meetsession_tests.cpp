@@ -1,0 +1,281 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The GameCube LAN room's host flow (wii/online/meetsession.cpp) against a
+// fake meeting server that refuses socket addresses labelled with 16 bytes,
+// as a real Wii's IOS does.
+#include "meetsession.hpp"
+
+#include <network.h>
+#include <gccore.h>
+#include <ogc/lwp_watchdog.h>
+#include <wiiuse/wpad.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "i18n.hpp"
+#include "log.hpp"
+#include "ios_reload.hpp"
+#include "netsock.hpp"
+#include "progress.hpp"
+#include "skin.hpp"
+
+u64 meetsession_test_time = 0;
+
+namespace {
+
+using namespace riftwii::wii;
+
+constexpr u32 kFakeServerIp = 0xC6120001u;  // 198.18.0.1
+constexpr std::uint16_t kFakeServerPort = 53781;
+
+struct Pending {
+    std::vector<std::uint8_t> bytes;
+    sockaddr_in from{};
+};
+
+std::deque<Pending> g_inbox;
+std::vector<std::string> g_logs;
+bool g_require_ios8 = true;
+bool g_reject_sends = false;
+int g_rejected_send_lengths = 0;
+int g_rejected_receive_lengths = 0;
+int g_sends = 0;
+socklen_t g_bind_length = 0;
+std::uint16_t g_bind_port = 0;
+
+int g_failures = 0;
+
+void expect(bool condition, const char* what, int line) {
+    if (condition) return;
+    std::cerr << "FAILED: " << what << " at line " << line << std::endl;
+    ++g_failures;
+}
+#define EXPECT_TRUE(cond) expect((cond), #cond, __LINE__)
+
+bool has_log(const char* part) {
+    for (const std::string& line : g_logs) {
+        if (line.find(part) != std::string::npos) return true;
+    }
+    return false;
+}
+
+void reset() {
+    g_inbox.clear();
+    g_logs.clear();
+    g_require_ios8 = true;
+    g_reject_sends = false;
+    g_rejected_send_lengths = 0;
+    g_rejected_receive_lengths = 0;
+    g_sends = 0;
+    g_bind_length = 0;
+    g_bind_port = 0;
+    meetsession_test_time = 0;
+}
+
+std::vector<std::uint8_t> challenge() {
+    std::vector<std::uint8_t> out = {'R', 'W', 'B', 'A', 1, 0x1A, 0, 16};
+    for (std::uint8_t i = 0; i < 16; ++i) out.push_back(static_cast<std::uint8_t>(0xA0 + i));
+    return out;
+}
+
+std::vector<std::uint8_t> created_for(const std::uint8_t* request) {
+    std::vector<std::uint8_t> out = {'R', 'W', 'B', 'A', 1, 0x11, 0, 0x2D};
+    const char code[] = "KART42QX";
+    out.insert(out.end(), code, code + 8);
+    for (std::uint8_t i = 0; i < 16; ++i) out.push_back(static_cast<std::uint8_t>(0x30 + i));
+    out.push_back(0);  // member id
+    out.push_back(8);  // max players
+    out.push_back(0);
+    out.push_back(30);  // timeout
+    out.push_back(0);
+    out.push_back(10);  // keepalive
+    const std::uint8_t pub[] = {203, 0, 113, 5, 0xD2, 0x14};
+    out.insert(out.end(), pub, pub + 6);
+    out.insert(out.end(), request + 44, request + 52);  // this attempt's nonce
+    out.push_back(request[43]);                          // this request's public flag
+    return out;
+}
+
+void enqueue(const std::vector<std::uint8_t>& bytes) {
+    Pending pending;
+    pending.bytes = bytes;
+    pending.from.sin_len = 8;
+    pending.from.sin_family = AF_INET;
+    pending.from.sin_port = kFakeServerPort;
+    pending.from.sin_addr.s_addr = kFakeServerIp;
+    g_inbox.push_back(std::move(pending));
+}
+
+}  // namespace
+
+namespace riftwii::wii {
+
+const char* tr(const char* english) { return english; }
+
+std::string tr(const char* english, std::initializer_list<std::string> args) {
+    std::string out = english;
+    unsigned index = 1;
+    for (const std::string& arg : args) {
+        const std::string marker = "{" + std::to_string(index++) + "}";
+        for (std::size_t at = out.find(marker); at != std::string::npos; at = out.find(marker, at + arg.size())) {
+            out.replace(at, marker.size(), arg);
+        }
+    }
+    return out;
+}
+
+void logf(const char* format, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    g_logs.emplace_back(line);
+}
+
+bool NetStart(std::string&, bool) { return true; }
+
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&) {
+    out.ip = kFakeServerIp;
+    out.port = port;
+    return true;
+}
+// The netplay branch's form, which can be stopped.
+bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool) {
+    out.ip = 0;
+    return ResolveServer(address, port, out, error);
+}
+
+bool wii_remotes_released() { return true; }
+
+void ProgressStage(const char*, const char*, int) {}
+void ProgressNote(const char*, const char*) {}
+
+namespace skin {
+
+u8* Mem2Alloc(std::size_t bytes, Mem2Part) {
+    alignas(32) static std::uint8_t table[4096];
+    return bytes <= sizeof(table) ? table : nullptr;
+}
+
+bool Mem2Release(u8*, std::size_t) { return true; }
+
+}  // namespace skin
+
+}  // namespace riftwii::wii
+
+u32 PAD_ScanPads() { return 0; }
+u32 PAD_ButtonsHeld(int) { return 0; }
+s32 WPAD_Probe(int, u32*) { return -1; }
+void WPAD_ScanPads() {}
+u32 WPAD_ButtonsHeld(int) { return 0; }
+
+s32 net_socket(int, int, int) { return 3; }
+
+s32 net_bind(s32, sockaddr* address, socklen_t length) {
+    if (address == nullptr) return -1;
+    const auto* in = reinterpret_cast<const sockaddr_in*>(address);
+    g_bind_length = length;
+    g_bind_port = in->sin_port;
+    return 0;
+}
+
+s32 net_fcntl(s32, int, u32) { return 0; }
+
+s32 net_close(s32) { return 0; }
+
+s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, socklen_t length) {
+    if (g_require_ios8 && (length != 8 || address == nullptr ||
+                           reinterpret_cast<const sockaddr_in*>(address)->sin_len != 8)) {
+        ++g_rejected_send_lengths;
+        return -22;
+    }
+    if (g_reject_sends) return -22;
+    const auto* addr = reinterpret_cast<const sockaddr_in*>(address);
+    if (addr->sin_addr.s_addr != kFakeServerIp || addr->sin_port != kFakeServerPort) return -1;
+    const auto* bytes = static_cast<const std::uint8_t*>(data);
+    if (size < 8 || std::memcmp(bytes, "RWBA", 4) != 0 || bytes[5] != 0x10) {
+        return size;  // Leaf/Keepalive to the fake server: taken, no reply.
+    }
+    if (size != 52) return -1;
+    bool zero_cookie = true;
+    for (std::size_t i = 8; i < 24; ++i) zero_cookie = zero_cookie && bytes[i] == 0;
+    enqueue(zero_cookie ? challenge() : created_for(bytes));
+    ++g_sends;
+    return size;
+}
+
+s32 net_recvfrom(s32, void* data, s32 size, int, sockaddr* address, socklen_t* length) {
+    if (length == nullptr) return -1;
+    if (g_require_ios8 && *length != 8) {
+        ++g_rejected_receive_lengths;
+        return -22;
+    }
+    if (g_inbox.empty()) return 0;
+    Pending next = std::move(g_inbox.front());
+    g_inbox.pop_front();
+    const s32 take = static_cast<s32>(std::min<std::size_t>(next.bytes.size(), static_cast<std::size_t>(size)));
+    std::memcpy(data, next.bytes.data(), static_cast<std::size_t>(take));
+    if (address != nullptr) *reinterpret_cast<sockaddr_in*>(address) = next.from;
+    *length = 8;
+    return take;
+}
+
+namespace {
+
+using namespace riftwii::wii;
+
+void TestHostRoomSucceeds() {
+    reset();
+    MeetHostRoom room;
+    const riftwii::meet::RoomRequest request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780, false);
+    EXPECT_TRUE(room.Open(request, "192.168.1.30"));
+    EXPECT_TRUE(g_rejected_send_lengths == 0);
+    EXPECT_TRUE(g_bind_port == 53780);
+    EXPECT_TRUE(has_log("Meeting server: asking 198.18.x.x for a room."));
+
+    meetsession_test_time += 100;
+    room.Pump();
+    EXPECT_TRUE(g_rejected_receive_lengths == 0);
+    EXPECT_TRUE(room.Status().find("KART-42QX") != std::string::npos);
+    EXPECT_TRUE(has_log("unlisted room ready for 8 players"));
+    EXPECT_TRUE(!has_log("failed (result"));
+    room.Close();
+}
+
+void TestSendFailureIsLogged() {
+    reset();
+    g_reject_sends = true;
+    MeetHostRoom room;
+    const riftwii::meet::RoomRequest request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780, false);
+    EXPECT_TRUE(room.Open(request, "192.168.1.30"));
+    for (u64 t = 100; t <= 6100; t += 100) {
+        meetsession_test_time = t;
+        room.Pump();
+    }
+    EXPECT_TRUE(room.Status().find("No room code") != std::string::npos);
+    EXPECT_TRUE(has_log("sending 52 bytes to 198.18.x.x (UDP port 53781) failed (result -22)."));
+    EXPECT_TRUE(has_log("no room (no answer 0; 0 room replies not for this request)."));
+    EXPECT_TRUE(has_log("0 datagram(s), 0 bytes, arrived at the host's socket."));
+    room.Close();
+}
+
+}  // namespace
+
+int main() {
+    TestHostRoomSucceeds();
+    TestSendFailureIsLogged();
+    if (g_failures != 0) {
+        std::cerr << g_failures << " failure(s)" << std::endl;
+        return 1;
+    }
+    std::cout << "meetsession tests passed" << std::endl;
+    return 0;
+}
