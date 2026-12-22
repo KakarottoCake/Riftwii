@@ -1332,6 +1332,12 @@ KpadUnified find_kpad_unified(const std::vector<CodeRange>& text) {
                     if (reg_a(w) == 3 && simm(w) >= 256) channel_block = true;
                     else if (n_multiples < 8) multiples[n_multiples++] = simm(w);
                 }
+                // 64-byte statuses are indexed with a shift instead (slwi, a
+                // rlwinm that keeps every bit): Wii Sports Resort.
+                const std::uint32_t shift = (w >> 11) & 31u;
+                if (opcode(w) == 21 && ((w >> 6) & 31u) == 0 && ((w >> 1) & 31u) == 31u - shift && shift == 6 &&
+                    n_multiples < 8)
+                    multiples[n_multiples++] = 64;
                 if (opcode(w) == 14 && reg_a(w) == 0) {  // li
                     if (simm(w) == 16) limit = true;
                     if (reg_d(w) == 5 && n_copies < 8) copies[n_copies++] = simm(w);

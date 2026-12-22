@@ -1840,6 +1840,23 @@ void TestKpadUnified() {
         EXPECT_EQ(u.status_bytes, 66u);
     }
     {
+        // The same with 64-byte statuses, which the compiler indexes with a
+        // shift (Wii Sports Resort): missed, player 2's Motion Plus never
+        // counted as connected in netplay.
+        Section t{0x800cd620, {}};
+        for (std::uint32_t w : kDkcrUnified) {
+            t.put(w == 0x1C000042u   ? 0x54003032u   // slwi r0,r0,6
+                  : w == 0x1C1B0042u ? 0x57603032u   // slwi r0,r27,6
+                  : w == 0x38A00042u ? 0x38A00040u   // li r5,64
+                  : w == 0x3B390042u ? 0x3B390040u   // addi r25,r25,64
+                                     : w);
+        }
+        put_count_limiter(t);
+        const riftwii::KpadUnified u = riftwii::find_kpad_unified({t.range()});
+        EXPECT_EQ(u.address, 0x800cd620u);
+        EXPECT_EQ(u.status_bytes, 64u);
+    }
+    {
         // Not there (most games): nothing.
         Section t{0x80100000, {}};
         put_count_limiter(t);
