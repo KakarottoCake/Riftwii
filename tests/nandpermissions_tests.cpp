@@ -485,6 +485,7 @@ int main() {
     probe_error = -106;
     check(open_nand_permissions("no such file"));
     check(probes == 1 && es_calls == 0);
+    check(g_last_log.find("the file that tests it gave error -106") != std::string::npos);
     close_nand_permissions("no such file");
     probe_error = 0;
     // An opening that fails asks nothing of IOS.

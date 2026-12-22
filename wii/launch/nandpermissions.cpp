@@ -416,7 +416,10 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     g_users = 1;
     const Effect effect = WaitForEffect(g_check.no_effect ? 0 : kEffectMs);
     g_check.no_effect = !effect.reached;
-    if (effect.refusals == 0) {
+    if (effect.refusals == 0 && effect.error != 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; the file that tests it gave error %d.\n", who,
+                     IOS_GetVersion(), match, effect.error);
+    } else if (effect.refusals == 0) {
         messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
     } else if (effect.error != 0) {
         messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS refused files at first, then gave "
