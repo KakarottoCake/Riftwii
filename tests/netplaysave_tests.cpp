@@ -663,6 +663,36 @@ struct FakeOutbox final : NetSaveHostRun::Outbox {
 };
 
 // The host's timing on a made-up clock of 1,000 ticks a second.
+// The host's Miis travel in front of the save, in one transfer.
+void test_shared_miis() {
+    const auto save = big_save(3000, 5);
+    const std::vector<std::uint8_t> miis = {1, 7, 42, 43};
+    const auto both = net_shared_join(miis, save);
+    NetShared shared;
+    assert(net_shared_split(both.data(), both.size(), shared));
+    assert(std::vector<std::uint8_t>(shared.miis, shared.miis + shared.miis_size) == miis);
+    assert(std::vector<std::uint8_t>(shared.save, shared.save + shared.save_size) == save);
+    // A save alone is all save.
+    assert(net_shared_split(save.data(), save.size(), shared) && shared.miis == nullptr && shared.save_size == save.size());
+    // A length past the end, and a save that fails its own check.
+    auto bad = both;
+    bad[4] = 0x7F;
+    assert(!net_shared_split(bad.data(), bad.size(), shared));
+    assert(!net_shared_split(both.data(), 10, shared));
+
+    std::vector<std::uint8_t> buffer;
+    std::string why;
+    NetSaveXfer offer;
+    offer.kind = NetSaveMsg::Offer;
+    offer.print = net_save_print(both);
+    offer.size = static_cast<std::uint32_t>(both.size());
+    NetSaveReceiver receiver;
+    assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Offered);
+    // The same save with other Miis isn't what the host offers.
+    assert(!receiver.use_copy(net_shared_join({0}, save)));
+    assert(receiver.use_copy(net_shared_join(miis, save)) && receiver.complete());
+}
+
 void test_host_run() {
     constexpr std::uint32_t kSec = 1000;
     const std::uint32_t size = static_cast<std::uint32_t>(kNetSaveChunkBytes * 40);
@@ -901,6 +931,7 @@ int main() {
     test_messages();
     test_transfer();
     test_copy_and_new_offer();
+    test_shared_miis();
     test_host_run();
     test_guest_run();
     std::puts("netplaysave tests passed");

@@ -1039,8 +1039,11 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
     peers.count = guests + session.watcher_count;
     const std::uint32_t start_tb = read_tb32();
     NetSaveHostRun run(peers.size, peers.count, start_tb, kTicksPerSec, guests);
-    logf("Netplay save: sending %s (%u bytes, fingerprint %08x) to %u console(s)\n",
-         peers.size == kNetSaveHeaderBytes ? "an empty save" : "the host's save", static_cast<unsigned>(peers.size),
+    NetShared shared;
+    net_shared_split(bundle.data(), bundle.size(), shared);
+    logf("Netplay save: sending %s%s (%u bytes, fingerprint %08x) to %u console(s)\n",
+         shared.save_size == kNetSaveHeaderBytes ? "an empty save" : "the host's save",
+         shared.miis != nullptr ? " and Miis" : "", static_cast<unsigned>(peers.size),
          static_cast<unsigned>(peers.print), peers.count);
     switch (note) {
     case HostSaveNote::SdSave:

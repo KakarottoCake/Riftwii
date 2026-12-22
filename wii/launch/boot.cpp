@@ -93,7 +93,9 @@
 #include "riftwii/wfstitle.hpp"
 #include "riftwii/returnto.hpp"
 #include "d2xsave.hpp"
+#include "netmiis.hpp"
 #include "netsavepack.hpp"
+#include "riftwii/miidb.hpp"
 #include "riftwii/netplaysave.hpp"
 #include "channel.hpp"
 #include "loadersettings.hpp"
@@ -210,6 +212,8 @@ unsigned g_aspect_sites = 0;
 // The host's language and TV shape in a netplay launch: the host's own,
 // or what a guest or watcher took from the host's pack list.
 NetGameSettings g_netplay_settings;
+// The game reads the host's Miis (use_shared_miis), not this console's.
+bool g_netplay_miis = false;
 
 bool allow_game_patch(GamePatchKind kind, const char* setting) {
     if (gx_patch_allowed(g_extras.game_id, kind)) return true;
@@ -791,6 +795,21 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
         fatUnmount("sd:");
         sd_interface()->shutdown();
     }
+}
+
+// Wii netplay: the game opens RiftWii's file with the host's Miis instead
+// of the console's own (use_shared_miis). A game without Miis has no such
+// path.
+void apply_shared_miis(const std::vector<MemoryRegion>& loaded) {
+    unsigned places = 0;
+    for (const MemoryRegion& r : loaded) {
+        std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
+        const unsigned found = patch_mii_path(bytes, r.length);
+        if (found != 0) DCFlushRange(bytes, r.length);
+        places += found;
+    }
+    if (places != 0) logf("Netplay Miis: the game reads the host's Miis (%u place(s) patched)\n", places);
+    else logf("Netplay Miis: the game's program names no Mii file, so it has none to share\n");
 }
 
 // A resident SD reader/writer must keep using an IOS under which this card
@@ -4377,6 +4396,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     // The menu's extras, over the game as loaded and patched.
     apply_video(loaded, card.fd < 0, language);  // not while the runtime's card handle is open
+    if (g_netplay_miis) apply_shared_miis(loaded);
     bool codes_first = false;  // run the codes once before the game starts
     if (!g_extras.cheat_gct.empty() || g_extras.wiird_debugger) {
         std::string why;
@@ -5588,6 +5608,46 @@ static std::string netplay_folder_for(const DiscProbe& probe, std::string& error
     return std::string();
 }
 
+// The Miis every console's game sees: the host's, from its own list or as
+// they came with the save. Miis differ on every Wii, and a game that lists
+// them puts the players at different places on each one (Wii Sports and Wii
+// Play split at "Select a Mii").
+static bool use_shared_miis(const std::uint8_t* list, std::size_t size, std::string& error) {
+    unsigned count = 0;
+    std::string why;
+    if (!WriteSharedMiis(list, size, count, why)) {
+        error = "Netplay: the host's Miis couldn't be used (" + why + ").";
+        return false;
+    }
+    g_netplay_miis = true;
+    logf("Netplay Miis: every console's game sees the host's %u Mii(s); no console's own Miis are changed\n", count);
+    return true;
+}
+
+// The save with this console's Miis in front, to every other console.
+static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8_t>& save, HostSaveNote note,
+                             std::string& error) {
+    const std::vector<std::uint8_t> miis = ReadOwnMiis();
+    const std::vector<std::uint8_t> bundle = net_shared_join(miis, save);
+    if (bundle.empty()) {
+        error = "Netplay: there's no room in memory to send the save.";
+        return false;
+    }
+    return send_wiinet_save(wiinet, bundle, note, error) && use_shared_miis(miis.data(), miis.size(), error);
+}
+
+// A pack that keeps its own save still needs the shared Miis.
+static bool share_miis_only(WiinetSession& wiinet, bool host, std::string& error) {
+    NetSaveWriter none;
+    const std::vector<std::uint8_t> save = none.finish();
+    if (host) return send_host_shared(wiinet, save, HostSaveNote::Fresh, error);
+    std::vector<std::uint8_t> bundle;
+    if (!receive_wiinet_save(wiinet, net_shared_join(ReadSharedMiis(), save), bundle, error)) return false;
+    NetShared shared;
+    net_shared_split(bundle.data(), bundle.size(), shared);
+    return use_shared_miis(shared.miis, shared.miis_size, error);
+}
+
 // The host's side: the save its own game is about to use, sent to the
 // guest and the watchers. It keeps playing on that save itself. A pack
 // that keeps its own save is left alone, on every console.
@@ -5596,7 +5656,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     if (LaunchPackKeepsSaves()) {
         logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
              "stay in step\n");
-        return true;
+        return share_miis_only(wiinet, true, error);
     }
     if (const char* refusal = netplay_save_refusal(file_device_off)) {
         error = refusal;
@@ -5610,7 +5670,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         NetSaveWriter none;
         const std::vector<std::uint8_t> bundle = none.finish();
         logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
-        return send_wiinet_save(wiinet, bundle, HostSaveNote::Fresh, error) &&
+        return send_host_shared(wiinet, bundle, HostSaveNote::Fresh, error) &&
                play_on_netplay_folder(probe, effective, folder, bundle, true, error);
     }
     // Every console plays on the game's SD save. A host whose Saves leave the
@@ -5694,7 +5754,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         }
         logf("Netplay save: the game already has an SD save in %s; the host plays on it as it is\n", data.c_str());
     }
-    return send_wiinet_save(wiinet, bundle, note, error);
+    return send_host_shared(wiinet, bundle, note, error);
 }
 
 // A guest's (or watcher's) side: the host's save, received in the setup,
@@ -5783,7 +5843,7 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
     if (LaunchPackKeepsSaves()) {
         logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
              "stay in step\n");
-        return true;
+        return share_miis_only(wiinet, false, error);
     }
     if (const char* refusal = netplay_save_refusal(file_device_off)) {
         error = refusal;
@@ -5802,7 +5862,12 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
         copy.clear();
     }
     std::vector<std::uint8_t> bundle;
+    if (!copy.empty()) copy = net_shared_join(ReadSharedMiis(), copy);
     if (!receive_wiinet_save(wiinet, std::move(copy), bundle, error)) return false;
+    NetShared shared;
+    net_shared_split(bundle.data(), bundle.size(), shared);  // checked on arrival
+    if (!use_shared_miis(shared.miis, shared.miis_size, error)) return false;
+    bundle.erase(bundle.begin(), bundle.begin() + (shared.save - bundle.data()));
     return play_on_netplay_folder(probe, effective, folder, bundle, wiinet.role != WNET_ROLE_WATCH, error);
 }
 
@@ -6097,6 +6162,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         NetPackList pack_list = LaunchNetPacks(effective.netplay_packs, files, g_extras);
         net_pack_add(pack_list, NetPackKind::Game, probe.header.game_id, probe.header.version);
         g_netplay_settings = NetGameSettings{};
+        g_netplay_miis = false;
         if (wiinet_cfg.role == 1) {
             pack_list.settings = netplay_host_settings(probe);
             g_netplay_settings = pack_list.settings;

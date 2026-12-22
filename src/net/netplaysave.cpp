@@ -382,6 +382,46 @@ NetSaveXfer net_save_chunk(const std::vector<std::uint8_t>& bundle, std::uint32_
     return message;
 }
 
+std::vector<std::uint8_t> net_shared_join(const std::vector<std::uint8_t>& miis, const std::vector<std::uint8_t>& save) {
+    std::vector<std::uint8_t> out;
+    if (!try_reserve(out, 8 + miis.size() + save.size())) return out;
+    for (const std::uint32_t word : {kNetSharedMagic, static_cast<std::uint32_t>(miis.size())})
+        for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(word >> shift));
+    out.insert(out.end(), miis.begin(), miis.end());
+    out.insert(out.end(), save.begin(), save.end());
+    return out;
+}
+
+bool net_shared_split(const std::uint8_t* bytes, std::size_t size, NetShared& out) {
+    const auto word = [&](std::size_t at) {
+        return std::uint32_t(bytes[at]) << 24 | std::uint32_t(bytes[at + 1]) << 16 | std::uint32_t(bytes[at + 2]) << 8 |
+               bytes[at + 3];
+    };
+    out = NetShared{};
+    out.save = bytes;
+    out.save_size = size;
+    if (size < 8 || word(0) != kNetSharedMagic) return true;
+    const std::size_t miis = word(4);
+    if (miis > size - 8) return false;
+    out.miis = bytes + 8;
+    out.miis_size = miis;
+    out.save = bytes + 8 + miis;
+    out.save_size = size - 8 - miis;
+    return true;
+}
+
+namespace {
+// Everything the host sent: the save inside, checked whole.
+bool shared_check(const std::vector<std::uint8_t>& bundle, std::string& problem) {
+    NetShared shared;
+    if (!net_shared_split(bundle.data(), bundle.size(), shared)) {
+        problem = "The host's Miis arrived damaged.";
+        return false;
+    }
+    return net_save_check(shared.save, shared.save_size, problem);
+}
+}  // namespace
+
 void NetSaveReceiver::restart() {
     bundle_.clear();
     complete_ = false;
@@ -420,7 +460,7 @@ NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::str
     bundle_.insert(bundle_.end(), message.data, message.data + message.length);
     if (bundle_.size() < size_) return Step::Took;
     std::string problem;
-    if (net_save_print(bundle_) == print_ && net_save_check(bundle_.data(), bundle_.size(), problem)) {
+    if (net_save_print(bundle_) == print_ && shared_check(bundle_, problem)) {
         complete_ = true;
         return Step::Complete;
     }
@@ -436,7 +476,7 @@ NetSaveReceiver::Step NetSaveReceiver::take(const NetSaveXfer& message, std::str
 bool NetSaveReceiver::use_copy(std::vector<std::uint8_t>&& copy) {
     if (!offered_ || complete_ || copy.size() != size_ || net_save_print(copy) != print_) return false;
     std::string problem;
-    if (!net_save_check(copy.data(), copy.size(), problem)) return false;
+    if (!shared_check(copy, problem)) return false;
     bundle_ = std::move(copy);
     complete_ = true;
     return true;

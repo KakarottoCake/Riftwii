@@ -57,4 +57,22 @@ bool mii_db_copy(const std::vector<std::uint8_t>& from, std::size_t slot, std::v
 // Empties `slot` of `db` and makes its check again.
 bool mii_db_remove(std::vector<std::uint8_t>& db, std::size_t slot, std::string& error);
 
+// The host's Miis for a Wii netplay game (docs/WIINETPLAY.md, section 7):
+// a count byte, then each Mii's slot (a byte) and its bytes, by slot. The
+// games list Miis by slot, so every console gets them in the same places.
+constexpr std::size_t kMiiListMaxBytes = 1 + kMiiSlots * (1 + kMiiSize);
+std::vector<std::uint8_t> mii_list_pack(const std::vector<std::uint8_t>& db);  // no Miis when `db` isn't valid
+// A database holding exactly those Miis and nothing else, the
+// kMiiDbMinSize bytes games read. False for a list that isn't whole. The
+// list comes from the network: every slot and size is checked.
+bool mii_list_build(const std::uint8_t* list, std::size_t size, std::vector<std::uint8_t>& db, std::string& error);
+
+// Where games open the database, and RiftWii's own file with the shared
+// Miis, which fits in the first one's place.
+constexpr char kMiiDbPath[] = "/shared2/menu/FaceLib/RFL_DB.dat";
+constexpr char kSharedMiiPath[] = "/shared2/riftwii/miis.dat";
+// Points a loaded program's own copies of kMiiDbPath at kSharedMiiPath.
+// Returns how many it changed.
+unsigned patch_mii_path(std::uint8_t* bytes, std::size_t size);
+
 }  // namespace riftwii

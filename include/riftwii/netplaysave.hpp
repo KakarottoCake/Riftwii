@@ -147,6 +147,21 @@ inline std::uint32_t net_save_print(const std::vector<std::uint8_t>& bundle) {
     return net_save_print(bundle.data(), bundle.size());
 }
 
+// What the host sends: its Miis (riftwii/miidb.hpp's list) in front of the
+// save, so both go in one transfer: "RWMI", the list's length (4 bytes),
+// the list, then the save's bundle.
+constexpr std::uint32_t kNetSharedMagic = 0x52574D49u;  // "RWMI"
+std::vector<std::uint8_t> net_shared_join(const std::vector<std::uint8_t>& miis, const std::vector<std::uint8_t>& save);
+// The two parts, pointing into `bytes`. A bundle with no Miis in front is
+// all save (miis stays null). False when the Miis run past the end.
+struct NetShared {
+    const std::uint8_t* miis = nullptr;
+    std::size_t miis_size = 0;
+    const std::uint8_t* save = nullptr;
+    std::size_t save_size = 0;
+};
+bool net_shared_split(const std::uint8_t* bytes, std::size_t size, NetShared& out);
+
 // The transfer, run after the setup and before the game loads
 // (wii/hooks/wiinethook.cpp). The host offers its bundle's fingerprint and
 // size; a guest or watcher that already has that bundle (last session's
