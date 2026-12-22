@@ -37,7 +37,8 @@ namespace riftwii::wii {
 namespace {
 
 static_assert(sizeof(rt_wnet_context) == RT_WNET_CONTEXT_BYTES, "rt_wnet_context size mismatch");
-static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, vec) % 32 == 0,
+static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, sends) % 32 == 0 &&
+                  sizeof(wnet_send) % 32 == 0,
               "Wii netplay DMA buffers must stay 32-byte aligned");
 
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
@@ -107,9 +108,9 @@ struct SetupPacket {
 
 // Consoles that play an update differently must not meet: 2 for the shared
 // decision on the delay, 3 for waiting on background threads, their clocks
-// and the Wii Motion Plus, 5 for the graphics reset's clock reads, which no
-// longer count toward an update.
-constexpr std::uint8_t kSetupVersion = 5;
+// and the Wii Motion Plus, 5 for three motion readings an update, 6 for the
+// graphics reset's clock reads, which no longer count toward an update.
+constexpr std::uint8_t kSetupVersion = 6;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
