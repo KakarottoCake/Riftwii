@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The pad builds' close-up (include/riftwii/padseg.hpp): a made-up build
-// with four segments and the table tools/pad_segments.py would give it,
+// with five segments and the table tools/pad_segments.py would give it,
 // closed up for each set of segments a launch can leave out, and damaged
 // tables refused before a byte changes.
 #include <cstdint>
@@ -36,12 +36,14 @@ constexpr std::uint32_t entry(unsigned segment, std::uint32_t offset, std::uint3
 }
 
 // The core 0x00-0x40 (header 0x00-0x20, code after), then info 0x40-0x60,
-// wread 0x60-0xA0, unified 0xA0-0xC0, native 0xC0-0x100. Every other word
-// is its own offset with 0xC0DE0000 added, so a word's place after a move
-// shows where it came from.
-constexpr std::uint32_t kCoreEnd = 0x40, kInfoEnd = 0x60, kWreadEnd = 0xA0, kUnifiedEnd = 0xC0, kSize = 0x100;
+// wread 0x60-0xA0, unified 0xA0-0xC0, native 0xC0-0x100, gesture
+// 0x100-0x140. Every other word is its own offset with 0xC0DE0000 added, so
+// a word's place after a move shows where it came from.
+constexpr std::uint32_t kCoreEnd = 0x40, kInfoEnd = 0x60, kWreadEnd = 0xA0, kUnifiedEnd = 0xC0, kNativeEnd = 0x100,
+                        kSize = 0x140;
 constexpr std::uint32_t kInfoBytes = kInfoEnd - kCoreEnd, kWreadBytes = kWreadEnd - kInfoEnd,
-                        kUnifiedBytes = kUnifiedEnd - kWreadEnd, kNativeBytes = kSize - kUnifiedEnd;
+                        kUnifiedBytes = kUnifiedEnd - kWreadEnd, kNativeBytes = kNativeEnd - kUnifiedEnd,
+                        kGestureBytes = kSize - kNativeEnd;
 // The words the table corrects.
 constexpr std::uint32_t kHookInfo = 0x10;     // header: the info hook (into info)
 constexpr std::uint32_t kReplayInfo = 0x14;   // header: its replay (in the core)
@@ -50,9 +52,14 @@ constexpr std::uint32_t kHookUnified = 0x1C;  // header: the unified hook (into 
 constexpr std::uint32_t kCoreToNative = 0x24; // core: a reference past info, wread and unified
 constexpr std::uint32_t kWreadToCore = 0x70;  // wread: a reference back to the core (no change)
 constexpr std::uint32_t kNativeToCore = 0xD0; // native: a reference back past unified, wread and info (down)
+// A guarded call from the core into the gesture player (rtshape_step's): no
+// entry for gesture itself (it never runs once gesture is left out), one for
+// each segment before it. And one from the gesture player back to the core.
+constexpr std::uint32_t kCoreToGesture = 0x2C;
+constexpr std::uint32_t kGestureToCore = 0x110;
 
 std::vector<std::uint8_t> make_build(std::vector<std::uint32_t> entries, std::uint32_t version = 1,
-                                     std::uint32_t count = 4) {
+                                     std::uint32_t count = 5) {
     std::vector<std::uint8_t> b(kSize);
     for (std::uint32_t at = 0; at < kSize; at += 4) put(b, at, 0xC0DE0000u + at);
     put(b, 0, 0x52575044u);  // 'RWPD'
@@ -65,10 +72,15 @@ std::vector<std::uint8_t> make_build(std::vector<std::uint32_t> entries, std::ui
     put(b, kHookUnified, kWreadEnd);
     put(b, kCoreToNative, kUnifiedEnd - kCoreToNative);
     put(b, kNativeToCore, 0u - (kNativeToCore - 0x28));  // back to 0x28
-    const std::uint32_t spans[4][2] = {
-        {kCoreEnd, kInfoEnd}, {kInfoEnd, kWreadEnd}, {kWreadEnd, kUnifiedEnd}, {kUnifiedEnd, kSize}};
+    put(b, kCoreToGesture, kNativeEnd - kCoreToGesture);
+    put(b, kGestureToCore, 0u - (kGestureToCore - 0x28));  // back to 0x28
+    const std::uint32_t spans[5][2] = {{kCoreEnd, kInfoEnd},
+                                       {kInfoEnd, kWreadEnd},
+                                       {kWreadEnd, kUnifiedEnd},
+                                       {kUnifiedEnd, kNativeEnd},
+                                       {kNativeEnd, kSize}};
     std::vector<std::uint32_t> table = {0x50534547u, version, count, static_cast<std::uint32_t>(entries.size())};
-    for (std::uint32_t i = 0; i < count && i < 4; ++i) {
+    for (std::uint32_t i = 0; i < count && i < 5; ++i) {
         table.push_back(spans[i][0]);
         table.push_back(spans[i][1]);
     }
@@ -82,8 +94,8 @@ std::vector<std::uint8_t> make_build(std::vector<std::uint32_t> entries, std::ui
 
 std::vector<std::uint32_t> good_entries() {
     return {
-        // The size word refers across all four.
-        entry(0, 8), entry(1, 8), entry(2, 8), entry(3, 8),
+        // The size word refers across all five.
+        entry(0, 8), entry(1, 8), entry(2, 8), entry(3, 8), entry(4, 8),
         // The info hook, zeroed with its replay when info goes.
         entry(0, kHookInfo, kZero), entry(0, kReplayInfo, kZero),
         // native_from: across info, wread and unified, zeroed when native goes.
@@ -92,6 +104,10 @@ std::vector<std::uint32_t> good_entries() {
         entry(0, kHookUnified), entry(1, kHookUnified), entry(2, kHookUnified, kZero),
         entry(0, kCoreToNative), entry(1, kCoreToNative), entry(2, kCoreToNative),
         entry(0, kNativeToCore, kDown), entry(1, kNativeToCore, kDown), entry(2, kNativeToCore, kDown),
+        // The guarded call into gesture: across the four before it only.
+        entry(0, kCoreToGesture), entry(1, kCoreToGesture), entry(2, kCoreToGesture), entry(3, kCoreToGesture),
+        entry(0, kGestureToCore, kDown), entry(1, kGestureToCore, kDown), entry(2, kGestureToCore, kDown),
+        entry(3, kGestureToCore, kDown),
     };
 }
 
@@ -143,7 +159,7 @@ void test_drop_native() {
     auto b = make_build(good_entries());
     const std::uint32_t size =
         pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), pad_segment_bit(kPadSegmentNative));
-    EXPECT_EQ(size, kUnifiedEnd);
+    EXPECT_EQ(size, kSize - kNativeBytes);
     EXPECT_EQ(word(b, 8), size);
     EXPECT_EQ(word(b, kNativeFrom), 0u);
     EXPECT_EQ(word(b, kHookUnified), kWreadEnd);
@@ -152,12 +168,35 @@ void test_drop_native() {
     EXPECT_EQ(word(b, kCoreToNative), kUnifiedEnd - kCoreToNative);
     EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
     EXPECT_EQ(moved_to(b, size, kWreadToCore), kWreadToCore);
+    // The gesture player moves down over native, its call in and its call
+    // back corrected.
+    EXPECT_EQ(kCoreToGesture + word(b, kCoreToGesture), kNativeEnd - kNativeBytes);
+    const std::uint32_t back_at = kGestureToCore - kNativeBytes;
+    EXPECT_EQ(back_at + word(b, back_at), 0x28u);
+}
+
+// The gesture player alone (every launch but a gesture pack's): the core's
+// guarded call into it stays as it was (it never runs), the rest is whole.
+void test_drop_gesture() {
+    auto b = make_build(good_entries());
+    const std::uint32_t size =
+        pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), pad_segment_bit(kPadSegmentGesture));
+    EXPECT_EQ(size, kSize - kGestureBytes);
+    EXPECT_EQ(word(b, 8), size);
+    EXPECT_EQ(word(b, kCoreToGesture), kNativeEnd - kCoreToGesture);
+    EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
+    EXPECT_EQ(word(b, kHookUnified), kWreadEnd);
+    EXPECT_EQ(word(b, kNativeFrom), kUnifiedEnd);
+    EXPECT_EQ(word(b, kNativeToCore), 0u - (kNativeToCore - 0x28));  // native stays where it was
+    EXPECT_EQ(moved_to(b, size, kNativeEnd - 4), kNativeEnd - 4);
+    EXPECT_EQ(moved_to(b, size, kGestureToCore + 4), 0xFFFFFFFFu);  // gesture's words are gone
 }
 
 void test_drop_all() {
     auto b = make_build(good_entries());
     const std::uint32_t all = pad_segment_bit(kPadSegmentInfo) | pad_segment_bit(kPadSegmentWread) |
-                              pad_segment_bit(kPadSegmentUnified) | pad_segment_bit(kPadSegmentNative);
+                              pad_segment_bit(kPadSegmentUnified) | pad_segment_bit(kPadSegmentNative) |
+                              pad_segment_bit(kPadSegmentGesture);
     const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), all);
     EXPECT_EQ(size, kCoreEnd);
     EXPECT_EQ(word(b, 8), kCoreEnd);
@@ -197,7 +236,6 @@ void test_drop_unified() {
     const std::uint32_t back_at = kNativeToCore - kUnifiedBytes;
     EXPECT_EQ(back_at + word(b, back_at), 0x28u);
     EXPECT_EQ(moved_to(b, size, kWreadEnd), 0xFFFFFFFFu);  // unified's words are gone
-    (void)kNativeBytes;
 }
 
 // Each damaged table is refused with the build untouched.
@@ -214,6 +252,7 @@ void test_damaged() {
     const std::uint32_t info = pad_segment_bit(kPadSegmentInfo);
     expect_refused(make_build(good_entries(), 2), info, __LINE__);     // another version
     expect_refused(make_build(good_entries(), 1, 3), info, __LINE__);  // another segment count
+    expect_refused(make_build(good_entries(), 1, 4), info, __LINE__);  // a build from before the gesture player
     {
         auto b = make_build(good_entries());
         put(b, kSize, 0x50534548u);  // not 'PSEG'
@@ -231,7 +270,7 @@ void test_damaged() {
     }
     {
         auto entries = good_entries();
-        entries.push_back(entry(4, 0x20));  // a segment that isn't there
+        entries.push_back(entry(5, 0x20));  // a segment that isn't there
         expect_refused(make_build(entries), info, __LINE__);
     }
     {
@@ -254,7 +293,7 @@ void test_damaged() {
         b.resize(b.size() - 4);  // the last entry cut off
         expect_refused(b, info, __LINE__);
     }
-    expect_refused(make_build(good_entries()), 1u << 4, __LINE__);  // a segment the build has no room for
+    expect_refused(make_build(good_entries()), 1u << 5, __LINE__);  // a segment the build has no room for
     // The size word not corrected: found after the move, so the build is
     // damaged (0), whatever it holds now.
     {
@@ -272,6 +311,7 @@ int main() {
     test_drop_nothing();
     test_drop_info();
     test_drop_native();
+    test_drop_gesture();
     test_drop_all();
     test_drop_info_and_wread();
     test_drop_unified();

@@ -303,6 +303,7 @@ bool Session::ensure_probe(std::string& error) {
         for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);
         logf("%s: %s will try cIOS slots in this order: %s\n",
              source.kind == LaunchSource::Kind::Usb ? "USB" : "SD", source.game.id.c_str(), slots.c_str());
+        begin_image_play();
         for (int slot : cios_order) {
             if (activate_image_game(source.game, slot, frag_storage, frag_storage_bytes, log_path, error,
                                     block_ios_reload)) { active=true; used_slot=slot; break; }

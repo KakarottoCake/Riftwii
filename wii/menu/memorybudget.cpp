@@ -199,7 +199,8 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
             b.add(tr("GameCube adapter"), code, state);
     } else if (!protected_game && mem2_top_extras) {
         // A game that clears MEM1's top and runs code from MEM2 (Resident
-        // Evil 4, 007 Quantum of Solace): every extra's code and state go to
+        // Evil 4, 007 Quantum of Solace, and Ghostbusters with its MEM2
+        // set-ups rewritten): every extra's code and state go to
         // the top of the MEM2 arena, reached through veneers in low memory.
         const bool crash_logs = state.model.game.crash_logs != "off";
         if (crash_logs)
@@ -216,8 +217,8 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
         // A code build keeps all of MEM1: the adapter's code and state go
         // to MEM2's top through low-memory veneers (wii/hooks/padhook.cpp).
-        // A game that clears MEM1's top and runs no code from MEM2
-        // (Ghostbusters) gets no adapter at all.
+        // A game that clears MEM1's top and runs no code from MEM2 gets no
+        // adapter at all (no game now: Ghostbusters was, until #734).
         b.add(tr("GameCube adapter"), 0,
               pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
     }

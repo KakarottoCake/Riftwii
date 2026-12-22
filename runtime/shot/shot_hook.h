@@ -132,6 +132,13 @@ struct rt_shot_state {
         char names[128];
     } io __attribute__((aligned(32)));
     uint8_t header[RTSHOT_HEADER_BYTES] __attribute__((aligned(32)));  /* direct mode */
+#ifdef RTSHOT_RECORD
+    /* The recording build (rtshot.h): the Wii Remotes' motion, and the
+     * file the combo writes from it (one write, no picture). */
+    uint32_t motion_job;       /* the job in flight writes motion_file */
+    struct rtshot_motion motion;
+    uint8_t motion_file[RTSHOT_MOTION_FILE_BYTES] __attribute__((aligned(32)));
+#endif
 };
 
 #ifdef RT_TARGET_PPC

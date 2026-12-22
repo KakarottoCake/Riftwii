@@ -150,7 +150,8 @@ The settings file is not added to problem reports.
     first take when the menu hasn't started it, as in a test build's
     autorun). The Wii has no random source of its own: the pool is
     seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
-    every take; 32 bytes of seed, plus a 4-byte `RWQ1` mark only when
+    every take, or tried again a minute after a renewal that had to keep
+    the files as they were; 32 bytes of seed, plus a 4-byte `RWQ1` mark only when
     the pool that wrote it had a source nobody outside the Wii could
     guess, so an unmarked file, an old one or one made from the clock
     and the console's ID alone, is stirred in but doesn't count as a
@@ -229,6 +230,13 @@ The settings file is not added to problem reports.
   the same READs as before, and the RVZ runtime in MEM1 is about 540
   bytes larger for the two calls, the IBAT check and the signed error
   replies taken whole.
+  What counts is whether the session signs, not what the server
+  announced: a server that announces required signing but lets a guest
+  read unsigned (Samba can) also lets that guest play, as the guest has
+  no key to sign with and the server chose to allow it. Once a session
+  of a Play has signed, an unsigned one is refused for the rest of that
+  Play, before anything of the image is read over it, whichever cIOS
+  slot is tried next.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS

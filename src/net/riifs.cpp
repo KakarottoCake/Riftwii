@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/riifs.hpp"
 
+#include "riftwii/checkedalloc.hpp"
+
 #include <algorithm>
 #include <cstring>
 
@@ -220,9 +222,15 @@ bool Client::fetch(const std::string& path, std::uint64_t expected,
                    const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error,
                    std::size_t chunk) {
     if (chunk == 0 || chunk > kMaxChunk) chunk = kMaxChunk;
+    // The menu's memory can be short: no room fails the read, not the menu
+    // (CodeRabbit on GitHub, 17 Dec).
+    std::vector<std::uint8_t> buffer;
+    if (!try_resize(buffer, chunk)) {
+        error = "RiiFS: no memory to read " + path;
+        return false;
+    }
     std::int32_t fd = -1;
     if (!open_read(path, fd, error)) return false;
-    std::vector<std::uint8_t> buffer(chunk);
     std::uint64_t done = 0;
     bool ok = true;
     for (;;) {

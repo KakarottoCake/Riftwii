@@ -16,12 +16,14 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include "d2xsd.hpp"
 #include "frontend.hpp"
 #include "log.hpp"
 #include "loadersettings.hpp"
 #include "netsock.hpp"
+#include "padlayoutstore.hpp"
 #include "textfile.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_sync.hpp"
@@ -55,17 +57,25 @@ public:
         }
         return free_;
     }
+    // Only "not there" is absent; a card that can't be read is an error
+    // (CodeRabbit on GitHub, 17 Dec).
     bool file_size(const std::string& path, std::uint64_t& size, bool& exists) override {
         struct stat st;
-        exists = stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+        errno = 0;
+        const bool found = stat(path.c_str(), &st) == 0;
+        if (!found && errno != ENOENT && errno != ENOTDIR) return false;
+        exists = found && S_ISREG(st.st_mode);
         size = exists ? static_cast<std::uint64_t>(st.st_size) : 0;
         return true;
     }
     bool list(const std::string& dir, std::vector<riifs::LocalEntry>& out, bool& exists) override {
         out.clear();
+        errno = 0;
         DIR* d = opendir(dir.c_str());
         exists = d != nullptr;
-        if (!d) return true;
+        // Only a folder that isn't there is no folder; one the card can't
+        // open is an error (CodeRabbit on GitHub, 17 Dec).
+        if (!d) return errno == ENOENT || errno == ENOTDIR;
         while (const dirent* e = readdir(d)) {
             if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
             riifs::LocalEntry x;
@@ -121,11 +131,12 @@ public:
     bool remove(const std::string& path) override {
         free_known_ = false;
         struct stat st;
-        if (stat(path.c_str(), &st) != 0) return true;
+        errno = 0;
+        if (stat(path.c_str(), &st) != 0) return errno == ENOENT || errno == ENOTDIR;
         if (!S_ISDIR(st.st_mode)) return unlink(path.c_str()) == 0;
         std::vector<riifs::LocalEntry> entries;
         bool exists = false;
-        list(path, entries, exists);
+        if (!list(path, entries, exists)) return false;
         for (const riifs::LocalEntry& e : entries) {
             if (!remove(path + "/" + e.name)) return false;
         }
@@ -470,6 +481,70 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
     return "Network packs: " + std::to_string(packs) + " from " + std::to_string(reached) + " PC(s)";
 }
 
+namespace {
+// Where a launch's layout comes from, when a network pack gives it: its
+// server's cache folder ("/riftwii/riifs/<server>") and the layout and
+// gestures folder as the PC names them.
+struct NetControls {
+    std::string root;
+    std::string layout;
+    std::string gestures;
+};
+
+// The gestures a layout of `text` names for any Wii controller form (the
+// form may not be settled when the copy runs: a launch from the disc page
+// copies first): the pack's own, and those with the player's own layout over
+// it, as the launch reads them. The pack's own are kept whatever the
+// player's layout does, so changing or dropping it offline still finds them
+// (CodeRabbit on GitHub, 17 Dec).
+std::vector<std::string> controls_gesture_names(const std::string& game_id, const std::string& text) {
+    std::vector<std::string> names;
+    std::set<std::string> seen;
+    for (const std::string& id : {std::string(), game_id}) {  // no ID: no player's layout
+        for (const GcShape shape : {GcShape::Classic, GcShape::Nunchuk, GcShape::Sideways, GcShape::Pointing}) {
+            for (const std::string& name : PadLayoutGestureNames(id, shape, text))
+                if (seen.insert(name).second) names.push_back(name);
+        }
+    }
+    return names;
+}
+
+// Brings the launch's layout and the gestures it names from the PC into the
+// controls cache (riifs::copy_controls). A failure is a warning: the game
+// starts with whatever controls the card has.
+bool copy_network_controls(riifs::Client& client, riifs::LocalStore& card, const std::string& folder,
+                           const NetControls& controls, const std::string& game_id,
+                           std::vector<std::string>& warnings) {
+    riifs::ControlsRequest request;
+    request.layout = controls.layout;
+    request.gestures = controls.gestures;
+    request.layout_cap = kPadLayoutCap;
+    request.gesture_cap = kGestureFileCap;
+    request.max_gestures = 8 * kGcLayoutGestures;  // each Wii form's, the pack's and the player's, at most
+    request.names = [&](const std::string& text) { return controls_gesture_names(game_id, text); };
+    riifs::ControlsResult result;
+    std::string error;
+    const std::string local = std::string(kNetworkControlsCache) + "/" + folder;
+    if (!riifs::copy_controls(client, card, local, request, result, error)) {
+        const std::string note = error + "; the game starts with the controls on the SD card, if any";
+        warnings.push_back(note);
+        logf("%s\n", note.c_str());
+        return false;
+    }
+    if (result.layout_missing) {
+        logf("RiiFS: the PC no longer has %s: the built-in layout is used\n", controls.layout.c_str());
+        return true;
+    }
+    logf("RiiFS: controls: %s and %u gesture(s), %s\n", controls.layout.c_str(), result.gestures,
+         megabytes(result.bytes).c_str());
+    for (const std::string& name : result.skipped)
+        logf("RiiFS: controls: gesture \"%s\" not copied (the PC lacks %s/%s.txt, it's past %u bytes, or the name "
+             "can't be a file): the shared one is used\n",
+             name.c_str(), controls.gestures.c_str(), name.c_str(), static_cast<unsigned>(kGestureFileCap));
+    return true;
+}
+}  // namespace
+
 bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const DiscProbe& probe,
                          std::vector<std::string>& warnings, std::string& error) {
     // What each server must provide: the chosen options' files, as the
@@ -478,22 +553,44 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     std::map<std::string, std::vector<std::string>> keep;
     const DiscIdentity disc = PackIdentity(probe);
     std::string signature = disc.id;
+    // The launch's layout: the first pack that applies and names one, as
+    // LaunchModel::pack_gc_layout picks it. Only a network pack's is copied,
+    // into a folder of its own (kNetworkControlsCache), where no patch or
+    // save can share its files (CodeRabbit on GitHub, 17 Dec).
+    bool layout_found = false;
+    NetControls controls;
     for (const PackageChoices& selection : packages) {
         const std::string root = NetworkRootOf(selection.xml_sd_path);
+        if (root.empty() && layout_found) continue;
+        Package package;
+        std::string why;
+        bool read = parse_package(read_text(selection.xml_sd_path), package, why, PackFolderOf(selection.xml_sd_path));
+        for (const auto& c : selection.choices) {
+            if (read && !select_choice(package, c.first, c.second, why)) read = false;
+        }
+        if (!read) {
+            // A pack on the card or USB that can't be read is the compile's
+            // to report; a network pack's stops the copy.
+            if (root.empty()) continue;
+            error = selection.xml_sd_path + ": " + why;
+            return false;
+        }
+        if (!layout_found) {
+            bool applies = package.options.empty();
+            for (const Option& o : package.options)
+                if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
+            std::string layout, gestures, set_folder;
+            // A network layout the copy can't keep is skipped, as
+            // LaunchModel::pack_gc_layout skips it.
+            if (applies && chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures) &&
+                (root.empty() || riifs::controls_set_folder(layout, set_folder))) {
+                layout_found = true;
+                if (!root.empty()) controls = {root, layout, gestures};
+            }
+        }
         if (root.empty()) continue;
         signature += "\n" + selection.xml_sd_path;
         for (const auto& c : selection.choices) signature += "\t" + c.first + "=" + c.second;
-        Package package;
-        if (!parse_package(read_text(selection.xml_sd_path), package, error, PackFolderOf(selection.xml_sd_path))) {
-            error = selection.xml_sd_path + ": " + error;
-            return false;
-        }
-        for (const auto& c : selection.choices) {
-            if (!select_choice(package, c.first, c.second, error)) {
-                error = selection.xml_sd_path + ": " + error;
-                return false;
-            }
-        }
         PlanOptions allowed;
         allowed.allow_filename_targets = true;
         allowed.allow_folders = true;
@@ -531,7 +628,8 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             list.push_back(item);
         }
     }
-    if (items.empty()) return true;
+    if (!controls.root.empty()) signature += "\ncontrols\t" + controls.root + controls.layout;
+    if (items.empty() && controls.root.empty()) return true;
     if (!g_force && signature == g_synced) {
         logf("RiiFS: copied for this selection a moment ago; not again\n");
         return true;
@@ -548,9 +646,14 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
     }
     CardStore card;
     bool ok = true;
-    for (const auto& entry : items) {
+    unsigned unreached = 0;
+    bool controls_failed = false;
+    std::set<std::string> roots;  // each server once: its patches, then the launch's controls
+    for (const auto& entry : items) roots.insert(entry.first);
+    if (!controls.root.empty()) roots.insert(controls.root);
+    for (const std::string& root : roots) {
         NetServer server;
-        const std::string folder = entry.first.substr(entry.first.find_last_of('/') + 1);
+        const std::string folder = root.substr(root.find_last_of('/') + 1);
         if (!ParseServerFolder(folder, server)) continue;
         SocketTransport transport;
         riifs::Client client(transport);
@@ -560,13 +663,15 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             warnings.push_back(note);
             logf("%s\n", note.c_str());
             error.clear();
+            ++unreached;
             continue;
         }
-        logf("RiiFS: %s: checking %u item(s)%s\n", server.label().c_str(), static_cast<unsigned>(entry.second.size()),
+        const std::vector<riifs::SyncItem>& list = items[root];
+        logf("RiiFS: %s: checking %u item(s)%s\n", server.label().c_str(), static_cast<unsigned>(list.size()),
              force ? ", copying everything again" : "");
         riifs::SyncOptions options;
         options.force = force;
-        options.keep = keep[entry.first];
+        options.keep = keep[root];
         u64 last = gettime();
         options.progress = [&](const riifs::SyncStats& s, const std::string&) {
             const u64 now = gettime();
@@ -577,10 +682,12 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             return true;
         };
         riifs::SyncStats stats;
-        if (!riifs::sync(client, card, "sd:" + entry.first, entry.second, options, stats, error)) {
+        if (!riifs::sync(client, card, "sd:" + root, list, options, stats, error)) {
             ok = false;
             break;
         }
+        if (root == controls.root && !copy_network_controls(client, card, folder, controls, disc.id, warnings))
+            controls_failed = true;
         client.goodbye();
         logf("RiiFS: %s: %u file(s) checked, %u copied (%s), %u removed, %u missing on the PC\n",
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,
@@ -591,7 +698,9 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         error = "cannot mount the SD card again after the RiiFS copy";
         return false;
     }
-    if (ok) g_synced = signature;
+    // A PC that wasn't reached copied nothing, and controls that didn't come
+    // down are tried again: the next launch copies again.
+    if (ok && unreached == 0 && !controls_failed) g_synced = signature;
     return ok;
 }
 

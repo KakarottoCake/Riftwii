@@ -10889,7 +10889,7 @@ static bool PrepareWadInMenu(riftwii::wii::NandChannel& channel)
 struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
-		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan,
+		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
 		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
@@ -11008,10 +11008,11 @@ static std::string GcDefaultName(const std::string& fromPack, bool usbClassic)
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
 // needs every byte): said with every form (CodeRabbit on #609). Nor does a
-// game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
-// Resident Evil 4 among them): said for that game wherever a form would be
-// used (Classic Controllers as GameCube controllers too), as boot.log says
-// it at launch.
+// game that clears MEM1's top and can't run code from MEM2 (`clearsMem1Top`:
+// riftwii::game_clears_mem1_top and game_runs_no_mem2_code; no game now,
+// as Resident Evil 4, 007 Quantum of Solace and Ghostbusters get it at
+// MEM2's top): said for that game wherever a form would be used (Classic
+// Controllers as GameCube controllers too), as boot.log says it at launch.
 static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top, bool usbClassic)
 {
 	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
@@ -11032,7 +11033,7 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
 	}
 	if (!fromPack.empty())
-		// Default, with a pack that asks for a form (riftwii-gc-controllers).
+		// Default, with a pack that asks for a form (riftwii-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
 		          {GcFormName(fromPack)}) + notHere;
 	const std::string usb = usbClassic ? " " + std::string(tr("USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.")) : std::string();
@@ -11677,6 +11678,17 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		lan.value = GcLanName(game.gc_lan, game.gc_lan_host);
 		rows.push_back(lan);
 		refs.push_back({W::GcLan});
+		// Only a host chooses whether its room is listed on riftwii.com/rooms:
+		// the meeting server fixes that when the room is created.
+		if (game.gc_lan == "host") {
+			FlowRow listing;
+			listing.kind = FlowRow::Kind::Option;
+			listing.label = tr("Room");
+			listing.on = game.gc_lan_public == "on";
+			listing.value = listing.on ? tr("Public") : tr("Unlisted");
+			rows.push_back(listing);
+			refs.push_back({W::GcLanPublic});
+		}
 		FlowRow sharp;
 		sharp.kind = FlowRow::Kind::Option;
 		sharp.label = tr("Sharper picture");
@@ -14733,7 +14745,8 @@ static bool ReadyGcLanStart(FrontendState& state)
 			riftwii::wii::MeetHostRoom room;
 			PopupBox hostBox(tr("Host over the internet"), room.Status(), tr("Start"), tr("Cancel"));
 			ResumeGui();  // drawn while Open looks the server up
-			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort), ipText);
+			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort,
+				state.model.game.gc_lan_public == "on"), ipText);
 			int choice = -1;
 			while (choice < 0) {
 				usleep(20000);
@@ -14795,6 +14808,9 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		head.kind = p.valid ? FlowRow::Kind::Toggle : FlowRow::Kind::Header;
 		head.heading = true;
 		head.label = PackLabel(p);
+		// A pack made for "Controllers act as" (#658 step 5: it asks for a
+		// form or brings a layout) carries a GameCube controller's picture.
+		if (p.valid && (!p.package.gc_controllers.empty() || p.package.names_gc_layout())) head.badge = "gamecube";
 		head.value = !p.valid ? tr("Broken") : p.enabled ? tr("On") : tr("Off");
 		head.on = p.enabled;
 		head.dim = !p.valid;
@@ -18715,6 +18731,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
+			else if (ref.what == RowRef::What::GcLanPublic)
+				say(tr("Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."));
 			else if (ref.what == RowRef::What::GcSharp)
 				say(tr("Turns off the soft blur some games add."));
 			else if (ref.what == RowRef::What::GcWidth)
@@ -18976,13 +18994,18 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					if (EditGcLanHost(host)) {
 						game.gc_lan = "join";
 						game.gc_lan_host = host;
+						game.gc_lan_public = "off";  // an old Public choice must not come back with Host
 					} else {
 						changed = false;
 					}
 				} else {
 					game.gc_lan = next;
+					// Public belongs to hosting only: leaving Host puts the room back to
+					// Unlisted, so choosing Host again later never lists it unasked.
+					if (next != "host") game.gc_lan_public = "off";
 				}
 			}
+			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
@@ -19029,6 +19052,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					game.gc_progressive = fresh.gc_progressive;
 					game.gc_widescreen = fresh.gc_widescreen;
 					game.gc_lan = fresh.gc_lan;
+					game.gc_lan_public = fresh.gc_lan_public;
 					game.gc_language = fresh.gc_language;
 					game.gc_sharp = fresh.gc_sharp;
 					game.gc_width = fresh.gc_width;
@@ -19095,6 +19119,15 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						// the row help cannot replace.
 						game = beforePress;
 						logf("Game settings: %s reset not saved, options put back: %s\n", state.game_id.c_str(), error.c_str());
+						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					} else if (ref.what == RowRef::What::GcLan || ref.what == RowRef::What::GcLanPublic) {
+						// Public must not look withdrawn while the card still keeps it (the next
+						// Host would list the room): put LAN play and Room back, and say so in a
+						// popup the row help cannot replace.
+						game.gc_lan = beforePress.gc_lan;
+						game.gc_lan_host = beforePress.gc_lan_host;
+						game.gc_lan_public = beforePress.gc_lan_public;
+						logf("Game settings: %s LAN play change not saved, put back: %s\n", state.game_id.c_str(), error.c_str());
 						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
 					} else {
 						say(error);

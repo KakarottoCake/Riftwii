@@ -322,10 +322,37 @@ void replacement() {
     }
 }
 
+// A Kept result holds refreshes back for a minute, not for good.
+void kept_pause() {
+    KeptPause pause;
+    EXPECT(pause.due(0));
+    EXPECT(pause.note(Refresh::Kept, 5000));
+    EXPECT(!pause.due(5000) && !pause.due(5000 + KeptPause::kMilliseconds - 1));
+    EXPECT(pause.due(5000 + KeptPause::kMilliseconds));
+    EXPECT(!pause.note(Refresh::Kept, 70000));  // said once
+    EXPECT(!pause.due(70001));
+    EXPECT(!pause.note(Refresh::Written, 140000) && pause.due(140000));
+    EXPECT(pause.note(Refresh::Kept, 140001));  // a new spell is said again
+    EXPECT(!pause.note(Refresh::Failed, 210000) && pause.due(210000));
+
+    // Both staging files out of reach, then back: the marked refresh is
+    // Kept, and the one after the pause renews the seed.
+    FakeCard card;
+    KeptPause again;
+    card.files["seed"] = kOldPlain;
+    card.unreadable = {"new", "alt"};
+    EXPECT(again.note(run(card, kNewMarked), 1000));
+    EXPECT(card.files["seed"] == kOldPlain);
+    card.unreadable.clear();
+    EXPECT(again.due(61000));
+    EXPECT(run(card, kNewMarked) == Refresh::Written && card.files["seed"] == kNewMarked);
+}
+
 }  // namespace
 
 int main() {
     replacement();
+    kept_pause();
     std::uint8_t seed[kSeedBytes];
     for (std::size_t i = 0; i < kSeedBytes; ++i) seed[i] = static_cast<std::uint8_t>(i + 1);
     std::uint8_t file[kMaxFileBytes + 1];

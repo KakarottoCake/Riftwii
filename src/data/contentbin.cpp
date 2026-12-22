@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/contentbin.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/wiicrypt.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace riftwii {
@@ -31,46 +33,66 @@ bool matches_magic(const std::uint8_t* p) {
     return true;
 }
 
+// The layout the "Bk" header at `at` in the file gives, checked against
+// the file's size.
+bool layout_from_bk(const std::uint8_t* bk, std::uint64_t at, std::uint64_t file_size, ContentBinLayout& out,
+                    std::string& error) {
+    ContentBinLayout layout;
+    layout.bk_offset = at;
+    layout.console_id = be32(bk + 0x08);
+    layout.tmd_size = be32(bk + 0x14);
+    layout.data_size = be32(bk + 0x18);
+    for (std::size_t i = 0; i < layout.included.size(); ++i) layout.included[i] = bk[0x20 + i];
+    layout.tmd_offset = at + kContentBinBkBytes;
+    layout.data_offset = aligned(layout.tmd_offset + layout.tmd_size);
+    if (layout.tmd_size < 0x1E4 || layout.tmd_size > kMaxTmdBytes) {
+        error = "its TMD has a size no TMD has";
+        return false;
+    }
+    if (layout.data_offset > file_size || layout.data_size > file_size - layout.data_offset ||
+        file_size - layout.data_offset - layout.data_size < kCertAreaBytes) {
+        error = "the file is shorter than its header says (cut off while copying?)";
+        return false;
+    }
+    out = layout;
+    error.clear();
+    return true;
+}
+
 }  // namespace
 
 std::string content_bin_path(const std::string& code) { return "/private/wii/title/" + code + "/content.bin"; }
 
 bool find_content_bin_layout(const std::uint8_t* start, std::size_t size, std::uint64_t file_size,
                              ContentBinLayout& out, std::string& error) {
-    if (start == nullptr || file_size < kContentBinPartABytes + kContentBinBkBytes) {
+    std::uint64_t next_offset = 0;
+    return search_content_bin_piece(start, size, 0, file_size, out, next_offset, error) == ContentBinPiece::kFound;
+}
+
+ContentBinPiece search_content_bin_piece(const std::uint8_t* piece, std::size_t size, std::uint64_t offset,
+                                         std::uint64_t file_size, ContentBinLayout& out,
+                                         std::uint64_t& next_offset, std::string& error) {
+    if (piece == nullptr || file_size < kContentBinPartABytes + kContentBinBkBytes) {
         error = "it is too small to be a channel moved to the SD card";
-        return false;
+        return ContentBinPiece::kNotOne;
     }
-    // The header's magic alone could turn up inside the encrypted icon;
-    // its backup size, which runs to the file's end, makes it sure.
-    for (std::uint64_t at = kContentBinPartABytes; at + kContentBinBkBytes <= size; at += kAlign) {
-        const std::uint8_t* bk = start + at;
+    // Headers start on the file's own 0x40-byte boundaries, past part A,
+    // whatever offset the piece starts at.
+    const std::uint64_t piece_end = offset + size;
+    std::uint64_t at = std::max(kContentBinPartABytes, aligned(offset));
+    for (; at + kContentBinBkBytes <= piece_end; at += kAlign) {
+        const std::uint8_t* bk = piece + (at - offset);
         if (!matches_magic(bk)) continue;
+        // The header's magic alone could turn up inside the encrypted icon;
+        // its backup size, which runs to the file's end, makes it sure.
         const std::uint64_t backup_size = be32(bk + 0x1C);
         if (backup_size != file_size - at) continue;
-        ContentBinLayout layout;
-        layout.bk_offset = at;
-        layout.console_id = be32(bk + 0x08);
-        layout.tmd_size = be32(bk + 0x14);
-        layout.data_size = be32(bk + 0x18);
-        for (std::size_t i = 0; i < layout.included.size(); ++i) layout.included[i] = bk[0x20 + i];
-        layout.tmd_offset = at + kContentBinBkBytes;
-        layout.data_offset = aligned(layout.tmd_offset + layout.tmd_size);
-        if (layout.tmd_size < 0x1E4 || layout.tmd_size > kMaxTmdBytes) {
-            error = "its TMD has a size no TMD has";
-            return false;
-        }
-        if (layout.data_offset > file_size || layout.data_size > file_size - layout.data_offset ||
-            file_size - layout.data_offset - layout.data_size < kCertAreaBytes) {
-            error = "the file is shorter than its header says (cut off while copying?)";
-            return false;
-        }
-        out = layout;
-        error.clear();
-        return true;
+        return layout_from_bk(bk, at, file_size, out, error) ? ContentBinPiece::kFound : ContentBinPiece::kNotOne;
     }
+    // `at` is now the first boundary whose header runs past the piece.
+    next_offset = at;
     error = "its \"Bk\" header was not found (not a channel the Wii Menu moved to the SD card)";
-    return false;
+    return ContentBinPiece::kKeepLooking;
 }
 
 bool content_bin_includes(const ContentBinLayout& layout, std::size_t position) {
@@ -158,6 +180,96 @@ bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id,
     if (!channel_type) return false;
     title_id = (std::uint64_t(fields[0]) << 32) | fields[1];
     content_id = fields[2];
+    return true;
+}
+
+namespace {
+
+void append_hex(std::string& out, std::uint64_t value, int digits) {
+    static const char kDigits[] = "0123456789abcdef";
+    for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4) out += kDigits[(value >> shift) & 0xF];
+}
+
+// `digits` lowercase hex digits at `at`, as append_hex writes them.
+bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t& out) {
+    if (at + static_cast<std::size_t>(digits) > text.size()) return false;
+    std::uint64_t value = 0;
+    for (int i = 0; i < digits; ++i) {
+        const char ch = text[at + static_cast<std::size_t>(i)];
+        unsigned digit = 0;
+        if (ch >= '0' && ch <= '9') digit = ch - '0';
+        else if (ch >= 'a' && ch <= 'f') digit = ch - 'a' + 10;
+        else return false;
+        value = (value << 4) | digit;
+    }
+    out = value;
+    return true;
+}
+
+// The note's fields after the path, each after one space: console, key
+// check, index, offset, size and CRC-32 in eight hex digits, then the
+// hash's 40.
+constexpr int kWordDigits = 8;
+constexpr std::size_t kNoteWords = 6;
+constexpr std::size_t kNoteTailBytes = kNoteWords * (1 + kWordDigits) + 1 + 2 * sizeof(Sha1Digest);
+static_assert(45 + kNoteTailBytes == kStagedCardCheckBytes, "a note's line is its path and these fields");
+
+}  // namespace
+
+std::uint32_t content_key_check(const std::uint8_t key[16]) {
+    const std::uint8_t zeros[16] = {};
+    std::uint8_t block[16];
+    Aes128(key).encrypt_block(zeros, block);
+    return be32(block);
+}
+
+std::string format_staged_card_check(const StagedCardCheck& check) {
+    std::uint64_t title_id = 0;
+    std::uint32_t content_id = 0;
+    if (!parse_staged_content_path(check.path, title_id, content_id)) return "";
+    if (check.offset > 0xFFFFFFFFu || check.size > 0xFFFFFFFFu) return "";
+    std::string line = check.path;
+    for (const std::uint64_t word : {std::uint64_t(check.console_id), std::uint64_t(check.key_check),
+                                     std::uint64_t(check.index), check.offset, check.size,
+                                     std::uint64_t(check.crc32)}) {
+        line += ' ';
+        append_hex(line, word, kWordDigits);
+    }
+    line += ' ';
+    for (const std::uint8_t byte : check.sha1) append_hex(line, byte, 2);
+    return line;
+}
+
+bool parse_staged_card_check(const std::string& line, StagedCardCheck& out) {
+    if (line.size() <= kNoteTailBytes) return false;
+    const std::size_t path_bytes = line.size() - kNoteTailBytes;
+    StagedCardCheck check;
+    check.path = line.substr(0, path_bytes);
+    std::uint64_t title_id = 0;
+    std::uint32_t content_id = 0;
+    if (!parse_staged_content_path(check.path, title_id, content_id)) return false;
+    std::uint64_t words[kNoteWords] = {};
+    std::size_t at = path_bytes;
+    for (std::uint64_t& word : words) {
+        if (line[at] != ' ' || !read_hex(line, at + 1, kWordDigits, word)) return false;
+        at += 1 + kWordDigits;
+    }
+    if (line[at] != ' ') return false;
+    ++at;
+    for (std::uint8_t& byte : check.sha1) {
+        std::uint64_t value = 0;
+        if (!read_hex(line, at, 2, value)) return false;
+        byte = static_cast<std::uint8_t>(value);
+        at += 2;
+    }
+    if (words[2] > 0xFFFF) return false;
+    check.console_id = static_cast<std::uint32_t>(words[0]);
+    check.key_check = static_cast<std::uint32_t>(words[1]);
+    check.index = static_cast<std::uint16_t>(words[2]);
+    check.offset = words[3];
+    check.size = words[4];
+    check.crc32 = static_cast<std::uint32_t>(words[5]);
+    out = check;
     return true;
 }
 

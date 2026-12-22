@@ -6279,8 +6279,26 @@ msgstr "방 코드를 받는 중..."
 msgid "The meeting server closed the room."
 msgstr "매칭 서버가 방을 닫았습니다."
 
-msgid "Room code: {1}"
-msgstr "방 코드: {1}"
+msgid "Public room code: {1}"
+msgstr "공개 방 코드: {1}"
+
+msgid "Unlisted room code: {1}"
+msgstr "비공개 방 코드: {1}"
+
+msgid "The code is on riftwii.com/rooms, so anyone can join."
+msgstr "코드가 riftwii.com/rooms에 표시되어 누구나 참가할 수 있습니다."
+
+msgid "Room"
+msgstr "방"
+
+msgid "Unlisted"
+msgstr "비공개"
+
+msgid "Public"
+msgstr "공개"
+
+msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
+msgstr "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다."
 
 msgid "A friend could not connect directly."
 msgstr "직접 연결하지 못한 친구가 있습니다."

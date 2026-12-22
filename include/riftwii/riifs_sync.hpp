@@ -32,12 +32,14 @@ class LocalStore {
 public:
     virtual ~LocalStore() = default;
     virtual bool file_size(const std::string& path, std::uint64_t& size, bool& exists) = 0;
+    // A folder that isn't there is true with `exists` false; false only for
+    // one that is there but can't be read (the copy then fails).
     virtual bool list(const std::string& dir, std::vector<LocalEntry>& out, bool& exists) = 0;
     virtual bool make_dirs(const std::string& dir) = 0;       // with parents; fine when present
     virtual bool begin_file(const std::string& path) = 0;     // create or truncate
     virtual bool write(const std::uint8_t* data, std::size_t length) = 0;
     virtual bool end_file(bool keep) = 0;                     // close; delete when !keep
-    virtual bool remove(const std::string& path) = 0;         // a file, or a folder and all it holds
+    virtual bool remove(const std::string& path) = 0;         // a file, or a folder and all it holds; true when absent
     // Bytes the card has room for; UINT64_MAX when it cannot say.
     virtual std::uint64_t free_bytes() { return UINT64_MAX; }
 };
@@ -64,7 +66,46 @@ struct SyncOptions {
     std::function<bool(const SyncStats&, const std::string& current)> progress;
 };
 
+// Copies `items` from the server to `local_root`. `stats` is added to, never
+// reset, so calls in a row add up.
 bool sync(Client& client, LocalStore& local, const std::string& local_root, const std::vector<SyncItem>& items,
           const SyncOptions& options, SyncStats& stats, std::string& error);
+
+// A network pack's controls: its layout file and the gestures it names, from
+// the `gestures` folder beside it (docs/CONTROLLER_OVERRIDE.md). They're kept
+// in a folder of their own, apart from the packs' patches and saves, each
+// layout's set in a folder of its own (controls_set_folder): the layout as
+// <local_root><set folder>/<kControlsLayoutName>, its gestures in the
+// `gestures` folder beside that.
+constexpr const char* kControlsLayoutName = "layout.txt";
+// The folder a layout's set is kept in, one level under the server's
+// controls folder: "/<the layout's file name>-<16 hex digits from its whole
+// path, case ignored>", so no set is ever inside another, whatever the PC's
+// folders become (CodeRabbit on GitHub, 17 Dec). False for a path outside
+// the PC's shared folder.
+bool controls_set_folder(const std::string& layout, std::string& folder);
+struct ControlsRequest {
+    std::string layout;    // server path: "/layouts/x/layout.txt"
+    std::string gestures;  // server path of the folder beside it: "/layouts/x/gestures"
+    std::uint32_t layout_cap = 0;   // bytes the loader takes; the PC's bigger file is refused
+    std::uint32_t gesture_cap = 0;  // the same for each gesture
+    std::uint32_t max_gestures = 0; // names past this many (different ones) are skipped, not asked for
+    // The gesture names (without ".txt") the layout's text gives.
+    std::function<std::vector<std::string>(const std::string& layout_text)> names;
+};
+struct ControlsResult {
+    bool layout_missing = false;       // the PC no longer has the layout: nor does the card now
+    std::vector<std::string> skipped;  // gestures named but not copied: not on the PC, too big, or a bad name
+    std::uint32_t gestures = 0;        // gestures written
+    std::uint64_t bytes = 0;           // bytes written, the layout's included
+};
+// Fetches the layout and the gestures it names into memory, then replaces
+// that layout's set under `local_root` (a folder only controls are kept in)
+// in one go, the layout written last. A PC that can't be read, a layout past
+// its cap, no memory or a card without room changes nothing on the card; one
+// that fails while writing leaves no layout, so a later launch never pairs a
+// layout with part of its gestures.
+bool copy_controls(Client& client, LocalStore& local, const std::string& local_root, const ControlsRequest& request,
+                   ControlsResult& result, std::string& error);
 
 }  // namespace riftwii::riifs

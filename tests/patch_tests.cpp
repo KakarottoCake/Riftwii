@@ -783,23 +783,23 @@ static void test_dolphin_compat() {
     EXPECT_DROPPED("<wiidisc version=\"1\"><patch id=\"m\"><memory offset=\"0x180001000\" value=\"12\"/></patch></wiidisc>");
 }
 
-// RiftWii's riftwii-gc-controllers on <wiidisc>: the stand-in form a pack
+// RiftWii's riftwii-controllers on <wiidisc>: the stand-in form a pack
 // asks for; an unknown form is a warning, not a failure, and is dropped.
 static void test_gc_controllers_attribute() {
     riftwii::Package pkg;
     std::string err;
     EXPECT_TRUE(riftwii::parse_package(
-        "<wiidisc version=\"1\" riftwii-gc-controllers=\"classic\"><patch id=\"p\"/></wiidisc>", pkg, err));
+        "<wiidisc version=\"1\" riftwii-controllers=\"classic\"><patch id=\"p\"/></wiidisc>", pkg, err));
     EXPECT_EQ(pkg.gc_controllers, std::string("classic"));
     EXPECT_TRUE(pkg.warnings.empty());
     riftwii::Package pointing;
     EXPECT_TRUE(riftwii::parse_package(
-        "<wiidisc version=\"1\" riftwii-gc-controllers=\"pointing\"><patch id=\"p\"/></wiidisc>", pointing, err));
+        "<wiidisc version=\"1\" riftwii-controllers=\"pointing\"><patch id=\"p\"/></wiidisc>", pointing, err));
     EXPECT_EQ(pointing.gc_controllers, std::string("pointing"));
     EXPECT_TRUE(pointing.warnings.empty());
     riftwii::Package unknown;
     EXPECT_TRUE(riftwii::parse_package(
-        "<wiidisc version=\"1\" riftwii-gc-controllers=\"bongos\"><patch id=\"p\"/></wiidisc>", unknown, err));
+        "<wiidisc version=\"1\" riftwii-controllers=\"bongos\"><patch id=\"p\"/></wiidisc>", unknown, err));
     EXPECT_TRUE(unknown.gc_controllers.empty());
     EXPECT_EQ(unknown.warnings.size(), std::size_t(1));
     riftwii::Package none;
@@ -985,9 +985,158 @@ static void test_dlc() {
                                        unknown_only, err));
 }
 
+// RiftWii's riftwii-layout on <wiidisc> (#658 step 5): the pack's
+// layout file, resolved from the XML's folder; a path that can't be one is a
+// warning, not a failure, and is dropped.
+static void test_gc_layout_attribute() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-controllers=\"sideways\" riftwii-layout=\"nsmbw/layout.txt\">"
+        "<patch id=\"p\"/></wiidisc>",
+        pkg, err));
+    EXPECT_EQ(pkg.gc_layout, std::string("nsmbw/layout.txt"));  // as written: the launch model resolves it
+    EXPECT_TRUE(pkg.warnings.empty());
+    riftwii::Package absolute;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-layout=\"/packs/et/layout.txt\"><patch id=\"p\"/></wiidisc>", absolute, err));
+    EXPECT_EQ(absolute.gc_layout, std::string("/packs/et/layout.txt"));
+    // A climb is judged later, from the XML's own folder (pack_gc_layout).
+    riftwii::Package climbs;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-layout=\"../../shared/layout.txt\"><patch id=\"p\"/></wiidisc>", climbs, err));
+    EXPECT_EQ(climbs.gc_layout, std::string("../../shared/layout.txt"));
+    EXPECT_TRUE(climbs.warnings.empty());
+    // Characters no path has: ignored with a warning.
+    riftwii::Package bad;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-layout=\"sd:layout.txt\"><patch id=\"p\"/></wiidisc>", bad, err));
+    EXPECT_TRUE(bad.gc_layout.empty());
+    EXPECT_EQ(bad.warnings.size(), std::size_t(1));
+    riftwii::Package none;
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"/></wiidisc>", none, err));
+    EXPECT_TRUE(none.gc_layout.empty());
+    EXPECT_FALSE(none.names_gc_layout());
+}
+
+// riftwii-layout on a <patch>: a layout file for the choices that pick
+// it, kept as written; one that isn't a path is a warning and dropped.
+static void test_patch_gc_layout_attribute() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"a\" riftwii-layout=\"pack/b-jumps.txt\"/>"
+        "<patch id=\"b\" root=\"/pack\"/></wiidisc>",
+        pkg, err));
+    EXPECT_TRUE(pkg.warnings.empty());
+    EXPECT_EQ(pkg.patches["a"].gc_layout, std::string("pack/b-jumps.txt"));
+    EXPECT_TRUE(pkg.patches["b"].gc_layout.empty());
+    EXPECT_TRUE(pkg.gc_layout.empty());
+    EXPECT_TRUE(pkg.names_gc_layout());  // a patch's counts (the mods list's badge)
+    riftwii::Package bad;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"a\" riftwii-layout=\"sd:b.txt\"/></wiidisc>", bad, err));
+    EXPECT_TRUE(bad.patches["a"].gc_layout.empty());
+    EXPECT_EQ(bad.warnings.size(), std::size_t(1));
+    EXPECT_FALSE(bad.names_gc_layout());
+}
+
+// The names packs used before riftwii-controllers and riftwii-layout,
+// riftwii-gc-controllers and riftwii-gc-layout, still work, on <wiidisc> and
+// on a <patch>; with both, the new name's value is used.
+static void test_older_attribute_names() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\" riftwii-gc-layout=\"n/layout.txt\">"
+        "<patch id=\"p\" riftwii-gc-layout=\"n/b.txt\"/></wiidisc>",
+        pkg, err));
+    EXPECT_TRUE(pkg.warnings.empty());
+    EXPECT_EQ(pkg.gc_controllers, std::string("sideways"));
+    EXPECT_EQ(pkg.gc_layout, std::string("n/layout.txt"));
+    EXPECT_EQ(pkg.patches["p"].gc_layout, std::string("n/b.txt"));
+    riftwii::Package both;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-controllers=\"classic\" riftwii-gc-controllers=\"nunchuk\" "
+        "riftwii-layout=\"new.txt\" riftwii-gc-layout=\"old.txt\">"
+        "<patch id=\"p\" riftwii-layout=\"pn.txt\" riftwii-gc-layout=\"po.txt\"/></wiidisc>",
+        both, err));
+    EXPECT_TRUE(both.warnings.empty());
+    EXPECT_EQ(both.gc_controllers, std::string("classic"));
+    EXPECT_EQ(both.gc_layout, std::string("new.txt"));
+    EXPECT_EQ(both.patches["p"].gc_layout, std::string("pn.txt"));
+    // A warning names the attribute as the pack wrote it.
+    riftwii::Package old_bad;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-controllers=\"bongos\"><patch id=\"p\"/></wiidisc>", old_bad, err));
+    EXPECT_EQ(old_bad.warnings.size(), std::size_t(1));
+    EXPECT_TRUE(old_bad.warnings.size() == 1 && old_bad.warnings[0].find("riftwii-gc-controllers") != std::string::npos);
+}
+
+// The layout of what is chosen: a chosen patch's over the pack's; a layout on
+// a choice not picked counts for nothing (CodeRabbit CLI on 98cfea211: the
+// controls-only launch check).
+static void test_chosen_gc_layout() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><options><section name=\"S\"><option name=\"O\">"
+        "<choice name=\"Plain\"><patch id=\"plain\"/></choice>"
+        "<choice name=\"B\"><patch id=\"b\"/></choice></option></section></options>"
+        "<patch id=\"plain\"/><patch id=\"b\" riftwii-layout=\"p/b.txt\"/></wiidisc>",
+        pkg, err));
+    EXPECT_TRUE(pkg.names_gc_layout());
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string(""));  // nothing chosen
+    pkg.options[0].selected = 1;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string(""));  // the plain choice: none
+    pkg.options[0].selected = 2;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string("p/b.txt"));
+    pkg.gc_layout = "p/a.txt";
+    pkg.options[0].selected = 1;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string("p/a.txt"));  // the pack's
+}
+
+// What a network pack's copy brings for its layout: the chosen layout from
+// the pack's folder and the gestures folder beside it; nothing when no layout
+// is chosen or it climbs above the root (CodeRabbit on GitHub, 14 Dec: a
+// controls-only network pack's layout was never copied).
+static void test_chosen_gc_layout_files() {
+    riftwii::Package pkg;
+    std::string err, layout, gestures;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><options><section name=\"S\"><option name=\"O\">"
+        "<choice name=\"Plain\"><patch id=\"plain\"/></choice>"
+        "<choice name=\"B\"><patch id=\"b\"/></choice></option></section></options>"
+        "<patch id=\"plain\"/><patch id=\"b\" riftwii-layout=\"pad/b.txt\"/></wiidisc>",
+        pkg, err));
+    layout = gestures = "stale";
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));  // nothing chosen
+    EXPECT_EQ(layout, std::string(""));
+    EXPECT_EQ(gestures, std::string(""));
+    pkg.options[0].selected = 2;
+    EXPECT_TRUE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string("/riivolution/pad/b.txt"));
+    EXPECT_EQ(gestures, std::string("/riivolution/pad/gestures"));
+    pkg.gc_layout = "/layouts/a.txt";  // from the root, as Riivolution's paths may be
+    pkg.options[0].selected = 1;
+    EXPECT_TRUE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string("/layouts/a.txt"));
+    EXPECT_EQ(gestures, std::string("/layouts/gestures"));
+    pkg.gc_layout = "../../up.txt";  // above the root: no file
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string(""));
+    pkg.gc_layout = "..";  // the root itself: a folder, not a file
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+}
+
 int main() {
     test_successful();
+    test_patch_gc_layout_attribute();
+    test_chosen_gc_layout();
+    test_chosen_gc_layout_files();
+    test_older_attribute_names();
     test_gc_controllers_attribute();
+    test_gc_layout_attribute();
     test_dolphin_compat();
     test_network();
     test_hex_overflow();

@@ -165,12 +165,13 @@ std::string rvz_warning(const ImageGame& game, bool plain_note_off = false);
 std::vector<std::string> usb_mod_folders(const std::string& game_id);
 // Pack XMLs on the USB drive (FAT32 or NTFS), for the menu: the .xml
 // names directly in `folder` ("/riivolution"), sorted, hidden ones left
-// out; and a whole XML by "usb:/..." path (1 MiB at most). Nothing with no
-// drive mounted.
+// out; and a whole text file by "usb:/..." or "usb2:/..." path (any USB
+// partition the menu sees; at most `cap` bytes, 1 MiB unless given).
+// Nothing with no drive mounted.
 std::vector<std::string> usb_xml_names(const std::string& folder);
 // The same for any extension (".raw"): file names directly in `folder`.
 std::vector<std::string> usb_file_names(const std::string& folder, const char* ext);
-bool read_usb_text(const std::string& usb_path, std::string& out);
+bool read_usb_text(const std::string& usb_path, std::string& out, std::size_t cap = 1u << 20);
 // Bytes of a file on the USB drive (the menu's view), by "usb:/..." path;
 // `size` gets the file's size. False past its end or when there is no
 // such file.
@@ -366,6 +367,10 @@ int wii_u_adapter_slot(std::string* why = nullptr);
 // that reads a USB keyboard starts on another slot first, so never.
 bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 
+// A new Play of an image starts, before its first activate_image_game: what
+// an earlier one needed of its network share (a signed session) is forgotten.
+// Not between the cIOS slots one Play tries, which must keep it.
+void begin_image_play();
 // The transition after the GUI has stopped. It leaves d2x owning the selected
 // image device and remounts SD, so XML and redirect files remain available. `storage` is
 // caller-owned memory that must outlive d2x configuration and the game boot.
