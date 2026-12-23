@@ -527,6 +527,11 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     // What a mod's memory patches put in the handler's and the list's usual
     // room, and whether one uses the next executable's hook's.
     std::vector<MemoryRegion> low_memory_taken;
+    // Every patch, every region and the veneers at most: nothing below grows it.
+    if (!riftwii::try_reserve(low_memory_taken, patches.size() + loaded.size() + keep_out.size() + 1)) {
+        why = "there is no memory left to look for the code handler's room";
+        return false;
+    }
     bool dol_switch_taken = false;
     for (const MemoryPatch& p : patches) {
         if (!p.has_offset || p.value.empty()) continue;
@@ -553,14 +558,19 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
             return false;
         }
         if (low_veneers) low_memory_taken.push_back(MemoryRegion{kCodeVeneers, kLowCodeListStart - kCodeVeneers});
-        // The game's own parts (a search patch writes only inside them) and RiftWii's.
-        for (const std::vector<MemoryRegion>* regions : {&loaded, &keep_out}) {
-            for (const MemoryRegion& r : *regions) {
-                if (r.length != 0 && overlap(r.address, r.address + r.length, kCodeHandlerAddress, kCodeListEnd))
-                    low_memory_taken.push_back(r);
-            }
+        // The game's own parts, with what a search patch may write past their
+        // end (its match is inside them), and RiftWii's.
+        const std::uint32_t overrun = search_write_overrun(patches);
+        for (const MemoryRegion& r : loaded) {
+            const std::uint32_t length = r.length + std::min(overrun, 0xFFFFFFFFu - r.address - r.length);
+            if (r.length != 0 && overlap(r.address, r.address + length, kCodeHandlerAddress, kCodeListEnd))
+                low_memory_taken.push_back(MemoryRegion{r.address, length});
         }
-        const CodeHandlerRoom room = find_code_handler_room(low_memory_taken, chosen.size, list_end);
+        for (const MemoryRegion& r : keep_out) {
+            if (r.length != 0 && overlap(r.address, r.address + r.length, kCodeHandlerAddress, kCodeListEnd))
+                low_memory_taken.push_back(r);
+        }
+        const CodeHandlerRoom room = find_code_handler_room(std::move(low_memory_taken), chosen.size, list_end);
         if (room.handler == 0) {
             why = "the mod's own code leaves no room for the code handler in low memory";
             return false;

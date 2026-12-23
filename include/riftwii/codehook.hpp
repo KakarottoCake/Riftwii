@@ -84,13 +84,15 @@ bool relocate_code_list(std::uint8_t* handler, std::size_t size, std::uint32_t a
 // (Newer Super Mario Bros. Wii's loader is 2,552 bytes at 0x80001800).
 // Where the handler and its list fit in what is left up to `end` (at most
 // kCodeListEnd), with the most room for the list; `handler` is 0 when they
-// don't. `taken` is everything already there, in any order.
+// don't. `taken` is everything already there, in any order; it is sorted in
+// place, so a caller that has no more use for it moves it in and nothing is
+// copied (a mod decides how long it is).
 struct CodeHandlerRoom {
     std::uint32_t handler = 0;
     std::uint32_t list = 0;
     std::uint32_t list_end = 0;
 };
-CodeHandlerRoom find_code_handler_room(const std::vector<MemoryRegion>& taken, std::uint32_t handler_bytes,
+CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uint32_t handler_bytes,
                                        std::uint32_t end);
 
 // Makes a copy of the plain handler run at `address` (below 0x80008000)

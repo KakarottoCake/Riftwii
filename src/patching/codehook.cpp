@@ -144,12 +144,11 @@ bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_
     return true;
 }
 
-CodeHandlerRoom find_code_handler_room(const std::vector<MemoryRegion>& taken, std::uint32_t handler_bytes,
+CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uint32_t handler_bytes,
                                        std::uint32_t end) {
     // The free stretches, in whole cache lines so that nothing of a mod's
     // shares one with the handler or the list.
-    std::vector<MemoryRegion> used = taken;
-    std::sort(used.begin(), used.end(),
+    std::sort(taken.begin(), taken.end(),
               [](const MemoryRegion& a, const MemoryRegion& b) { return a.address < b.address; });
     end = std::min(end, kCodeListEnd);
     std::vector<MemoryRegion> free;
@@ -159,7 +158,7 @@ CodeHandlerRoom find_code_handler_room(const std::vector<MemoryRegion>& taken, s
         const std::uint32_t last = until & ~31u;
         if (first < last) free.push_back(MemoryRegion{first, last - first});
     };
-    for (const MemoryRegion& region : used) {
+    for (const MemoryRegion& region : taken) {
         if (region.length == 0 || region.address >= end) continue;
         const std::uint64_t region_end = std::uint64_t(region.address) + region.length;
         if (region_end <= at) continue;
