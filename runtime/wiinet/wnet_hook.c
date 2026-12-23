@@ -248,9 +248,10 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
         /* The verified link identifies the watcher even if IOS omitted the port. */
         struct wnet_watch_peer* watcher = &st->watchers[index - players];
         if (!wnet_decode_watch_ack(st->rx_buf, len, &ack_frame, &ack_port)) return;
-        watcher->last_rx_tb = wnet_tb();
-        if (ack_frame <= st->cur_frame && (watcher->ack_frame == WNET_NO_FRAME || ack_frame > watcher->ack_frame))
+        if (ack_frame <= st->cur_frame && (watcher->ack_frame == WNET_NO_FRAME || ack_frame > watcher->ack_frame)) {
             watcher->ack_frame = ack_frame;
+            watcher->last_rx_tb = wnet_tb();
+        }
         return;
     }
     if (!wnet_decode_packet_peer(&st->sync, index, st->rx_buf, len, &rx)) return;
@@ -763,7 +764,7 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
     size_t n;
     struct wnet_send* const send = wnet_next_send(st);
     if (!send || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
-    if ((uint32_t)(now_tb - st->watch_last_ack_tb) < wnet_watch_interval(&st->sync, c->ticks_per_frame)) return;
+    if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
     n = wnet_encode_watch_ack(&st->sync, (uint16_t)c->local_port, send->buf, sizeof(send->buf));
     if (n > 0u) {
         /* Do not acknowledge past a checkpoint still needed for replay. */
@@ -1255,7 +1256,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
     st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->in_wnet = 1u;
 
-    if (chan >= 0 && chan < (int32_t)WNET_MAX_SEATS) {
+    if ((uint32_t)chan < WNET_MAX_SEATS) {
         const uint32_t bit = 1u << (uint32_t)chan;
         const uint32_t vi = wnet_read_vi_retrace(c);
         int advance = 0;
@@ -1302,7 +1303,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
 
     st->in_wnet = 0u;
     if (st->stopped) return wnet_replay_kpad(chan, status, count, err, c->kpad_takes_error);
-    if (chan < 0 || chan >= (int32_t)c->total_players || status == 0 || count == 0u) {
+    if ((uint32_t)chan >= c->total_players || status == 0 || count == 0u) {
         if (out_err != 0) *out_err = -1;
         return 0;
     }
@@ -1348,7 +1349,7 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u || st->in_sampler || !st->gate_started) {
         return wnet_replay_unified(chan, status, count);
     }
-    if (chan < 0 || chan >= (int32_t)c->total_players || status == 0 || count == 0u) return -1;
+    if ((uint32_t)chan >= c->total_players || status == 0) return -1;
     {
         const struct wnet_seat_input* seat = &st->cur_slot.seats[chan];
         if (seat->dev_type == WNET_DEV_NONE || seat->wpad_err != 0) return -1;

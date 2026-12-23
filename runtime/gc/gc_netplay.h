@@ -286,12 +286,13 @@ int gc_net_release_read(const struct gc_netplay* play);
  * the update after the game's request waits for the whole chain of results.
  * Between two updates it doesn't come: Mario Party 4 looked for it there,
  * and one console alone took a press on a save file. A game thread asleep
- * without an update for GC_NET_CARD_WAIT, with no disc read on its way that it
- * could wait for (each drive takes its own time), waits for the card itself,
+ * without an update for GC_NET_CARD_WAIT, and not for the disc (each drive
+ * takes its own time), waits for the card itself,
  * at the same place on every console, and gets it then. Any other gets it at
  * its next update, unless a second passes without one: then it may be
- * looking for the card itself. While the drive reads (`reading`) no time is
- * long enough: the game may be waiting for that. */
+ * looking for the card itself. While the drive reads or its result waits to
+ * be handed over (`reading`) no time is long enough: the game may be waiting
+ * for that. */
 #define GC_NET_CARD_WAIT (GC_NET_SECOND / 15u)
 int gc_net_card_due(const struct gc_netplay* play, uint32_t now, int asleep, int reading);
 /* An update has begun: the next results wait for the one after it. */

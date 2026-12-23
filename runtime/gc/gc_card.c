@@ -731,10 +731,14 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
     const uint32_t tc = card->tc_callback;
 #if GC_NETPLAY
     const struct gc_netplay* play = card_netplay(ctx);
-    /* OS_THREAD_STATE_WAITING in the game thread's OSThread */
-    if (play != 0 && !gc_net_card_due(play, card_timebase(), play->thread != 0 && !play->pending_read &&
-                                      *(const volatile uint16_t*)(uintptr_t)(play->thread + 0x2C8u) == 4u,
-                                      ctx->read_state != 0u)) {
+    /* In the game thread's OSThread: OS_THREAD_STATE_WAITING, and the queue it
+     * sleeps on. With the disc's result ready but not handed over yet, only
+     * a sleep elsewhere tells that it waits for the card. */
+    const int asleep = play != 0 && play->thread != 0 &&
+                       *(const volatile uint16_t*)(uintptr_t)(play->thread + 0x2C8u) == 4u;
+    const int for_disc = asleep && *(const volatile uint32_t*)(uintptr_t)(play->thread + 0x2DCu) == play->dvd_queue;
+    if (play != 0 && !gc_net_card_due(play, card_timebase(), asleep,
+                                      ctx->read_state != 0u || for_disc || (play->pending_read && !asleep))) {
         gc_set_alarm(ctx, card->alarm, GC_CARD_NET_TICKS); /* still the one in flight */
         return;
     }

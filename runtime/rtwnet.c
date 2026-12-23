@@ -1388,10 +1388,13 @@ void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port,
     w->last_sent_frame = seed;
 }
 
-int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,
+int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
                            uint32_t now_tb, uint32_t ticks_per_frame) {
     if (s == 0 || w == 0 || !w->active || w->dropped || agreed_frame == WNET_NO_FRAME) return 0;
     if (w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) return 0;
+    /* No newer answer for 20 updates, longer than one takes: too much got
+     * lost, or this is the start. Once more from there (wnet_encode_watch_packet). */
+    if ((uint32_t)(now_tb - w->last_rx_tb) >= 20u * ticks_per_frame) w->last_sent_frame = w->ack_frame;
     return w->last_tx_tb == 0u || (uint32_t)(now_tb - w->last_tx_tb) >= wnet_watch_interval(s, ticks_per_frame);
 }
 
@@ -1407,11 +1410,13 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
 
     base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
     /* On from what was sent last, not to repeat it until the answer is back
-     * from far away; every eighth update from the last answer, for what got
-     * lost. */
-    if (s->motion != 0 && (agreed_frame & 7u) != 0u && w->last_sent_frame + 1u > base &&
-        w->last_sent_frame < agreed_frame)
-        base = w->last_sent_frame + 1u;
+     * from far away. Once the watcher has caught up, the newest three: each
+     * then goes out three times, and a lost packet does no harm. */
+    if (s->motion != 0) {
+        uint32_t next = w->last_sent_frame + 1u;
+        if (next + 2u > agreed_frame) next = agreed_frame - 2u;
+        if (next > base && agreed_frame >= 2u) base = next;
+    }
     /* A departing host may be waiting for a frame that never arrived.
      * Send a header-only stop rather than trying to encode missing input. */
     if (stop_flag) base = agreed_frame + 1u;

@@ -91,6 +91,15 @@ bool net_save_name_ok(std::string_view name) {
 
 bool net_save_path_ok(std::string_view path) {
     if (path.empty() || path.size() > kNetSavePathBytes) return false;
+    // RiftWii's own mark for a save that isn't whole yet, at the top of the
+    // save's folder: from another console it would have this one replaced.
+    constexpr std::string_view kMarker = "riftwii.cln";
+    const std::string_view top = path.substr(0, path.find('/'));
+    if (top.size() == kMarker.size()) {
+        bool same = true;
+        for (std::size_t i = 0; i < top.size(); ++i) same = same && fold_char(top[i]) == fold_char(kMarker[i]);
+        if (same) return false;
+    }
     std::size_t start = 0;
     for (;;) {
         const std::size_t slash = path.find('/', start);

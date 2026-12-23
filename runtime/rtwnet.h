@@ -429,7 +429,7 @@ struct wnet_watch_peer {
     uint32_t ack_frame;       /* highest contiguous frame confirmed by watcher */
     uint32_t last_sent_frame; /* highest agreed frame sent to watcher */
     uint32_t last_tx_tb;      /* timebase ticks when host last sent to watcher */
-    uint32_t last_rx_tb;      /* timebase ticks when host last heard from watcher */
+    uint32_t last_rx_tb;      /* timebase ticks when ack_frame last moved on */
 };
 
 int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_PEERS], uint32_t count);
@@ -449,12 +449,12 @@ static inline int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, siz
 
 void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay);
 /* A packet with four players' Motion Plus holds three updates, so a watcher
- * gets one each update then, and answers as often. */
+ * gets one each update then. */
 static inline uint32_t wnet_watch_interval(const struct wnet_sync* s, uint32_t ticks_per_frame) {
     return s->motion != 0 ? ticks_per_frame / 2u : ticks_per_frame * 4u;
 }
 
-int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,
+int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
                            uint32_t now_tb, uint32_t ticks_per_frame);
 size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
                                 uint8_t* out, size_t cap, const struct wnet_ckpt* ckpt, int stop_flag);

@@ -81,6 +81,7 @@ void test_names() {
     assert(net_save_path_ok("rksys.dat"));
     assert(net_save_path_ok("ghosts/one.rkg"));
     assert(!net_save_path_ok("/rksys.dat"));
+    assert(!net_save_path_ok("riftwii.cln") && !net_save_path_ok("RiftWii.CLN/x") && net_save_path_ok("a/riftwii.cln"));
     assert(!net_save_path_ok("ghosts/"));
     assert(!net_save_path_ok("ghosts//one"));
     assert(!net_save_path_ok("../up"));

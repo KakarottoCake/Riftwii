@@ -175,7 +175,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         std::uint32_t inner_count = 0;
         const NandList inner_listed = list_nand(from, inner, inner_count);
         if (inner_listed == NandList::Ok) {
-            if (!copy_nand_tree(from, to, files, permissions_open, why)) return false;
+            if (!copy_nand_tree(from, to, files, permissions_open, why, strict)) return false;
             continue;
         }
         if (inner_listed == NandList::NoRoom) {
@@ -330,8 +330,9 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
     const std::string marker = data + "/riftwii.cln";
     struct stat marked = {};
     errno = 0;
-    const bool cut_short = stat(marker.c_str(), &marked) == 0;
-    if (!cut_short && errno != ENOENT && errno != ENOTDIR) {
+    const bool marker_there = stat(marker.c_str(), &marked) == 0;
+    const bool cut_short = marker_there && !S_ISDIR(marked.st_mode);
+    if (!marker_there && errno != ENOENT && errno != ENOTDIR) {
         error = "the save folder " + data + " couldn't be read";
         return false;
     }

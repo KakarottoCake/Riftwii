@@ -496,6 +496,8 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
             in[seat].dev_type = 5;
             in[seat].acc_x = static_cast<int8_t>(f * 7 + seat);
             in[seat].acc_y = static_cast<int8_t>(f * 5 + seat);
+            in[seat].moving = 1;
+            for (int8_t& axis : in[seat].older) axis = static_cast<int8_t>(f * 3 + seat);
             for (uint32_t v = 0; v < WNET_MOTION_VALUES; ++v)
                 local[seat].value[v] = static_cast<int16_t>(f * 31 + seat * 101 + v * 17);
         }
@@ -504,8 +506,10 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
         wnet_rx_info rx{};
         uint32_t frame = 0;
         if (to_host[f].bytes && wnet_decode_watch_ack(to_host[f].data, to_host[f].bytes, &frame, nullptr) &&
-            frame > peer.ack_frame)
+            frame > peer.ack_frame) {
             peer.ack_frame = frame;
+            peer.last_rx_tb = now;
+        }
         if (wnet_watch_should_send(&host, &peer, f, now, tpf)) {
             Mail& mail = to_watcher[f + way];
             mail.bytes = wnet_encode_watch_packet(&host, &peer, f, mail.data, sizeof(mail.data), nullptr, 0);
@@ -514,7 +518,7 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
         }
         assert(!peer.dropped);
         if (to_watcher[f].bytes) wnet_decode_watch_packet(&watch, to_watcher[f].data, to_watcher[f].bytes, &rx);
-        if (watch.remote_recv_frame != WNET_NO_FRAME && now - last_ack >= wnet_watch_interval(&watch, tpf)) {
+        if (watch.remote_recv_frame != WNET_NO_FRAME && now - last_ack >= 4 * tpf) {
             Mail& mail = to_host[f + way];
             mail.bytes = wnet_encode_watch_ack(&watch, 53802u, mail.data, sizeof(mail.data));
             last_ack = now;
@@ -522,7 +526,7 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
         if (f > 100 && f - watch.remote_recv_frame > behind) behind = f - watch.remote_recv_frame;
     }
     std::printf("watcher %u updates away, every %uth packet lost: at most %u updates behind\n", way, lose_every, behind);
-    assert(behind < 48);
+    assert(behind < 60);
     for (uint32_t f = watch.remote_recv_frame - 8; f <= watch.remote_recv_frame; ++f)
         for (uint32_t seat = 0; seat < 4; ++seat)
             assert(std::memcmp(&wnet_motion_row(&host, f)[seat].value, &wnet_motion_row(&watch, f)[seat].value,
@@ -539,6 +543,8 @@ int main() {
     test_watcher_keeps_up_with_motion(1, 0);
     test_watcher_keeps_up_with_motion(6, 0);
     test_watcher_keeps_up_with_motion(6, 40);
+    test_watcher_keeps_up_with_motion(10, 0);
+    test_watcher_keeps_up_with_motion(10, 100);
     std::printf("wiinetwatch_tests: all checks passed\n");
     return 0;
 }
