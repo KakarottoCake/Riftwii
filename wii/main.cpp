@@ -443,6 +443,10 @@ void WaitForExitOrPowerOff() {
 void OfferRestart(const std::string& error) {
     // The log says what went wrong: on screen now, over the game's box.
     riftwii::wii::ConsoleRevealDeferred();
+    // The game did not start, so this was no play: the count the menu took
+    // when the launch began goes back (Home said "Played once" for a game
+    // that never ran, and once more for every try).
+    riftwii::wii::TakeBackPlay();
     // The failure is the news now: no music under it or the choice below.
     riftwii::wii::LaunchMusicEnd("the launch failed");
     // Players asking for help seldom know where the logs are: say it here,

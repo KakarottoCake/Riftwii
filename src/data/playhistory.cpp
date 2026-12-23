@@ -65,6 +65,15 @@ void PlayHistory::record(const std::string& game_id, std::int64_t now) {
 
 void PlayHistory::forget(const std::string& game_id) { games_.erase(game_id); }
 
+void PlayHistory::restore(const std::string& game_id, const PlayRecord* before) {
+    if (before == nullptr) {
+        games_.erase(game_id);
+        return;
+    }
+    if (!plausible_id(game_id)) return;
+    games_[game_id] = *before;
+}
+
 const PlayRecord* PlayHistory::find(const std::string& game_id) const {
     const auto it = games_.find(game_id);
     return it == games_.end() ? nullptr : &it->second;

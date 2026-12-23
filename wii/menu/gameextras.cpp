@@ -164,6 +164,14 @@ bool WriteTotals() {
     g_totals_from_backup = false;
     return true;
 }
+
+// The play this run's RecordPlay counted, and the game's record as it was
+// before it: a launch that fails afterwards was no play (TakeBackPlay).
+// Empty when none was counted.
+std::string g_counted_game;
+bool g_counted_had_record = false;
+PlayRecord g_counted_before;
+
 void WriteHistory() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_history.serialize();
@@ -180,8 +188,21 @@ void RecordPlay(const std::string& game_id, bool gamecube) {
     PlayTimeLaunch(game_id, gamecube);  // the note the next start collects the play time by (#642)
     if (Settings().play_history == "off") return;  // Settings > Play history
     History();
+    // Kept for TakeBackPlay: the launch counted here may still fail.
+    const PlayRecord* before = g_history.find(game_id);
+    g_counted_had_record = before != nullptr;
+    g_counted_before = before != nullptr ? *before : PlayRecord{};
+    g_counted_game = game_id;
     g_history.record(game_id, static_cast<std::int64_t>(std::time(nullptr)));
     WriteHistory();
+}
+
+void TakeBackPlay() {
+    if (g_counted_game.empty()) return;
+    g_history.restore(g_counted_game, g_counted_had_record ? &g_counted_before : nullptr);
+    WriteHistory();
+    logf("Play history: the launch failed, so this start of %s is not counted as a play\n", g_counted_game.c_str());
+    g_counted_game.clear();
 }
 
 void RememberLaunchedTile(const std::string& key) {

@@ -70,6 +70,11 @@ const PlayHistory& History();
 // counts a start of the game (or of a profile's tile) and saves the history.
 // `gamecube`: a GameCube game, which leaves no play log to collect.
 void RecordPlay(const std::string& game_id, bool gamecube = false);
+// A launch that failed was no play: takes back what this run's RecordPlay
+// counted (the game's count and day as they were before) and saves the
+// history, while the SD card is still mounted. Nothing when no play was
+// counted (Settings > Play history off, or no RecordPlay in this run).
+void TakeBackPlay();
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report
 // then shows the choices that ran (riftwii/profiles.hpp's launched_choices_key).
