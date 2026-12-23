@@ -964,16 +964,15 @@ static void ClearStaleButtons(std::initializer_list<GuiButton*> buttons) {
 // Triggers `target` on an A press after `window`'s children have updated, so
 // pointing at another button (the star, arrows, Settings or Cancel) never
 // sets `target` to STATE::CLICKED or plays its press dip.
-// When `remoteNeedsNoPointer` is true (the banner screen), a Wii Remote with
-// a live pointer presses `target` only through its own SIMPLE trigger;
-// without a pointer, or on Classic, GameCube or GamePad A, it presses
+// A Wii Remote with a live pointer presses `target` only through its own
+// SIMPLE trigger, so A on an empty spot does nothing; without a pointer, or on Classic, GameCube or GamePad A, it presses
 // `target` unless another child already took the press or holds focus.
-static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigger* t, bool remoteNeedsNoPointer)
+static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigger* t)
 {
 	if (!t || !target.IsClickable()) return;
 	const u32 wii = t->wpad ? t->wpad->btns_d : 0;
 	const bool pointerValid = t->wpad && t->wpad->ir.valid;
-	const bool remoteA = (!remoteNeedsNoPointer || !pointerValid) && (wii & 0xFFFFu) == WPAD_BUTTON_A;
+	const bool remoteA = !pointerValid && (wii & 0xFFFFu) == WPAD_BUTTON_A;
 	const bool classicA = t->wpad && t->wpad->exp.type == EXP_CLASSIC &&
 		(wii >> 16) == (WPAD_CLASSIC_BUTTON_A >> 16);
 	const bool padA = t->pad.btns_d == PAD_BUTTON_A;
@@ -2719,7 +2718,7 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		{
 			if (GetSize() == 0 || (GetState() == STATE::DISABLED && GetParent())) return;
 			GuiWindow::Update(t);
-			TriggerDefaultButtonA(*this, startButton_, t, true);
+			TriggerDefaultButtonA(*this, startButton_, t);
 		}
 	private:
 		GuiButton& startButton_;
@@ -2777,7 +2776,13 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 				const bool read = load(i, bytes);
 				HaltGui();
 				soundDelay = 12;
-				if (read && show(i, bytes, t0, gettime())) break;
+				if (read && show(i, bytes, t0, gettime())) {
+					// Pressed while it was read, for the game shown until now.
+					for (SkinButton* pressed : {&goBtn, &pageBtn})
+						if (pressed->Clicked()) pressed->button.ResetState();
+					if (starBtn.Clicked()) starBtn.button.ResetState();
+					break;
+				}
 			}
 			transition::Begin(turn, area);
 			showStar();
@@ -3770,7 +3775,7 @@ private:
 		{
 			if (GetSize() == 0 || (GetState() == STATE::DISABLED && GetParent())) return;
 			ShiftWindow::Update(t);
-			if (defaultButton_) TriggerDefaultButtonA(*this, *defaultButton_, t, false);
+			if (defaultButton_) TriggerDefaultButtonA(*this, *defaultButton_, t);
 		}
 	private:
 		GuiButton* defaultButton_;
