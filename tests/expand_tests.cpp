@@ -515,6 +515,17 @@ static void test_other_region() {
     many.add("/mod", "z_JP.bin", false);
     EXPECT_EQ(RegionsOf({Folder("", "/mod", true, false)}, many), std::string("/EJ"));
 
+    // Too many files to look at them all: one may be for this disc's region.
+    for (unsigned i = 0; i < 4096; ++i) many.add("/mod/more", "d" + std::to_string(i) + ".bin", false);
+    many.add("/mod/more", "z_EU.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_US", "/mod/more", true, false)}, many), std::string("/"));
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false), Folder("/locale/en_US", "/mod/more", true, false)}, many),
+              std::string("/"));
+    // The same for a folder inside the pack that can't be listed.
+    ListingProvider unreadable = us;
+    unreadable.dirs.erase("/mod/locale/fr_US");
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, unreadable), std::string("/"));
+
     EXPECT_EQ(riftwii::region_of_game_id("SUPE01"), 'E');
     EXPECT_EQ(riftwii::region_of_game_id("SUPP01"), 'P');
     EXPECT_EQ(riftwii::region_of_game_id("RMCD01"), 'P');

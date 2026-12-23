@@ -330,6 +330,7 @@ struct RegionSearch {
     PackRegions found;
     unsigned entries_left = kMaxRegionEntries;
     unsigned table_reads_left = kMaxRegionTableReads;
+    bool complete = true;  // false: files for this disc's region may be among those not looked at
 };
 
 void add_region(std::string& regions, char region) {
@@ -394,12 +395,17 @@ void search_regions(RegionSearch& search, const FolderPatch& folder, const std::
                     std::uint32_t disc_index, unsigned depth) {
     std::vector<ExternalEntry> entries;
     std::string unused;
-    if (depth > kMaxFolderDepth || list_sorted(search.provider, sd_dir, entries, unused) != OpenStatus::Ok) return;
+    const OpenStatus listed = depth > kMaxFolderDepth ? OpenStatus::IoError
+                                                      : list_sorted(search.provider, sd_dir, entries, unused);
+    if (listed == OpenStatus::NotFound && depth == 0) return;  // skipped, as expand_plan does
     std::vector<std::uint32_t> kids;
-    if (disc_index != Fst::npos && !search.fst.children(disc_index, kids)) return;
+    if (listed != OpenStatus::Ok || entries.size() > search.entries_left ||
+        (disc_index != Fst::npos && !search.fst.children(disc_index, kids))) {
+        search.complete = false;
+        return;
+    }
+    search.entries_left -= static_cast<unsigned>(entries.size());
     for (const ExternalEntry& e : entries) {
-        if (search.entries_left == 0) return;
-        --search.entries_left;
         note_named_regions(search, e.name);
         const std::uint32_t index = child_named(search.fst, kids, e.name);
         if (by_name && !e.is_directory) {
@@ -416,6 +422,7 @@ void search_regions(RegionSearch& search, const FolderPatch& folder, const std::
         if (e.is_directory && folder.recursive) {
             const bool on_disc = index != Fst::npos && search.fst.entries()[index].is_directory;
             search_regions(search, folder, join(sd_dir, e.name), by_name, on_disc ? index : Fst::npos, depth + 1);
+            if (!search.complete) return;
         }
     }
 }
@@ -454,6 +461,7 @@ PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider&
         note_named_regions(search, sd_dir);
         if (!by_name && index == Fst::npos) search_regions_of_target(search, disc_dir);
         search_regions(search, folder, sd_dir, by_name, index, 0);
+        if (!search.complete) return PackRegions();
     }
     return search.found;
 }

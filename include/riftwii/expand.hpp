@@ -92,7 +92,8 @@ struct PackRegions {
 
 // Which regions a pack's folders are for, to tell a player who copied another
 // region's files. Only for a pack that matched nothing on this disc: it lists
-// the pack's folders again. A folder that can't be read tells nothing.
+// the pack's folders again. Names no region when it can't look at the whole
+// pack: one of thousands of files, or a folder that can't be read.
 PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider);
 
 // The region a game ID's fourth letter stands for, as one of PackRegions'
