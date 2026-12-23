@@ -11,13 +11,6 @@
 
 namespace riftwii {
 
-// Regions named by a pack's files that this disc has no place for, as the
-// letters 'E', 'P', 'J' and 'K', once each.
-struct SkippedRegions {
-    std::string named;     // every region a skipped file or folder is named for
-    std::string made_for;  // those where the disc has the same name for another region ("en_EU" for "en_US")
-};
-
 enum class MissingModInputKind { File, Memory, Folder };
 
 struct MissingModInput {
@@ -77,16 +70,10 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 // search): a folder for another region's directory, or one that would only
 // add files (it creates its disc folder, or creates into one that holds no
 // file it could replace), is not counted, as file_patch_replaces_disc_file
-// leaves out such files. `skipped_regions`, when given, receives the regions
-// the skipped files name. A pack for several regions gives some too, so they
-// only mean something when nothing of it matched.
+// leaves out such files.
 bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, std::vector<FilePatch>& out,
                  std::vector<std::string>& notes, std::string& error,
-                 std::vector<std::string>* missing_folders = nullptr, SkippedRegions* skipped_regions = nullptr);
-
-// The region a game ID's fourth letter stands for, as one of SkippedRegions'
-// letters ('P' for every European one, 'W' for Taiwan); 0 when it is unknown.
-char region_of_game_id(const std::string& game_id);
+                 std::vector<std::string>* missing_folders = nullptr);
 
 // User-visible diagnosis for a package whose plan produced nothing at all.
 // `folder_notes` are the per-folder summary lines expand_plan appended for
@@ -96,5 +83,20 @@ char region_of_game_id(const std::string& game_id);
 // fixable instead of looking like a wrong-game refusal.
 std::string describe_empty_plan(const std::string& xml_sd_path, const std::string& game_id, const Plan& plan,
                                 const std::vector<std::string>& folder_notes);
+
+// Regions as the letters 'E', 'P', 'J' and 'K', once each.
+struct PackRegions {
+    std::string named;     // every region the pack's files and folders are named for
+    std::string made_for;  // those where the disc has the same name for another region ("en_EU" for "en_US")
+};
+
+// Which regions a pack's folders are for, to tell a player who copied another
+// region's files. Only for a pack that matched nothing on this disc: it lists
+// the pack's folders again. A folder that can't be read tells nothing.
+PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider);
+
+// The region a game ID's fourth letter stands for, as one of PackRegions'
+// letters ('P' for every European one, 'W' for Taiwan); 0 when it is unknown.
+char region_of_game_id(const std::string& game_id);
 
 }  // namespace riftwii
