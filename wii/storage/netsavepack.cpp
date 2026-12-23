@@ -62,8 +62,15 @@ public:
             const std::string n = e->d_name;
             if (n == "." || n == "..") continue;
             const std::string full = folder + "/" + n;
+            // The game doesn't see hidden entries, so they aren't sent. One the
+            // card doesn't answer for could be either.
             const int attributes = FAT_getAttr(full.c_str());
-            if (attributes >= 0 && (static_cast<unsigned>(attributes) & ATTR_HIDDEN) != 0) continue;
+            if (attributes < 0) {
+                why = full + " could not be read";
+                ok = false;
+                break;
+            }
+            if ((static_cast<unsigned>(attributes) & ATTR_HIDDEN) != 0) continue;
             struct stat st = {};
             if (stat(full.c_str(), &st) != 0) {
                 why = full + " could not be read";

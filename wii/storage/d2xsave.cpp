@@ -173,6 +173,18 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
     }
     for (const std::string& n : names) {
         const std::string from = nand + "/" + n, to = sd + "/" + n;
+        // The folder held no save when the copy began, so what is there by
+        // this name is another entry of the save that the card takes for the
+        // same one (upper and lower case, or a short name such as ABCDEF~1).
+        struct stat other = {};
+        if (stat(to.c_str(), &other) == 0) {
+            why = "the save has two names that an SD card can't keep apart, one of them " + n;
+            return false;
+        }
+        if (errno != ENOENT && errno != ENOTDIR) {
+            why = to + " could not be read on the SD card";
+            return false;
+        }
         std::vector<std::string> inner;
         std::uint32_t inner_count = 0;
         const NandList inner_listed = list_nand(from, inner, inner_count);
