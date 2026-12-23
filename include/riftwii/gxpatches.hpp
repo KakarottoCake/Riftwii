@@ -98,6 +98,7 @@ bool game_needs_runtime_code_in_mem2(const std::string& game_id);
 bool game_needs_most_of_mem2(const std::string& game_id);
 bool game_shares_music_beat(const std::string& game_id);
 bool game_polls_one_remote(const std::string& game_id);
+bool game_loads_until_remote_connects(const std::string& game_id);
 
 // GameCube games that write past ArenaHi into MEM1's top. The loader
 // raises ArenaLo and keeps its runtime below the game's arena instead.

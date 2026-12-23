@@ -28,7 +28,7 @@ public:
 private:
     const std::uint8_t* find(std::uint32_t a) const {
         for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
+            if (r.size >= 4 && a >= r.address && a - r.address <= r.size - 4) return r.bytes + (a - r.address);
         return nullptr;
     }
     const std::vector<CodeRange>& text_;

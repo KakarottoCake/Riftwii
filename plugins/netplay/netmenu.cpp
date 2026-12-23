@@ -12,7 +12,7 @@ namespace {
 
 enum Action { None, Host, Join, Watch, Code, Address, EditCode, EditIp, EditPort, Seats, Connect,
               Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree, Fresh, Guide, Recheck, Forwarded,
-              CloseGuide };
+              CloseGuide, CloseNote };
 
 struct Target {
     Action action;
@@ -48,6 +48,7 @@ private:
     bool use_code = true;
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
+    const char* note = nullptr;  // a message over the room, which goes on behind it
     char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
 
     rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
@@ -104,6 +105,7 @@ private:
     void join(uint32_t now);
     void room(uint32_t now);
     void port_guide();
+    void note_card();
     void frame(uint32_t now);
     void act(Action action, uint32_t now);
     void connect(uint32_t now);
@@ -309,6 +311,7 @@ void Screen::room(uint32_t now) {
     } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
     focus = room_focus;
     if (guide && session.page == Page::Room && session.hosting) port_guide();
+    if (note) note_card();
     if (session.page != Page::Ready) return;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
     draw(RWP_DRAW_CARD, 79, 140, 482, 200);
@@ -323,6 +326,19 @@ void Screen::room(uint32_t now) {
     text(95, 207, 450, ports, 21);
     text(95, 244, 450, seats ? tr("Leave the other controllers off.") : tr("Turn off all controllers."), 18);
     text(95, 278, 450, std::to_string(3 - (now - session.started) / 1000), 32, RWP_COLOR_ACCENT);
+}
+
+// Why a start was called off. Drawn over the room, not a popup: a popup
+// waits for this player, and the other consoles would hear nothing from the
+// room meanwhile and leave it.
+void Screen::note_card() {
+    targets.clear();
+    focus = 0;
+    draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
+    draw(RWP_DRAW_CARD, 79, 140, 482, 200);
+    text(95, 156, 450, tr("Netplay"), 24, RWP_COLOR_ACCENT);
+    text(95, 194, 450, note, 17, RWP_COLOR_INK, 4);
+    button(CloseNote, 245, 288, 150, 40, tr("OK"), true);
 }
 
 // Over the room, for a host whose router didn't open the port by itself:
@@ -379,7 +395,7 @@ void Screen::frame(uint32_t now) {
 }
 
 Action Screen::input(const rwp_input& keys) {
-    if ((keys.pressed & RWP_KEY_PLUS) && !guide) {
+    if ((keys.pressed & RWP_KEY_PLUS) && !guide && !note) {
         if (session.page == Page::Join) return Connect;
         if (session.page == Page::Room && session.hosting && playable(session.room.roster)) return Start;
     }
@@ -475,6 +491,10 @@ void Screen::act(Action action, uint32_t now) {
             guide = false;
             focus = 0;
             break;
+        case CloseNote:
+            note = nullptr;
+            focus = 0;
+            break;
         case CloseGuide:
             guide = false;
             focus = 0;
@@ -500,10 +520,11 @@ bool Screen::loop() {
             host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
         }
         if (session.notice) {
-            const char* why = session.notice;
+            note = session.notice;
             session.notice = nullptr;
-            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+            guide = false;
         }
+        if (session.page != Page::Room) note = nullptr;
         if (session.page == Page::Ready && now - session.started >= 3000) {
             launch = true;
             break;
@@ -512,7 +533,10 @@ bool Screen::loop() {
         rwp_input keys{};
         if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
         if (session.page == Page::Ready || session.page == Page::Starting) continue;
-        if (guide && (keys.pressed & RWP_KEY_B)) {
+        if (note && (keys.pressed & RWP_KEY_B)) {
+            note = nullptr;
+            focus = 0;
+        } else if (guide && (keys.pressed & RWP_KEY_B)) {
             guide = false;
             focus = 0;
         } else if (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME)) {

@@ -603,6 +603,17 @@ gc_hook_pad_motor:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+#if GC_NETPLAY
+    mr 4, 3
+    bl 7f
+7:  mflr 3
+    addi 3, 3, gc_context_data - 7b
+    bl gc_pad_motor_port
+    cmplwi 3, 4
+    bge 6f          /* another console's player */
+    stw 3, 0x08(1)
+    lwz 4, 0x0C(1)
+#endif
     bl gc_replay_pad_motor
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
@@ -610,7 +621,7 @@ gc_hook_pad_motor:
 8:  mflr 3
     addi 3, 3, gc_context_data - 8b
     bl gc_on_pad_motor
-    lwz 0, 0x24(1)
+6:  lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     blr

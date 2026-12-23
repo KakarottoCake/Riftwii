@@ -208,6 +208,7 @@
 #include "riftwii/timetext.hpp"
 #include "riftwii/netsavekeep.hpp"
 #include "riftwii/saveinstall.hpp"
+#include "d2xsave.hpp"
 #include "netsavepack.hpp"
 
 namespace transition = riftwii::wii::transition;
@@ -6130,11 +6131,18 @@ static bool PathThere(const std::string& path)
 
 // Whether a save folder holds anything (hidden files too: a clone marker
 // means a copy that was cut short, which is still the player's).
-static bool FolderHasEntries(const std::string& dir)
+// `unread`, when given: the folder may be there but could not be read, so
+// "no entries" is not known.
+static bool FolderHasEntries(const std::string& dir, bool* unread = nullptr)
 {
+	errno = 0;
 	DIR* d = opendir(dir.c_str());
-	if (!d) return false;
+	if (!d) {
+		if (unread) *unread = errno != ENOENT && errno != ENOTDIR;
+		return false;
+	}
 	bool any = false;
+	errno = 0;
 	while (dirent* e = readdir(d)) {
 		const std::string name = e->d_name;
 		if (name != "." && name != "..") {
@@ -6142,6 +6150,7 @@ static bool FolderHasEntries(const std::string& dir)
 			break;
 		}
 	}
+	if (unread) *unread = !any && errno != 0;
 	closedir(d);
 	return any;
 }
@@ -6201,7 +6210,12 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		logf("Netplay save: %s could not be moved back to %s\n", old.c_str(), folder.c_str());
 		return false;
 	}
-	if (!FolderHasEntries(data)) {
+	bool unread = false;
+	if (!FolderHasEntries(data, &unread)) {
+		if (unread) {
+			logf("Netplay save: the netplay copy for %s could not be read, so its question comes again\n", id.c_str());
+			return false;
+		}
 		logf("Netplay save: the netplay copy for %s holds no save, so nothing to keep\n", id.c_str());
 		return true;
 	}
@@ -6223,7 +6237,14 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	const std::string titleDir = sd.dir + riftwii::save_title_dir(titleId);
 	const std::string target = titleDir + "/data";
 	const riftwii::SavePublishOps ops = SdSaveMoves();
-	std::string backup;
+	std::string backup, moveError;
+	// A save from before 2610-190 lies in the folder above: into its place
+	// first, so it is asked about and backed up like any other.
+	if (!riftwii::wii::move_flat_saves(sd.dir, target, moveError)) {
+		logf("Netplay save: %s\n", moveError.c_str());
+		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+		return false;
+	}
 	if (PathThere(target) && !FolderHasEntries(target)) {
 		// An empty folder is no save: nothing to keep as a backup.
 		rmdir(target.c_str());
@@ -20869,7 +20890,8 @@ static int MenuHome(FrontendState& state)
 				return start;
 			}()) {
 				RemoveNetplayFiles();
-			} else if (!ReadyGcLanStart(state)) {
+			} else if (!openRoom && !ReadyGcLanStart(state)) {
+				// Not for netplay: its room has made the connection already.
 				// Cancel on the host's room screen: stays on the page.
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is

@@ -1096,7 +1096,8 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
         image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(size) | (file.create ? 0x80000000u : 0u),
                                                  net_pack_hash(file.disc_path, image.netplay_files));
     }
-    if (!plan_gc_overlay(boot, fst_bytes, iso_size, files, plan, error)) return false;
+    if (!plan_gc_overlay(boot, fst_bytes, std::max<std::uint64_t>(iso_size, kGcDiscBytes), files, plan, error))
+        return false;
     usb_check = provider.usb_check();
     logf("GameCube: the packs change %u file(s); the new FST is %u bytes at 0x%llx\n",
          static_cast<unsigned>(files.size()), static_cast<unsigned>(plan.fst.size()),

@@ -105,7 +105,7 @@ struct rt_wnet_context {
 };
 
 struct rt_wnet_di_slot {
-    uint8_t state; /* 0=free, 1=inflight, 2=held */
+    uint8_t state; /* 0=free, 1=inflight, 2=held, WNET_DI_EARLY */
     uint8_t pad[3];
     int32_t result;
     uint32_t cb;
@@ -113,6 +113,19 @@ struct rt_wnet_di_slot {
     uint32_t done_frame;
     uint32_t seq; /* start order: reads go back oldest first */
 };
+
+/* A read begun before the first update. There is no agreed count to hold it
+ * for, so it goes back to the game as it ends; the game's clock reads and
+ * the first update wait for it instead (wnet_wait_early_reads). */
+#define WNET_DI_EARLY 3u
+
+static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
+    uint32_t i;
+    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
+        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state == WNET_DI_EARLY) return 1;
+    }
+    return 0;
+}
 
 /* A busy wait on the clock with clock sync on: the game's clock is frame
  * time and moves only at an update, and Excite Truck's loading screen waits
@@ -407,6 +420,7 @@ struct rt_wnet_state {
      * the game's state allocation rather than in the code reservation. */
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     uint32_t single_remote_sweep;
+    uint32_t announce_early; /* game_loads_until_remote_connects */
     /* Only the spans present in the final disc file table follow the state. */
     uint32_t music_count;
     int16_t tempo_offset;

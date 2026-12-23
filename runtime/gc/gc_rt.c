@@ -4356,6 +4356,17 @@ uint32_t gc_on_projection(struct gc_rt_context* ctx, uint32_t mtx, uint32_t type
     return (uint32_t)(uintptr_t)copy;
 }
 
+#if GC_NETPLAY
+/* The port on this console that plays the game's port `chan`, or GC_PORTS
+ * when another console's player does: rumble is for the player's own
+ * controller (gc_hook_pad_motor). */
+uint32_t gc_pad_motor_port(struct gc_rt_context* ctx, uint32_t chan) {
+    const struct gc_netplay* play = gc_play(ctx);
+    if (!play || !play->total) return chan;
+    return chan >= play->first && chan - play->first < play->seats ? chan - play->first : GC_PORTS;
+}
+#endif
+
 /* PADControlMotor(chan, command) has run (gc_hook_pad_motor): a GameCube
  * controller on that port took it from the original; a Wii Remote that
  * plays on the port gets it from the next PADRead (gc_bt_poll). */
@@ -4369,7 +4380,16 @@ void gc_on_pad_motor(struct gc_rt_context* ctx, uint32_t chan, uint32_t command)
  * calls a controller (Mario Kart: Double Dash!!) takes a Wii Remote's
  * port where no GameCube port answers (a Wii U, an empty port). */
 uint32_t gc_on_si_probe(struct gc_rt_context* ctx, uint32_t chan, uint32_t type) {
-    const uint32_t answer = gc_ports_probe(chan, type, ctx->pad_played);
+    uint32_t answer = gc_ports_probe(chan, type, ctx->pad_played);
+#if GC_NETPLAY
+    /* The same answer on every console, whatever is plugged in here: a
+     * controller for each shared seat (as gc_net_pads fills them), nothing
+     * in the other ports. */
+    if (gc_play(ctx) && chan < GC_PORTS) {
+        const uint32_t total = gc_play(ctx)->total ? gc_play(ctx)->total : 2u;
+        answer = chan < total ? GC_PORTS_SI_CONTROLLER : RT_SI_NO_RESPONSE;
+    }
+#endif
     ++ctx->si_probes;
     if (answer != type) ++ctx->si_probes_answered;
     return answer;

@@ -2181,9 +2181,15 @@ void test_stop_session() {
     assert(state.watchers[0].active && state.watchers[0].ack_frame == 5);
     assert(state.watchers[0].port == 53792 && !state.watchers[1].active);
     assert(wnet_sync_frame_ready(&state.sync, 5));
+    // Only a read from before the first update is waited for at the start.
+    assert(!wnet_early_reads(state.di_slots));
+    state.di_slots[RT_WNET_DI_SLOTS - 1].state = WNET_DI_EARLY;
+    assert(wnet_early_reads(state.di_slots));
+    state.di_slots[RT_WNET_DI_SLOTS - 1].state = 0;
     state.gate_started = 1;
     state.di_slots[0].state = 1;
     state.di_slots[1].state = 2;
+    assert(!wnet_early_reads(state.di_slots));
     assert(wnet_sync_record_local(&state.sync, 6, state.cur_slot.seats, 0));
     assert(wnet_disable_sync(&host, &state));
     assert(!host.flags && state.stopped && !state.gate_started);

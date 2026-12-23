@@ -56,6 +56,8 @@ void test_protected() {
     EXPECT_TRUE(game_clears_mem1_top("RB4E08"));
     EXPECT_TRUE(game_polls_one_remote("RB4E08"));
     EXPECT_FALSE(game_polls_one_remote("RGQE70"));
+    EXPECT_TRUE(game_loads_until_remote_connects("SF8E01"));
+    EXPECT_FALSE(game_loads_until_remote_connects("SC8E01"));
     EXPECT_TRUE(game_clears_mem1_top("RB4P08"));
     EXPECT_FALSE(game_clears_mem1_top("RMCE01"));
     EXPECT_FALSE(game_clears_mem1_top("RLGE64"));  // The Complete Saga plays with the adapter on

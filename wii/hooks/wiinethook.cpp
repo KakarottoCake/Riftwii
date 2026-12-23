@@ -541,8 +541,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
         return false;
     }
 
-    while (wiinet_services->net_recvfrom_fn(sock, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
-    }
+    drain_policy_packets(sock);
 
     out.active = true;
     out.socket = sock;
@@ -730,11 +729,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         const s32 got = wiinet_services->receive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         const unsigned sender = setup_sender(from, addresses, cfg.peer_count);
         const bool from_peer = got > 0 && sender < cfg.peer_count;
-        if (cfg.role == WNET_ROLE_HOST && got > 0 && !from_peer &&
-            handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp, host_seed, clock_start)) {
-            wiinet_services->usleep_fn(10000);
-            continue;
-        }
+        bool pack_list = false;
+        if (cfg.role == WNET_ROLE_HOST && got > 0 && !from_peer)
+            handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp, host_seed, clock_start);
         if (from_peer) {
             const auto result = packs.check(rx, static_cast<std::size_t>(got), who, error,
                                             tr("The other console's pack list was cut short."),
@@ -748,13 +745,12 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 wiinet_services->logf_fn("Wii netplay: refused: %s\n", error.c_str());
                 return false;
             }
-            if (result != NetPackCheck::Result::Other) {
-                wiinet_services->usleep_fn(10000);
-                continue;
-            }
+            // Still on to the start check below: a console that keeps
+            // sending its list must not hold the others here.
+            pack_list = result != NetPackCheck::Result::Other;
         }
         SetupPacket rp{};
-        if (from_peer && got == 24 && decode_setup(rx, static_cast<std::size_t>(got), rp)) {
+        if (from_peer && !pack_list && got == 24 && decode_setup(rx, static_cast<std::size_t>(got), rp)) {
             if (cfg.role == WNET_ROLE_HOST) {
                 if (rp.role == WNET_ROLE_GUEST && rp.phase == 2) {
                     auto& peer = out.peers[sender];
@@ -891,8 +887,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     }
 
     // Drain any stray setup packets before launching the game.
-    while (wiinet_services->net_recvfrom_fn(sock, rx, sizeof(rx), 0, nullptr, nullptr) > 0) {
-    }
+    drain_policy_packets(sock);
 
     out.active = true;
     out.socket = sock;
@@ -1276,7 +1271,14 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             // the start until the 20-second timeout.
             const std::uint32_t waited = now - start;
             const bool watcher_late = waited >= 9u * kTicksPerSec || (drained && waited >= 8u * kTicksPerSec);
-            if (watcher_late && peers[0].reported) {
+            // Every player is needed, and somebody to play for: a host alone
+            // with watchers goes on with the ones that did answer.
+            bool players_in = true, any_in = false;
+            for (unsigned i = 0; i < count; ++i) {
+                any_in = any_in || peers[i].reported;
+                if (i < session.peer_count) players_in = players_in && peers[i].reported;
+            }
+            if (watcher_late && players_in && any_in) {
                 unsigned kept = 0;
                 for (unsigned i = 0; i < count; ++i) {
                     if (i < session.peer_count || peers[i].reported) {
@@ -1438,9 +1440,21 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                         send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
                         wiinet_services->usleep_fn(5000);
                     }
-                    // Let the host see the acknowledgement and stop sending,
+                    // All three can be lost to one short Wi-Fi gap, and the
+                    // host would then wait in vain while this game starts.
+                    // Answer its repeats for a second, as confirm_setup does,
                     // then leave a clean receive queue for the game.
-                    wiinet_services->usleep_fn(25000);
+                    const std::uint32_t released = read_tb32();
+                    while (read_tb32() - released < kTicksPerSec) {
+                        flen = kIosAddressSize;
+                        const s32 again = wiinet_services->receive(sock, rx, sizeof(rx), 0,
+                                                                   reinterpret_cast<sockaddr*>(&from), &flen);
+                        if (again == 24 && same_endpoint(from, host_addr) &&
+                            decode_setup(rx, static_cast<std::size_t>(again), rp) && rp.role == WNET_ROLE_HOST &&
+                            rp.phase == kPolicyRelease)
+                            send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
+                        wiinet_services->usleep_fn(5000);
+                    }
                     drain_policy_packets(sock);
                     return true;
                 }
@@ -1772,6 +1786,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
+    prepared->announce_early = game_loads_until_remote_connects(game_id);
     prepared->music = reinterpret_cast<wnet_music_span*>(prepared + 1);
     for (std::size_t i = 0; i < streams.size(); ++i) {
         prepared->music[i].start_word = streams[i].start_word;

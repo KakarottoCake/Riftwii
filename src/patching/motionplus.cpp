@@ -119,7 +119,9 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     if (integrate == 0 || code.at(samples) != (0x80ED0000u | offset) || (scale & kHigh) != 0x1C030000u)
         return lost("the step that works out the rotation");
     out.channel_bytes = scale & 0xFFFFu;
-    if (out.result_offset < 132 || out.result_offset + kRotationBytes > kpad_status_bytes)
+    // A negative offset is a huge one here: compared without adding to it.
+    if (out.result_offset < 132 || kpad_status_bytes < kRotationBytes ||
+        out.result_offset > kpad_status_bytes - kRotationBytes)
         return lost("the rotation's place in the controller status");
 
     // That step asks for the device, then for the Motion Plus mode.

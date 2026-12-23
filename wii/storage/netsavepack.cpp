@@ -241,6 +241,9 @@ bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std
         why = "the Wii's save could not be read (ISFS)";
         return false;
     }
+    struct NandUse {
+        ~NandUse() { NandClose(); }
+    } nand_use;  // closed after the source and the permissions below
     char root[48];
     std::snprintf(root, sizeof(root), "/title/%08x/%08x/data", static_cast<unsigned>(title_id >> 32),
                   static_cast<unsigned>(title_id & 0xFFFFFFFFu));

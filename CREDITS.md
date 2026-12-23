@@ -2,6 +2,9 @@
 
 - **netslug-wii** by MrBean35000vr and Chadderz: controller sync, disc timing
   and shared randomness as design references for GameCube netplay.
+- **miniupnpc** by Thomas Bernard (https://github.com/miniupnp/miniupnp,
+  BSD-3-Clause): how home routers misbehave when asked to open a port, read
+  for RiftWii's own port forwarding (no code copied).
 
 RiftWii stands on a lot of other people's work. Code that follows or
 contains theirs names them in its file header, and

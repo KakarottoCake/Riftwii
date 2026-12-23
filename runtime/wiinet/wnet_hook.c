@@ -64,6 +64,7 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
 uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_leave(struct rt_wnet_context* context);
+static void wnet_wait_early_reads(const struct rt_wnet_context* c, const struct rt_wnet_state* st);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
 #ifdef RT_TARGET_PPC
@@ -1103,6 +1104,13 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             }
         }
     }
+    /* Another console may have left while the threads settled. No later
+     * update gets past the check at the top, so the hooks go back now. */
+    if (st->stopped) {
+        wnet_check_after_stop(st);
+        wnet_stop(c, st, 1);
+        return;
+    }
     if (is_watch) {
         wnet_send_watch_ack(c, st, wnet_tb());
     } else {
@@ -1169,6 +1177,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         int advance = 0;
 
         if (!st->gate_started) {
+            wnet_wait_early_reads(c, st);
             st->gate_started = 1u;
             st->cur_frame = 0u;
             st->chan_seen_mask = bit;
@@ -1352,17 +1361,17 @@ int32_t wnet_on_speaker_enabled(struct rt_wnet_context* c, int32_t chan) {
 /* A free hand-over slot for a read (or a held load mark) that will
  * call cb(result, arg) once released, or RT_WNET_DI_SLOTS when all are
  * busy. */
-static uint32_t wnet_take_di_slot(struct rt_wnet_state* st, uint32_t cb, uint32_t arg) {
+static uint32_t wnet_take_di_slot(struct rt_wnet_state* st, uint32_t cb, uint32_t arg, uint8_t state) {
     const uint32_t msr = wnet_irq_off();
     uint32_t i;
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         struct rt_wnet_di_slot* ds = &st->di_slots[i];
         if (ds->state == 0u) {
-            ds->state = 1u;
+            ds->state = state;
             ds->cb = cb;
             ds->arg = arg;
             ds->result = 0;
-            ds->seq = st->reads_started++;
+            if (state != WNET_DI_EARLY) ds->seq = st->reads_started++;
             break;
         }
     }
@@ -1373,7 +1382,8 @@ static uint32_t wnet_take_di_slot(struct rt_wnet_state* st, uint32_t cb, uint32_
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t i;
-    if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) {
+    if (st == 0 || st->stopped || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u ||
+        (st->gate_started && !st->initialized)) {
         return -1;
     }
     /* Match /dev/di DVDLowRead (cmd 0x71, in_len 32, non-null out & cb). */
@@ -1383,7 +1393,7 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (!args[2] || (args[2] & 3u)) return -1;
     const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
     if (wnet_music_read(st, start_word, args[5])) return -1;
-    i = wnet_take_di_slot(st, args[6], args[7]);
+    i = wnet_take_di_slot(st, args[6], args[7], st->gate_started ? 1u : WNET_DI_EARLY);
     if (i < RT_WNET_DI_SLOTS) {
         args[6] = c->complete_di;
         args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
@@ -1406,14 +1416,17 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     struct rt_wnet_state* st = wnet_st(c);
     struct rt_wnet_di_slot* ds = (struct rt_wnet_di_slot*)arg;
     if (st == 0 || ds == 0) return;
+    if (ds->state == WNET_DI_EARLY) {
+        const uint32_t cb = ds->cb;
+        const uint32_t cb_arg = ds->arg;
+        ds->state = 0u;
+        if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(result, cb_arg);
+        return;
+    }
     ds->result = result;
     ds->done_frame = st->cur_frame;
     ds->state = 2u;
     ++st->local_reads_completed;
-    if (!st->gate_started) {
-        wnet_hand_over(st, ds);
-        return;
-    }
     wnet_release_stale_di(c, st);
 }
 
@@ -1432,6 +1445,20 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
         if (quiet < 4u || (quiet < 120u && !wnet_main_asleep(st))) return;
     }
     wnet_release_di_reads(st, 0xFFFFFFFFu); /* all of them, oldest first */
+}
+
+/* Before the first update a game loads its first files, asking again and
+ * again whether they are there and reading its clock as it asks. How often
+ * depends on the drive, and so did what was loaded when the updates began:
+ * Donkey Kong Country Returns took its random numbers from that clock, and
+ * reached its title screen earlier on the console with the faster drive.
+ * With the read over at every such look, all consoles do the same. A read
+ * that takes 2 seconds is left to the game. */
+static void wnet_wait_early_reads(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+    const uint32_t start = wnet_tb();
+    if ((wnet_msr() & RT_WNET_MSR_EE) == 0u) return;
+    while (wnet_early_reads(st->di_slots) && (uint32_t)(wnet_tb() - start) < 120u * c->ticks_per_frame) {
+    }
 }
 
 static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
@@ -1484,6 +1511,19 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
      * music beat, and the title animations that follow it, from a read with
      * interrupts off on the game thread. */
     if ((wnet_msr() & RT_WNET_MSR_EE) == 0u && wnet_clock_alarm_read(&st->sys_inner, outer)) return 0;
+    if (!st->gate_started) {
+        wnet_wait_early_reads(c, st);
+        /* This game's first update waits for a Remote to connect. Announce
+         * the seats at the first clock read after it asks to be told, the
+         * same one on every console, rather than when the console's own
+         * Remote gets there. The handler expects interrupts off; a clock
+         * read of its own then doesn't come back here. */
+        if (st->announce_early && (wnet_msr() & RT_WNET_MSR_EE) != 0u) {
+            const uint32_t saved = wnet_irq_off();
+            wnet_notify_seats(c, st);
+            wnet_irq_restore(saved);
+        }
+    }
     /* Interrupts off, so no thread switch splits taking a slot from
      * counting the read, and the game thread is read once for both choices
      * below (another thread's update could change it in between). */
@@ -1570,7 +1610,7 @@ uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t i;
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return 0u;
-    i = wnet_take_di_slot(st, finish, command);
+    i = wnet_take_di_slot(st, finish, command, 1u);
     if (i >= RT_WNET_DI_SLOTS) return 0u;
     {
         /* Interrupts off as for a read's completion, which runs from the
