@@ -36,7 +36,7 @@ OLD_TITLE_ID = 0x0001000152465457  # 00010001-RFTW
 # and icon's shapes on 16:9 and centres the art above the Menu's buttons; its
 # start animation no longer tears (two framebuffers). Version 16 reads RiftWii
 # while its start animation plays.
-TITLE_VERSION = 16
+TITLE_VERSION = 17
 # The TMD's access rights (0x1D8): bit 0 asks ES for hardware access (AHBPROT
 # off), as the Homebrew Channel's own title does. Without it RiftWii started
 # from the channel could not open IOS's NAND permission check (the Wii Menu's
