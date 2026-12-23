@@ -84,6 +84,13 @@ void RestoreAtExit() {
     mask32(kDmcuSend, 0, 2);
 }
 
+// Before the first change, the menu's or a game's: a start without the menu
+// (docs/HEADLESS.md) only has the game's.
+void RegisterRestoreAtExit() {
+    static const bool registered = std::atexit(RestoreAtExit) == 0;
+    (void)registered;
+}
+
 }  // namespace
 
 // Not in Dolphin, unless a test asks for it.
@@ -91,8 +98,7 @@ bool TvShapeSwitchable() { return mem::TestWiiUPicture() || (is_wii_u() && !runn
 
 void TvShapeForMenu() {
     if (!TvShapeSwitchable()) return;
-    static const bool registered = std::atexit(RestoreAtExit) == 0;
-    (void)registered;
+    RegisterRestoreAtExit();
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
     if (wide == ConsoleWide()) {
@@ -104,6 +110,7 @@ void TvShapeForMenu() {
 
 void SetTvShape(TvShape shape) {
     if (!TvShapeSwitchable()) return;
+    RegisterRestoreAtExit();
     const bool sent = shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game");
     if (sent) g_shape = shape;
 }
