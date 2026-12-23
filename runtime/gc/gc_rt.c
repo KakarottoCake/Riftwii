@@ -1583,10 +1583,14 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
     {
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read) {
-            play->finished = play->issued;
-            if (play->thread) play->queues[play->issued % 512] = *(volatile uint32_t*)(play->thread + 0x2dc);
-            play->trace[play->issued % 512].ready = play->frame;
-            ++play->available;
+            /* Once: a return from HOME that came to nothing sets this alarm
+             * again for a read that still waits for its update. */
+            if (play->finished != play->issued) {
+                play->finished = play->issued;
+                if (play->thread) play->queues[play->issued % 512] = *(volatile uint32_t*)(play->thread + 0x2dc);
+                play->trace[play->issued % 512].ready = play->frame;
+                ++play->available;
+            }
             /* Before the loop and inside a blocking DVD call there is no
              * next gate until the sleeping caller receives its result. */
             /* The first wait still has frame zero. Sunshine starts a chain

@@ -740,8 +740,9 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
         return;
     }
     /* A disc read that is over but waits for the next update goes first:
-     * whichever drive was faster, the game gets the two in this order. */
-    if (play != 0 && play->pending_read && !play->card_wanted) gc_deliver(ctx);
+     * whichever drive was faster, the game gets the two in this order. Not
+     * one its alarm hasn't counted yet, which can be before the first update. */
+    if (play != 0 && play->pending_read && play->finished == play->issued && !play->card_wanted) gc_deliver(ctx);
 #endif
     card->alarm_set = 0;
     card->tc_callback = 0;

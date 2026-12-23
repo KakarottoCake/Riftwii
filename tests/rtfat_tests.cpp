@@ -1310,12 +1310,12 @@ static void TestList(Low& low) {
     EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_LOOKUP), RTFAT_OK);
 
 #ifndef RTFAT_REFERENCE
-    // In netplay: in order of their characters. A game asks how many there are first, so all fit.
+    // In netplay: in order of their characters, and the first ones when not all fit.
     std::FILE* const transcript = fs_trace::output;
     const std::uint64_t transfers = fs_trace::transfers;
     fs_trace::output = nullptr;
     fx.vol.sort_names = 1;
-    for (const std::uint32_t room : {8u, 5u}) {
+    for (const std::uint32_t room : {8u, 5u, 3u, 1u, 0u}) {
         std::memset(low.data, 0xAA, 13 * 8);
         op.buffer = Addr(low.data);
         op.length = room;
