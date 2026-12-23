@@ -464,10 +464,13 @@ constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
 // off (install_cheats): on a Wii U, whose vWii has no card slots.
 bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
 
+// `game_zeroed`: the memory the game's program wants zeroed (its BSS). A moved
+// code handler stays out of it; a code build's own list may be there on
+// purpose (a Project+ build stops the game clearing it).
 bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<MemoryPatch>& patches,
                     const std::vector<MemoryRegion>& keep_out, std::string& why,
                     std::uint32_t default_list_end = kCodeListEnd, bool low_veneers = false,
-                    bool* debugger_handler = nullptr) {
+                    bool* debugger_handler = nullptr, const MemoryRegion& game_zeroed = MemoryRegion{}) {
     if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::Cheats)) {
         why = "the game checks its own code (MetaFortress)";
         return false;
@@ -524,24 +527,29 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     const auto overlap = [](std::uint32_t a, std::uint32_t a_end, std::uint32_t b, std::uint32_t b_end) {
         return a < b_end && b < a_end;
     };
-    // What a mod's memory patches put in the handler's and the list's usual
-    // room, and whether one uses the next executable's hook's.
-    std::vector<MemoryRegion> low_memory_taken;
-    // Every patch, every region and the veneers at most: nothing below grows it.
-    if (!riftwii::try_reserve(low_memory_taken, patches.size() + loaded.size() + keep_out.size() + 1)) {
-        why = "there is no memory left to look for the code handler's room";
-        return false;
-    }
+    // The game's own part, with what a search patch may write past its end
+    // (its match is inside the part).
+    const std::uint32_t search_overrun = search_write_overrun(patches);
+    const auto with_overrun = [search_overrun](const MemoryRegion& r) {
+        return MemoryRegion{r.address, r.length + std::min(search_overrun, 0xFFFFFFFFu - r.address - r.length)};
+    };
+    // Whether a mod's memory patches use the handler's and the list's usual
+    // room, and whether anything uses the next executable's hook's.
+    bool mod_code = false;
     bool dol_switch_taken = false;
     for (const MemoryPatch& p : patches) {
         if (!p.has_offset || p.value.empty()) continue;
         // Where it is written: "0x1900" and "0xC0001900" are 0x80001900.
         const std::uint32_t at = memory_patch_target(p);
         const std::uint32_t length = static_cast<std::uint32_t>(p.value.size());
-        if (overlap(at, at + length, kCodeHandlerAddress, kCodeListEnd)) low_memory_taken.push_back(MemoryRegion{at, length});
+        if (overlap(at, at + length, kCodeHandlerAddress, kCodeListEnd)) mod_code = true;
         if (overlap(at, at + length, kDolSwitchStub, kDolSwitchStubEnd)) dol_switch_taken = true;
     }
-    const bool mod_code = !low_memory_taken.empty();
+    for (const MemoryRegion& r : loaded) {
+        const MemoryRegion part = with_overrun(r);
+        if (r.length != 0 && overlap(part.address, part.address + part.length, kDolSwitchStub, kDolSwitchStubEnd))
+            dol_switch_taken = true;
+    }
     const CodeHandler chosen = choose_code_handler(low_veneers, mod_code);
     if (debugger_handler) *debugger_handler = chosen.debugger;
     std::uint32_t handler_address = kCodeHandlerAddress;
@@ -557,19 +565,25 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
             why = "a pack's memory patch uses the code handler's memory";
             return false;
         }
-        if (low_veneers) low_memory_taken.push_back(MemoryRegion{kCodeVeneers, kLowCodeListStart - kCodeVeneers});
-        // The game's own parts, with what a search patch may write past their
-        // end (its match is inside them), and RiftWii's.
-        const std::uint32_t overrun = search_write_overrun(patches);
-        for (const MemoryRegion& r : loaded) {
-            const std::uint32_t length = r.length + std::min(overrun, 0xFFFFFFFFu - r.address - r.length);
-            if (r.length != 0 && overlap(r.address, r.address + length, kCodeHandlerAddress, kCodeListEnd))
-                low_memory_taken.push_back(MemoryRegion{r.address, length});
+        std::vector<MemoryRegion> low_memory_taken;
+        // Every patch, every region, the BSS and the veneers at most: nothing below grows it.
+        if (!riftwii::try_reserve(low_memory_taken, patches.size() + loaded.size() + keep_out.size() + 2)) {
+            why = "there is no memory left to look for the code handler's room";
+            return false;
         }
-        for (const MemoryRegion& r : keep_out) {
+        const auto take = [&](const MemoryRegion& r) {
             if (r.length != 0 && overlap(r.address, r.address + r.length, kCodeHandlerAddress, kCodeListEnd))
                 low_memory_taken.push_back(r);
+        };
+        for (const MemoryPatch& p : patches) {
+            if (p.has_offset) take(MemoryRegion{memory_patch_target(p), static_cast<std::uint32_t>(p.value.size())});
         }
+        for (const MemoryRegion& r : loaded) {
+            if (r.length != 0) take(with_overrun(r));
+        }
+        for (const MemoryRegion& r : keep_out) take(r);
+        take(game_zeroed);
+        if (low_veneers) take(MemoryRegion{kCodeVeneers, kLowCodeListStart - kCodeVeneers});
         const CodeHandlerRoom room = find_code_handler_room(std::move(low_memory_taken), chosen.size, list_end);
         if (room.handler == 0) {
             why = "the mod's own code leaves no room for the code handler in low memory";
@@ -672,7 +686,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     if (!g_extras.code_builds.empty() && g_extras.code_build_plain)
         logf("Codes: no hook on jumps to another executable: a code build starts without RiftWii's extras\n");
     else if (dol_switch_taken)
-        logf("Codes: no hook on jumps to another executable: the mod's own code is where it goes\n");
+        logf("Codes: no hook on jumps to another executable: the game or the mod has its own code where it goes\n");
     else if (!debug_off("dolswitch")) install_dol_switch(text, code_hook_pattern(audio ? CodeHook::AudioFrame : CodeHook::Retrace), handler_entry);
     else
         logf("Codes: debug_off: no hook on jumps to another executable\n");
@@ -4291,8 +4305,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             keep_out.push_back(MemoryRegion{vsd.stage_base, vsd.data_bytes});
         }
         extras.add_ranges(keep_out, false);
-        // Zeroed for the start file, whose own code counts on it.
-        if (start_dol.bss_size != 0) keep_out.push_back(MemoryRegion{start_dol.bss_address, start_dol.bss_size});
         // Low-memory veneers at kCodeVeneers..kLowCodeListStart (runtime,
         // virtual SD card, screenshots, crash recorder, Wii Remote log): the
         // plain handler is used and an ordinary code list is relocated past
@@ -4305,7 +4317,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         const std::uint32_t list_end =
             pad_low_veneers ? std::min(return_plan.code_list_end, kPadVeneers) : return_plan.code_list_end;
         bool debugger_handler = false;
-        if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler))
+        if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler,
+                            MemoryRegion{dol.bss_address, dol.bss_size}))
             logf("Codes are off: %s\n", why.c_str());
         else
             codes_first = codes_run_first(debugger_handler, !late.empty());
