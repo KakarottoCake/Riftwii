@@ -87,8 +87,8 @@ For things that worked, a short "works" with the game, where it ran from
   a GameCube game on Default, and a Wii game with Aspect ratio 4:3, each with
   bars at the sides; the same on 16:9, filling the screen; the menu fills
   the screen again after each, and so does the Wii Menu. Settings > Widescreen
-  menu on 4:3 gives the menu itself the bars, and a game, the Homebrew Channel
-  and the Wii Menu started from it don't have them.
+  menu on 4:3 gives the menu itself the bars; a Wii game with Aspect ratio
+  16:9, the Homebrew Channel and the Wii Menu started from it don't have them.
 - [ ] **Themes** (Settings > Theme): Default, Midnight, Bookshelf and
   Indigo, each with its own colours and pictures (and music, where it has
   some). Theme updates come with app updates.
