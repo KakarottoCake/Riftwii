@@ -39,6 +39,9 @@ constexpr std::uint32_t kLisR15 = 0x3DE00000, kOriR15 = 0x61EF0000;
 constexpr std::size_t kDataLoadOffset = 0x10C;
 constexpr std::uint32_t kOriR7R31 = 0x63E70000;
 constexpr std::uint32_t kHandlerDataOffset = 8;
+// The first Gecko register starts as the address of the handler's own
+// `frozenvalue` (codehandleronly.s), where codes copy memory to by default.
+constexpr std::uint32_t kFrozenValueAddress = 0x80002160;
 // The debugger handler's two loads of its list (codehandler.s's `upload`
 // and `_codehandler`), the same in its slot A build.
 constexpr std::size_t kDebuggerUploadLoadOffset = 0x4DC;
@@ -134,7 +137,10 @@ bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_
     if (address < 0x80000000u || address + kHandlerDataOffset > 0x80008000u) return false;
     std::uint8_t* ori = handler + kDataLoadOffset;
     if (word(ori) != (kOriR7R31 | ((kCodeHandlerAddress + kHandlerDataOffset) & 0xFFFF))) return false;
+    std::uint8_t* first_register = handler + kHandlerDataOffset;
+    if (word(first_register) != kFrozenValueAddress) return false;
     put(ori, kOriR7R31 | ((address + kHandlerDataOffset) & 0xFFFF));
+    put(first_register, kFrozenValueAddress - kCodeHandlerAddress + address);
     return true;
 }
 

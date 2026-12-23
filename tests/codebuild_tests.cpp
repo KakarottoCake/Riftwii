@@ -206,7 +206,13 @@ void test_moved_handler(const std::string& root) {
     EXPECT_EQ(get(handler, 0x10C), 0x63E72208u);  // ori r7, r31: the Gecko registers
     std::size_t changed = 0;
     for (std::size_t at = 0; at < handler.size(); at += 4) changed += get(handler, at) != get(original, at);
-    EXPECT_EQ(changed, 2u);
+    EXPECT_EQ(changed, 3u);
+    EXPECT_EQ(get(handler, 8), 0x80002B60u);  // the first register: the moved frozenvalue
+    // No other word of the handler points into its usual place.
+    for (std::size_t at = 0; at < handler.size(); at += 4) {
+        const std::uint32_t value = get(handler, at);
+        EXPECT_FALSE(value >= kCodeHandlerAddress && value < kCodeHandlerAddress + handler.size() && at != 8);
+    }
     const Bytes before = handler;
     EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002400));
     EXPECT_TRUE(handler == before);
@@ -214,6 +220,10 @@ void test_moved_handler(const std::string& root) {
     EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80008000));  // out of ori's reach
     EXPECT_FALSE(relocate_code_handler(handler.data(), 0x10C, 0x80002200));
     EXPECT_TRUE(handler == original);
+    handler[11] ^= 4;  // another first register: another handler
+    const Bytes other = handler;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002200));
+    EXPECT_TRUE(handler == other);
 }
 
 void test_handler_room() {

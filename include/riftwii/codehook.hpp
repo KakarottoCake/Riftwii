@@ -94,9 +94,10 @@ CodeHandlerRoom find_code_handler_room(const std::vector<MemoryRegion>& taken, s
                                        std::uint32_t end);
 
 // Makes a copy of the plain handler run at `address` (below 0x80008000)
-// instead of kCodeHandlerAddress: all its jumps are relative, and the one
-// address of its own it uses is where it keeps the Gecko registers, 8 bytes
-// in. False, and the copy untouched, when that isn't where it is expected.
+// instead of kCodeHandlerAddress: all its jumps are relative, and it holds
+// two addresses of its own, of the Gecko registers (8 bytes in) and, in the
+// first of them, of the four bytes it freezes for codes. False, and the copy
+// untouched, when those aren't where they are expected.
 bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_t address);
 
 // The handler with the WiiRD debugger (vendor-gecko/codehandler.bin for a

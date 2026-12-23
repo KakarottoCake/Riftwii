@@ -521,14 +521,20 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     // as Resident Evil 4), an ordinary list is relocated past them in low
     // MEM1 so C2/C0 assembly codes can still branch into it.
     const bool moved = g_extras.code_list_start != 0;
-    // What a mod's memory patches put in the handler's and the list's usual room.
+    const auto overlap = [](std::uint32_t a, std::uint32_t a_end, std::uint32_t b, std::uint32_t b_end) {
+        return a < b_end && b < a_end;
+    };
+    // What a mod's memory patches put in the handler's and the list's usual
+    // room, and whether one uses the next executable's hook's.
     std::vector<MemoryRegion> low_memory_taken;
+    bool dol_switch_taken = false;
     for (const MemoryPatch& p : patches) {
         if (!p.has_offset || p.value.empty()) continue;
         // Where it is written: "0x1900" and "0xC0001900" are 0x80001900.
         const std::uint32_t at = memory_patch_target(p);
         const std::uint32_t length = static_cast<std::uint32_t>(p.value.size());
-        if (at < kCodeListEnd && kCodeHandlerAddress < at + length) low_memory_taken.push_back(MemoryRegion{at, length});
+        if (overlap(at, at + length, kCodeHandlerAddress, kCodeListEnd)) low_memory_taken.push_back(MemoryRegion{at, length});
+        if (overlap(at, at + length, kDolSwitchStub, kDolSwitchStubEnd)) dol_switch_taken = true;
     }
     const bool mod_code = !low_memory_taken.empty();
     const CodeHandler chosen = choose_code_handler(low_veneers, mod_code);
@@ -547,6 +553,13 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
             return false;
         }
         if (low_veneers) low_memory_taken.push_back(MemoryRegion{kCodeVeneers, kLowCodeListStart - kCodeVeneers});
+        // The game's own parts (a search patch writes only inside them) and RiftWii's.
+        for (const std::vector<MemoryRegion>* regions : {&loaded, &keep_out}) {
+            for (const MemoryRegion& r : *regions) {
+                if (r.length != 0 && overlap(r.address, r.address + r.length, kCodeHandlerAddress, kCodeListEnd))
+                    low_memory_taken.push_back(r);
+            }
+        }
         const CodeHandlerRoom room = find_code_handler_room(low_memory_taken, chosen.size, list_end);
         if (room.handler == 0) {
             why = "the mod's own code leaves no room for the code handler in low memory";
@@ -564,9 +577,6 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         why = "no room left in low memory for the code list after RiftWii's hooks";
         return false;
     }
-    const auto overlap = [](std::uint32_t a, std::uint32_t a_end, std::uint32_t b, std::uint32_t b_end) {
-        return a < b_end && b < a_end;
-    };
     char where[96];
     std::snprintf(where, sizeof(where), "the code list (0x%08x-0x%08x)", static_cast<unsigned>(list),
                   static_cast<unsigned>(list_end));
@@ -651,6 +661,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     ICInvalidateRange(reinterpret_cast<void*>(hook & ~31u), 32);
     if (!g_extras.code_builds.empty() && g_extras.code_build_plain)
         logf("Codes: no hook on jumps to another executable: a code build starts without RiftWii's extras\n");
+    else if (dol_switch_taken)
+        logf("Codes: no hook on jumps to another executable: the mod's own code is where it goes\n");
     else if (!debug_off("dolswitch")) install_dol_switch(text, code_hook_pattern(audio ? CodeHook::AudioFrame : CodeHook::Retrace), handler_entry);
     else
         logf("Codes: debug_off: no hook on jumps to another executable\n");
