@@ -298,12 +298,25 @@ bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN") || 
 // retrace. Counting only one left the random sequence a whole step apart.
 bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
 
+// Donkey Kong Country Returns reads only the channels with a controller. An
+// update began at player 2's, in the middle of a sweep, and moved to player
+// 1's on one console alone once a load made its steps longer than a
+// retrace: the consoles split before the title screen.
+bool game_polls_connected_remotes(const std::string& id) { return id_is(id, "SF8"); }
+
 // Donkey Kong Country Returns asks for a controller's buttons only once the
 // Remote's "connected" message has come, and goes on loading until then.
 // That moment is each console's own: in Dolphin one console was 15 disc
 // reads ahead of the other when netplay's updates began, and they split at
 // the title screen.
 bool game_loads_until_remote_connects(const std::string& id) { return id_is(id, "SF8"); }
+
+// The same game loads a level with well over a thousand small reads, one
+// after the other. In netplay each waited for the other consoles' word, a
+// button delay long, so the clouds before the first level stayed for
+// minutes. It has a single thread, which starts every read at the same
+// update everywhere, so in a long load no word is needed.
+bool game_loads_in_small_reads(const std::string& id) { return id_is(id, "SF8"); }
 
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin

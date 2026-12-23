@@ -5718,6 +5718,17 @@ static const char* netplay_save_refusal(FileDeviceOffReason file_device_off) {
 static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effective, const std::string& folder,
                                    const std::vector<std::uint8_t>& bundle, bool ask_after, std::string& error) {
     std::string why;
+    // The note of an earlier session: the player hasn't said yet whether to
+    // keep that save, or keeping it failed, so it isn't replaced. One made by
+    // a launch of this same run that failed is about a save nobody played.
+    static std::string noted_now;
+    const std::string ask = netplay_ask_path(probe.header.game_id);
+    struct stat note;
+    if (!ask.empty() && ask != noted_now && stat(ask.c_str(), &note) == 0) {
+        error = "Netplay save: the save from your last netplay game of this is still waiting. "
+                "Start RiftWii again to keep or delete it.";
+        return false;
+    }
     if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
         error = "Netplay save: " + why;
         return false;
@@ -5734,8 +5745,8 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
     }
     logf("Netplay: this console plays on a copy of the shared save in %s. Its own save isn't opened.\n",
          folder.c_str());
-    const std::string ask = netplay_ask_path(probe.header.game_id);
     if (ask_after && !ask.empty()) {
+        noted_now = ask;
         const std::string text = netplay_ask_text(probe.tmd.title_id);
         FILE* f = std::fopen(ask.c_str(), "wb");
         bool written = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
@@ -5852,6 +5863,14 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     // cut short) would get the Wii's save copied in by the runtime. Under
     // netplay that copy is made now, so the host's save is on the SD card
     // before it is sent.
+    // A card that didn't answer isn't a folder with no save: the copy would
+    // go over the save that is there.
+    struct stat data_stat;
+    errno = 0;
+    if (stat(data.c_str(), &data_stat) != 0 && errno != ENOENT && errno != ENOTDIR) {
+        error = "Netplay: the save folder " + data + " couldn't be read.";
+        return false;
+    }
     const bool copy_from_wii = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
     std::vector<std::uint8_t> bundle;
     std::string why;

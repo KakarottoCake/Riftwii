@@ -9,6 +9,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgpconfig.hpp"
 #include "riftwii/meet.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <fat.h>
@@ -125,6 +126,10 @@ bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::st
         return false;
     }
     ArmNetplay();
+    // The question about the last session's save is asked on the Home
+    // screen, which a script never sees: a card used again starts without it.
+    const std::string note = netplay_ask_path(request.game);
+    if (!note.empty() && unlink(note.c_str()) == 0) logf("Removed the last session's save note %s.\n", note.c_str());
     logf("The room handed over its keys. Launching %s.\n", request.game);
     return true;
 }

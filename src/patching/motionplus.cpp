@@ -204,6 +204,10 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
         }
     }
     if (out.callback_offset == 0) return lost("the game's Motion Plus callback");
+    // Both are written in every channel's part of the block.
+    if (out.wanted_offset >= out.kpad_stride || (out.callback_offset & 3u) != 0 ||
+        out.callback_offset > out.kpad_stride - 4)
+        return lost("the Motion Plus words inside the controller's block");
     out.status = status;
     return out;
 }

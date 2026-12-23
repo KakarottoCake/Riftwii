@@ -29,6 +29,7 @@
 #include "log.hpp"
 #include "disclight.hpp"
 #include "netpacks.hpp"
+#include "netplayarm.hpp"
 #include "riftwii/apply.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/expand.hpp"
@@ -1053,7 +1054,7 @@ void remember_exec_packs(const GcImage& image, const std::vector<PackageChoices>
 
 // The packs as a plan over the image (riftwii/gcoverlay.hpp): their files
 // read from the image and the card, laid out past the image's end.
-bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, GcOverlayPlan& plan,
+bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, bool netplay, GcOverlayPlan& plan,
                    UsbCheck& usb_check, std::string& error) {
     std::unique_ptr<ByteSource> disc;
     if (!OpenGcDisc(image.path, disc, error)) return false;
@@ -1096,8 +1097,12 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
         image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(size) | (file.create ? 0x80000000u : 0u),
                                                  net_pack_hash(file.disc_path, image.netplay_files));
     }
-    if (!plan_gc_overlay(boot, fst_bytes, std::max<std::uint64_t>(iso_size, kGcDiscBytes), files, plan, error))
-        return false;
+    const std::uint64_t window = netplay ? std::max<std::uint64_t>(iso_size, kGcDiscBytes) : iso_size;
+    if (!plan_gc_overlay(boot, fst_bytes, window, files, plan, error)) return false;
+    // An image with more than a disc's worth of padding still moves the
+    // files; the check before the start then tells the consoles apart.
+    if (netplay && !plan.entries.empty())
+        image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(plan.entries.front().vstart), image.netplay_files);
     usb_check = provider.usb_check();
     logf("GameCube: the packs change %u file(s); the new FST is %u bytes at 0x%llx\n",
          static_cast<unsigned>(files.size()), static_cast<unsigned>(plan.fst.size()),
@@ -1365,7 +1370,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
     GcOverlayPlan plan;
     const bool has_packs = !packages.empty();
     UsbCheck usb_check;
-    if (has_packs && !plan_gc_packs(image, packages, plan, usb_check, error)) return false;
+    if (has_packs && !plan_gc_packs(image, packages, NetplayArmed(), plan, usb_check, error)) return false;
     const bool packs_on_usb = has_packs && gc_plan_uses_usb(plan);
     find_second_disc(image);
     if (!image.external_card_path.empty()) {

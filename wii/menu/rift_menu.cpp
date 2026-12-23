@@ -6189,18 +6189,24 @@ static riftwii::SavePublishOps SdSaveMoves()
 static bool AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
 {
 	std::string text;
+	bool read = false;
 	if (FILE* f = std::fopen(askPath.c_str(), "rb")) {
 		char buf[64];
 		const std::size_t got = std::fread(buf, 1, sizeof(buf) - 1, f);
+		read = !std::ferror(f);
 		std::fclose(f);
 		text.assign(buf, got);
+	}
+	if (!read) {
+		logf("Netplay save: the note %s couldn't be read, so its question comes again\n", askPath.c_str());
+		return false;
 	}
 	std::uint64_t titleId = 0;
 	const std::string folder = riftwii::wii::NetplaySaveFolder(id);
 	const bool noted = riftwii::netplay_ask_read(text, titleId);
 	const std::string data = folder + riftwii::save_title_dir(titleId) + "/data";
 	if (!noted || folder.empty()) {
-		logf("Netplay save: the note %s couldn't be read\n", askPath.c_str());
+		logf("Netplay save: the note %s says nothing RiftWii knows\n", askPath.c_str());
 		return true;
 	}
 	// Power lost while a newer copy was being swapped in leaves this one

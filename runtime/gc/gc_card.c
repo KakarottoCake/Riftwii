@@ -355,21 +355,34 @@ static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* co
 }
 #endif
 
+#if GC_NETPLAY
+#include "gc_bbanet.h"
+static int card_in_netplay(const struct gc_rt_context* ctx) {
+    const struct gc_bbanet_state* net = (const struct gc_bbanet_state*)(uintptr_t)gc_cold(ctx)->bba_net;
+    return net != 0 && net->netplay != 0u;
+}
+#endif
+
+#if GC_REAL_CARD || GC_NETPLAY
+/* A call on slot B, which the game finds empty. */
+static uint32_t empty_slot_b(uint32_t fn, uint32_t a1, uint32_t a2, uint32_t* pass) {
+    if ((fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) && a1 != 0) return 0;
+    if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID || fn == GC_EXI_PROBE ||
+        fn == GC_EXI_PROBE_EX || fn == GC_EXI_ATTACH) {
+        *pass = 0;
+        if (fn == GC_EXI_GET_ID) *(uint32_t*)(uintptr_t)a2 = 0;
+        return fn == GC_EXI_PROBE_EX ? 0xFFFFFFFFu : 0;  /* EXIProbeEx: -1, nothing there */
+    }
+    return 0;  /* the rest only follow a select, which never succeeds */
+}
+#endif
+
 #if GC_REAL_CARD
 static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uint32_t fn, uint32_t a0, uint32_t a1,
                             uint32_t a2, uint32_t a3, uint32_t a4, uint32_t* pass) {
     const uint32_t chan = a0;
-    if (chan == GC_CARD_REAL_CHAN) {
-        /* The game's own slot B: empty, since its card is slot A now. */
-        if ((fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) && a1 != 0) return 0;
-        if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID || fn == GC_EXI_PROBE ||
-            fn == GC_EXI_PROBE_EX || fn == GC_EXI_ATTACH) {
-            *pass = 0;
-            if (fn == GC_EXI_GET_ID) *(uint32_t*)(uintptr_t)a2 = 0;
-            return fn == GC_EXI_PROBE_EX ? 0xFFFFFFFFu : 0;  /* EXIProbeEx: -1, nothing there */
-        }
-        return 0;  /* the rest only follow a select, which never succeeds */
-    }
+    /* The game's own slot B: empty, since its card is slot A now. */
+    if (chan == GC_CARD_REAL_CHAN) return empty_slot_b(fn, a1, a2, pass);
     if (chan != 0) return 0;  /* the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
         if (a1 != 0) return 0;  /* the clock and SRAM (device 1), the rest of channel 0 */
@@ -644,6 +657,11 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
 #endif
 #if GC_REAL_CARD
     if (card != 0 && card->real_slot_b) return real_on_exi(ctx, card, fn, a0, a1, a2, a3, a4, pass);
+#endif
+#if GC_NETPLAY
+    /* Only the shared card in slot A is the same on every console, and a
+     * guest's own card in slot B must not be written by the host's game. */
+    if (chan == GC_CARD_REAL_CHAN && card_in_netplay(ctx)) return empty_slot_b(fn, a1, a2, pass);
 #endif
     if (card == 0 || chan != 0) return 0;  /* slot B and the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {

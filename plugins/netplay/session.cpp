@@ -685,7 +685,13 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     }
     if (packet.type == Type::Start && playable(packet)) {
         const uint32_t start_attempt = packet.echo.get();
-        if (page == Page::Room && start_attempt > attempt) {
+        // A newer attempt while waiting on Go: the host called the last one
+        // off, and the roster that said so was lost.
+        if ((page == Page::Room || page == Page::Starting) && start_attempt > attempt) {
+            if (page == Page::Starting) {
+                host().remove_path(path);
+                page = Page::Room;
+            }
             attempt = start_attempt;
             room.roster = packet;
             start(now);

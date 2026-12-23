@@ -134,6 +134,15 @@ void test_controller_sweep() {
     assert(!wnet_starts_sweep(&state, 0, watcher));
     assert(!wnet_starts_sweep(&state, 1, controller));
 
+    // A game that reads only the connected channels: the lowest starts the
+    // next sweep, the others never do while it is there.
+    state.chan_seen_mask = 3u;
+    assert(wnet_starts_connected_sweep(&state, 0) && !wnet_starts_connected_sweep(&state, 1));
+    state.chan_seen_mask = 1u;
+    assert(wnet_starts_connected_sweep(&state, 0) && !wnet_starts_connected_sweep(&state, 1));
+    state.chan_seen_mask = 6u;
+    assert(wnet_starts_connected_sweep(&state, 1) && !wnet_starts_connected_sweep(&state, 2));
+
     // After an update made by clock reads: one sweep reads that update, and
     // the next one from the same place starts a new one.
     state.single_remote_sweep = 0u;
@@ -2181,15 +2190,33 @@ void test_stop_session() {
     assert(state.watchers[0].active && state.watchers[0].ack_frame == 5);
     assert(state.watchers[0].port == 53792 && !state.watchers[1].active);
     assert(wnet_sync_frame_ready(&state.sync, 5));
+    // Donkey Kong Country Returns: a long chain of reads is told from music
+    // that is read now and then during play.
+    {
+        std::uint32_t loading = 0;
+        for (unsigned update = 0; update < 6000; ++update) assert(!wnet_long_load(&loading, update % 60 < 12));
+        loading = 0;
+        for (unsigned update = 1; update < WNET_LOAD_STARTS; ++update) assert(!wnet_long_load(&loading, 1));
+        for (unsigned update = 0; update < 600; ++update) assert(wnet_long_load(&loading, 1));
+        // A pause between two reads doesn't end it; no reads for a second does.
+        assert(!wnet_long_load(&loading, 0) && wnet_long_load(&loading, 1));
+        for (unsigned update = 0; update < 60; ++update) assert(!wnet_long_load(&loading, 0));
+        assert(loading == 0 && !wnet_long_load(&loading, 1));
+    }
     // Only a read from before the first update is waited for at the start.
     assert(!wnet_early_reads(state.di_slots));
     state.di_slots[RT_WNET_DI_SLOTS - 1].state = WNET_DI_EARLY;
     assert(wnet_early_reads(state.di_slots));
+    assert(wnet_reads_out(state.di_slots, 6u) == 0);
+    state.di_slots[RT_WNET_DI_SLOTS - 1].state = WNET_DI_COMMAND;
+    assert(wnet_early_reads(state.di_slots) && wnet_reads_out(state.di_slots, 6u) == 0);
+    assert(wnet_reads_out(state.di_slots, 1u << WNET_DI_COMMAND) == 1);
     state.di_slots[RT_WNET_DI_SLOTS - 1].state = 0;
     state.gate_started = 1;
     state.di_slots[0].state = 1;
     state.di_slots[1].state = 2;
     assert(!wnet_early_reads(state.di_slots));
+    assert(wnet_reads_out(state.di_slots, 6u) == 2 && wnet_reads_out(state.di_slots, 2u) == 1);
     assert(wnet_sync_record_local(&state.sync, 6, state.cur_slot.seats, 0));
     assert(wnet_disable_sync(&host, &state));
     assert(!host.flags && state.stopped && !state.gate_started);

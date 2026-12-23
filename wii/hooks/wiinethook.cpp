@@ -872,6 +872,18 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                 wiinet_services->usleep_fn(5000);
             }
             handshaked = confirm_setup(sock, addresses, cfg.peer_count, go, true);
+            // Watchers answer nothing here, and a short Wi-Fi gap can take all
+            // six: say it again for a second, more slowly.
+            bool any_watcher = false;
+            for (const auto& watcher : watchers) any_watcher |= watcher.active && watcher.packs_ok && watcher.phase2;
+            encode_setup(go, tx);
+            for (int g = 0; handshaked && any_watcher && g < 10; ++g) {
+                wiinet_services->usleep_fn(100000);
+                for (unsigned wi = 0; wi < WNET_MAX_WATCHERS; ++wi) {
+                    if (watchers[wi].active && watchers[wi].packs_ok && watchers[wi].phase2)
+                        send_to_watcher(sock, watchers[wi], tx, sizeof(tx));
+                }
+            }
             break;
         }
         // Rest only when nothing is waiting, so a backlog drains at once
@@ -1786,7 +1798,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     }
 
     prepared->single_remote_sweep = game_polls_one_remote(game_id);
+    prepared->connected_sweep = game_polls_connected_remotes(game_id);
     prepared->announce_early = game_loads_until_remote_connects(game_id);
+    prepared->small_reads = game_loads_in_small_reads(game_id);
     prepared->music = reinterpret_cast<wnet_music_span*>(prepared + 1);
     for (std::size_t i = 0; i < streams.size(); ++i) {
         prepared->music[i].start_word = streams[i].start_word;

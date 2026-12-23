@@ -105,7 +105,7 @@ struct rt_wnet_context {
 };
 
 struct rt_wnet_di_slot {
-    uint8_t state; /* 0=free, 1=inflight, 2=held, WNET_DI_EARLY */
+    uint8_t state; /* 0=free, 1=inflight, 2=held, WNET_DI_EARLY, WNET_DI_COMMAND */
     uint8_t pad[3];
     int32_t result;
     uint32_t cb;
@@ -119,10 +119,42 @@ struct rt_wnet_di_slot {
  * the first update wait for it instead (wnet_wait_early_reads). */
 #define WNET_DI_EARLY 3u
 
+/* Another command to the drive, followed only for game_loads_in_small_reads.
+ * The SDK sends one before each read and starts the read when it is
+ * answered, so until then a read the game has asked for doesn't show. */
+#define WNET_DI_COMMAND 4u
+
+/* The slots in any of `states` (a bit for each): 1 and 2 are the reads begun
+ * since the first update that the game doesn't have back yet. */
+static inline uint32_t wnet_reads_out(const struct rt_wnet_di_slot* slots, uint32_t states) {
+    uint32_t i, out = 0u;
+    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
+        const uint8_t state = ((const volatile struct rt_wnet_di_slot*)slots)[i].state;
+        if (state != 0u && (states & (1u << state)) != 0u) ++out;
+    }
+    return out;
+}
+
+/* Whether the game is in a long load: a read was out at 60 updates or more,
+ * with few in between that had none. Music read during play is out for a
+ * few updates a second and never gets there. Counted once per update, from
+ * what the game itself did, so it's the same on every console. */
+#define WNET_LOAD_STARTS 60u
+#define WNET_LOAD_MOST 120u
+static inline int wnet_long_load(uint32_t* loading, uint32_t reads_out) {
+    const int was = (*loading & 0x100u) != 0u;
+    uint32_t count = *loading & 0xFFu;
+    if (reads_out != 0u) count += count < WNET_LOAD_MOST ? 1u : 0u;
+    else count = count > 2u ? count - 2u : 0u;
+    const int is = count != 0u && (was || count >= WNET_LOAD_STARTS);
+    *loading = count | (is ? 0x100u : 0u);
+    return is && reads_out != 0u;
+}
+
 static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
     uint32_t i;
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state == WNET_DI_EARLY) return 1;
+        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state >= WNET_DI_EARLY) return 1;
     }
     return 0;
 }
@@ -420,7 +452,11 @@ struct rt_wnet_state {
      * the game's state allocation rather than in the code reservation. */
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     uint32_t single_remote_sweep;
+    uint32_t connected_sweep; /* game_polls_connected_remotes */
     uint32_t announce_early; /* game_loads_until_remote_connects */
+    uint32_t small_reads;    /* game_loads_in_small_reads */
+    uint32_t loading;        /* wnet_long_load */
+    uint32_t di_fd;          /* the game's /dev/di, once it has read from it */
     /* Only the spans present in the final disc file table follow the state. */
     uint32_t music_count;
     int16_t tempo_offset;
@@ -827,6 +863,15 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
     const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
     if (channel != 0u || caller != state->sweep_caller) return 0;
     return state->chan_seen_mask == all_channels || (state->single_remote_sweep && state->chan_seen_mask == 1u);
+}
+
+/* A game that reads only the channels with a controller, always from the
+ * same place: its next sweep, and so the next update, starts where the
+ * lowest of them is read again. Never at another channel, even in a new
+ * retrace: a retrace between two reads of one sweep would make the update
+ * start in the middle of it on that console alone. */
+static inline int wnet_starts_connected_sweep(const struct rt_wnet_state* state, uint32_t channel) {
+    return (state->chan_seen_mask & ((1u << channel) - 1u)) == 0u;
 }
 
 /* A channel's first read in the current update. After an update made by
