@@ -7,10 +7,13 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "../wii/storage/boundeddir.hpp"
 #include "riftwii/netplaysave.hpp"
 
 using namespace riftwii;
@@ -919,7 +922,28 @@ void test_disk_bytes() {
     assert(net_save_disk_bytes(empty.data(), empty.size(), 32768) == 0);
 }
 
+// A save folder goes with all it holds; one nested deeper than any save (a
+// damaged card's folder can hold itself) is refused and stays whole.
+static void test_remove_save_tree() {
+    const std::string top = "netplaysave-remove-test";
+    const auto make = [](const std::string& path) { return std::filesystem::create_directories(path); };
+    const auto write = [](const std::string& path) { std::ofstream(path) << "x"; };
+    using riftwii::wii::remove_save_tree;
+    assert(remove_save_tree(top));
+    assert(make(top + "/data/ghosts"));
+    write(top + "/data/a.bin");
+    write(top + "/data/ghosts/b.bin");
+    assert(remove_save_tree(top) && !std::filesystem::exists(top));
+    std::string deep = top;
+    for (int level = 0; level < 45; ++level) deep += "/d";
+    assert(make(deep));
+    write(deep + "/x");
+    assert(!remove_save_tree(top) && std::filesystem::exists(deep + "/x"));
+    std::filesystem::remove_all(top);
+}
+
 int main() {
+    test_remove_save_tree();
     test_names();
     test_disk_bytes();
     test_order();

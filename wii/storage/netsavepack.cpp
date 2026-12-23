@@ -200,29 +200,6 @@ bool make_dirs(const std::string& path) {
     }
 }
 
-// Removes `path` and all it holds, hidden entries too. False when
-// something is still there afterwards.
-bool remove_tree(const std::string& path) {
-    if (DIR* d = opendir(path.c_str())) {
-        std::vector<std::string> names;
-        unsigned seen = 0;
-        while (dirent* e = next_save_entry(d, seen)) {
-            const std::string n = e->d_name;
-            if (n != "." && n != ".." && !try_push_back(names, n)) break;
-        }
-        closedir(d);
-        for (const std::string& n : names) {
-            const std::string child = path + "/" + n;
-            if (is_dir(child)) remove_tree(child);
-            else unlink(child.c_str());
-        }
-        rmdir(path.c_str());
-    } else {
-        unlink(path.c_str());
-    }
-    return !exists(path);
-}
-
 bool write_whole(const std::string& path, const std::uint8_t* data, std::size_t size) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (f == nullptr) return false;
@@ -356,33 +333,33 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         logf("Netplay save: the SD card has %s MB free, too little to keep last session's copy while the new one "
              "is written, so the old copy goes first\n",
              megabytes(free_bytes).c_str());
-        if (!remove_tree(folder)) {
+        if (!remove_save_tree(folder)) {
             why = "last session's netplay save in " + folder + " could not be removed";
             return false;
         }
     }
-    if (!remove_tree(fresh) || !remove_tree(old) || !make_dirs(fresh_data)) {
+    if (!remove_save_tree(fresh) || !remove_save_tree(old) || !make_dirs(fresh_data)) {
         why = "the netplay save folder " + fresh_data + " could not be made";
         return false;
     }
     unsigned files = 0;
     if (!write_entries(bundle, size, fresh_data, true, files, why)) {
-        remove_tree(fresh);
+        remove_save_tree(fresh);
         return false;
     }
     const bool had_old = exists(folder);
     if (had_old && rename(folder.c_str(), old.c_str()) != 0) {
-        remove_tree(fresh);
+        remove_save_tree(fresh);
         why = "last session's netplay save in " + folder + " could not be moved aside";
         return false;
     }
     if (rename(fresh.c_str(), folder.c_str()) != 0) {
         if (had_old) rename(old.c_str(), folder.c_str());
-        remove_tree(fresh);
+        remove_save_tree(fresh);
         why = "the new netplay save in " + fresh + " could not be moved to " + folder;
         return false;
     }
-    if (had_old) remove_tree(old);
+    if (had_old) remove_save_tree(old);
     // A note about the copy just replaced is about a save no longer there.
     const std::string ask = folder + ".ask";
     if (exists(ask)) unlink(ask.c_str());

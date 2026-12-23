@@ -292,7 +292,7 @@ The build compiles every folder into one, so no two files share a name.
 | `externalcard.cpp` | GameCube memory card images listed from a folder for import, and the path of a game's card from another source (`ListImportCards`, `ExternalCardPath`) |
 | `gamefiles.cpp` | Manage game > Delete: the game's image files and RiftWii's own files for it, planned first, partial failures listed |
 | `wadfolder.cpp` | `.wad` files found on the SD card and USB drive and prepared as Home tiles, rechecked before the IOS reload |
-| `boundeddir.hpp` | `readdir` for save folders that ends on a damaged card too |
+| `boundeddir.hpp` | Reading and deleting save folders so that a damaged card ends it too |
 | `netsavedel.cpp` | Netplay save folder lookup and deletion kept in the DOL for Home's keep/delete prompt (`netsavepack.cpp` and `netmiis.cpp` live in the `wiinet` plugin) |
 
 ### `wii/online/`: network, downloads, https, problem reports, RiiTag

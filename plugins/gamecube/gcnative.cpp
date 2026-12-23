@@ -3545,8 +3545,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // without a card. The menu still reads it, to copy its saves out.
             const bool other_size = exists && size != static_cast<long>(GC_CARD_BYTES) && size != 0;
             // A failed read is not an empty card: never truncate its existing saves.
+            // In netplay the card is the game's own, whichever one the player
+            // chose, so one with only its header gone isn't formatted there.
+            const std::size_t empty_bytes = extras.netplay_role ? card_image.size() : 0x200;
             const bool blank = !other_size && !unreadable && (!exists || size == 0 ||
-                                (ready && std::all_of(card_image.begin(), card_image.begin() + 0x200,
+                                (ready && std::all_of(card_image.begin(), card_image.begin() + empty_bytes,
                                                      [](std::uint8_t b) { return b == 0xFF; })));
             if (other_size) {
                 logf("GameCube: %s is %ld bytes, not a 251-block card's %u: left as it is, and the game runs without a card\n",

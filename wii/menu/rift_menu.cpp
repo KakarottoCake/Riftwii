@@ -208,6 +208,7 @@
 #include "riftwii/timetext.hpp"
 #include "riftwii/netsavekeep.hpp"
 #include "riftwii/saveinstall.hpp"
+#include "boundeddir.hpp"
 #include "d2xsave.hpp"
 #include "netsavepack.hpp"
 
@@ -6142,13 +6143,15 @@ static bool FolderHasEntries(const std::string& dir, bool* unread = nullptr)
 		return false;
 	}
 	bool any = false;
+	unsigned seen = 0;
 	errno = 0;
-	while (dirent* e = readdir(d)) {
+	while (dirent* e = riftwii::wii::next_save_entry(d, seen)) {
 		const std::string name = e->d_name;
 		if (name != "." && name != "..") {
 			any = true;
 			break;
 		}
+		errno = 0;
 	}
 	if (unread) *unread = !any && errno != 0;
 	closedir(d);

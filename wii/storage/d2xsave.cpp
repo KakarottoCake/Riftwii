@@ -200,22 +200,6 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
     return true;
 }
 
-// Removes `path` and what is in it.
-void remove_tree(const std::string& path) {
-    if (DIR* d = opendir(path.c_str())) {
-        unsigned seen = 0;
-        while (dirent* e = next_save_entry(d, seen)) {
-            const std::string n = e->d_name;
-            if (n == "." || n == "..") continue;
-            const std::string child = path + "/" + n;
-            if (is_dir(child)) remove_tree(child);
-            else unlink(child.c_str());
-        }
-        closedir(d);
-    }
-    rmdir(path.c_str());
-}
-
 }  // namespace
 
 bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, bool permissions_open,
@@ -397,7 +381,7 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
             if (!copied) {
                 // With its marker a copy cut short is made again next time.
                 if (!cut_short) {
-                    remove_tree(data);
+                    remove_save_tree(data);
                     make_dirs(data);
                 }
                 error = "the Wii's save could not be copied: " + why;
