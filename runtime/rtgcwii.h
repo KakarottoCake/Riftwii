@@ -132,9 +132,11 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
-    /* The thread inside the game's own KPAD read (OSThread), 0: none; noted
-     * only for the 2006 KPAD, whose read asks WPADProbe itself
-     * (pad_classic_own_read). */
+    /* The thread inside the game's own KPAD read (OSThread); noted only for
+     * the 2006 KPAD, whose read asks WPADProbe itself (pad_classic_own_read).
+     * RTGCWII_KPAD_READ between two reads, 0: the game hasn't read KPAD yet,
+     * so its KPAD and WPAD may not be set up (pad_classic_kpad_poll). */
+#define RTGCWII_KPAD_READ 1u
     uint32_t classic_kpad_game;
     /* When that read last also looked at the channels the game doesn't
      * KPAD-read itself for a Classic Controller not yet known (low bit

@@ -2123,9 +2123,13 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         c->kpad_status_bytes < PAD_KPAD_END)
         return;
 #ifdef RT_PAD_FORM_REMOTE
-    /* Nor while the game's own read of the 2006 KPAD runs, whose probe may
-     * have come here: KPAD's read isn't started inside itself. */
-    if (w->classic_kpad_game) return;
+    /* With the 2006 KPAD, only between two reads of the game's own. Not
+     * while one runs, whose probe may have come here: KPAD's read isn't
+     * started inside itself. And not before the first: Excite Truck's main
+     * thread sleeps on its files, settings and saves before WPADInit, and
+     * its WPADProbe reads through WPAD's channel pointers, still 0 then: a
+     * black screen on a console, where Dolphin reads on. */
+    if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES && w->classic_kpad_game != RTGCWII_KPAD_READ) return;
 #endif
     msr = interrupts_off();
     t = now();
@@ -2344,7 +2348,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
 #endif
 #ifdef RT_PAD_FORM_REMOTE
     /* The game's own read is over (pad_classic_kpad_enter). */
-    if (c->gcwii) ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_kpad_game = 0;
+    if (c->gcwii) ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_kpad_game = RTGCWII_KPAD_READ;
 #endif
     if (!c->home_on && !c->gcwii) return result;
     if (chan < 0 || !pad_in_ram(status) || c->kpad_status_bytes < PAD_KPAD_END) return result;
