@@ -27,40 +27,46 @@ inline dirent* next_save_entry(DIR* folder, unsigned& seen) {
     return readdir(folder);
 }
 
-// Removes `path` and all it holds, hidden entries too. True when it is gone.
-// A folder that can't be read to its end, or one deeper than any save's (on a
-// damaged card it can hold itself), stops it before anything of it is removed.
-inline bool remove_save_tree(const std::string& path, unsigned depth = 0) {
+// One pass over `path` and all it holds, hidden entries too: with `remove` it
+// all goes, without it is only read. True when nothing is there, or all of it
+// could be read (and removed). A folder deeper than any save's is refused: on
+// a damaged card it can hold itself.
+inline bool walk_save_tree(const std::string& path, bool remove, unsigned depth) {
     constexpr unsigned kDeepest = 40;
-    if (depth > kDeepest) return false;
-    if (DIR* folder = opendir(path.c_str())) {
-        std::vector<std::string> names;
-        bool whole = true;
-        unsigned seen = 0;
-        errno = 0;
-        while (dirent* entry = next_save_entry(folder, seen)) {
-            const std::string name = entry->d_name;
-            if (name != "." && name != ".." && !try_push_back(names, name)) {
-                whole = false;
-                break;
-            }
-            errno = 0;
-        }
-        whole = whole && errno == 0;
-        closedir(folder);
-        if (!whole) return false;
-        for (const std::string& name : names) {
-            const std::string child = path + "/" + name;
-            struct stat st = {};
-            const bool is_folder = stat(child.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-            if (is_folder ? !remove_save_tree(child, depth + 1) : unlink(child.c_str()) != 0) return false;
-        }
-        rmdir(path.c_str());
-    } else {
-        unlink(path.c_str());
-    }
     struct stat st = {};
-    return stat(path.c_str(), &st) != 0;
+    // Any other error is a card that didn't answer, not a missing folder.
+    if (stat(path.c_str(), &st) != 0) return errno == ENOENT || errno == ENOTDIR;
+    if (!S_ISDIR(st.st_mode)) return !remove || unlink(path.c_str()) == 0;
+    if (depth > kDeepest) return false;
+    DIR* folder = opendir(path.c_str());
+    if (folder == nullptr) return false;
+    std::vector<std::string> names;
+    bool whole = true;
+    unsigned seen = 0;
+    errno = 0;
+    while (dirent* entry = next_save_entry(folder, seen)) {
+        const std::string name = entry->d_name;
+        if (name != "." && name != ".." && !try_push_back(names, name)) {
+            whole = false;
+            break;
+        }
+        errno = 0;
+    }
+    whole = whole && errno == 0;
+    closedir(folder);
+    if (!whole) return false;
+    for (const std::string& name : names) {
+        if (!walk_save_tree(path + "/" + name, remove, depth + 1)) return false;
+    }
+    return !remove || rmdir(path.c_str()) == 0;
+}
+
+// Removes `path` and all it holds. True when it is gone. Read whole first, so
+// that a part the card can't give leaves the save as it was.
+inline bool remove_save_tree(const std::string& path) {
+    if (!walk_save_tree(path, false, 0) || !walk_save_tree(path, true, 0)) return false;
+    struct stat st = {};
+    return stat(path.c_str(), &st) != 0 && (errno == ENOENT || errno == ENOTDIR);
 }
 
 }  // namespace riftwii::wii

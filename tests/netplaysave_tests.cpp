@@ -938,7 +938,9 @@ static void test_remove_save_tree() {
     for (int level = 0; level < 45; ++level) deep += "/d";
     assert(make(deep));
     write(deep + "/x");
-    assert(!remove_save_tree(top) && std::filesystem::exists(deep + "/x"));
+    write(top + "/a.bin");  // read before the folder, and still not removed
+    assert(!remove_save_tree(top));
+    assert(std::filesystem::exists(deep + "/x") && std::filesystem::exists(top + "/a.bin"));
     std::filesystem::remove_all(top);
 }
 
