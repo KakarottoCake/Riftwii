@@ -1830,6 +1830,11 @@ T = {
         "WiiメニューのRiftWiiチャンネルのバージョン{1}があります(現在は{2})。",
         "A versão {1} do canal do RiftWii no Menu Wii está pronta (você tem a {2}).",
         "La versione {1} del canale di RiftWii nel Menu Wii è pronta (hai la {2})."),
+    "The channel's new installer is still downloading. Try again later.": (
+        "El nuevo instalador del canal aún se está descargando. Inténtalo más tarde.",
+        "チャンネルの新しいインストーラーをまだダウンロードしています。あとでもう一度試してください。",
+        "O novo instalador do canal ainda está sendo baixado. Tente mais tarde.",
+        "Il nuovo installer del canale è ancora in download. Riprova più tardi."),
     "Update the RiftWii channel": ("Actualiza el canal de RiftWii", "RiftWiiチャンネルを更新してください", "Atualize o canal do RiftWii", "Aggiorna il canale di RiftWii"),
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.": ("Tu canal de RiftWii en el Menú de Wii es la versión {1}, y este RiftWii necesita la versión {2}: muestra cada paso al arrancar y un error en vez de congelarse. No se puede usar RiftWii hasta que actualices el canal.", "WiiメニューのRiftWiiチャンネルはバージョン{1}ですが、このRiftWiiにはバージョン{2}が必要です。起動中の各ステップを表示し、止まる代わりにエラーを表示します。チャンネルを更新するまでRiftWiiは使えません。", "O canal do RiftWii no Menu Wii é a versão {1}, e este RiftWii precisa da versão {2}: ela mostra cada passo ao iniciar e um erro em vez de travar. O RiftWii não pode ser usado até o canal ser atualizado.", "Il canale di RiftWii nel Menu Wii è la versione {1}, e questo RiftWii richiede la versione {2}: mostra ogni passaggio all'avvio e un errore invece di bloccarsi. Non puoi usare RiftWii finché il canale non è aggiornato."),
     "The installer opens, then brings you back here.": ("Se abre el instalador y luego vuelves aquí.", "インストーラーが開き、そのあとここに戻ります。", "O instalador abre e depois traz você de volta aqui.", "Si apre l'installer, che poi ti riporta qui."),
@@ -3561,6 +3566,8 @@ KO = {
         "최근",
     "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).":
         "Wii 메뉴의 RiftWii 채널 버전 {1}이 준비되었습니다(현재 버전 {2}).",
+    "The channel's new installer is still downloading. Try again later.":
+        "채널의 새 설치 프로그램을 아직 다운로드하는 중입니다. 나중에 다시 시도하세요.",
     "Update the RiftWii channel":
         "RiftWii 채널을 업데이트하세요",
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.":
@@ -5257,6 +5264,8 @@ FR = {
         "La build contient plus de {1} fichiers.",
     "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).":
         "La version {1} de la chaîne RiftWii du Menu Wii est prête (vous avez la {2}).",
+    "The channel's new installer is still downloading. Try again later.":
+        "Le nouvel installateur de la chaîne est encore en cours de téléchargement. Réessayez plus tard.",
     "Update the RiftWii channel":
         "Mettez à jour la chaîne RiftWii",
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.":

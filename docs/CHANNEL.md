@@ -286,7 +286,7 @@ frame half drawn (before, the flash could cover only the top of the screen).
 
 Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. The pull request then says who gets asked about it:
 
-1. **Is it offered?** Normally yes: set `kChannelVersion` in `wii/launch/channel.hpp` to the same number. Everyone with an older channel then gets the pop-up once, on a Wii and on a Wii U, with **Not now**. If it isn't worth asking anyone, leave `kChannelVersion` as it is: the installer still puts the new version on, but no one gets a pop-up. Never set it higher than `TITLE_VERSION`: the offer would come back after every update.
+1. **Is it offered?** Normally yes: set `kChannelVersion` in `wii/launch/channel.hpp` to the same number. Everyone with an older channel then gets the pop-up once, on a Wii and on a Wii U, with **Not now**. If it isn't worth asking anyone, leave `kChannelVersion` as it is: the installer still puts the new version on, but it adds no new pop-up (a player who hasn't answered the last one still gets that). Never set it higher than `TITLE_VERSION`: the offer would come back after every update.
 2. **Is it required, and on which console?** Normally on neither. Raise the Wii's or the Wii U's number in `channel_version_needed` (`include/riftwii/channelupdate.hpp`) only when older channels fail on that console: they don't start, freeze or leave a black screen. RiftWii then can't be used there until the channel is updated. Say in the comment what fails, and update the cases in `tests/channelupdate_tests.cpp`.
 
 | Version | What changed | Offered | Required |

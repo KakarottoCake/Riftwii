@@ -24833,11 +24833,18 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// controller on a Wii U's adapter can't press one there).
 					std::string updateWhy;
 					state.channel_update_now = false;
+					// The card still has the old installer, which would put
+					// the old channel back on.
+					if (channelNewer && riftwii::wii::AppsPackPending()) {
+						note(tr("The channel's new installer is still downloading. Try again later."));
+						break;
+					}
 					if (channelNewer && ChannelUpdateReady(updateWhy)) {
 						if (ShowPopup(tr("Update the RiftWii channel"), ChannelUpdateText(channelVersion),
 								tr("Update now"), tr("Not now")) == 0) {
 							logf("Channel: update from version %u to %u picked in Settings\n", channelVersion,
 								riftwii::wii::kChannelVersion);
+							riftwii::wii::ForgetChannelUpdateDeclined();
 							state.channel_update_now = true;
 							menu = MENU_CHANNEL;
 						}

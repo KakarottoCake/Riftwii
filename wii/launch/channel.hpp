@@ -34,6 +34,9 @@ bool ChannelUpdateAvailable(unsigned& version);
 // sd:/riftwii/channel_update_declined.txt (0: none).
 unsigned ChannelUpdateDeclined();
 void NoteChannelUpdateDeclined();
+// The player takes the update after all: were it to fail, the next start
+// offers it again.
+void ForgetChannelUpdateDeclined();
 // Retire stale attempts and distinguish an interrupted installer from a normal return.
 riftwii::ChannelUpdateState ChannelInstallerUpdateState();
 // Postpone only this start. The failed attempt's marker stays, so later

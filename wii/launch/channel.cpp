@@ -150,6 +150,8 @@ void NoteChannelUpdateDeclined() {
     if (!saved) logf("Channel: the answer could not be saved to the SD card, so the next start asks again.\n");
 }
 
+void ForgetChannelUpdateDeclined() { std::remove(kUpdateDeclined); }
+
 riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     struct stat st;
     const bool opened = stat(kInstallerMarker, &st) == 0;

@@ -2148,6 +2148,9 @@ msgstr "Recenti"
 msgid "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2})."
 msgstr "La versione {1} del canale di RiftWii nel Menu Wii è pronta (hai la {2})."
 
+msgid "The channel's new installer is still downloading. Try again later."
+msgstr "Il nuovo installer del canale è ancora in download. Riprova più tardi."
+
 msgid "Update the RiftWii channel"
 msgstr "Aggiorna il canale di RiftWii"
 
