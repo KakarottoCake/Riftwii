@@ -456,6 +456,36 @@ static void apply_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, 
     }
 }
 
+// A region the way mod downloads name their folders, with the country.
+static std::string region_label(char region) {
+    switch (region) {
+    case 'E': return std::string("NTSC-U (") + tr("USA") + ")";
+    case 'P': return std::string("PAL (") + tr("Europe") + ")";
+    case 'J': return std::string("NTSC-J (") + tr("Japan") + ")";
+    case 'K': return std::string("NTSC-K (") + tr("Korea") + ")";
+    case 'W': return std::string("NTSC-J (") + tr("Taiwan") + ")";
+    default: return std::string();
+    }
+}
+
+// For a pack that changed nothing: what to say when its files are another
+// region's (a tester put a Wii Party mod's NTSC folder on the card of a PAL
+// game, and "check the external folders" didn't tell them). Empty when the
+// files don't show that, or when some are for this game's region: the pack
+// is for it then, and something else is wrong.
+static std::string wrong_region_message(const std::string& game_id, const PackRegions& pack) {
+    const char own = region_of_game_id(game_id);
+    const std::string game = region_label(own);
+    if (game.empty() || pack.named.find(own) != std::string::npos) return std::string();
+    std::string mod;
+    for (char region : pack.made_for) {
+        mod += (mod.empty() ? "" : ", ") + region_label(region);
+    }
+    if (mod.empty()) return std::string();
+    return tr("This mod is for {1}. Your game is {2}.", {mod, game}) + "\n" +
+           tr("Use the mod's files for {1} instead. If it has none, it doesn't work with your game.", {game});
+}
+
 static bool gather_package(const PackageSelection& selection, const DiscProbe& probe, const Fst& fst,
                            WiiProvider& provider, std::vector<FilePatch>& files, std::vector<ShiftPatch>& shifts,
                            CompiledMod& mod, std::size_t& memory_bytes, std::string& error) {
@@ -753,6 +783,13 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         }
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
+        const std::string wrong_region = wrong_region_message(
+            probe.header.game_id, find_pack_regions(plan, fst, provider));
+        if (!wrong_region.empty()) {
+            // The player gets the plain words, the log keeps the details.
+            logf("Mods: %s\n", error.c_str());
+            error = xml_sd_path.substr(xml_sd_path.find_last_of('/') + 1) + ":\n" + wrong_region;
+        }
         return false;
     }
     return true;

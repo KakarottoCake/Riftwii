@@ -3780,6 +3780,12 @@ msgstr "{1} a besoin que son dossier de mod soit {2}."
 msgid "Required file: {1}"
 msgstr "Fichier nécessaire : {1}"
 
+msgid "This mod is for {1}. Your game is {2}."
+msgstr "Ce mod est pour {1}. Votre jeu est {2}."
+
+msgid "Use the mod's files for {1} instead. If it has none, it doesn't work with your game."
+msgstr "Utilisez plutôt les fichiers du mod pour {1}. S'il n'en a pas, il ne fonctionne pas avec votre jeu."
+
 msgid "{1} is one folder too deep. Move its contents into {2}."
 msgstr "{1} est un dossier de trop. Déplacez son contenu dans {2}."
 

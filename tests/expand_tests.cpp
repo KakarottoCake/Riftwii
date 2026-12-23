@@ -410,6 +410,130 @@ static void test_empty_plan_message() {
     EXPECT_TRUE(bare_msg.find("RZDE01") != std::string::npos);
 }
 
+// Wii Party's folders, of a PAL disc: /locale/en_EU/mess.bin,
+// /locale/en_EU/card_EU.bin, /locale/en_EU/UI_EU,
+// /locale/en_EU/Menu_EUR, /bonus.bin, /EU_card_EUR.bin.
+static riftwii::Fst PalDisc() {
+    std::vector<std::uint8_t> root(12, 0);
+    root[0] = 1;
+    root[11] = 1;
+    riftwii::Fst fst;
+    std::string err;
+    std::uint32_t locale = 0;
+    std::uint32_t english = 0;
+    std::uint32_t file = 0;
+    if (!riftwii::Fst::parse(root.data(), root.size(), true, fst, err)) std::abort();
+    if (!fst.add_directory(0, "locale", locale, err)) std::abort();
+    if (!fst.add_directory(locale, "en_EU", english, err)) std::abort();
+    if (!fst.add_file(english, "mess.bin", 0x1000, 0x40, file, err)) std::abort();
+    if (!fst.add_file(english, "card_EU.bin", 0x2000, 0x40, file, err)) std::abort();
+    if (!fst.add_directory(english, "UI_EU", file, err)) std::abort();
+    if (!fst.add_directory(english, "Menu_EUR", file, err)) std::abort();
+    if (!fst.add_file(0, "bonus.bin", 0x3000, 0x40, file, err)) std::abort();
+    if (!fst.add_file(0, "EU_card_EUR.bin", 0x4000, 0x40, file, err)) std::abort();
+    return fst;
+}
+
+// "<regions the pack was made for>/<regions its files name>"
+static std::string RegionsOf(const std::vector<riftwii::FolderPatch>& folders, ListingProvider& card) {
+    const riftwii::Fst fst = PalDisc();
+    riftwii::Plan plan;
+    plan.folders = folders;
+    const riftwii::PackRegions regions = riftwii::find_pack_regions(plan, fst, card);
+    return regions.made_for + "/" + regions.named;
+}
+
+static void test_other_region() {
+    // The tester's pack: another region's language folder.
+    ListingProvider us;
+    us.add("/mod", "locale", true);
+    us.add("/mod/locale", "en_US", true);
+    us.add("/mod/locale", "fr_US", true);  // this disc has no French: says nothing by itself
+    us.add("/mod/locale/en_US", "mess.bin", false);
+    us.dirs["/mod/locale/fr_US"].clear();
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, us), std::string("E/E"));
+    // The disc folder named in the XML itself.
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_US", "/mod/locale/en_US", true, false)}, us), std::string("E/E"));
+    // Single files, in a folder and by name, whatever the letters' case.
+    ListingProvider file;
+    file.add("/mod", "CARD_jp.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_EU", "/mod", true, false)}, file), std::string("J/J"));
+    EXPECT_EQ(RegionsOf({Folder("", "/mod", true, false)}, file), std::string("J/J"));
+    // Files that only happen to be missing, of the right region or none.
+    ListingProvider eu;
+    eu.add("/mod", "locale", true);
+    eu.add("/mod/locale", "en_EU", true);
+        eu.add("/mod/locale/en_EU", "new.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, eu), std::string("/P"));
+    ListingProvider other;
+    other.add("/mod", "bonkr.bin", false);     // "kr" inside a word
+    other.add("/mod", "unknown_US.bin", false);  // no region of it on the disc
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, other), std::string("/E"));
+
+    // The disc folder's path or a file names its region twice, also in two ways.
+    ListingProvider twice;
+    twice.add("/mod", "a.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_US/UI_US", "/mod", true, false)}, twice), std::string("E/E"));
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_US/Menu_USA", "/mod", true, false)}, twice), std::string("E/E"));
+    ListingProvider name_twice;
+    name_twice.add("/mod", "US_card_USA.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, name_twice), std::string("E/E"));
+    // A pack with files for this disc's region too: both are named, so the
+    // player isn't told that it is for another one.
+    ListingProvider both;
+    both.add("/mod", "card_US.bin", false);
+    both.add("/mod", "card_EU_hd.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_EU", "/mod", true, false)}, both), std::string("E/PE"));
+
+    // The same with this region's file in a folder the disc has, in one only
+    // the pack has, where the disc has a file, and in a folder of its own.
+    ListingProvider in_folders = us;
+    in_folders.add("/mod/locale", "en_EU", true);
+    in_folders.add("/mod/locale/en_EU", "unknown.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, in_folders), std::string("E/PE"));
+    ListingProvider unknown_folder = us;
+    unknown_folder.add("/mod/locale/fr_US", "a_EU.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, unknown_folder), std::string("E/EP"));
+    ListingProvider kinds;
+    kinds.add("/mod", "card_US.bin", false);
+    kinds.add("/mod", "UI_EU", false);  // a folder on the disc
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_EU", "/mod", true, false)}, kinds), std::string("E/EP"));
+    ListingProvider two = us;
+    two.add("/mod2/en_EU", "unknown.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false), Folder("/locale", "/mod2/en_EU", true, false)}, two),
+              std::string("E/EP"));
+    // Folders the patch doesn't enter aren't looked into, and one that is not
+    // on the card says nothing.
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", false, false)}, us), std::string("/"));
+    EXPECT_EQ(RegionsOf({Folder("/", "/gone", true, false)}, us), std::string("/"));
+
+    // Thousands of files with no twin use up the reads of the file table; the
+    // regions they name still count.
+    ListingProvider many;
+    for (unsigned i = 0; i < 2000; ++i) many.add("/mod", "a" + std::to_string(i) + "_US.bin", false);
+    many.add("/mod", "card_US.bin", false);
+    many.add("/mod", "z_JP.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("", "/mod", true, false)}, many), std::string("/EJ"));
+
+    // Too many files to look at them all: one may be for this disc's region.
+    for (unsigned i = 0; i < 4096; ++i) many.add("/mod/more", "d" + std::to_string(i) + ".bin", false);
+    many.add("/mod/more", "z_EU.bin", false);
+    EXPECT_EQ(RegionsOf({Folder("/locale/en_US", "/mod/more", true, false)}, many), std::string("/"));
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false), Folder("/locale/en_US", "/mod/more", true, false)}, many),
+              std::string("/"));
+    // The same for a folder inside the pack that can't be listed.
+    ListingProvider unreadable = us;
+    unreadable.dirs.erase("/mod/locale/fr_US");
+    EXPECT_EQ(RegionsOf({Folder("/", "/mod", true, false)}, unreadable), std::string("/"));
+
+    EXPECT_EQ(riftwii::region_of_game_id("SUPE01"), 'E');
+    EXPECT_EQ(riftwii::region_of_game_id("SUPP01"), 'P');
+    EXPECT_EQ(riftwii::region_of_game_id("RMCD01"), 'P');
+    EXPECT_EQ(riftwii::region_of_game_id("SUPJ01"), 'J');
+    EXPECT_EQ(riftwii::region_of_game_id("RMCK01"), 'K');
+    EXPECT_EQ(riftwii::region_of_game_id("SUP"), '\0');
+}
+
 static void test_too_many_files() {
     riftwii::Fst fst = Disc();
     ListingProvider big;
@@ -574,6 +698,7 @@ int main() {
     test_mac_metadata();
     test_invalid_names();
     test_empty_plan_message();
+    test_other_region();
     test_too_many_files();
     if (g_failures == 0) {
         std::cout << "ALL EXPAND TESTS PASSED" << std::endl;
