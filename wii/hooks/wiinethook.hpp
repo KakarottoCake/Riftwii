@@ -118,6 +118,7 @@ struct WiinetHook {
     std::uint32_t async_end = 0;
     FileOpenEnd file_open;  // a missing file is the same empty one on every console
     std::uint32_t scene_poll = 0;
+    std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;
     std::uint32_t beat_store = 0;
     std::uint32_t return_to_menu = 0;
@@ -137,7 +138,7 @@ struct WiinetHook {
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
 // placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 20;
+constexpr std::uint32_t kWiinetVeneerCount = 21;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

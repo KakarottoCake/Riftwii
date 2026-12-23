@@ -113,6 +113,12 @@ struct WiinetStreamSpan {
     std::uint32_t bytes = 0;
 };
 
+// The function every IOS call of the SDK ends in (__ios_Ipc2): it sends the
+// finished request, whose callback is already in it. Found from
+// IOS_IoctlAsync as the call after `lwz r3, 8(r1)`, the request on its
+// stack, which the library's other calls make too. 0 when it isn't clear.
+std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t ioctl_async);
+
 // The disc's streamed files, sorted, with files that touch joined into one
 // span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
 // `full` says whether a file was left out.

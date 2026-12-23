@@ -119,6 +119,8 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     if (integrate == 0 || code.at(samples) != (0x80ED0000u | offset) || (scale & kHigh) != 0x1C030000u)
         return lost("the step that works out the rotation");
     out.channel_bytes = scale & 0xFFFFu;
+    if (out.channel_bytes < 256 || out.channel_bytes > 0x4000 || (out.channel_bytes & 3u) != 0)
+        return lost("the size of a channel's part of the work block");
     // A negative offset is a huge one here: compared without adding to it.
     if (out.result_offset < 132 || kpad_status_bytes < kRotationBytes ||
         out.result_offset > kpad_status_bytes - kRotationBytes)
@@ -133,7 +135,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     }
     const std::uint32_t status = out.status;
     out.status = 0;  // set last: it says that everything was found
-    if (status == 0) return lost("the Motion Plus mode");
+    if (status == 0 || code.at(status) == 0) return lost("the Motion Plus mode");
 
     // The progress of measuring the zero point, and ending it. A game that
     // never asks either has neither in its program (Wii Play: Motion,
@@ -145,6 +147,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     if (out.progress != 0) {
         out.progress_done = code.at(out.progress + 20);
         const std::uint32_t measuring = code.at(out.progress + 28) & 0xFFFFu;
+        if (measuring >= out.channel_bytes) return lost("the zero point's place in the work block");
         out.measuring_offset = measuring;
         const std::uint32_t end[] = {0x80AD0000u | offset, 0x2C050000u, kReturnIfEqual, scale, 0x38800000u,
                                      0x7C650214u, 0x98830000u | measuring, kReturn};
@@ -158,6 +161,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     const std::uint32_t ready_at = code.only(ready, ready_mask);
     if (ready_at == 0) return lost("the step after a write to the Remote");
     out.ready_offset = code.at(ready_at + 32) & 0xFFFFu;
+    if (out.ready_offset >= out.channel_bytes) return lost("the write's place in the work block");
 
     // KPAD's own block: its stride from the controller read, then the
     // function that keeps the mode the game asks for.
@@ -208,6 +212,16 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     if (out.wanted_offset >= out.kpad_stride || (out.callback_offset & 3u) != 0 ||
         out.callback_offset > out.kpad_stride - 4)
         return lost("the Motion Plus words inside the controller's block");
+    // Netplay reads and writes at both through the game: the pointer to the
+    // work block and the four channels of KPAD's own block must be memory of
+    // the game's program.
+    constexpr std::uint32_t kProgram = 0x80004000u, kProgramEnd = 0x81800000u, kChannels = 4;
+    const auto in_program = [](std::uint32_t address, std::uint32_t bytes) {
+        return (address & 3u) == 0 && address >= kProgram && address < kProgramEnd && bytes <= kProgramEnd - address;
+    };
+    if (!in_program(out.work_pointer, 4) || (out.kpad_stride & 3u) != 0 ||
+        !in_program(out.kpad_block, kChannels * out.kpad_stride))
+        return lost("the controller library's memory");
     out.status = status;
     return out;
 }

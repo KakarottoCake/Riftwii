@@ -134,14 +134,13 @@ void test_controller_sweep() {
     assert(!wnet_starts_sweep(&state, 0, watcher));
     assert(!wnet_starts_sweep(&state, 1, controller));
 
-    // A game that reads only the connected channels: the lowest starts the
-    // next sweep, the others never do while it is there.
-    state.chan_seen_mask = 3u;
-    assert(wnet_starts_connected_sweep(&state, 0) && !wnet_starts_connected_sweep(&state, 1));
-    state.chan_seen_mask = 1u;
-    assert(wnet_starts_connected_sweep(&state, 0) && !wnet_starts_connected_sweep(&state, 1));
-    state.chan_seen_mask = 6u;
-    assert(wnet_starts_connected_sweep(&state, 1) && !wnet_starts_connected_sweep(&state, 2));
+    // A game that reads only the connected channels: every sweep is one
+    // update, whichever channels are in it.
+    state.last_channel = 1u;
+    for (const uint32_t channel : {0u, 0u, 1u, 0u, 1u, 1u, 1u, 0u, 1u, 0u, 2u, 3u, 2u}) {
+        const bool starts = channel <= state.last_channel;
+        assert(wnet_starts_connected_sweep(&state, channel) == starts && state.last_channel == channel);
+    }
 
     // After an update made by clock reads: one sweep reads that update, and
     // the next one from the same place starts a new one.
@@ -238,7 +237,7 @@ struct MaskedReads {
     bool real(uint32_t outer, uint32_t caller) {
         if (wnet_clock_reset_read(&context, caller) || wnet_clock_ipc_read(&context, caller)) return true;
         if (wnet_clock_alarm_read(&inner, outer)) return true;
-        updates += wnet_clock_read_updates(&reads);
+        updates += wnet_clock_read_updates(&reads, 0);
         return false;
     }
 };
@@ -331,6 +330,31 @@ void test_find_ipc_log() {
     assert(found() == 0u);
 }
 
+// Finding the function every IOS call ends in: called after the request is
+// loaded from the stack, by all of the library's calls alike.
+void test_find_ipc_send() {
+    constexpr uint32_t kBase = 0x80100000u, kSend = 0x100u, kIoctl = 0xD00u;
+    std::vector<uint8_t> code(0x2000, 0);
+    const auto put = [&](uint32_t at, uint32_t word) {
+        for (int i = 0; i < 4; ++i) code[at + i] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const auto call = [&](uint32_t at, uint32_t target) { put(at, 0x48000001u | ((target - at) & 0x03FFFFFCu)); };
+    const auto library_call = [&](uint32_t at, uint32_t target) {
+        put(at, 0x80610008u);      // lwz r3, 8(r1)
+        put(at + 4, 0x7FA4EB78u);  // mr r4, r29
+        call(at + 8, target);
+    };
+    const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto found = [&]() { return riftwii::find_ipc_send(text, kBase + kIoctl); };
+    put(kSend, 0x9421FFE0u);
+    assert(found() == 0u);
+    for (uint32_t at = 0x700; at <= 0xD00; at += 0x100) library_call(at + 0x80, kSend);
+    assert(found() == kBase + kSend);
+    library_call(kIoctl + 0x80, 0x200);  // this one goes elsewhere: the others don't
+    assert(found() == 0u);
+    assert(riftwii::find_ipc_send(text, 0) == 0u && riftwii::find_ipc_send(text, kBase + 0x4000u) == 0u);
+}
+
 // Finding that code: the reset register set, a wait on the clock, cleared,
 // another wait, all in one function.
 void test_find_graphics_reset() {
@@ -421,11 +445,13 @@ void test_find_graphics_reset() {
 // (the same read on both consoles); a normal frame's few reads don't.
 void test_clock_spin_and_frame_time() {
     uint32_t reads = 0;
-    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads));
-    assert(wnet_clock_read_updates(&reads));
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads, 0));
+    assert(wnet_clock_read_updates(&reads, 0));
     assert(reads == 0u);
-    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads));
-    assert(wnet_clock_read_updates(&reads));
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads, 0));
+    assert(wnet_clock_read_updates(&reads, 0));
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS_MANY; ++i) assert(!wnet_clock_read_updates(&reads, 1));
+    assert(wnet_clock_read_updates(&reads, 1) && reads == 0);
 
     // Frame time runs at the TV's 59.94 Hz: one frame is 16,683 us, never short.
     assert(wnet_frame_time(0, 1012500u) == 0u);
@@ -2622,6 +2648,7 @@ int main() {
     test_find_graphics_reset();
     test_clock_ipc_log();
     test_find_ipc_log();
+    test_find_ipc_send();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

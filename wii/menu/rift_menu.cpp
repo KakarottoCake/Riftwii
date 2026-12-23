@@ -6255,6 +6255,9 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		// An empty folder is no save: nothing to keep as a backup.
 		rmdir(target.c_str());
 	}
+	// Only a player who said so: a save the card didn't show just now isn't
+	// replaced without the question (save_publish looks again).
+	bool replace = false;
 	if (PathThere(target)) {
 		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
 			tr("{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
@@ -6264,6 +6267,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 			ShowPopup(title, tr("Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game.", {game}), tr("OK"));
 			return true;
 		}
+		replace = true;
 		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
 	} else {
 		// save_publish wants a free backup name even when there is nothing to keep.
@@ -6275,7 +6279,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
 		return false;
 	}
-	if (riftwii::save_publish(data, target, backup, true, ops, error)) {
+	if (riftwii::save_publish(data, target, backup, replace, ops, error)) {
 		if (PathThere(backup))
 			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
 		else

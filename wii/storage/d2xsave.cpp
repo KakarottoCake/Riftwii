@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -233,13 +234,24 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
     // at its top is not a save of this game and stays where it is.
     if (dir.compare(0, 18, "sd:/riftwii/saves/") != 0) return true;
     std::vector<std::string> flat;
+    errno = 0;
     if (DIR* d = opendir(dir.c_str())) {
+        errno = 0;
         while (dirent* e = readdir(d)) {
             const std::string n = e->d_name;
-            if (n == "." || n == ".." || n == "riftwii.cln") continue;
-            if (!is_dir(dir + "/" + n)) flat.push_back(n);
+            if (n != "." && n != ".." && n != "riftwii.cln" && !is_dir(dir + "/" + n)) flat.push_back(n);
+            errno = 0;
         }
+        const bool whole = errno == 0;
         closedir(d);
+        // A save left out here would be taken for no save.
+        if (!whole) {
+            error = "the save folder " + dir + " couldn't be read";
+            return false;
+        }
+    } else if (errno != ENOENT && errno != ENOTDIR) {
+        error = "the save folder " + dir + " couldn't be opened";
+        return false;
     }
     if (flat.empty()) return true;
     if (!make_dirs(data_dir)) {
@@ -261,14 +273,20 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
     return true;
 }
 
-bool save_folder_empty(const std::string& data_dir) {
+bool save_folder_empty(const std::string& data_dir, bool* unread) {
+    errno = 0;
     DIR* d = opendir(data_dir.c_str());
-    if (d == nullptr) return true;
+    if (d == nullptr) {
+        if (unread != nullptr) *unread = errno != ENOENT && errno != ENOTDIR;
+        return true;
+    }
     bool empty = true;
+    errno = 0;
     while (dirent* e = readdir(d)) {
         const std::string n = e->d_name;
         if (n != "." && n != ".." && n != "riftwii.cln") empty = false;
     }
+    if (unread != nullptr) *unread = empty && errno != 0;
     closedir(d);
     return empty;
 }

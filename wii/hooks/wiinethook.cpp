@@ -1641,7 +1641,21 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // Party 9 a menu song that waited kept the disc busy, and the game's
     // own files got a turn only every four seconds or so.
     bool streams_full = false;
-    const auto streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full, session.pack_files);
+    auto streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full, session.pack_files);
+    // Donkey Kong Country Returns reads its movies on its only thread, one
+    // piece after the other like a level (game_loads_in_small_reads). Left
+    // out, its opening movie ended at an update of each console's own, and
+    // the first level began at different ones.
+    if (game_loads_in_small_reads(game_id)) {
+        streams.clear();
+        out.ipc_send = find_ipc_send(text, out.ioctl_async);
+        if (out.ipc_send == 0) {
+            why = "the game's calls to the Wii's memory were not found, and its loads would differ on every console";
+            return false;
+        }
+        wiinet_services->logf_fn("Wii netplay: this game's files in the Wii's memory are read and written in step too "
+                                 "(IOS calls at 0x%08x).\n", out.ipc_send);
+    }
     // The pack check covers paths and lengths, not the headers or the final merged list.
     out.stream_print = net_pack_hash_word(static_cast<std::uint32_t>(streams.size()), 2166136261u);
     for (const auto& span : streams) {
@@ -1920,6 +1934,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          false, false, false, 0, 1},
         {hook.motion_plus.status, h.hook_motion, h.replay_motion, h.continue_motion, "WPADGetMplsStatus", false, false,
          false, false, false, 0, 1},
+        {hook.ipc_send, h.hook_ipc, h.replay_ipc, h.continue_ipc, "__ios_Ipc2", false, false, false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
          false, false, false, true, 0, 1},

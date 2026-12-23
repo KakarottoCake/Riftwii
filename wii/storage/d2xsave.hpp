@@ -34,7 +34,9 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
 
 // Whether a game's data folder holds no save: missing, or nothing in it
 // but RiftWii's hidden clone marker.
-bool save_folder_empty(const std::string& data_dir);
+// `unread`, when given: the folder may be there but couldn't be read, so
+// "empty" isn't known.
+bool save_folder_empty(const std::string& data_dir, bool* unread = nullptr);
 
 // Before the cIOS reload, under the menu's IOS: the emulated NAND's
 // folders, the game's title.tmd (from the image), the old flat files moved

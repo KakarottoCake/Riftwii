@@ -4624,10 +4624,12 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
      * is still in its card callback chain. */
     const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
     const int card_pending = card && card->alarm_set;
+    if (card_pending) play->card_wanted = 1;
     if (!play->stopped && !play->mismatch && !awaiting_verdict && sample_ok && !test_held && !card_pending &&
         advance && lead_ok && gc_net_ready(play)) {
         int release = gc_net_release_read(play);
         ++play->frame;
+        gc_net_card_done(play, now);
         admitted = 1;
         if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
             play->frame >= play->fault_frame) play->held_frame = play->frame;
@@ -4728,10 +4730,12 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
          * one console while the other is still reading its directory. */
         const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
         const int card_pending = card && card->alarm_set;
+        if (card_pending) play->card_wanted = 1;
         if (!play->stopped && !play->mismatch && !admitted && sampled && !test_held && !card_pending &&
             gc_net_ready(play)) {
             int release = gc_net_release_read(play);
             ++play->frame;
+            gc_net_card_done(play, now);
             admitted = 1;
             if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
                 play->frame >= play->fault_frame) play->held_frame = play->frame;

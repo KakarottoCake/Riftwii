@@ -4961,17 +4961,29 @@ struct SaveFolderState {
     bool existed = false;
     bool marked = false;
     bool clone = false;
+    bool unread = false;  // the card didn't answer: none of this is known
 };
 
 static SaveFolderState save_folder_state(const std::string& dir, bool clone, bool clone_empty) {
     SaveFolderState state;
     struct stat st;
-    state.existed = stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-    state.marked = state.existed && stat((dir + "/riftwii.cln").c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
+    const auto missing = [] { return errno == ENOENT || errno == ENOTDIR; };
+    errno = 0;
+    const bool found = stat(dir.c_str(), &st) == 0;
+    state.unread = !found && !missing();
+    state.existed = found && S_ISDIR(st.st_mode);
+    if (state.existed) {
+        errno = 0;
+        const bool marker = stat((dir + "/riftwii.cln").c_str(), &st) == 0;
+        state.unread = !marker && !missing();
+        state.marked = marker && !S_ISDIR(st.st_mode);
+    }
     // A new folder, or an empty one where that counts as no save (the shared
     // emulated NAND), or a copy cut short.
-    const bool unsaved = !state.existed || (clone_empty && save_folder_empty(dir));
-    state.clone = clone && (unsaved || state.marked);
+    bool contents_unread = false;
+    const bool unsaved = !state.existed || (clone_empty && save_folder_empty(dir, &contents_unread));
+    state.unread = state.unread || contents_unread;
+    state.clone = clone && !state.unread && (unsaved || state.marked);
     return state;
 }
 
@@ -4998,6 +5010,10 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
         if (!move_flat_saves(options.savegame_dir, dir, error)) return false;
     }
     const SaveFolderState state = save_folder_state(dir, options.savegame_clone, options.savegame_clone_empty);
+    if (state.unread) {
+        error = "the save folder " + dir + " couldn't be read";
+        return false;
+    }
     if (!state.existed && !make_directories(dir + "/.")) {
         error = "cannot create the save folder " + dir;
         return false;
@@ -5723,11 +5739,18 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
     // a launch of this same run that failed is about a save nobody played.
     static std::string noted_now;
     const std::string ask = netplay_ask_path(probe.header.game_id);
-    struct stat note;
-    if (!ask.empty() && ask != noted_now && stat(ask.c_str(), &note) == 0) {
-        error = "Netplay save: the save from your last netplay game of this is still waiting. "
-                "Start RiftWii again to keep or delete it.";
-        return false;
+    if (!ask.empty() && ask != noted_now) {
+        struct stat note;
+        errno = 0;
+        if (stat(ask.c_str(), &note) == 0) {
+            error = "Netplay save: the save from your last netplay game of this is still waiting. "
+                    "Start RiftWii again to keep or delete it.";
+            return false;
+        }
+        if (errno != ENOENT && errno != ENOTDIR) {
+            error = "Netplay save: the SD card couldn't be read (" + ask + ").";
+            return false;
+        }
     }
     if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
         error = "Netplay save: " + why;
@@ -5753,8 +5776,12 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
         if (f != nullptr && std::fclose(f) != 0) written = false;
         if (written)
             logf("Netplay save: after the game, the Home screen asks whether to keep this save\n");
-        else
-            logf("Netplay save: %s could not be written, so RiftWii won't ask about keeping this save\n", ask.c_str());
+        else {
+            // Played on without it, the save would be replaced next time
+            // without a question.
+            error = "Netplay save: " + ask + " couldn't be written to the SD card.";
+            return false;
+        }
     }
     return true;
 }
@@ -5865,13 +5892,13 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     // before it is sent.
     // A card that didn't answer isn't a folder with no save: the copy would
     // go over the save that is there.
-    struct stat data_stat;
-    errno = 0;
-    if (stat(data.c_str(), &data_stat) != 0 && errno != ENOENT && errno != ENOTDIR) {
+    const SaveFolderState save_state =
+        save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty);
+    if (save_state.unread) {
         error = "Netplay: the save folder " + data + " couldn't be read.";
         return false;
     }
-    const bool copy_from_wii = save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty).clone;
+    const bool copy_from_wii = save_state.clone;
     std::vector<std::uint8_t> bundle;
     std::string why;
     HostSaveNote note = HostSaveNote::SdSave;

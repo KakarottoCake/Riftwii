@@ -55,6 +55,8 @@ int32_t wnet_replay_info(int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_on_info(struct rt_wnet_context* c, int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_replay_motion(int32_t chan);
 int32_t wnet_on_motion_mode(struct rt_wnet_context* c, int32_t chan);
+int32_t wnet_replay_ipc(uint32_t* request, uint32_t callback);
+int32_t wnet_on_ipc(struct rt_wnet_context* c, uint32_t* request, uint32_t callback);
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer, uint32_t caller);
@@ -64,7 +66,7 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
 uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_leave(struct rt_wnet_context* context);
-static void wnet_wait_early_reads(const struct rt_wnet_context* c, const struct rt_wnet_state* st);
+static void wnet_wait_early_reads(struct rt_wnet_state* st);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
 #ifdef RT_TARGET_PPC
@@ -417,10 +419,9 @@ static void wnet_hand_over(struct rt_wnet_state* st, struct rt_wnet_di_slot* ds)
 }
 
 /* Hand back, oldest first, the reads every console has finished (the count
- * in the inputs), so a load ends at the same update everywhere. The last
- * resort after 2 seconds keeps a game going if the counts ever stop
- * matching; with the music reads left out (wnet_on_ioctl) they should
- * not. */
+ * in the inputs), so a load ends at the same update everywhere. A read that
+ * another console still hasn't finished after 10 seconds ends netplay: given
+ * back here alone, it would let this game run ahead of the others unseen. */
 static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_completed) {
     for (;;) {
         struct rt_wnet_di_slot* pick = 0;
@@ -430,7 +431,8 @@ static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_complet
             struct rt_wnet_di_slot* ds = &st->di_slots[i];
             if (ds->state == 2u && (pick == 0 || (int32_t)(ds->seq - pick->seq) < 0)) pick = ds;
         }
-        if (pick == 0 || (st->reads_released >= min_completed && (uint32_t)(st->cur_frame - pick->done_frame) < 120u)) {
+        if (pick == 0 || st->reads_released >= min_completed) {
+            if (pick != 0 && (uint32_t)(st->cur_frame - pick->done_frame) >= 600u) st->stopped = 1u;
             wnet_irq_restore(msr);
             return;
         }
@@ -460,7 +462,8 @@ static int32_t wnet_read_motion(struct rt_wnet_context* c, struct rt_wnet_state*
     struct wnet_motion* const reading = &motion->local[phys];
     const uint32_t work = *(const volatile uint32_t*)(uintptr_t)motion->work_pointer;
     const uint32_t seat = c->local_start + phys;
-    const int lend = seat != phys && wnet_in_ram(work);
+    const int lend = seat != phys && (work & 3u) == 0u && wnet_in_ram(work) &&
+                     wnet_in_ram(work + WNET_MOTION_WORK_HEADER + 4u * motion->channel_bytes - 1u);
     const uint32_t native = work + phys * motion->channel_bytes;
     const uint32_t lent = work + seat * motion->channel_bytes;
     volatile uint8_t* const native_ready = (volatile uint8_t*)(uintptr_t)(native + motion->ready_offset);
@@ -897,10 +900,8 @@ static void wnet_finish_small_reads(struct rt_wnet_context* c, struct rt_wnet_st
      * and reads end in one. A read asked for just before this update may
      * still wait behind a command to the drive, for a time of this
      * console's own: that ends first, so that all count the same reads. */
+    wnet_wait_early_reads(st);
     wnet_irq_restore(RT_WNET_MSR_EE);
-    while (wnet_reads_out(st->di_slots, 1u << WNET_DI_COMMAND) != 0u &&
-           (uint32_t)(wnet_tb() - start) < WNET_TICKS_PER_SEC / 10u) {
-    }
     begun = wnet_reads_out(st->di_slots, (1u << 1) | (1u << 2));
     if (!wnet_long_load(&st->loading, begun)) {
         wnet_irq_restore(msr);
@@ -908,8 +909,13 @@ static void wnet_finish_small_reads(struct rt_wnet_context* c, struct rt_wnet_st
     }
     while (!st->stopped && wnet_reads_out(st->di_slots, 1u << 1) != 0u) {
         const uint32_t now = wnet_tb();
-        /* A disc that gives trouble: back to the agreed count. */
-        if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) break;
+        /* A disc that gives trouble. The others have their read by now, so
+         * the games are no longer the same: end netplay, as for a console
+         * that no longer answers. */
+        if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
+            st->stopped = 1u;
+            break;
+        }
         if ((uint32_t)(now - last_tx) >= c->ticks_per_frame * 4u && c->role != WNET_ROLE_WATCH) {
             wnet_send_player_packet(c, st, 0, 0);
             last_tx = now;
@@ -917,7 +923,7 @@ static void wnet_finish_small_reads(struct rt_wnet_context* c, struct rt_wnet_st
         wnet_poll_rx(c, st, 1);
     }
     wnet_irq_restore(msr);
-    if (wnet_reads_out(st->di_slots, 1u << 1) == 0u) wnet_release_di_reads(st, st->reads_released + begun);
+    if (!st->stopped) wnet_release_di_reads(st, st->reads_released + begun);
 }
 
 /* A game loads and unpacks on background threads, and its game thread sees
@@ -1213,17 +1219,18 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         const uint32_t vi = wnet_read_vi_retrace(c);
         int advance = 0;
 
+        const int next_sweep = st->connected_sweep && wnet_starts_connected_sweep(st, (uint32_t)chan);
         if (!st->gate_started) {
-            wnet_wait_early_reads(c, st);
+            wnet_wait_early_reads(st);
             st->gate_started = 1u;
             st->cur_frame = 0u;
             st->chan_seen_mask = bit;
             advance = 1;
-        } else if ((st->chan_seen_mask & bit) != 0u) {
+        } else if (next_sweep || (st->chan_seen_mask & bit) != 0u) {
             int vi_changed = (c->retrace_count_ptr != 0u) ? (vi != st->gate_vi)
                                                           : ((uint32_t)(wnet_tb() - st->last_gate_tb) >=
                                                              (c->ticks_per_frame / 2u));
-            if (st->connected_sweep) vi_changed = wnet_starts_connected_sweep(st, (uint32_t)chan);
+            if (st->connected_sweep) vi_changed = next_sweep;
             /* A new sweep waits for the retrace (wnet_starts_sweep). Not with
              * interrupts off: the retrace count would never move. */
             else if (!vi_changed && wnet_starts_sweep(st, (uint32_t)chan, caller_lr)) {
@@ -1424,7 +1431,7 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
         (st->gate_started && !st->initialized)) {
         return -1;
     }
-    if (st->small_reads && args[1] != WNET_DI_READ_CMD && args[0] == st->di_fd && args[6] != 0u) {
+    if (st->small_reads && args[1] != WNET_DI_READ_CMD && args[1] < 0x100u && args[6] != 0u) {
         i = wnet_take_di_slot(st, args[6], args[7], WNET_DI_COMMAND);
         if (i >= RT_WNET_DI_SLOTS) return -1;
         args[6] = c->complete_di;
@@ -1437,7 +1444,6 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     }
     if (!args[2] || (args[2] & 3u)) return -1;
     const uint32_t start_word = ((const uint32_t*)(uintptr_t)args[2])[2];
-    st->di_fd = args[0];
     if (wnet_music_read(st, start_word, args[5])) return -1;
     i = wnet_take_di_slot(st, args[6], args[7], st->gate_started ? 1u : WNET_DI_EARLY);
     if (i < RT_WNET_DI_SLOTS) {
@@ -1454,6 +1460,27 @@ int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result
         st->di_slots[slot].state = 0u;
     }
     return result;
+}
+
+/* Every IOS call of game_loads_in_small_reads. Donkey Kong Country Returns
+ * copies whole files from the disc to a temporary one in the Wii's memory,
+ * a piece read and a piece written in turn, and reads them back from there.
+ * How long the memory takes differs from console to console, so its opens,
+ * closes, reads and writes (1 to 5) go back to the game as disc reads do. */
+int32_t wnet_on_ipc(struct rt_wnet_context* c, uint32_t* request, uint32_t callback) {
+    struct rt_wnet_state* st = wnet_st(c);
+    uint32_t slot = RT_WNET_DI_SLOTS;
+    if (st != 0 && !st->stopped && (c->flags & RT_WNET_FLAG_DI_HOLD) != 0u && request != 0 && callback != 0u &&
+        request[0] - 1u < 5u && (!st->gate_started || st->initialized)) {
+        /* A disc read asked for just before counts first (WNET_DI_COMMAND). */
+        if ((wnet_msr() & RT_WNET_MSR_EE) != 0u) wnet_wait_early_reads(st);
+        slot = wnet_take_di_slot(st, request[8], request[9], st->gate_started ? 1u : WNET_DI_EARLY);
+        if (slot < RT_WNET_DI_SLOTS) {
+            request[8] = c->complete_di;
+            request[9] = (uint32_t)(uintptr_t)&st->di_slots[slot];
+        }
+    }
+    return wnet_after_ioctl(c, (int32_t)slot, wnet_replay_ipc(request, callback));
 }
 
 static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st);
@@ -1503,14 +1530,16 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
  * depends on the drive, and so did what was loaded when the updates began:
  * Donkey Kong Country Returns took its random numbers from that clock, and
  * reached its title screen earlier on the console with the faster drive.
- * With the read over at every such look, all consoles do the same. A read
- * that takes 2 seconds is left to the game. */
-static void wnet_wait_early_reads(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+ * With the read over at every such look, all consoles do the same. After
+ * 5 seconds the disc gives trouble and the consoles no longer are, which
+ * ends netplay. */
+static void wnet_wait_early_reads(struct rt_wnet_state* st) {
     const uint32_t start = wnet_tb();
     const uint32_t msr = wnet_msr();
     if (!wnet_early_reads(st->di_slots)) return;
     wnet_irq_restore(RT_WNET_MSR_EE); /* a first controller read can have them off */
-    while (wnet_early_reads(st->di_slots) && (uint32_t)(wnet_tb() - start) < 120u * c->ticks_per_frame) {
+    while (!st->stopped && wnet_early_reads(st->di_slots)) {
+        if ((uint32_t)(wnet_tb() - start) > 5u * WNET_TICKS_PER_SEC) st->stopped = 1u;
     }
     wnet_irq_restore(msr);
 }
@@ -1565,8 +1594,11 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
      * music beat, and the title animations that follow it, from a read with
      * interrupts off on the game thread. */
     if ((wnet_msr() & RT_WNET_MSR_EE) == 0u && wnet_clock_alarm_read(&st->sys_inner, outer)) return 0;
+    /* A game that watches its commands to the drive end (WNET_DI_COMMAND)
+     * must see each at the same look, at any time. */
+    if ((!st->gate_started || st->small_reads) && (wnet_msr() & RT_WNET_MSR_EE) != 0u)
+        wnet_wait_early_reads(st);
     if (!st->gate_started && (wnet_msr() & RT_WNET_MSR_EE) != 0u) {
-        wnet_wait_early_reads(c, st);
         /* This game's first update waits for a Remote to connect. Announce
          * the seats at the first clock read after it asks to be told, the
          * same one on every console, rather than when the console's own
@@ -1598,7 +1630,7 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
          * interrupt's callback is already kept out above; with interrupts off
          * the update doesn't wait for the retrace (see wnet_spin_update). */
         if (st->initialized && !st->in_wnet && th == game) {
-            if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
+            if (wnet_clock_read_updates(&st->clock_reads, st->small_reads)) wnet_spin_update(c, st);
             if (st->stopped) return 0;
             frame = st->cur_frame;
         } else if (th == game || clock == 0 || !st->initialized) {

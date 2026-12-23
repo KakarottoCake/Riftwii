@@ -59,6 +59,7 @@ struct rt_wnet_header {
     uint32_t hook_scene, replay_scene, continue_scene;
     uint32_t hook_info, replay_info, continue_info;
     uint32_t hook_motion, replay_motion, continue_motion;
+    uint32_t hook_ipc, replay_ipc, continue_ipc;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -119,9 +120,12 @@ struct rt_wnet_di_slot {
  * the first update wait for it instead (wnet_wait_early_reads). */
 #define WNET_DI_EARLY 3u
 
-/* Another command to the drive, followed only for game_loads_in_small_reads.
- * The SDK sends one before each read and starts the read when it is
- * answered, so until then a read the game has asked for doesn't show. */
+/* Another command, to the drive or to the Wii's file system, followed only
+ * for game_loads_in_small_reads. The SDK sends the drive one before each read
+ * and starts the read when it is answered, so until then a read the game has
+ * asked for doesn't show; the game also waits for the file system's answers
+ * when it makes its save. (Commands from 0x100 up are the power button's and
+ * others that stay open for good.) */
 #define WNET_DI_COMMAND 4u
 
 /* The slots in any of `states` (a bit for each): 1 and 2 are the reads begun
@@ -168,6 +172,12 @@ static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
  * retraces, picks the read, so both consoles make that update at the same
  * point in the game's code, and the time stays frame time. */
 #define WNET_CLOCK_SPIN_READS 1000u
+/* For game_loads_in_small_reads: while it loads a level, Donkey Kong Country
+ * Returns goes through all its files each frame and reads the clock before
+ * each, to stop after a few milliseconds and begin again in the next frame.
+ * At 1,000 the clock moved on by a frame inside that round, so it never got
+ * to the end and the clouds before the level stayed for good. */
+#define WNET_CLOCK_SPIN_READS_MANY 20000u
 
 /* The game thread asking whether a background job is done (Super Mario
  * Galaxy and Galaxy 2's FunctionAsyncExecutor::isEnd, polled every frame while its
@@ -273,8 +283,8 @@ static inline uint32_t wnet_effective_policy(uint32_t flags, int wrapper_install
     return policy;
 }
 
-static inline int wnet_clock_read_updates(uint32_t* reads) {
-    if (++*reads < WNET_CLOCK_SPIN_READS) return 0;
+static inline int wnet_clock_read_updates(uint32_t* reads, uint32_t many) {
+    if (++*reads < (many ? WNET_CLOCK_SPIN_READS_MANY : WNET_CLOCK_SPIN_READS)) return 0;
     *reads = 0u;
     return 1;
 }
@@ -453,10 +463,10 @@ struct rt_wnet_state {
     struct wnet_endpoint endpoints[WNET_MAX_PEERS + WNET_MAX_WATCHERS];
     uint32_t single_remote_sweep;
     uint32_t connected_sweep; /* game_polls_connected_remotes */
+    uint32_t last_channel;    /* the channel read last, for the same */
     uint32_t announce_early; /* game_loads_until_remote_connects */
     uint32_t small_reads;    /* game_loads_in_small_reads */
     uint32_t loading;        /* wnet_long_load */
-    uint32_t di_fd;          /* the game's /dev/di, once it has read from it */
     /* Only the spans present in the final disc file table follow the state. */
     uint32_t music_count;
     int16_t tempo_offset;
@@ -866,12 +876,16 @@ static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t 
 }
 
 /* A game that reads only the channels with a controller, always from the
- * same place: its next sweep, and so the next update, starts where the
- * lowest of them is read again. Never at another channel, even in a new
- * retrace: a retrace between two reads of one sweep would make the update
- * start in the middle of it on that console alone. */
-static inline int wnet_starts_connected_sweep(const struct rt_wnet_state* state, uint32_t channel) {
-    return (state->chan_seen_mask & ((1u << channel) - 1u)) == 0u;
+ * same place and the lowest first: a channel that isn't above the last one
+ * read starts its next sweep, and so the next update. No other read does,
+ * even in a new retrace: a retrace between two reads of one sweep would make
+ * the update start in the middle of it on that console alone. Which channels
+ * it reads doesn't matter: for half a second after a Remote's connection
+ * blinks at the start, Donkey Kong Country Returns reads only the others. */
+static inline int wnet_starts_connected_sweep(struct rt_wnet_state* state, uint32_t channel) {
+    const uint32_t last = state->last_channel;
+    state->last_channel = channel;
+    return channel <= last;
 }
 
 /* A channel's first read in the current update. After an update made by

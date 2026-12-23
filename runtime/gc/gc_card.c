@@ -357,9 +357,16 @@ static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* co
 
 #if GC_NETPLAY
 #include "gc_bbanet.h"
-static int card_in_netplay(const struct gc_rt_context* ctx) {
+#include "gc_netplay.h"
+static struct gc_netplay* card_netplay(const struct gc_rt_context* ctx) {
     const struct gc_bbanet_state* net = (const struct gc_bbanet_state*)(uintptr_t)gc_cold(ctx)->bba_net;
-    return net != 0 && net->netplay != 0u;
+    return net != 0 ? (struct gc_netplay*)(uintptr_t)net->netplay : 0;
+}
+#define GC_CARD_NET_TICKS 60750u /* a millisecond until the next look */
+static uint32_t card_timebase(void) {
+    uint32_t now;
+    __asm__ volatile("mftb %0" : "=r"(now) : : "memory");
+    return now;
 }
 #endif
 
@@ -661,7 +668,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
 #if GC_NETPLAY
     /* Only the shared card in slot A is the same on every console, and a
      * guest's own card in slot B must not be written by the host's game. */
-    if (chan == GC_CARD_REAL_CHAN && card_in_netplay(ctx)) return empty_slot_b(fn, a1, a2, pass);
+    if (chan == GC_CARD_REAL_CHAN && card_netplay(ctx) != 0) return empty_slot_b(fn, a1, a2, pass);
 #endif
     if (card == 0 || chan != 0) return 0;  /* slot B and the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
@@ -722,6 +729,13 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
 
 void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t os_context) {
     const uint32_t tc = card->tc_callback;
+#if GC_NETPLAY
+    const struct gc_netplay* play = card_netplay(ctx);
+    if (play != 0 && !gc_net_card_due(play, card_timebase())) {
+        gc_set_alarm(ctx, card->alarm, GC_CARD_NET_TICKS); /* still the one in flight */
+        return;
+    }
+#endif
     card->alarm_set = 0;
     card->tc_callback = 0;
     if (tc) ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);

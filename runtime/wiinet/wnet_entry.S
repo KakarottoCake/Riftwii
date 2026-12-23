@@ -29,6 +29,7 @@ wnet_context_data:
     .long wnet_hook_scene - _wnet_blob_start, wnet_replay_scene - _wnet_blob_start, wnet_continue_scene - _wnet_blob_start
     .long wnet_hook_info - _wnet_blob_start, wnet_replay_info - _wnet_blob_start, wnet_continue_info - _wnet_blob_start
     .long wnet_hook_motion - _wnet_blob_start, wnet_replay_motion - _wnet_blob_start, wnet_continue_motion - _wnet_blob_start
+    .long wnet_hook_ipc - _wnet_blob_start, wnet_replay_ipc - _wnet_blob_start, wnet_continue_ipc - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
@@ -86,6 +87,7 @@ wnet_hook_\name:
     WNET_FORWARD unified, unified
     WNET_FORWARD info, info
     WNET_FORWARD motion, motion_mode
+    WNET_FORWARD ipc, ipc
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -373,6 +375,7 @@ wnet_hook_beat:
     WNET_REPLAY scene
     WNET_REPLAY info
     WNET_REPLAY motion
+    WNET_REPLAY ipc
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

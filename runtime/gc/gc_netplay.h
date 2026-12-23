@@ -183,6 +183,9 @@ struct gc_netplay {
      * console, set by the loader from its per-game list (gc_net_local_files). */
     uint32_t local_files;
     struct gc_net_result { uint32_t offset, bytes, result; } results[4096];
+    /* An update waits for the memory card's results (gc_net_card_due), and
+     * the time of the last update. */
+    uint32_t card_wanted, card_since;
 };
 
 /* A sleeping DVD caller cannot drain the queue. The release clock may
@@ -278,6 +281,17 @@ uint32_t gc_net_missing_player(const struct gc_netplay* play);
 int gc_net_sample_input(struct gc_netplay* play);
 int gc_net_ready(const struct gc_netplay* play);
 int gc_net_release_read(const struct gc_netplay* play);
+/* Whether a result of the memory card in slot A may reach the game now. The
+ * card is served from memory, so it's ready at once on every console, and
+ * the update after the game's request waits for the whole chain of results.
+ * Between two updates it doesn't come: Mario Party 4 looked for it there,
+ * and one console alone took a press on a save file. A game that makes no
+ * update for GC_NET_CARD_WAIT waits for the card itself, at the same place on
+ * every console, and gets it then. */
+#define GC_NET_CARD_WAIT (GC_NET_SECOND / 15u)
+int gc_net_card_due(const struct gc_netplay* play, uint32_t now);
+/* An update has begun: the next results wait for the one after it. */
+void gc_net_card_done(struct gc_netplay* play, uint32_t now);
 int gc_net_release_load(const struct gc_netplay* play);
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status);
 uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet);

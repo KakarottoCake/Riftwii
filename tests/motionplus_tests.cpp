@@ -173,6 +173,7 @@ Program make_program() {
     p.call(kRead + 0x70, hears);
     p.put(kRead + 0x78, {0x389500B0});  // addi r4,r21,176
     p.call(kRead + 0x80, works);
+    p.put(kMode, {0x9421FFE0});
     p.put(asks, {0x806D9000, 0x7C0300D0, 0x7C001B78, 0x54030FFE, 0x4E800020});
     p.put(rings, {0x80ED9000, 0x1C030DC0});
     p.call(works + 0x10, kProbe);
@@ -209,6 +210,25 @@ void test_search() {
     assert(sites.kpad_block == 0x80769240 && sites.kpad_stride == 1680);
     assert(sites.wanted_offset == 0x681 && sites.callback_offset == 0x688);
     assert(sites.progress_done == 0xC0228B68);
+
+    // A damaged or changed program whose offsets lead out of the blocks they
+    // belong to, or whose calls lead out of the code, is refused: netplay
+    // writes to those places.
+    {
+        const std::uint32_t asks = kBase + 0x8000;
+        const auto refused = [&](std::uint32_t at, std::uint32_t word) {
+            Program bad = p;
+            bad.put(at, {word});
+            return !find(bad).found() && !missing.empty();
+        };
+        assert(refused(kRead + 0x78, 0x3895FFB0));      // the rotation before the status
+        assert(refused(asks + 0x2C0 + 32, 0x9803FFFF));  // the write's byte past its channel
+        assert(refused(kMode, 0));                       // nothing where the mode's function should be
+        Program far = p;
+        far.call(asks + 0x100 + 0x30, kBase + 0x20000);
+        assert(!find(far).found());
+        assert(find(p).found() && missing.empty());
+    }
 
     // The words netplay changes: the asked mode and the callback go to its
     // own memory, by channel, and nothing is stored in the library's block.

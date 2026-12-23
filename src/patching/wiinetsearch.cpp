@@ -882,6 +882,32 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     return out;
 }
 
+std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t ioctl_async) {
+    constexpr std::uint32_t kLoadRequest = 0x80610008u;  // lwz r3, 8(r1)
+    constexpr std::uint32_t kAround = 0x900, kOwnBytes = 0x180;
+    constexpr unsigned kLibraryCalls = 6;  // open, close, read, write, seek and ioctl, at least
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr || ioctl_async < r.address || ioctl_async - r.address >= r.size) continue;
+        // Where the call after the load at `at` goes, 0 for none.
+        const auto sends_to = [&r](std::uint32_t at) {
+            std::uint32_t word = 0, target = 0;
+            if (!read_u32(r, at - r.address, word) || word != kLoadRequest) return target;
+            for (std::uint32_t next = at + 4; next <= at + 12; next += 4)
+                if (read_u32(r, next - r.address, word) && decode_bl(word, next, target)) return target;
+            return std::uint32_t(0);
+        };
+        std::uint32_t send = 0;
+        for (std::uint32_t at = ioctl_async; at < ioctl_async + kOwnBytes && send == 0; at += 4) send = sends_to(at);
+        unsigned calls = 0;
+        const std::uint32_t from = ioctl_async - std::min(ioctl_async - r.address, kAround);
+        for (std::uint32_t at = from; send != 0 && at < ioctl_async + kAround; at += 4) calls += sends_to(at) == send;
+        std::uint32_t first = 0;
+        const bool inside = send >= r.address && read_u32(r, send - r.address, first);
+        return inside && calls >= kLibraryCalls ? send : 0;
+    }
+    return 0;
+}
+
 namespace {
 
 bool is_wiinet_stream_file(const std::string& name) {

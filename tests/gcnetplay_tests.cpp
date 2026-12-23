@@ -778,8 +778,28 @@ static int random_stir() {
     return 0;
 }
 
+// The memory card's results come at an update, or once the game has stood
+// still for the card itself.
+int card_results() {
+    gc_netplay play{};
+    CHECK(gc_net_card_due(&play, 0));  // before the first update
+    play.thread = 0x80001000u;
+    gc_net_card_done(&play, 0xFFFFFF00u);
+    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u) && !gc_net_card_due(&play, 0x100u));
+    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT - 1u));
+    CHECK(gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT));
+    play.card_wanted = 1;  // the next update waits for it
+    CHECK(gc_net_card_due(&play, 0x100u));
+    gc_net_card_done(&play, 0x200u);
+    CHECK(!gc_net_card_due(&play, 0x300u));
+    play.stopped = 1;
+    CHECK(gc_net_card_due(&play, 0x300u));
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::strcmp(argv[1], "periodic-queue") == 0) return periodic_queue();
+    CHECK(card_results() == 0);
     CHECK(random_stir() == 0);
     CHECK(agreed_history() == 0);
     CHECK(queued_results() == 0);
