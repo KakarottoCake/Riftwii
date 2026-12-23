@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Draws RiftWii's logo at the sizes a page, a post or a store needs, into
-docs/images/brand/. Needs Pillow and numpy.
+docs/images/brand/. Needs Pillow 10 or newer (sizes that are not whole
+numbers) and numpy.
 
     make_brand_art.py [name ...]     all of them, or only those named
 

@@ -2,10 +2,10 @@ RiftWii {{VERSION}}
 ================
 
 RiftWii is an all-in-one gaming platform for your Wii. It plays Wii and
-GameCube games from a USB drive, the SD card or the disc, and WiiWare and
-Virtual Console channels, with Riivolution-format mods, cheats, themes and
-the Rift Store for homebrew. It can keep modded saves on the SD card,
-apart from your Wii saves. It was written from scratch and contains no
+GameCube games from a USB drive or the SD card, Wii games from the disc,
+and WiiWare and Virtual Console channels, with Riivolution-format mods,
+cheats, themes and the Rift Store for homebrew. It can keep modded saves
+on the SD card, apart from your Wii saves. It was written from scratch and contains no
 Riivolution code. Thank you for trying it.
 
 START HERE

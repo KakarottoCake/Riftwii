@@ -24,7 +24,7 @@
 
 ## What it does
 
-**Plays your whole library.** Wii and GameCube games from a USB drive, the SD card or the disc, with your WiiWare and Virtual Console channels right next to them.
+**Plays your whole library.** Wii and GameCube games from a USB drive or the SD card, and Wii games from the disc, with your WiiWare and Virtual Console channels right next to them.
 
 **Loads mods without patching.** Riivolution-format mods go into the game as it starts, and your game files are never changed. You can find and install mods from the menu.
 

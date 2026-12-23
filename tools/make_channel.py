@@ -32,7 +32,9 @@ import zlib
 # 00010001-RFTW, in 4:3 on a vWii; the installer removes that one.)
 TITLE_ID = 0x0001000155465457  # 00010001-UFTW
 OLD_TITLE_ID = 0x0001000152465457  # 00010001-RFTW
-# Matches wii/launch/channel.hpp kChannelVersion. Version 15 keeps the banner
+# The version the installer puts on. wii/launch/channel.hpp's kChannelVersion
+# is the newest one worth asking players to reinstall for, so it may be lower:
+# 17 only changes the line under the logo. Version 15 keeps the banner
 # and icon's shapes on 16:9 and centres the art above the Menu's buttons; its
 # start animation no longer tears (two framebuffers). Version 16 reads RiftWii
 # while its start animation plays.
