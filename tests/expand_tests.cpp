@@ -411,7 +411,8 @@ static void test_empty_plan_message() {
 }
 
 // Wii Party's folders, of a PAL disc: /locale/en_EU/mess.bin,
-// /locale/en_EU/card_EU.bin, /locale/en_EU/UI_EU, /bonus.bin.
+// /locale/en_EU/card_EU.bin, /locale/en_EU/UI_EU,
+// /locale/en_EU/Menu_EUR, /bonus.bin.
 static riftwii::Fst PalDisc() {
     std::vector<std::uint8_t> root(12, 0);
     root[0] = 1;
@@ -427,6 +428,7 @@ static riftwii::Fst PalDisc() {
     if (!fst.add_file(english, "mess.bin", 0x1000, 0x40, file, err)) std::abort();
     if (!fst.add_file(english, "card_EU.bin", 0x2000, 0x40, file, err)) std::abort();
     if (!fst.add_directory(english, "UI_EU", file, err)) std::abort();
+    if (!fst.add_directory(english, "Menu_EUR", file, err)) std::abort();
     if (!fst.add_file(0, "bonus.bin", 0x3000, 0x40, file, err)) std::abort();
     return fst;
 }
@@ -476,10 +478,11 @@ static void test_other_region() {
     // A folder that would create its files skips nothing.
     EXPECT_EQ(RegionsOf(Folder("/", "/mod", true, true), us, 1), std::string("/"));
 
-    // A path that names its region twice.
+    // A path that names its region twice, also in two ways.
     ListingProvider twice;
     twice.add("/mod", "a.bin", false);
     EXPECT_EQ(RegionsOf(Folder("/locale/en_US/UI_US", "/mod", true, false), twice, 0), std::string("E/E"));
+    EXPECT_EQ(RegionsOf(Folder("/locale/en_US/Menu_USA", "/mod", true, false), twice, 0), std::string("E/E"));
     // A pack with files for this disc's region too: both are named, so the
     // player isn't told that it is for another one.
     ListingProvider both;

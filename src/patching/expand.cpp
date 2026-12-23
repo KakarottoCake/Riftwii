@@ -159,33 +159,38 @@ void note_regions(const std::string& name, const OnDisc& on_disc, RegionNotes* n
         --notes->lookups_left;
         return on_disc(twin);
     };
-    for (const auto& tags : kRegionTags) {
-        for (std::size_t mine = 0; mine < kRegionCount; ++mine) {
-            const std::string tag = tags[mine];
-            std::vector<std::size_t> places;
-            for (std::size_t at = find_tag(name, tag, 0); at != std::string::npos; at = find_tag(name, tag, at + 1)) {
-                places.push_back(at);
+    struct Tag {
+        std::size_t at;
+        const char* const* row;  // its row of kRegionTags
+    };
+    for (std::size_t mine = 0; mine < kRegionCount; ++mine) {
+        std::vector<Tag> places;
+        for (const auto& row : kRegionTags) {
+            for (std::size_t at = find_tag(name, row[mine], 0); at != std::string::npos;
+                 at = find_tag(name, row[mine], at + 1)) {
+                places.push_back(Tag{at, row});
             }
-            if (places.empty()) continue;
-            add_region(regions.named, kRegionLetters[mine]);
-            if (regions.made_for.find(kRegionLetters[mine]) != std::string::npos) continue;
-            bool found = false;
-            for (std::size_t other = 0; other < kRegionCount && !found; ++other) {
-                if (other == mine) continue;
-                // One place at a time, then all of them: a path can name its
-                // region twice ("/locale/en_US/UI_US"). Tags of one row are
-                // equally long, so the places stay where they are.
-                std::string all = name;
-                for (std::size_t at : places) {
-                    std::string one = name;
-                    one.replace(at, tag.size(), tags[other]);
-                    all.replace(at, tag.size(), tags[other]);
-                    found = found || twin_on_disc(one);
-                }
-                if (places.size() > 1) found = found || twin_on_disc(all);
-            }
-            if (found) add_region(regions.made_for, kRegionLetters[mine]);
         }
+        if (places.empty()) continue;
+        add_region(regions.named, kRegionLetters[mine]);
+        if (regions.made_for.find(kRegionLetters[mine]) != std::string::npos) continue;
+        bool found = false;
+        for (std::size_t other = 0; other < kRegionCount && !found; ++other) {
+            if (other == mine) continue;
+            // One place at a time, then all of them: a path can name its
+            // region twice ("/locale/en_US/UI_US"). Tags of one row are
+            // equally long, so the places stay where they are.
+            std::string all = name;
+            for (const Tag& tag : places) {
+                const std::string theirs = tag.row[other];
+                std::string one = name;
+                one.replace(tag.at, theirs.size(), theirs);
+                all.replace(tag.at, theirs.size(), theirs);
+                found = found || twin_on_disc(one);
+            }
+            if (places.size() > 1) found = found || twin_on_disc(all);
+        }
+        if (found) add_region(regions.made_for, kRegionLetters[mine]);
     }
 }
 
