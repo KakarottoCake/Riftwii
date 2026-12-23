@@ -410,6 +410,77 @@ static void test_empty_plan_message() {
     EXPECT_TRUE(bare_msg.find("RZDE01") != std::string::npos);
 }
 
+// Wii Party's folders, of a PAL disc: /locale/en_EU/mess.bin,
+// /locale/en_EU/card_EU.bin, /bonus.bin.
+static riftwii::Fst PalDisc() {
+    std::vector<std::uint8_t> root(12, 0);
+    root[0] = 1;
+    root[11] = 1;
+    riftwii::Fst fst;
+    std::string err;
+    std::uint32_t locale = 0;
+    std::uint32_t english = 0;
+    std::uint32_t file = 0;
+    if (!riftwii::Fst::parse(root.data(), root.size(), true, fst, err)) std::abort();
+    if (!fst.add_directory(0, "locale", locale, err)) std::abort();
+    if (!fst.add_directory(locale, "en_EU", english, err)) std::abort();
+    if (!fst.add_file(english, "mess.bin", 0x1000, 0x40, file, err)) std::abort();
+    if (!fst.add_file(english, "card_EU.bin", 0x2000, 0x40, file, err)) std::abort();
+    if (!fst.add_file(0, "bonus.bin", 0x3000, 0x40, file, err)) std::abort();
+    return fst;
+}
+
+static std::string SkippedRegions(const riftwii::FolderPatch& folder, ListingProvider& card, std::size_t files) {
+    const riftwii::Fst fst = PalDisc();
+    riftwii::Plan plan;
+    plan.folders.push_back(folder);
+    std::vector<riftwii::FilePatch> out;
+    std::vector<std::string> notes;
+    std::string err;
+    std::string regions = "old";
+    EXPECT_TRUE(riftwii::expand_plan(plan, fst, card, out, notes, err, nullptr, &regions));
+    EXPECT_EQ(out.size(), files);
+    return regions;
+}
+
+static void test_other_region() {
+    // The tester's pack: another region's language folder.
+    ListingProvider us;
+    us.add("/mod", "locale", true);
+    us.add("/mod/locale", "en_US", true);
+    us.add("/mod/locale", "fr_US", true);  // this disc has no French: says nothing by itself
+    us.add("/mod/locale/en_US", "mess.bin", false);
+    us.dirs["/mod/locale/fr_US"].clear();
+    EXPECT_EQ(SkippedRegions(Folder("/", "/mod", true, false), us, 0), std::string("E"));
+    // The disc folder named in the XML itself.
+    EXPECT_EQ(SkippedRegions(Folder("/locale/en_US", "/mod/locale/en_US", true, false), us, 0), std::string("E"));
+    // Single files, in a folder and by name, whatever the letters' case.
+    ListingProvider file;
+    file.add("/mod", "CARD_jp.bin", false);
+    EXPECT_EQ(SkippedRegions(Folder("/locale/en_EU", "/mod", true, false), file, 0), std::string("J"));
+    EXPECT_EQ(SkippedRegions(Folder("", "/mod", true, false), file, 0), std::string("J"));
+    // The right region, and files that only happen to be missing.
+    ListingProvider eu;
+    eu.add("/mod", "locale", true);
+    eu.add("/mod/locale", "en_EU", true);
+    eu.add("/mod/locale/en_EU", "mess.bin", false);
+    eu.add("/mod/locale/en_EU", "new.bin", false);
+    EXPECT_EQ(SkippedRegions(Folder("/", "/mod", true, false), eu, 1), std::string());
+    ListingProvider other;
+    other.add("/mod", "bonkr.bin", false);     // "kr" inside a word
+    other.add("/mod", "unknown_US.bin", false);  // no region of it on the disc
+    EXPECT_EQ(SkippedRegions(Folder("/", "/mod", true, false), other, 0), std::string());
+    // A folder that would create its files skips nothing.
+    EXPECT_EQ(SkippedRegions(Folder("/", "/mod", true, true), us, 1), std::string());
+
+    EXPECT_EQ(riftwii::region_of_game_id("SUPE01"), 'E');
+    EXPECT_EQ(riftwii::region_of_game_id("SUPP01"), 'P');
+    EXPECT_EQ(riftwii::region_of_game_id("RMCD01"), 'P');
+    EXPECT_EQ(riftwii::region_of_game_id("SUPJ01"), 'J');
+    EXPECT_EQ(riftwii::region_of_game_id("RMCK01"), 'K');
+    EXPECT_EQ(riftwii::region_of_game_id("SUP"), '\0');
+}
+
 static void test_too_many_files() {
     riftwii::Fst fst = Disc();
     ListingProvider big;
@@ -574,6 +645,7 @@ int main() {
     test_mac_metadata();
     test_invalid_names();
     test_empty_plan_message();
+    test_other_region();
     test_too_many_files();
     if (g_failures == 0) {
         std::cout << "ALL EXPAND TESTS PASSED" << std::endl;

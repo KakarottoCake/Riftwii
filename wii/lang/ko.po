@@ -3780,6 +3780,12 @@ msgstr "{1}의 모드 폴더는 {2} 그 자체여야 합니다."
 msgid "Required file: {1}"
 msgstr "필요한 파일: {1}"
 
+msgid "This mod is for {1}. Your game is {2}."
+msgstr "이 모드는 {1}용입니다. 사용 중인 게임은 {2}입니다."
+
+msgid "Use the mod's files for {1} instead. If it has none, it doesn't work with your game."
+msgstr "대신 모드의 {1}용 파일을 사용하세요. 없으면 사용 중인 게임에서 작동하지 않습니다."
+
 msgid "{1} is one folder too deep. Move its contents into {2}."
 msgstr "{1} 폴더가 한 단계 더 깊습니다. {1}의 내용을 {2}로 옮기세요."
 

@@ -456,6 +456,36 @@ static void apply_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, 
     }
 }
 
+// A region the way mod downloads name their folders, with the country.
+static std::string region_label(char region) {
+    switch (region) {
+    case 'E': return std::string("NTSC-U (") + tr("USA") + ")";
+    case 'P': return std::string("PAL (") + tr("Europe") + ")";
+    case 'J': return std::string("NTSC-J (") + tr("Japan") + ")";
+    case 'K': return std::string("NTSC-K (") + tr("Korea") + ")";
+    case 'W': return std::string("NTSC-J (") + tr("Taiwan") + ")";
+    default: return std::string();
+    }
+}
+
+// For a pack that changed nothing: what to say when its files are another
+// region's (a tester put a Wii Party mod's NTSC folder on the card of a PAL
+// game, and "check the external folders" didn't tell them). Empty when the
+// skipped files don't show that.
+static std::string wrong_region_message(const std::string& game_id, const std::string& skipped_regions) {
+    const char own = region_of_game_id(game_id);
+    const std::string game = region_label(own);
+    if (game.empty()) return std::string();
+    std::string mod;
+    for (char region : skipped_regions) {
+        if (region == own) return std::string();
+        mod += (mod.empty() ? "" : ", ") + region_label(region);
+    }
+    if (mod.empty()) return std::string();
+    return tr("This mod is for {1}. Your game is {2}.", {mod, game}) + "\n" +
+           tr("Use the mod's files for {1} instead. If it has none, it doesn't work with your game.", {game});
+}
+
 static bool gather_package(const PackageSelection& selection, const DiscProbe& probe, const Fst& fst,
                            WiiProvider& provider, std::vector<FilePatch>& files, std::vector<ShiftPatch>& shifts,
                            CompiledMod& mod, std::size_t& memory_bytes, std::string& error) {
@@ -558,7 +588,8 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     const std::size_t expand_notes_from = mod.notes.size();
     std::vector<FilePatch> expanded;
     std::vector<std::string> missing_folders;
-    if (!expand_plan(plan, fst, provider, expanded, mod.notes, error, &missing_folders)) return false;
+    std::string skipped_regions;
+    if (!expand_plan(plan, fst, provider, expanded, mod.notes, error, &missing_folders, &skipped_regions)) return false;
     // A whole folder gone is named in the missing-files question too, not
     // only the single files: a copy that stopped part way (a tester's
     // Super Mario Gravity had only its ASM folder) otherwise looked like
@@ -753,6 +784,12 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         }
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
+        const std::string wrong_region = wrong_region_message(probe.header.game_id, skipped_regions);
+        if (!wrong_region.empty()) {
+            // The player gets the plain words, the log keeps the details.
+            logf("Mods: %s\n", error.c_str());
+            error = xml_sd_path.substr(xml_sd_path.find_last_of('/') + 1) + ":\n" + wrong_region;
+        }
         return false;
     }
     return true;
