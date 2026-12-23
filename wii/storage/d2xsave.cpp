@@ -146,10 +146,10 @@ NandList list_nand_strict(const std::string& path, std::vector<std::string>& nam
 
 // The Wii's save folder into the card's, its subfolders too.
 // With `strict`, only a folder that isn't there is no save; any other refusal
-// fails the copy. `names_clash`: it failed for two names the card can't keep
-// apart, which no other way of copying gets around.
+// fails the copy. `card_failed`: the SD card (or USB drive) was the reason, so
+// another way of reading the Wii's save would fail as well.
 bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& files, bool permissions_open,
-                    std::string& why, bool strict, bool& names_clash) {
+                    std::string& why, bool strict, bool& card_failed) {
     std::vector<std::string> names;
     std::uint32_t count = 0;
     std::int32_t code = 0;
@@ -170,6 +170,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
     }
     if (!make_dirs(sd)) {
         why = "cannot create " + sd;
+        card_failed = true;
         return false;
     }
     for (const std::string& n : names) {
@@ -180,18 +181,19 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         struct stat other = {};
         if (stat(to.c_str(), &other) == 0) {
             why = "the save has two names that an SD card can't keep apart, one of them " + n;
-            names_clash = true;
+            card_failed = true;
             return false;
         }
         if (errno != ENOENT && errno != ENOTDIR) {
             why = to + " could not be read on the SD card";
+            card_failed = true;
             return false;
         }
         std::vector<std::string> inner;
         std::uint32_t inner_count = 0;
         const NandList inner_listed = list_nand(from, inner, inner_count);
         if (inner_listed == NandList::Ok) {
-            if (!copy_nand_tree(from, to, files, permissions_open, why, strict, names_clash)) return false;
+            if (!copy_nand_tree(from, to, files, permissions_open, why, strict, card_failed)) return false;
             continue;
         }
         if (inner_listed == NandList::NoRoom) {
@@ -207,6 +209,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         if (!read_nand_file(from, bytes, permissions_open, why)) return false;
         if (!write_file(to, bytes.data(), bytes.size())) {
             why = "cannot write " + to;
+            card_failed = true;
             return false;
         }
         ++files;
@@ -282,7 +285,7 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
     return true;
 }
 
-bool set_aside_cut_copy(const std::string& data_dir, std::string& error) {
+bool set_aside_cut_copy(const std::string& data_dir, std::string& error, std::string* moved_to) {
     // Never over a folder that is there: it could be the player's own.
     std::string aside = data_dir + ".partial";
     struct stat taken = {};
@@ -293,6 +296,57 @@ bool set_aside_cut_copy(const std::string& data_dir, std::string& error) {
         return false;
     }
     logf("Saves: an unfinished copy of the Wii's save was set aside in %s\n", aside.c_str());
+    if (moved_to != nullptr) *moved_to = aside;
+    return true;
+}
+
+bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut_short, bool& must_stop,
+                   std::string& error) {
+    must_stop = false;
+    if (NandOpen() < 0) {
+        error = "the Wii's save could not be read (ISFS)";
+        return false;
+    }
+    const std::string marker = data_dir + "/riftwii.cln";
+    must_stop = true;
+    if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
+    if (!make_dirs(data_dir)) {
+        error = "cannot create the save folder " + data_dir;
+        return false;
+    }
+    if (!write_file(marker, nullptr, 0)) {
+        rmdir(data_dir.c_str());
+        error = "cannot create the clone marker " + marker;
+        return false;
+    }
+    const std::string nand = "/title/" + hex8(static_cast<std::uint32_t>(title_id >> 32)) + "/" +
+                             hex8(static_cast<std::uint32_t>(title_id)) + "/data";
+    unsigned files = 0;
+    bool card_failed = false;
+    std::string why;
+    NandPermissionSession permissions("Save copy");
+    if (!copy_nand_tree(nand, data_dir, files, permissions.IsOpen(), why, cut_short, card_failed)) {
+        error = "the Wii's save could not be copied: " + why;
+        // The card's fault: the folder stays, with its marker, and the next
+        // launch starts the copy again.
+        if (card_failed) return false;
+        // The Wii's memory didn't give the save here. The game itself may
+        // read it, so RiftWii's own save code gets its turn: for a first
+        // copy in a folder of its own, again with none of this one in it.
+        if (!cut_short) {
+            std::string aside;
+            if (!set_aside_cut_copy(data_dir, error, &aside)) return false;
+            remove_save_tree(aside);
+        }
+        must_stop = false;
+        return false;
+    }
+    if (unlink(marker.c_str()) != 0) {
+        error = "cannot remove the clone marker " + marker;
+        return false;
+    }
+    must_stop = false;
+    logf("Saves: the Wii's save copied in (%u file(s) from %s)\n", files, nand.c_str());
     return true;
 }
 
@@ -344,9 +398,6 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
     errno = 0;
     const bool marker_there = stat(marker.c_str(), &marked) == 0;
     const bool cut_short = marker_there && !S_ISDIR(marked.st_mode);
-    // Until it is whole, nothing may start on it: RiftWii's own save code
-    // would take the marker away even when its copy fails too.
-    must_stop = cut_short;
     if (!marker_there && errno != ENOENT && errno != ENOTDIR) {
         error = "the save folder " + data + " couldn't be read";
         return false;
@@ -374,58 +425,14 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
         return false;
     }
     // "SD, from Wii save" and "SD, emulated NAND": the Wii's save, once,
-    // into a folder that had none. A copy that fails leaves no half save
-    // behind, or one with its marker.
-    bool marked_here = false;
-    if (clone && !had_save) {
-        if (cut_short || save_folder_empty(data)) {
-            if (NandOpen() < 0) {
-                error = "the Wii's save could not be read (ISFS)";
-                return false;
-            }
-            const std::string nand = "/title/" + hex8(static_cast<std::uint32_t>(game.title_id >> 32)) + "/" +
-                                     hex8(static_cast<std::uint32_t>(game.title_id)) + "/data";
-            unsigned files = 0;
-            std::string why;
-            NandPermissionSession permissions("Save copy");
-            // A new try at a copy cut short starts from the beginning. Every
-            // copy is marked until its last file is written.
-            if (cut_short && !set_aside_cut_copy(data, error)) return false;
-            if (!make_dirs(data)) {
-                error = "cannot create the save folder " + data;
-                return false;
-            }
-            if (!write_file(marker, nullptr, 0)) {
-                rmdir(data.c_str());
-                error = "cannot create the clone marker " + marker;
-                return false;
-            }
-            bool names_clash = false;
-            const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why, cut_short, names_clash);
-            if (!copied) {
-                error = "the Wii's save could not be copied: " + why;
-                // With its marker a copy cut short is made again next time.
-                if (cut_short) return false;
-                // Otherwise the whole folder goes (an empty one would pass for
-                // a save), and RiftWii's own save code makes its copy in the
-                // game; two names that clash would clash there too.
-                must_stop = names_clash;
-                if (!remove_save_tree(data)) {
-                    write_file(marker, nullptr, 0);  // it may have gone before the rest
-                    must_stop = true;
-                }
-                return false;
-            }
-            marked_here = true;
-            logf("Saves: the Wii's save copied in (%u file(s) from %s)\n", files, nand.c_str());
-        }
-    }
-    if ((cut_short || marked_here) && unlink(marker.c_str()) != 0) {
+    // into a folder that had none.
+    if (clone && !had_save && (cut_short || save_folder_empty(data)) &&
+        !copy_wii_save(game.title_id, data, cut_short, must_stop, error)) return false;
+    // Played on as it is: a copy made later may not take its place.
+    if (!clone && cut_short && unlink(marker.c_str()) != 0) {
         error = "cannot remove the clone marker " + marker;
-        must_stop = true;
         return false;
     }
-    must_stop = false;
     // Made here, by libfat: d2x would otherwise make it while libfat still
     // has the card mounted (two FAT drivers allocating on one card).
     if (!make_dirs(data)) {
