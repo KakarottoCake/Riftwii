@@ -550,6 +550,10 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         if (r.length != 0 && overlap(part.address, part.address + part.length, kDolSwitchStub, kDolSwitchStubEnd))
             dol_switch_taken = true;
     }
+    if (game_zeroed.length != 0 && overlap(game_zeroed.address, game_zeroed.address + game_zeroed.length,
+                                           kDolSwitchStub, kDolSwitchStubEnd)) {
+        dol_switch_taken = true;
+    }
     const CodeHandler chosen = choose_code_handler(low_veneers, mod_code);
     if (debugger_handler) *debugger_handler = chosen.debugger;
     std::uint32_t handler_address = kCodeHandlerAddress;
@@ -6288,7 +6292,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
         extras.add_ranges(keep_out, false);
         bool debugger_handler = false;
         if (!install_cheats(loaded, {}, keep_out, why, return_plan.code_list_end, g_extras.code_list_start != 0,
-                            &debugger_handler)) {
+                            &debugger_handler, MemoryRegion{dol.bss_address, dol.bss_size})) {
             logf("Codes are off: %s\n", why.c_str());
         } else {
             codes_first = codes_run_first(debugger_handler, false);
