@@ -580,6 +580,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `menu_font_chars.py` | Checks Japanese coverage of `wii/font/menu.ttf` (also run by `lang_source.py`) |
 | `make_sjis_table.py` | The Shift-JIS table for Japanese memory cards' text (`src/fs/sjis_table.inc`) |
 | `make_channel.py`, `make_channel_art.py`, `preview_channel.py` | The Wii Menu channel's WAD and art |
+| `make_brand_art.py` | RiftWii's logo at large sizes: the README's banner, the picture links show, the logo alone (`docs/images/brand/`) |
 | `rtreloc.py` | Relocations for the RVZ runtime blob |
 | `make_plugin.py` | Plugin files: built from the two links (header, image, relocations, SHA-256), checked against the DOL's build stamp, varied for refusal tests |
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
