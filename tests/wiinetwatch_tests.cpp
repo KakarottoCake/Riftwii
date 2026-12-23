@@ -462,10 +462,11 @@ void test_star_room_watcher() {
 
 }  // namespace
 
-// Four players turning their Motion Plus all the time, a watcher some updates
-// away and lost packets: a packet holds only three updates, and the watcher
-// must still keep up.
-void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
+// Four players moving all the time, a watcher some updates away and lost
+// packets: a packet holds 17 updates, or only three with Motion Plus, and the
+// watcher must still keep up.
+void test_watcher_keeps_up(bool with_motion, uint32_t way, uint32_t lose_every, uint32_t lose_in_a_row = 1) {
+    constexpr uint32_t kDelay = 16; // the host has its inputs this many updates ahead
     static wnet_motion host_ring[WNET_RING_FRAMES * WNET_MAX_SEATS], watch_ring[WNET_RING_FRAMES * WNET_MAX_SEATS];
     static wnet_motion local[WNET_MAX_SEATS];
     std::memset(host_ring, 0, sizeof(host_ring));
@@ -474,13 +475,15 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
     assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 4, 0));
     assert(wnet_seat_map_init(&watch_map, WNET_ROLE_WATCH, 4, 0, 0));
     wnet_sync host{}, watch{};
-    wnet_sync_init(&host, &host_map, 4, 7, WNET_FLAG_LOW_BW);
-    wnet_sync_init(&watch, &watch_map, 4, 7, WNET_FLAG_LOW_BW);
-    host.motion = host_ring;
-    host.motion_local = local;
-    watch.motion = watch_ring;
+    wnet_sync_init(&host, &host_map, kDelay, 7, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&watch, &watch_map, kDelay, 7, WNET_FLAG_LOW_BW);
+    if (with_motion) {
+        host.motion = host_ring;
+        host.motion_local = local;
+        watch.motion = watch_ring;
+    }
     wnet_watch_peer peer{};
-    wnet_watch_peer_init(&peer, 0x7F000001u, 53802u, 4u);
+    wnet_watch_peer_init(&peer, 0x7F000001u, 53802u, kDelay);
 
     struct Mail {
         size_t bytes = 0;
@@ -490,19 +493,22 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
     for (uint32_t i = 0; i < 1024; ++i) to_watcher[i].bytes = to_host[i].bytes = 0;
     const uint32_t tpf = 1012500u;
     uint32_t sent = 0, last_ack = 0, behind = 0;
-    for (uint32_t f = 4; f < 1000; ++f) {
+    for (uint32_t f = 0; f < 1000; ++f) {
         wnet_seat_input in[WNET_MAX_SEATS]{};
         for (uint32_t seat = 0; seat < 4; ++seat) {
-            in[seat].dev_type = 5;
+            in[seat].dev_type = with_motion ? 5 : WNET_DEV_CORE;
+            in[seat].dpd_valid = 1;
+            in[seat].pos_x = static_cast<int16_t>(f * 3 % 400 + seat);
+            in[seat].pos_y = static_cast<int16_t>(f * 5 % 300 + seat);
             in[seat].acc_x = static_cast<int8_t>(f * 7 + seat);
             in[seat].acc_y = static_cast<int8_t>(f * 5 + seat);
-            in[seat].moving = 1;
+            in[seat].moving = with_motion;
             for (int8_t& axis : in[seat].older) axis = static_cast<int8_t>(f * 3 + seat);
             for (uint32_t v = 0; v < WNET_MOTION_VALUES; ++v)
                 local[seat].value[v] = static_cast<int16_t>(f * 31 + seat * 101 + v * 17);
         }
-        assert(wnet_sync_record_local(&host, f, in, 0));
-        const uint32_t now = f * tpf;
+        assert(wnet_sync_record_local(&host, f + kDelay, in, 0));
+        const uint32_t now = (f + 1) * tpf;
         wnet_rx_info rx{};
         uint32_t frame = 0;
         if (to_host[f].bytes && wnet_decode_watch_ack(to_host[f].data, to_host[f].bytes, &frame, nullptr) &&
@@ -514,7 +520,7 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
             Mail& mail = to_watcher[f + way];
             mail.bytes = wnet_encode_watch_packet(&host, &peer, f, mail.data, sizeof(mail.data), nullptr, 0);
             if (mail.bytes) peer.last_tx_tb = now;
-            if (mail.bytes && lose_every && ++sent % lose_every == 0) mail.bytes = 0;
+            if (mail.bytes && lose_every && ++sent % lose_every < lose_in_a_row) mail.bytes = 0;
         }
         assert(!peer.dropped);
         if (to_watcher[f].bytes) wnet_decode_watch_packet(&watch, to_watcher[f].data, to_watcher[f].bytes, &rx);
@@ -525,8 +531,10 @@ void test_watcher_keeps_up_with_motion(uint32_t way, uint32_t lose_every) {
         }
         if (f > 100 && f - watch.remote_recv_frame > behind) behind = f - watch.remote_recv_frame;
     }
-    std::printf("watcher %u updates away, every %uth packet lost: at most %u updates behind\n", way, lose_every, behind);
+    std::printf("%s: watcher %u updates away, %u of every %u packets lost: at most %u updates behind\n",
+                with_motion ? "Motion Plus" : "Wii Remotes", way, lose_every ? lose_in_a_row : 0, lose_every, behind);
     assert(behind < 60);
+    if (!with_motion) return;
     for (uint32_t f = watch.remote_recv_frame - 8; f <= watch.remote_recv_frame; ++f)
         for (uint32_t seat = 0; seat < 4; ++seat)
             assert(std::memcmp(&wnet_motion_row(&host, f)[seat].value, &wnet_motion_row(&watch, f)[seat].value,
@@ -540,11 +548,15 @@ int main() {
     test_watcher_allowlist_timeout_and_port_map();
     test_star_room_watcher();
     test_host_alone_with_watcher();
-    test_watcher_keeps_up_with_motion(1, 0);
-    test_watcher_keeps_up_with_motion(6, 0);
-    test_watcher_keeps_up_with_motion(6, 40);
-    test_watcher_keeps_up_with_motion(10, 0);
-    test_watcher_keeps_up_with_motion(10, 100);
+    for (const bool motion : {true, false}) {
+        test_watcher_keeps_up(motion, 1, 0);
+        test_watcher_keeps_up(motion, 6, 0);
+        test_watcher_keeps_up(motion, 6, 40);
+        test_watcher_keeps_up(motion, 10, 0);
+        test_watcher_keeps_up(motion, 10, 100);
+        test_watcher_keeps_up(motion, 10, 150, 3);
+        test_watcher_keeps_up(motion, 10, 150, 6);
+    }
     std::printf("wiinetwatch_tests: all checks passed\n");
     return 0;
 }

@@ -412,12 +412,11 @@ static int wnet_main_asleep(const struct rt_wnet_state* st) {
 
 /* Give one finished read back to the game (interrupts off). */
 static void wnet_hand_over(struct rt_wnet_state* st, struct rt_wnet_di_slot* ds) {
-    const int32_t res = ds->result;
-    const uint32_t cb = ds->cb;
-    const uint32_t arg = ds->arg;
-    ds->state = 0u;
+    /* Read before the slot is free: the callback can start the next read. */
+    const wnet_di_cb_fn cb = (wnet_di_cb_fn)(uintptr_t)ds->cb;
     ++st->reads_released;
-    if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, arg);
+    ds->state = 0u;
+    cb(ds->result, ds->arg); /* only a request with a callback gets a slot */
 }
 
 /* Hand back, oldest first, the reads every console has finished (the count
@@ -741,12 +740,11 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
         size_t n;
         if (!w->active || w->dropped) continue;
         if (!stop_flag) {
-            if ((w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) || w->last_rx_tb == 0u) {
+            /* One that no longer answers is dropped when what it needs next
+             * leaves the history, after a second of play
+             * (wnet_encode_watch_packet). */
+            if ((w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) || w->last_rx_tb == 0u)
                 w->last_rx_tb = now_tb;
-            } else if ((uint32_t)(now_tb - w->last_rx_tb) > (4u * WNET_TICKS_PER_SEC)) {
-                w->dropped = 1u;
-                continue;
-            }
             if (!wnet_watch_should_send(&st->sync, w, agreed_frame, now_tb, c->ticks_per_frame)) continue;
         }
         send = wnet_next_send(st);
@@ -1525,12 +1523,19 @@ int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result
  * copies whole files from the disc to a temporary one in the Wii's memory,
  * a piece read and a piece written in turn, and reads them back from there.
  * How long the memory takes differs from console to console, so its opens,
- * closes, reads and writes (1 to 5) go back to the game as disc reads do. */
+ * closes, reads and writes (1 to 5) go back to the game as disc reads do.
+ * Not those RiftWii's own runtime makes for one call of the game: it copies
+ * a save to the SD card that way when the game puts it in place. Held back,
+ * they kept that call from ending while netplay waited for it. The runtime
+ * is above all of the game's program, and so above its small data (r13).
+ * A call that waits for its answer has no callback, and passes too. */
 int32_t wnet_on_ipc(struct rt_wnet_context* c, uint32_t* request, uint32_t callback) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t slot = RT_WNET_DI_SLOTS;
-    if (st != 0 && !st->stopped && (c->flags & RT_WNET_FLAG_DI_HOLD) != 0u && request != 0 && callback != 0u &&
-        request[0] - 1u < 5u && (!st->gate_started || st->initialized)) {
+    uint32_t game_data;
+    __asm__("mr %0, 13" : "=r"(game_data));
+    if (st != 0 && !st->stopped && (c->flags & RT_WNET_FLAG_DI_HOLD) != 0u && request != 0 &&
+        request[0] - 1u < 5u && request[8] - 1u < game_data && (!st->gate_started || st->initialized)) {
         /* A disc read asked for just before counts first (WNET_DI_COMMAND). */
         if ((wnet_msr() & RT_WNET_MSR_EE) != 0u) wnet_wait_early_reads(c, st);
         if (!st->stopped) slot = wnet_take_di_slot(st, request[8], request[9], st->gate_started ? 1u : WNET_DI_EARLY);
@@ -1547,12 +1552,11 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     struct rt_wnet_state* st = wnet_st(c);
     struct rt_wnet_di_slot* ds = (struct rt_wnet_di_slot*)arg;
-    if (st == 0 || ds == 0) return;
+    if (st == 0) return;
     if (ds->state >= WNET_DI_EARLY) {
-        const uint32_t cb = ds->cb;
-        const uint32_t cb_arg = ds->arg;
+        const wnet_di_cb_fn cb = (wnet_di_cb_fn)(uintptr_t)ds->cb;
         ds->state = 0u;
-        if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(result, cb_arg);
+        cb(result, ds->arg);
         return;
     }
     ds->result = result;

@@ -1415,7 +1415,7 @@ static void gc_bbanet_on_tx_alarm(struct gc_rt_context* ctx);
 #endif
 
 
-static void gc_deliver(struct gc_rt_context* ctx) {
+void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
 #if GC_NETPLAY

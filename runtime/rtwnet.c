@@ -1392,9 +1392,13 @@ int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w,
                            uint32_t now_tb, uint32_t ticks_per_frame) {
     if (s == 0 || w == 0 || !w->active || w->dropped || agreed_frame == WNET_NO_FRAME) return 0;
     if (w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) return 0;
-    /* No newer answer for 20 updates, longer than one takes: too much got
-     * lost, or this is the start. Once more from there (wnet_encode_watch_packet). */
-    if ((uint32_t)(now_tb - w->last_rx_tb) >= 20u * ticks_per_frame) w->last_sent_frame = w->ack_frame;
+    /* A watcher answers every 4 updates. Nothing newer for 8: too much got
+     * lost, or this is the start. Once more from there
+     * (wnet_encode_watch_packet), and time for that answer to come. */
+    if ((int32_t)(now_tb - w->last_rx_tb) >= (int32_t)(8u * ticks_per_frame)) {
+        w->last_sent_frame = w->ack_frame;
+        w->last_rx_tb = now_tb + 16u * ticks_per_frame;
+    }
     return w->last_tx_tb == 0u || (uint32_t)(now_tb - w->last_tx_tb) >= wnet_watch_interval(s, ticks_per_frame);
 }
 
@@ -1410,12 +1414,14 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
 
     base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
     /* On from what was sent last, not to repeat it until the answer is back
-     * from far away. Once the watcher has caught up, the newest three: each
-     * then goes out three times, and a lost packet does no harm. */
-    if (s->motion != 0) {
+     * from far away. Once the watcher has caught up, as many of the newest
+     * as fit: each then goes out three times, and a lost packet does no
+     * harm. */
+    {
+        const uint32_t newest = agreed_frame - (s->motion != 0 ? 2u : 11u);
         uint32_t next = w->last_sent_frame + 1u;
-        if (next + 2u > agreed_frame) next = agreed_frame - 2u;
-        if (next > base && agreed_frame >= 2u) base = next;
+        if ((int32_t)(newest - next) < 0) next = newest;
+        if ((int32_t)(next - base) > 0) base = next;
     }
     /* A departing host may be waiting for a frame that never arrived.
      * Send a header-only stop rather than trying to encode missing input. */

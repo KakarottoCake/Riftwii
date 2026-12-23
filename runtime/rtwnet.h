@@ -429,7 +429,7 @@ struct wnet_watch_peer {
     uint32_t ack_frame;       /* highest contiguous frame confirmed by watcher */
     uint32_t last_sent_frame; /* highest agreed frame sent to watcher */
     uint32_t last_tx_tb;      /* timebase ticks when host last sent to watcher */
-    uint32_t last_rx_tb;      /* timebase ticks when ack_frame last moved on */
+    uint32_t last_rx_tb;      /* timebase ticks when ack_frame last moved on, or later (wnet_watch_should_send) */
 };
 
 int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_PEERS], uint32_t count);

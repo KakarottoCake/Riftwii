@@ -281,8 +281,11 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
 }
 
 bool set_aside_cut_copy(const std::string& data_dir, std::string& error) {
-    const std::string aside = data_dir + ".partial";
-    remove_tree(aside);
+    // Never over a folder that is there: it could be the player's own.
+    std::string aside = data_dir + ".partial";
+    struct stat taken = {};
+    for (unsigned number = 2; number < 100 && stat(aside.c_str(), &taken) == 0; ++number)
+        aside = data_dir + ".partial" + std::to_string(number);
     if (std::rename(data_dir.c_str(), aside.c_str()) != 0) {
         error = "the unfinished copy of the Wii's save in " + data_dir + " could not be set aside";
         return false;
