@@ -763,7 +763,7 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
     size_t n;
     struct wnet_send* const send = wnet_next_send(st);
     if (!send || st->sync.remote_recv_frame == WNET_NO_FRAME) return;
-    if ((uint32_t)(now_tb - st->watch_last_ack_tb) < (c->ticks_per_frame * 4u)) return;
+    if ((uint32_t)(now_tb - st->watch_last_ack_tb) < wnet_watch_interval(&st->sync, c->ticks_per_frame)) return;
     n = wnet_encode_watch_ack(&st->sync, (uint16_t)c->local_port, send->buf, sizeof(send->buf));
     if (n > 0u) {
         /* Do not acknowledge past a checkpoint still needed for replay. */
@@ -888,19 +888,18 @@ static int wnet_threads_have_work(struct rt_wnet_state* st, int give_up) {
 
 typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
 
-/* Wait for the requests in one of `states` (a bit each) to end, or until
- * `count` reads have ended in all. The game can read its controllers with
+/* Wait for the requests in one of `states` (a bit each) to end; with none,
+ * until `count` reads have ended in all. The game can read its controllers with
  * interrupts off, and requests end in one. */
 static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c, struct rt_wnet_state* st,
                                                        uint32_t states, uint32_t count) {
     const uint32_t start = wnet_tb();
     const uint32_t msr = wnet_msr();
     uint32_t last_tx = start;
-    if (wnet_reads_out(st->di_slots, states) == 0u) return;
-    wnet_irq_restore(RT_WNET_MSR_EE);
-    while (!st->stopped && wnet_reads_out(st->di_slots, states) != 0u &&
-           (st->local_reads_completed & WNET_READS_MASK) < count) {
+    while (!st->stopped && (wnet_reads_out(st->di_slots, states) != 0u ||
+                            (st->local_reads_completed & WNET_READS_MASK) < count)) {
         const uint32_t now = wnet_tb();
+        wnet_irq_restore(RT_WNET_MSR_EE);
         /* A disc that gives trouble. The others have their read by now, so
          * the games are no longer the same: end netplay, as for a console
          * that no longer answers. */
@@ -933,11 +932,10 @@ static int wnet_on_game_thread(const struct rt_wnet_state* st) {
 void wnet_on_force_load(struct rt_wnet_context* c) {
     struct rt_wnet_state* st = wnet_st(c);
     if ((c->flags & RT_WNET_FLAG_DI_HOLD) == 0u) return;
-    wnet_wait_early_reads(c, st);
-    if (!st->gate_started) return;
+    /* Before the first update there is no network to keep up meanwhile. */
     st->wnet_thread = st->main_thread;
-    st->in_wnet = 1u;
-    wnet_wait_states(c, st, 1u << 1, 0xFFFFFFFFu);
+    st->in_wnet = st->gate_started;
+    wnet_wait_states(c, st, (1u << 1) | (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0u);
     st->in_wnet = 0u;
     wnet_release_di_reads(st, 0xFFFFFFFFu);
 }
@@ -954,7 +952,7 @@ static void wnet_finish_small_reads(struct rt_wnet_context* c, struct rt_wnet_st
     wnet_wait_early_reads(c, st);
     begun = wnet_reads_out(st->di_slots, (1u << 1) | (1u << 2));
     if (!wnet_long_load(&st->loading, begun)) return;
-    wnet_wait_states(c, st, 1u << 1, 0xFFFFFFFFu);
+    wnet_wait_states(c, st, 1u << 1, 0u);
     if (!st->stopped) wnet_release_di_reads(st, st->reads_released + begun);
 }
 
@@ -1176,7 +1174,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
                  * loader thread, which has to end a load before it counts. */
                 if (is_watch) {
                     wnet_settle_threads(c, st);
-                    wnet_wait_states(c, st, 1u << 1, min_reads);
+                    wnet_wait_states(c, st, 0u, min_reads);
                 }
                 wnet_release_di_reads(st, min_reads);
                 if (st->small_reads) wnet_finish_small_reads(c, st);
@@ -1594,7 +1592,7 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
  * 5 seconds the disc gives trouble and the consoles no longer are, which
  * ends netplay. */
 static void wnet_wait_early_reads(struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    wnet_wait_states(c, st, (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0xFFFFFFFFu);
+    wnet_wait_states(c, st, (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0u);
 }
 
 static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {

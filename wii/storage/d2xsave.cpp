@@ -143,11 +143,18 @@ NandList list_nand_strict(const std::string& path, std::vector<std::string>& nam
 }
 
 // The Wii's save folder into the card's, its subfolders too.
+// With `strict`, only a folder that isn't there is no save; any other refusal
+// fails the copy.
 bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& files, bool permissions_open,
-                    std::string& why) {
+                    std::string& why, bool strict = false) {
     std::vector<std::string> names;
     std::uint32_t count = 0;
-    const NandList listed = list_nand(nand, names, count);
+    std::int32_t code = 0;
+    const NandList listed = strict ? list_nand_strict(nand, names, count, code) : list_nand(nand, names, count);
+    if (listed == NandList::Failed) {
+        why = nand + " could not be listed (ISFS " + std::to_string(code) + ")";
+        return false;
+    }
     if (listed == NandList::NotThere) return true;  // no save on the Wii: a new one starts
     if (listed == NandList::NoRoom) {
         why = "no room to list " + nand;
@@ -273,6 +280,17 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
     return true;
 }
 
+bool set_aside_cut_copy(const std::string& data_dir, std::string& error) {
+    const std::string aside = data_dir + ".partial";
+    remove_tree(aside);
+    if (std::rename(data_dir.c_str(), aside.c_str()) != 0) {
+        error = "the unfinished copy of the Wii's save in " + data_dir + " could not be set aside";
+        return false;
+    }
+    logf("Saves: an unfinished copy of the Wii's save was set aside in %s\n", aside.c_str());
+    return true;
+}
+
 bool save_folder_empty(const std::string& data_dir, bool* unread) {
     errno = 0;
     DIR* d = opendir(data_dir.c_str());
@@ -353,18 +371,14 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
             unsigned files = 0;
             std::string why;
             NandPermissionSession permissions("Save copy");
-            if (cut_short) {
-                // Half of a save is there: a Wii save that only can't be read
-                // now must not pass for none.
-                std::vector<std::string> names;
-                std::uint32_t count = 0;
-                std::int32_t code = 0;
-                if (list_nand_strict(nand, names, count, code) == NandList::Failed) {
-                    error = "the Wii's save could not be listed (ISFS " + std::to_string(code) + ")";
-                    return false;
-                }
+            // A new try at a copy cut short: from the start, in a marked folder.
+            if (cut_short && (!set_aside_cut_copy(data, error) || !make_dirs(data))) return false;
+            if (cut_short && !write_file(marker, nullptr, 0)) {
+                rmdir(data.c_str());
+                error = "cannot create the clone marker " + marker;
+                return false;
             }
-            const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why);
+            const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why, cut_short);
             if (!copied) {
                 // With its marker a copy cut short is made again next time.
                 if (!cut_short) {

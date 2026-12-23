@@ -36,6 +36,11 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
 // but RiftWii's hidden clone marker.
 // `unread`, when given: the folder may be there but couldn't be read, so
 // "empty" isn't known.
+// A copy of the Wii's save in `data_dir` that was cut short (its clone marker
+// is there) moves to `data_dir`.partial, so the copy starts in a new folder:
+// files of the old try mustn't end up in a save that counts as whole.
+bool set_aside_cut_copy(const std::string& data_dir, std::string& error);
+
 bool save_folder_empty(const std::string& data_dir, bool* unread = nullptr);
 
 // Before the cIOS reload, under the menu's IOS: the emulated NAND's

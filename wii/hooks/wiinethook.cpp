@@ -2178,6 +2178,12 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         else
             wiinet_services->logf_fn("Wii netplay: disc read holding is off: no clock release hook could be installed.\n");
     }
+    if (hook.motion_needed && (policy & RT_WNET_FLAG_DI_HOLD) == 0u) {
+        why = "this game's loads can't be kept in step here, so it would be another game on every console";
+        ledger.hook_count = initial_hooks;
+        hook.active = false;
+        return false;
+    }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
     for (const Site& s : sites) {
         if (s.branch && s.replay == h.replay_info)

@@ -5912,6 +5912,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         // card, a pulled one) is made again at the next launch rather than
         // played on and sent as it stands.
         const std::string marker = data + "/riftwii.cln";
+        if (save_state.marked && !set_aside_cut_copy(data, error)) return false;
         if (!make_directories(data + "/.")) {
             error = "Netplay: the save folder " + data + " couldn't be made on the SD card.";
             return false;
@@ -5920,7 +5921,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
             std::fclose(f);
         } else {
             // Empty and unmarked it would be taken for a save next time.
-            if (!save_state.existed) rmdir(data.c_str());
+            if (!save_state.existed || save_state.marked) rmdir(data.c_str());
             error = "Netplay: the save folder " + data + " couldn't be written to.";
             return false;
         }
