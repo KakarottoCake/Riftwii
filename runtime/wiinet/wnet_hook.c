@@ -228,7 +228,6 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
 static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len) {
     struct wnet_rx_info rx;
     uint32_t ack_frame;
-    uint16_t ack_port;
     const uint16_t port = (uint16_t)st->rx_from[0];
     const unsigned players = st->sync.peer_count;
     unsigned index;
@@ -247,13 +246,15 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
     if (index >= players) {
         /* The verified link identifies the watcher even if IOS omitted the port. */
         struct wnet_watch_peer* watcher = &st->watchers[index - players];
-        if (!wnet_decode_watch_ack(st->rx_buf, len, &ack_frame, &ack_port)) return;
+        if (!wnet_decode_watch_ack(st->rx_buf, len, &ack_frame, 0)) return;
         if (ack_frame <= st->cur_frame && (watcher->ack_frame == WNET_NO_FRAME || ack_frame > watcher->ack_frame)) {
             watcher->ack_frame = ack_frame;
             watcher->last_rx_tb = wnet_tb();
         }
         return;
     }
+    /* Players are never that far apart, so only a watcher's can be refused. */
+    if (!wnet_watch_has_room(wnet_be32(st->rx_buf + 8), st->rx_buf[15], st->cur_frame)) return;
     if (!wnet_decode_packet_peer(&st->sync, index, st->rx_buf, len, &rx)) return;
     st->sync.rx_bytes += NET_GAME_OVERHEAD;
     if (rx.stop_requested) {

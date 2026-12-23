@@ -305,11 +305,7 @@ struct wnet_ckpt {
 };
 
 struct wnet_rx_info {
-    uint32_t base_frame;
-    uint32_t end_frame;
-    uint32_t ack_frame;
     uint32_t remote_reads;
-    uint8_t flags;
     uint8_t ckpt_valid;
     uint8_t stop_requested;
     struct wnet_ckpt ckpt;
@@ -458,6 +454,14 @@ int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w,
                            uint32_t now_tb, uint32_t ticks_per_frame);
 size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
                                 uint8_t* out, size_t cap, const struct wnet_ckpt* ckpt, int stop_flag);
+/* Whether a watcher that is at `frame` can keep all `count` updates from
+ * `base` on (none in a packet that only says the host stopped):
+ * the ring holds 64, and a later one takes the place of an update the
+ * watcher (with a slow disc, say) hasn't played yet. Refused, it isn't
+ * acknowledged and the host sends it again. */
+static inline int wnet_watch_has_room(uint32_t base, uint32_t count, uint32_t frame) {
+    return count == 0u || (int32_t)(base + count - frame) <= (int32_t)WNET_RING_FRAMES;
+}
 int wnet_decode_watch_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info);
 size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* out, size_t cap);
 int wnet_decode_watch_ack(const uint8_t* in, size_t len, uint32_t* out_ack_frame, uint16_t* out_port);

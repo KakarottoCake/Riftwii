@@ -752,7 +752,7 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
 
 const struct wnet_frame_slot* wnet_sync_get_slot(const struct wnet_sync* s, uint32_t frame) {
     const struct wnet_frame_slot* sl;
-    if (s == 0 || frame == WNET_NO_FRAME) return 0;
+    if (frame == WNET_NO_FRAME) return 0;
     sl = &s->ring[frame & (WNET_RING_FRAMES - 1u)];
     return sl->frame == frame ? sl : 0;
 }
@@ -768,7 +768,7 @@ int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int 
     const struct wnet_frame_slot* cur;
     const struct wnet_frame_slot* prev;
     uint32_t i;
-    if (s == 0 || s->latest_local_frame == WNET_NO_FRAME) return 0;
+    if (s->latest_local_frame == WNET_NO_FRAME) return 0;
     if ((s->flags & WNET_FLAG_LOW_BW) == 0u || has_ckpt) return 1;
     if (s->last_sent_frame == WNET_NO_FRAME || target_frame <= s->delay) return 1;
     if (target_frame <= s->last_sent_frame) return 0;
@@ -1158,7 +1158,7 @@ size_t wnet_encode_packet_peer(struct wnet_sync* s, uint32_t peer_index, uint8_t
     uint32_t send_mask, base;
     size_t at;
     struct wnet_peer* peer;
-    if (s == 0 || out == 0 || cap < 16u || peer_index >= s->peer_count) return 0u;
+    if (cap < 16u || peer_index >= s->peer_count) return 0u;
     peer = &s->peers[peer_index];
     if (!peer->active) return 0u;
     send_mask = wnet_total_mask(s) & ~(uint32_t)peer->seat_mask;
@@ -1214,7 +1214,7 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
     uint32_t cur_reads = 0u;
     struct wnet_peer* peer;
 
-    if (s == 0 || in == 0 || len < 16u || info == 0 || peer_index >= s->peer_count) return 0;
+    if (len < 16u || peer_index >= s->peer_count) return 0;
     if (wnet_be32(in + 0u) != WNET_MAGIC_INPUT) return 0;
     pkt_flags = in[12];
     count = in[15];
@@ -1256,10 +1256,6 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
         }
     }
     info->stop_requested = (pkt_flags & WNET_PKT_STOP) ? 1u : 0u;
-    info->flags = pkt_flags;
-    info->ack_frame = ack_frame;
-    info->base_frame = base;
-    info->end_frame = count > 0u ? (base + count - 1u) : base;
 
     if (count == 0u) {
         if (!apply) return at == len;
@@ -1376,7 +1372,6 @@ int wnet_decode_packet_peer(struct wnet_sync* s, uint32_t peer_index, const uint
 
 void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay) {
     uint32_t seed;
-    if (w == 0) return;
     wnet_zero(w, sizeof(*w));
     if (delay > WNET_MAX_DELAY) delay = WNET_MAX_DELAY;
     seed = (delay > 0u) ? (delay - 1u) : WNET_NO_FRAME;
@@ -1390,7 +1385,7 @@ void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port,
 
 int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
                            uint32_t now_tb, uint32_t ticks_per_frame) {
-    if (s == 0 || w == 0 || !w->active || w->dropped || agreed_frame == WNET_NO_FRAME) return 0;
+    if (!w->active || w->dropped || agreed_frame == WNET_NO_FRAME) return 0;
     if (w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) return 0;
     /* A watcher answers every 4 updates. Nothing newer for 8: too much got
      * lost, or this is the start. Once more from there
@@ -1414,7 +1409,7 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
     uint32_t base;
     size_t at;
 
-    if (s == 0 || w == 0 || !w->active || w->dropped || out == 0 || cap < 16u || agreed_frame == WNET_NO_FRAME) {
+    if (!w->active || w->dropped || cap < 16u || agreed_frame == WNET_NO_FRAME) {
         return 0u;
     }
     if (s->map.total_players < 1u || s->map.total_players > WNET_MAX_SEATS) return 0u;
@@ -1448,14 +1443,14 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
 }
 
 int wnet_decode_watch_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info) {
-    if (s == 0 || in == 0 || len < 16u || info == 0) return 0;
+    if (len < 16u) return 0;
     if ((in[12] & WNET_PKT_WATCH_ACK) != 0u) return 0;
     if (in[13] != 0u || in[14] != s->map.total_players) return 0;
     return wnet_decode_packet(s, in, len, info);
 }
 
 size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* out, size_t cap) {
-    if (s == 0 || out == 0 || cap < 16u) return 0u;
+    if (cap < 16u) return 0u;
     wnet_put_be32(out + 0u, WNET_MAGIC_INPUT);
     wnet_put_be32(out + 4u, s->remote_recv_frame);
     wnet_put_be32(out + 8u, (uint32_t)local_port);
@@ -1467,7 +1462,7 @@ size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* 
 }
 
 int wnet_decode_watch_ack(const uint8_t* in, size_t len, uint32_t* out_ack_frame, uint16_t* out_port) {
-    if (in == 0 || len < 16u || out_ack_frame == 0) return 0;
+    if (len < 16u) return 0;
     if (wnet_be32(in + 0u) != WNET_MAGIC_INPUT) return 0;
     if ((in[12] & WNET_PKT_WATCH_ACK) == 0u || in[14] != 0u || in[15] != 0u) return 0;
     *out_ack_frame = wnet_be32(in + 4u);

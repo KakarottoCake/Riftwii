@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netsavepack.hpp"
 
+#include "boundeddir.hpp"
+
 #include <dirent.h>
 #include <fat.h>
 #include <sys/stat.h>
@@ -27,8 +29,6 @@ std::string join(const std::string& root, const std::string& path) {
     return path.empty() ? root : root + "/" + path;
 }
 
-constexpr std::uint32_t kMostEntriesInFolder = 8192;
-
 class SdSource : public NetSaveSource {
 public:
     explicit SdSource(std::string root) : root_(std::move(root)) {}
@@ -46,17 +46,10 @@ public:
             return false;
         }
         bool ok = true;
-        std::uint32_t looked_at = 0;
+        unsigned seen = 0;
         for (;;) {
-            // Hidden entries count too: on a damaged card a folder can lead
-            // back into itself and never end.
-            if (++looked_at > kMostEntriesInFolder) {
-                why = folder + " has too many entries, or the card is damaged";
-                ok = false;
-                break;
-            }
             errno = 0;
-            const dirent* e = readdir(d);
+            const dirent* e = next_save_entry(d, seen);
             if (e == nullptr) {
                 // The folder's end, or a read that failed partway: only the
                 // end is the whole list.
@@ -212,7 +205,8 @@ bool make_dirs(const std::string& path) {
 bool remove_tree(const std::string& path) {
     if (DIR* d = opendir(path.c_str())) {
         std::vector<std::string> names;
-        while (dirent* e = readdir(d)) {
+        unsigned seen = 0;
+        while (dirent* e = next_save_entry(d, seen)) {
             const std::string n = e->d_name;
             if (n != "." && n != ".." && !try_push_back(names, n)) break;
         }

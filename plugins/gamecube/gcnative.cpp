@@ -3616,6 +3616,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 const rwp_host& host = plugin::host();
                 bool id_missing = false;
                 if (!gc_card_flash_id(card_image, flash_id)) {
+                    id_missing = true;
                     logf("GameCube: %s has an invalid header and is left unchanged for the game to report as damaged\n",
                          path.c_str());
                 } else if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a) {

@@ -545,6 +545,45 @@ void test_watcher_keeps_up(bool with_motion, uint32_t way, uint32_t lose_every, 
                                sizeof(local[0].value)) == 0);
 }
 
+// The watcher's disc is slow: it stands still at one update while the players
+// go on. What it hasn't played yet must stay in its ring.
+void test_watcher_standing_still_keeps_its_updates() {
+    constexpr uint32_t kDelay = 4, kStopped = 20;
+    wnet_seat_map host_map{}, watch_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 2, 0));
+    assert(wnet_seat_map_init(&watch_map, WNET_ROLE_WATCH, 2, 0, 0));
+    wnet_sync host{}, watch{};
+    wnet_sync_init(&host, &host_map, kDelay, 7, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&watch, &watch_map, kDelay, 7, WNET_FLAG_LOW_BW);
+    wnet_watch_peer peer{};
+    wnet_watch_peer_init(&peer, 0x7F000001u, 53802u, kDelay);
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    uint32_t refused = 0;
+    for (uint32_t f = kDelay; f < kStopped + 120; ++f) {
+        wnet_seat_input in[WNET_MAX_SEATS]{};
+        for (uint32_t seat = 0; seat < 2; ++seat) {
+            in[seat].dev_type = WNET_DEV_CORE;
+            in[seat].hold = static_cast<uint16_t>(f);
+        }
+        assert(wnet_sync_record_local(&host, f, in, 0));
+        const size_t n = wnet_encode_watch_packet(&host, &peer, f, packet, sizeof(packet), nullptr, 0);
+        if (n == 0) continue;
+        if (!wnet_watch_has_room(wnet_be32(packet + 8), packet[15], f < kStopped ? f : kStopped)) {
+            ++refused;
+            continue;
+        }
+        wnet_rx_info rx{};
+        assert(wnet_decode_watch_packet(&watch, packet, n, &rx));
+        peer.ack_frame = watch.remote_recv_frame;
+    }
+    assert(refused > 0);
+    assert(watch.remote_recv_frame == kStopped + WNET_RING_FRAMES - 1);
+    for (uint32_t f = kStopped; f < kStopped + WNET_RING_FRAMES; ++f) {
+        const wnet_frame_slot* const slot = wnet_sync_get_slot(&watch, f);
+        assert(slot != nullptr && slot->seats[0].hold == static_cast<uint16_t>(f));
+    }
+}
+
 int main() {
     test_watch_config();
     test_watch_packet_codec();
@@ -552,6 +591,7 @@ int main() {
     test_watcher_allowlist_timeout_and_port_map();
     test_star_room_watcher();
     test_host_alone_with_watcher();
+    test_watcher_standing_still_keeps_its_updates();
     for (const bool motion : {true, false}) {
         test_watcher_keeps_up(motion, 1, 0);
         test_watcher_keeps_up(motion, 6, 0);

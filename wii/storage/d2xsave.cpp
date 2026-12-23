@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "d2xsave.hpp"
 
+#include "boundeddir.hpp"
+
 #include <dirent.h>
 #include <gccore.h>
 #include <malloc.h>
@@ -201,7 +203,8 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
 // Removes `path` and what is in it.
 void remove_tree(const std::string& path) {
     if (DIR* d = opendir(path.c_str())) {
-        while (dirent* e = readdir(d)) {
+        unsigned seen = 0;
+        while (dirent* e = next_save_entry(d, seen)) {
             const std::string n = e->d_name;
             if (n == "." || n == "..") continue;
             const std::string child = path + "/" + n;
@@ -243,8 +246,9 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
     std::vector<std::string> flat;
     errno = 0;
     if (DIR* d = opendir(dir.c_str())) {
+        unsigned seen = 0;
         errno = 0;
-        while (dirent* e = readdir(d)) {
+        while (dirent* e = next_save_entry(d, seen)) {
             const std::string n = e->d_name;
             if (n != "." && n != ".." && n != "riftwii.cln" && !is_dir(dir + "/" + n)) flat.push_back(n);
             errno = 0;
@@ -303,12 +307,19 @@ bool save_folder_empty(const std::string& data_dir, bool* unread) {
     }
     bool empty = true;
     errno = 0;
-    while (dirent* e = readdir(d)) {
+    unsigned seen = 0;
+    while (dirent* e = next_save_entry(d, seen)) {
         const std::string n = e->d_name;
-        if (n != "." && n != ".." && n != "riftwii.cln") empty = false;
+        if (n != "." && n != ".." && n != "riftwii.cln") {
+            empty = false;
+            break;
+        }
+        errno = 0;
     }
-    if (unread != nullptr) *unread = empty && errno != 0;
+    const bool failed = empty && errno != 0;
     closedir(d);
+    if (unread == nullptr) return empty && !failed;  // nothing may go over a save that can't be read
+    *unread = failed;
     return empty;
 }
 
@@ -483,12 +494,13 @@ bool card_names(const std::string& folder, std::vector<std::string>& names) {
     names.clear();
     DIR* d = opendir(folder.c_str());
     if (d == nullptr) return false;
-    while (dirent* e = readdir(d)) {
+    unsigned seen = 0;
+    while (dirent* e = next_save_entry(d, seen)) {
         const std::string n = e->d_name;
         if (n != "." && n != "..") names.push_back(n);
     }
     closedir(d);
-    return true;
+    return seen <= kMostSaveFolderEntries;
 }
 
 }  // namespace

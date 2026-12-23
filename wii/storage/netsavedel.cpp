@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "boundeddir.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 namespace riftwii::wii {
@@ -32,7 +33,8 @@ bool exists(const std::string& path) {
 bool remove_tree(const std::string& path) {
     if (DIR* d = opendir(path.c_str())) {
         std::vector<std::string> names;
-        while (dirent* e = readdir(d)) {
+        unsigned seen = 0;
+        while (dirent* e = next_save_entry(d, seen)) {
             const std::string n = e->d_name;
             if (n != "." && n != ".." && !try_push_back(names, n)) break;
         }
