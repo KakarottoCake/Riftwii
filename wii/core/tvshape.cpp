@@ -27,7 +27,8 @@ constexpr u32 kMessageFourThree = 0x30000002;
 // All ones while this program may use the console's hardware.
 constexpr u32 kHardwareAccess = 0x0D800064;
 
-// What SetTvShape last set; Console until then.
+// The shape the TV was last given, not one that could not be set; Console
+// until then.
 TvShape g_shape = TvShape::Console;
 // The launch is a Wii game's, the kind that can still be cancelled after
 // its reload. RiftWii's GameCube loader sees to the hardware access itself.
@@ -44,11 +45,11 @@ bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
 // the picture is now.
 int g_sent = -1;
 
-void Send(bool wide, const char* why) {
+bool Send(bool wide, const char* why) {
     if (read32(kHardwareAccess) != 0xFFFFFFFF) {
         logf("Wii U picture: %s wanted (%s), but there is no hardware access; it stays as it is\n",
              wide ? "16:9" : "4:3", why);
-        return;
+        return false;
     }
     const u32 message = wide ? kMessageWide : kMessageFourThree;
     const u32 before = read32(kDmcuMessage);
@@ -58,16 +59,17 @@ void Send(bool wide, const char* why) {
     logf("Wii U picture: set to %s (%s; 0x%08x before, 0x%08x now)\n",
          wide ? "16:9, the whole screen" : "4:3, with bars at the sides", why, static_cast<unsigned>(before),
          static_cast<unsigned>(read32(kDmcuMessage)));
+    return true;
 }
 
 // The console's own setting, unless it can't be read.
-void SendConsoleSetting() {
+bool SendConsoleSetting() {
     const s32 aspect = CONF_GetAspectRatio();
     if (aspect == CONF_ASPECT_16_9 || aspect == CONF_ASPECT_4_3)
-        Send(aspect == CONF_ASPECT_16_9, "the console's TV setting");
-    else
-        logf("Wii U picture: the console's TV setting could not be read (%d); it stays as it is\n",
-             static_cast<int>(aspect));
+        return Send(aspect == CONF_ASPECT_16_9, "the console's TV setting");
+    logf("Wii U picture: the console's TV setting could not be read (%d); it stays as it is\n",
+         static_cast<int>(aspect));
+    return false;
 }
 
 }  // namespace
@@ -79,19 +81,16 @@ void TvShapeForMenu() {
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
     if (wide == ConsoleWide()) {
-        g_shape = TvShape::Console;
-        SendConsoleSetting();
-    } else {
+        if (SendConsoleSetting()) g_shape = TvShape::Console;
+    } else if (Send(wide, "Widescreen menu in Settings")) {
         g_shape = wide ? TvShape::Wide : TvShape::FourThree;
-        Send(wide, "Widescreen menu in Settings");
     }
 }
 
 void SetTvShape(TvShape shape) {
     if (!TvShapeSwitchable()) return;
-    g_shape = shape;
-    if (shape == TvShape::Console) SendConsoleSetting();
-    else Send(shape == TvShape::Wide, "for this game");
+    const bool sent = shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game");
+    if (sent) g_shape = shape;
 }
 
 void SetTvShapeForWiiGame(bool told) {

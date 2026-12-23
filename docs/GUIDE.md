@@ -1160,8 +1160,8 @@ the game's 3D world wider for a widescreen TV; its menus and text stay
 screen: a TV set to 4:3, zoom or pillarbox shows the picture squashed.
 *Default* keeps the game's own picture unless **Settings > Picture > Aspect ratio**
 is *16:9*. Super Mario Sunshine and its mods don't offer it yet. On a Wii U, *Default*
-shows the game in 4:3 with bars at the sides, and *Game's own* stretches it across a 16:9 TV:
-pick that when you turn on a widescreen mode in the game's own options. GameCube games also follow
+shows the game in 4:3 with bars at the sides, and *Game's own* stretches it across a 16:9 TV (with
+the Wii side set to widescreen): pick that when you turn on a widescreen mode in the game's own options. GameCube games also follow
 the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.

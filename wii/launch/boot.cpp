@@ -4116,7 +4116,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     store32(0x80003194, probe.partition.type);
     store32(0x80003198, static_cast<u32>(probe.partition.offset >> 2));
     ProgressStage("Starting the game", 100);
-    TvShapeEndAccess();
     const char disc_region = video_region_letter(probe);
     configure_video_for_game(disc_region);
     // A Japanese game: the VI configuration bit the System Menu sets on
@@ -4126,6 +4125,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         read32(0x0D800064) == 0xFFFFFFFF) {
         write32(0xCD800018, read32(0xCD800018) | (1u << 17));
     }
+    TvShapeEndAccess();  // the last that needs it is above
     // libogc's exception stubs at 0x1000, 0x1100 and 0x1200 (vectors this
     // CPU never takes, which the game's OS leaves alone) were still there
     // for the game. After the System Menu, Riivolution or Dolphin that
