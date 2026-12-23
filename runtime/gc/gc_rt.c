@@ -1567,6 +1567,11 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
                 now - ctx->read_started >= 2u * GC_IO_TIMEOUT_TICKS) {
                 ctx->read_failed = 1;
                 ctx->read_state = GC_READ_NONE;
+#if GC_NETPLAY
+                /* The other consoles hear of this error too, as of any
+                 * other read's end. */
+                if (gc_play(ctx) && !gc_play(ctx)->music_read) gc_play(ctx)->pending_read = 1;
+#endif
                 gc_complete(ctx, ctx->read_cb, GC_DI_DE);
             } else {
                 gc_arm(ctx, GC_IO_POLL_TICKS);

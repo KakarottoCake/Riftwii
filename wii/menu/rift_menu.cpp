@@ -13188,6 +13188,14 @@ static std::string SaveNoteFor(const FrontendState& state, bool read_again = fal
 		return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {folder});
 	return SaveNote(state.model, state.game_id, read_again);
 }
+// A file with a backup's name is none: put in place, the game would find a
+// file where its save folder belongs.
+static bool IsSaveBackupFolder(const std::string& path)
+{
+	struct stat entry = {};
+	return stat(path.c_str(), &entry) == 0 && S_ISDIR(entry.st_mode);
+}
+
 // The older saves kept in the game's "SD, from Wii save" folder (a netplay
 // save kept over it, or a downloaded one), beside its data folder: each
 // row's title folder and backup, newest first.
@@ -13212,7 +13220,9 @@ static std::vector<WiiSaveBackupRow> WiiSaveBackups(const std::string& id)
 			names.push_back(e->d_name);
 		}
 		closedir(d);
-		for (const riftwii::SaveBackup& b : riftwii::save_backups(names)) found.push_back(WiiSaveBackupRow{titleDir, b});
+		for (const riftwii::SaveBackup& b : riftwii::save_backups(names)) {
+			if (IsSaveBackupFolder(titleDir + "/" + b.name)) found.push_back(WiiSaveBackupRow{titleDir, b});
+		}
 	}
 	std::sort(found.begin(), found.end(), [](const WiiSaveBackupRow& a, const WiiSaveBackupRow& b) {
 		return a.backup.stamp != b.backup.stamp ? a.backup.stamp > b.backup.stamp : a.backup.serial > b.backup.serial;
@@ -13252,7 +13262,10 @@ static void MenuRestoreWiiSave(FrontendState& state)
 			ShowPopup(tr("Restore an older save"), tr("This save has too many backups. Delete some old ones on a computer first."), tr("OK"));
 			return false;
 		}
-		if (riftwii::save_publish(b.titleDir + "/" + b.backup.name, target, keep, true, ops, error)) {
+		const std::string older = b.titleDir + "/" + b.backup.name;
+		if (!IsSaveBackupFolder(older)) {
+			error = "it is no longer a folder on the card";
+		} else if (riftwii::save_publish(older, target, keep, true, ops, error)) {
 			logf("Saves: %s's SD save restored from %s; the one it replaced is %s\n", state.game_id.c_str(),
 				b.backup.name.c_str(), keep.c_str());
 			ShowPopup(tr("Restore an older save"), tr("Done."), tr("OK"));

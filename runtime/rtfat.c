@@ -528,7 +528,7 @@ static void list_name(struct rtfat_op* op, const char* name) {
     uint32_t at = op->sort_names ? 0 : end;
     uint32_t i;
     while (at < end) {
-        for (i = 0; name[i] == list[at + i]; ++i) {
+        for (i = 0; name[i] == list[at + i] && name[i] != 0; ++i) {
         }
         if (name[i] < list[at + i]) break;
         at += str_len(list + at) + 1;

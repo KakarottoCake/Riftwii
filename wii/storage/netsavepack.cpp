@@ -27,6 +27,8 @@ std::string join(const std::string& root, const std::string& path) {
     return path.empty() ? root : root + "/" + path;
 }
 
+constexpr std::uint32_t kMostEntriesInFolder = 8192;
+
 class SdSource : public NetSaveSource {
 public:
     explicit SdSource(std::string root) : root_(std::move(root)) {}
@@ -44,7 +46,15 @@ public:
             return false;
         }
         bool ok = true;
+        std::uint32_t looked_at = 0;
         for (;;) {
+            // Hidden entries count too: on a damaged card a folder can lead
+            // back into itself and never end.
+            if (++looked_at > kMostEntriesInFolder) {
+                why = folder + " has too many entries, or the card is damaged";
+                ok = false;
+                break;
+            }
             errno = 0;
             const dirent* e = readdir(d);
             if (e == nullptr) {

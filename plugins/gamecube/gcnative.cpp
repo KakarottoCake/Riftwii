@@ -3614,10 +3614,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             if (ready && !other_size) {
                 std::array<std::uint8_t, 12> flash_id{};
                 const rwp_host& host = plugin::host();
+                bool id_missing = false;
                 if (!gc_card_flash_id(card_image, flash_id)) {
                     logf("GameCube: %s has an invalid header and is left unchanged for the game to report as damaged\n",
                          path.c_str());
                 } else if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a) {
+                    id_missing = true;
                     logf("GameCube: this host cannot set SRAM's card ID for %s, so the game may report the unchanged "
                          "card as damaged\n",
                          path.c_str());
@@ -3628,6 +3630,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     // A failed write leaves things as they were before: the
                     // launch goes on, and at worst the game calls the card damaged.
                     if (written < 0) {
+                        id_missing = true;
                         logf("GameCube: SRAM's card ID for %s could not be written, so the game may report the "
                              "unchanged card as damaged\n", path.c_str());
                     } else if (written > 0) {
@@ -3635,6 +3638,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                              "SRAM now holds the card's ID as on a GameCube mount so the game can verify it, "
                              "and the card itself is unchanged\n", path.c_str());
                     }
+                }
+                // Not in netplay: this game would see a damaged card and the
+                // other players' a good one.
+                if (extras.netplay_role && id_missing) {
+                    error = "This console could not take over the shared memory card.";
+                    return false;
                 }
             }
             if (card_runs.empty()) {
