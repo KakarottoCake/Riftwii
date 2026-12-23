@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "riftwii/fst.hpp"
@@ -79,6 +80,26 @@ struct MusicBeatSite {
 
 MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
 
+// Read from the assembled file, not necessarily from one external source.
+constexpr std::size_t kWiinetHeaderBytes = 12;
+inline bool wiinet_stream_header(const std::uint8_t* header, std::size_t available, std::uint64_t file_size) {
+    if (available < kWiinetHeaderBytes || file_size < kWiinetHeaderBytes) return false;
+    if (std::memcmp(header, "RSTM", 4) == 0) {
+        if (header[4] != 0xFE || header[5] != 0xFF) return false;
+        std::uint32_t declared = 0;
+        for (unsigned index = 8; index < 12; ++index) declared = (declared << 8) | header[index];
+        return declared >= 0x40 && declared <= file_size;
+    }
+    // Kirby's Return to Dream Land uses MOC5. Two letters alone also match ordinary text.
+    return std::memcmp(header, "THP\0", 4) == 0 || std::memcmp(header, "BIK", 3) == 0 ||
+           std::memcmp(header, "MOC5", 4) == 0;
+}
+
+struct WiinetPackFile {
+    std::uint32_t start_word;
+    bool stream;
+};
+
 // A stretch of the disc that holds only files streamed at the sound and video
 // hardware's pace: music (.brstm) and movies (Mobiclip .mo, THP, Bink .bik).
 struct WiinetStreamSpan {
@@ -89,6 +110,8 @@ struct WiinetStreamSpan {
 // The disc's streamed files, sorted, with files that touch joined into one
 // span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
 // `full` says whether a file was left out.
-std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full);
+// Pack files are sorted by final disc address, so shifts follow their source's contents.
+std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
+                                                 const std::vector<WiinetPackFile>& pack_files = {});
 
 }  // namespace riftwii

@@ -846,16 +846,22 @@ bool join_spans(WiinetStreamSpan& span, const WiinetStreamSpan& next) {
 
 }  // namespace
 
-std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full) {
+std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
+                                                 const std::vector<WiinetPackFile>& pack_files) {
     std::vector<WiinetStreamSpan> spans;
-    full = !can_allocate(limit * sizeof(WiinetStreamSpan));
+    full = !try_reserve(spans, limit);
     if (full) return spans;
-    spans.reserve(limit);
     for (const FstEntry& file : fst.entries()) {
-        if (file.is_directory || !is_wiinet_stream_file(file.name)) continue;
+        if (file.is_directory) continue;
         if (!file.size || file.size > UINT32_MAX - 31u || (file.offset & 3u) || file.offset / 4 > UINT32_MAX) continue;
         WiinetStreamSpan span;
         span.start_word = static_cast<std::uint32_t>(file.offset / 4);
+        const auto pack = std::lower_bound(pack_files.begin(), pack_files.end(), span.start_word,
+                                           [](const WiinetPackFile& entry, std::uint32_t word) {
+                                               return entry.start_word < word;
+                                           });
+        const bool patched = pack != pack_files.end() && pack->start_word == span.start_word;
+        if (!(patched ? pack->stream : is_wiinet_stream_file(file.name))) continue;
         span.bytes = (file.size + 31u) & ~31u;
         auto after = std::upper_bound(spans.begin(), spans.end(), span,
                                       [](const WiinetStreamSpan& a, const WiinetStreamSpan& b) {

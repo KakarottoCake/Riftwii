@@ -686,6 +686,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.dlc_dir = mod.dlc_dir;
     options.netplay_packs = std::move(mod.netplay_packs);
     options.netplay_files = mod.files_print;
+    options.netplay_media = std::move(mod.netplay_media);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
@@ -962,6 +963,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.dlc_dir = mod.dlc_dir;
     options.netplay_packs = std::move(mod.netplay_packs);
     options.netplay_files = mod.files_print;
+    options.netplay_media = std::move(mod.netplay_media);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);

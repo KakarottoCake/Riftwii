@@ -37,6 +37,7 @@ struct CompiledMod {
     // files' paths and sizes.
     NetPackList netplay_packs;
     std::uint32_t files_print = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,
     // which have no sectors of their own.

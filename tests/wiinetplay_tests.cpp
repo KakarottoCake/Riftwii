@@ -1833,6 +1833,27 @@ void test_music_reads() {
     assert(!wnet_music_read(&state, UINT32_MAX, 32u));
 }
 
+void test_stream_headers() {
+    std::uint8_t header[] = {'R', 'S', 'T', 'M', 0xFE, 0xFF, 1, 0, 0, 0, 1, 0};
+    assert(riftwii::wiinet_stream_header(header, sizeof(header), 256));
+    assert(!riftwii::wiinet_stream_header(header, 11, 256));
+    assert(!riftwii::wiinet_stream_header(header, sizeof(header), 255));
+    header[10] = 0;
+    assert(!riftwii::wiinet_stream_header(header, sizeof(header), 256));
+    header[10] = 1;
+    header[4] = 0xFF;
+    header[5] = 0xFE;
+    assert(!riftwii::wiinet_stream_header(header, sizeof(header), 256));
+    for (const char* magic : {"THP", "BIKi", "MOC5"}) {
+        std::memcpy(header, magic, 4);
+        assert(riftwii::wiinet_stream_header(header, sizeof(header), 256));
+    }
+    for (const char* magic : {"THPX", "MORE", "DATA"}) {
+        std::memcpy(header, magic, 4);
+        assert(!riftwii::wiinet_stream_header(header, sizeof(header), 256));
+    }
+}
+
 // Mario Party 9 has more songs and movies than the list has room for; its
 // menu song was left out and slowed every load.
 void test_stream_spans() {
@@ -1865,6 +1886,20 @@ void test_stream_spans() {
     assert(spans[2].start_word == 0x9000 / 4 && spans[2].bytes == 0x20);
     assert(spans[3].start_word == 0xC000 / 4 && spans[3].bytes == 0x40);
     assert(riftwii::find_wiinet_streams(fst, 2, full).size() == 2 && full);
+
+    std::uint32_t index = 0;
+    assert(fst.create_file("/song.er", 0xD000, 64, index, error));
+    assert(fst.set_file_extent(index, 0x200008000ull, 63, error));
+    assert(fst.create_file("/data.er", 0x200008040ull, 64, index, error));
+    const std::vector<riftwii::WiinetPackFile> files_by_content = {
+        {0x4000 / 4, true}, {0xC000 / 4, false}, {0x80002000, true}, {0x80002010, false},
+    };
+    const auto patched = riftwii::find_wiinet_streams(fst, 8, full, files_by_content);
+    assert(!full && patched.size() == 3);
+    assert(patched[0].start_word == 0x1000 / 4 && patched[0].bytes == 0x4800);
+    assert(patched[1].start_word == 0x9000 / 4);
+    assert(patched[2].start_word == 0x80002000 && patched[2].bytes == 64);
+    assert(riftwii::find_wiinet_streams(fst, 2, full, files_by_content).size() == 2 && full);
 }
 
 // The answer to "what is this Remote's battery" is the same on every console.
@@ -2379,6 +2414,7 @@ int main() {
     test_music_history();
     test_nickname_item();
     test_music_reads();
+    test_stream_headers();
     test_stream_spans();
     test_seat_info();
     test_rand_state_seed();

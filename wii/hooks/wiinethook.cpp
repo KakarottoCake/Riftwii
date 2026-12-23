@@ -110,8 +110,10 @@ struct SetupPacket {
 // decision on the delay, 3 for waiting on background threads, their clocks
 // and the Wii Motion Plus, 5 for three motion readings an update, 6 for
 // pointer tilt, 7 for the graphics reset's clock reads, which no longer
-// count toward an update, 8 for files that aren't on the disc.
-constexpr std::uint8_t kSetupVersion = 8;
+// count toward an update, 8 for files that aren't on the disc, 9 for music
+// and movies a pack renamed (their places are compared in the setup check's
+// echo word, which nothing else uses there).
+constexpr std::uint8_t kSetupVersion = 9;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -318,8 +320,10 @@ const char* policy_mismatch_error(std::uint8_t local, std::uint8_t other) {
 }
 constexpr char kPolicyTimeoutError[] = "Wii netplay: timed out checking the consoles' setup.";
 
-void encode_policy(std::uint8_t role, std::uint8_t phase, std::uint8_t policy, std::uint8_t out[24]) {
+void encode_policy(std::uint8_t role, std::uint8_t phase, std::uint8_t policy, std::uint32_t stream_print,
+                   std::uint8_t out[24]) {
     SetupPacket p{};
+    p.echo_ts = stream_print;
     p.role = role;
     p.phase = phase;
     p.flags = static_cast<std::uint8_t>(policy & kPolicyMask);
@@ -1186,6 +1190,13 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
 bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, std::string& error) {
     if (!session.active) return true;
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
+    const auto matches = [&](const SetupPacket& remote) {
+        if (remote.echo_ts != session.stream_print) {
+            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movie files.\n");
+            return false;
+        }
+        return (remote.flags & kPolicyMask) == local_policy;
+    };
     const s32 sock = session.socket;
     const std::uint32_t send_every = kTicksPerSec / 50u;
     const std::uint32_t timeout = 20u * kTicksPerSec;
@@ -1202,7 +1213,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             peers[count++] = PolicyPeer{session.watcher_ips[wi], session.watcher_ports[wi], WNET_ROLE_WATCH};
         }
         auto send_all = [&](std::uint8_t phase, std::uint8_t policy) {
-            encode_policy(WNET_ROLE_HOST, phase, policy, tx);
+            encode_policy(WNET_ROLE_HOST, phase, policy, session.stream_print, tx);
             for (unsigned i = 0; i < count; ++i) send_to_addr(sock, peers[i].ip, peers[i].port, tx, sizeof(tx));
         };
         auto refuse = [&]() {
@@ -1247,7 +1258,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                     peers[idx].reported = true;
                     peers[idx].policy = policy;
                 }
-                if (policy != local_policy) {
+                if (!matches(rp)) {
                     mismatch = true;
                     other_policy = policy;
                 }
@@ -1317,7 +1328,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 const unsigned idx = policy_peer_for(peers, count, from, rp.role);
                 if (idx == count) continue;
                 const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
-                if (policy != local_policy) {
+                if (!matches(rp)) {
                     mismatch = true;
                     other_policy = policy;
                 } else {
@@ -1363,7 +1374,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
                 const unsigned idx = policy_peer_for(peers, count, from, rp.role);
                 if (idx == count) continue;
                 const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
-                if (policy != local_policy) {
+                if (!matches(rp)) {
                     mismatch = true;
                     other_policy = policy;
                 } else {
@@ -1400,7 +1411,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             return false;
         }
         if (now - last_send >= send_every) {
-            encode_policy(session.role, accepted ? kPolicyAck : kPolicyOffer, local_policy, tx);
+            encode_policy(session.role, accepted ? kPolicyAck : kPolicyOffer, local_policy, session.stream_print, tx);
             send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
             last_send = now;
         }
@@ -1414,14 +1425,14 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
             if (!decode_setup(rx, static_cast<std::size_t>(got), rp) || rp.role != WNET_ROLE_HOST) continue;
             const std::uint8_t policy = static_cast<std::uint8_t>(rp.flags & kPolicyMask);
             if (rp.phase == kPolicyOffer || rp.phase == kPolicyAccept || rp.phase == kPolicyRelease) {
-                if (policy != local_policy) {
+                if (!matches(rp)) {
                     log_policy_mismatch(local_policy, policy);
                     error = policy_mismatch_error(local_policy, policy);
                     return false;
                 }
                 if (rp.phase == kPolicyAccept) accepted = true;
                 if (rp.phase == kPolicyRelease) {
-                    encode_policy(session.role, kPolicyReleaseAck, local_policy, tx);
+                    encode_policy(session.role, kPolicyReleaseAck, local_policy, session.stream_print, tx);
                     for (int i = 0; i < 3; ++i) {
                         send_to_addr(sock, session.peer_ip, session.peer_port, tx, sizeof(tx));
                         wiinet_services->usleep_fn(5000);
@@ -1599,7 +1610,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // Party 9 a menu song that waited kept the disc busy, and the game's
     // own files got a turn only every four seconds or so.
     bool streams_full = false;
-    const std::vector<WiinetStreamSpan> streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full);
+    const auto streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full, session.pack_files);
+    // The pack check covers paths and lengths, not the headers or the final merged list.
+    out.stream_print = net_pack_hash_word(static_cast<std::uint32_t>(streams.size()), 2166136261u);
+    for (const auto& span : streams) {
+        out.stream_print = net_pack_hash_word(span.start_word, out.stream_print);
+        out.stream_print = net_pack_hash_word(span.bytes, out.stream_print);
+    }
     if (streams_full)
         wiinet_services->logf_fn("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
     std::string no_motion;

@@ -109,6 +109,13 @@ checkpoints, but the picture no longer freezes for inspection.
 - **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
   The installed context reuses the loader header. The state reserves eight
   extra bytes per stretch of the disc holding only music and movie files, up to 512 (Mario Party 9 has 709 such files in nine places), rounded to a cache line.
+  Unchanged disc files go by name (`.brstm`, `.mo`, `.thp`, `.bik`). For netplay only, the loader checks the first
+  patched file of each ending for big-endian RSTM music, THP, Bink or Mobiclip (MOC5) movies. If it matches, the
+  loader checks each other file with that ending separately. This lets renamed songs such as Newer's `.er` files
+  play locally without exempting unrelated data. The check sees the first bytes after all patches are applied.
+  The loader joins adjacent streams at their final disc addresses. Files that don't fit still wait for everyone.
+  The pack check covers file paths and sizes, not all file contents, so setup version 9 also compares a fingerprint
+  of the exact list the game will use. A mismatch stops the launch.
 
 ### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
 

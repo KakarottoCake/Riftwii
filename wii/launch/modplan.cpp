@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "modplan.hpp"
 
+#include <ogc/lwp_watchdog.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -17,6 +18,7 @@
 #include "loadersettings.hpp"
 #include "boot.hpp"
 #include "netpacks.hpp"
+#include "netplayarm.hpp"
 #include "progress.hpp"
 #include "riftwii/apply.hpp"
 #include "riftwii/bnr.hpp"
@@ -808,6 +810,31 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
     return true;
 }
 
+// The paths in order stay put while we map files. Borrow their endings so
+// even a pack with a different ending for every file needs no string copies.
+struct StreamEnding {
+    const char* suffix;
+    bool probe_others;
+};
+
+static bool pack_stream(const std::string& path, const AppliedFile& file, std::vector<StreamEnding>& endings) {
+    const auto dot = path.find_last_of("/.");
+    const char* suffix = dot != std::string::npos && path[dot] == '.' ? path.c_str() + dot : "";
+    const auto match = std::lower_bound(endings.begin(), endings.end(), suffix,
+                                        [](const StreamEnding& entry, const char* key) {
+                                            return strcasecmp(entry.suffix, key) < 0;
+                                        });
+    const bool first = match == endings.end() || strcasecmp(match->suffix, suffix) != 0;
+    if (!first && !match->probe_others) return false;
+
+    // AppliedFile reads across patch boundaries and fills holes as the game sees them.
+    std::uint8_t header[kWiinetHeaderBytes];
+    const bool stream = file.size() >= sizeof(header) && file.read(0, header, sizeof(header)) &&
+                        wiinet_stream_header(header, sizeof(header), file.size());
+    if (first) endings.insert(match, StreamEnding{suffix, stream});
+    return stream;
+}
+
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
                       const OpenedPartition& partition, CompiledMod& out, std::string& error) {
     CompiledMod mod;
@@ -963,6 +990,14 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     // kProgressStep files.
     constexpr std::size_t kProgressStep = 250;
     std::size_t done = 0;
+    const bool netplay = NetplayArmed();
+    std::vector<StreamEnding> endings;
+    if (netplay && (!try_reserve(endings, order.size()) || !try_reserve(mod.netplay_media, order.size()))) {
+        error = "Not enough memory to check the pack's music and movies.";
+        return false;
+    }
+    std::uint64_t media_ticks = 0;
+    unsigned streams = 0;
     ProgressStage("Patching the game's files", 25);
     for (const std::string& disc_path : order) {
         ProgressWithin(done, order.size(), 25, 55);
@@ -1031,10 +1066,29 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
                                        : disc_path + ": " + std::to_string(entry.size) + " -> " +
                                              std::to_string(size) + " bytes, relocated");
         }
+        if (netplay) {
+            const auto started = gettime();
+            const bool stream = pack_stream(disc_path, *file, endings);
+            if (stream) ++streams;
+            // Empty files can share the next file's address but own none of its bytes.
+            if (size != 0) {
+                mod.netplay_media.push_back({static_cast<std::uint32_t>(layout.virtual_offset / 4), stream});
+            }
+            media_ticks += gettime() - started;
+        }
         layouts.push_back(layout);
         applied.push_back(std::move(file));
     }
 
+    if (netplay) {
+        const auto started = gettime();
+        std::sort(mod.netplay_media.begin(), mod.netplay_media.end(), [](const auto& left, const auto& right) {
+            return left.start_word < right.start_word;
+        });
+        media_ticks += gettime() - started;
+        logf("Wii netplay: recognized %u music and movie files by their contents in %u ms.\n",
+             streams, static_cast<unsigned>(ticks_to_millisecs(media_ticks)));
+    }
     if (layouts.empty()) {  // every file patch was skipped above
         apply_shifts(shifts, fst, mod);
         out = std::move(mod);

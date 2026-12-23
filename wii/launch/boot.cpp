@@ -4547,6 +4547,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  host.language == kNetSettingUnset ? "language" : game_language_name(host.language),
                  host.aspect == kNetSettingUnset ? "TV shape" : host.aspect == 1 ? "16:9" : "4:3");
         }
+        wiinet.stream_print = extras.wiinet.stream_print;
         if (!confirm_wiinet_policy(wiinet, policy, error)) return false;
         // Every call into the wiinet plugin is done; give its MEM2 arena back
         // before WFC, libogc shutdown and the handover copy-down.
@@ -6248,6 +6249,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        wiinet.pack_files = std::move(effective.netplay_media);
         // Leave only a single open/write/close for the game's exit hook.
         if (NandOpen() >= 0) {
             ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);

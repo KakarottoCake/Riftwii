@@ -21,6 +21,7 @@
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
+#include "riftwii/wiinetsearch.hpp"
 #include "rtpadcal.h"
 
 // E1: boot an unmodified disc the way the System Menu would, from a
@@ -195,6 +196,7 @@ struct BootOptions {
     // patches.
     NetPackList netplay_packs;
     std::uint32_t netplay_files = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged

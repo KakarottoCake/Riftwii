@@ -12,11 +12,11 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/fst.hpp"
 #include "riftwii/motionplus.hpp"
-#include "riftwii/wiinetsearch.hpp"
 #include "riftwii/patch.hpp"
 
 #include "portmap.hpp"
 #include "riftwii/wiinetconfig.hpp"
+#include "riftwii/wiinetsearch.hpp"
 
 namespace riftwii::wii {
 
@@ -65,6 +65,9 @@ struct WiinetSession {
     // A guest's or watcher's: the host's language and TV shape, from its
     // pack list (riftwii/netplaypacks.hpp). The launch gives the game these.
     NetGameSettings host_settings;
+    // The Plan request passes this session to the plugin after relocation.
+    std::vector<WiinetPackFile> pack_files;
+    std::uint32_t stream_print = 0;
 };
 
 struct WiinetHook {
@@ -129,6 +132,7 @@ struct WiinetHook {
     std::uint32_t new_arena2_hi = 0;
     // RT_WNET_FLAG_CLOCK / RT_WNET_FLAG_DI_HOLD that actually installed.
     std::uint8_t policy = 0;
+    std::uint32_t stream_print = 0;
 };
 
 // One per hook site (install_wiinet_hook's list), should netplay ever be
