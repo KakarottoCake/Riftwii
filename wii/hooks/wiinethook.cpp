@@ -112,8 +112,9 @@ struct SetupPacket {
 // pointer tilt, 7 for the graphics reset's clock reads, which no longer
 // count toward an update, 8 for files that aren't on the disc, 9 for music
 // and movies a pack renamed (their places are compared in the setup check's
-// echo word, which nothing else uses there).
-constexpr std::uint8_t kSetupVersion = 9;
+// echo word, which nothing else uses there), 10 for what a guest's report says
+// about the delay (WNET_PKT_VOTE).
+constexpr std::uint8_t kSetupVersion = 10;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1570,6 +1571,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game's graphics reset was not found, so it waits on the shared clock, as "
              "before.\n");
     }
+    if (out.os_get_system_time && wsyms.ipc_log_read) {
+        wiinet_services->logf_fn("Wii netplay: the game's log of its system calls reads the clock at 0x%08x and keeps the real "
+             "clock.\n", wsyms.ipc_log_read - 4u);
+    }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
     out.os_sleep_thread = wsyms.os_sleep_thread;
@@ -1718,6 +1723,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->os_sleep_thread = out.os_sleep_thread;
     ctx->gx_reset_start = wsyms.gx_reset_start;
     ctx->gx_reset_bytes = wsyms.gx_reset_bytes;
+    ctx->ipc_log_read = wsyms.ipc_log_read;
     ctx->ticks_per_frame = kTicksPerFrame;
     ctx->clock_seed_hi = session.clock_seed_hi;
     ctx->clock_seed_lo = session.clock_seed_lo;

@@ -70,6 +70,7 @@ struct Console {
     double next = 0;
     double entered = 0;
     double retry = 0;
+    double released = 0;  // when the last update was let through
     bool waiting = false;
     unsigned small = 0;
     unsigned missed = 0;
@@ -84,7 +85,7 @@ void require(bool ok) {
 }
 
 void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, bool change = false,
-              bool busy = false, bool poor = false) {
+              bool busy = false, bool poor = false, bool loads = false) {
     riftwii::WiinetConfig config;
     config.peer_count = count - 1;
     config.slack = slack;
@@ -146,7 +147,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
                 if (!size) continue;
                 auto& path = paths[index * WNET_MAX_PEERS + peer];
                 // The connection gets worse for a while, then recovers.
-                if (change) path.base = frame >= 240 && frame < 1800 ? 80 : base;
+                if (change) path.base = frame >= 240 && frame < 1800 ? base + 80 : base;
                 const double trip = path.travel();
                 ++machine.sent[peer];
                 // Lose every copy of the initial announcement to one guest
@@ -176,6 +177,8 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
         }
         if (!machine.waiting) {
             machine.entered = now;
+            wnet_note_pause(&state, static_cast<uint32_t>((now - machine.released) * 1000),
+                            static_cast<uint32_t>(machine.period * 1000));
             machine.retry = now + RT_WNET_RESEND_FRAMES * machine.period;
             wnet_seat_input input[WNET_MAX_SEATS]{};
             input[0].hold = (frame / 13 + index) & 15;
@@ -221,12 +224,25 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
             ++finished;
         }
         ++state.cur_frame;
+        machine.released = now;
         machine.waiting = false;
         machine.next = machine.entered + machine.period;
         // One console draws a heavy scene at two thirds speed for 20 seconds.
         if (busy && index == 1 && frame >= 600 && frame < 1800) machine.next += machine.period / 2;
         if (wait + kWork > machine.period) ++machine.missed;
         else if (wait > 0) ++machine.small;
+        // The game loads on its other threads: every console stops at the same
+        // update, each for as long as its own drive takes. The numbers are a
+        // tester's Wii Sports Resort (78 pauses in 30,094 updates, 134 ms on
+        // average, 1,117 at most).
+        if (loads && std::mt19937(frame / 385)() % 385 == frame % 385) {
+            std::mt19937 drive(frame * 8 + index);
+            const double part = std::generate_canonical<double, 32>(drive);
+            machine.next += part > .97 ? 1100 : 20 + 170 * part;
+        }
+        // And the last console misses a refresh in 4 of 100 updates, which the
+        // others wait for (the host's 1,270 waits in the same game).
+        if (loads && index + 1 == count && std::mt19937(frame)() % 100 < 4) machine.next += machine.period;
         while (machine.next < now + kWork) {
             ++machine.retraces;
             machine.next += machine.period;
@@ -248,7 +264,7 @@ void simulate(unsigned count, unsigned base, unsigned slack, unsigned minutes, b
     }
     // More delay can't help a console that is only slow.
     if (busy) require(highest <= delay + 1);
-    const char* profile = poor ? "poor" : busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
+    const char* profile = loads && change ? "both" : loads ? "loads" : poor ? "poor" : busy ? "slow" : change ? "shift" : base == 0 ? "wifi" : base == 99 ? "ocean" : "country";
     double mean = 0;
     for (const unsigned used : delays) mean += used;
     std::printf("%s %u %s %u->%u->%u (%.1f ms on average) %.2f %.2f %.2f\n", profile,
@@ -267,6 +283,11 @@ int main(int argc, char** argv) {
             for (unsigned slack : {2u, 4u, 8u}) simulate(count, base, slack, minutes);
     for (unsigned base : {5u, 40u})
         for (unsigned count : {2u, 3u, 4u}) simulate(count, base, 4, minutes, false, false, true);
+    for (unsigned base : {5u, 40u, 94u})
+        for (unsigned count : {2u, 3u, 4u}) simulate(count, base, 4, minutes, false, false, false, true);
     for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 2, 5, true);
+    // Both at once: a rough half minute in a game that loads. The delay has
+    // to come back down between the loads.
+    for (unsigned base : {5u, 40u, 60u}) simulate(2, base, 4, 9, true, false, false, true);
     for (unsigned count : {2u, 3u, 4u}) simulate(count, 0, 4, 1, false, true);
 }

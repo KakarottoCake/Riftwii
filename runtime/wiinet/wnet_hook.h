@@ -101,6 +101,7 @@ struct rt_wnet_context {
     uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
     uint32_t gx_reset_start;  /* the SDK's graphics reset code (wnet_clock_reset_read), */
     uint32_t gx_reset_bytes;  /* 0 if it wasn't found */
+    uint32_t ipc_log_read;    /* where the IOS call log's clock read returns to (wnet_clock_ipc_read), 0: no log */
 };
 
 struct rt_wnet_di_slot {
@@ -204,6 +205,17 @@ static inline int wnet_clock_reset_read(const struct rt_wnet_context* c, uint32_
     return caller - c->gx_reset_start < c->gx_reset_bytes;
 }
 
+/* The clock read a newer SDK makes to note each call to IOS in its log. It
+ * keeps the real clock and doesn't count toward an update. How many calls
+ * there are differs between consoles: the file server reads the SD card
+ * through them, and a tester's nearly full card took about 5,800 to find a
+ * free cluster when Wii Play: Motion saved a chosen Mii. That made 6 updates
+ * on the host alone. An update can't run there either: the call to IOS is
+ * half made, with interrupts off (in Dolphin its answer never came). */
+static inline int wnet_clock_ipc_read(const struct rt_wnet_context* c, uint32_t caller) {
+    return c->ipc_log_read != 0u && caller == c->ipc_log_read;
+}
+
 /* The clock and disc-hold hooks that can actually run after installation,
  * as the two policy bits every console must share. The alarm wrapper must
  * install for clock release: without it the SDK's alarm reads the plain
@@ -249,12 +261,13 @@ struct wnet_endpoint {
  * seat (center the direction) land on every console; the result is shared
  * like the buttons. */
 #define WNET_BUSY_THREADS 4u
-#define WNET_LEAD_MOST 2u    /* updates to spare, as much as a vote on the delay can say */
+#define WNET_LEAD_MOST 7u    /* updates to spare, as much as a vote on the delay can say */
 #define WNET_LOWER_AFTER 5u    /* checks, so seconds, before a first step below the measured delay; each retreat */
 #define WNET_LOWER_LAST 60u    /* doubles it, up to here. Chosen in tools/wiinet_sim.cpp. */
 #define WNET_LATE_COSTS 3u     /* checks taken back by one that had less to spare */
 #define WNET_RECENT_CHECKS 30u /* below that delay, WNET_RECENT_WAITS of these with a wait is too often */
 #define WNET_RECENT_WAITS 6u
+#define WNET_PAUSE_FRAMES 4u   /* TV refreshes from one update to the next: this many is a load, not a slow scene */
 struct wnet_motion_state {
     struct wnet_motion ring[WNET_RING_FRAMES * WNET_MAX_SEATS];
     struct wnet_motion local[WNET_MAX_SEATS];
@@ -316,6 +329,7 @@ struct rt_wnet_state {
     uint32_t chan_seen_mask;
     uint32_t gate_vi;
     uint32_t last_gate_tb;
+    uint32_t released_tb;  /* when the last update was let through */
     uint32_t ticks_per_sec;
     uint32_t in_sampler;
     uint32_t in_wnet;
@@ -343,6 +357,8 @@ struct rt_wnet_state {
     uint32_t recent_waits; /* a bit per check: somebody waited in it */
     uint32_t own_lead;     /* `lead` as this console voted it */
     uint32_t early_checks;
+    uint32_t pauses;       /* a bit per check, the newest lowest: this console's game stood still in it */
+    uint32_t any_pause;    /* the host's: and anybody's */
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
@@ -569,6 +585,14 @@ static inline void wnet_note_lead(struct rt_wnet_state* state) {
     if (early <= state->lead) state->lead = early ? early - 1u : 0u;
 }
 
+/* At the gate: `ticks` since the last update was let through. A game that
+ * loads stands still for longer than any delay makes up for, and then every
+ * console waits, each for another. Taken for a bad connection, that kept the
+ * delay up for good (a tester's Wii Sports Resort: from 10 to 16). */
+static inline void wnet_note_pause(struct rt_wnet_state* state, uint32_t ticks, uint32_t ticks_per_frame) {
+    if (ticks >= ticks_per_frame * WNET_PAUSE_FRAMES) state->pauses |= 1u;
+}
+
 /* Checks without a wait anywhere before the delay comes down one frame. */
 #define RT_WNET_QUIET_CHECKS 120u
 
@@ -580,11 +604,11 @@ static inline void wnet_vote_delay(struct rt_wnet_state* state) {
     /* Below the measured delay a single wait counts. */
     const uint32_t many = state->sync.delay < state->base_delay ? 1u : 3u;
     state->own_pressure = waits >= many ? WNET_PKT_RAISE : 0u;
-    /* A guest's vote without a wait: the updates it had to spare, 0 to 2. */
-    const uint32_t spare = state->lead > 1u ? WNET_PKT_RAISE | WNET_PKT_LOWER : state->lead ? WNET_PKT_LOWER : 0u;
     state->last_local_ckpt.change = state->sync.map.role == WNET_ROLE_HOST ? state->next_change
+                                    : (state->pauses & 1u)                 ? WNET_PKT_PAUSED
                                     : state->own_pressure                  ? state->own_pressure
-                                                                           : spare;
+                                                                           : state->lead << WNET_PKT_LEAD_SHIFT;
+    state->pauses <<= 1;
     state->next_change = 0u;
     state->own_lead = state->lead;
     state->lead = WNET_LEAD_MOST;
@@ -605,20 +629,28 @@ static inline uint32_t wnet_bits(uint32_t value) {
 static inline void wnet_decide_delay(struct rt_wnet_state* state, const struct wnet_ckpt* reports) {
     uint32_t waiting = state->own_pressure != 0u;
     uint32_t least = WNET_LEAD_MOST;
+    uint32_t paused = (state->pauses >> 1) & 1u; /* wnet_vote_delay moved it up */
     if (state->fixed_delay) return;
     for (unsigned peer = 0; peer < state->sync.peer_count; ++peer) {
         const uint32_t vote = reports[peer].change;
-        const uint32_t lead = vote == WNET_PKT_LOWER ? 1u : vote == (WNET_PKT_RAISE | WNET_PKT_LOWER) ? 2u : 0u;
+        const uint32_t lead = vote & WNET_PKT_RAISE ? 0u : vote >> WNET_PKT_LEAD_SHIFT;
+        paused |= vote == WNET_PKT_PAUSED;
         waiting += vote == WNET_PKT_RAISE;
         if (lead < least) least = lead;
     }
+    /* The others run out of input a little later, maybe in the next check. */
+    state->any_pause = state->any_pause << 1 | paused;
+    if (state->any_pause & 3u) return;
+    /* A console that only waits for a slower one: that one has everybody's
+     * input early, so between them there is as much to spare as before. */
+    const uint32_t late = waiting != 0u && state->own_lead + least < state->lead_goal;
     if (waiting != 0u) state->quiet_checks = 0u;
     else ++state->quiet_checks;
     /* Below the measured delay: one console's inputs can be early while the
      * other's are just in time, so what counts is both together. A step
      * down takes an update from each. Waits undo it at once, and the next
      * try waits twice as long. */
-    state->recent_waits = (state->recent_waits << 1 | (waiting != 0u)) & ((1u << WNET_RECENT_CHECKS) - 1u);
+    state->recent_waits = (state->recent_waits << 1 | late) & ((1u << WNET_RECENT_CHECKS) - 1u);
     if (state->sync.delay < state->base_delay && wnet_bits(state->recent_waits) >= WNET_RECENT_WAITS) {
         state->next_change = WNET_PKT_RAISE;
         state->recent_waits = 0u;
@@ -627,7 +659,7 @@ static inline void wnet_decide_delay(struct rt_wnet_state* state, const struct w
         return;
     }
     /* A check that wasn't early takes back a few that were. */
-    if (waiting == 0u && state->own_lead + least >= state->lead_goal) ++state->early_checks;
+    if (state->own_lead + least >= state->lead_goal) ++state->early_checks;
     else state->early_checks -= state->early_checks < WNET_LATE_COSTS ? state->early_checks : WNET_LATE_COSTS;
     if (waiting > state->sync.peer_count) {
         state->next_change = WNET_PKT_RAISE;

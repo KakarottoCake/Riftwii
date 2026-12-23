@@ -167,6 +167,41 @@ void find_graphics_reset(const std::vector<CodeRange>& text, std::uint32_t sys_t
     bytes = last - first;
 }
 
+// Newer SDKs (2009 on) note every call to IOS in a log of 96 lines, with the
+// time: a search for a free line (li r0, 96; mtctr r0), the clock read, then
+// a copy of an opened path into 48-byte names (mulli). Answers the address
+// that read returns to, 0 when the game has no log or more than one fits.
+std::uint32_t find_ipc_log_read(const std::vector<CodeRange>& text, const WiinetGameSymbols& clocks) {
+    constexpr std::size_t kSearchToRead = 40, kLinesToCount = 8, kReadToName = 16;  // instructions, at most
+    std::uint32_t found = 0;
+    for (const CodeRange& r : text) {
+        std::size_t lines = 0;  // just past the last search for a free line, 0: none yet
+        for (std::size_t off = 0; off + 4 <= r.size; off += 4) {
+            std::uint32_t w = 0, target = 0;
+            if (!read_u32(r, off, w)) break;
+            if (w == 0x38000060u) {  // li r0, 96
+                for (std::size_t i = 1; i <= kLinesToCount; ++i) {
+                    std::uint32_t next = 0;
+                    if (read_u32(r, off + 4 * i, next) && next == 0x7C0903A6u) lines = off + 4 * i;  // mtctr r0
+                }
+            }
+            if (lines == 0 || off <= lines || off - lines > 4 * kSearchToRead) continue;
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(off);
+            if (!decode_bl(w, at, target) || target == 0) continue;
+            if (target != clocks.os_get_system_time && target != clocks.os_get_time) continue;
+            for (std::size_t i = 1; i <= kReadToName; ++i) {
+                std::uint32_t next = 0;
+                if (!read_u32(r, off + 4 * i, next)) break;
+                if ((next >> 26) != 7u || (next & 0xFFFFu) != 48u) continue;  // mulli rD, rA, 48
+                if (found != 0) return 0;
+                found = at + 4;
+                break;
+            }
+        }
+    }
+    return found;
+}
+
 std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32_t sleep_thread,
                                  std::uint32_t r13_base, std::uint32_t& retrace_queue) {
     retrace_queue = 0;
@@ -833,6 +868,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.os_get_system_time = find_os_get_system_time(text);
     out.os_get_time = find_os_get_time(text, out.os_get_system_time);
     find_graphics_reset(text, out.os_get_system_time, out.gx_reset_start, out.gx_reset_bytes);
+    out.ipc_log_read = find_ipc_log_read(text, out);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.small_data_base = r13;

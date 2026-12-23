@@ -992,6 +992,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 
     if (st->stopped) return;
     idle_tb = wnet_tb();
+    wnet_note_pause(st, idle_tb - st->released_tb, c->ticks_per_frame);
     struct wnet_update_log* row = wnet_record_update(&st->stats, frame);
     if (!row) return;
     /* Include arrivals in this update's relay, not the following one. */
@@ -1045,8 +1046,9 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         }
     }
 
+    st->released_tb = wnet_tb();
     if (waited) {
-        const uint32_t ticks = wnet_tb() - wait_start_tb;
+        const uint32_t ticks = st->released_tb - wait_start_tb;
         wnet_note_wait(&st->stats, ticks, c->ticks_per_frame);
         const uint32_t ms = ticks / 60750u;
         row->wait_ms = ms > 255u ? 255u : ms;
@@ -1524,7 +1526,7 @@ int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer,
     uint64_t t;
     /* Before anything else: an update or a disc read handed over here would
      * run while the graphics chip is held in reset. */
-    if (wnet_clock_reset_read(c, caller)) return 0;
+    if (wnet_clock_reset_read(c, caller) || wnet_clock_ipc_read(c, caller)) return 0;
     if (out == 0 || !wnet_clock_value(c, &t, outer)) return 0;
     *out = wnet_clock_seed(c) + t;
     return 1;

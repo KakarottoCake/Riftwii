@@ -56,6 +56,12 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_SEAT_MASK 0x08u
 #define WNET_PKT_RAISE 0x10u
 #define WNET_PKT_LOWER 0x20u
+/* A guest's vote uses the same bits its own way: RAISE alone when it waited,
+ * else how many updates everybody's input was early, 0 to WNET_LEAD_MOST,
+ * or PAUSED when its game stood still (a load) and it can't tell. */
+#define WNET_PKT_VOTE 0xF0u
+#define WNET_PKT_PAUSED 0xF0u
+#define WNET_PKT_LEAD_SHIFT 5u
 
 #define WNET_MAX_PACKET_BYTES 512u
 #define WNET_CKPT_WORDS 4u
@@ -295,7 +301,7 @@ struct wnet_ckpt {
     uint32_t frame;
     uint32_t digest;
     uint32_t words[WNET_CKPT_WORDS];
-    uint32_t change; /* WNET_PKT_RAISE/LOWER: a guest saying it waited, or the host's binding decision. */
+    uint32_t change; /* WNET_PKT_VOTE's bits: a guest's vote, or the host's binding RAISE or LOWER. */
 };
 
 struct wnet_rx_info {

@@ -227,7 +227,7 @@ struct MaskedReads {
     rt_wnet_context context{};
     uint32_t inner = 0, reads = 0, updates = 0;
     bool real(uint32_t outer, uint32_t caller) {
-        if (wnet_clock_reset_read(&context, caller)) return true;
+        if (wnet_clock_reset_read(&context, caller) || wnet_clock_ipc_read(&context, caller)) return true;
         if (wnet_clock_alarm_read(&inner, outer)) return true;
         updates += wnet_clock_read_updates(&reads);
         return false;
@@ -265,6 +265,61 @@ void test_clock_graphics_reset() {
     // A game without a known reset: no address is one.
     MaskedReads unknown;
     assert(!unknown.real(0u, 0u) && !unknown.real(0u, kStart + 0x40u) && unknown.reads == 2u);
+}
+
+// The SDK's log of its calls to IOS: one console's file server may make
+// thousands more of them, and both still update at the same read.
+void test_clock_ipc_log() {
+    constexpr uint32_t kLog = 0x8019A030u, kGame = 0x80200000u;
+    MaskedReads quick, full;
+    quick.context.ipc_log_read = full.context.ipc_log_read = kLog;
+    for (uint32_t i = 0; i < 40; ++i) assert(quick.real(0u, kLog));
+    for (uint32_t i = 0; i < 5822; ++i) assert(full.real(0u, kLog));
+    assert(quick.updates == 0u && full.updates == 0u && quick.reads == 0u && full.reads == 0u);
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!quick.real(0u, kGame) && !full.real(0u, kGame));
+    assert(!quick.real(0u, kGame) && !full.real(0u, kGame) && quick.updates == 1u && full.updates == 1u);
+    // Only that one read; and without a log no address is it.
+    assert(!full.real(0u, kLog - 4u) && !full.real(0u, kLog + 4u));
+    MaskedReads none;
+    assert(!none.real(0u, 0u) && !none.real(0u, kLog) && none.reads == 2u);
+}
+
+// Finding that read: a search over 96 lines, the clock, 48-byte names.
+void test_find_ipc_log() {
+    constexpr uint32_t kBase = 0x80100000u, kClock = 0x20u;
+    std::vector<uint8_t> code(0x1000, 0);
+    const auto put = [&](uint32_t at, uint32_t word) {
+        for (int i = 0; i < 4; ++i) code[at + i] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const auto call = [&](uint32_t at, uint32_t target) { put(at, 0x48000001u | ((target - at) & 0x03FFFFFCu)); };
+    const uint32_t clock[] = {0x7C6D42E6u, 0x7C8C42E6u, 0x7CAD42E6u, 0x7C032800u, 0x4082FFF0u, 0x4E800020u};
+    for (uint32_t i = 0; i < 6; ++i) put(kClock + 4 * i, clock[i]);
+    const auto log = [&](uint32_t at) {  // the distances of Wii Play: Motion's
+        put(at, 0x38000060u);            // li r0, 96
+        put(at + 0x14, 0x7C0903A6u);     // mtctr r0
+        call(at + 0x84, kClock);
+        put(at + 0xA8, 0x1FBB0030u);     // mulli r29, r27, 48
+    };
+    const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto found = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).ipc_log_read; };
+    assert(found() == 0u);
+    log(0x200);
+    assert(found() == kBase + 0x288u);
+    log(0x600);  // two of them: which one is not known
+    assert(found() == 0u);
+    std::fill(code.begin() + 0x600, code.begin() + 0x700, 0);
+    assert(found() == kBase + 0x288u);
+    put(0x2A8, 0x1FBB0060u);  // names of another size
+    assert(found() == 0u);
+    log(0x200);
+    call(0x284, 0x800);  // the call isn't to the clock
+    assert(found() == 0u);
+    log(0x200);
+    put(0x200, 0x38000040u);  // 64 lines
+    assert(found() == 0u);
+    log(0x200);
+    put(0x214, 0x60000000u);  // not a loop's count
+    assert(found() == 0u);
 }
 
 // Finding that code: the reset register set, a wait on the clock, cleared,
@@ -1015,11 +1070,12 @@ void test_early_inputs() {
         wnet_decide_delay(&host, guest);
         return host.next_change;
     };
-    constexpr std::uint32_t kTwo = WNET_PKT_RAISE | WNET_PKT_LOWER;
+    constexpr std::uint32_t kOne = 1u << WNET_PKT_LEAD_SHIFT;
+    constexpr std::uint32_t kTwo = 2u << WNET_PKT_LEAD_SHIFT;
     // One update to spare on each end isn't enough; three together are.
-    for (unsigned i = 0; i < 100; ++i) assert(!check(1, WNET_PKT_LOWER));
+    for (unsigned i = 0; i < 100; ++i) assert(!check(1, kOne));
     host.quiet_checks = 0;
-    for (unsigned i = 1; i < WNET_LOWER_AFTER; ++i) assert(!check(2, WNET_PKT_LOWER));
+    for (unsigned i = 1; i < WNET_LOWER_AFTER; ++i) assert(!check(2, kOne));
     assert(check(1, kTwo) == WNET_PKT_LOWER);
     // Waits below the measured delay bring it back, and the next try waits longer.
     host.sync.delay = 6;
@@ -1031,6 +1087,30 @@ void test_early_inputs() {
     assert(!check(0, kTwo));
     for (unsigned i = 0; i < WNET_LATE_COSTS; ++i) assert(!check(2, kTwo));
     assert(check(2, kTwo) == WNET_PKT_LOWER);
+    // A pause for a load on either console, and the check after it, say
+    // nothing: waits in them neither raise the delay nor keep it up.
+    host.recent_waits = host.early_checks = host.quiet_checks = 0;
+    host.sync.delay = 6;
+    for (unsigned i = 0; i < 20; ++i) {
+        host.own_pressure = WNET_PKT_RAISE;
+        assert(!check(0, WNET_PKT_PAUSED));
+        assert(!check(0, WNET_PKT_RAISE));
+    }
+    assert(!host.recent_waits && !host.quiet_checks);
+    host.own_pressure = 0;
+    assert(!check(0, 0));
+    host.sync.delay = 7;
+    // One console waits for a slower one, which has everybody's input early:
+    // the delay still comes down, and stays down.
+    host.lower_after = WNET_LOWER_AFTER;
+    host.early_checks = host.quiet_checks = 0;
+    host.own_pressure = WNET_PKT_RAISE;
+    for (unsigned i = 1; i < WNET_LOWER_AFTER; ++i) assert(!check(0, 5u << WNET_PKT_LEAD_SHIFT));
+    assert(check(0, 5u << WNET_PKT_LEAD_SHIFT) == WNET_PKT_LOWER);
+    host.sync.delay = 6;
+    for (unsigned i = 0; i < 2 * WNET_RECENT_WAITS; ++i) assert(check(0, 5u << WNET_PKT_LEAD_SHIFT) != WNET_PKT_RAISE);
+    host.own_pressure = 0;
+    host.sync.delay = 7;
     // A delay set by netplay.txt has no goal and stays.
     host.lead_goal = 0;
     host.quiet_checks = 0;
@@ -1049,7 +1129,7 @@ void test_early_inputs() {
     };
     for (const std::uint32_t frame : {10u, 11u, 12u, 13u}) arrived(frame);
     wnet_note_lead(&own);
-    assert(own.lead == 2);
+    assert(own.lead == 3);
     own.cur_frame = 12;  // 12 and 13 are here
     wnet_note_lead(&own);
     assert(own.lead == 1);
@@ -1057,11 +1137,21 @@ void test_early_inputs() {
     wnet_note_lead(&own);
     assert(own.lead == 1);
     wnet_vote_delay(&own);
-    assert(own.last_local_ckpt.change == WNET_PKT_LOWER && own.lead == WNET_LEAD_MOST);
+    assert(own.last_local_ckpt.change == 1u << WNET_PKT_LEAD_SHIFT && own.lead == WNET_LEAD_MOST);
     own.cur_frame = 14;
     wnet_note_lead(&own);
     wnet_vote_delay(&own);
     assert(own.last_local_ckpt.change == 0);
+    // A slow scene is no pause, a load is, and only in its own report.
+    wnet_note_pause(&own, 2 * 1000, 1000);
+    wnet_vote_delay(&own);
+    assert(own.last_local_ckpt.change != WNET_PKT_PAUSED);
+    wnet_note_pause(&own, WNET_PAUSE_FRAMES * 1000, 1000);
+    own.stats.quarter += 3;
+    wnet_vote_delay(&own);
+    assert(own.last_local_ckpt.change == WNET_PKT_PAUSED);
+    wnet_vote_delay(&own);
+    assert(own.last_local_ckpt.change != WNET_PKT_PAUSED);
 
     riftwii::WiinetConfig config;
     assert(riftwii::wiinet_lead_goal(config) == 3);
@@ -2497,6 +2587,8 @@ int main() {
     test_clock_alarm_read();
     test_clock_graphics_reset();
     test_find_graphics_reset();
+    test_clock_ipc_log();
+    test_find_ipc_log();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();
