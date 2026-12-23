@@ -84,4 +84,20 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
 std::string describe_empty_plan(const std::string& xml_sd_path, const std::string& game_id, const Plan& plan,
                                 const std::vector<std::string>& folder_notes);
 
+// Regions as the letters 'E', 'P', 'J' and 'K', once each.
+struct PackRegions {
+    std::string named;     // every region the pack's files and folders are named for
+    std::string made_for;  // those where the disc has the same name for another region ("en_EU" for "en_US")
+};
+
+// Which regions a pack's folders are for, to tell a player who copied another
+// region's files. Only for a pack that matched nothing on this disc: it lists
+// the pack's folders again. Names no region when it can't look at the whole
+// pack: one of thousands of files, or a folder that can't be read.
+PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider);
+
+// The region a game ID's fourth letter stands for, as one of PackRegions'
+// letters ('P' for every European one, 'W' for Taiwan); 0 when it is unknown.
+char region_of_game_id(const std::string& game_id);
+
 }  // namespace riftwii
