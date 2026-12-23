@@ -980,7 +980,7 @@ The menu reserves no pool in the game's memory map (see [MEMORY.md](MEMORY.md#sh
 
 | Where | What |
 | --- | --- |
-| `0x80000000`–`0x80003400` | Low-memory globals; the Gecko code handler at `0x80001800` and its code list to `0x80003000` (in Wii and GameCube games); before a homebrew app starts, the return stub at `0x80001800`–`0x80002400` (`include/riftwii/returnstub.h`) |
+| `0x80000000`–`0x80003400` | Low-memory globals; the Gecko code handler at `0x80001800` and its code list to `0x80003000` (in Wii and GameCube games). When a mod's memory patch puts its own code there (Newer Super Mario Bros. Wii's loader, `0x80001800`–`0x800021F8`), a Wii game's handler and list move into what is left (`find_code_handler_room`), and the cheats stay off if they don't fit; before a homebrew app starts, the return stub at `0x80001800`–`0x80002400` (`include/riftwii/returnstub.h`) |
 | `0x80A00000`–`0x81200000` | The RiftWii loader (link address in `Makefile.wii`) and its heap |
 | Under `0x80900000`, and `0x80900000`–about `0x80940000` (start-up only) | The packed `boot.dol`: its table and Zstandard frames, then the stub with its workspace and stack (`runtime/dolpack/`, `tools/pack_dol.py`). The stub unpacks every section to its address above, clears the BSS, moves the command line to where a loader would have put it for the unpacked DOL, and jumps to crt0; after that it is free memory |
 | `0x81200000` | The game's apploader, while it runs |
