@@ -2145,6 +2145,12 @@ msgstr "{1}회 플레이"
 msgid "Recent"
 msgstr "최근"
 
+msgid "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2})."
+msgstr "Wii 메뉴의 RiftWii 채널 버전 {1}이 준비되었습니다(현재 버전 {2})."
+
+msgid "The channel's new installer is still downloading. Try again later."
+msgstr "채널의 새 설치 프로그램을 아직 다운로드하는 중입니다. 나중에 다시 시도하세요."
+
 msgid "Update the RiftWii channel"
 msgstr "RiftWii 채널을 업데이트하세요"
 

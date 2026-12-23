@@ -6278,7 +6278,50 @@ static int PickInterruptedChannelUpdate(const std::string& body, const std::stri
 	return result;
 }
 
-// An older channel than this release's installer puts on: every start
+static std::string ChannelUpdateText(unsigned version)
+{
+	return tr("Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).",
+		{std::to_string(riftwii::wii::kChannelVersion), std::to_string(version)})
+		+ std::string("\n") + tr("The installer opens, then brings you back here.");
+}
+
+// The new channel can be put on from here: the installer can work, and an
+// in-app update isn't still bringing it (the card has the old one until then).
+static bool ChannelUpdateReady(std::string& why)
+{
+	if (riftwii::wii::AppsPackPending()) {
+		why = "the in-app update brings its installer first";
+		return false;
+	}
+	return riftwii::wii::ChannelCanUpdateHere(why);
+}
+
+// The installed channel works and this release has a newer one: offered until
+// the player says Not now (Settings > RiftWii channel updates it later), so an
+// update that failed is offered again. True to open the installer.
+static bool OfferChannelUpdate(FrontendState& state)
+{
+	if (riftwii::wii::CurrentRestartNote().kind == riftwii::wii::RestartKind::ChannelDone) return false;
+	unsigned version = 0;
+	const bool available = riftwii::wii::ChannelUpdateAvailable(version);
+	if (!riftwii::channel_update_asks(available, riftwii::wii::kChannelVersion, riftwii::wii::ChannelUpdateDeclined()))
+		return false;
+	std::string why;
+	if (!ChannelUpdateReady(why)) {
+		logf("Channel: version %u installed, %u is ready; not asked at this start: %s\n", version,
+			riftwii::wii::kChannelVersion, why.c_str());
+		return false;
+	}
+	const bool update = ShowPopup(tr("Update the RiftWii channel"), ChannelUpdateText(version),
+		tr("Update now"), tr("Not now")) == 0;
+	if (!update) riftwii::wii::NoteChannelUpdateDeclined();
+	logf("Channel: version %u installed, %u offered, %s\n", version, riftwii::wii::kChannelVersion,
+		update ? "accepted" : "declined");
+	state.channel_update_now = update;
+	return update;
+}
+
+// A channel too old to work as it should (ChannelVersionNeeded): every start
 // asks for an update (old ones went black on return from a game, #62).
 // An installer whose marker remains adds Not now for this start. Not in
 // Dolphin (the channel cannot be installed there), and not while an in-app
@@ -6310,12 +6353,12 @@ static int RequireChannelUpdate(FrontendState& state)
 		return MENU_NONE;
 	}
 	if (riftwii::wii::running_in_dolphin()) {
-		logf("Channel: version %u installed, %u needed; not asked in Dolphin\n", version, riftwii::wii::kChannelVersion);
+		logf("Channel: version %u installed, %u needed; not asked in Dolphin\n", version, riftwii::wii::ChannelVersionNeeded());
 		return MENU_NONE;
 	}
 	if (riftwii::wii::AppsPackPending()) {
 		logf("Channel: version %u installed, %u needed; the in-app update brings the installer first\n", version,
-			riftwii::wii::kChannelVersion);
+			riftwii::wii::ChannelVersionNeeded());
 		SetHomeNotice(tr("The RiftWii channel needs updating. Its new installer is still downloading; RiftWii asks you to install it at the next start."));
 		return MENU_NONE;
 	}
@@ -6344,7 +6387,7 @@ static int RequireChannelUpdate(FrontendState& state)
 		if (!can) body += std::string("\n") + tr("RiftWii can't update it from here: {1}.", {tr(why.c_str())});
 		else if (!recovery) body += std::string("\n\n") + tr("The installer opens, then brings you back here.");
 		logf("Channel: version %u installed, %u needed; RiftWii waits for the update%s%s\n", version,
-			riftwii::wii::kChannelVersion, can ? "" : ": ", can ? "" : why.c_str());
+			riftwii::wii::ChannelVersionNeeded(), can ? "" : ": ", can ? "" : why.c_str());
 		std::string action = tr("Check again");
 		if (can) action = markerRefused ? tr("Open anyway") : tr("Update now");
 		const int choice = recovery ? PickInterruptedChannelUpdate(body, action)
@@ -8791,7 +8834,7 @@ static int MenuSource(FrontendState& state)
 			if (show) mainWindow->Append(&w);
 			else mainWindow->Remove(&w);
 		});
-		if (OfferChannelOnce()) menu = MENU_CHANNEL;
+		if (OfferChannelUpdate(state) || OfferChannelOnce()) menu = MENU_CHANNEL;
 		// Channel recovery can leave a notice after Home's initial toast
 		// and status were drawn. Show it once the start's popups are done.
 		if (!g_homeNotice.empty() && !g_homeNoticeShown) {
@@ -22394,6 +22437,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
+	const bool channelNewer = riftwii::wii::ChannelUpdateAvailable(channelVersion);
 	std::string channelWhy;
 	const bool channelCan = riftwii::wii::ChannelInstallerPresent(channelWhy);
 	// Settings > Start at power-on, shown only where Priiloader is installed.
@@ -23079,7 +23123,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		FlowRow wiiChannel;
 		wiiChannel.kind = FlowRow::Kind::Action;
 		wiiChannel.label = tr("RiftWii channel");
-		wiiChannel.value = channelThere ? tr("Installed") : tr("Add");
+		wiiChannel.value = channelNewer ? tr("Update available") : channelThere ? tr("Installed") : tr("Add");
 		wiiChannel.dim = !channelCan;
 		rows.push_back(wiiChannel);
 		actions.push_back(kWiiChannel);
@@ -24783,6 +24827,27 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kWiiChannel: {
 					if (!channelCan) {
 						note(std::string(tr(channelWhy.c_str())) + ".");
+						break;
+					}
+					// The installer updates with no button to press (a GameCube
+					// controller on a Wii U's adapter can't press one there).
+					std::string updateWhy;
+					state.channel_update_now = false;
+					// The card still has the old installer, which would put
+					// the old channel back on.
+					if (channelNewer && riftwii::wii::AppsPackPending()) {
+						note(tr("The channel's new installer is still downloading. Try again later."));
+						break;
+					}
+					if (channelNewer && ChannelUpdateReady(updateWhy)) {
+						if (ShowPopup(tr("Update the RiftWii channel"), ChannelUpdateText(channelVersion),
+								tr("Update now"), tr("Not now")) == 0) {
+							logf("Channel: update from version %u to %u picked in Settings\n", channelVersion,
+								riftwii::wii::kChannelVersion);
+							riftwii::wii::ForgetChannelUpdateDeclined();
+							state.channel_update_now = true;
+							menu = MENU_CHANNEL;
+						}
 						break;
 					}
 					if (ShowPopup(tr("Open the channel installer?"),
