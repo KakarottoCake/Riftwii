@@ -369,13 +369,15 @@ private:
                         const std::uint8_t* src;
                         if (!data->take(static_cast<std::size_t>(size), src))
                             return fail("a patch instruction runs past its data");
-                        std::memcpy(dst, src, static_cast<std::size_t>(size));
+                        // An ADD of no bytes from an empty data section has
+                        // no source address: memcpy may not be given one.
+                        if (size != 0) std::memcpy(dst, src, static_cast<std::size_t>(size));
                     }
                 } else if (in.type == kRun) {
                     if (data) {
                         std::uint8_t b;
                         if (!data->byte(b)) return fail("a patch instruction runs past its data");
-                        std::memset(dst, b, static_cast<std::size_t>(size));
+                        if (size != 0) std::memset(dst, b, static_cast<std::size_t>(size));
                     }
                 } else {
                     std::uint64_t addr;

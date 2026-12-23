@@ -184,6 +184,20 @@ static void test_add_run_and_self_copy() {
     EXPECT_TRUE(out == text("abababababazzzzz"));
 }
 
+// An ADD that gives its size as 0, in a window whose data section is empty:
+// there is no data to point at, and memcpy may not be handed a null address
+// even to copy nothing (the sanitizer build stops there; a compiler may also
+// take the call as proof the address is real). The window still makes fewer
+// bytes than it says, and is refused for that. Found by fuzzing.
+static void test_add_of_nothing() {
+    const Bytes patch = {0xD6, 0xC3, 0xC4, 0x00, 0x00, 0x10, 0x07, 0x01, 0x00, 0x00, 0x02,
+                         0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00};
+    Bytes out;
+    std::string error;
+    EXPECT_FALSE(apply(patch, {}, out, error));
+    EXPECT_TRUE(out.empty());
+}
+
 static void test_address_modes() {
     const Bytes original = text("0123456789ABCDEFGHIJ");
     Window w;
@@ -424,6 +438,7 @@ int main(int argc, char** argv) {
     test_xdelta3_fixture();
     test_secondary_compression();
     test_add_run_and_self_copy();
+    test_add_of_nothing();
     test_address_modes();
     test_combined_codes();
     test_target_window();
