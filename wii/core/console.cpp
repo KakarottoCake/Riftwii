@@ -211,13 +211,43 @@ void ConsoleOnReveal(void (*on_reveal)()) { g_on_reveal = on_reveal; }
 
 bool ConsoleDeferred() { return g_deferred.xfb != nullptr; }
 
-void WaitForExit() {
+namespace {
+
+// The console's power button, or a Wii Remote's, pressed while one of the
+// screens below waits for the player. The menu's own callbacks only leave
+// a request for its GUI thread, which no longer runs here, so the buttons
+// did nothing: a failed launch's screen kept the Wii on until its two
+// minutes were up or the button was held for a hard power-off, which cuts
+// the SD card's last writes short. Called from interrupts: only the flag
+// is set.
+volatile bool g_power_pressed = false;
+
+void PowerPressedWhileWaiting() { g_power_pressed = true; }
+
+void RemotePowerPressedWhileWaiting(s32) { g_power_pressed = true; }
+
+// The power buttons report to the waiting screen from here on. After
+// WPAD_Init, as the Wii Remotes' callback belongs to its library.
+void WatchPowerButtons() {
+    SYS_SetPowerCallback(PowerPressedWhileWaiting);
+    WPAD_SetPowerButtonCallback(RemotePowerPressedWhileWaiting);
+}
+
+}  // namespace
+
+bool WaitForExit() {
     ConsoleRevealDeferred();
     PAD_Init();
     WPAD_Init();
+    WatchPowerButtons();
     AdapterPads adapter(true);
+    bool power_off = false;
     for (;;) {
         VIDEO_WaitVSync();
+        if (g_power_pressed) {
+            power_off = true;
+            break;
+        }
         if (SYS_ResetButtonDown()) break;
         PAD_ScanPads();
         WPAD_ScanPads();
@@ -229,17 +259,23 @@ void WaitForExit() {
         if (pressed) break;
     }
     WPAD_Shutdown();
+    return power_off;
 }
 
 ExitChoice WaitForChoice(int timeout_seconds, bool adapter_wanted) {
     ConsoleRevealDeferred();
     PAD_Init();
     WPAD_Init();
+    WatchPowerButtons();
     AdapterPads adapter(adapter_wanted);
     const u64 start = gettime();
     ExitChoice choice = ExitChoice::Restart;
     for (;;) {
         VIDEO_WaitVSync();
+        if (g_power_pressed) {
+            choice = ExitChoice::PowerOff;
+            break;
+        }
         if (SYS_ResetButtonDown()) break;
         if (timeout_seconds > 0 && ticks_to_secs(gettime() - start) >= static_cast<u64>(timeout_seconds)) break;
         PAD_ScanPads();

@@ -40,16 +40,21 @@ bool ConsoleDeferred();
 // not allocate (the crash screen's reveal calls it). nullptr for none.
 void ConsoleOnReveal(void (*on_reveal)());
 
-// Blocks until RESET, or HOME/Start on any pad, then returns. The
-// GameCube adapter's ports count as pads (GcAdapterScreenStart).
-void WaitForExit();
+// Blocks until RESET, or HOME/Start on any pad, then returns false. The
+// GameCube adapter's ports count as pads (GcAdapterScreenStart). True when
+// the console's power button or a Wii Remote's ended the wait instead: the
+// caller turns the Wii off.
+bool WaitForExit();
 
 // After a failed launch or a crash: A (any pad) or RESET means start
-// RiftWii again, HOME (Start on a GameCube pad) means leave it. Gives up
-// after `timeout_seconds` (0: never) with Restart. `adapter`: the
-// GameCube adapter's ports count as pads too (not after a crash, which
-// may have left the heap or the driver damaged).
-enum class ExitChoice { Restart, Leave };
+// RiftWii again, HOME (Start on a GameCube pad) means leave it, and the
+// console's power button or a Wii Remote's means turn the Wii off (the
+// menu's own handling of them stops with its GUI thread, so without this
+// they did nothing on these screens). Gives up after `timeout_seconds`
+// (0: never) with Restart. `adapter`: the GameCube adapter's ports count
+// as pads too (not after a crash, which may have left the heap or the
+// driver damaged).
+enum class ExitChoice { Restart, Leave, PowerOff };
 ExitChoice WaitForChoice(int timeout_seconds, bool adapter = true);
 
 }  // namespace riftwii::wii

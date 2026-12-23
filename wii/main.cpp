@@ -430,9 +430,16 @@ void EnterConsolePhase(bool music_kept) {
     riftwii::wii::ProgressAttach(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, barTop, width);
 }
 
+// A screen that waits for HOME, Start or RESET before RiftWii exits: the
+// console's power button or a Wii Remote's turns the Wii off from it, the
+// drives' writes finished first, as the menu does.
+void WaitForExitOrPowerOff() {
+    if (riftwii::wii::WaitForExit()) LeaveTo(5);
+}
+
 // After a launch that failed: back to Home (a fresh start, see
-// wii/core/restart.hpp; also after two minutes untouched) or out to the
-// Homebrew Channel.
+// wii/core/restart.hpp; also after two minutes untouched), out to the
+// Homebrew Channel, or off with the power button.
 void OfferRestart(const std::string& error) {
     // The log says what went wrong: on screen now, over the game's box.
     riftwii::wii::ConsoleRevealDeferred();
@@ -444,14 +451,18 @@ void OfferRestart(const std::string& error) {
                        "(you don't need to take out your SD card).\n");
     if (!riftwii::wii::CanRestart()) return;
     riftwii::wii::logf("\nA: back to RiftWii   HOME: leave to the Homebrew Channel\n");
-    if (riftwii::wii::WaitForChoice(120) != riftwii::wii::ExitChoice::Restart) std::exit(0);
+    const riftwii::wii::ExitChoice choice = riftwii::wii::WaitForChoice(120);
+    // The power button: off as from the menu, the drives' writes finished
+    // first (the launch's log among them).
+    if (choice == riftwii::wii::ExitChoice::PowerOff) LeaveTo(5);
+    if (choice != riftwii::wii::ExitChoice::Restart) std::exit(0);
     riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
                               "The launch failed: " + error);
 }
 
 [[noreturn]] void WaitAndExit() {
     riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
-    riftwii::wii::WaitForExit();
+    WaitForExitOrPowerOff();
     std::exit(0);
 }
 
@@ -657,7 +668,7 @@ int main() {
         riftwii::wii::RunHeadless(headless_args, headless_source);
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
         riftwii::wii::ProgressLogShown();
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         std::exit(0);
     }
 
@@ -675,7 +686,7 @@ int main() {
         riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
         riftwii::wii::RunAutorun();
         if (riftwii::wii::reload_terminal_failure()) riftwii::wii::halt_after_terminal_reload();
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         std::exit(0);
     }
 #endif
@@ -862,7 +873,7 @@ int main() {
                            "Copy apps/riftwii/font.ttf from the RiftWii zip\n"
                            "to the SD card, then start RiftWii again.\n"
                            "Press HOME, Start or RESET to exit.\n");
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         ExitApp();
         return 0;
     }
