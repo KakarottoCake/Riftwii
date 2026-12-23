@@ -146,9 +146,10 @@ NandList list_nand_strict(const std::string& path, std::vector<std::string>& nam
 
 // The Wii's save folder into the card's, its subfolders too.
 // With `strict`, only a folder that isn't there is no save; any other refusal
-// fails the copy.
+// fails the copy. `names_clash`: it failed for two names the card can't keep
+// apart, which no other way of copying gets around.
 bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& files, bool permissions_open,
-                    std::string& why, bool strict = false) {
+                    std::string& why, bool strict, bool& names_clash) {
     std::vector<std::string> names;
     std::uint32_t count = 0;
     std::int32_t code = 0;
@@ -179,6 +180,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         struct stat other = {};
         if (stat(to.c_str(), &other) == 0) {
             why = "the save has two names that an SD card can't keep apart, one of them " + n;
+            names_clash = true;
             return false;
         }
         if (errno != ENOENT && errno != ENOTDIR) {
@@ -189,7 +191,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         std::uint32_t inner_count = 0;
         const NandList inner_listed = list_nand(from, inner, inner_count);
         if (inner_listed == NandList::Ok) {
-            if (!copy_nand_tree(from, to, files, permissions_open, why, strict)) return false;
+            if (!copy_nand_tree(from, to, files, permissions_open, why, strict, names_clash)) return false;
             continue;
         }
         if (inner_listed == NandList::NoRoom) {
@@ -322,7 +324,7 @@ bool save_folder_empty(const std::string& data_dir, bool* unread) {
 namespace {
 
 bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, bool clone_into_empty,
-                    bool* whole_nand, std::string& error) {
+                    bool* whole_nand, bool& names_clash, std::string& error) {
     // The whole NAND (the Wii's settings and Miis too) only from a folder
     // that holds one: without the Wii's settings file a game started on
     // it may stop at its first screen.
@@ -389,12 +391,14 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
                 error = "cannot create the clone marker " + marker;
                 return false;
             }
-            const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why, cut_short);
+            const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why, cut_short, names_clash);
             if (!copied) {
                 // With its marker a copy cut short is made again next time.
                 if (!cut_short) {
                     remove_save_tree(data);
-                    make_dirs(data);
+                    // The launch stops for it: an empty folder would pass
+                    // for a save the next time.
+                    if (!names_clash) make_dirs(data);
                 }
                 error = "the Wii's save could not be copied: " + why;
                 return false;
@@ -418,17 +422,18 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
 }  // namespace
 
 bool prepare_d2x_saves(const ImageGame& game, const std::string& dir, bool clone, bool clone_into_empty,
-                       std::string& error, bool* whole_nand) {
+                       std::string& error, bool* whole_nand, bool& names_clash) {
+    names_clash = false;
     if (game.title_id == 0) {
         error = "the game's title ID is not known";
         return false;
     }
-    if (!shared_nand_on_usb(dir)) return prepare_folder(game, dir, clone, clone_into_empty, whole_nand, error);
+    if (!shared_nand_on_usb(dir)) return prepare_folder(game, dir, clone, clone_into_empty, whole_nand, names_clash, error);
     // On the USB drive (#487): its exact partition, mounted for writing
     // only while the folder is prepared.
     std::string writable;
     if (!mount_usb_nand_folder(dir, writable, error)) return false;
-    const bool ok = prepare_folder(game, writable, clone, clone_into_empty, whole_nand, error);
+    const bool ok = prepare_folder(game, writable, clone, clone_into_empty, whole_nand, names_clash, error);
     unmount_usb_nand_folder();
     // Errors name the folder as the player knows it.
     const std::size_t at = error.find(writable);
