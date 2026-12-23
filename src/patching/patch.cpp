@@ -1291,6 +1291,80 @@ bool is_foreign_xml(const std::string& xml) {
     return root && std::string(root.name()) != "wiidisc";
 }
 
+namespace {
+
+// A quotation mark at `at`: '"' or '\'' for a plain or a curly one (what
+// phones and word processors type, U+2018 to U+201F in UTF-8), 0 for none.
+char QuoteAt(const std::string& xml, std::size_t at, std::size_t& bytes) {
+    bytes = 1;
+    if (at >= xml.size()) return 0;
+    if (xml[at] == '"' || xml[at] == '\'') return xml[at];
+    if (xml.compare(at, 2, "\xE2\x80") != 0 || at + 2 >= xml.size()) return 0;
+    const unsigned char last = static_cast<unsigned char>(xml[at + 2]);
+    if (last < 0x98 || last > 0x9F) return 0;
+    bytes = 3;
+    return last < 0x9C ? '\'' : '"';
+}
+
+// The file with its attributes written out properly: `port=1137`, a value in
+// curly quotes, or no space before the next name. People type these by hand,
+// a RiiFS.xml above all, and Riivolution reads such files. Only for a file
+// that didn't parse, and only what can mean one thing: false leaves it alone.
+bool MendAttributes(const std::string& xml, std::string& out) {
+    const std::string spaces = " \t\r\n";
+    if (!try_reserve(out, xml.size() + xml.size() / 2)) return false;
+    std::size_t at = 0;
+    while (at < xml.size()) {
+        const std::size_t tag = std::min(xml.find('<', at), xml.size());
+        out.append(xml, at, tag - at);
+        at = tag;
+        if (xml.compare(at, 2, "<!") == 0) {
+            const char* const closer = xml.compare(at, 4, "<!--") == 0 ? "-->" : xml.compare(at, 9, "<![CDATA[") == 0 ? "]]>" : ">";
+            const std::size_t end = xml.find(closer, at);
+            if (end == std::string::npos) return false;
+            out.append(xml, at, end - at);
+            at = end;
+        }
+        while (at < xml.size() && xml[at] != '>') {
+            out += xml[at];
+            if (xml[at++] != '=') continue;
+            at = std::min(xml.find_first_not_of(spaces, at), xml.size());
+            std::size_t bytes = 0;
+            char quote = QuoteAt(xml, at, bytes);
+            std::size_t end;
+            if (quote != 0) {
+                const std::size_t next_tag = std::min(xml.find('<', at), xml.size());
+                end = bytes == 1 ? xml.find(quote, at + 1) : std::string::npos;
+                at += bytes;
+                if (end >= next_tag) {
+                    for (end = at; end < next_tag && QuoteAt(xml, end, bytes) != quote; ++end) {
+                    }
+                    if (end >= next_tag) return false;
+                } else {
+                    bytes = 1;
+                }
+            } else {
+                for (end = at; end < xml.size() && spaces.find(xml[end]) == std::string::npos && xml[end] != '>' &&
+                               xml.compare(end, 2, "/>") != 0 && xml.compare(end, 2, "?>") != 0; ++end) {
+                    if (QuoteAt(xml, end, bytes) != 0 || xml[end] == '=' || xml[end] == '<') return false;
+                }
+                if (end == at) return false;
+                quote = '"';
+                bytes = 0;
+            }
+            out += quote;
+            out.append(xml, at, end - at);
+            out += quote;
+            at = end + bytes;
+            if (at < xml.size() && spaces.find(xml[at]) == std::string::npos && std::string("/?>").find(xml[at]) == std::string::npos)
+                out += ' ';
+        }
+    }
+    return out.size() <= kMaxXml;
+}
+
+}  // namespace
+
 bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
     // Anything after the last '>' (NUL padding, a stray line) is not
     // XML; Riivolution cuts it off too. The copy is as big as the pack's
@@ -1336,8 +1410,20 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     else duplicate_attr.clear();
     pugi::xml_document doc;
     pugi::xml_parse_result res = doc.load_buffer(xml.data(), xml.size(), pugi::parse_full);
+    std::string mended;
+    if (res.status == pugi::status_bad_attribute && MendAttributes(xml, mended)) {
+        pugi::xml_document again;
+        if (again.load_buffer(mended.data(), mended.size(), pugi::parse_full)) {
+            res = doc.load_buffer(mended.data(), mended.size(), pugi::parse_full);
+            if (!CheckDuplicateAttrs(mended, duplicate_attr)) duplicate_attr += " (the first is used)";
+            else duplicate_attr.clear();
+        }
+    }
     if (!res) {
-        error = std::string("xml parse error: ") + res.description();
+        const auto stopped = xml.begin() + std::min<std::ptrdiff_t>(res.offset, static_cast<std::ptrdiff_t>(xml.size()));
+        error = "xml parse error on line " + std::to_string(1 + std::count(xml.begin(), stopped, '\n')) + ": " +
+                res.description();
+        if (res.status == pugi::status_bad_attribute) error += " (a value needs \"quotation marks\")";
         return false;
     }
     bool seenDecl = false;
