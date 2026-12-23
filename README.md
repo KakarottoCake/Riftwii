@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A USB loader and Riivolution replacement for the Wii.</b> Play your games from a USB drive, the SD card or the disc, with or without Riivolution-format mods.
+  <b>The all-in-one Wii and GameCube gaming platform.</b> Play your Wii and GameCube games from a USB drive, the SD card or the disc, and your WiiWare and Virtual Console channels too. Mods, cheats, saves, online servers, themes and a homebrew store are all built in.
   <br><br>
   <a href="https://github.com/KakarottoCake/Riftwii/releases/latest"><b>Download</b></a> ·
   <a href="docs/GUIDE.md">Guide</a> ·
