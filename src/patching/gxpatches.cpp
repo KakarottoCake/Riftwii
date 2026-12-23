@@ -289,7 +289,9 @@ bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
 
 // New Super Mario Bros. Wii makes enemies hop to music that keeps playing
 // while a console waits for inputs. Give gameplay the host's beat instead.
-bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN"); }
+// Wii Play: Motion launches its title screen's pictures from the music's
+// playing position, and draws random numbers for each of them.
+bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN") || id_is(id, "SC8"); }
 
 // Resident Evil 4 reads only channel zero per step (RB4E08, return
 // address 0x80129e04). After a network wait two steps can land in one

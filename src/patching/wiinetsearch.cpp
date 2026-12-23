@@ -754,6 +754,31 @@ MusicBeatSite find_music_beat(const std::vector<CodeRange>& text) {
     return {};
 }
 
+MusicBeatSite find_music_position(const std::vector<CodeRange>& text) {
+    // The end of the function that answers how far the music has played: a
+    // negative answer becomes 0, then one way out. Intercept the first load
+    // after the result is in r3.
+    constexpr ShapeWord shape[] = {
+        {0x3BE00000u, kExact},  // li r31, 0
+        {0x7FE0FE70u, kExact},  // srawi r0, r31, 31
+        {0x7FFF0078u, kExact},  // andc r31, r31, r0
+        {0x48000008u, kExact},  // b done
+        {0x3BE00000u, kExact},  // li r31, 0
+        {0x7FE3FB78u, kExact},  // done: mr r3, r31
+        {0x83E1004Cu, kExact},  // lwz r31, 76(r1)
+        {0x83C10048u, kExact},  // lwz r30, 72(r1)
+        {0x83A10044u, kExact},  // lwz r29, 68(r1)
+        {0x80010054u, kExact},  // lwz r0, 84(r1)
+        {0x7C0803A6u, kExact},  // mtlr r0
+        {0x38210050u, kExact},  // addi r1, r1, 80
+        {0x4E800020u, kExact},  // blr
+    };
+    MusicBeatSite out;
+    const std::uint32_t start = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (start) out.store = start + 6 * 4;
+    return out;
+}
+
 // rand_r(state) of the MSL C library: the same generator with its state
 // passed in, state = state * 1103515245 + 12345, answer bits 16 to 30.
 constexpr ShapeWord kRandStateShape[] = {

@@ -398,26 +398,6 @@ static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_st
     }
 }
 
-static void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
-    const struct wnet_ckpt* lc = &st->last_local_ckpt;
-    const struct wnet_ckpt* reports = wnet_checkpoints(st, frame);
-    st->last_ckpt_frame = frame;
-    for (unsigned peer = 0; peer < st->sync.peer_count; ++peer) {
-        const struct wnet_ckpt* pc = &reports[peer];
-        unsigned word = 0;
-        while (word < WNET_CKPT_WORDS && lc->words[word] == pc->words[word]) ++word;
-        if (word == WNET_CKPT_WORDS && lc->digest == pc->digest) continue;
-        st->desynced = 1u;
-        st->stats.reason = WNET_END_OUT_OF_STEP;
-        st->stats.reason_frame = frame;
-        for (word = 0; word < WNET_CKPT_WORDS; ++word) {
-            st->stats.own_words[word] = lc->words[word];
-            st->stats.other_words[word] = pc->words[word];
-        }
-        break;
-    }
-}
-
 /* The main thread asleep (OS_THREAD_STATE_WAITING): parked at a fixed point
  * of its own code, a read it waits for, or something that waits for one. */
 static int wnet_main_asleep(const struct rt_wnet_state* st) {
@@ -536,18 +516,25 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
         }
     }
     out[0].music = st->pending_music;
-    st->pending_music = 0u;
+    /* A position stands until the game asks again; a beat is this update's. */
+    if (st->tempo_offset != 0) st->pending_music = 0u;
     st->in_sampler = 0u;
 }
 
 /* The audio queries already consumed local sequence events. Replace only
  * their game-facing results, before the game's replay override. */
-void wnet_on_beat(struct rt_wnet_context* context, uint8_t* small_data) {
+void wnet_on_beat(struct rt_wnet_context* context, uint8_t* small_data, uint32_t* result) {
     if (!(context->flags & RT_WNET_FLAG_ACTIVE)) return;
     struct rt_wnet_state* state = (struct rt_wnet_state*)(uintptr_t)context->state;
     uint16_t* tempo = (uint16_t*)(small_data + state->tempo_offset);
     uint8_t* beat = small_data + state->beat_offset;
     const uint32_t agreed = state->cur_slot.seats[0].music;
+    if (state->tempo_offset == 0) {
+        /* The function's answer is the playing position itself. */
+        if (context->role == WNET_ROLE_HOST) state->pending_music = *result & ~(WNET_MUSIC_STEP - 1u);
+        *result = agreed;
+        return;
+    }
     if (context->role == WNET_ROLE_HOST) {
         state->pending_music = ((uint32_t)*tempo << 16) | ((uint32_t)beat[0] << 8) | beat[1];
     }
@@ -784,15 +771,22 @@ static void wnet_send_watch_ack(struct rt_wnet_context* c, struct rt_wnet_state*
 
 static void wnet_save_stats(const struct rt_wnet_context* context, struct rt_wnet_state* state) {
     int fd;
+    unsigned bytes = offsetof(struct wnet_stats, history);
     /* IOS's answer comes by interrupt. */
     if ((wnet_msr() & RT_WNET_MSR_EE) == 0u) return;
-    if (!state->stats_open) return;
+    if (!state->stats_open || state->history_saved) return;
     fd = ((int (*)(const char*, int))state->stats_open)(state->stats_path, 2);
     if (fd < 0) return;
     state->stats.frames = state->cur_frame;
     state->stats.delay = context->delay;
-    ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, sizeof(state->stats));
+    if (state->desynced) {
+        state->stats.history.checksum = wnet_history_checksum(&state->stats);
+        bytes = sizeof(state->stats);
+    }
+    ((int (*)(int, const void*, int))state->stats_write)(fd, &state->stats, bytes);
     ((int (*)(int))state->stats_close)(fd);
+    /* Later menu-exit stages must not overwrite the frozen game. */
+    if (state->desynced) state->history_saved = 1u;
 }
 
 static void wnet_save_stage(const struct rt_wnet_context* context, struct rt_wnet_state* state, uint32_t stage) {
@@ -811,14 +805,16 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
     wnet_route_native(context, state);
     wnet_share_motion_modes(context, state);
     wnet_irq_restore(saved);
+    if (state->stats.stage == WNET_STAGE_LEAVING) wnet_save_stats(context, state);
     wnet_release_di_reads(state, 0xFFFFFFFFu);
     wnet_answer_remotes(state);
 
     /* Never borrow a suspended gate's packet buffers or enable interrupts
      * inside shutdown. Lost or skipped notices fall back to the timeout. */
-    if (!notify || !(saved & RT_WNET_MSR_EE) || !wnet_next_send(state)) return;
-    if (context->role != WNET_ROLE_WATCH) {
-        wnet_send_player_packet(context, state, 0, 1);
+    if (!notify || !(saved & RT_WNET_MSR_EE)) return;
+    if (wnet_next_send(state) && context->role != WNET_ROLE_WATCH) {
+        /* With the checkpoint that differed: the others may still miss it. */
+        wnet_send_player_packet(context, state, state->desynced ? &state->last_local_ckpt : 0, 1);
         wnet_send_to_watchers(context, state, state->cur_frame, 1);
     }
     wnet_save_stats(context, state);
@@ -851,7 +847,7 @@ static void wnet_close_network(struct rt_wnet_context* context, struct rt_wnet_s
 void wnet_on_leave(struct rt_wnet_context* context) {
     struct rt_wnet_state* state = wnet_st(context);
     if (!state) return;
-    wnet_save_stage(context, state, WNET_STAGE_LEAVING);
+    state->stats.stage = WNET_STAGE_LEAVING;
     wnet_stop(context, state, state->gate_started && !state->in_wnet);
     wnet_save_stage(context, state, WNET_STAGE_STOPPED);
     /* Also when the shared game ended earlier and this console went on alone,
@@ -925,6 +921,61 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
     }
 }
 
+/* Sample at the checkpoint gate: inputs have arrived, but no callbacks for
+ * this update have run. Append releases and the actual returned samples to
+ * that same row until the next gate (including clock-driven updates). */
+static void wnet_record_gate(const struct rt_wnet_context* context, struct rt_wnet_state* state,
+                             struct wnet_update_log* row, int checkpoint) {
+    struct wnet_history* history = &state->stats.history;
+    const uint32_t frame = state->cur_frame;
+    const uint32_t address = context->rng_addrs[0];
+    const uint32_t period = context->ticks_per_frame;
+    uint32_t steps = 0;
+    unsigned index;
+    if (wnet_in_ram(address)) {
+        row->random_word = checkpoint ? state->last_local_ckpt.words[0] : *(const volatile uint32_t*)(uintptr_t)address;
+    }
+    /* Look up, never allocate or advance, the main thread's clock. */
+    for (index = 0; index < WNET_PRE_CLOCK_SLOTS; ++index) {
+        if (state->pre_clock[index].thread == state->main_thread) steps = state->pre_clock[index].reads;
+    }
+    const uint64_t seed = ((uint64_t)context->clock_seed_hi << 32) | context->clock_seed_lo;
+    const uint64_t clock = seed + wnet_game_time(wnet_pre_gate_time(steps, period), wnet_frame_time(frame, period), period);
+    row->clock_hi = clock >> 32;
+    row->clock_lo = (uint32_t)clock;
+    row->delay = context->delay;
+    row->started = state->reads_started;
+    row->completed = state->local_reads_completed;
+    row->released = state->reads_released;
+    for (index = 0; index < WNET_ASYNC_SLOTS; ++index) {
+        if (state->async_names[index] && !(state->async_local & (1u << index))) row->pending |= 1u << index;
+    }
+    /* The blob uses soft float. Take the first available reading without
+     * triggering a lazy FPU switch or disturbing the game's register. */
+    if (!frame) history->fpscr = 0xFFFFFFFFu;
+    if (history->fpscr == 0xFFFFFFFFu && (wnet_msr() & 0x2000u)) {
+        uint32_t scratch[4] __attribute__((aligned(8)));
+        __asm__ volatile("stfd 0,0(%0)\n mffs 0\n stfd 0,8(%0)\n lfd 0,0(%0)" : : "b"(scratch) : "memory");
+        history->fpscr = scratch[3];
+    }
+    if (!checkpoint) return;
+    history->address = address;
+    history->flags = context->flags;
+    history->players = context->total_players;
+    const struct wnet_motion_state* motion = state->motion;
+    if (!motion) return;
+    const uint32_t work = *(const volatile uint32_t*)(uintptr_t)motion->work_pointer;
+    for (index = 0; index < context->total_players; ++index) {
+        history->asked[index] = motion->asked[index];
+        history->changing[index] = motion->changing[index];
+        history->mode[index] = wnet_motion_row(&state->sync, frame)[index].mode;
+        const uint32_t flag = work + index * motion->channel_bytes + motion->measuring_offset;
+        history->measuring[index] = 255u;
+        if (motion->measuring_offset && wnet_in_ram(work) && wnet_in_ram(flag))
+            history->measuring[index] = *(const volatile uint8_t*)(uintptr_t)flag;
+    }
+}
+
 static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     struct wnet_seat_input local_in[WNET_MAX_SEATS];
     const uint32_t frame = st->cur_frame;
@@ -941,7 +992,8 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 
     if (st->stopped) return;
     idle_tb = wnet_tb();
-    if (frame == RT_WNET_CKPT_INTERVAL) wnet_save_stage(c, st, WNET_STAGE_PLAYING);
+    struct wnet_update_log* row = wnet_record_update(&st->stats, frame);
+    if (!row) return;
     /* Include arrivals in this update's relay, not the following one. */
     wnet_poll_rx(c, st, 0);
     if (!is_watch && !st->stopped && wnet_input_due(&st->sync, target)) {
@@ -996,10 +1048,13 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     if (waited) {
         const uint32_t ticks = wnet_tb() - wait_start_tb;
         wnet_note_wait(&st->stats, ticks, c->ticks_per_frame);
+        const uint32_t ms = ticks / 60750u;
+        row->wait_ms = ms > 255u ? 255u : ms;
         idle_tb += ticks;
     }
     if (!st->stopped && !st->desynced) {
         if (need_ckpt) wnet_capture_checkpoint(c, st, frame);
+        wnet_record_gate(c, st, row, need_ckpt);
         if (due) {
             wnet_check_checkpoint(st, due);
             if (!st->desynced) wnet_apply_delay(st, due);
@@ -1008,6 +1063,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     }
 
     if (st->stopped || st->desynced) {
+        wnet_check_after_stop(st);
         wnet_stop(c, st, 1);
         return;
     }
@@ -1019,15 +1075,29 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         if (ready_slot != 0) {
             uint32_t min_reads;
             st->cur_slot = *ready_slot;
+            for (i = 0; i < c->total_players; ++i) {
+                const struct wnet_seat_input* input = &st->cur_slot.seats[i];
+                uint32_t hash = wnet_log_hash(0, input, offsetof(struct wnet_seat_input, tilt) + 1u);
+                if (st->motion) {
+                    const struct wnet_motion* rotation = &wnet_motion_row(&st->sync, frame)[i];
+                    hash = wnet_log_hash(hash, rotation, offsetof(struct wnet_motion, pad));
+                }
+                row->seats[i].input = hash;
+            }
             wnet_answer_remotes(st);
             wnet_notify_seats(c, st);
             wnet_share_motion_modes(c, st);
             min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
+            row->agreed = min_reads;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) {
                 wnet_release_di_reads(st, min_reads);
                 const uint32_t settled = st->stats.settle_ticks;
                 wnet_settle_threads(c, st);
                 idle_tb += st->stats.settle_ticks - settled;
+                row->released = st->reads_released;
+                for (i = 0; i < WNET_BUSY_THREADS; ++i) {
+                    if (st->busy_threads[i]) ++row->busy;
+                }
             }
         }
     }
@@ -1146,6 +1216,13 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         for (reading = 0; st->motion != 0 && reading < result; ++reading) {
             wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan],
                                 status + (uint32_t)reading * c->kpad_status_bytes + st->motion->result_offset);
+        }
+        struct wnet_sample_log* sample = &st->stats.history.rows[st->cur_frame % WNET_HISTORY_ROWS].seats[chan];
+        const unsigned samples = sample->count + result;
+        sample->count = samples > 63u ? 63u : samples;
+        sample->kpad = wnet_log_hash(sample->kpad, status, (result ? result : 1) * c->kpad_status_bytes);
+        if (st->motion && result > 0) {
+            sample->motion = wnet_log_hash(sample->motion, status + st->motion->result_offset, WNET_MOTION_KPAD_BYTES);
         }
         return result;
     }

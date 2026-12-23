@@ -7,15 +7,110 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include "riftwii/hook.hpp"
 #include "riftwii/wiinetconfig.hpp"
+#include "riftwii/wiinethistory.hpp"
 #include "riftwii/wiinetsearch.hpp"
 #include "rtwnet.h"
 #include "wiinet/wnet_hook.h"
 
 namespace {
+
+// The first console to see a split tells the others to stop, before they
+// have made that check themselves.
+void test_check_after_stop() {
+    auto state = std::make_unique<rt_wnet_state>();
+    const auto start = [&](std::uint32_t reason) {
+        *state = {};
+        state->sync.peer_count = 2;
+        state->stopped = 1;
+        state->stats.reason = reason;
+        state->last_ckpt_frame = 540;
+        state->has_last_local_ckpt = 1;
+        state->last_local_ckpt.frame = 600;
+        state->last_local_ckpt.words[0] = 7;
+        for (unsigned peer = 0; peer < 2; ++peer) wnet_checkpoints(state.get(), 600)[peer] = state->last_local_ckpt;
+    };
+    // Someone left while everybody agreed: no split.
+    start(WNET_END_PEER_LEFT);
+    wnet_check_after_stop(state.get());
+    assert(!state->desynced && state->stats.reason == WNET_END_PEER_LEFT);
+    // One console differs, and the other's report never came.
+    start(WNET_END_PEER_LEFT);
+    wnet_checkpoints(state.get(), 600)[0].frame = 480;
+    wnet_checkpoints(state.get(), 600)[0].words[0] = 1;
+    wnet_checkpoints(state.get(), 600)[1].words[0] = 8;
+    wnet_check_after_stop(state.get());
+    assert(state->desynced && state->stats.reason == WNET_END_OUT_OF_STEP && state->stats.reason_frame == 600);
+    assert(state->stats.own_words[0] == 7 && state->stats.other_words[0] == 8);
+    // Neither arrived, the check was made already, or nobody answered.
+    start(WNET_END_PEER_LEFT);
+    for (unsigned peer = 0; peer < 2; ++peer) wnet_checkpoints(state.get(), 600)[peer] = {};
+    wnet_check_after_stop(state.get());
+    assert(!state->desynced);
+    start(WNET_END_PEER_LEFT);
+    state->last_ckpt_frame = 600;
+    wnet_checkpoints(state.get(), 600)[0].words[0] = 8;
+    wnet_check_after_stop(state.get());
+    assert(!state->desynced);
+    start(WNET_END_NO_ANSWER);
+    wnet_checkpoints(state.get(), 600)[0].words[0] = 8;
+    wnet_check_after_stop(state.get());
+    assert(!state->desynced && state->stats.reason == WNET_END_NO_ANSWER);
+}
+
+std::string recorded_text(wnet_stats& stats) {
+    std::string text;
+    stats.history.checksum = wnet_history_checksum(&stats);
+    assert(riftwii::print_wiinet_history(stats, sizeof(stats), [&](const char* block) {
+        assert(std::strlen(block) < 1024);
+        text += block;
+    }));
+    return text;
+}
+
+void test_update_history() {
+    wnet_stats stats{};
+    stats.magic = WNET_STATS_MAGIC;
+    stats.history.players = 4;
+    stats.frames = 600 + WNET_CHECK_LAG;
+    for (unsigned frame = 0; frame <= stats.frames; ++frame) {
+        auto* row = wnet_record_update(&stats, frame);
+        assert(row && !row->seats[0].count);
+        row->random_word = frame;
+        row->seats[0].count = 3;
+    }
+    stats.reason_frame = 600;
+    stats.reason = WNET_END_OUT_OF_STEP;
+    assert(!wnet_record_update(&stats, 600 + WNET_HISTORY_ROWS));
+    assert(stats.history.rows[600 % WNET_HISTORY_ROWS].random_word == 600);
+    const auto text = recorded_text(stats);
+    assert(text.find("local only") != std::string::npos);
+    assert(text.find("@420 ") == std::string::npos && text.find("@601 ") == std::string::npos);
+    assert(text.find("@421 ") < text.find("@600 ") && text.size() < 13 * 1024);
+    const auto reject = [](const char*) { assert(false); };
+    assert(!riftwii::print_wiinet_history(stats, sizeof(stats) - 1, reject));
+    stats.history.rows[0].started++;
+    assert(!riftwii::print_wiinet_history(stats, sizeof(stats), reject));
+    stats.history.rows[0].started--;
+
+    // The first differing character must fall in the named field, even
+    // after wrap and the extra updates spent waiting for the other check.
+    for (unsigned offset : {24u, 18u, 12u}) {
+        auto peer = stats;
+        auto& changed = peer.history.rows[477 % WNET_HISTORY_ROWS];
+        if (offset == 24) changed.seats[0].input = 0xfff;
+        if (offset == 18) changed.released = 0xffff;
+        if (offset == 12) changed.random_word ^= 0xffffffffu;
+        const auto other = recorded_text(peer);
+        const auto start = text.find("@477 ") + 5;
+        assert(text.compare(0, start + offset, other, 0, start + offset) == 0);
+        assert(text[start + offset] != other[start + offset]);
+    }
+}
 
 void test_controller_sweep() {
     rt_wnet_state state{};
@@ -1738,6 +1833,19 @@ void test_music_beat_finder() {
     assert(!riftwii::find_music_beat({range}).store);
 }
 
+void test_music_position_finder() {
+    /* Wii Play: Motion (US) from 0x8007eb40. */
+    const uint32_t words[] = {0x3be00000, 0x7fe0fe70, 0x7fff0078, 0x48000008, 0x3be00000, 0x7fe3fb78, 0x83e1004c,
+                              0x83c10048, 0x83a10044, 0x80010054, 0x7c0803a6, 0x38210050, 0x4e800020};
+    uint8_t code[sizeof(words)];
+    for (size_t index = 0; index < sizeof(words) / 4; ++index) wnet_put_be32(code + 4 * index, words[index]);
+    const riftwii::CodeRange range{0x8007eb40u, code, sizeof(code)};
+    const auto site = riftwii::find_music_position({range});
+    assert(site.store == 0x8007eb58u && !site.tempo_offset && !site.beat_offset);
+    assert(!riftwii::find_music_beat({range}).store);
+    assert(!riftwii::find_music_position({range, range}).store);
+}
+
 void test_music_history() {
     wnet_seat_map host_map{}, guest_map{};
     assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
@@ -2377,6 +2485,8 @@ void test_speaker_answers() {
 }  // namespace
 
 int main() {
+    test_update_history();
+    test_check_after_stop();
     wnet_stats stats{};
     for (unsigned ticks : {1u, 25u, 26u, 101u, 100u}) wnet_note_wait(&stats, ticks, 100u);
     assert(stats.waited == 5 && stats.quarter == 3 && stats.whole == 1 && stats.longest_ticks == 101);
@@ -2411,6 +2521,7 @@ int main() {
     test_scene_poll();
     test_load_done_finder();
     test_music_beat_finder();
+    test_music_position_finder();
     test_music_history();
     test_nickname_item();
     test_music_reads();

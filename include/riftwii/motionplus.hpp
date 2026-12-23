@@ -36,6 +36,7 @@ struct MotionPlusSites {
     std::uint32_t progress = 0;
     std::uint32_t progress_done = 0;    // its own instruction for "not measuring" (lfs f1,D(r2))
     std::uint32_t end_measuring = 0;
+    std::uint32_t measuring_offset = 0;  // zero-point measurement flag in each channel's work
 
     bool found() const { return status != 0; }
 };

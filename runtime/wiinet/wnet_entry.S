@@ -345,6 +345,7 @@ wnet_hook_beat:
     stwu 1, -0x20(1)
     stw 3, 0x10(1)
     mr 4, 13
+    addi 5, 1, 0x10
     bl 1f
 1:  mflr 3
     addi 3, 3, wnet_context_data - 1b

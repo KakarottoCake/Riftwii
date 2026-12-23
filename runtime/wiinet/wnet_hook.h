@@ -19,7 +19,7 @@ extern "C" {
 
 #define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
-#define RT_WNET_CHECK_LAG 24u
+#define RT_WNET_CHECK_LAG WNET_CHECK_LAG
 /* A waiting console sends again this often: both can be waiting for the
  * same lost packet, and nobody has a new input to send then. At four frames
  * rooms on poor Wi-Fi stood still for up to twice as long in tools/wiinet_sim.cpp. */
@@ -271,6 +271,7 @@ struct wnet_motion_state {
     uint32_t game_cb[WNET_MAX_SEATS];
     uint8_t asked[WNET_MAX_SEATS];
     uint8_t changing[WNET_MAX_SEATS];   /* the game was told a change began */
+    uint32_t measuring_offset;
 };
 
 /* One request to IOS, a cache line of its own. `done` once IOS answered. */
@@ -396,7 +397,7 @@ struct rt_wnet_state {
     int16_t beat_offset;
     struct wnet_music_span* music;
     struct wnet_stats stats __attribute__((aligned(32)));
-    char stats_path[64];
+    char stats_path[64] __attribute__((aligned(32)));
     uint32_t stats_open;
     uint32_t stats_write;
     uint32_t stats_close;
@@ -404,7 +405,12 @@ struct rt_wnet_state {
     uint32_t ios_ioctl; /* the game's IOS_Ioctl, 0 when not found */
     char network_path[32];
     struct wnet_motion_state* motion; /* null for a game without Motion Plus */
+    uint32_t history_saved;
 };
+
+/* The host's playing position in samples is sent in steps of about 32 ms, so
+ * that it doesn't cost every update a word. */
+#define WNET_MUSIC_STEP 1024u
 
 /* The work's header before the first channel: two words. */
 #define WNET_MOTION_WORK_HEADER 8u
@@ -516,6 +522,37 @@ static inline int wnet_checkpoints_ready(struct rt_wnet_state* state, uint32_t f
         if (reports[peer].frame != frame) return 0;
     }
     return 1;
+}
+
+/* Compares this console's last checkpoint with the others' for the same frame. */
+static inline void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t frame) {
+    const struct wnet_ckpt* lc = &st->last_local_ckpt;
+    const struct wnet_ckpt* reports = wnet_checkpoints(st, frame);
+    st->last_ckpt_frame = frame;
+    for (unsigned peer = 0; peer < st->sync.peer_count; ++peer) {
+        const struct wnet_ckpt* pc = &reports[peer];
+        unsigned word = 0;
+        if (pc->frame != frame) continue; /* only after a stop: it didn't arrive in time */
+        while (word < WNET_CKPT_WORDS && lc->words[word] == pc->words[word]) ++word;
+        if (word == WNET_CKPT_WORDS && lc->digest == pc->digest) continue;
+        st->desynced = 1u;
+        st->stats.reason = WNET_END_OUT_OF_STEP;
+        st->stats.reason_frame = frame;
+        for (word = 0; word < WNET_CKPT_WORDS; ++word) {
+            st->stats.own_words[word] = lc->words[word];
+            st->stats.other_words[word] = pc->words[word];
+        }
+        break;
+    }
+}
+
+/* Another console stopped. If it was the first to see that they are out of
+ * step, this one hasn't come to that check yet: make it now, so that both
+ * save the updates before it. */
+static inline void wnet_check_after_stop(struct rt_wnet_state* state) {
+    const uint32_t frame = state->last_local_ckpt.frame;
+    if (state->stats.reason != WNET_END_PEER_LEFT || !state->has_last_local_ckpt) return;
+    if (frame > state->last_ckpt_frame) wnet_check_checkpoint(state, frame);
 }
 
 /* At the gate, before any wait: how many of the next updates already have

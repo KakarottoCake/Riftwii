@@ -172,11 +172,40 @@ callers with interrupts off and games without a known synchronous receive
 keep the asynchronous poll. The first poll and sends are unchanged.
 
 The game writes wait counts and how far it got (`WNET_STAGE_*`) to
-`/shared2/riftwii/waits.bin`: a second into shared play, when that ends, and
-at each step of leaving for the menu, so a game that goes dark names its step.
+`/shared2/riftwii/waits.bin` after sharing stops and at each step of leaving
+for the menu. An out-of-step game instead saves its frozen history once,
+at the stop if possible, otherwise on the way back to the menu. It needs
+one NAND cluster, like the old 160-byte record. No new network messages.
+The first console to see a split tells the others to stop, often before they
+have made that check themselves. The message carries its checkpoint, and a
+console told to stop makes the check it still owes, so both save their history.
 The next start imports them into the log (including TEST autorun) and
 deletes the record. A power cut or an exit without working file calls may
 leave no report. Packet gaps include reordered packets overtaken in transit.
+
+**Comparing two reports.** Find “compare updates through” with the same
+check number in both logs. Match the decimal numbers after `@`, ignoring
+log timestamps. Start with the oldest row and compare only up to `|`.
+These are the last 180 updates through the failed check, not through the
+later stop. A difference older than that, or one that does not affect a
+watched value, can go unseen. A short hash can also match by chance.
+
+After the space each character is six bits, high bits first, using
+`0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_`.
+Read 1 character for delay, 11 for the game clock in ticks (only shared
+with clock sync on), 6 for the watched random word (zero if none), then
+3 each for disc reads released and agreed. Read six per seat: two for
+the input row including rotation, two for the returned controller samples,
+one for the rebuilt Motion Plus data and one for sample count (63 or more
+shows as 63). No controller call means no returned samples. The local
+part after `|` packs reads started and completed (16 bits each), wait in
+milliseconds (8 bits, capped at 255), pending jobs (8 bits) and busy threads
+no longer waited for (3 bits). All read counters keep their low 16 bits.
+The floating-point state is the first available reading (`ffffffff` if
+unavailable). Calibration is local to the Remote's console; 255 means the
+game's measurement flag wasn't available. A watcher that stops at the check
+doesn't deliver that update's samples; players compare 24 updates later.
+
 Run `build-host/wiinet_sim 5` for five minutes of updates per scenario.
 Rates are per console per elapsed minute, assuming nine milliseconds of game
 work per update. A hitched update may miss more than one screen refresh.
@@ -230,6 +259,7 @@ Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame ru
 - **Files that aren't on the disc** (`find_file_open_end`): the SDK's `DVDFastOpen` leaves the file's place and length as they were when there is no such file. Wii Play: Motion never looks at the answer: its loader asks for `/RFL/debug_rsd.bin`, which the disc doesn't have, and reads from wherever the leftovers on its thread's stack point (32 bytes on one console, 1,280 on the other). When a leftover length was 0 that console skipped the read, reached the title about 15 updates early and split there. The end of the function is rewritten in the same space, so a missing file is at 0 with 0 bytes on every console. Eleven of the games checked have the same instructions (Mario Party 9, Super Mario Galaxy and Mario Kart Wii among them); where they aren't found the log says so and nothing changes.
 - **Background loads in some games**: a game that loads on another thread and asks from the game thread each frame whether the job is done can see "done" at different updates on the two consoles, because the job's speed depends on each console's spare time. For Super Mario Galaxy and Super Mario Galaxy 2 netplay hooks that check (`FunctionAsyncExecutor::isEnd`, found by its instruction shape in `find_async_end`; checked on the US releases of both games, where it matches exactly once and, in Galaxy 2, at the address the earlier game-ID table used. Other regions use the same engine but have not been checked). Each job takes one of 8 slots in the order the game first asks about it, a console marks the slot once it has seen the job done, and the marks travel in the top 8 bits of each update's finished-reads word (`wnet_agreed_reads`; reads keep the low 24 bits). The answer is "done" from the update both consoles' marks have reached (`wnet_async_answer`). New Super Mario Bros. Wii polls its loads inline (its disc library's done byte), so there is no check to hook; instead netplay hooks the step where the loader thread marks a load finished (`find_load_done`, checked on the US release, 0x8016b4d0) and hands that mark to the game through the same hand-over as the disc reads (`wnet_on_load_done`), so it reaches the game at the same update on every console. Without it the title demos started their levels at different updates and split after a few minutes (two Geckos).
 - **Music beat (New Super Mario Bros. Wii)**: enemies hop on the music's beat, which the game reads from the playback position of its music stream. Sound plays on each console's own hardware time, and music files are exempt from the disc-read hold, so a console that waits for the other's inputs (or simply runs a little slower) hears the beat at another update. Two Dolphins, one at 90% speed with 22-36 ms of lag, split at update 40,980 with the beat trackers nine beats apart (a Goomba stomped on one screen, Luigi lost a life on the other); two testers saw the same after about ten minutes (2612-970, Wii U host, Wii guest). Netplay now hooks the step where the game caches the beat for gameplay (`dAudio::updateBgmInfo`'s last store, found by its instruction shape in `find_music_beat`, checked on the US release), and every console, the host too, overwrites the cached tempo, beat and accent with the host's values for that update (`wnet_on_beat`). The host's values travel with its seat-0 input as one word (`wnet_seat_input.music`, tempo in the top 16 bits, then beat and accent: the packing the game's own replay records), sent only when it changes. The third cached byte stays local: the game's own replay doesn't record it either. Sound playback itself stays local. Switched on by the game list (`game_shares_music_beat`, SMN), agreed in the setup check like the other policies, and logged at launch. When one console has the hook and another doesn't, the setup check stops the launch. When no console finds the step (a release whose code doesn't match the shape), every console logs that the beat stays local and the game starts anyway, with the old risk of splitting after a while.
+- **Music position (Wii Play: Motion)**: the title screen launches its drifting pictures from the music's playing position, and each picture draws random numbers. Left on the title, two Dolphins split within 1,700 to 2,300 updates every time. Every console now gets the host's position from the function the game asks (`find_music_position`), through the same hook and input word as the beat above. It is rounded down to 1,024 samples (about 32 ms), so that it doesn't cost every update a word, and stands until the host's game asks again.
 - **Checkpoints**: Every 60 updates the consoles compare watched random seeds, or the frame, buttons, pointer X and stick axes when no seed is known. Both paths include disc counts. A mismatch stops play and leaves both sets of values in memory. The loader finds a game's seed from its code: the `0x0019660D`/`0x3C6EF35F` generator, Resident Evil 4's shifted halfword, and the MSL C library's `rand()` (`state = state * 1103515245 + 12345`, its state a word in small data; Kirby's Epic Yarn, RK5E01).
 
 - **Wii Motion Plus** (Wii Sports Resort): the console a Wii Remote is connected to lets the game's own library work out its rotation, and shares the result (speed, angle and direction, 25 bytes with the mode, only when it changes) with the buttons. The loader finds the library's parts by the shape of its functions (`src/patching/motionplus.cpp`). A guest's Wii Remote works on the block of the seat it plays, so the game's centering reaches it. The game asks a channel for Motion Plus and waits for a callback; only a channel with a Wii Remote of its own ever got one, which made the "OK!" in the player choice blink. Now the game's request and its callback go to netplay's own memory (the loader points the game's three small functions there), and netplay gives the answers at the same update everywhere (`wnet_share_motion_modes`). Resort shows a video from another program when the Wii never showed it; in netplay it is taken as seen. Checked in two Dolphins with both releases of Resort, the guest at 60% speed. Wii Play: Motion (SC8E01) never asks for the zero point's progress and has neither that function nor the one that ends it, so those two are optional; its Motion Plus is shared without them (Dolphin, 22 Dec).

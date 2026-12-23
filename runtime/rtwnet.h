@@ -181,11 +181,54 @@ struct wnet_seat_map {
 /* How far the game got (wnet_stats.stage), saved at each step. Two real
  * consoles went dark on the way to the Wii Menu, which Dolphin never does,
  * and a log that only says "nothing was saved" names no step. */
-#define WNET_STAGE_PLAYING 1u /* its first second of shared play */
+#define WNET_STAGE_PLAYING 1u /* older records saved during play */
 #define WNET_STAGE_LEAVING 2u /* it called OSReturnToMenu */
 #define WNET_STAGE_STOPPED 3u /* the other consoles were told */
 #define WNET_STAGE_CLOSED 4u  /* the game's socket is closed */
 #define WNET_STAGE_NETWORK_OFF 5u /* the network is shut down: the rest is the game's own way out */
+
+#define WNET_HISTORY 180u
+#define WNET_CHECK_LAG 24u
+#define WNET_HISTORY_ROWS (WNET_HISTORY + WNET_CHECK_LAG + 1u)
+
+struct wnet_sample_log {
+    uint16_t input;
+    uint16_t kpad;
+    uint8_t motion;
+    uint8_t count;
+};
+
+struct wnet_update_log {
+    uint32_t random_word;
+    uint32_t clock_hi, clock_lo;
+    uint16_t started, completed, released, agreed;
+    uint8_t delay, wait_ms, pending, busy;
+    struct wnet_sample_log seats[WNET_MAX_SEATS];
+};
+
+/* Frame numbers are implicit: the failed check identifies the last row. */
+struct wnet_history {
+    uint32_t address, fpscr, flags, players;
+    uint8_t asked[WNET_MAX_SEATS], mode[WNET_MAX_SEATS], changing[WNET_MAX_SEATS];
+    uint8_t measuring[WNET_MAX_SEATS]; /* 255 when the library has no measurement flag */
+    struct wnet_update_log rows[WNET_HISTORY_ROWS];
+    uint32_t checksum;
+};
+
+static inline uint32_t wnet_log_hash(uint32_t hash, const void* data, size_t bytes) {
+    const uint8_t* next = (const uint8_t*)data;
+    /* KPAD can return three large samples per seat. Mix whole words,
+     * without assuming that the game's byte buffer is aligned. */
+    while (bytes >= 4u) {
+        const uint32_t word = ((uint32_t)next[0] << 24) | ((uint32_t)next[1] << 16) |
+                              ((uint32_t)next[2] << 8) | next[3];
+        hash = (hash ^ word) * 16777619u;
+        next += 4;
+        bytes -= 4;
+    }
+    while (bytes--) hash = (hash ^ *next++) * 16777619u;
+    return hash ^ (hash >> 16);
+}
 
 struct wnet_stats {
     uint32_t magic;
@@ -214,7 +257,20 @@ struct wnet_stats {
     /* The loader's: how the game's Motion Plus was set up. The log ends
      * before the game's program is searched. Whole cache lines for IOS. */
     char motion_plus[64];
+    struct wnet_history history;
 };
+
+static inline uint32_t wnet_history_checksum(const struct wnet_stats* stats) {
+    return wnet_log_hash(2166136261u, stats, offsetof(struct wnet_stats, history.checksum));
+}
+
+static inline struct wnet_update_log* wnet_record_update(struct wnet_stats* stats, uint32_t frame) {
+    struct wnet_update_log* row = &stats->history.rows[frame % WNET_HISTORY_ROWS];
+    unsigned index;
+    if (stats->reason == WNET_END_OUT_OF_STEP) return NULL;
+    for (index = 0; index < sizeof(*row); ++index) ((uint8_t*)row)[index] = 0;
+    return row;
+}
 
 static inline void wnet_note_wait(struct wnet_stats* stats, uint32_t ticks, uint32_t period) {
     ++stats->waited;

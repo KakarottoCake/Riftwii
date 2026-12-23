@@ -1685,7 +1685,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // MEM2 can still hold RiftWii's start-up bytes (Excite Truck, #799).
     std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
     if (game_shares_music_beat(game_id)) {
-        const MusicBeatSite beat = find_music_beat(text);
+        MusicBeatSite beat = find_music_beat(text);
+        if (!beat.store) beat = find_music_position(text);
         out.beat_store = beat.store;
         auto* state = reinterpret_cast<rt_wnet_state*>(out.state_base);
         state->tempo_offset = beat.tempo_offset;
@@ -1807,6 +1808,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         motion->work_pointer = found.work_pointer;
         motion->channel_bytes = found.channel_bytes;
         motion->ready_offset = found.ready_offset;
+        motion->measuring_offset = found.measuring_offset;
         motion->result_offset = found.result_offset;
         motion->kpad_block = found.kpad_block;
         motion->kpad_stride = found.kpad_stride;

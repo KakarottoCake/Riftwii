@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reportsend.hpp"
 #include "rtwnet.h"
+#include "riftwii/wiinethistory.hpp"
 
 #include <dirent.h>
 #include <malloc.h>
@@ -704,13 +705,20 @@ static bool import_gc_crash() {
 
 void ImportNetplayWaits() {
     if (NandOpen() < 0) return;
-    alignas(32) wnet_stats stats{};
+    // Keep the ring off the menu thread's stack. IOS needs whole cache lines.
+    static_assert(sizeof(wnet_stats) <= 16384, "Waits must fit in one NAND cluster");
+    auto* record = static_cast<wnet_stats*>(memalign(32, (sizeof(wnet_stats) + 31u) & ~31u));
+    if (!record) {
+        NandClose();
+        return;
+    }
+    auto& stats = *record;
     const s32 fd = ISFS_Open(WNET_STATS_PATH, ISFS_OPEN_READ);
     if (fd >= 0) {
         const s32 got = ISFS_Read(fd, &stats, sizeof(stats));
         ISFS_Close(fd);
         ISFS_Delete(WNET_STATS_PATH);
-        if (got == sizeof(stats) && stats.magic == WNET_STATS_MAGIC) {
+        if (got >= static_cast<s32>(offsetof(wnet_stats, history)) && stats.magic == WNET_STATS_MAGIC) {
             logf("Wii netplay: last game waited on %u of %u frames (delay %u). Over a quarter frame: %u; "
                  "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
                  stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
@@ -718,6 +726,11 @@ void ImportNetplayWaits() {
             if (stats.frames)
                 logf("Wii netplay: its own work took %u us a frame on average.\n",
                      static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
+            if (stats.reason == WNET_END_OUT_OF_STEP) {
+                LogBatch batch;
+                if (!print_wiinet_history(stats, got, [](const char* text) { logf("%s", text); }))
+                    logf("Wii netplay: the saved update history is missing, incomplete or damaged.\n");
+            }
             stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
             if (stats.motion_plus[0])
                 logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
@@ -742,13 +755,15 @@ void ImportNetplayWaits() {
                 "it told the other consoles that it was leaving, but didn't get as far as closing its connection",
                 "it closed its connection, but didn't get as far as shutting the network down",
                 "it shut the network down; anything after that is the game's own way back to the menu"};
-            if (stats.stage >= WNET_STAGE_PLAYING && stats.stage <= WNET_STAGE_NETWORK_OFF)
+            // A frozen record deliberately stops following the exit stages.
+            if (stats.reason != WNET_END_OUT_OF_STEP && stats.stage >= WNET_STAGE_PLAYING &&
+                stats.stage <= WNET_STAGE_NETWORK_OFF)
                 logf("Wii netplay: the last thing that game saved: %s.\n", kStages[stats.stage - WNET_STAGE_PLAYING]);
         } else {
-            logf("Wii netplay: last game saved nothing: it stopped within its first second of shared play, or it "
-                 "can't write to the Wii's memory (read %d).\n", static_cast<int>(got));
+            logf("Wii netplay: the last game left no complete record in the Wii's memory (read %d).\n", static_cast<int>(got));
         }
     }
+    free(record);
     NandClose();
 }
 

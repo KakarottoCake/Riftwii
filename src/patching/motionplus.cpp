@@ -143,6 +143,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     if (out.progress != 0) {
         out.progress_done = code.at(out.progress + 20);
         const std::uint32_t measuring = code.at(out.progress + 28) & 0xFFFFu;
+        out.measuring_offset = measuring;
         const std::uint32_t end[] = {0x80AD0000u | offset, 0x2C050000u, kReturnIfEqual, scale, 0x38800000u,
                                      0x7C650214u, 0x98830000u | measuring, kReturn};
         const std::uint32_t end_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll};

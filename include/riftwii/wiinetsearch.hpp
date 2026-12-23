@@ -72,6 +72,9 @@ struct FileOpenEnd {
 // `before` in the same space and leaves a missing file at 0 with 0 bytes.
 FileOpenEnd find_file_open_end(const std::vector<CodeRange>& text);
 
+// Where the game takes over the music's beat (New Super Mario Bros. Wii: its
+// small-data offsets) or its playing position (Wii Play: Motion: no offsets,
+// the position is the function's result).
 struct MusicBeatSite {
     std::uint32_t store = 0;
     std::int16_t tempo_offset = 0;
@@ -79,6 +82,7 @@ struct MusicBeatSite {
 };
 
 MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
+MusicBeatSite find_music_position(const std::vector<CodeRange>& text);
 
 // Read from the assembled file, not necessarily from one external source.
 constexpr std::size_t kWiinetHeaderBytes = 12;
