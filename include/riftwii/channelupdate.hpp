@@ -22,7 +22,8 @@ ChannelUpdateState channel_update_state(bool installed, unsigned version, unsign
 // The oldest channel that works as it should, below which RiftWii waits for
 // the update: on a Wii 11 (it empties the L2 cache: black screens before), on
 // a Wii U 14 (11 and 12 never started on a vWii, and 13 could freeze there
-// without a word).
+// without a word). Raise a number only when older channels fail on that
+// console: docs/CHANNEL.md, "Raising the version".
 constexpr unsigned channel_version_needed(bool wii_u) { return wii_u ? 14 : 11; }
 
 // An installed channel that works, with a newer one in this release's

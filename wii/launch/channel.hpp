@@ -14,9 +14,10 @@ namespace riftwii::wii {
 
 // Whether the channel is on this Wii, and its version (0 when it is not).
 bool ChannelInstalled(unsigned& version);
-// The channel version the installer in this release puts on
-// (tools/make_channel.py's TITLE_VERSION): an installed one older than that
-// is offered it until the player says Not now.
+// The channel version players are offered: an installed one older than that
+// is offered it until the player says Not now, on a Wii and on a Wii U.
+// Normally tools/make_channel.py's TITLE_VERSION, never higher. Raising it,
+// and when to require it instead: docs/CHANNEL.md, "Raising the version".
 // Version 15 keeps the banner/icon's shapes on 16:9 and centres their art,
 // and its start animation no longer tears.
 // Version 16 reads RiftWii while its start animation plays: about 0.9 s

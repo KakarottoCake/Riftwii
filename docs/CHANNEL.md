@@ -282,6 +282,21 @@ one screen refresh. Since version 15 it draws each frame into a second,
 hidden framebuffer and shows it at the next retrace, so the TV never shows a
 frame half drawn (before, the flash could cover only the top of the screen).
 
+## Raising the version
+
+Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. The pull request then says who gets asked about it:
+
+1. **Is it offered?** Normally yes: set `kChannelVersion` in `wii/launch/channel.hpp` to the same number. Everyone with an older channel then gets the pop-up once, on a Wii and on a Wii U, with **Not now**. If it isn't worth asking anyone, leave `kChannelVersion` as it is: the installer still puts the new version on, but no one gets a pop-up. Never set it higher than `TITLE_VERSION`: the offer would come back after every update.
+2. **Is it required, and on which console?** Normally on neither. Raise the Wii's or the Wii U's number in `channel_version_needed` (`include/riftwii/channelupdate.hpp`) only when older channels fail on that console: they don't start, freeze or leave a black screen. RiftWii then can't be used there until the channel is updated. Say in the comment what fails, and update the cases in `tests/channelupdate_tests.cpp`.
+
+| Version | What changed | Offered | Required |
+| --- | --- | --- | --- |
+| 17 | The line under the banner's logo | Wii and Wii U | No |
+| 16 | Reads RiftWii during the start animation: about 0.9 s sooner on a vWii | With 17 | No |
+| 15 | The banner and icon keep their shape on 16:9 | With 17 | No |
+| 14 | Shows each start step, and an error instead of a freeze | With 17 on a Wii | Wii U |
+| 11 | Empties the L2 cache: no more black screens | | Wii |
+
 ## Building
 
 `make -f Makefile.channel` builds the forwarder, then the package
