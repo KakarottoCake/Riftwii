@@ -1554,6 +1554,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
     out.kpad_unified = unified.status_bytes >= 56 ? unified.address : 0;
+    if (out.kpad_unified != 0) {
+        out.acc_gravity = find_acc_gravity_unit(text);
+        if (out.acc_gravity == 0)
+            wiinet_services->logf_fn("Wii netplay: the game's look at a Wii Remote's calibration was not found; a game that "
+                                     "works out shakes from it may see others on every console.\n");
+    }
     // Only where nothing sleeps until the answer comes: the game thread must
     // get to its next update to hear it.
     out.wpad_info = find_wpad_get_info_async_later(text, find_wpad_connect_later(text).table);
@@ -1649,8 +1655,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (game_loads_in_small_reads(game_id)) {
         streams.clear();
         out.ipc_send = find_ipc_send(text, out.ioctl_async);
-        if (out.ipc_send == 0) {
-            why = "the game's calls to the Wii's memory were not found, and its loads would differ on every console";
+        out.force_load = find_force_load_loop(text);
+        if (out.ipc_send == 0 || out.force_load == 0) {
+            why = out.ipc_send == 0 ? "the game's calls to the Wii's memory were not found, and its loads would differ "
+                                      "on every console"
+                                    : "the loop the game loads files in was not found, and its loads would differ on "
+                                      "every console";
             return false;
         }
         wiinet_services->logf_fn("Wii netplay: this game's files in the Wii's memory are read and written in step too "
@@ -1747,6 +1757,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->flags = RT_WNET_FLAG_ACTIVE | (session.low_bw ? RT_WNET_FLAG_LOW_BW : 0u) |
                  (session.clock_sync ? RT_WNET_FLAG_CLOCK : 0u) | (hold_reads ? RT_WNET_FLAG_DI_HOLD : 0u);
     ctx->unified_bytes = unified.status_bytes;
+    ctx->kpad_read = kpad.address;
     ctx->role = session.role;
     ctx->total_players = session.total_players;
     ctx->local_count = session.local_count;
@@ -1934,7 +1945,11 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          false, false, false, 0, 1},
         {hook.motion_plus.status, h.hook_motion, h.replay_motion, h.continue_motion, "WPADGetMplsStatus", false, false,
          false, false, false, 0, 1},
-        {hook.ipc_send, h.hook_ipc, h.replay_ipc, h.continue_ipc, "__ios_Ipc2", false, false, false, false, false, 0, 1},
+        {hook.acc_gravity, h.hook_gravity, h.replay_gravity, h.continue_gravity, "WPADGetAccGravityUnit", false, false,
+         false, false, false, 0, 1},
+        {hook.force_load, h.hook_force, h.replay_force, h.continue_force, "load loop", hook.force_load != 0, false, false,
+         false, false, 0, 1},
+        {hook.ipc_send, h.hook_ipc, h.replay_ipc, h.continue_ipc, "__ios_Ipc2", hook.ipc_send != 0, false, false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
          false, false, false, true, 0, 1},

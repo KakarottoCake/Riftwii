@@ -731,7 +731,9 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
     const uint32_t tc = card->tc_callback;
 #if GC_NETPLAY
     const struct gc_netplay* play = card_netplay(ctx);
-    if (play != 0 && !gc_net_card_due(play, card_timebase())) {
+    /* OS_THREAD_STATE_WAITING in the game thread's OSThread */
+    if (play != 0 && !gc_net_card_due(play, card_timebase(), play->thread != 0 &&
+                                      *(const volatile uint16_t*)(uintptr_t)(play->thread + 0x2C8u) == 4u)) {
         gc_set_alarm(ctx, card->alarm, GC_CARD_NET_TICKS); /* still the one in flight */
         return;
     }

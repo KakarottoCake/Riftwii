@@ -119,6 +119,17 @@ struct WiinetStreamSpan {
 // stack, which the library's other calls make too. 0 when it isn't clear.
 std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t ioctl_async);
 
+// The loop of game_loads_in_small_reads' game that loads one file at once:
+// it calls the loader until the file is there. The address of its first
+// instruction, 0 when it isn't found once.
+std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text);
+
+// The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
+// controller's own calibration, how many counts of its raw samples are one g.
+// Told by its shape: it stores three halves twice, for the Wii Remote and
+// for the Nunchuk. 0 when no function or more than one looks like it.
+std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text);
+
 // The disc's streamed files, sorted, with files that touch joined into one
 // span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
 // `full` says whether a file was left out.

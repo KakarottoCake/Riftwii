@@ -30,6 +30,8 @@ wnet_context_data:
     .long wnet_hook_info - _wnet_blob_start, wnet_replay_info - _wnet_blob_start, wnet_continue_info - _wnet_blob_start
     .long wnet_hook_motion - _wnet_blob_start, wnet_replay_motion - _wnet_blob_start, wnet_continue_motion - _wnet_blob_start
     .long wnet_hook_ipc - _wnet_blob_start, wnet_replay_ipc - _wnet_blob_start, wnet_continue_ipc - _wnet_blob_start
+    .long wnet_hook_gravity - _wnet_blob_start, wnet_replay_gravity - _wnet_blob_start, wnet_continue_gravity - _wnet_blob_start
+    .long wnet_hook_force - _wnet_blob_start, wnet_replay_force - _wnet_blob_start, wnet_continue_force - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
@@ -88,6 +90,7 @@ wnet_hook_\name:
     WNET_FORWARD info, info
     WNET_FORWARD motion, motion_mode
     WNET_FORWARD ipc, ipc
+    WNET_FORWARD gravity, gravity
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -275,6 +278,17 @@ wnet_hook_scene:
     addi 1, 1, 0x10
     b wnet_replay_scene
 
+/* The top of the loop that loads one file at once, just before its call:
+ * the game keeps nothing in the registers a call may change. */
+wnet_hook_force:
+    stwu 1, -0x10(1)
+    bl 1f
+1:  mflr 3
+    addi 3, 3, wnet_context_data - 1b
+    bl wnet_on_force_load
+    addi 1, 1, 0x10
+    b wnet_replay_force
+
 /* The loader thread marking a load finished (r3 the command):
  * wnet_on_load_done(ctx, command, finish) holds the mark like a disc read
  * and returns non-zero, or returns 0 and the game's own step runs now.
@@ -376,6 +390,8 @@ wnet_hook_beat:
     WNET_REPLAY info
     WNET_REPLAY motion
     WNET_REPLAY ipc
+    WNET_REPLAY gravity
+    WNET_REPLAY force
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */

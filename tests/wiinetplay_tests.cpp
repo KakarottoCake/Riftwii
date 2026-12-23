@@ -330,6 +330,52 @@ void test_find_ipc_log() {
     assert(found() == 0u);
 }
 
+// Finding the loop that loads one file at once.
+void test_find_force_load_loop() {
+    const uint32_t words[] = {0x93E10008u, 0x7F83E378u, 0x38810008u, 0x38A00000u, 0x48000BD9u,
+                              0x2C030000u, 0x4182FFE8u, 0x807E0000u, 0x2C030000u, 0x4182FFDCu};
+    std::vector<uint8_t> code(0x200, 0);
+    const auto put = [&](uint32_t at) {
+        for (uint32_t word : words)
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_force_load_loop(text) == 0u);
+    put(0x40);
+    assert(riftwii::find_force_load_loop(text) == 0x80100040u);
+    put(0x100);
+    assert(riftwii::find_force_load_loop(text) == 0u);
+}
+
+// Finding WPADGetAccGravityUnit: three halves stored twice behind one
+// register, a channel and two calls.
+void test_find_acc_gravity_unit() {
+    std::vector<uint8_t> code(0x400, 0);
+    const auto put = [&](uint32_t at, uint32_t word) {
+        for (int i = 0; i < 4; ++i) code[at + i] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const auto function = [&](uint32_t at) {
+        const uint32_t words[] = {0x9421FFE0u, 0x5460103Au, 0x48000101u,                 // stwu, slwi r0, r3, 2, bl
+                                  0xB01F0000u, 0xB01F0002u, 0xB01F0004u,                 // sth r0, 0/2/4(r31)
+                                  0xB01F0000u, 0xB01F0002u, 0xB01F0004u, 0x48000101u, 0x4E800020u};
+        for (uint32_t word : words) put(at, word), at += 4;
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_acc_gravity_unit(text) == 0u);
+    function(0x80);
+    assert(riftwii::find_acc_gravity_unit(text) == 0x80100080u);
+    put(0x84, 0x60000000u);  // no channel
+    assert(riftwii::find_acc_gravity_unit(text) == 0u);
+    function(0x80);
+    put(0x90, 0xB01F0006u);  // something else
+    assert(riftwii::find_acc_gravity_unit(text) == 0u);
+    function(0x80);
+    function(0x200);  // two of them: neither is sure
+    assert(riftwii::find_acc_gravity_unit(text) == 0u);
+    assert(wnet_in_kpad(0x804A8550u, 0x804A9790u) && wnet_in_kpad(0x804A8550u, 0x804A8000u));
+    assert(!wnet_in_kpad(0x804A8550u, 0x803861C4u) && !wnet_in_kpad(0x804A8550u, 0x804CAC50u));
+}
+
 // Finding the function every IOS call ends in: called after the request is
 // loaded from the stack, by all of the library's calls alike.
 void test_find_ipc_send() {
@@ -1236,6 +1282,12 @@ void test_unified_samples() {
         assert(wnet_be16(sample + 4) == 208 && wnet_be16(sample + 6) == 104);
         if (bytes == 66) assert(sample[54] == 0);
     }
+    // Every sample the game asks for is set, and nothing behind them.
+    uint8_t samples[3 * 66 + 1];
+    std::memset(samples, 0xff, sizeof(samples));
+    wnet_unified_samples(samples, 66, 3, &seat);
+    assert(std::memcmp(samples, samples + 66, 66) == 0 && std::memcmp(samples, samples + 132, 66) == 0);
+    assert(wnet_be16(samples + 132 + 4) == 208 && samples[198] == 0xff);
 }
 
 void test_pointer_tilt() {
@@ -2649,6 +2701,8 @@ int main() {
     test_clock_ipc_log();
     test_find_ipc_log();
     test_find_ipc_send();
+    test_find_acc_gravity_unit();
+    test_find_force_load_loop();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

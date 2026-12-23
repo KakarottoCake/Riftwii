@@ -307,7 +307,12 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
         }
     }
     const std::string data = own_save_data_dir(dir, game.title_id);
-    const bool had_save = is_dir(data) && !(clone_into_empty && save_folder_empty(data));
+    // The clone marker (prepare_savegame, the netplay host): the copy of the
+    // Wii's save in there was cut short, so it isn't a save to play on.
+    const std::string marker = data + "/riftwii.cln";
+    struct stat marked = {};
+    const bool cut_short = stat(marker.c_str(), &marked) == 0;
+    const bool had_save = is_dir(data) && !cut_short && !(clone_into_empty && save_folder_empty(data));
     // The emulated NAND's folders USB Loader GX makes before it turns d2x's
     // emulation on (d2x makes the rest).
     for (const char* sub : {"/import", "/meta", "/shared1", "/shared2", "/sys", "/ticket", "/tmp"}) {
@@ -333,7 +338,7 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
     // into a folder that had none. A copy that fails leaves no half save
     // behind.
     if (clone && !had_save) {
-        if (save_folder_empty(data)) {
+        if (cut_short || save_folder_empty(data)) {
             if (NandOpen() < 0) {
                 error = "the Wii's save could not be read (ISFS)";
                 return false;
@@ -345,13 +350,20 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
             NandPermissionSession permissions("Save copy");
             const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why);
             if (!copied) {
-                remove_tree(data);
-                make_dirs(data);
+                // With its marker a copy cut short is made again next time.
+                if (!cut_short) {
+                    remove_tree(data);
+                    make_dirs(data);
+                }
                 error = "the Wii's save could not be copied: " + why;
                 return false;
             }
             logf("Saves: the Wii's save copied in (%u file(s) from %s)\n", files, nand.c_str());
         }
+    }
+    if (cut_short && unlink(marker.c_str()) != 0) {
+        error = "cannot remove the clone marker " + marker;
+        return false;
     }
     // Made here, by libfat: d2x would otherwise make it while libfat still
     // has the card mounted (two FAT drivers allocating on one card).

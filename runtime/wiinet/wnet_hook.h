@@ -60,6 +60,8 @@ struct rt_wnet_header {
     uint32_t hook_info, replay_info, continue_info;
     uint32_t hook_motion, replay_motion, continue_motion;
     uint32_t hook_ipc, replay_ipc, continue_ipc;
+    uint32_t hook_gravity, replay_gravity, continue_gravity;
+    uint32_t hook_force, replay_force, continue_force;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -103,6 +105,7 @@ struct rt_wnet_context {
     uint32_t gx_reset_start;  /* the SDK's graphics reset code (wnet_clock_reset_read), */
     uint32_t gx_reset_bytes;  /* 0 if it wasn't found */
     uint32_t ipc_log_read;    /* where the IOS call log's clock read returns to (wnet_clock_ipc_read), 0: no log */
+    uint32_t kpad_read;       /* the game's KPADRead (wnet_in_kpad) */
 };
 
 struct rt_wnet_di_slot {
@@ -773,14 +776,21 @@ static inline const struct wnet_ckpt* wnet_watch_checkpoint(const struct rt_wnet
     return 0;
 }
 
+/* Whether code at `address` is the SDK's KPAD library, which is linked as
+ * one piece around KPADRead. */
+static inline int wnet_in_kpad(uint32_t kpad_read, uint32_t address) {
+    return address - (kpad_read - 0x4000u) < 0x8000u;
+}
+
 /* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
  * 104 counts per g and different axes (rtdeliver_put_acc). */
+#define WNET_COUNTS_PER_G 104
 static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
     for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
     wnet_put_be16(status, seat->hold);
-    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * 104 / 32));
-    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * 104 / 32));
-    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * 104 / 32));
+    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * WNET_COUNTS_PER_G / 32));
     status[40] = seat->dev_type;
     if (seat->dev_type == WNET_DEV_CLASSIC) {
         wnet_put_be16(status + 42, seat->cl_hold);
@@ -796,6 +806,15 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
                             : seat->dev_type == WNET_DEV_FREESTYLE ? 4
                                                                    : 1;
     }
+}
+
+/* The SDK fills in as many samples as the game asks for, so all of them are
+ * set here too. Donkey Kong Country Returns asks for one per reading
+ * KPADRead gave it and looks for shakes in each: with only the first one
+ * set, the rest was what its stack held, and the consoles went apart. */
+static inline void wnet_unified_samples(uint8_t* status, uint32_t bytes, uint32_t count,
+                                        const struct wnet_seat_input* seat) {
+    for (; count != 0u; --count, status += bytes) wnet_unified_sample(status, bytes, seat);
 }
 
 /* Music and movies follow the sound and video hardware, not the controller

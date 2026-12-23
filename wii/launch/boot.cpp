@@ -5919,6 +5919,8 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         if (FILE* f = std::fopen(marker.c_str(), "wb")) {
             std::fclose(f);
         } else {
+            // Empty and unmarked it would be taken for a save next time.
+            if (!save_state.existed) rmdir(data.c_str());
             error = "Netplay: the save folder " + data + " couldn't be written to.";
             return false;
         }

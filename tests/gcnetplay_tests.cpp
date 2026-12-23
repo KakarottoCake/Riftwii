@@ -782,18 +782,20 @@ static int random_stir() {
 // still for the card itself.
 int card_results() {
     gc_netplay play{};
-    CHECK(gc_net_card_due(&play, 0));  // before the first update
+    CHECK(gc_net_card_due(&play, 0, 1));  // before the first update
     play.thread = 0x80001000u;
     gc_net_card_done(&play, 0xFFFFFF00u);
-    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u) && !gc_net_card_due(&play, 0x100u));
-    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT - 1u));
-    CHECK(gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT));
+    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u, 1) && !gc_net_card_due(&play, 0x100u, 1));
+    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT - 1u, 1));
+    CHECK(gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT, 1));
+    CHECK(!gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_CARD_WAIT, 0));  // busy, not waiting
+    CHECK(gc_net_card_due(&play, 0xFFFFFF00u + GC_NET_SECOND, 0));
     play.card_wanted = 1;  // the next update waits for it
-    CHECK(gc_net_card_due(&play, 0x100u));
+    CHECK(gc_net_card_due(&play, 0x100u, 1));
     gc_net_card_done(&play, 0x200u);
-    CHECK(!gc_net_card_due(&play, 0x300u));
+    CHECK(!gc_net_card_due(&play, 0x300u, 1));
     play.stopped = 1;
-    CHECK(gc_net_card_due(&play, 0x300u));
+    CHECK(gc_net_card_due(&play, 0x300u, 1));
     return 0;
 }
 

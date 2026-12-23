@@ -285,11 +285,13 @@ int gc_net_release_read(const struct gc_netplay* play);
  * card is served from memory, so it's ready at once on every console, and
  * the update after the game's request waits for the whole chain of results.
  * Between two updates it doesn't come: Mario Party 4 looked for it there,
- * and one console alone took a press on a save file. A game that makes no
- * update for GC_NET_CARD_WAIT waits for the card itself, at the same place on
- * every console, and gets it then. */
+ * and one console alone took a press on a save file. A game thread asleep
+ * without an update for GC_NET_CARD_WAIT waits for the card itself, at the
+ * same place on every console, and gets it then. One that is only busy gets
+ * it at its next update, unless a second passes without one: then it may be
+ * looking for the card itself. */
 #define GC_NET_CARD_WAIT (GC_NET_SECOND / 15u)
-int gc_net_card_due(const struct gc_netplay* play, uint32_t now);
+int gc_net_card_due(const struct gc_netplay* play, uint32_t now, int asleep);
 /* An update has begun: the next results wait for the one after it. */
 void gc_net_card_done(struct gc_netplay* play, uint32_t now);
 int gc_net_release_load(const struct gc_netplay* play);

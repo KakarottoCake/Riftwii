@@ -4735,7 +4735,6 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             gc_net_ready(play)) {
             int release = gc_net_release_read(play);
             ++play->frame;
-            gc_net_card_done(play, now);
             admitted = 1;
             if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
                 play->frame >= play->fault_frame) play->held_frame = play->frame;
@@ -4746,6 +4745,9 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             }
             gc_net_measure(play);
         }
+        /* The game goes on from here: the time spent on the others' answers
+         * isn't the game's own (gc_net_card_due). */
+        if (admitted) gc_net_card_done(play, now);
         if (!play->stopped && admitted && !play->mismatch && !gc_net_check_blocks(play)) {
             if (play->report.waiting) {
                 play->resumed_frame = play->frame;

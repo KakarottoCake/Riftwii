@@ -286,9 +286,9 @@ int gc_net_media_file(const uint8_t* fst, uint32_t size, uint32_t offset, uint32
     return 0;
 }
 
-int gc_net_card_due(const struct gc_netplay* play, uint32_t now) {
+int gc_net_card_due(const struct gc_netplay* play, uint32_t now, int asleep) {
     return play->stopped || play->mismatch || !play->thread || play->card_wanted ||
-           now - play->card_since >= GC_NET_CARD_WAIT;
+           now - play->card_since >= (asleep ? GC_NET_CARD_WAIT : GC_NET_SECOND);
 }
 
 void gc_net_card_done(struct gc_netplay* play, uint32_t now) {

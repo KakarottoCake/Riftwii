@@ -882,6 +882,58 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     return out;
 }
 
+std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x93E10008u, kExact},      // again: stw r31, 8(r1)
+        {0x7F83E378u, kExact},      // mr r3, r28
+        {0x38810008u, kExact},      // addi r4, r1, 8
+        {0x38A00000u, kExact},      // li r5, 0
+        {0x48000001u, kCallOnly},   // bl the loader
+        {0x2C030000u, kExact},      // cmpwi r3, 0
+        {0x4182FFE8u, kExact},      // beq again
+        {0x807E0000u, kExact},      // lwz r3, 0(r30)
+        {0x2C030000u, kExact},      // cmpwi r3, 0
+        {0x4182FFDCu, kExact},      // beq again
+    };
+    return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text) {
+    constexpr std::uint32_t kReturn = 0x4E800020u;        // blr
+    constexpr std::uint32_t kChannelOffset = 0x5460103Au; // slwi r0, r3, 2
+    constexpr std::uint32_t kLongest = 80 * 4;
+    std::uint32_t found = 0;
+    for (const CodeRange& r : text) {
+        std::uint32_t word = 0;
+        for (std::uint32_t start = 0; read_u32(r, start, word); start += 4) {
+            if (word >> 16 != 0x9421u) continue;  // stwu r1, -N(r1)
+            bool channel = false;
+            unsigned calls = 0;
+            // For each register, how often a half goes to 0, 2 and 4 behind it.
+            unsigned stores[32][3] = {}, others[32] = {};
+            std::uint32_t at = start + 4;
+            for (; at < start + kLongest && read_u32(r, at, word) && word != kReturn; at += 4) {
+                std::uint32_t target = 0;
+                if (word == kChannelOffset) channel = true;
+                if (decode_bl(word, r.address + at, target)) ++calls;
+                if (word >> 26 != 44u) continue;  // sth
+                const std::uint32_t base = (word >> 16) & 31u, offset = word & 0xFFFFu;
+                if (offset <= 4u && offset % 2u == 0u) ++stores[base][offset / 2u];
+                else ++others[base];
+            }
+            if (word != kReturn || !channel || calls != 2u) continue;
+            bool matches = false;
+            for (unsigned base = 0; base < 32u; ++base)
+                matches = matches || (stores[base][0] == 2u && stores[base][1] == 2u && stores[base][2] == 2u &&
+                                      others[base] == 0u);
+            if (!matches) continue;
+            if (found != 0) return 0;
+            found = r.address + start;
+        }
+    }
+    return found;
+}
+
 std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t ioctl_async) {
     constexpr std::uint32_t kLoadRequest = 0x80610008u;  // lwz r3, 8(r1)
     constexpr std::uint32_t kAround = 0x900, kOwnBytes = 0x180;
