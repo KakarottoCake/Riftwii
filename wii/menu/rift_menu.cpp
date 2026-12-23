@@ -2776,14 +2776,13 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 				const bool read = load(i, bytes);
 				HaltGui();
 				soundDelay = 12;
-				if (read && show(i, bytes, t0, gettime())) {
-					// Pressed while it was read, for the game shown until now.
-					for (SkinButton* pressed : {&goBtn, &pageBtn})
-						if (pressed->Clicked()) pressed->button.ResetState();
-					if (starBtn.Clicked()) starBtn.button.ResetState();
-					break;
-				}
+				if (read && show(i, bytes, t0, gettime())) break;
 			}
+			// Pressed while the next one was read: for the game the player
+			// was leaving, whether or not another came up.
+			for (SkinButton* pressed : {&goBtn, &pageBtn})
+				if (pressed->Clicked()) pressed->button.ResetState();
+			if (starBtn.Clicked()) starBtn.button.ResetState();
 			transition::Begin(turn, area);
 			showStar();
 		} else if (starBtn.Clicked()) {
