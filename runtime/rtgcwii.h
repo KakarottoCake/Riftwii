@@ -137,6 +137,14 @@ struct rtgcwii {
      * RTGCWII_KPAD_READ between two reads, 0: the game hasn't read KPAD yet,
      * so its KPAD and WPAD may not be set up (pad_classic_kpad_poll). */
 #define RTGCWII_KPAD_READ 1u
+    /* The room for that one status. The 2006 KPAD's read needs more than its
+     * 136 bytes: with a Classic Controller it writes the three words of its
+     * buttons (at 0x60 to 0x6B) into the status after the last one asked for
+     * as well (Excite Truck, 0x80047fc8: it moves on before it writes them). */
+#define RTGCWII_KPAD_ROOM 244u
+#if RTGCWII_KPAD_ROOM < 240u || RTGCWII_KPAD_ROOM < 136u + 0x6Cu
+#error "no room for the biggest KPAD status, or for the 2006 KPAD's write past its own"
+#endif
     uint32_t classic_kpad_game;
     /* When that read last also looked at the channels the game doesn't
      * KPAD-read itself for a Classic Controller not yet known (low bit
@@ -150,7 +158,7 @@ struct rtgcwii {
     /* Each channel's data format, who set it and what the game asked for
      * (slot ownership's rules for slots RiftWii reads itself: rtslot.h). */
     struct rtslot_wpad classic_wpad;
-    uint8_t classic_kpad_status[240];
+    uint8_t classic_kpad_status[RTGCWII_KPAD_ROOM];
     /* Rumble (#658 step 3, rtgcwii_motor): the game's Wii Remote rumble on a
      * slot the stand-in holds goes to the controller playing it. Loader-
      * filled: the console's rumble setting, WPAD's own small-data word
