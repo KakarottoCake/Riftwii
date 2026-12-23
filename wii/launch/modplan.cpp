@@ -471,14 +471,14 @@ static std::string region_label(char region) {
 // For a pack that changed nothing: what to say when its files are another
 // region's (a tester put a Wii Party mod's NTSC folder on the card of a PAL
 // game, and "check the external folders" didn't tell them). Empty when the
-// skipped files don't show that.
-static std::string wrong_region_message(const std::string& game_id, const std::string& skipped_regions) {
+// skipped files don't show that, or when some are for this game's region:
+// the pack is for it then, and something else is wrong.
+static std::string wrong_region_message(const std::string& game_id, const SkippedRegions& skipped) {
     const char own = region_of_game_id(game_id);
     const std::string game = region_label(own);
-    if (game.empty()) return std::string();
+    if (game.empty() || skipped.named.find(own) != std::string::npos) return std::string();
     std::string mod;
-    for (char region : skipped_regions) {
-        if (region == own) return std::string();
+    for (char region : skipped.made_for) {
         mod += (mod.empty() ? "" : ", ") + region_label(region);
     }
     if (mod.empty()) return std::string();
@@ -588,7 +588,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     const std::size_t expand_notes_from = mod.notes.size();
     std::vector<FilePatch> expanded;
     std::vector<std::string> missing_folders;
-    std::string skipped_regions;
+    SkippedRegions skipped_regions;
     if (!expand_plan(plan, fst, provider, expanded, mod.notes, error, &missing_folders, &skipped_regions)) return false;
     // A whole folder gone is named in the missing-files question too, not
     // only the single files: a copy that stopped part way (a tester's

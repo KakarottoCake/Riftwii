@@ -11,6 +11,13 @@
 
 namespace riftwii {
 
+// Regions named by a pack's files that this disc has no place for, as the
+// letters 'E', 'P', 'J' and 'K', once each.
+struct SkippedRegions {
+    std::string named;     // every region a skipped file or folder is named for
+    std::string made_for;  // those where the disc has the same name for another region ("en_EU" for "en_US")
+};
+
 enum class MissingModInputKind { File, Memory, Folder };
 
 struct MissingModInput {
@@ -70,17 +77,15 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 // search): a folder for another region's directory, or one that would only
 // add files (it creates its disc folder, or creates into one that holds no
 // file it could replace), is not counted, as file_patch_replaces_disc_file
-// leaves out such files. `skipped_regions`, when given, receives the letter
-// of each other region ('E', 'P', 'J' or 'K', once each) whose files were
-// skipped: the pack has "en_US" where this disc has "en_EU". A pack for
-// several regions gives letters too, so they only mean something when
-// nothing of it matched.
+// leaves out such files. `skipped_regions`, when given, receives the regions
+// the skipped files name. A pack for several regions gives some too, so they
+// only mean something when nothing of it matched.
 bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, std::vector<FilePatch>& out,
                  std::vector<std::string>& notes, std::string& error,
-                 std::vector<std::string>* missing_folders = nullptr, std::string* skipped_regions = nullptr);
+                 std::vector<std::string>* missing_folders = nullptr, SkippedRegions* skipped_regions = nullptr);
 
-// The region a game ID's fourth letter stands for, as one of the letters
-// above ('P' for every European one, 'W' for Taiwan); 0 when it is unknown.
+// The region a game ID's fourth letter stands for, as one of SkippedRegions'
+// letters ('P' for every European one, 'W' for Taiwan); 0 when it is unknown.
 char region_of_game_id(const std::string& game_id);
 
 // User-visible diagnosis for a package whose plan produced nothing at all.
