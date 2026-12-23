@@ -31,6 +31,9 @@ bool OpenWaiting(std::string& error, int seconds);
 // going away (a disc's packs failing under IOS 58 must be tried again
 // once Settings has loaded the d2x slot).
 void Forget();
+// Once the old IOS is gone in a reload (no allocation, no log): the next
+// d2x drives port 0 again. A reload refused before that keeps the old port.
+void IosGone();
 // The open fd, or -1.
 int Fd();
 // Every call into the device has a time limit (10 s). A call d2x never
