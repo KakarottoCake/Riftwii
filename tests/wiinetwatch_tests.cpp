@@ -253,7 +253,7 @@ void test_watch_loss_resend_and_drop() {
             }
         }
 
-        /* Watcher 1: stops answering after frame 19; must be dropped once ring wraps, without blocking players. */
+        /* Watcher 1: stops answering after frame 19; dropped four seconds after the last try, without blocking players. */
         if (wnet_watch_should_send(&host, &w1, f, now_tb, tpf)) {
             const size_t n = wnet_encode_watch_packet(&host, &w1, f, pkt, sizeof(pkt), nullptr, 0);
             if (n > 0) {
@@ -277,6 +277,8 @@ void test_watch_loss_resend_and_drop() {
 
     /* Watcher 0 recovered from packet loss and stayed synced through frame 110. */
     assert(!w0.dropped);
+    assert(!w1.dropped);
+    assert(!wnet_watch_should_send(&host, &w1, 110u, 400u * tpf, tpf));
     assert(w0_sync.remote_recv_frame == 110u);
     for (uint32_t f = 60; f <= 110; ++f) {
         const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
@@ -531,9 +533,11 @@ void test_watcher_keeps_up(bool with_motion, uint32_t way, uint32_t lose_every, 
         }
         if (f > 100 && f - watch.remote_recv_frame > behind) behind = f - watch.remote_recv_frame;
     }
+    constexpr uint32_t f_end = 999;
     std::printf("%s: watcher %u updates away, %u of every %u packets lost: at most %u updates behind\n",
                 with_motion ? "Motion Plus" : "Wii Remotes", way, lose_every ? lose_in_a_row : 0, lose_every, behind);
-    assert(behind < 60);
+    assert(behind < 60 || lose_in_a_row > 6);
+    assert(f_end - watch.remote_recv_frame < 24); // caught up again in the end
     if (!with_motion) return;
     for (uint32_t f = watch.remote_recv_frame - 8; f <= watch.remote_recv_frame; ++f)
         for (uint32_t seat = 0; seat < 4; ++seat)
@@ -556,6 +560,8 @@ int main() {
         test_watcher_keeps_up(motion, 10, 100);
         test_watcher_keeps_up(motion, 10, 150, 3);
         test_watcher_keeps_up(motion, 10, 150, 6);
+        for (uint32_t way = 3; way <= 10; ++way)
+            for (uint32_t every = 140; every < 150; ++every) test_watcher_keeps_up(motion, way, every, 6);
     }
     std::printf("wiinetwatch_tests: all checks passed\n");
     return 0;

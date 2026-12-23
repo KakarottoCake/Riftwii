@@ -3957,6 +3957,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             logf("USB drive: d2x's /dev/usb2, fd %d, for the packs on it\n", ro.usb_fd);
         }
         ro.savegame = savegame;
+        ro.savegame.volume.sort_names = wii_netplay ? 1 : 0;
         ro.savegame.file_device = file_device && card.fd >= 0;
         if (dlc.enabled && !ro.savegame.file_device) {
             // In words a player can act on: the technical "file device"

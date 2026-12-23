@@ -289,8 +289,9 @@ int gc_net_release_read(const struct gc_netplay* play);
  * without an update for GC_NET_CARD_WAIT waits for the card itself,
  * at the same place on every console, and gets it then. Any other gets it at
  * its next update, unless a second passes without one: then it may be
- * looking for the card itself. While the drive reads (`reading`) no time is
- * long enough: each takes its own, so its result goes to the game first. */
+ * looking for the card itself. While the drive reads (`reading`, until its
+ * alarm has counted the read as finished) no time is long enough: each takes
+ * its own, so its result goes to the game first. */
 #define GC_NET_CARD_WAIT (GC_NET_SECOND / 15u)
 int gc_net_card_due(const struct gc_netplay* play, uint32_t now, int asleep, int reading);
 /* An update has begun: the next results wait for the one after it. */

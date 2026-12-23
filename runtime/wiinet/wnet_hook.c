@@ -740,9 +740,6 @@ static void wnet_send_to_watchers(struct rt_wnet_context* c, struct rt_wnet_stat
         size_t n;
         if (!w->active || w->dropped) continue;
         if (!stop_flag) {
-            /* One that no longer answers is dropped when what it needs next
-             * leaves the history, after a second of play
-             * (wnet_encode_watch_packet). */
             if ((w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) || w->last_rx_tb == 0u)
                 w->last_rx_tb = now_tb;
             if (!wnet_watch_should_send(&st->sync, w, agreed_frame, now_tb, c->ticks_per_frame)) continue;

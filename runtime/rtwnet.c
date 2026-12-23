@@ -1394,10 +1394,17 @@ int wnet_watch_should_send(const struct wnet_sync* s, struct wnet_watch_peer* w,
     if (w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) return 0;
     /* A watcher answers every 4 updates. Nothing newer for 8: too much got
      * lost, or this is the start. Once more from there
-     * (wnet_encode_watch_packet), and time for that answer to come. */
+     * (wnet_encode_watch_packet), as long as the history goes back that far.
+     * Then time for that answer to come: with Motion Plus a packet holds so
+     * few updates that starting over all the time would never get past them. */
     if ((int32_t)(now_tb - w->last_rx_tb) >= (int32_t)(8u * ticks_per_frame)) {
-        w->last_sent_frame = w->ack_frame;
-        w->last_rx_tb = now_tb + 16u * ticks_per_frame;
+        if (wnet_sync_get_slot(s, w->ack_frame + 1u) != 0) {
+            w->last_sent_frame = w->ack_frame;
+            w->last_rx_tb = now_tb + 4u * ticks_per_frame;
+        } else if (now_tb - w->last_rx_tb >= 256u * ticks_per_frame) {
+            w->dropped = 1u; /* the last try had four seconds for its answer */
+            return 0;
+        }
     }
     return w->last_tx_tb == 0u || (uint32_t)(now_tb - w->last_tx_tb) >= wnet_watch_interval(s, ticks_per_frame);
 }
@@ -1431,9 +1438,9 @@ size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_pee
     at = wnet_encode_common(s, base, wnet_total_mask(s), agreed_frame, out, cap, ckpt,
                             2u | (stop_flag ? 1u : 0u));
     if (at == 0u) {
-        /* If the watcher's oldest unconfirmed frame (or its delta baseline) wrapped out
-         * of the 64-frame ring, drop the watcher without blocking play. */
-        if (base <= agreed_frame && cap >= 128u) w->dropped = 1u;
+        /* The watcher's oldest unconfirmed frame or its delta baseline has
+         * left the 64-frame ring. An answer already on its way can still help
+         * (wnet_watch_should_send); play goes on meanwhile. */
         return 0u;
     }
     if (base <= agreed_frame && out[15] > 0u) w->last_sent_frame = base + out[15] - 1u;
