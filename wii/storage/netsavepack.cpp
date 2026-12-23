@@ -184,9 +184,14 @@ bool is_dir(const std::string& path) {
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-bool exists(const std::string& path) {
+// Whether `path` is there. False when the card didn't answer: then nobody
+// knows, and nothing may be moved, removed or written on a guess.
+bool look_for(const std::string& path, bool& there, std::string& why) {
     struct stat st = {};
-    return stat(path.c_str(), &st) == 0;
+    there = stat(path.c_str(), &st) == 0;
+    if (there || errno == ENOENT || errno == ENOTDIR) return true;
+    why = path + " could not be read on the SD card";
+    return false;
 }
 
 // mkdir -p, from the first folder after "sd:/".
@@ -237,25 +242,26 @@ bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std
 
 namespace {
 
-// The bundle's folders and files into `data_dir`, which is there. In a
-// folder just emptied, anything already there is another name that only
-// differs by case; in a save folder being filled again, a file there is
-// overwritten (a copy cut short holds only files of the same save).
-bool write_entries(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, bool emptied,
-                   unsigned& files, std::string& why) {
+// The bundle's folders and files into `data_dir`, which is there and holds no
+// save. Anything already there under an entry's name is another entry the
+// card takes for the same one: a name that only differs by case, or the
+// short name (ABCDEF~1) the card gave a longer one.
+bool write_entries(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, unsigned& files,
+                   std::string& why) {
     const std::uint8_t* at = net_save_first(bundle);
     const std::uint8_t* end = bundle + size;
     NetSaveEntry entry;
     files = 0;
     while (net_save_read(at, end, entry)) {
         const std::string target = data_dir + "/" + std::string(entry.path);
-        if (emptied && exists(target)) {
-            why = "the host's save has two names that differ only in upper and lower case (" +
-                  std::string(entry.path) + "), which an SD card can't keep apart";
+        bool there = false;
+        if (!look_for(target, there, why)) return false;
+        if (there) {
+            why = "the save has two names that an SD card can't keep apart, one of them " + std::string(entry.path);
             return false;
         }
         if (entry.kind == NetSaveKind::Folder) {
-            if (!exists(target) && mkdir(target.c_str(), 0777) != 0) {
+            if (mkdir(target.c_str(), 0777) != 0) {
                 why = "the folder " + target + " could not be made";
                 return false;
             }
@@ -323,13 +329,18 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     const std::string fresh_data = fresh + data_dir.substr(folder.size());
     // A swap that failed both ways last time left only "<ID>.old": put it
     // back before anything below empties it.
-    if (!exists(folder) && exists(old) && rename(old.c_str(), folder.c_str()) != 0) {
+    // Its only copy: a card that doesn't answer for either stops here.
+    bool has_folder = false;
+    bool has_old = false;
+    if (!look_for(folder, has_folder, why) || !look_for(old, has_old, why)) return false;
+    if (!has_folder && has_old && rename(old.c_str(), folder.c_str()) != 0) {
         why = "last session's netplay save in " + old + " could not be moved back to " + folder;
         return false;
     }
+    bool had_old = has_folder || has_old;
     std::uint64_t free_bytes = 0;
     std::uint32_t cluster = 0;
-    if (exists(folder) && sd_space(free_bytes, cluster) && free_bytes < room_needed(bundle, size, cluster)) {
+    if (had_old && sd_space(free_bytes, cluster) && free_bytes < room_needed(bundle, size, cluster)) {
         logf("Netplay save: the SD card has %s MB free, too little to keep last session's copy while the new one "
              "is written, so the old copy goes first\n",
              megabytes(free_bytes).c_str());
@@ -337,17 +348,17 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
             why = "last session's netplay save in " + folder + " could not be removed";
             return false;
         }
+        had_old = false;
     }
     if (!remove_save_tree(fresh) || !remove_save_tree(old) || !make_dirs(fresh_data)) {
         why = "the netplay save folder " + fresh_data + " could not be made";
         return false;
     }
     unsigned files = 0;
-    if (!write_entries(bundle, size, fresh_data, true, files, why)) {
+    if (!write_entries(bundle, size, fresh_data, files, why)) {
         remove_save_tree(fresh);
         return false;
     }
-    const bool had_old = exists(folder);
     if (had_old && rename(folder.c_str(), old.c_str()) != 0) {
         remove_save_tree(fresh);
         why = "last session's netplay save in " + folder + " could not be moved aside";
@@ -362,7 +373,7 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     if (had_old) remove_save_tree(old);
     // A note about the copy just replaced is about a save no longer there.
     const std::string ask = folder + ".ask";
-    if (exists(ask)) unlink(ask.c_str());
+    unlink(ask.c_str());
     if (size == kNetSaveHeaderBytes)
         logf("Netplay save: %s starts empty (a fresh save)\n", data_dir.c_str());
     else
@@ -378,7 +389,7 @@ bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::st
         return false;
     }
     unsigned files = 0;
-    if (!write_entries(bundle, size, data_dir, false, files, why)) return false;
+    if (!write_entries(bundle, size, data_dir, files, why)) return false;
     logf("Netplay save: copied %u file(s) of the Wii's save (fingerprint %08x) into %s\n", files,
          static_cast<unsigned>(net_save_print(bundle, size)), data_dir.c_str());
     return true;

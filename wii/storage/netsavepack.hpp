@@ -33,8 +33,8 @@ std::string NetplaySaveFolder(const std::string& game_id);
 // the game wrote to it), then writes the bundle's folders and files into
 // `data_dir` inside it. The bundle is checked whole first (net_save_check),
 // so nothing is written from a damaged one. The NAND tells upper and lower
-// case apart and the SD card doesn't, so two names that differ only by
-// case stop it with a message rather than one overwriting the other.
+// case apart and the SD card doesn't, so two names the card takes for one
+// stop it with a message rather than one overwriting the other.
 bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::string& folder,
                    const std::string& data_dir, std::string& why);
 
@@ -46,8 +46,8 @@ bool DeleteNetplaySave(const std::string& folder);
 // A host's side, for a game with no SD save yet: the Wii's save (packed by
 // PackNandSave) written into the game's SD save folder, so the host plays
 // on it as the guests play on their copies. Refused, with the room it would
-// need, when the SD card is short of it. Files already there (a copy cut
-// short) are overwritten; nothing else in the folder is touched.
+// need, when the SD card is short of it. The folder holds no save yet (a
+// copy cut short was set aside); names the card can't keep apart stop it.
 bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, std::string& why);
 
 }  // namespace riftwii::wii
