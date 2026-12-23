@@ -231,7 +231,7 @@ extern "C" const std::uint8_t riftwii_startfile_stub_end[];
 // A game that starts another executable: wii/launch/dolswitch_stub.S hooks the
 // code handler into it. Logged; the first executable's cheats work
 // without it.
-void install_dol_switch(const std::vector<CodeRange>& text, const std::uint32_t* pattern) {
+void install_dol_switch(const std::vector<CodeRange>& text, const std::uint32_t* pattern, std::uint32_t entry) {
     const std::vector<std::uint32_t> jumps = find_dol_jumps(text);
     if (jumps.empty()) return;
     const std::size_t size = static_cast<std::size_t>(riftwii_dolswitch_stub_end - riftwii_dolswitch_stub);
@@ -243,7 +243,7 @@ void install_dol_switch(const std::vector<CodeRange>& text, const std::uint32_t*
     std::uint8_t* stub = reinterpret_cast<std::uint8_t*>(kDolSwitchStub);
     std::memcpy(stub, riftwii_dolswitch_stub, size);
     std::uint32_t* words = reinterpret_cast<std::uint32_t*>(stub);
-    words[1] = kCodeHandlerEntry;
+    words[1] = entry;
     for (int i = 0; i < 4; ++i) words[2 + i] = pattern[i];
     words[6] = 0x80004000;
     words[7] = kMem1End - 16;
@@ -308,8 +308,9 @@ struct CodeHandler {
 // debugger handler polls its slot every frame, which a memory card there
 // would not expect. `low_veneers`: this launch's veneers are at
 // kCodeVeneers, inside the debugger handler's longer body (it runs to
-// 0x800028C0), so only the plain one fits.
-CodeHandler choose_code_handler(bool low_veneers) {
+// 0x800028C0), so only the plain one fits. `mod_code`: so does the code of
+// a mod, which only the plain one can move away from.
+CodeHandler choose_code_handler(bool low_veneers, bool mod_code) {
     const CodeHandler plain{codehandleronly_bin, codehandleronly_bin_size, kCodeListAddress, false, "the code handler"};
     if (!g_extras.wiird_debugger) return plain;
     static_assert(kCodeHandlerAddress + codehandleronly_bin_size <= kCodeVeneers, "the plain handler must end before the veneers");
@@ -317,6 +318,10 @@ CodeHandler choose_code_handler(bool low_veneers) {
     if (low_veneers) {
         logf("WiiRD debugger: off for this game: RiftWii's hooks use the memory right after the code handler "
              "(0x%08x), where the debugger's handler would run on\n", kCodeVeneers);
+        return plain;
+    }
+    if (mod_code) {
+        logf("WiiRD debugger: off for this game: the mod's own code is where the debugger's handler goes\n");
         return plain;
     }
     if (GeckoInSlot(EXI_CHANNEL_1)) {
@@ -440,6 +445,10 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
     }
 }
 
+// Where install_cheats put the handler's entry: elsewhere than usual next to
+// a mod with code of its own there.
+std::uint32_t g_code_handler_entry = kCodeHandlerEntry;
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -512,14 +521,45 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     // as Resident Evil 4), an ordinary list is relocated past them in low
     // MEM1 so C2/C0 assembly codes can still branch into it.
     const bool moved = g_extras.code_list_start != 0;
-    const CodeHandler chosen = choose_code_handler(low_veneers);
+    // What a mod's memory patches put in the handler's and the list's usual room.
+    std::vector<MemoryRegion> low_memory_taken;
+    for (const MemoryPatch& p : patches) {
+        if (!p.has_offset || p.value.empty()) continue;
+        // Where it is written: "0x1900" and "0xC0001900" are 0x80001900.
+        const std::uint32_t at = memory_patch_target(p);
+        const std::uint32_t length = static_cast<std::uint32_t>(p.value.size());
+        if (at < kCodeListEnd && kCodeHandlerAddress < at + length) low_memory_taken.push_back(MemoryRegion{at, length});
+    }
+    const bool mod_code = !low_memory_taken.empty();
+    const CodeHandler chosen = choose_code_handler(low_veneers, mod_code);
     if (debugger_handler) *debugger_handler = chosen.debugger;
+    std::uint32_t handler_address = kCodeHandlerAddress;
     const std::uint32_t ordinary_list = low_veneers ? kLowCodeListStart : chosen.list;
-    const std::uint32_t list = moved ? g_extras.code_list_start : ordinary_list;
+    std::uint32_t list = moved ? g_extras.code_list_start : ordinary_list;
     // A low-memory return stub owns the last 32 bytes of the ordinary
     // list's room (and pad veneers at kPadVeneers sit right below it). Keep
     // both the list and its clearing memset below them.
-    const std::uint32_t list_end = moved ? g_extras.code_list_end : default_list_end;
+    std::uint32_t list_end = moved ? g_extras.code_list_end : default_list_end;
+    if (mod_code) {
+        // A code build's codes expect the handler at its usual place.
+        if (moved || !g_extras.code_builds.empty()) {
+            why = "a pack's memory patch uses the code handler's memory";
+            return false;
+        }
+        if (low_veneers) low_memory_taken.push_back(MemoryRegion{kCodeVeneers, kLowCodeListStart - kCodeVeneers});
+        const CodeHandlerRoom room = find_code_handler_room(low_memory_taken, chosen.size, list_end);
+        if (room.handler == 0) {
+            why = "the mod's own code leaves no room for the code handler in low memory";
+            return false;
+        }
+        handler_address = room.handler;
+        list = room.list;
+        list_end = room.list_end;
+        logf("Codes: the mod has its own code where the code handler usually goes, so the handler moves to 0x%08x "
+             "and the list to 0x%08x-0x%08x\n", static_cast<unsigned>(handler_address), static_cast<unsigned>(list),
+             static_cast<unsigned>(list_end));
+    }
+    const std::uint32_t handler_entry = handler_address + (kCodeHandlerEntry - kCodeHandlerAddress);
     if (!moved && list_end <= list) {
         why = "no room left in low memory for the code list after RiftWii's hooks";
         return false;
@@ -553,18 +593,18 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         const std::uint32_t room_bytes = list_end - list;
         const std::uint32_t room_lines = room_bytes >= 16 ? room_bytes / 8 - 2 : 0;
         why = "the cheat list is too long for the room left";
-        if (low_veneers && !moved) why += " between RiftWii's jumps in low memory";
+        if (mod_code) why += " beside the mod's own code";
+        else if (low_veneers && !moved) why += " between RiftWii's jumps in low memory";
         why += " (" + std::to_string(lines) + " lines, room for " + std::to_string(room_lines) +
                "); pick fewer cheats";
         return false;
     }
     for (const MemoryPatch& p : patches) {
-        if (!p.has_offset) continue;
-        // Where it is written: "0x1900" and "0xC0001900" are 0x80001900.
+        if (!p.has_offset || !moved) continue;
         const std::uint32_t at = memory_patch_target(p);
         const std::uint32_t end = at + static_cast<std::uint32_t>(p.value.size());
-        if (overlap(at, end, kCodeHandlerAddress, kCodeListEnd) || (moved && overlap(at, end, list, list_end))) {
-            why = "a pack's memory patch uses the code handler's memory or " + std::string(where);
+        if (overlap(at, end, list, list_end)) {
+            why = "a pack's memory patch uses " + std::string(where);
             return false;
         }
     }
@@ -574,13 +614,13 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     }
     const bool audio = g_extras.code_hooktype == 7;
     const std::uint32_t hook = find_code_hook(text, audio ? CodeHook::AudioFrame : CodeHook::Retrace);
-    const std::uint32_t branch = hook != 0 ? encode_b(hook, kCodeHandlerEntry) : 0;
+    const std::uint32_t branch = hook != 0 ? encode_b(hook, handler_entry) : 0;
     if (branch == 0) {
         why = audio ? "the game's AXNextFrame (gameconfig.txt's hook type 7) was not found, so there is nowhere to run them from"
                     : "the game's video retrace handler was not found, so there is nowhere to run them from";
         return false;
     }
-    std::uint8_t* handler = reinterpret_cast<std::uint8_t*>(kCodeHandlerAddress);
+    std::uint8_t* handler = reinterpret_cast<std::uint8_t*>(handler_address);
     std::memcpy(handler, chosen.bytes, chosen.size);
     const bool relocate = moved || list != chosen.list;
     const bool pointed = !relocate || (chosen.debugger ? relocate_debugger_code_list(handler, chosen.size, list)
@@ -589,6 +629,11 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         why = std::string(chosen.name) + " cannot be pointed at " + where;
         return false;
     }
+    if (handler_address != kCodeHandlerAddress && !relocate_code_handler(handler, chosen.size, handler_address)) {
+        why = std::string(chosen.name) + " cannot be moved";
+        return false;
+    }
+    g_code_handler_entry = handler_entry;
     std::memcpy(handler, g_extras.game_id.c_str(),
                 std::min<std::size_t>(6, g_extras.game_id.size()));  // where cheat tools look for it
     // Held at the first frame until the PC on the USB Gecko lets it go.
@@ -606,13 +651,13 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     ICInvalidateRange(reinterpret_cast<void*>(hook & ~31u), 32);
     if (!g_extras.code_builds.empty() && g_extras.code_build_plain)
         logf("Codes: no hook on jumps to another executable: a code build starts without RiftWii's extras\n");
-    else if (!debug_off("dolswitch")) install_dol_switch(text, code_hook_pattern(audio ? CodeHook::AudioFrame : CodeHook::Retrace));
+    else if (!debug_off("dolswitch")) install_dol_switch(text, code_hook_pattern(audio ? CodeHook::AudioFrame : CodeHook::Retrace), handler_entry);
     else
         logf("Codes: debug_off: no hook on jumps to another executable\n");
     logf("Codes: %u cheat(s)%s%s, %u bytes at 0x%08x, %s at 0x%08x called from %s 0x%08x\n",
          static_cast<unsigned>(g_extras.cheat_count), g_extras.code_builds.empty() ? "" : " and ",
          g_extras.code_builds.c_str(), static_cast<unsigned>(gct.size()), static_cast<unsigned>(list),
-         chosen.name, kCodeHandlerAddress, audio ? "AXNextFrame" : "the retrace handler", hook);
+         chosen.name, static_cast<unsigned>(handler_address), audio ? "AXNextFrame" : "the retrace handler", hook);
     if (chosen.debugger) {
         logf("WiiRD debugger: on, %s\n", g_extras.wiird_pause
                                              ? "the game waits at its first frame until the PC lets it go"
@@ -694,7 +739,7 @@ void run_codes_before_game() {
         g_left_out[i].first = *word;
         *word = goto_over(g_left_out[i].lines);
     }
-    reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
+    reinterpret_cast<void (*)()>(g_code_handler_entry)();
     // The codes' own first lines back, where the goto is still there: a
     // line another code rewrote during the run keeps what that code wrote,
     // as it would have without this. The handler reads the list through
