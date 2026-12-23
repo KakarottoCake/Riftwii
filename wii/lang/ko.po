@@ -2145,6 +2145,9 @@ msgstr "{1}회 플레이"
 msgid "Recent"
 msgstr "최근"
 
+msgid "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2})."
+msgstr "Wii 메뉴의 RiftWii 채널 버전 {1}이 준비되었습니다(현재 버전 {2})."
+
 msgid "Update the RiftWii channel"
 msgstr "RiftWii 채널을 업데이트하세요"
 

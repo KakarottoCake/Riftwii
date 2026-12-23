@@ -40,6 +40,13 @@ on a package it uses once.
   can't, it says so as above). **Update
   now** is also not offered when every slot with a ticket reads as a cIOS
   that is not d2x, the only kind the installer tries.
+
+  Only a channel too old to work as it should has to be updated before
+  RiftWii goes on: below 11 on a Wii, below 14 on a Wii U. For any other one
+  older than this release's, a start offers the update with **Not now**, which
+  `sd:/riftwii/channel_update_declined.txt` remembers until the next version.
+  Settings' **RiftWii channel** row says **Update available** and updates it
+  the same way, with no button to press in the installer.
 - **From the Homebrew Channel:** it is listed as RiftWii Channel Installer.
 
 The installer adds, updates or removes the channel. It needs a d2x cIOS in slot
@@ -222,7 +229,7 @@ The vWii loader (`channel/loader/start.S`) has no such clear: channels 11
 and 12 had it and never started on a vWii (12 skipped it by the CPU's PVR,
 which did not help). Since 13 the vWii loader is the one of 10 again, byte
 for byte, and `tools/make_channel.py` refuses a vWii loader with the clear
-(`L2_CLEAR`). A vWii needs channel 16 (`ChannelVersionNeeded`), a Wii 11.
+(`L2_CLEAR`). A vWii needs channel 14 (`ChannelVersionNeeded`), a Wii 11.
 
 ## The banner
 
