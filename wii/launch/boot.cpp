@@ -4291,6 +4291,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             keep_out.push_back(MemoryRegion{vsd.stage_base, vsd.data_bytes});
         }
         extras.add_ranges(keep_out, false);
+        // Zeroed for the start file, whose own code counts on it.
+        if (start_dol.bss_size != 0) keep_out.push_back(MemoryRegion{start_dol.bss_address, start_dol.bss_size});
         // Low-memory veneers at kCodeVeneers..kLowCodeListStart (runtime,
         // virtual SD card, screenshots, crash recorder, Wii Remote log): the
         // plain handler is used and an ordinary code list is relocated past

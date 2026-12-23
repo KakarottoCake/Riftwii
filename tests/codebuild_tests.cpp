@@ -254,6 +254,17 @@ void test_handler_room() {
     // Everything taken, and an odd length that runs past the address space.
     EXPECT_EQ(find_code_handler_room({{0x80001800, 0x1800}}, 2736, kCodeListEnd).handler, 0u);
     EXPECT_EQ(find_code_handler_room({{0x80001900, 0xFFFFFFF0}}, 2736, kCodeListEnd).handler, 0u);
+    // Every second line of what is below the handler's place taken: many
+    // small stretches, and the longest one still holds both.
+    std::vector<MemoryRegion> every_second_line;
+    for (std::uint32_t line = 0x80001800; line < 0x80002400; line += 64) every_second_line.push_back({line, 4});
+    room = find_code_handler_room(every_second_line, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x800023E0u);
+    EXPECT_EQ(room.list_end, 0x80003000u);
+    // The most stretches there can be, none of them long enough.
+    for (std::uint32_t line = 0x80002400; line < kCodeListEnd; line += 64) every_second_line.push_back({line, 4});
+    EXPECT_EQ(find_code_handler_room(every_second_line, 2736, kCodeListEnd).handler, 0u);
+    EXPECT_EQ(find_code_handler_room(every_second_line, 32, kCodeListEnd).handler, 0x80001820u);
     // Room for the handler but not for one line of codes.
     EXPECT_EQ(find_code_handler_room({{0x800022C0, 0xD40}}, 2736, kCodeListEnd).handler, 0u);
 }

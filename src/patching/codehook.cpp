@@ -4,6 +4,7 @@
 #include "riftwii/codehook.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace riftwii {
 namespace {
@@ -151,12 +152,16 @@ CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uin
     std::sort(taken.begin(), taken.end(),
               [](const MemoryRegion& a, const MemoryRegion& b) { return a.address < b.address; });
     end = std::min(end, kCodeListEnd);
-    std::vector<MemoryRegion> free;
+    // A mod's line at least lies between two stretches, so the window's 192
+    // lines hold 96 at most: a fixed list, which can't run out of memory.
+    constexpr std::size_t kMostStretches = (kCodeListEnd - kCodeHandlerAddress) / 32 / 2;
+    std::array<MemoryRegion, kMostStretches> free{};
+    std::size_t free_count = 0;
     std::uint32_t at = kCodeHandlerAddress;
     const auto add_free = [&](std::uint32_t until) {
         const std::uint32_t first = (at + 31u) & ~31u;
         const std::uint32_t last = until & ~31u;
-        if (first < last) free.push_back(MemoryRegion{first, last - first});
+        if (first < last && free_count < free.size()) free[free_count++] = MemoryRegion{first, last - first};
     };
     for (const MemoryRegion& region : taken) {
         if (region.length == 0 || region.address >= end) continue;
@@ -169,14 +174,16 @@ CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uin
 
     // The list goes after the handler or in another stretch, whichever is longer.
     CodeHandlerRoom best;
-    for (const MemoryRegion& place : free) {
+    for (std::size_t p = 0; p < free_count; ++p) {
+        const MemoryRegion& place = free[p];
         if (place.length < handler_bytes) continue;
         CodeHandlerRoom room;
         room.handler = place.address;
         room.list = (place.address + handler_bytes + 7u) & ~7u;
         room.list_end = place.address + place.length;
         if (room.list > room.list_end) room.list = room.list_end;
-        for (const MemoryRegion& other : free) {
+        for (std::size_t o = 0; o < free_count; ++o) {
+            const MemoryRegion& other = free[o];
             if (other.address == place.address || other.length <= room.list_end - room.list) continue;
             room.list = other.address;
             room.list_end = other.address + other.length;
