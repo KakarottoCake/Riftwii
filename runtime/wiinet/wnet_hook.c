@@ -1172,8 +1172,12 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             min_reads = wnet_agreed_reads(st->cur_slot.local_reads, st->cur_slot.remote_reads) & WNET_READS_MASK;
             row->agreed = min_reads;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) {
-                /* The players don't wait for a spectator's disc. */
-                if (is_watch) wnet_wait_states(c, st, 1u << 1, min_reads);
+                /* The players don't wait for a spectator's disc, nor for its
+                 * loader thread, which has to end a load before it counts. */
+                if (is_watch) {
+                    wnet_settle_threads(c, st);
+                    wnet_wait_states(c, st, 1u << 1, min_reads);
+                }
                 wnet_release_di_reads(st, min_reads);
                 if (st->small_reads) wnet_finish_small_reads(c, st);
                 const uint32_t settled = st->stats.settle_ticks;

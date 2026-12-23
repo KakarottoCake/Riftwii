@@ -1656,6 +1656,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         streams.clear();
         out.ipc_send = find_ipc_send(text, out.ioctl_async);
         out.force_load = find_force_load_loop(text);
+        if (out.kpad_unified == 0 || out.acc_gravity == 0) {
+            why = "the game's look at a Wii Remote's raw motion was not found, and it would see other shakes on every "
+                  "console";
+            return false;
+        }
+        out.motion_needed = true;
         if (out.ipc_send == 0 || out.force_load == 0) {
             why = out.ipc_send == 0 ? "the game's calls to the Wii's memory were not found, and its loads would differ "
                                       "on every console"
@@ -1917,7 +1923,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, false, false, false,
          false, 0, 1},
-        {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, false, false,
+        {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", hook.motion_needed, false, false,
          false, false, 0, 1},
         {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, true, false, true,
          false, 0, 1},
@@ -1945,7 +1951,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
          false, false, false, 0, 1},
         {hook.motion_plus.status, h.hook_motion, h.replay_motion, h.continue_motion, "WPADGetMplsStatus", false, false,
          false, false, false, 0, 1},
-        {hook.acc_gravity, h.hook_gravity, h.replay_gravity, h.continue_gravity, "WPADGetAccGravityUnit", false, false,
+        {hook.acc_gravity, h.hook_gravity, h.replay_gravity, h.continue_gravity, "WPADGetAccGravityUnit", hook.motion_needed, false,
          false, false, false, 0, 1},
         {hook.force_load, h.hook_force, h.replay_force, h.continue_force, "load loop", hook.force_load != 0, false, false,
          false, false, 0, 1},

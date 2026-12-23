@@ -6232,7 +6232,11 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		tr("Keep"), tr("Delete"));
 	if (keepOrDelete == 1) {
 		// The note first: a delete cut short must not offer to keep what's left.
-		unlink(askPath.c_str());
+		if (unlink(askPath.c_str()) != 0 && errno != ENOENT) {
+			logf("Netplay save: the note %s could not be removed, so nothing was deleted and the question comes again\n",
+				askPath.c_str());
+			return false;
+		}
 		if (riftwii::wii::DeleteNetplaySave(folder))
 			logf("Netplay save: the copy for %s was deleted\n", id.c_str());
 		else

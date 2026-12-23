@@ -1288,6 +1288,9 @@ void test_unified_samples() {
     wnet_unified_samples(samples, 66, 3, &seat);
     assert(std::memcmp(samples, samples + 66, 66) == 0 && std::memcmp(samples, samples + 132, 66) == 0);
     assert(wnet_be16(samples + 132 + 4) == 208 && samples[198] == 0xff);
+    std::vector<uint8_t> many(17 * 66, 0xff);  // the SDK never gives more than 16
+    wnet_unified_samples(many.data(), 66, 32, &seat);
+    assert(wnet_be16(&many[15 * 66 + 4]) == 208 && many[16 * 66] == 0xff);
 }
 
 void test_pointer_tilt() {

@@ -119,6 +119,7 @@ struct WiinetHook {
     FileOpenEnd file_open;  // a missing file is the same empty one on every console
     std::uint32_t scene_poll = 0;
     std::uint32_t acc_gravity = 0;  // find_acc_gravity_unit, with kpad_unified
+    bool motion_needed = false;     // no launch without both: game_loads_in_small_reads
     std::uint32_t force_load = 0;  // find_force_load_loop, for game_loads_in_small_reads
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;

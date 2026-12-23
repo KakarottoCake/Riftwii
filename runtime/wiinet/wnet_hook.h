@@ -808,12 +808,14 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
     }
 }
 
-/* The SDK fills in as many samples as the game asks for, so all of them are
- * set here too. Donkey Kong Country Returns asks for one per reading
+/* The SDK fills in as many samples as the game asks for, up to the 16 it
+ * keeps itself, so all of them are set here too. Donkey Kong Country Returns asks for one per reading
  * KPADRead gave it and looks for shakes in each: with only the first one
  * set, the rest was what its stack held, and the consoles went apart. */
+#define WNET_UNIFIED_SAMPLES 16u
 static inline void wnet_unified_samples(uint8_t* status, uint32_t bytes, uint32_t count,
                                         const struct wnet_seat_input* seat) {
+    if (count > WNET_UNIFIED_SAMPLES) count = WNET_UNIFIED_SAMPLES;
     for (; count != 0u; --count, status += bytes) wnet_unified_sample(status, bytes, seat);
 }
 

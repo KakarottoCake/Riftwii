@@ -311,7 +311,12 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
     // Wii's save in there was cut short, so it isn't a save to play on.
     const std::string marker = data + "/riftwii.cln";
     struct stat marked = {};
+    errno = 0;
     const bool cut_short = stat(marker.c_str(), &marked) == 0;
+    if (!cut_short && errno != ENOENT && errno != ENOTDIR) {
+        error = "the save folder " + data + " couldn't be read";
+        return false;
+    }
     const bool had_save = is_dir(data) && !cut_short && !(clone_into_empty && save_folder_empty(data));
     // The emulated NAND's folders USB Loader GX makes before it turns d2x's
     // emulation on (d2x makes the rest).
@@ -348,6 +353,17 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
             unsigned files = 0;
             std::string why;
             NandPermissionSession permissions("Save copy");
+            if (cut_short) {
+                // Half of a save is there: a Wii save that only can't be read
+                // now must not pass for none.
+                std::vector<std::string> names;
+                std::uint32_t count = 0;
+                std::int32_t code = 0;
+                if (list_nand_strict(nand, names, count, code) == NandList::Failed) {
+                    error = "the Wii's save could not be listed (ISFS " + std::to_string(code) + ")";
+                    return false;
+                }
+            }
             const bool copied = copy_nand_tree(nand, data, files, permissions.IsOpen(), why);
             if (!copied) {
                 // With its marker a copy cut short is made again next time.
