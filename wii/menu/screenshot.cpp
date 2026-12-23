@@ -49,6 +49,7 @@ int g_flash = 0;
 u8* g_frame = nullptr;
 void* g_work = nullptr;
 int g_frame_width = 0, g_frame_height = 0;
+bool g_frame_wide = false;  // as the TV showed it when it was taken
 
 // The next free number per prefix, from the folder at first use.
 std::map<std::string, unsigned> g_next;
@@ -301,7 +302,7 @@ void* Worker(void*) {
         if (g_frame_ready.load(std::memory_order_acquire)) {
             SavePng("riftwii", g_frame, static_cast<std::uint32_t>(g_frame_width),
                     static_cast<std::uint32_t>(g_frame_height), false,
-                    TvShowsWide());
+                    g_frame_wide);
             g_frame_ready.store(false, std::memory_order_release);
             // Still under g_busy, so the GUI thread cannot touch g_frame yet.
             ReleaseBuffers();
@@ -483,6 +484,7 @@ void ScreenshotAfterFrame(const void* xfb, int width, int height) {
     DCInvalidateRange(cached, bytes);
     std::memcpy(g_frame, cached, bytes);
     g_frame_width = width;
+    g_frame_wide = TvShowsWide();
     g_frame_height = height;
     g_busy = true;
     g_frame_ready = true;

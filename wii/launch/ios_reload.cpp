@@ -258,7 +258,6 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // next IOS too, which nobody patched.
     CloseAllNandPermissions("IOS reload");
     NandCloseAll();
-    TvShapeKeepAccess();
     __IOS_ShutdownSubsystems();
     s32 res = __ES_Init();
     if (res < 0) {
@@ -296,6 +295,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // (padhook.cpp), so a reload refused above (no such IOS, no ticket)
     // must leave the menu's USB as it was.
     USB_Deinitialize();
+    TvShapeKeepAccess();
 
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window

@@ -416,7 +416,8 @@ every code-build card with the extras on and off. Test builds' keys in
 `test_limits.txt`: `wii_u_card_slots = 1` treats the console as a Wii U
 with no memory card slots, so the slot B codes are switched off in Dolphin
 too; `wii_u_picture = 1` treats it as a Wii U where the picture's shape is
-set (`wii/core/tvshape.cpp`), so the writes show in Gecko's boot.log; `console_type_as_wii = 1` writes the console type in
+set (`wii/core/tvshape.cpp`), so the writes show in Gecko's or Dolphin's
+boot.log; `console_type_as_wii = 1` writes the console type in
 Dolphin as on a console. Dolphin's IOS leaves MEM2's top where the same
 IOS does on a Wii (0x935e0000 under Brawl's IOS36, 0x933e0000 under
 IOS58), so a game needs no squeeze to have a Wii's memory;

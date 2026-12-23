@@ -5,6 +5,8 @@
 #include <gccore.h>
 #include <ogc/machine/processor.h>
 
+#include <cstdlib>
+
 #include "boot.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -30,9 +32,9 @@ constexpr u32 kHardwareAccess = 0x0D800064;
 // The shape the TV was last given, not one that could not be set; Console
 // until then.
 TvShape g_shape = TvShape::Console;
-// The launch is a Wii game's, the kind that can still be cancelled after
-// its reload. RiftWii's GameCube loader sees to the hardware access itself.
-bool g_wii_game = false;
+// A GameCube game's launch: its loader goes by the hardware access it finds
+// (gcnative.cpp's clocks), so none is kept for it.
+bool g_gamecube = false;
 // TvShapeKeepAccess kept the hardware access over a reload.
 bool g_kept_access = false;
 // What became of it, for the log once that is open again.
@@ -72,12 +74,25 @@ bool SendConsoleSetting() {
     return false;
 }
 
+// Every way out through std::exit (back to the Homebrew Channel, a launch
+// that failed) leaves the console's own shape. No log here: the card is gone.
+void RestoreAtExit() {
+    const s32 aspect = CONF_GetAspectRatio();
+    if (g_shape == TvShape::Console || (aspect != CONF_ASPECT_16_9 && aspect != CONF_ASPECT_4_3) ||
+        read32(kHardwareAccess) != 0xFFFFFFFF) return;
+    write32(kDmcuMessage, aspect == CONF_ASPECT_16_9 ? kMessageWide : kMessageFourThree);
+    mask32(kDmcuSend, 0, 2);
+}
+
 }  // namespace
 
-bool TvShapeSwitchable() { return !running_in_dolphin() && (is_wii_u() || mem::TestWiiUPicture()); }
+// Not in Dolphin, unless a test asks for it.
+bool TvShapeSwitchable() { return mem::TestWiiUPicture() || (is_wii_u() && !running_in_dolphin()); }
 
 void TvShapeForMenu() {
     if (!TvShapeSwitchable()) return;
+    static const bool registered = std::atexit(RestoreAtExit) == 0;
+    (void)registered;
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
     if (wide == ConsoleWide()) {
@@ -93,9 +108,14 @@ void SetTvShape(TvShape shape) {
     if (sent) g_shape = shape;
 }
 
+void SetTvShapeForGcGame(TvShape shape) {
+    g_gamecube = true;
+    SetTvShape(shape);
+}
+
 void SetTvShapeForWiiGame(bool told) {
     const LaunchExtras& extras = CurrentLaunchExtras();
-    g_wii_game = true;
+    g_gamecube = false;
     // A game that won't be told the choice draws for the console's setting,
     // and 4:3 would only squash it: a code build started without RiftWii's
     // extras, or a game that checks its own code (boot.cpp's
@@ -107,7 +127,7 @@ void SetTvShapeForWiiGame(bool told) {
 
 void TvShapeKeepAccess() {
     g_access_note.clear();
-    if (!g_wii_game || !TvShapeSwitchable() || TvShowsWide() == ConsoleWide()) return;
+    if (g_gamecube || !TvShapeSwitchable() || TvShowsWide() == ConsoleWide()) return;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
     const bool asked = keep_hardware_access("Wii U picture");
     g_kept_access = asked || g_kept_access;

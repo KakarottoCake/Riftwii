@@ -4125,7 +4125,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         read32(0x0D800064) == 0xFFFFFFFF) {
         write32(0xCD800018, read32(0xCD800018) | (1u << 17));
     }
-    TvShapeEndAccess();  // the last that needs it is above
     // libogc's exception stubs at 0x1000, 0x1100 and 0x1200 (vectors this
     // CPU never takes, which the game's OS leaves alone) were still there
     // for the game. After the System Menu, Riivolution or Dolphin that
@@ -4502,6 +4501,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeEndAccess();  // nothing can fail from here on
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     store32(0x800000F4, bi2);
     if (options.install_resident && resident.data_bytes != 0 && resident.data_base != resident.stage_base) {
@@ -6253,7 +6253,6 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // 0x3140: uncached, after the flush.
     if (extras.any()) write32(0x80003124, arena2_low);
     const char region = code.size() == 4 ? code[3] : 'E';
-    TvShapeEndAccess();
     configure_video_for_game(region);
 
     // The game page's extras, in the order a disc game gets them: the
@@ -6324,6 +6323,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeEndAccess();  // nothing can fail from here on
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     // libogc clears this field during shutdown, as in the disc path.
     store32(0x800000F4, bi2_address);

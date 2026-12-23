@@ -629,8 +629,9 @@ USB drive: choose another Saves option on its page.
   a Wii U, whose picture is always a 4:3 one). Not every game reads the setting in a
   way that can be changed. On a Wii U, *4:3* also shows the picture with bars at the
   sides instead of stretched across a 16:9 TV, and *16:9* fills the screen, for WiiWare
-  and Virtual Console games too. RiftWii puts the Wii U's picture back to the Wii Menu's
-  own setting (Wii Settings > Screen) when it starts again. If a game looks squashed
+  and Virtual Console games too. A WiiWare game started from
+  the Real NAND keeps the Wii U's own shape. RiftWii puts the Wii U's picture back to the
+  Wii Menu's own setting (Wii Settings > Screen) when it starts again. If a game looks squashed
   in *4:3*, it can't be told to draw for it: leave it on *Game's own*. On a Wii, the TV
   decides whether a picture is stretched.
 - **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.

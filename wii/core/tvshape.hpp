@@ -24,6 +24,9 @@ void TvShapeForMenu();
 // console's own setting.
 void SetTvShape(TvShape shape);
 
+// SetTvShape for a GameCube game (riftwii::gc_tv_shape).
+void SetTvShapeForGcGame(TvShape shape);
+
 // SetTvShape for a Wii game or channel, from the launch's Aspect ratio
 // (boot.hpp's LaunchExtras, set by PrepareLaunchExtras). `told`: false for
 // a channel the system starts itself, which never hears of the choice and
@@ -32,7 +35,9 @@ void SetTvShapeForWiiGame(bool told = true);
 
 // Before an IOS reload (reload_ios): with the picture in another shape than
 // the console's, the next IOS keeps the hardware access, so that RiftWii can
-// put it back when a Wii game's launch is cancelled or fails.
+// put it back later (a launch cancelled or failed, a menu in 4:3 on a cIOS).
+// Not for a GameCube game. Called once the reload is sure to be tried: it
+// changes the running IOS.
 void TvShapeKeepAccess();
 
 // What became of that over the reload, as a clause for its log line ("");
