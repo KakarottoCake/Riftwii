@@ -487,6 +487,14 @@ static void test_other_region() {
     both.add("/mod", "card_EU_hd.bin", false);
     EXPECT_EQ(RegionsOf(Folder("/locale/en_EU", "/mod", true, false), both, 0), std::string("E/PE"));
 
+    // Thousands of files with no twin use up the lookups; the regions they
+    // name still count.
+    ListingProvider many;
+    for (unsigned i = 0; i < 2000; ++i) many.add("/mod", "a" + std::to_string(i) + "_US.bin", false);
+    many.add("/mod", "card_US.bin", false);
+    many.add("/mod", "z_JP.bin", false);
+    EXPECT_EQ(RegionsOf(Folder("", "/mod", true, false), many, 0), std::string("/EJ"));
+
     EXPECT_EQ(riftwii::region_of_game_id("SUPE01"), 'E');
     EXPECT_EQ(riftwii::region_of_game_id("SUPP01"), 'P');
     EXPECT_EQ(riftwii::region_of_game_id("RMCD01"), 'P');

@@ -98,14 +98,23 @@ FilePatch make_file(const FolderPatch& folder, const std::string& disc_path, con
     return f;
 }
 
+// Disc lookups one launch may spend on finding out a pack's region: a by-name
+// lookup reads the whole file table, and a pack can bring thousands of files.
+constexpr unsigned kMaxRegionLookups = 256;
+
+struct RegionNotes {
+    SkippedRegions found;
+    unsigned lookups_left = kMaxRegionLookups;
+};
+
 struct Expansion {
     std::vector<FilePatch> files;
     unsigned replaced = 0;
     unsigned created = 0;
     unsigned skipped = 0;
-    bool missing = false;      // the external folder itself is not there
-    bool targets_disc = true;  // this disc would take its files (expand_plan's missing_folders)
-    SkippedRegions regions;    // what the skipped files name (expand_plan's skipped_regions)
+    bool missing = false;            // the external folder itself is not there
+    bool targets_disc = true;        // this disc would take its files (expand_plan's missing_folders)
+    RegionNotes* regions = nullptr;  // what the skipped files name, when the caller asked for it
 };
 
 // How disc files and folders name their region ("en_US", "card_EU.brtex"),
@@ -138,11 +147,18 @@ void add_region(std::string& regions, char region) {
     if (regions.find(region) == std::string::npos) regions += region;
 }
 
-// `name` is not on the disc: the regions it names go to `regions`. When the
+// `name` is not on the disc: the regions it names go to `notes`. When the
 // disc has the same name for another region (`on_disc` says so), the pack's
 // file was made for the region that `name` gives.
 template <typename OnDisc>
-void note_regions(const std::string& name, const OnDisc& on_disc, SkippedRegions& regions) {
+void note_regions(const std::string& name, const OnDisc& on_disc, RegionNotes* notes) {
+    if (!notes) return;
+    SkippedRegions& regions = notes->found;
+    const auto twin_on_disc = [&](const std::string& twin) {
+        if (notes->lookups_left == 0) return false;
+        --notes->lookups_left;
+        return on_disc(twin);
+    };
     for (const auto& tags : kRegionTags) {
         for (std::size_t mine = 0; mine < kRegionCount; ++mine) {
             const std::string tag = tags[mine];
@@ -152,6 +168,7 @@ void note_regions(const std::string& name, const OnDisc& on_disc, SkippedRegions
             }
             if (places.empty()) continue;
             add_region(regions.named, kRegionLetters[mine]);
+            if (regions.made_for.find(kRegionLetters[mine]) != std::string::npos) continue;
             bool found = false;
             for (std::size_t other = 0; other < kRegionCount && !found; ++other) {
                 if (other == mine) continue;
@@ -163,9 +180,9 @@ void note_regions(const std::string& name, const OnDisc& on_disc, SkippedRegions
                     std::string one = name;
                     one.replace(at, tag.size(), tags[other]);
                     all.replace(at, tag.size(), tags[other]);
-                    found = found || on_disc(one);
+                    found = found || twin_on_disc(one);
                 }
-                if (places.size() > 1) found = found || on_disc(all);
+                if (places.size() > 1) found = found || twin_on_disc(all);
             }
             if (found) add_region(regions.made_for, kRegionLetters[mine]);
         }
@@ -461,7 +478,7 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                  SkippedRegions* skipped_regions) {
     std::vector<FilePatch> files;
     std::vector<std::string> lines;
-    SkippedRegions regions;
+    RegionNotes regions;
     std::size_t expanded = 0;
     // Plans built in code may leave `order` empty (plan_package always fills
     // it); then the kinds go one after the other, files first.
@@ -486,6 +503,7 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
             }
             const FolderPatch& folder = plan.folders[step.index];
             Expansion x;
+            if (skipped_regions) x.regions = &regions;
             if (!expand_folder(folder, fst, provider, x, error)) return false;
             expanded += x.files.size();
             if (expanded > kMaxExpandedFiles) {
@@ -493,8 +511,6 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                 return false;
             }
             files.insert(files.end(), x.files.begin(), x.files.end());
-            for (char region : x.regions.named) add_region(regions.named, region);
-            for (char region : x.regions.made_for) add_region(regions.made_for, region);
             const std::string head =
                 "<folder " + folder.external + " -> " + (folder.disc.empty() ? "by name" : folder.disc) + ">: ";
             if (x.missing && x.targets_disc && missing_folders &&
@@ -517,7 +533,7 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
     }
     out = std::move(files);
     notes.insert(notes.end(), lines.begin(), lines.end());
-    if (skipped_regions) *skipped_regions = regions;
+    if (skipped_regions) *skipped_regions = regions.found;
     error.clear();
     return true;
 }
