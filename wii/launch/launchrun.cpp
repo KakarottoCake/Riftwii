@@ -46,6 +46,7 @@
 #include "riftwii/sharednand.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "usbprobe.hpp"
 #include "wfsdrive.hpp"
@@ -448,6 +449,7 @@ static GcImage gc_image_of(const LaunchSource& source) {
 bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& source) {
     DiscLightActivity discLight;
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), {}, error);
+    SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
     if (!s.ensure_probe(error)) return false;
     BootOptions options;
@@ -585,6 +587,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
                   const std::string& save_mode, const std::string& game_id,
                   const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
+    SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
     std::string shared_nand;
     if (!FindSharedSaves(save_mode, game_id, shared_nand, error)) return false;
@@ -696,6 +699,8 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
             }
         }
         if (stand_in) {
+            // The app or CTGP-R sets its own shape, from the console's.
+            SetTvShape(TvShape::Console);
             logf("Mods: the packs only replace the game's executable with %s, a Homebrew Channel app: started as "
                  "the Homebrew Channel starts it, not loaded as the game%s\n",
                  app.c_str(), dropped.empty() ? "" : ("; " + dropped + " does not apply to it").c_str());
@@ -832,6 +837,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
             return false;
         }
     }
+    SetTvShapeForWiiGame();
     // Keep one session across activation, DI probing, package compilation and
     // boot. In particular, a USB fragment list must survive the cIOS reload.
     Session s(source, "sd:/riftwii/boot.log");

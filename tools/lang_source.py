@@ -13817,6 +13817,30 @@ for _msgid, _vals in _USB_GAMES_ROW.items():
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
 
+# The picture's shape on a Wii U (wii/core/tvshape.hpp). Order as above.
+_TV_SHAPE = {
+    "4:3 shows the game with bars at the sides instead of stretched.": (
+        "En 4:3, el juego se ve con barras a los lados en lugar de estirado.",
+        "4:3では、横に伸びず、左右に黒い帯がついて表示されます。",
+        "Em 4:3, o jogo aparece com barras nas laterais em vez de esticado.",
+        "In 4:3 il gioco si vede con bande ai lati invece che allungato.",
+        "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요.",
+        "En 4:3, le jeu s'affiche avec des bandes sur les côtés au lieu d'être étiré.",
+    ),
+    "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.": (
+        "4:3 tiene barras a los lados. Elige El del juego si el juego tiene modo panorámico.",
+        "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。",
+        "4:3 tem barras nas laterais. Escolha O do jogo se o jogo tiver um modo widescreen.",
+        "4:3 ha bande ai lati. Scegli Del gioco se il gioco ha una modalità widescreen.",
+        "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요.",
+        "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large.",
+    ),
+}
+for _msgid, _vals in _TV_SHAPE.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
 
 if __name__ == "__main__":
     main()

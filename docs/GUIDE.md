@@ -625,8 +625,14 @@ USB drive: choose another Saves option on its page.
   the game is told the video hardware matches its region.
 - **Aspect ratio** makes the game use *4:3* or widescreen *16:9*
   whatever the Wii's TV setting says (*Game's own* leaves it; *Default*
-  follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
-  way that can be changed.
+  follows Settings > Picture > Aspect ratio, but is *4:3* for a Virtual Console game on
+  a Wii U, whose picture is always a 4:3 one). Not every game reads the setting in a
+  way that can be changed. On a Wii U, *4:3* also shows the picture with bars at the
+  sides instead of stretched across a 16:9 TV, and *16:9* fills the screen, for WiiWare
+  and Virtual Console games too. RiftWii puts the Wii U's picture back to the Wii Menu's
+  own setting (Wii Settings > Screen) when it starts again. If a game looks squashed
+  in *4:3*, it can't be told to draw for it: leave it on *Game's own*. On a Wii, the TV
+  decides whether a picture is stretched.
 - **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
 - **Crash logs**: *On* (the default) saves a record when the game crashes,
   for a problem report. Turn it *Off* if the game's own crash screen stops
@@ -793,7 +799,8 @@ changes at once.
 - **Widescreen menu**: on a 16:9 TV the menu is drawn narrower, so covers
   and pictures keep their shape instead of looking stretched. It starts
   at *Automatic*, which follows the Wii's own TV setting (Wii Settings >
-  Screen > Widescreen); *4:3* and *16:9* choose one for good.
+  Screen > Widescreen); *4:3* and *16:9* choose one for good. On a Wii U *4:3* also
+  shows the menu with bars at the sides, not stretched.
 - **Screen size**: 100% down to 80%. If your TV cuts off the edges of the
   menu (overscan, common with HDMI adapters), lower it until the whole menu
   shows. Setting the TV's picture size to "Just scan", "Direct" or "Fit"
@@ -1152,7 +1159,9 @@ the game's 3D world wider for a widescreen TV; its menus and text stay
 4:3 and are stretched. Pick it only with the TV set to fill a 16:9
 screen: a TV set to 4:3, zoom or pillarbox shows the picture squashed.
 *Default* keeps the game's own picture unless **Settings > Picture > Aspect ratio**
-is *16:9*. Super Mario Sunshine and its mods don't offer it yet. GameCube games also follow
+is *16:9*. Super Mario Sunshine and its mods don't offer it yet. On a Wii U, *Default*
+shows the game in 4:3 with bars at the sides, and *Game's own* stretches it across a 16:9 TV:
+pick that when you turn on a widescreen mode in the game's own options. GameCube games also follow
 the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.

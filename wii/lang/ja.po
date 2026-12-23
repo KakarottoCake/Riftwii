@@ -6413,3 +6413,9 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "4:3では、横に伸びず、左右に黒い帯がついて表示されます。"
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。"

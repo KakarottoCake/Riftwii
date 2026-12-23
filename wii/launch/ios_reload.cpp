@@ -33,6 +33,7 @@
 #include "nandpermissions.hpp"
 #include "menumusic.hpp"
 #include "netsock.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "nanduse.hpp"
 #include "padhook.hpp"
@@ -257,6 +258,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // next IOS too, which nobody patched.
     CloseAllNandPermissions("IOS reload");
     NandCloseAll();
+    TvShapeKeepAccess();
     __IOS_ShutdownSubsystems();
     s32 res = __ES_Init();
     if (res < 0) {
@@ -412,7 +414,8 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
                       std::to_string(returned_ms) + " ms; MEM2's cache written back in " + std::to_string(flush_ms) +
                       " ms before it); " + mem2_note + "; " +
                       (ipc_ms >= 0 ? "IPC ready after " + std::to_string(ipc_ms) + " ms"
-                                   : std::string("IPC ack bit not seen in 400 ms, continued as libogc does"));
+                                   : std::string("IPC ack bit not seen in 400 ms, continued as libogc does")) +
+                      TvShapeAccessNote();
     IRQ_Request(IRQ_PI_ACR, handler, nullptr);
     __UnmaskIrq(IM_PI_ACR);
     __IPC_Reinitialize();

@@ -688,6 +688,40 @@ static void test_saves() {
         EXPECT_TRUE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE04", console));
 
+        // The shape on a Wii U: 4:3 on Default, the whole screen for a
+        // widened game or Settings' 16:9, the console's own setting for
+        // "game". A game on the off list goes by Settings alone.
+        {
+            using riftwii::TvShape;
+            riftwii::GameSettings t;
+            riftwii::GcConsoleSettings c;
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::FourThree);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::FourThree);
+            c.aspect = "4:3";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::FourThree);
+            c.aspect = "16:9";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Wide);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::Wide);
+            t.gc_widescreen = "game";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Console);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::Wide);
+            c.aspect = "game";
+            t.gc_widescreen = "16:9";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Wide);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::FourThree);
+            // A Wii game: its Aspect ratio, and with none, nothing changes.
+            EXPECT_TRUE(riftwii::wii_tv_shape(-1) == TvShape::Console);
+            EXPECT_TRUE(riftwii::wii_tv_shape(0) == TvShape::FourThree);
+            EXPECT_TRUE(riftwii::wii_tv_shape(1) == TvShape::Wide);
+            // Default: a Virtual Console game on a Wii U is 4:3 whatever
+            // Settings says; on a Wii, and for any other game, Settings'.
+            EXPECT_TRUE(riftwii::default_aspect("game", true, true) == "4:3");
+            EXPECT_TRUE(riftwii::default_aspect("16:9", true, true) == "4:3");
+            EXPECT_TRUE(riftwii::default_aspect("game", true, false) == "game");
+            EXPECT_TRUE(riftwii::default_aspect("game", false, true) == "game");
+            EXPECT_TRUE(riftwii::default_aspect("16:9", false, true) == "16:9");
+        }
+
         // Default: the Wii's 480p setting and a component cable seen, both;
         // never a PAL game, never "game".
         EXPECT_FALSE(riftwii::gc_progressive_on(g, "GMSE01", console));

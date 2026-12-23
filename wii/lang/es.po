@@ -6413,3 +6413,9 @@ msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio c
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Tu música está en la unidad USB, que no se revisa: pon Ajustes > Unidades > Juegos en una unidad USB en Buscarlos."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "En 4:3, el juego se ve con barras a los lados en lugar de estirado."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 tiene barras a los lados. Elige El del juego si el juego tiene modo panorámico."

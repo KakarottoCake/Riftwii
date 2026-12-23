@@ -66,6 +66,7 @@
 #include "wpadhook.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "usbcatalog.hpp"
 #include "wfc.hpp"
@@ -4115,6 +4116,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     store32(0x80003194, probe.partition.type);
     store32(0x80003198, static_cast<u32>(probe.partition.offset >> 2));
     ProgressStage("Starting the game", 100);
+    TvShapeEndAccess();
     const char disc_region = video_region_letter(probe);
     configure_video_for_game(disc_region);
     // A Japanese game: the VI configuration bit the System Menu sets on
@@ -6251,6 +6253,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // 0x3140: uncached, after the flush.
     if (extras.any()) write32(0x80003124, arena2_low);
     const char region = code.size() == 4 ? code[3] : 'E';
+    TvShapeEndAccess();
     configure_video_for_game(region);
 
     // The game page's extras, in the order a disc game gets them: the

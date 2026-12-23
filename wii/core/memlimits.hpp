@@ -81,6 +81,9 @@ bool TestConsoleTypeAsWii();
 // Test builds: "wii_u_card_slots = 1" treats the console as a Wii U's vWii,
 // with no memory card slots, for the codes reaching slot B (Dolphin).
 bool TestWiiUCardSlots();
+// Test builds: "wii_u_picture = 1" treats the console as a Wii U where the
+// picture's shape is set (tvshape.hpp), so Gecko shows the writes.
+bool TestWiiUPicture();
 // Test builds: "jelly_cut_after = N" makes the SD card stop taking in-place
 // writes to CTGP-R's jelly.bin after N blocks of a HASH update's install, as
 // a power cut would leave it (its own undo fails too), so the start-up

@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "textfile.hpp"
+#include "tvshape.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -86,6 +87,7 @@ void ApplyMenuDisplay() {
     // smaller both ways by the screen size.
     const float size = Settings().screen_size / 100.0f;
     Menu_SetDisplayScale((MenuWidescreen() ? 0.75f : 1.0f) * size, size);
+    TvShapeForMenu();
 }
 
 }  // namespace riftwii::wii

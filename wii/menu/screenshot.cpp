@@ -26,6 +26,7 @@
 #include "riftwii/homechord.hpp"
 #include "riftwii/shotfile.hpp"
 #include "skin.hpp"
+#include "tvshape.hpp"
 #include "nanduse.hpp"
 
 namespace riftwii::wii {
@@ -98,11 +99,6 @@ unsigned NextNumber(const std::string& prefix) {
 bool FileSink(void* user, const std::uint8_t* data, std::size_t size) {
     return std::fwrite(data, 1, size, static_cast<FILE*>(user)) == size;
 }
-
-// Whether the TV shows the picture at 16:9: the console's setting. A Wii U
-// set to 16:9 stretches the vWii's whole picture across the screen, so a
-// PNG at the stored width came out squeezed sideways.
-bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
 
 // Writes a YUYV picture as the next <prefix>-NNNN.png, a third wider when
 // `wide` (as the TV showed it).
@@ -304,7 +300,8 @@ void* Worker(void*) {
     while (!g_stop.load(std::memory_order_acquire)) {
         if (g_frame_ready.load(std::memory_order_acquire)) {
             SavePng("riftwii", g_frame, static_cast<std::uint32_t>(g_frame_width),
-                    static_cast<std::uint32_t>(g_frame_height), false, ConsoleWide());
+                    static_cast<std::uint32_t>(g_frame_height), false,
+                    TvShowsWide());
             g_frame_ready.store(false, std::memory_order_release);
             // Still under g_busy, so the GUI thread cannot touch g_frame yet.
             ReleaseBuffers();
