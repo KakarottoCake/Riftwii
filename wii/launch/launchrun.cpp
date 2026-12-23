@@ -304,7 +304,7 @@ bool Session::ensure_probe(std::string& error) {
         // for an RVZ on the card (RiftWii reads it from the card while
         // the game runs) or a game whose title ID is not known.
         bool d2x_ready = false;
-        bool names_clash = false;
+        bool must_stop = false;
         if (netplay.any() && !own_saves_dir.empty()) {
             // A guest's or watcher's own save, and a Fresh host's, isn't
             // used; a host sharing its save must be able to read it.
@@ -327,7 +327,7 @@ bool Session::ensure_probe(std::string& error) {
             // code builds and an RVZ's tables on it are no trouble.
             else if (own_saves_on_usb && !usb_d2x_nand_partition(own_saves_dir, own_saves_usb_partition, why)) {}
             else if (own_saves_on_usb) d2x_ready = prepare_d2x_saves(source.game, own_saves_dir, own_saves_clone,
-                                                                     own_saves_clone_empty, why, &own_saves_whole, names_clash);
+                                                                     own_saves_clone_empty, why, &own_saves_whole, must_stop);
             else if (sd_after_probe)
                 why = "RiftWii reads the SD card while the game loads and runs (packs or a code build on it), and "
                       "d2x's FAT module must have the card to itself";
@@ -337,10 +337,10 @@ bool Session::ensure_probe(std::string& error) {
             else if (source.game.format == UsbImageFormat::Rvz)
                 why = "an RVZ game (RiftWii keeps its group table on the SD card and reads the card as it runs)";
             else d2x_ready = prepare_d2x_saves(source.game, own_saves_dir, own_saves_clone,
-                                                    own_saves_clone_empty, why, &own_saves_whole, names_clash);
-            // RiftWii's own copy would lose one of the two files as well.
-            if (names_clash) {
-                error = "Saves: the Wii's save can't be copied: " + why;
+                                                    own_saves_clone_empty, why, &own_saves_whole, must_stop);
+            // RiftWii's own save code would start on a copy that isn't whole.
+            if (!d2x_ready && must_stop) {
+                error = "Saves: " + why;
                 return false;
             }
             // RiftWii's own save code keeps saves on the SD card only: a

@@ -52,9 +52,10 @@ bool save_folder_empty(const std::string& data_dir, bool* unread = nullptr);
 // written through its own partition's mount (mount_usb_nand_folder).
 // `whole_nand`, when given and true, asks whether the folder holds a
 // whole NAND (the Wii's settings file): set false when it does not.
-// `names_clash`: it failed for two file names an SD card can't keep apart.
+// `must_stop`, on a failure: the folder holds a copy that isn't whole, or no
+// other way of copying would do better. The game may not start on it.
 bool prepare_d2x_saves(const ImageGame& game, const std::string& dir, bool clone, bool clone_into_empty,
-                       std::string& error, bool* whole_nand, bool& names_clash);
+                       std::string& error, bool* whole_nand, bool& must_stop);
 
 // Before a native CTGP-R launch, under the menu's IOS (docs/CTGPR.md): CTGP-R
 // keeps Mario Kart Wii's save in sd:/riivolution/save/RMC<R>/, and without
