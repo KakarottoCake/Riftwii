@@ -657,6 +657,72 @@ std::uint32_t find_load_done(const std::vector<CodeRange>& text) {
     return find_one_shape(text, kLoadDoneShape, sizeof(kLoadDoneShape) / sizeof(kLoadDoneShape[0]));
 }
 
+FileOpenEnd find_file_open_end(const std::vector<CodeRange>& text) {
+    // r3: the file's number, r4: the caller's DVDFileInfo.
+    constexpr ShapeWord shape[] = {
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x41800024u, kExact},          // blt no_file
+        {0x800D0000u, kKeepRegisters},  // lwz r0, entries(r13)
+        {0x7C030040u, kExact},          // cmplw r3, r0
+        {0x40800018u, kExact},          // bge no_file
+        {0x1CE3000Cu, kExact},          // mulli r7, r3, 12
+        {0x806D0000u, kKeepRegisters},  // lwz r3, table(r13)
+        {0x7C03382Eu, kExact},          // lwzx r0, r3, r7
+        {0x5400000Fu, kExact},          // clrrwi. r0, r0, 24
+        {0x4182000Cu, kExact},          // beq a_file
+        {0x38600000u, kExact},          // no_file: li r3, 0
+        {0x4E800020u, kExact},          // blr
+        {0x7C633A14u, kExact},          // a_file: add r3, r3, r7
+        {0x80AD0000u, kKeepRegisters},  // lwz r5, place_shift(r13)
+        {0x80C30004u, kExact},          // lwz r6, 4(r3)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x38600001u, kExact},          // li r3, 1
+        {0x7CC52C30u, kExact},          // srw r5, r6, r5
+        {0x90A40030u, kExact},          // stw r5, 48(r4)
+        {0x80AD0000u, kKeepRegisters},  // lwz r5, table(r13)
+        {0x7CA53A14u, kExact},          // add r5, r5, r7
+        {0x80A50008u, kExact},          // lwz r5, 8(r5)
+        {0x90A40034u, kExact},          // stw r5, 52(r4)
+        {0x90040038u, kExact},          // stw r0, 56(r4)
+        {0x9004000Cu, kExact},          // stw r0, 12(r4)
+        {0x4E800020u, kExact},          // blr
+    };
+    constexpr std::size_t kBefore = sizeof(shape) / sizeof(shape[0]) - kFileOpenWords;
+    FileOpenEnd out;
+    const std::uint32_t start = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (!start) return out;
+    for (const auto& range : text) {
+        if (start < range.address || start - range.address >= range.size) continue;
+        for (std::size_t i = 0; i < kFileOpenWords; ++i) {
+            if (!read_u32(range, start - range.address + (kBefore + i) * 4, out.before[i])) return {};
+        }
+    }
+    // The original finds its table row twice. Finding it once leaves room for
+    // the two stores a missing file needs.
+    const std::uint32_t after[kFileOpenWords] = {
+        0x41820014u,    // beq a_file
+        0x38600000u,    // no_file: li r3, 0
+        0x90640030u,    // stw r3, 48(r4)
+        0x90640034u,    // stw r3, 52(r4)
+        0x4E800020u,    // blr
+        0x7C633A14u,    // a_file: add r3, r3, r7
+        out.before[4],  // lwz r5, place_shift(r13)
+        0x80C30004u,    // lwz r6, 4(r3)
+        0x7CC52C30u,    // srw r5, r6, r5
+        0x90A40030u,    // stw r5, 48(r4)
+        0x80A30008u,    // lwz r5, 8(r3)
+        0x90A40034u,    // stw r5, 52(r4)
+        0x38000000u,    // li r0, 0
+        0x38600001u,    // li r3, 1
+        0x90040038u,    // stw r0, 56(r4)
+        0x9004000Cu,    // stw r0, 12(r4)
+        0x4E800020u,    // blr
+    };
+    std::copy(after, after + kFileOpenWords, out.after);
+    out.address = start + kBefore * 4;
+    return out;
+}
+
 MusicBeatSite find_music_beat(const std::vector<CodeRange>& text) {
     // updateBgmInfo: tempo with a 120 fallback, then three byte queries.
     // Intercept the last store, just before the game's replay check.

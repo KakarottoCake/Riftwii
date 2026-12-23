@@ -1563,6 +1563,118 @@ void test_async_end_finder() {
     assert(riftwii::find_async_end(text) == 0u);
 }
 
+// The few instructions DVDFastOpen is made of, run on a small memory, so the
+// rewritten end can be compared with the original one by what it does.
+struct FileOpenMachine {
+    static constexpr std::uint32_t kInfo = 0x100, kTable = 0x200, kSmallData = 0x400;
+    std::uint32_t r[32] = {};
+    std::vector<std::uint32_t> memory = std::vector<std::uint32_t>(0x200, 0xDEADBEEFu);
+
+    std::uint32_t& at(std::uint32_t address) {
+        assert(address % 4 == 0 && address / 4 < memory.size());
+        return memory[address / 4];
+    }
+
+    // Returns r3, with `info` as the caller's DVDFileInfo of leftovers.
+    std::uint32_t run(const std::vector<std::uint32_t>& code, std::uint32_t file) {
+        int compared = 0;
+        r[3] = file;
+        r[4] = kInfo;
+        r[13] = kSmallData;
+        for (std::size_t pc = 0, steps = 0; steps < 64; ++steps) {
+            assert(pc < code.size());
+            const std::uint32_t word = code[pc];
+            const unsigned d = word >> 21 & 31, a = word >> 16 & 31, b = word >> 11 & 31;
+            const std::int32_t value = static_cast<std::int16_t>(word);
+            std::size_t next = pc + 1;
+            const auto sign = [](std::int64_t v) { return v < 0 ? -1 : v > 0 ? 1 : 0; };
+            switch (word >> 26) {
+            case 7: r[d] = r[a] * static_cast<std::uint32_t>(value); break;
+            case 11: compared = sign(std::int64_t{static_cast<std::int32_t>(r[a])} - value); break;
+            case 14: r[d] = (a ? r[a] : 0u) + static_cast<std::uint32_t>(value); break;
+            case 16: {
+                const unsigned bit = a & 3u;
+                const bool set = bit == 0 ? compared < 0 : compared == 0;
+                assert(bit == 0 || bit == 2);
+                if (set == (d == 12)) next = pc + value / 4;
+                break;
+            }
+            case 19: return r[3];
+            case 21:
+                assert(word == 0x5400000Fu);
+                r[0] &= 0xFF000000u;
+                compared = r[0] == 0 ? 0 : -1;
+                break;
+            case 31:
+                if ((word >> 1 & 0x3FF) == 32) compared = sign(std::int64_t{r[a]} - std::int64_t{r[b]});
+                else if ((word >> 1 & 0x3FF) == 266) r[d] = r[a] + r[b];
+                else if ((word >> 1 & 0x3FF) == 23) r[d] = at(r[a] + r[b]);
+                else if ((word >> 1 & 0x3FF) == 536) r[a] = r[d] >> r[b];
+                else assert(false);
+                break;
+            case 32: r[d] = at(r[a] + static_cast<std::uint32_t>(value)); break;
+            case 36: at(r[a] + static_cast<std::uint32_t>(value)) = r[d]; break;
+            default: assert(false);
+            }
+            pc = next;
+        }
+        assert(false);
+        return 0;
+    }
+};
+
+void test_file_open_end() {
+    // DVDFastOpen as in eleven games' programs, with their own small-data places.
+    const std::vector<std::uint32_t> code = {
+        0x2C030000u, 0x41800024u, 0x800D0008u, 0x7C030040u, 0x40800018u, 0x1CE3000Cu, 0x806D0010u,
+        0x7C03382Eu, 0x5400000Fu, 0x4182000Cu, 0x38600000u, 0x4E800020u, 0x7C633A14u, 0x80AD0060u,
+        0x80C30004u, 0x38000000u, 0x38600001u, 0x7CC52C30u, 0x90A40030u, 0x80AD0010u, 0x7CA53A14u,
+        0x80A50008u, 0x90A40034u, 0x90040038u, 0x9004000Cu, 0x4E800020u,
+    };
+    std::vector<std::uint8_t> bytes(16 + code.size() * 4 + 16);
+    const auto fill = [&](const std::vector<std::uint32_t>& words, std::size_t offset) {
+        for (std::size_t i = 0; i < words.size(); ++i) wnet_put_be32(bytes.data() + offset + i * 4, words[i]);
+    };
+    fill(code, 16);
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, bytes.data(), bytes.size()}};
+    const riftwii::FileOpenEnd end = riftwii::find_file_open_end(text);
+    assert(end.address == 0x80100000u + 16 + 9 * 4);
+    std::vector<std::uint32_t> changed = code;
+    for (std::size_t i = 0; i < riftwii::kFileOpenWords; ++i) {
+        assert(end.before[i] == code[9 + i]);
+        changed[9 + i] = end.after[i];
+    }
+    const auto open = [](const std::vector<std::uint32_t>& program, std::uint32_t file, FileOpenMachine& m) {
+        m.at(FileOpenMachine::kSmallData + 8) = 3;     // entries
+        m.at(FileOpenMachine::kSmallData + 0x10) = FileOpenMachine::kTable;
+        m.at(FileOpenMachine::kSmallData + 0x60) = 2;  // the place is kept in words
+        const std::uint32_t table[] = {0x01000000u, 0u, 3u, 0x01000001u, 0u, 3u, 0x00000005u, 0x1000u, 0x4321u};
+        for (std::size_t i = 0; i < 9; ++i) m.at(FileOpenMachine::kTable + static_cast<std::uint32_t>(i) * 4) = table[i];
+        return m.run(program, file);
+    };
+    // A file on the disc: the same answer, and every word of memory the same.
+    {
+        FileOpenMachine before, after;
+        assert(open(code, 2, before) == 1 && open(changed, 2, after) == 1);
+        assert(before.memory == after.memory);
+        assert(after.at(FileOpenMachine::kInfo + 0x30) == 0x400u && after.at(FileOpenMachine::kInfo + 0x34) == 0x4321u);
+    }
+    // Not found (-1), past the table, a folder: still "no", now with nothing to read.
+    for (const std::uint32_t file : {0xFFFFFFFFu, 3u, 1u}) {
+        FileOpenMachine before, after;
+        assert(open(code, file, before) == 0 && open(changed, file, after) == 0);
+        assert(before.at(FileOpenMachine::kInfo + 0x34) == 0xDEADBEEFu);
+        assert(after.at(FileOpenMachine::kInfo + 0x30) == 0 && after.at(FileOpenMachine::kInfo + 0x34) == 0);
+        before.at(FileOpenMachine::kInfo + 0x30) = before.at(FileOpenMachine::kInfo + 0x34) = 0;
+        assert(before.memory == after.memory);
+    }
+    // One other instruction, or a second copy: nothing to change.
+    wnet_put_be32(bytes.data() + 16 + 17 * 4, 0x7CC52830u);
+    assert(riftwii::find_file_open_end(text).address == 0);
+    fill(code, 16);
+    assert(riftwii::find_file_open_end({text[0], text[0]}).address == 0);
+}
+
 void test_scene_poll() {
     // Synthetic loading loop and receive helper in separate code ranges.
     const uint32_t loop[] = {
@@ -2260,6 +2372,7 @@ int main() {
     test_late_packet();
     test_finder_patterns();
     test_async_end_finder();
+    test_file_open_end();
     test_scene_poll();
     test_load_done_finder();
     test_music_beat_finder();

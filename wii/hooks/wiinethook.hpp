@@ -12,6 +12,7 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/fst.hpp"
 #include "riftwii/motionplus.hpp"
+#include "riftwii/wiinetsearch.hpp"
 #include "riftwii/patch.hpp"
 
 #include "portmap.hpp"
@@ -112,6 +113,7 @@ struct WiinetHook {
     std::uint32_t os_sleep_thread = 0;
     std::uint32_t sc_find = 0;
     std::uint32_t async_end = 0;
+    FileOpenEnd file_open;  // a missing file is the same empty one on every console
     std::uint32_t scene_poll = 0;
     std::uint32_t load_done = 0;
     std::uint32_t beat_store = 0;

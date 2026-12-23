@@ -110,8 +110,8 @@ struct SetupPacket {
 // decision on the delay, 3 for waiting on background threads, their clocks
 // and the Wii Motion Plus, 5 for three motion readings an update, 6 for
 // pointer tilt, 7 for the graphics reset's clock reads, which no longer
-// count toward an update.
-constexpr std::uint8_t kSetupVersion = 7;
+// count toward an update, 8 for files that aren't on the disc.
+constexpr std::uint8_t kSetupVersion = 8;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1578,6 +1578,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // Found by its shape (checked on the US Super Mario Galaxy and Galaxy 2;
     // other regions share the engine but are unchecked).
     out.async_end = find_async_end(text);
+    out.file_open = find_file_open_end(text);
     out.scene_poll = find_scene_poll(text);
     if (out.async_end)
         wiinet_services->logf_fn("Wii netplay: the game's background-load check is at 0x%08x, so loads finish at the same update on "
@@ -2016,6 +2017,17 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         if (!s.branch) continue;
         store_words(s.function, &s.branch, 1);
         sync_code(s.function & ~31u, 32);
+    }
+    // Not when a pack or a cheat changed the function since it was found.
+    if (hook.file_open.address != 0 &&
+        std::memcmp(reinterpret_cast<const void*>(hook.file_open.address), hook.file_open.before,
+                    sizeof(hook.file_open.before)) == 0) {
+        store_words(hook.file_open.address, hook.file_open.after, kFileOpenWords);
+        sync_code(hook.file_open.address & ~31u,
+                  align_up((hook.file_open.address & 31u) + sizeof(hook.file_open.after)));
+    } else {
+        wiinet_services->logf_fn("Wii netplay: opening a file that isn't on the disc keeps each console's own answer, because the "
+                                 "game's code for it was not found or was changed.\n");
     }
     bool motion_plus_shared = false;
     if (hook.motion_plus.found()) {

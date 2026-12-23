@@ -54,6 +54,23 @@ std::uint32_t find_load_done(const std::vector<CodeRange>& text);
 // the function is missing or the callers use more than one.
 std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base);
 
+// The end of the SDK's DVDFastOpen: the check for a folder, the "no such
+// file" answer and the lines that fill in the file's place and length.
+constexpr std::size_t kFileOpenWords = 17;
+struct FileOpenEnd {
+    std::uint32_t address = 0;  // 0: not found, or more than one
+    std::uint32_t before[kFileOpenWords] = {};
+    std::uint32_t after[kFileOpenWords] = {};
+};
+
+// DVDFastOpen leaves the file's place and length alone when there is no such
+// file, and Wii Play: Motion never looks at the answer: its missing
+// /RFL/debug_rsd.bin was read from wherever the stack's leftovers pointed. Each
+// console has its own leftovers, and one whose length was 0 skipped the read
+// and reached the title about 15 updates early. `after` does the same work as
+// `before` in the same space and leaves a missing file at 0 with 0 bytes.
+FileOpenEnd find_file_open_end(const std::vector<CodeRange>& text);
+
 struct MusicBeatSite {
     std::uint32_t store = 0;
     std::int16_t tempo_offset = 0;
