@@ -961,6 +961,35 @@ static void ClearStaleButtons(std::initializer_list<GuiButton*> buttons) {
 		if (b->GetState() == STATE::SELECTED) b->ResetState();
 }
 
+// Triggers `target` on an A press after `window`'s children have updated, so
+// pointing at another button (the star, arrows, Settings or Cancel) never
+// sets `target` to STATE::CLICKED or plays its press dip.
+// A Wii Remote with a live pointer presses `target` only through its own
+// SIMPLE trigger, so A on an empty spot does nothing; without a pointer, or on Classic, GameCube or GamePad A, it presses
+// `target` unless another child already took the press or holds focus.
+static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigger* t)
+{
+	if (!t || !target.IsClickable()) return;
+	const u32 wii = t->wpad ? t->wpad->btns_d : 0;
+	const bool pointerValid = t->wpad && t->wpad->ir.valid;
+	const bool remoteA = !pointerValid && (wii & 0xFFFFu) == WPAD_BUTTON_A;
+	const bool classicA = t->wpad && t->wpad->exp.type == EXP_CLASSIC &&
+		(wii >> 16) == (WPAD_CLASSIC_BUTTON_A >> 16);
+	const bool padA = t->pad.btns_d == PAD_BUTTON_A;
+	const bool drcA = t->wiidrcdata.btns_d == WIIDRC_BUTTON_A;
+	if (!remoteA && !classicA && !padA && !drcA) return;
+	const u32 count = window.GetSize();
+	for (u32 i = 0; i < count; ++i) {
+		GuiElement* element = window.GetGuiElementAt(i);
+		if (!element || element == &target) continue;
+		if (element->GetState() == STATE::CLICKED) return;
+		if (element->GetState() == STATE::SELECTED &&
+			(element->GetStateChan() == t->chan || element->GetStateChan() == -1))
+			return;
+	}
+	target.SetState(STATE::CLICKED, t->chan);
+}
+
 // Flattened to one capped row: raw driver errors are sentences.
 static std::string FlatCapped(const std::string& text, std::size_t max)
 {
@@ -2648,8 +2677,13 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 	// The star in the middle of the gap between the two buttons, measured on
 	// a screenshot (at 293 it sat 4 pixels left of it).
 	constexpr int kBannerLeftX = 38, kBannerRightX = 358, kBannerStarX = 297;
+	// A on Start itself uses SkinButton's SIMPLE trigger. Keeping A off
+	// BUTTON_ONLY prevents A on the star, arrows, Settings or empty space
+	// from entering STATE::CLICKED and playing Start's press dip; BannerWindow
+	// handles A without a live pointer and Classic/GameCube/GamePad A after
+	// every button has updated.
 	SkinButton goBtn(skin::pillPrimary, skin::pillPrimaryOver, 4, kBannerRightX, 384, tr("Start"),
-		WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A | PAD_BUTTON_START, WIIDRC_BUTTON_A);
+		0, PAD_BUTTON_START, 0);
 	goBtn.text.SetColor(skin::kAccentInk);
 	// A pill like Start's, where the Wii Menu has its "Wii Menu" one.
 	SkinButton pageBtn(skin::pill, skin::pillOver, 4, kBannerLeftX, 384, tr("Settings"),
@@ -2676,7 +2710,20 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		starBtn.button.SetIcon(on ? &starOn : &starBtn.icon);
 	};
 	showStar();
-	GuiWindow w(screenwidth, screenheight);
+	class BannerWindow : public GuiWindow {
+	public:
+		BannerWindow(int width, int height, GuiButton& startButton)
+			: GuiWindow(width, height), startButton_(startButton) {}
+		void Update(GuiTrigger* t) override
+		{
+			if (GetSize() == 0 || (GetState() == STATE::DISABLED && GetParent())) return;
+			GuiWindow::Update(t);
+			TriggerDefaultButtonA(*this, startButton_, t);
+		}
+	private:
+		GuiButton& startButton_;
+	};
+	BannerWindow w(screenwidth, screenheight, goBtn.button);
 	w.Append(&view);
 	if (count > 1) {
 		w.Append(&prevBtn.button);
@@ -2702,8 +2749,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		riftwii::wii::BannerSoundUpdate();
 		HaltGui();
 		ClearStaleButtons({&backBtn.button, &goBtn.button, &pageBtn.button, &prevBtn.button, &nextBtn.button, &starBtn.button});
-		// The arrows first: A pointed at one also fires Start (its
-		// trigger is A anywhere), which must not open the game then.
 		if (prevBtn.Clicked() || nextBtn.Clicked()) {
 			const int dir = nextBtn.Clicked() ? 1 : -1;
 			prevBtn.button.ResetState();
@@ -2733,11 +2778,16 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 				soundDelay = 12;
 				if (read && show(i, bytes, t0, gettime())) break;
 			}
+			// Pressed while the next one was read: for the game the player
+			// was leaving, whether or not another came up.
+			for (SkinButton* pressed : {&goBtn, &pageBtn})
+				if (pressed->Clicked()) pressed->button.ResetState();
+			if (starBtn.Clicked()) starBtn.button.ResetState();
 			transition::Begin(turn, area);
 			showStar();
 		} else if (starBtn.Clicked()) {
 			starBtn.button.ResetState();
-			goBtn.button.ResetState();  // A on the star fires Start too
+			goBtn.button.ResetState();
 			std::set<std::string>& favorites = riftwii::wii::Settings().favorites;
 			const bool on = favorites.count(shownId) == 0;
 			if (on) favorites.insert(shownId);
@@ -2749,38 +2799,10 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		} else if (backBtn.Clicked()) choice = 1;
 		else if (pageBtn.Clicked()) {
 			g_gamePageTiming.Start();
-			goBtn.button.ResetState();  // A on Settings fires Start too
+			goBtn.button.ResetState();
 			choice = 2;
 		} else if (goBtn.Clicked()) {
-			// While pointing, a Remote's A starts the game only on Start
-			// itself, as on the Wii Menu: A that misses an arrow does
-			// nothing. A (or Start) on a Classic Controller, a GameCube
-			// controller or the GamePad points at nothing, so it always does.
-			bool on = false, known = false;
-			for (int i = 0; i < 4; ++i) {
-				const WPADData* p = userInput[i].wpad;
-				const u32 wii = p ? (p->btns_d | p->btns_h) : 0;
-				const bool otherA = (wii & WPAD_CLASSIC_BUTTON_A) ||
-					((userInput[i].pad.btns_d | userInput[i].pad.btns_h) & (PAD_BUTTON_A | PAD_BUTTON_START)) ||
-					((userInput[i].wiidrcdata.btns_d | userInput[i].wiidrcdata.btns_h) & WIIDRC_BUTTON_A);
-				if (otherA) {
-					known = on = true;
-				} else if (wii & WPAD_BUTTON_A) {
-					known = true;
-					on = on || !p->ir.valid ||
-						goBtn.button.IsInside(static_cast<int>(p->ir.x), static_cast<int>(p->ir.y));
-				}
-			}
-			// The press already let go: as before, any pointer on Start.
-			if (!known) {
-				on = !AnyPointerLive();
-				for (int i = 0; i < 4 && !on; ++i) {
-					const WPADData* p = userInput[i].wpad;
-					on = p && p->ir.valid && goBtn.button.IsInside(static_cast<int>(p->ir.x), static_cast<int>(p->ir.y));
-				}
-			}
-			if (on) choice = 0;
-			else goBtn.button.ResetState();
+			choice = 0;
 		}
 		if (choice < 0) ResumeGui();
 	}
@@ -3505,17 +3527,18 @@ public:
 	// Start a player reaches for to start a game also answers "Start this
 	// app?" and the like on whatever controller is in hand (the game
 	// banner's Start already takes a GameCube controller's START).
+	// A is handled by PopupWindow after every child button updates, so
+	// pointing at Cancel, the homebrew star or card arrows never sets okBtn
+	// to STATE::CLICKED or plays its press dip.
 	PopupBox(const std::string& title, const std::string& body, const std::string& ok = "",
 		 const std::string& cancel = "", bool safeFirst = false)
 		: extra(PopupExtra()), panel(skin::popup, 34, 102, extra), titleTxt(title.c_str(), 24, skin::kInk),
 		  bodyTxt(body.c_str(), 16, skin::kInkSoft),
 		  okBtn(skin::pill, skin::pillOver, 4, cancel.empty() ? 198 : kPairLeftX, kButtonY, ok.c_str(),
-			safeFirst ? (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A | WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B |
-				     WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)
-				  : (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A | WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS),
-			safeFirst ? (PAD_BUTTON_A | PAD_BUTTON_B) : (PAD_BUTTON_A | PAD_BUTTON_START),
-			safeFirst ? (WIIDRC_BUTTON_A | WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME)
-				  : (WIIDRC_BUTTON_A | WIIDRC_BUTTON_PLUS)),
+			safeFirst ? (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)
+				  : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS),
+			safeFirst ? PAD_BUTTON_B : PAD_BUTTON_START,
+			safeFirst ? (WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME) : WIIDRC_BUTTON_PLUS),
 		  cancelBtn(skin::pill, skin::pillOver, 4, kPairRightX, kButtonY, cancel.c_str(),
 			safeFirst ? (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS)
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
@@ -3524,7 +3547,7 @@ public:
 		  defaultHighlight(okBtn.button, cancelBtn.button, !ok.empty(), !cancel.empty()),
 		  busy(cancel.empty() ? 320 : 100, 330, ok.empty() && cancel.empty()),
 		  hasOk(!ok.empty()), hasCancel(!cancel.empty()), chained(PopupJustClosed()),
-		  w(chained ? 1.0f : 0.86f, 0, !chained)
+		  w(chained ? 1.0f : 0.86f, 0, !chained, hasOk ? &okBtn.button : nullptr)
 	{
 		if (safeFirst) okBtn.backAction = false;
 		okBtn.button.SetGlint(true);
@@ -3673,10 +3696,8 @@ public:
 		BodyAtTop(kBodyLines - 1);
 		SetBusy();
 	}
-	// Until a button is pressed: 0 the first, 1 the second. A is the first
-	// button's hotkey, so A with the pointer on the second clicks both in
-	// one frame: the second is asked first, as only a deliberate press
-	// (the pointer, B or HOME) clicks it.
+	// Until a button is pressed: 0 the first, 1 the second. The second is
+	// checked first in case two controllers press both in one frame.
 	int Wait()
 	{
 		ResumeGui();
@@ -3745,9 +3766,22 @@ private:
 	ProgressBar waitBar{56, 280, 528};
 	bool customContent = false;
 	bool hasOk, hasCancel;
+	class PopupWindow : public ShiftWindow {
+	public:
+		PopupWindow(float fromScale, float fromY, bool overshoot, GuiButton* defaultButton)
+			: ShiftWindow(fromScale, fromY, overshoot), defaultButton_(defaultButton) {}
+		void Update(GuiTrigger* t) override
+		{
+			if (GetSize() == 0 || (GetState() == STATE::DISABLED && GetParent())) return;
+			ShiftWindow::Update(t);
+			if (defaultButton_) TriggerDefaultButtonA(*this, *defaultButton_, t);
+		}
+	private:
+		GuiButton* defaultButton_;
+	};
 	bool chained;  // before w, which it sets up
 	bool closed = false;
-	ShiftWindow w;
+	PopupWindow w;
 };
 
 // GuiTiles owns the familiar pointer and pad focus; these hidden tiles
@@ -4140,7 +4174,7 @@ static int ShowHomebrewPopup(const riftwii::wii::HomebrewApp& app, const std::st
 		ClearStaleButtons({&starBtn.button});
 		if (starBtn.Clicked()) {
 			starBtn.button.ResetState();
-			box.ResetButtons();  // A on the star also fires Start's hotkey.
+			box.ResetButtons();
 			auto& favorites = riftwii::wii::Settings().favorites;
 			const bool on = favorites.count(key) == 0;
 			if (on) favorites.insert(key);
