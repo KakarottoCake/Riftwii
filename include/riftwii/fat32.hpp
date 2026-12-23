@@ -145,6 +145,11 @@ public:
     // hundreds of GB has a FAT of tens of MB.
     bool free_pieces(std::uint64_t file_bytes, std::uint64_t max_pieces, std::uint64_t max_fat_blocks,
                      const std::vector<Fragment>& also_free, FreeSpaceReport& out, std::string& error) const;
+    // The first free cluster at `from` or after it, wrapping round to the
+    // start of the card once. False when there is none, when the FAT can't be
+    // read or when there is no memory for reading it. The FAT is read 64 KiB
+    // at a time and no further than the answer.
+    bool first_free_cluster(std::uint32_t from, std::uint32_t& out) const;
     // Drops the FAT window and the directory listings kept from earlier
     // lookups; needed once something else (libfat) has written the volume.
     void forget_cached() const;
