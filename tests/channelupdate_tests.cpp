@@ -47,6 +47,43 @@ int main() {
             ++failures;
         }
     }
+    // The channel each console must have, and the newer one it may have.
+    struct Newer {
+        const char* name;
+        bool installed;
+        unsigned version;
+        bool wii_u;
+        unsigned newest;
+        unsigned declined;
+        bool required;
+        bool available;
+        bool asks;
+    };
+    const Newer newer[] = {
+        {"Wii 10 must update", true, 10, false, 17, 0, true, false, false},
+        {"Wii 11 may update", true, 11, false, 17, 0, false, true, true},
+        {"Wii 15 may update", true, 15, false, 17, 0, false, true, true},
+        {"Wii U 13 must update", true, 13, true, 17, 0, true, false, false},
+        {"Wii U 14 may update", true, 14, true, 17, 0, false, true, true},
+        {"Wii U 15 may update", true, 15, true, 17, 0, false, true, true},
+        {"said Not now to this version", true, 15, true, 17, 17, false, true, false},
+        {"said Not now to the version before", true, 15, true, 17, 16, false, true, true},
+        {"said Not now to a newer one (RiftWii went back)", true, 15, true, 17, 18, false, true, false},
+        {"the newest is installed", true, 17, true, 17, 0, false, false, false},
+        {"a newer one is installed", true, 18, false, 17, 0, false, false, false},
+        {"no channel", false, 0, false, 17, 0, false, false, false},
+        {"no channel on a Wii U", false, 0, true, 17, 0, false, false, false},
+    };
+    for (const Newer& test : newer) {
+        const unsigned needed = riftwii::channel_version_needed(test.wii_u);
+        const bool required = riftwii::channel_update_state(test.installed, test.version, needed, Attempt::None, false).required;
+        const bool available = riftwii::channel_update_available(test.installed, test.version, needed, test.newest);
+        if (required != test.required || available != test.available ||
+            riftwii::channel_update_asks(available, test.newest, test.declined) != test.asks) {
+            std::cerr << "Unexpected newer-channel answer: " << test.name << '\n';
+            ++failures;
+        }
+    }
     if (failures == 0) std::cout << "channelupdate: all passed\n";
     return failures == 0 ? 0 : 1;
 }
