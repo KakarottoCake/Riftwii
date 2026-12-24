@@ -71,7 +71,7 @@ inline s32 net_fcntl(s32, int, u32) { return 0; }
 inline s32 mock_connect_result = 0;
 inline s32 net_connect(s32, const sockaddr*, socklen_t) { return mock_connect_result; }
 inline s32 net_send(s32, const void*, s32 size, int) { return size; }
-inline s32 net_recv(s32, void*, s32, int) { return 0; }
+s32 net_recv(s32, void* data, s32, int);
 
 s32 net_close(s32 socket);
 s32 net_poll(pollsd* sockets, unsigned count, int timeout_ms);

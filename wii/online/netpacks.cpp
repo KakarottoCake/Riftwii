@@ -26,6 +26,7 @@
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
 #include "riftwii/patch.hpp"
+#include "riftwii/riifs_plan.hpp"
 #include "riftwii/riifs_sync.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -35,6 +36,10 @@ namespace {
 constexpr const char* kSettingPath = "sd:/riftwii/network.txt";
 constexpr int kConnectMs = 4000;
 constexpr int kDiscoverMs = 1500;
+// One server's pack list, at every look at the drives: as many XMLs as the
+// menu lists from one folder, and the time they may take to come.
+constexpr std::uint32_t kMaxServerPacks = 256;
+constexpr int kPackListMs = 30000;
 bool g_force = false;
 std::string g_synced;  // the selection the last successful copy was for
 
@@ -127,6 +132,18 @@ public:
             free_known_ = false;  // its space is back
         }
         return closed;
+    }
+    bool read_file(const std::string& path, std::size_t cap, std::string& out, bool& exists) override {
+        std::uint64_t size = 0;
+        out.clear();
+        if (!file_size(path, size, exists)) return false;
+        return !exists || ReadTextFile(path, out, cap);
+    }
+    bool append_file(const std::string& path, const std::string& text) override {
+        FILE* f = std::fopen(path.c_str(), "ab");
+        if (!f) return false;
+        const bool written = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        return std::fclose(f) == 0 && written;
     }
     bool remove(const std::string& path) override {
         free_known_ = false;
@@ -452,6 +469,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
             last_error = error;
             continue;
         }
+        transport.set_time_limit(kPackListMs);
         // Both folders Riivolution reads; a server without one is fine.
         std::vector<riifs::SyncItem> lists(2);
         lists[0].path = "/riivolution";
@@ -463,9 +481,14 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         }
         riifs::SyncOptions options;
         options.force = true;  // small, and a pack list must never be stale
+        options.max_file_bytes = kMaxPackageXml;  // a bigger one isn't read as a pack
+        options.max_files = kMaxServerPacks;
         riifs::SyncStats stats;
         const std::string root = std::string(kNetCacheDir) + "/" + server.folder();
         if (!riifs::sync(client, card, root, lists, options, stats, error)) {
+            if (transport.time_is_up()) {
+                error = "the pack list took longer than " + std::to_string(kPackListMs / 1000) + " seconds";
+            }
             logf("Network packs: %s: %s\n", server.label().c_str(), error.c_str());
             last_error = error;
             continue;
@@ -473,6 +496,14 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         client.goodbye();
         ++reached;
         packs += stats.checked;
+        if (stats.too_big != 0) {
+            logf("Network packs: %s: %u XML(s) left out: bigger than the %u bytes a pack's may be\n",
+                 server.label().c_str(), static_cast<unsigned>(stats.too_big), static_cast<unsigned>(kMaxPackageXml));
+        }
+        if (stats.too_many != 0) {
+            logf("Network packs: %s: %u XML(s) left out: only the first %u are listed\n", server.label().c_str(),
+                 static_cast<unsigned>(stats.too_many), static_cast<unsigned>(kMaxServerPacks));
+        }
         logf("Network packs: %s: %u pack(s)\n", server.label().c_str(), static_cast<unsigned>(stats.checked));
     }
     NetStop();
@@ -591,41 +622,16 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         if (root.empty()) continue;
         signature += "\n" + selection.xml_sd_path;
         for (const auto& c : selection.choices) signature += "\t" + c.first + "=" + c.second;
-        PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_folders = true;
-        allowed.allow_memory = true;
-        allowed.allow_savegames = true;
-        Plan plan;
-        if (!plan_package(package, disc, allowed, plan, error)) return false;
+        riifs::PackCopy copy;
+        if (!riifs::plan_pack_copy(package, disc, copy, error)) return false;
         std::vector<riifs::SyncItem>& list = items[root];
-        for (const FilePatch& f : plan.files) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            list.push_back(item);
-        }
-        for (const FolderPatch& f : plan.folders) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            item.folder = true;
-            item.recursive = f.recursive;
-            list.push_back(item);
-        }
-        for (const MemoryPatch& m : plan.memory) {
-            if (m.valuefile.empty()) continue;
-            riifs::SyncItem item;
-            item.path = m.valuefile;
-            list.push_back(item);
-        }
-        for (const SavegamePatch& s : plan.savegames) {
-            // Copied from the PC once, when the card has no save yet.
-            keep[root].push_back(s.external);
-            riifs::SyncItem item;
-            item.path = s.external;
-            item.folder = true;
-            list.push_back(item);
+        list.insert(list.end(), copy.items.begin(), copy.items.end());
+        // Copied from the PC once, when the card has no save yet.
+        std::vector<std::string>& saves = keep[root];
+        saves.insert(saves.end(), copy.saves.begin(), copy.saves.end());
+        if (copy.with_console_id != 0) {
+            logf("RiiFS: %s: %u path(s) with this Wii's own number ({$__ngid}) are not asked of the PC; the card's are used\n",
+                 selection.xml_sd_path.c_str(), static_cast<unsigned>(copy.with_console_id));
         }
     }
     if (!controls.root.empty()) signature += "\ncontrols\t" + controls.root + controls.layout;
@@ -638,13 +644,21 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
 
     const bool force = g_force;
     g_force = false;
+    CardStore card;
+    // Before the network: a game started without the PC saves here too.
+    for (const auto& saves : keep) {
+        std::string why;
+        if (riifs::remember_saves(card, "sd:" + saves.first, saves.second, why)) continue;
+        const std::string note = why + "; another pack's copy could replace this pack's saves";
+        warnings.push_back(note);
+        logf("%s\n", note.c_str());
+    }
     if (!NetStart(error)) {
         warnings.push_back("RiiFS: " + error + "; the files copied last time are used");
         logf("RiiFS: %s; the files copied last time are used\n", error.c_str());
         error.clear();
         return true;
     }
-    CardStore card;
     bool ok = true;
     unsigned unreached = 0;
     bool controls_failed = false;
@@ -692,6 +706,10 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         logf("RiiFS: %s: %u file(s) checked, %u copied (%s), %u removed, %u missing on the PC\n",
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,
              stats.missing);
+        if (stats.kept != 0) {
+            logf("RiiFS: %u file(s) or folder(s) left as they are on the card: save folders (listed in %s)\n",
+                 stats.kept, riifs::saves_list_path("sd:" + root).c_str());
+        }
     }
     NetStop();
     if (!remount_card() && ok) {

@@ -842,6 +842,9 @@ std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms) {
             bool seen = false;
             for (const NetServer& f : found) seen = seen || (f.ip == server.ip && f.port == server.port);
             if (!seen) found.push_back(server);
+            // One device can answer for any number of ports, and the pack
+            // list asks each server found.
+            if (found.size() >= kMaxDiscoveredServers) break;
         }
         if (!found.empty()) break;
     }
@@ -938,10 +941,26 @@ bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& 
     return false;
 }
 
+void SocketTransport::set_time_limit(int limit_ms) {
+    limit_ms_ = limit_ms;
+    limit_from_ = gettime();
+}
+
+bool SocketTransport::time_is_up() const {
+    return limit_ms_ > 0 && diff_msec(limit_from_, gettime()) >= static_cast<u64>(limit_ms_);
+}
+
+int SocketTransport::next_wait_ms() const {
+    if (limit_ms_ <= 0) return timeout_ms_;
+    const u64 spent = diff_msec(limit_from_, gettime());
+    if (spent >= static_cast<u64>(limit_ms_)) return 0;
+    return std::min(timeout_ms_, limit_ms_ - static_cast<int>(spent));
+}
+
 bool SocketTransport::receive(void* data, std::size_t length) {
     auto* p = static_cast<std::uint8_t*>(data);
     while (length > 0 && socket_ >= 0) {
-        if (!wait_for(socket_, POLLIN, timeout_ms_)) return false;
+        if (time_is_up() || !wait_for(socket_, POLLIN, next_wait_ms())) return false;
         const s32 n = net_recv(socket_, p, static_cast<s32>(length > 0x8000 ? 0x8000 : length), 0);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;

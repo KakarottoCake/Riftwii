@@ -40,6 +40,13 @@ struct DirEntry {
     Stat stat;
 };
 
+// What a listing may take of the menu's memory: each entry counts for its
+// name and a fixed part (the entry itself and its bookkeeping). Room for the
+// fullest folder FAT allows, with names of 32 letters.
+constexpr std::size_t kListingEntryBytes = 64;
+constexpr std::size_t kMaxListingBytes = std::size_t(6) << 20;
+std::size_t listing_bytes(const std::vector<DirEntry>& entries);
+
 class Client {
 public:
     explicit Client(Transport& transport) : transport_(transport) {}
@@ -49,8 +56,11 @@ public:
     bool handshake(std::string& error);
     // `missing` is set (and the call fails) when the path does not exist.
     bool stat(const std::string& path, Stat& out, bool& missing, std::string& error);
-    // The entries of a directory, without "." and "..".
-    bool list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error);
+    // The entries of a directory, without "." and "..". Every name in it
+    // passes name_ok; the first that doesn't fails the call, and so does a
+    // listing past `max_bytes` (listing_bytes) or the memory there is.
+    bool list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error,
+              std::size_t max_bytes = kMaxListingBytes);
     // Reads a whole file into `sink`, in pieces of at most `chunk` bytes.
     // The server's size is `expected` (from stat); a shorter or longer file
     // fails the call.
@@ -73,8 +83,13 @@ private:
 };
 
 // A name from a listing that can be stored as one file or folder on the
-// card: not empty, at most kMaxNameBytes, not "." or "..", and no '/', '\\',
-// ':' or NUL (which would reach outside its folder).
+// card under exactly that name: not empty, at most kMaxNameBytes, not "." or
+// "..", and no '/', '\\' or ':' (which would reach outside its folder),
+// control byte or other character FAT has no room for (* ? " < > |). FAT
+// also opens one file by several names: it drops dots and spaces at a
+// name's end, and gives a long name a short one ("SAVEGA~1.BIN" for
+// "SaveGame.bin"). Both forms are refused, so two names that differ here
+// are two files on the card.
 constexpr std::size_t kMaxNameBytes = 255;
 bool name_ok(const std::string& name);
 
