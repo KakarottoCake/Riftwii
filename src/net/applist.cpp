@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/jsonreader.hpp"
+#include "riftwii/reservedfolders.hpp"
 
 namespace riftwii {
 namespace {
@@ -18,15 +19,6 @@ constexpr std::size_t kMaxCardPath = 255;
 // (apps/riftwii holds the running boot.dol and the plugins) or the
 // channel installer's. Compared without case (FAT).
 const char* const kReservedIds[] = {"riftwii", "riftwii_channel", "riftwii-channel"};
-
-// Folders on the card an app may never claim as its data: the Wii's own
-// (an emulated NAND's tree at the card's root), RiftWii's, and the ones
-// games, mods and other loaders read. Compared without case (FAT).
-const char* const kReservedFolders[] = {
-    "apps", "riftwii", "private", "title", "ticket", "shared1", "shared2", "sys", "import", "meta",
-    "tmp", "wfs", "nands", "wbfs", "games", "wad", "wads", "wiiware", "riivolution", "codes",
-    "txtcodes", "gct", "saves", "bootmii", "wiiflow", "usbloader_gx", "nintendont", "roms",
-};
 
 bool same_text_nocase(const std::string& a, const char* b) {
     std::size_t i = 0;
@@ -499,6 +491,9 @@ bool app_id_ok(const std::string& id) {
     for (const char* reserved : kReservedIds) {
         if (same_text_nocase(id, reserved)) return false;
     }
+    // A RiftWii started from another folder (sd:/apps/riftwii-old): that
+    // one is RiftWii's own too.
+    if (running_app_folder(id)) return false;
     return id != "." && id != "..";
 }
 
@@ -511,11 +506,7 @@ bool app_category_ok(const std::string& key) {
 }
 
 bool app_data_folder_ok(const std::string& name) {
-    if (name.size() >= 32 || !app_id_ok(name)) return false;
-    for (const char* reserved : kReservedFolders) {
-        if (same_text_nocase(name, reserved)) return false;
-    }
-    return true;
+    return name.size() < 32 && app_id_ok(name) && !reserved_root_folder(name);
 }
 
 bool app_download_url_ok(const std::string& url) { return web_url_ok(url, 300, true); }

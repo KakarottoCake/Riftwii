@@ -101,7 +101,7 @@ ctgpupd_CXX := yes
 # The app store (docs/APPSTORE.md): its pages and downloads, the list's
 # reader and the store's rules, the zip and PNG readers and SHA-256. zlib's
 # header for the inflater, which is the loader's (rwp_host's zlib_*).
-appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
+appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/data/reservedfolders.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
 appstore_CXX := yes
 
 netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp src/net/meet.cpp

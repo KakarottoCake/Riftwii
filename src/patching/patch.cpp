@@ -3,6 +3,7 @@
 #include "riftwii/patch.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/reservedfolders.hpp"
 #include <pugixml.hpp>
 #include <algorithm>
 #include <cctype>
@@ -1641,27 +1642,32 @@ struct Selection {
 std::string Where(const Selection& s) {
     return "option '" + s.option->name + "' choice '" + s.choice->name + "' patch '" + s.patch_id + "'";
 }
-// A save folder is the game's own: the card's root, or a folder RiftWii or
-// the Homebrew Channel keeps (and everything in them), would put the game's
-// saves and a copy of its NAND save among their files (BUG-19). Resolved
-// paths only; FAT does not tell case apart.
+// A save folder is the game's own: the card's root, or a folder that holds
+// someone else's files (reservedfolders.hpp: RiftWii's, the Homebrew
+// Channel's, CTGP-R's, game images', other loaders'), would put the game's
+// saves and a copy of its NAND save among them (BUG-19).
 bool SavegameFolderAllowed(const std::string& resolved) {
-    std::string path;
-    for (const char c : resolved) path += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    while (path.size() > 1 && path.back() == '/') path.pop_back();
-    if (path.empty() || path == "/") return false;
-    // Folders that hold someone else's files, which the game's saves could
-    // overwrite: RiftWii's and the Homebrew Channel's, the game images'
-    // (sd:/wbfs, sd:/games), and the emulated NANDs other loaders keep
-    // their saves in (sd:/nands, riftwii/sharednand.hpp).
-    for (const char* kept : {"/riftwii", "/apps", "/private", "/wbfs", "/games", "/nands"}) {
-        const std::string folder = kept;
-        if (path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0) return false;
+    std::string top;
+    std::size_t depth = 0;
+    for (std::size_t at = 0; at < resolved.size();) {
+        std::size_t end = resolved.find('/', at);
+        if (end == std::string::npos) end = resolved.size();
+        const std::string part = resolved.substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".") continue;
+        const std::string key = card_name_key(part);
+        // ".." is worked out before a path comes here; a name of only dots
+        // and spaces is none FAT can store.
+        if (key.empty()) return false;
+        if (depth++ == 0) top = key;
     }
-    // The packs' own folder, but not one inside it: a pack's saves usually
-    // go to sd:/riivolution/save/<its name>.
-    if (path == "/riivolution") return false;
-    return true;
+    if (depth == 0) return false;
+    if (!reserved_root_folder(top)) return true;
+    // Two reserved folders are shared by design, and a folder inside them
+    // is a save's own: a pack's saves usually go to
+    // sd:/riivolution/save/<its name>, and sd:/saves holds only Nintendont's
+    // memory card files.
+    return depth > 1 && (top == "riivolution" || top == "saves");
 }
 
 // Substitutes placeholders and resolves an external-style path against

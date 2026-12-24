@@ -79,6 +79,7 @@
 #include "skin.hpp"
 #include "stash.hpp"
 #include "plugins.hpp"
+#include "riftwii/reservedfolders.hpp"
 
 // Where the player leaves to (the HOME Menu, wii/menu/rift_menu.cpp): 1 back
 // to the loader that started RiftWii (the Homebrew Channel), 2 the Wii
@@ -513,6 +514,12 @@ void AdoptCtgprReturnPath(bool sd_mounted) {
     g_path_from_ctgpr_note = true;
 }
 
+// No pack's save folder and no store entry may take the folder RiftWii was
+// started from. The path stays where it is for the whole run.
+void ReserveRunningFolder() {
+    riftwii::set_running_folders(StartedWithPath() ? __system_argv->argv[0] : nullptr, nullptr);
+}
+
 bool StartedFromUsb() {
     return __system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
            __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr &&
@@ -614,6 +621,7 @@ int main() {
     riftwii::wii::ChannelTitle();
     bool sd_mounted = MountStartupSd();
     AdoptCtgprReturnPath(sd_mounted);
+    ReserveRunningFolder();
     riftwii::wii::startup::Mark(Step::TestLimits);
     riftwii::wii::mem::TestBallast();  // test builds only
 
@@ -704,6 +712,7 @@ int main() {
         sd_mounted = MountStartupSd();
         if (sd_mounted) {
             AdoptCtgprReturnPath(true);
+            ReserveRunningFolder();
             OpenSessionLog(true);
             if (!restart.message.empty()) riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
             riftwii::wii::logf("SD card: read only after the restart's fresh IOS%d\n", IOS_GetVersion());

@@ -52,7 +52,7 @@ Three pieces:
 | `platforms` | Any of `wii`, `vwii`, `mini`. On a Wii U in Wii mode, an app without `vwii` is marked "Wii only" and the store asks before installing it. |
 | `controllers` | Optional: the controllers the app can be used with, any of `wiimote`, `nunchuk`, `classic`, `gamecube`, `keyboard` (a USB keyboard). Shown in the band of the app's page with the pictures a game's page shows for its controllers (none for a keyboard); an app with `classic` or `gamecube` passes the store front's "Without a Wii Remote" filter. A name RiftWii does not know is passed over, and a broken list (more than five names, or not strings) only leaves the pictures out: the app stays in the store. |
 | `newer` | Optional: the id of an app on the list that does the same job and is kept up better. The store points to it; both stay listed. |
-| `data_folders` | Folders at the card's root the app keeps its data in (at most 4). They must not be folders the Wii, RiftWii or other loaders own (`apps`, `riftwii`, `private`, `title`, `wbfs`, `games`, `nands`, ...). Files the store did not put there are never replaced in them, and removing the app asks before deleting them (they hold saves). |
+| `data_folders` | Folders at the card's root the app keeps its data in (at most 4). They must not be folders the Wii, RiftWii, CTGP-R or other loaders own (`apps`, `riftwii`, `private`, `title`, `wbfs`, `games`, `nands`, `ctgpr`, `controllers`, `config`, `usb-loader`, `music`, ...; the whole list is in `src/data/reservedfolders.cpp`, and `RESERVED` in `tools/app_list.py` repeats it). Files the store did not put there are never replaced in them, and removing the app asks before deleting them (they hold saves). |
 | `source` | `{"github": "owner/repo", "asset": "<pattern>"}`: the release file matching the pattern (`fnmatch`; exactly one must match). Add `"prerelease": true` to follow a nightly build: `update` then pins the newest release of any kind, so the builder must publish each build under its own tag (`nightly-YYYY-MM-DD-<commit>`) and keep the recent ones, never move one tag. Or `{"url": "https://...", "version": "1.0", "released": "YYYY-MM-DD"}` for a file elsewhere (`http://` too: the pin, not the connection, makes the file the approved one). |
 | `version` | Optional for GitHub sources: the release's tag, without a leading `v`, is used when it is missing. |
 | `format` | `zip` (the default) or `dol` install on the Wii. `7z`, `rar`, `tar`, `tar.gz` and `tar.bz2` are listed with their page so a player can get them on a PC. |
@@ -125,7 +125,8 @@ The list comes from the internet, so RiftWii reads it as untrusted
 - The download must match its SHA-256 before anything is written.
 - Icons come only from RiftWii's own site.
 - No app may take RiftWii's own folders (`apps/riftwii`, the channel
-  installer's) as its id, and a path part may not end in a dot or space
+  installer's, and the folder RiftWii was started from when it is another
+  one) as its id, and a path part may not end in a dot or space
   (FAT drops them) or be malformed UTF-8.
 - One entry may have the id `riftwii`, spelled exactly so: RiftWii
   itself. The store lists it as installed (or with an update when the list

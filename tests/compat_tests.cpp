@@ -5,6 +5,7 @@
 // wiki) and checks accept/reject decisions, exact warnings, and planner
 // resolution. Run with the fixture directory as argv[1].
 #include "riftwii/patch.hpp"
+#include "riftwii/reservedfolders.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -203,6 +204,43 @@ static void test_full_featured() {
     EXPECT_FALSE(riftwii::savegame_folder_allowed("/games/Pack/data/save"));
     EXPECT_FALSE(riftwii::savegame_folder_allowed("/Apps/Pack/save/"));
     EXPECT_TRUE(riftwii::savegame_folder_allowed("/riivolution/Pack/data/save"));
+    // Every folder on the shared list (reservedfolders.hpp), however it is
+    // written, and through "..".
+    std::size_t reserved_count = 0;
+    const char* const* reserved = riftwii::reserved_root_folders(reserved_count);
+    for (std::size_t i = 0; i < reserved_count; ++i) {
+        const std::string folder = reserved[i];
+        std::string capitals = folder;
+        for (char& c : capitals) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        // A save's own folder inside these two is fine (below).
+        const bool shared = folder == "riivolution" || folder == "saves";
+        for (const std::string& name : {folder, capitals, folder + ".", capitals + " ", folder + ". .", folder.substr(0, 2) + "~1"}) {
+            for (const std::string& path : {"/" + name, "/" + name + "/", "//" + name + "/. ", "/x/../" + name,
+                                            "/" + name + "/x/..", "/" + name + "/x"}) {
+                if (shared && path.back() == 'x') continue;
+                riftwii::Package moved = with_save;
+                moved.patches.at("save").savegames[0].external = path;
+                const bool refused = !riftwii::plan_package(moved, disc, AllowAll(), plan, err);
+                if (!refused) std::cerr << "accepted: '" << path << "'" << std::endl;
+                EXPECT_TRUE(refused);
+                // As a launch asks about a folder it moved beside the XML.
+                if (path.find("..") == std::string::npos) EXPECT_FALSE(riftwii::savegame_folder_allowed(path));
+            }
+            if (!shared) EXPECT_FALSE(riftwii::savegame_folder_allowed("/" + name + "/Pack/data"));
+        }
+    }
+    EXPECT_FALSE(riftwii::savegame_folder_allowed(""));
+    EXPECT_FALSE(riftwii::savegame_folder_allowed("/ /apps"));
+    EXPECT_FALSE(riftwii::savegame_folder_allowed("/save/../apps"));
+    EXPECT_TRUE(riftwii::savegame_folder_allowed("/riivolution./save/RFT"));
+    EXPECT_TRUE(riftwii::savegame_folder_allowed("/saves/MyPack"));
+    // And the folder RiftWii was started from.
+    EXPECT_TRUE(riftwii::savegame_folder_allowed("/mywii/save"));
+    riftwii::set_running_folders("sd:/MyWii/boot.dol", nullptr);
+    EXPECT_FALSE(riftwii::savegame_folder_allowed("/mywii/save"));
+    EXPECT_FALSE(riftwii::savegame_folder_allowed("/MYWII."));
+    EXPECT_TRUE(riftwii::savegame_folder_allowed("/riivolution/save/RFT"));
+    riftwii::set_running_folders(nullptr, nullptr);
     for (const char* good : {"/riftwii-saves", "/applications", "/save/apps", "/riivolution/save/RFT", "/gamesaves"}) {
         riftwii::Package moved = with_save;
         moved.patches.at("save").savegames[0].external = good;
