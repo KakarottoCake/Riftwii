@@ -962,6 +962,25 @@ std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
     return 0;
 }
 
+std::uint32_t find_first_waiting_read(const std::vector<CodeRange>& text, std::uint32_t status) {
+    constexpr std::uint32_t kFunctionBytes = 0x100;
+    std::uint32_t found = 0;
+    if (status == 0) return 0;
+    for (const CodeRange& r : text) {
+        if (status < r.address || status - r.address >= r.size) continue;
+        const std::uint32_t start = status - r.address;
+        std::uint32_t call = 0, compare = 0, target = 0;
+        for (std::uint32_t at = start; at < start + kFunctionBytes && read_u32(r, at, call); at += 4) {
+            if (call == 0x4E800020u) break;  // blr
+            if (!read_u32(r, at + 4, compare) || compare != 0x2C030000u) continue;  // cmpwi r3, 0
+            if (!decode_bl(call, r.address + at, target)) continue;
+            if (found != 0) return 0;
+            found = target;
+        }
+    }
+    return found;
+}
+
 MoviePlayer find_movie_player(const std::vector<CodeRange>& text) {
     constexpr ShapeWord check[] = {
         {0x3C600000u, kKeepRegisters},  // lis r3, the player

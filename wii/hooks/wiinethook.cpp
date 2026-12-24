@@ -1649,6 +1649,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game reads the controllers at once, without its two-second wait "
                                  "(0x%08x); files it waits for come back at once (0x%08x).\n",
                                  out.start_wait, out.force_load);
+        out.first_waiting = find_first_waiting_read(text, read_status);
+        if (out.first_waiting == 0)
+            wiinet_services->logf_fn("Wii netplay: the drive's queue was not found, so files read behind music can come "
+                                     "back at different times.\n");
         out.movies = find_movie_player(text);
         wiinet_services->logf_fn(out.movies.pace != 0
                                      ? "Wii netplay: movies run by the picture instead of the sound (0x%08x).\n"
@@ -2036,6 +2040,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         const std::uint32_t no_wait = 0x38000000u;  // li r0, 0
         store_words(hook.start_wait, &no_wait, 1);
         sync_code(hook.start_wait, 4);
+        reinterpret_cast<rt_wnet_state*>(hook.state_base)->first_waiting = hook.first_waiting;
         // Its retrace callback goes through netplay (wnet_on_retrace_work).
         const std::uint32_t at = hook.start_wait + kRetraceWorkAddress;
         const auto* const words = reinterpret_cast<const std::uint32_t*>(at);

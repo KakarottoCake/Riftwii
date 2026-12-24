@@ -384,6 +384,12 @@ void test_find_read_status() {
     assert(riftwii::find_read_status(text) == 0x8010030Cu);
     put(0x100, 0x300);
     assert(riftwii::find_read_status(text) == 0x8010030Cu);
+    // In that function, two calls; only the second one's answer is compared with 0.
+    at = 0x30C;
+    for (uint32_t word : {0x480000F5u, 0x800D9510u, 0x480000EDu, 0x2C030000u, 0x4E800020u, 0x480000E1u, 0x2C030000u})
+        for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    assert(riftwii::find_first_waiting_read(text, 0x8010030Cu) == 0x80100400u);
+    assert(riftwii::find_first_waiting_read(text, 0u) == 0u);
     put(0x200, 0x320);
     assert(riftwii::find_read_status(text) == 0u);
 }

@@ -886,16 +886,26 @@ static int wnet_threads_have_work(struct rt_wnet_state* st, int give_up) {
 
 typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
 
-/* Wait for the requests in one of `states` (a bit each) to end; with none,
- * until `count` reads have ended in all. The game can read its controllers with
- * interrupts off, and requests end in one. */
+/* Whether a read of the game waits in the drive's queue behind one that isn't
+ * shared, a piece of music. Mario Party 8 loads a file piece after piece, and
+ * a piece that came a few updates later on one console split the games. */
+static int wnet_read_waits(const struct rt_wnet_state* st) {
+    return st->first_waiting != 0u && wnet_reads_out(st->di_slots, ~1u) == 0u &&
+           ((uint32_t (*)(void))(uintptr_t)st->first_waiting)() != 0u;
+}
+
+/* Wait for the requests in one of `states` (a bit each) to end, with bit 0 also
+ * for one to begin (wnet_read_waits); with none, until `count` reads have ended
+ * in all. The game can read its controllers with interrupts off, and requests
+ * end in one. */
 static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c, struct rt_wnet_state* st,
                                                        uint32_t states, uint32_t count) {
     const uint32_t start = wnet_tb();
     const uint32_t msr = wnet_msr();
     uint32_t last_tx = start;
-    while (!st->stopped && (wnet_reads_out(st->di_slots, states) != 0u ||
-                            (st->local_reads_completed & WNET_READS_MASK) < count)) {
+    while (!st->stopped && (wnet_reads_out(st->di_slots, states & ~1u) != 0u ||
+                            (st->local_reads_completed & WNET_READS_MASK) < count ||
+                            ((states & 1u) != 0u && wnet_read_waits(st)))) {
         const uint32_t now = wnet_tb();
         wnet_irq_restore(RT_WNET_MSR_EE);
         /* A disc that gives trouble. The others have their read by now, so
@@ -939,7 +949,7 @@ uint32_t wnet_on_force_load(struct rt_wnet_context* c, uint32_t r3) {
     /* Before the first update there is no network to keep up meanwhile. */
     st->wnet_thread = st->main_thread;
     st->in_wnet = st->gate_started;
-    wnet_wait_states(c, st, (1u << 1) | (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0u);
+    wnet_wait_states(c, st, 1u | (1u << 1) | (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0u);
     st->in_wnet = 0u;
     wnet_release_di_reads(st, 0xFFFFFFFFu);
     return r3;

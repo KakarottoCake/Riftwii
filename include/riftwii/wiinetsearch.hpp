@@ -137,6 +137,11 @@ constexpr std::uint32_t kRetraceWorkAddress = 32;
 // differ.
 std::uint32_t find_read_status(const std::vector<CodeRange>& text);
 
+// What that function calls for the first read that waits in the drive's queue
+// (0 for none): its only call whose answer it compares with 0. `status` is
+// find_read_status; 0 when it isn't found once.
+std::uint32_t find_first_waiting_read(const std::vector<CodeRange>& text, std::uint32_t status);
+
 // What to change in the same game's movie player so that a movie takes the same
 // number of retraces on every console. All found, or `pace` is 0.
 struct MoviePlayer {
