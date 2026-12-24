@@ -77,6 +77,10 @@ struct LoaderSettings {
     // everything on the SD card: the start skips the USB search, which waits
     // up to 10 s for a drive, and nothing on a drive is used.
     std::string usb_games = "on";
+    // on, off: look for games at every start. Off: Home shows the games of
+    // the last look (riftwii/homelist.hpp) until the player looks again, and
+    // the USB drive is left alone until a game needs it.
+    std::string start_scan = "on";
     // Wii saves (#487). Where every game whose own page says "Default"
     // saves: nand (the Wii's own), emunand (the emulated NAND below).
     std::string saves_every_game = "nand";

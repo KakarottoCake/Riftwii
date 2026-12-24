@@ -604,6 +604,25 @@ static void test_files_above_256_mib() {
         EXPECT_EQ(b[1], PatternSource::at(kBig + 999, 2));
     }
 
+    // Mario World Series (Mario Super Sluggers): 1.45 GB put on the end of the
+    // game's data file, which then passes 2 GiB.
+    const std::uint64_t kDiscPart = 0x2A9EBD00ULL;
+    const std::uint64_t kAdded = 1453438848ULL;
+    provider.disc["/dt_na.dat"] = kDiscPart;
+    provider.ext["sd:/dt_na.dat"] = kAdded;
+    out.reset();
+    EXPECT_TRUE(riftwii::build_replacement(MakePatch("/dt_na.dat", "sd:/dt_na.dat", kDiscPart, 0, 0, true, false),
+                                           provider, out, err));
+    if (out) {
+        EXPECT_EQ(out->size(), std::uint64_t(2168484992ULL));
+        std::uint8_t b[2];
+        EXPECT_TRUE(out->read(kDiscPart - 1, b, 2));
+        EXPECT_EQ(b[0], PatternSource::at(kDiscPart - 1, 1));
+        EXPECT_EQ(b[1], PatternSource::at(0, 2));
+        EXPECT_TRUE(out->read(kDiscPart + kAdded - 1, b, 1));
+        EXPECT_EQ(b[0], PatternSource::at(kAdded - 1, 2));
+    }
+
     // Past 32 bits: refused, not wrapped.
     provider.disc["/huge.bin"] = 0x100000000ULL;
     out.reset();

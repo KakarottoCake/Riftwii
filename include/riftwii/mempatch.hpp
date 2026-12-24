@@ -153,8 +153,13 @@ constexpr std::uint64_t search_stride(std::uint64_t align) {
     return align == 0 ? 1 : align > 0x10000000 ? 0x10000000 : align;
 }
 
-// Largest `valuefile` a caller should read into `value`.
-constexpr std::size_t kMaxMemoryValueBytes = 1u << 20;
+// Largest `valuefile` a caller should read into `value`. A big mod's own
+// code comes this way as one file: Mario World Series (Mario Super Sluggers)
+// has 1,247,292 bytes of it, which the first limit of 1 MiB refused. The
+// file is held whole in the loader's memory until the game's is patched, so
+// it stays well under kMaxPlanMemoryBytes; one that doesn't fit in what is
+// free ends the launch with its own message.
+constexpr std::size_t kMaxMemoryValueBytes = std::size_t(4) << 20;
 
 // All the memory-patch bytes (values and originals) one launch may carry.
 // One XML holds at most 1 MiB of them, but each selection of a patch copies

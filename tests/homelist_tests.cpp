@@ -15,6 +15,7 @@ static int g_failures = 0;
 #define EXPECT_EQ(a, b) EXPECT_TRUE((a) == (b))
 
 using riftwii::RememberedGame;
+using riftwii::RememberedUsb;
 using riftwii::RememberedHome;
 using riftwii::RememberedWad;
 using Games = std::vector<RememberedGame>;
@@ -30,7 +31,8 @@ static RememberedGame Game(bool usb, const std::string& id, const std::string& n
 
 static bool Same(const RememberedGame& a, const RememberedGame& b) {
     return a.usb == b.usb && a.id == b.id && a.disc_number == b.disc_number && a.gamecube == b.gamecube &&
-           a.has_mods == b.has_mods && a.name == b.name && a.path == b.path && a.patch_source == b.patch_source;
+           a.has_mods == b.has_mods && a.name == b.name && a.path == b.path && a.patch_source == b.patch_source &&
+           a.revision == b.revision && a.title == b.title;
 }
 
 // A few games of every kind Home lists from a drive.
@@ -38,8 +40,10 @@ static Games Library() {
     Games games;
     games.push_back(Game(true, "RMCE01", "Mario Kart Wii", "usb:/wbfs/Mario Kart Wii [RMCE01]/RMCE01.wbfs"));
     games.back().has_mods = true;
+    games.back().title = "MarioKart Wii";
     games.push_back(Game(false, "GALE01", "Super Smash Bros. Melee", "sd:/games/Melee/game.iso"));
     games.back().gamecube = true;
+    games.back().revision = 2;
     games.push_back(Game(true, "GM4E01", "Mario Kart: Double Dash!!", "usb2:/games/Double Dash/disc2.iso"));
     games.back().gamecube = true;
     games.back().has_mods = true;
@@ -121,6 +125,7 @@ static std::string Lines(const std::vector<std::string>& lines) {
 }
 
 static const char* const kGameLine = "usb\tRMCE01\t0\tm\tMario Kart Wii\tusb:/wbfs/RMCE01.wbfs\t";
+static const char* const kWholeGameLine = "usb\tRMCE01\t0\tm\tMario Kart Wii\tusb:/wbfs/RMCE01.wbfs\t\t1\tMarioKart Wii";
 
 // A file that is not whole, or not as RiftWii writes it, gives no games.
 static void TestRefusedFiles() {
@@ -129,6 +134,8 @@ static void TestRefusedFiles() {
     EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 1", kGameLine, "end 1"}), home));
     EXPECT_EQ(read.size(), std::size_t(1));
     EXPECT_TRUE(home.wads.empty());
+    // An older list says nothing of the USB drive: the drives are read.
+    EXPECT_TRUE(home.usb == RememberedUsb::Unread);
     EXPECT_TRUE(read.size() == 1 && read[0].usb && read[0].has_mods && !read[0].gamecube && read[0].id == "RMCE01");
 
     const std::vector<std::vector<std::string>> refused = {
@@ -140,7 +147,17 @@ static void TestRefusedFiles() {
         {"homelist 1", kGameLine, "end 01"},
         {"homelist 1", kGameLine, "end 1", kGameLine},          // games after the count
         {"homelist 1", kGameLine, "end 1", "end 1"},
-        {"homelist 3", kGameLine, "end 1"},                     // another version's file
+        {"homelist 4", kGameLine, "end 1"},                     // another version's file
+        {"homelist 3", kWholeGameLine, "end 1"},                // no USB drive line
+        {"homelist 3", "end 0"},
+        {"homelist 3", "usb-drive\tmaybe", kWholeGameLine, "end 1"},
+        {"homelist 3", kWholeGameLine, "usb-drive\tgames", "end 1"},
+        {"homelist 3", "usb-drive\tgames", "usb-drive\tgames", "end 0"},
+        {"homelist 2", "usb-drive\tgames", "end 0"},            // not in version 2
+        {"homelist 3", "usb-drive\tgames", kGameLine, "end 1"}, // an older game line
+        {"homelist 2", kWholeGameLine, "end 1"},                // a newer one
+        {"homelist 3", "usb-drive\tgames", std::string(kGameLine) + "\t256\t", "end 1"},  // no such revision
+        {"homelist 3", "usb-drive\tgames", std::string(kGameLine) + "\t\t", "end 1"},
         {kGameLine, "end 1"},                                   // no first line
         {"homelist 1", "usb\tRMCE01\t0\tm\tMario Kart Wii\tusb:/wbfs/RMCE01.wbfs", "end 1"},        // six fields
         {"homelist 1", std::string(kGameLine) + "\textra", "end 1"},                                 // eight
@@ -217,6 +234,57 @@ static void TestByteLimit() {
     for (std::size_t i = 0; i < read.size(); ++i) EXPECT_TRUE(Same(read[i], games[i]));
 }
 
+// What the last look found of the USB drive, which a start that keeps the
+// list goes by.
+static void TestUsbDrive() {
+    RememberedHome home{Library(), {}};
+    RememberedHome read;
+    for (const RememberedUsb usb : {RememberedUsb::Unread, RememberedUsb::None, RememberedUsb::Games, RememberedUsb::Extras}) {
+        home.usb = usb;
+        EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
+        EXPECT_TRUE(read.usb == usb);
+        EXPECT_EQ(read.games.size(), home.games.size());
+    }
+    EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 3", "usb-drive\tgames", kWholeGameLine, "end 1"}), read));
+    EXPECT_TRUE(read.usb == RememberedUsb::Games && read.games.size() == 1);
+    EXPECT_TRUE(read.games.size() == 1 && read.games[0].revision == 1 && read.games[0].title == "MarioKart Wii");
+
+    // A title that can't be in a line is left out, not its game.
+    home.usb = RememberedUsb::Games;
+    home.games.front().title = "Tab\tin it";
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
+    EXPECT_TRUE(read.usb == RememberedUsb::Games);
+    EXPECT_TRUE(read.games.size() == home.games.size() && read.games.front().title.empty());
+
+    // A list without all its games is not the library: look again.
+    home.games.push_back(Game(true, "RMCE01", "Tab\tin its name", "usb:/wbfs/RMCE01.wbfs"));
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
+    EXPECT_TRUE(read.usb == RememberedUsb::Unread);
+    home.games.assign(riftwii::kHomeListMaxGames + 1, Library().front());
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
+    EXPECT_TRUE(read.usb == RememberedUsb::Unread);
+
+    const auto after = riftwii::remembered_usb_after_look;
+    const RememberedHome nothing;
+    EXPECT_TRUE(after(true, true, false, false, nullptr) == RememberedUsb::None);
+    EXPECT_TRUE(after(false, true, false, false, nullptr) == RememberedUsb::Games);
+    EXPECT_TRUE(after(false, true, false, true, nullptr) == RememberedUsb::Extras);
+    EXPECT_TRUE(after(false, true, true, false, nullptr) == RememberedUsb::Unread);
+    // Never a drive: none, so no start waits for one.
+    EXPECT_TRUE(after(false, false, false, false, nullptr) == RememberedUsb::None);
+    EXPECT_TRUE(after(false, false, false, false, &nothing) == RememberedUsb::None);
+    // A drive that did not answer this once is looked for at the next
+    // start, and given up when it is still not there then.
+    RememberedHome before{Library(), {}};
+    EXPECT_TRUE(after(false, false, false, false, &before) == RememberedUsb::Unread);
+    before.games.clear();
+    EXPECT_TRUE(after(false, false, false, false, &before) == RememberedUsb::None);
+    before.usb = RememberedUsb::Games;
+    EXPECT_TRUE(after(false, false, false, false, &before) == RememberedUsb::Unread);
+    before.usb = RememberedUsb::Extras;
+    EXPECT_TRUE(after(false, false, false, false, &before) == RememberedUsb::Unread);
+}
+
 static void TestWads() {
     const RememberedWad wad{0x0001000157424d45ULL, "WBME01", "A WiiWare game"};
     const std::string line = "wad\t0001000157424d45\tWBME01\tA WiiWare game";
@@ -273,6 +341,7 @@ int main() {
     TestGamesLeftOut();
     TestRefusedFiles();
     TestLimits();
+    TestUsbDrive();
     TestWads();
     if (g_failures == 0) {
         std::cout << "ALL HOME LIST TESTS PASSED" << std::endl;

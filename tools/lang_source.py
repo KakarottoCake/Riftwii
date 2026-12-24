@@ -13833,6 +13833,63 @@ for _msgid, _vals in _GC_LAN.items():
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
 
+# Settings > Drives > Look for games at start (Spanish, Japanese, Portuguese,
+# Italian, Korean, French)
+_START_SCAN_ROW = {
+    "Look for games at start": (
+        "Buscar juegos al iniciar",
+        "起動時にゲームを探す",
+        "Procurar jogos ao iniciar",
+        "Cerca giochi all'avvio",
+        "시작할 때 게임 찾기",
+        "Rechercher les jeux au démarrage",
+    ),
+    "Whether RiftWii looks for games each time it starts.": (
+        "Si RiftWii busca juegos cada vez que arranca.",
+        "RiftWiiの起動のたびにゲームを探すかどうか。",
+        "Se o RiftWii procura jogos toda vez que inicia.",
+        "Se RiftWii cerca i giochi a ogni avvio.",
+        "RiftWii를 시작할 때마다 게임을 찾을지 여부.",
+        "Si RiftWii recherche les jeux à chaque démarrage.",
+    ),
+    "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again.": (
+        "No: muestra los juegos de la última vez y abre la unidad USB solo si hace falta. Para los nuevos, usa Buscar juegos de nuevo.",
+        "オフ：前回のゲームを表示し、USBドライブは必要なときだけ開きます。新しいゲームは「ゲームをもう一度探す」で探します。",
+        "Não: mostra os jogos da última vez e só abre a unidade USB quando precisa. Para jogos novos, use Procurar jogos de novo.",
+        "No: mostra i giochi dell'ultima volta e apre l'unità USB solo se serve. Per quelli nuovi, usa Cerca di nuovo i giochi.",
+        "끔: 지난번 게임을 보여 주고 USB 드라이브는 필요할 때만 열어요. 새 게임은 다시 게임을 찾아보기로 찾으세요.",
+        "Désactivé : affiche les derniers jeux trouvés et n'ouvre le disque USB qu'au besoin. Nouveaux jeux : Rechercher à nouveau les jeux.",
+    ),
+    "Look for new games on your drives every time RiftWii starts.": (
+        "Busca juegos nuevos en tus unidades cada vez que arranca RiftWii.",
+        "RiftWiiの起動のたびに、ドライブの新しいゲームを探します。",
+        "Procura jogos novos nas suas unidades toda vez que o RiftWii inicia.",
+        "Cerca nuovi giochi sulle tue unità a ogni avvio di RiftWii.",
+        "RiftWii를 시작할 때마다 드라이브에서 새 게임을 찾아요.",
+        "Recherche de nouveaux jeux sur vos supports à chaque démarrage de RiftWii.",
+    ),
+    "The USB drive isn't connected or can't be read. Check it, then open the game again.": (
+        "La unidad USB no está conectada o no se puede leer. Revísala y abre el juego de nuevo.",
+        "USBドライブが接続されていないか、読み込めません。確認してから、もう一度ゲームを開いてください。",
+        "A unidade USB não está conectada ou não pode ser lida. Verifique-a e abra o jogo de novo.",
+        "L'unità USB non è collegata o non si può leggere. Controllala, poi riapri il gioco.",
+        "USB 드라이브가 연결되지 않았거나 읽을 수 없어요. 확인한 뒤 게임을 다시 여세요.",
+        "Le disque USB n'est pas branché ou est illisible. Vérifiez-le, puis rouvrez le jeu.",
+    ),
+    "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.": (
+        "Este juego se movió o se borró, o no se puede leer. Usa Ajustes > Unidades > Buscar juegos de nuevo.",
+        "このゲームは移動か削除されたか、読み込めません。設定 > ドライブ > ゲームをもう一度探すを使ってください。",
+        "Este jogo foi movido ou apagado, ou não pode ser lido. Use Configurações > Unidades > Procurar jogos de novo.",
+        "Questo gioco è stato spostato o eliminato, o non si può leggere. Usa Impostazioni > Unità > Cerca di nuovo i giochi.",
+        "이 게임은 옮겨졌거나 지워졌거나 읽을 수 없어요. 설정 > 드라이브 > 다시 게임을 찾아보기를 쓰세요.",
+        "Ce jeu a été déplacé ou supprimé, ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
+    ),
+}
+for _msgid, _vals in _START_SCAN_ROW.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
 # Settings > Drives > Games on a USB drive (Spanish, Japanese, Portuguese,
 # Italian, Korean, French)
 _USB_GAMES_ROW = {

@@ -6700,25 +6700,67 @@ static bool g_renameAfterScan = false;
 // before it: the adapter's first look is over, or a second has gone by
 // (the GUI thread held, say), after which the scan starts anyway; a card
 // read that fails as it starts is tried again (sd_read).
+// Settings > Drives > Look for games at start off: Home shows the saved
+// list's games and the USB drive has not been opened, or could not be when
+// something needed it (g_usbFailed). Its games are listed all the same.
+static bool g_usbHeld = false;
+static bool g_usbFailed = false;
+// What the saved list says of the USB drive (riftwii/homelist.hpp), kept
+// for when the list is written again without a look.
+static riftwii::RememberedUsb g_rememberedUsb = riftwii::RememberedUsb::Unread;
+
+// With that setting off, a full look that is due is noted on the card until
+// it ends (homeremember.hpp): the next start looks if this one never does.
+static void NoteLookDue()
+{
+	if (riftwii::wii::Settings().start_scan == "off") riftwii::wii::MarkLookDue();
+}
+
+// Home reads the drives again once Settings is left.
+static void LookAgainOnHome()
+{
+	g_scanned = false;
+	NoteLookDue();
+}
+
 static u64 g_adapterAllowedAt = 0;
 static bool AdapterLooked()
 {
 	return riftwii::wii::GcAdapterMenuLooked() || diff_msec(g_adapterAllowedAt, gettime()) >= 1000;
 }
 
-static void StartScan()
+static void StartScan(const FrontendState& state, riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything)
 {
-	g_networkScanDue = true;
-	g_sdScanOk = false;
-	g_sdScanError.clear();
+	using riftwii::wii::DriveLook;
+	riftwii::wii::DriveScanRequest request;
+	request.look = look;
+	if (look == DriveLook::OpenUsb) {
+		// The SD card's part of the start's look still stands.
+		request.usb_extras = g_rememberedUsb == riftwii::RememberedUsb::Extras;
+	} else {
+		g_networkScanDue = true;
+		g_sdScanOk = false;
+		g_sdScanError.clear();
+		g_sdPartTaken = false;
+	}
+	// `look` SavedList: the caller has said whether a drive waits.
+	request.usb_waits = look == DriveLook::SavedList && g_usbHeld;
+	if (look != DriveLook::SavedList) {
+		g_usbHeld = false;
+		g_usbFailed = false;
+	}
+	if (look != DriveLook::Everything) {
+		if (look != DriveLook::OpenUsb) request.saved_sd = state.sd_catalog;
+		request.saved_usb = state.usb_catalog;
+	}
 	g_openWhenScanned.clear();
 	g_startWhenScanned = false;
-	g_sdPartTaken = false;
 	g_scanning = true;
 	g_scanned = true;
 	// Mark the scan pending now, so old results and drive reads stay out.
 	// Home starts its worker once any background download has finished.
-	riftwii::wii::RequestDriveScan();
+	riftwii::wii::RequestDriveScan(std::move(request));
+	if (look == DriveLook::Everything) NoteLookDue();
 	// With Games on a USB drive set to Don't look, the scan never uses
 	// libogc's USB: the GameCube adapter may start as Home opens, not after
 	// the scan (on a vWii with only the SD card, about 4 s sooner; 16 Dec
@@ -6728,7 +6770,10 @@ static void StartScan()
 	// keyboard, mouse and pen tablet wait for the scan either way: their
 	// own threads go on opening devices after they start, so no first look
 	// says they are done.
-	if (riftwii::wii::Settings().usb_games == "off") {
+	// The same when the saved list is kept and the drive waits: no USB
+	// drive is read then either, and a player with only a USB controller
+	// can use the menu at once (#862).
+	if (riftwii::wii::Settings().usb_games == "off" || look == DriveLook::SavedList) {
 		static bool said = false;
 		riftwii::wii::GcAdapterMenuAllowStart();
 		g_adapterAllowedAt = gettime();
@@ -6780,12 +6825,52 @@ static bool SdWatchRemountForMenu()
 	return true;
 }
 
+// Whether opening this tile needs the USB drive that a start with the saved
+// list left alone. Any game's page does, not only a USB game's: packs, saves
+// and code builds for it may be on the drive. Once the drive could not be
+// opened, only what is on it asks for it again, so a game on the SD card
+// doesn't wait for a missing drive each time.
+static bool NeedsHeldUsb(const FrontendState& state, const HomeEntry& entry)
+{
+	if (!g_usbHeld) return false;
+	bool onUsb = entry.kind == HomeEntry::Kind::Usb;
+	if (entry.kind == HomeEntry::Kind::App || entry.kind == HomeEntry::Kind::Network) return false;
+	if (entry.kind == HomeEntry::Kind::Emulator)
+		return entry.index < state.emulators.games.size() && riftwii::is_usb_path(state.emulators.games[entry.index].path);
+	if (entry.kind == HomeEntry::Kind::Channel && entry.index < state.channels.size()) {
+		const riftwii::wii::NandChannel& channel = state.channels[entry.index];
+		onUsb = riftwii::is_usb_path(channel.emu_nand + "/") || riftwii::is_usb_path(channel.wad_path);
+	}
+	return onUsb || !g_usbFailed;
+}
+
+// The games Home lists now, for the next start: after a look, and after a
+// game was deleted, built or renamed without one. Not while a look is due
+// or running: it writes the list itself.
+static void RememberLibrary(const FrontendState& state)
+{
+	if (!g_scanned || g_scanning) return;
+	riftwii::wii::RememberGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels, g_rememberedUsb);
+}
+
+// The games that had mods keep that in `packs` while the USB drive, which
+// may hold them, has not been read. Out of memory: they show without mods.
+static void KeepModMarks(const riftwii::wii::ImageCatalog& catalog, riftwii::PackIndex& packs)
+{
+	for (const riftwii::wii::ImageGame& game : catalog.games) {
+		if (g_packs.has_packs(game.id) && !packs.has_packs(game.id) && !packs.add_game(game.id)) break;
+	}
+}
+
 // Only tiles that can show something without probing a drive get here
 // early. SD images show their page before checking the image. The disc
 // needs a DI probe, so it still waits, including on setups with USB DVD.
 static bool OpensDuringScan(const FrontendState& state, const HomeEntry& entry)
 {
 	if (!g_sdPartTaken) return false;
+	// This look leaves the USB drive alone (SavedList) and the game needs
+	// it: the drive is opened after the look, and the game then.
+	if (NeedsHeldUsb(state, entry)) return false;
 	switch (entry.kind) {
 	case HomeEntry::Kind::Sd:
 		return entry.index < state.sd_catalog.games.size();
@@ -6818,11 +6903,10 @@ static void TakeSdScanPart(FrontendState& state, riftwii::wii::DriveScanPart& pa
 	// shows until then (remembered from the last start, or the last scan)
 	// keep the mods they had, or they would drop out of the Mods view for
 	// as long as a big drive takes to read. The USB part's full index
-	// replaces this one.
-	for (const riftwii::wii::ImageGame& game : state.usb_catalog.games) {
-		// Out of memory: those games show without mods until the USB part.
-		if (g_packs.has_packs(game.id) && !part.packs.has_packs(game.id) && !part.packs.add_game(game.id)) break;
-	}
+	// replaces this one. With the saved list kept, the SD card's games do
+	// too: the list can't say which drive a game's mods are on.
+	KeepModMarks(state.usb_catalog, part.packs);
+	if (part.look != riftwii::wii::DriveLook::Everything) KeepModMarks(state.sd_catalog, part.packs);
 	g_packs = std::move(part.packs);
 	g_sdScanOk = part.ok;
 	if (g_renameAfterScan) riftwii::wii::RenameGames(state.sd_catalog);
@@ -6843,6 +6927,12 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// before anything else (a launch) takes the drives.
 	riftwii::wii::WaitDriveScan();
 	g_scanning = false;
+	using riftwii::wii::DriveLook;
+	if (part.look == DriveLook::SavedListAndUsb || part.look == DriveLook::OpenUsb) {
+		// Still to be opened, when it could not be: a USB game picked
+		// tries again.
+		g_usbHeld = g_usbFailed = !part.ok;
+	}
 	if (part.library_deferred) {
 		// Play needs the full pack snapshot but not a partial game list.
 		// Home starts a fresh look when it next takes over the drives.
@@ -6866,7 +6956,7 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// Both scan consumers come here, after the drive is safe to read. A
 	// pick that had failed (a song on a USB drive not plugged in, say) is
 	// tried again; music that plays is left alone.
-	if (part.ok && riftwii::wii::MenuMusicRetryFailedPick()) {
+	if (part.ok && !g_usbHeld && riftwii::wii::MenuMusicRetryFailedPick()) {
 		riftwii::wii::MenuMusicStop();
 		riftwii::wii::MenuMusicStart();
 	}
@@ -6875,10 +6965,10 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		g_forgetPicturesAfterScan = false;
 	}
 	state.usb_catalog = std::move(part.catalog);
-	riftwii::wii::merge_wad_channels(state.channels, part.channels);
+	if (part.extras_listed) riftwii::wii::merge_wad_channels(state.channels, part.channels);
 	if (part.unreadable_wads && prompts)
 		SetHomeNotice(tr("Some WAD files could not be read. Check sd:/riftwii/session.log for the file names and reasons."));
-	state.emulators = std::move(part.emulators);
+	if (part.extras_listed) state.emulators = std::move(part.emulators);
 	// Local covers asked for during the scan could only report a miss.
 	// Publish the new catalog before allowing those covers to be read again,
 	// including when downloads are off or Home closes before taking this part.
@@ -6890,14 +6980,32 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	riftwii::wii::ForgetGameCoversBeforeUsb();
 	state.package_catalog = std::move(part.package_catalog);
 	state.prepared_choices = riftwii::wii::PreparedGameChoices{};
+	if (g_usbHeld) {
+		KeepModMarks(state.usb_catalog, part.packs);
+		KeepModMarks(state.sd_catalog, part.packs);
+	}
 	g_packs = std::move(part.packs);
+	const bool renamed = g_renameAfterScan;
 	if (g_renameAfterScan) {
 		riftwii::wii::RenameGames(state.usb_catalog);
 		g_renameAfterScan = false;
 	}
 	// Both drives are in: their games are kept for the next start, which
-	// shows them while it reads the drives again.
-	riftwii::wii::RememberGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels);
+	// shows them while it reads the drives again, or until the player looks
+	// again (Look for games at start off). A look that kept the saved list
+	// found no games to write.
+	if (part.look == DriveLook::Everything) {
+		const bool usbWads = std::any_of(state.channels.begin(), state.channels.end(),
+			[](const riftwii::wii::NandChannel& channel) { return riftwii::is_usb_path(channel.wad_path); });
+		const bool usbEmulators = std::any_of(state.emulators.addons.begin(), state.emulators.addons.end(),
+				[](const riftwii::wii::EmulatorAddon& addon) { return riftwii::is_usb_path(addon.folder + "/"); }) ||
+			std::any_of(state.emulators.games.begin(), state.emulators.games.end(),
+				[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); });
+		g_rememberedUsb = riftwii::wii::UsbAfterLook(part.ok, usbWads || usbEmulators);
+		RememberLibrary(state);
+	} else if (renamed) {
+		RememberLibrary(state);
+	}
 	const bool usb = part.ok;
 	const std::string& error = part.error;
 	// The scan's reads are over: the GameCube adapter may start now, so its
@@ -6968,6 +7076,19 @@ static void WaitForDriveScan(GuiText& line)
 		HaltGui();
 	}
 	riftwii::wii::WaitDriveScan();
+}
+
+// The same for a page that shows what is on the USB drive: opened first
+// when the start left it alone (Look for games at start off).
+static void WaitForUsbDrive(const FrontendState& state, GuiText& line)
+{
+	if (g_usbHeld) {
+		logf("Settings: opening the USB drive, which this page uses\n");
+		// Asked for before Home took the start's own look, that look is
+		// done again with the drive, or its packs and channels were lost.
+		StartScan(state, g_scanning ? riftwii::wii::DriveLook::SavedListAndUsb : riftwii::wii::DriveLook::OpenUsb);
+	}
+	WaitForDriveScan(line);
 }
 
 // The start's update check once it has finished: the player is asked
@@ -9118,16 +9239,37 @@ static int MenuSource(FrontendState& state)
 		// show meanwhile (wii/menu/homeremember.hpp): each drive's part
 		// replaces its remembered games, and a tile picked before then
 		// opens once the drives are read, as on a rescan.
+		// With Look for games at start off, that list is kept instead, and
+		// the USB drive waits until something needs it: unless the list
+		// may lack its games (RememberedUsb::Unread), or the start itself
+		// needs the drive (its WADs and emulator games, or the music).
 		static bool rememberedTried = false;
 		bool remembered = false;
+		riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything;
 		if (!rememberedTried) {
 			rememberedTried = true;
 			const bool nothingRead = state.sd_catalog.games.empty() && state.usb_catalog.games.empty() &&
 				state.channels.empty() && !riftwii::wii::DriveScanFinished();
+			riftwii::wii::ShownList shown;
 			if (nothingRead)
-				remembered = riftwii::wii::ShowRememberedGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels);
+				shown = riftwii::wii::ShowRememberedGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels);
+			remembered = shown.games;
+			const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
+			if (settings.start_scan == "off" && shown.whole && !shown.look_due && shown.usb != riftwii::RememberedUsb::Unread) {
+				const bool drive = shown.usb != riftwii::RememberedUsb::None;
+				const bool music = settings.menu_music == "on" && riftwii::is_usb_path(settings.music_file);
+				const bool usbNow = shown.usb == riftwii::RememberedUsb::Extras || (drive && music);
+				look = usbNow ? riftwii::wii::DriveLook::SavedListAndUsb : riftwii::wii::DriveLook::SavedList;
+				g_rememberedUsb = shown.usb;
+				g_usbHeld = drive && !usbNow;
+			} else if (settings.start_scan == "off") {
+				logf("Home: looking for games this once, though Look for games at start is off: %s\n",
+					!shown.whole ? "there is no saved list to show yet"
+						: shown.look_due ? "the last look that was asked for did not finish"
+						: "the saved list may lack the USB drive's games");
+			}
 		}
-		StartScan();
+		StartScan(state, look);
 		g_askAfterScan = true;
 		// With remembered games, the start's focus (the last game played,
 		// or the first tile) is set now, as when a part of the scan joins.
@@ -9630,8 +9772,10 @@ static int MenuSource(FrontendState& state)
 			bool read = false;
 			for (std::size_t k = first; k < first + GuiGameGrid::kPerPage && k < items.size(); ++k) {
 				const HomeEntry& e = entries[k];
-				if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App ||
-				    !g_bannersTried.insert(items[k].id).second) continue;
+				if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App) continue;
+				// Looked at once the USB drive is opened, not given up on.
+				if (e.kind == HomeEntry::Kind::Usb && g_usbHeld) continue;
+				if (!g_bannersTried.insert(items[k].id).second) continue;
 				if (!riftwii::wii::BannerWanted(items[k].id)) continue;
 				std::string why;
 				if (StoreEntryBanner(state, e, why)) g_bannerAbsent.erase(items[k].id);
@@ -9816,7 +9960,7 @@ static int MenuSource(FrontendState& state)
 				const std::string focused = focusedTile();
 				takePress();
 				TakeUsbScanPart(state, part);
-				if (part.library_deferred) StartScan();
+				if (part.library_deferred) StartScan(state);
 				refreshKeepingTile(focused, !part.library_deferred);
 				putPressBack();
 				if (!part.library_deferred) {
@@ -9981,7 +10125,7 @@ static int MenuSource(FrontendState& state)
 						}
 						g_forgetPicturesAfterScan = true;
 						riftwii::wii::SdWriteReset();
-						StartScan();
+						StartScan(state);
 						riftwii::wii::ForgetAppIcons();
 						riftwii::wii::RescanHomebrewApps();
 						g_sdGone = false;
@@ -10291,9 +10435,11 @@ static int MenuSource(FrontendState& state)
 			g_reopenBanner.clear();
 		}
 		// A game picked while the drives were read opens now that they are.
+		bool drivesTried = false;
 		if (clicked < 0 && !openNow.empty()) {
 			clicked = findTile(openNow);
 			randomStart = clicked >= 0 && startOpenNow;
+			drivesTried = clicked >= 0;
 		}
 		if (menu != MENU_NONE) clicked = -1;
 		// Without the SD card a game's page can't save its choices, so it
@@ -10301,6 +10447,17 @@ static int MenuSource(FrontendState& state)
 		if (g_sdGone && clicked >= 0) {
 			clicked = -1;
 			toast.Show(tr("Put the SD card back in first."), true);
+		}
+		// The start left the USB drive alone, and this game needs it: it is
+		// opened now, and the game waits for it below, as for any look. Not
+		// again for a game that has just waited for it: the drive could not
+		// be opened, and opening the game says so.
+		if (!g_scanning && !(drivesTried && g_usbFailed) && clicked >= 0 && static_cast<std::size_t>(clicked) < entries.size() &&
+		    NeedsHeldUsb(state, entries[static_cast<std::size_t>(clicked)])) {
+			logf("Home: %s was picked, so the USB drive is opened now\n", tileIdentity(clicked).c_str());
+			StartScan(state, riftwii::wii::DriveLook::OpenUsb);
+			riftwii::wii::StartDriveScan();
+			showStatus();
 		}
 		// Opening a USB or disc game reads its image, which the scan may be
 		// mounting: it waits for the scan, and Home answers meanwhile.
@@ -10393,7 +10550,7 @@ static int MenuSource(FrontendState& state)
 					// No game image is read while the drives are: reading one
 					// takes the USB drive's lock even for a game on the card.
 					// Without a banner an SD game can still show its early page.
-					if (g_scanning) return false;
+					if (g_scanning || (e.kind == HomeEntry::Kind::Usb && g_usbHeld)) return false;
 					std::string why;
 					g_bannersTried.insert(id);
 					if (!StoreEntryBanner(state, e, why)) return false;
@@ -10786,7 +10943,7 @@ static int MenuSource(FrontendState& state)
 				g_forgetPicturesAfterScan = true;
 				riftwii::wii::RelistVsdCodeBuilds();
 				riftwii::wii::RejudgeUnlistedChannels();
-				StartScan();
+				StartScan(state);
 				riftwii::wii::ForgetAppIcons();
 				riftwii::wii::RescanHomebrewApps();
 				refresh(true);
@@ -11605,6 +11762,7 @@ static std::string EmuNandKeepsName(const std::string& v)
 	return tr("Saves");
 }
 static const char* const kWiiSavesNote = "Choose where Wii games save unless a game uses its own setting.";
+static const char* const kStartScanNote = "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again.";
 static const char* const kEmuNandFolderNote = "Choose which drive holds the Wii copy, or use USB Loader GX's copy.";
 static const char* const kEmuNandKeepsNote = "Keep just saves, or use Wii settings and Miis too if you have a full copy.";
 static std::string ChannelIosName(const std::string& v)
@@ -12446,6 +12604,7 @@ static bool PrepareGcGameInMenu(FrontendState& state)
 	// The entry now is the prepared image, so the launch starts it as any other.
 	game.path = image.path;
 	game.gc_patch_source.clear();
+	RememberLibrary(state);
 	return true;
 }
 
@@ -20037,6 +20196,7 @@ static bool MenuManageGame(FrontendState& state)
 				};
 				erase(state.sd_catalog);
 				erase(state.usb_catalog);
+				RememberLibrary(state);
 				riftwii::wii::ForgetCover(game.id);
 				return true;
 			}
@@ -20265,6 +20425,9 @@ static bool ShowSdGameWhileScanning(const GridItem& item, bool& play)
 	logf("Game page: showing %s while the USB library is being read.\n", item.id.c_str());
 	bool back = false;
 	while (!riftwii::wii::DriveScanDone()) {
+		// Asked for by this very game (NeedsHeldUsb), the scan may still be
+		// waiting for a background download to end.
+		riftwii::wii::StartDriveScan();
 		ResumeGui();
 		usleep(THREAD_SLEEP);
 		RestartIfOutOfMemory();
@@ -23137,7 +23300,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kStartScan, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
 		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
@@ -23217,6 +23380,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kNone: return tr("No d2x cIOS was found.");
 			case kSdGames: return tr("Whether games are looked for on the SD card.");
 			case kUsbGames: return tr("Whether a USB drive is looked for.");
+			case kStartScan: return tr("Whether RiftWii looks for games each time it starts.");
 			case kGameFolders: return tr("More folders to look for games in.");
 			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
 			case kNetworkShares: return tr("Network shares");
@@ -23297,7 +23461,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
-			case kSdGames: case kUsbGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
+			case kSdGames: case kUsbGames: case kStartScan: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
 			case kDiscCopy: return "rip dump disc copy";
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
@@ -23454,6 +23618,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				return two(settings.sd_games == "off", tr("Look for them"), tr("Don't look"));
 			case kUsbGames:
 				return two(settings.usb_games == "off", tr("Look for them"), tr("Don't look"));
+			case kStartScan:
+				return two(settings.start_scan == "off", tr("On"), tr("Off"));
 			case kHomeSource: {
 				const std::vector<std::string> sources = homeSourceChoices();
 				int set = 0;
@@ -23736,6 +23902,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			settings.sd_games == "off", kSdGames);
 		option(tr("Games on a USB drive"), settings.usb_games == "off" ? tr("Don't look") : tr("Look for them"),
 			settings.usb_games == "off", kUsbGames);
+		option(tr("Look for games at start"), settings.start_scan == "off" ? tr("Off") : tr("On"),
+			settings.start_scan == "off", kStartScan);
 		FlowRow gameFolders;
 		gameFolders.kind = FlowRow::Kind::Action;
 		gameFolders.label = tr("Game folders");
@@ -23875,7 +24043,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					return SettingsSection::Look;
 				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kUsbGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
+				case kSdGames: case kUsbGames: case kStartScan: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
 				case kHeading:
 				case kExit:  // the hub's Leave RiftWii tile
@@ -23990,6 +24158,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		// Home prefers: give them the new list's names too.
 		for (auto& tile : g_networkTiles) tile.display = riftwii::wii::GameDisplayName(tile.id, tile.title);
 		if (g_scanning) g_renameAfterScan = true;
+		RememberLibrary(state);
 	};
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, kHeaderCentre - 11);
@@ -24189,6 +24358,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kEmuNandManager: return tr("Add channels or copy saves and Miis between your Wii and its backup.");
 			case kSdGames: return tr("Skip SD games but keep using mods, themes and saves from the card.");
 			case kUsbGames: return tr("Skip the USB drive for a faster start: nothing on it is used.");
+			case kStartScan: return tr(kStartScanNote);
 			case kGameFolders: return tr("Add more folders where RiftWii looks for games.");
 			case kPackFolder: return tr("Add a folder where RiftWii looks for mod packs.");
 			case kNetworkShares: return tr("Add, edit, remove or test the network shares that hold your games.");
@@ -24775,6 +24945,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						break;
 					}
 					std::string choice;
+					// The picker shows the USB drive's folders.
+					if (g_usbHeld) WaitForUsbDrive(state, noteTxt);
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
 					const bool picked = MenuPickMusic(choice);
@@ -25171,7 +25343,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				}
 				case kNintendontSaves:
 					// The drives are read first: the cards may be on the USB drive.
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
 					ResumeGui();
@@ -25194,7 +25366,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 				case kNintendontImport:
 					// It reads the USB drive: not while the scan does.
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
 					NintendontLayoutsPage();
@@ -25320,7 +25492,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							state.sd_catalog = riftwii::wii::ImageCatalog{};
 							state.sd_catalog.device = riftwii::wii::ImageDevice::Sd;
 						}
-						g_scanned = false;
+						LookAgainOnHome();
 					}
 					rebuild();
 					break;
@@ -25349,14 +25521,23 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 								riftwii::wii::MenuMusicStart();
 							}
 						}
-						g_scanned = false;
+						LookAgainOnHome();
 					}
+					rebuild();
+					break;
+				case kStartScan:
+					// Nothing is read again now: Home has its games, and the
+					// next start goes by this.
+					settings.start_scan = settings.start_scan == "off" ? "on" : "off";
+					if (!g_scanned || g_scanning) NoteLookDue();
+					saveAndNote(settings.start_scan == "off" ? tr(kStartScanNote)
+						: tr("Look for new games on your drives every time RiftWii starts."));
 					rebuild();
 					break;
 				case kPackFolder: {
 					std::string folder = settings.pack_folder;
 					// The background scan reads this setting too.
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
 					const bool changed = MenuPackFolder(folder);
@@ -25370,7 +25551,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							folder.empty() ? "no other folder" : folder.c_str());
 						state.package_catalog = riftwii::wii::PackageCatalog{};
 						state.ctgpr_cache.valid = false;
-						g_scanned = false;
+						LookAgainOnHome();
 					} else {
 						settings.pack_folder = before;
 					}
@@ -25380,6 +25561,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kGameFolders: {
 					std::vector<std::string> folders = settings.game_folders;
 					const std::vector<std::string> foldersBefore = folders;
+					if (g_usbHeld) WaitForUsbDrive(state, noteTxt);
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
 					const bool changed = MenuGameFolders(folders);
@@ -25405,7 +25587,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							}
 						}
 						// Home reads the drives again when you leave Settings.
-						g_scanned = false;
+						LookAgainOnHome();
 					}
 					rebuild();
 					break;
@@ -25425,7 +25607,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// Halted GUI: no tile can retain an icon that this frees.
 					riftwii::wii::ForgetAppIcons();
 					riftwii::wii::RescanHomebrewApps();
-					g_scanned = false;
+					LookAgainOnHome();
 					menu = MENU_SOURCE;
 					break;
 				case kPartitionFailures:
@@ -25433,14 +25615,14 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 				case kDiscCopy:
 					// The scan lists the copy, and must not read the drive while it is written.
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					if (CopyGameDisc()) {
-						g_scanned = false;
+						LookAgainOnHome();
 						menu = MENU_SOURCE;
 					}
 					break;
 				case kEmuNandManager:
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					// Its pages replace this one on screen, as the Emulators page does.
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
@@ -25448,7 +25630,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					transition::Hold(transition::Kind::SlideBack);
 					mainWindow->Append(&w);
 					// A deleted or installed channel: read the drives again on Home.
-					g_scanned = false;
+					LookAgainOnHome();
 					rebuild();
 					break;
 				case kUpdate: {

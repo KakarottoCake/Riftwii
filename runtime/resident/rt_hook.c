@@ -921,11 +921,23 @@ static void rt_cardlog_note(struct rt_context* ctx, struct rt_fs_state* st, uint
                             uint32_t sector, uint32_t count, uint32_t attempt, uint32_t flags, uint32_t status,
                             uint32_t polls) {
     uint32_t msr;
+    uint32_t slot;
     if (st->cardlog_lba == 0) return;
     flags |= rt_mod_reading(ctx);
     msr = rt_interrupts_off();
-    if (st->cardlog.events < RT_CARDLOG_RECORDS) {
-        struct rt_cardlog_record* r = &st->cardlog.records[st->cardlog.events];
+    slot = st->cardlog.events;
+    if (kind != RT_CARDLOG_STATUS_FAILED) {
+        /* Some cards answer no status check after a bigger write, and a few
+         * saves fill the log with those: what went wrong takes the last
+         * one's place, so the log still says what it was. */
+        st->cardlog.trouble++;
+        if (slot >= RT_CARDLOG_RECORDS &&
+            st->cardlog.records[RT_CARDLOG_RECORDS - 1u].kind == RT_CARDLOG_STATUS_FAILED) {
+            slot = RT_CARDLOG_RECORDS - 1u;
+        }
+    }
+    if (slot < RT_CARDLOG_RECORDS) {
+        struct rt_cardlog_record* r = &st->cardlog.records[slot];
         const uint32_t now = rt_fs_ticks();
         r->kind = (uint8_t)kind;
         r->attempt = (uint8_t)attempt;

@@ -5581,7 +5581,7 @@ std::vector<std::string> TakeCardLog(bool& trouble) {
     const bool es = log.es_requests != 0 || log.es_refused != 0 || log.es_short_reads != 0 ||
                     log.es_card_opens != 0 || log.es_learned != 0;
     if (log.events == 0 && !es) return {};
-    trouble = log.events != 0;
+    trouble = riftwii::card_log_trouble(log);
     if (FILE* blank = std::fopen(kCardLogPath, "wb")) {
         static const std::uint8_t zeros[riftwii::kCardLogBytes] = {};
         std::fwrite(zeros, 1, sizeof(zeros), blank);

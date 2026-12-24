@@ -529,6 +529,58 @@ void test_search_overrun() {
     EXPECT_EQ(memory.word(0x80002200u + 28), 0u);
 }
 
+// Mario World Series (Mario Super Sluggers) writes its own code as one
+// 1,247,292-byte file at 0x807B7000, past the first limit of 1 MiB. Within
+// the limit, written whole, and nothing past its end touched.
+static void test_large_value() {
+    constexpr std::uint32_t kAt = 0x807B7000u;
+    constexpr std::size_t kCodeBytes = 1247292;
+    EXPECT_TRUE(kCodeBytes <= riftwii::kMaxMemoryValueBytes);
+    EXPECT_TRUE(riftwii::kMaxMemoryValueBytes < riftwii::kMaxPlanMemoryBytes);
+
+    class CodeArea final : public riftwii::MemoryAccess {
+    public:
+        std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(kCodeBytes + 32, 0xEE);
+        bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override {
+            if (address < kAt || address - kAt + length > bytes.size()) return false;
+            std::memcpy(out, bytes.data() + (address - kAt), length);
+            return true;
+        }
+        bool write(std::uint32_t address, const std::uint8_t* from, std::size_t length) override {
+            if (address < kAt || address - kAt + length > bytes.size()) return false;
+            std::memcpy(bytes.data() + (address - kAt), from, length);
+            return true;
+        }
+    } memory;
+
+    riftwii::MemoryPatch code;
+    code.offset = kAt;
+    code.has_offset = true;
+    code.valuefile = "/MarioWorldSeries/code-807B7000.bin";
+    code.value.resize(kCodeBytes);
+    for (std::size_t i = 0; i < kCodeBytes; ++i) code.value[i] = static_cast<std::uint8_t>(i % 251);
+
+    // MEM1 up to RiftWii's own program, as a launch allows it (boot.cpp).
+    const std::vector<riftwii::MemoryRegion> writable = {{0x80000000u, 0x00A00000u}};
+    std::vector<std::string> notes;
+    std::string error;
+    EXPECT_TRUE(riftwii::apply_memory_patches({code}, {}, writable, memory, notes, error));
+    EXPECT_EQ(error, std::string());
+    EXPECT_TRUE(std::equal(code.value.begin(), code.value.end(), memory.bytes.begin()));
+    EXPECT_EQ(int(memory.bytes[kCodeBytes]), 0xEE);
+
+    // The pads' preview reads the code where it will be, without a copy.
+    riftwii::PatchedCode preview;
+    const std::vector<riftwii::MemoryPatch> patches = {code};
+    EXPECT_TRUE(preview.build(patches, memory, error));
+    EXPECT_EQ(preview.ranges().size(), std::size_t(1));
+    if (preview.ranges().size() == 1) {
+        EXPECT_EQ(preview.ranges()[0].address, kAt);
+        EXPECT_EQ(preview.ranges()[0].size, kCodeBytes);
+        EXPECT_TRUE(preview.ranges()[0].bytes == patches[0].value.data());
+    }
+}
+
 int main() {
     test_subtract_regions();
     test_target();
@@ -540,6 +592,7 @@ int main() {
     test_search();
     test_ocarina();
     test_search_overrun();
+    test_large_value();
     if (g_failures == 0) {
         std::cout << "ALL MEMPATCH TESTS PASSED" << std::endl;
         return 0;

@@ -1528,6 +1528,19 @@ void TestSettingsSdGames() {
     EXPECT_EQ(s.sd_games, "on");
 }
 
+// Settings > Look for games at start: start_scan = on|off.
+void TestSettingsStartScan() {
+    LoaderSettings s;
+    EXPECT_EQ(s.start_scan, "on");
+    s.parse("start_scan = off\n");
+    EXPECT_EQ(s.start_scan, "off");
+    EXPECT_TRUE(s.serialize().find("start_scan = off\n") != std::string::npos);
+    s.parse("start_scan = maybe\n");
+    EXPECT_EQ(s.start_scan, "off");
+    s.parse("start_scan = on\n");
+    EXPECT_EQ(s.start_scan, "on");
+}
+
 // Settings > Games on a USB drive: usb_games = on|off, on its own line,
 // apart from the SD card's.
 void TestSettingsUsbGames() {
@@ -4563,6 +4576,7 @@ int main() {
     TestPackFolders();
     TestSettingsSdGames();
     TestSettingsUsbGames();
+    TestSettingsStartScan();
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();
