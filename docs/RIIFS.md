@@ -29,7 +29,8 @@ and break games that reset the network themselves. So:
    network pack plays only with the XML the player said yes to: by turning
    it on on the Mods page, or in the question Start asks. RiftWii keeps the
    XML's SHA-256 with the game's choices (`*accepted*` in
-   `sd:/riftwii/choices/<ID>.txt`) and asks again at Start when the XML has
+   `sd:/riftwii/choices/<ID>.txt`, or the file of the Home tile it was
+   started from) and asks again at Start when the XML has
    changed since. The launch checks it once more before it copies or
    compiles anything, so a launch file or a Reset stops with an error for a
    pack that is waiting for an answer. Only the XML counts: a file the pack

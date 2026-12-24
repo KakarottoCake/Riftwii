@@ -322,9 +322,10 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
                 }
             }
             if (is_network_pack(p.xml_sd_path)) {
-                // The player's yes to it, from the game's page.
+                // The player's yes to it, from the game's page or, when the
+                // launch names a Home tile's choices, that tile's.
                 std::string saved;
-                ReadReplacedFile(std::string(kChoicesDir) + "/" + gc.id + ".txt", saved);
+                ReadReplacedFile(std::string(kChoicesDir) + "/" + headless_choices_file(h, gc.id), saved);
                 for (const PackFile& pack : available) {
                     if (strcasecmp(pack.path.c_str(), p.xml_sd_path.c_str()) == 0)
                         p.accepted_hash = accepted_pack_hash(saved, pack.file);

@@ -328,6 +328,10 @@ bool same_launch_path(const std::string& left, const std::string& right) {
     return true;
 }
 
+std::string headless_choices_file(const HeadlessLaunch& h, const std::string& game_id) {
+    return h.choices.empty() ? game_id + ".txt" : h.choices;
+}
+
 std::vector<std::string> headless_launch_arguments(const HeadlessLaunch& h) {
     std::vector<std::string> args = {"--launch"};
     if (!h.game.empty()) args.push_back("game=" + h.game);

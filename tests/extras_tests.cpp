@@ -3548,6 +3548,12 @@ void TestResetRequest() {
     EXPECT_TRUE(parse_headless_launch({"--launch", "game=SMNP03", "choices=prof+1_a-b.txt"}, back, error));
     // A game's extra Home tile keeps its choices in <ID>@<tile>.txt; the Reset restart passes that name.
     EXPECT_TRUE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@combined.txt"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "SUPE01"), std::string("SUPE01@combined.txt"));
+    // The same for a GameCube game, whose launch looks there for the yes to a mod from a PC.
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GMSE01", "xml=mod.xml", "choices=GMSE01@eclipse.txt"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "GMSE01"), std::string("GMSE01@eclipse.txt"));
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GMSE01", "xml=mod.xml"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "GMSE01"), std::string("GMSE01.txt"));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@a/b.txt"}, back, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@..x.txt"}, back, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SMNP03", "choices=../SMNP03.txt"}, back, error));
