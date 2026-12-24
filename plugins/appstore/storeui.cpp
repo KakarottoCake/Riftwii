@@ -1044,13 +1044,16 @@ private:
             case AppState::Update:
                 break;
         }
+        // The question above covers what is on the card.
+        const bool may_replace = app.state == AppState::OnCard;
         // Every install of a Wii-only app on a Wii U asks: Install, Update and Replace.
         if (OtherConsole(*app.listing) &&
             Host().ask_choice(tr("Install {1}?", name).c_str(),
                               tr("It is listed for the Wii only and may not work on a Wii U.").c_str(),
                               tr("Install anyway").c_str(), tr("Cancel").c_str()) != 1)
             return;
-        if (!store_.StartInstall(app_index_)) status_ = tr("Another app is being installed. Try again when it is done.");
+        if (!store_.StartInstall(app_index_, may_replace))
+            status_ = tr("Another app is being installed. Try again when it is done.");
     }
 
     void TakeFinishedInstall() {
@@ -1058,6 +1061,18 @@ private:
         if (store_.finished_index >= store_.apps.size()) return;
         const std::string name = store_.apps[store_.finished_index].listing->name;
         const bool here = page_ == Page::App && app_index_ == store_.finished_index;
+        if (!store_.finished_replaces.empty()) {
+            // Some of a mod's files would take the place of ones the store
+            // did not put there. Nothing on the card has changed yet.
+            std::string folders;
+            for (const std::string& folder : store_.finished_replaces) folders += (folders.empty() ? "" : ", ") + folder;
+            const std::string body =
+                tr("Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing.",
+                   folders);
+            store_.AnswerReplace(Host().ask_choice(tr("Replace files for {1}?", name).c_str(), body.c_str(),
+                                                   tr("Replace").c_str(), tr("Cancel").c_str()) == 1);
+            return;
+        }
         if (store_.finished_ok) {
             if (here)
                 status_ = store_.finished_remove ? tr("{1} is removed.", name)

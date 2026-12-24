@@ -4362,6 +4362,12 @@ msgstr "GameBanana non ha ancora mod Riivolution per questo gioco."
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "Questa mod è già sulla scheda SD, non messa da qui. La versione {1} sostituisce il suo XML e i file nelle sue cartelle."
 
+msgid "Replace files for {1}?"
+msgstr "Sostituire i file per {1}?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "Alcuni dei suoi file sono già sulla scheda SD, in {1}, e non sono stati messi da qui. Sostituisci mette i file di questa mod al loro posto. Annulla non installa nulla."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "Installata. È nella pagina Mod di questo gioco."
 

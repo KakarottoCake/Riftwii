@@ -75,6 +75,9 @@ enum class AppFileOnCard {
 // app's own folder when the app is not the store's (a copy put there by
 // hand, which the player chose to replace) or its note lists no files.
 bool app_install_replaces(const AppListing& app, const std::string& path, AppFileOnCard on_card, const AppRecord* record);
+// Whether the player is asked before that new file goes in: a mod's would
+// take the place of one the store did not put there.
+bool app_install_asks(const AppListing& app, const std::string& path, AppFileOnCard on_card, const AppRecord* record);
 // The files a removal deletes: those of the record that are unchanged
 // (`on_card` says, in the record's order). With no file list, the app's
 // boot.dol, boot.elf, meta.xml and icon.png.

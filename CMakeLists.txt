@@ -359,6 +359,17 @@ if(BUILD_TESTING)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gameinfo-test")
     add_test(NAME gameinfo COMMAND gameinfo_tests)
     set_tests_properties(gameinfo PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gameinfo-test")
+    # The Rift Store's installs, with a folder for the card and a stand-in for
+    # RiftWii's side of the plugin.
+    add_executable(appstore_tests tests/appstore_tests.cpp plugins/appstore/storedata.cpp)
+    target_include_directories(appstore_tests PRIVATE plugins/appstore plugins/common)
+    target_link_libraries(appstore_tests PRIVATE riftwii ZLIB::ZLIB)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(appstore_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
+    add_test(NAME appstore COMMAND appstore_tests)
+    set_tests_properties(appstore PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
     # Exercise game deletion against an isolated card and mocked USB writes.
     add_executable(gamefiles_tests tests/gamefiles_tests.cpp wii/storage/gamefiles.cpp)
     target_include_directories(gamefiles_tests PRIVATE wii/storage wii/core wii/launch runtime)

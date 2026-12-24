@@ -4362,6 +4362,12 @@ msgstr "GameBanana에 아직 이 게임의 Riivolution 모드가 없습니다."
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "이 모드는 여기서 넣은 것이 아니라 이미 SD 카드에 있습니다. 버전 {1}이(가) XML과 폴더의 파일을 바꿉니다."
 
+msgid "Replace files for {1}?"
+msgstr "{1}에 필요한 파일을 바꿀까요?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "일부 파일이 이미 SD 카드의 {1}에 있으며 여기서 넣은 것이 아닙니다. 바꾸기를 누르면 이 모드의 파일로 바뀝니다. 취소를 누르면 아무것도 설치하지 않습니다."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "설치했습니다. 이 게임의 모드 페이지에 있습니다."
 
