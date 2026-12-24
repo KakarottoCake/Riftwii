@@ -1203,6 +1203,31 @@ void test_sampled_delay() {
     assert(wnet_check_due(60 + RT_WNET_CHECK_LAG, false) == 60);
 }
 
+// A guest takes the host's delay and batch only when the in-game part can use
+// them, and everything a host works out is such a pair.
+void test_setup_timing() {
+    for (unsigned delay = 0; delay < 256; ++delay) {
+        for (unsigned batch = 0; batch < 256; ++batch) {
+            const bool usable = delay >= 1 && delay <= WNET_MAX_DELAY && batch >= 1 && batch <= WNET_MAX_BATCH;
+            assert(riftwii::wiinet_timing_ok(static_cast<uint8_t>(delay), static_cast<uint8_t>(batch)) == usable);
+        }
+    }
+    riftwii::WiinetConfig config;
+    for (unsigned fixed : {0u, 1u, 16u, 255u}) {
+        for (uint8_t slack : {0, 2, 4, 8}) {
+            for (unsigned wanted : {0u, 8u, 255u}) {
+                for (uint32_t trip : {0u, 40u, 400u, 100000u}) {
+                    config.delay = static_cast<uint8_t>(fixed);
+                    config.slack = slack;
+                    const uint8_t delay = riftwii::wiinet_delay(config, trip);
+                    const uint8_t batch = riftwii::wiinet_batch(static_cast<uint8_t>(wanted), delay, trip);
+                    assert(riftwii::wiinet_timing_ok(delay, batch));
+                }
+            }
+        }
+    }
+}
+
 void test_delay_vote() {
     rt_wnet_state host{}, guest{};
     wnet_seat_map map{};
@@ -2910,6 +2935,7 @@ int main() {
     test_early_inputs();
     test_checkpoint_order();
     test_sampled_delay();
+    test_setup_timing();
     test_delay_vote();
     test_unified_samples();
     test_motion_readings();
