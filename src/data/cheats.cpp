@@ -636,7 +636,12 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
         return old;
     }
     std::string text = join_blocks(merged);
-    if (text.size() > kMaxCheatText) {
+    merged = CheatBlocks{};  // room for the check
+    // The reader itself decides: what it would refuse must not replace the
+    // player's file.
+    CheatFile read_back;
+    std::string why;
+    if (text.size() > kMaxCheatText || !parse_cheat_text(text, read_back, why)) {
         kept = 0;
         if (held) *held = 0;
         if (kept_old) *kept_old = true;

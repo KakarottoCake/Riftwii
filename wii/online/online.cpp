@@ -1673,7 +1673,7 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     if (kept_old) {
         // The player's file stays as it was; the menu shows why (in 90
         // characters) and the log says it whole.
-        error = too_big ? "the download and your own cheats together are over 1 MiB; your file was kept"
+        error = too_big ? "the download and your own cheats are too much for one file; your file was kept"
                         : "a new cheat would take the name of one you turned on; turn it off first";
         return false;
     }

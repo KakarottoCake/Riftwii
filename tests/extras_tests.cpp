@@ -1047,6 +1047,42 @@ void TestLongCheatFiles() {
     EXPECT_TRUE(file.cheats.empty());
     EXPECT_FALSE(parse_cheat_text(std::string(kMaxCheatText, '\n'), file, error));
     EXPECT_EQ(error, "the cheat file has too many lines");
+
+    // Two files that are each read, but not together: the download is not
+    // taken and the player's file comes back as it was.
+    const auto numbered = [&code](const char* name, int count) {
+        std::string out;
+        for (int i = 0; i < count; ++i) out += name + std::to_string(i) + code;
+        return out;
+    };
+    const auto noted = [](const char* name, int lines) {
+        std::string out = std::string(name) + "\n04000000 00000001\n";
+        for (int i = 0; i < lines; ++i) out += "n\n";
+        return out;
+    };
+    const auto expect_refused = [&](const std::string& fresh, const std::string& old) {
+        std::size_t kept = 9, held = 9;
+        bool kept_old = false, too_big = false;
+        EXPECT_TRUE(parse_cheat_text(fresh, file, error));
+        EXPECT_TRUE(parse_cheat_text(old, file, error));
+        EXPECT_TRUE(merge_cheat_text(fresh, old, kept, {}, &held, &kept_old, &too_big) == old);
+        EXPECT_TRUE(kept_old && too_big);
+        EXPECT_EQ(kept, 0u);
+        EXPECT_EQ(held, 0u);
+    };
+    expect_refused(numbered("New ", 2200), numbered("Mine ", 2200));  // cheats
+    expect_refused(noted("New", 60000), noted("Mine", 60000));        // lines
+    expect_refused("New\n04000000 00000001\n" + std::string(600000, 'n') + "\n",
+                   "Mine\n04000000 00000001\n" + std::string(600000, 'n') + "\n");  // bytes
+    // Exactly at the limit is a file like any other.
+    std::size_t kept = 0;
+    bool kept_old = true, too_big = true;
+    const std::string full = merge_cheat_text(numbered("New ", 2048), numbered("Mine ", 2048), kept, {}, nullptr,
+                                              &kept_old, &too_big);
+    EXPECT_FALSE(kept_old || too_big);
+    EXPECT_EQ(kept, 2048u);
+    EXPECT_TRUE(parse_cheat_text(full, file, error));
+    EXPECT_EQ(file.cheats.size(), kMaxCheatsInFile);
 }
 
 // A cheat file with a section per release of the game, in the shape the

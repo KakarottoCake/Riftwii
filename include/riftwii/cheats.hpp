@@ -140,7 +140,8 @@ std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::s
 // a cheat of an enabled one's name ahead of it would make that name run the
 // download's code: then the download is not taken, `old` comes back as it
 // was and `kept_old` is set (FU-02). The same, with `too_big` set, when the
-// two together are over kMaxCheatText, which nothing would read back.
+// two together make a file that would not be read back: over kMaxCheatText,
+// or one parse_cheat_text refuses (kMaxCheatLines, kMaxCheatsInFile, memory).
 // Text in, text out ("\n" lines). Cheats are matched by name within the
 // same revision heading.
 std::string merge_cheat_text(const std::string& fresh, const std::string& old, std::size_t& kept,
