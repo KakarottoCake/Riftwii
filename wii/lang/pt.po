@@ -3642,6 +3642,12 @@ msgstr "Frente da caixa"
 msgid "Spin"
 msgstr "Girar"
 
+msgid "Take out the disc"
+msgstr "Tirar o disco"
+
+msgid "Put the disc back"
+msgstr "Guardar o disco"
+
 msgid "Music file"
 msgstr "Arquivo de música"
 

@@ -3642,6 +3642,12 @@ msgstr "表面"
 msgid "Spin"
 msgstr "回す"
 
+msgid "Take out the disc"
+msgstr "ディスクを出す"
+
+msgid "Put the disc back"
+msgstr "ディスクを戻す"
+
 msgid "Music file"
 msgstr "音楽ファイル"
 

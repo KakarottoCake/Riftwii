@@ -3642,6 +3642,12 @@ msgstr "Parte delantera"
 msgid "Spin"
 msgstr "Girar"
 
+msgid "Take out the disc"
+msgstr "Sacar el disco"
+
+msgid "Put the disc back"
+msgstr "Guardar el disco"
+
 msgid "Music file"
 msgstr "Archivo de música"
 

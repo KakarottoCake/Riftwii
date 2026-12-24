@@ -1759,6 +1759,200 @@ void DrawShelfFlight(const ShelfFlight& from, float toX, float toY, float toW, f
 
 void SetShelfFlying(const std::string& id) { g_flying = id; }
 
+namespace {
+
+// A real disc is 120 mm across in a case 190 mm tall.
+constexpr float kDiscRadius = kBoxH * 60.0f / 190.0f;
+// Out all the way, the disc's middle stands this far past the open edge,
+// in disc radii: most of it out, its last part still in the case.
+constexpr float kDiscOutReach = 0.82f;
+
+// A point of the inspected box from the box's own frame: x across its
+// thickness (+x the front cover), y down, z from the open edge (-z) to
+// the spine (+z), all in the shelf's box units around the box's middle.
+struct InspectFrame {
+    float cx, cy, cz, k;
+    float cosYaw, sinYaw, cosPitch, sinPitch;
+    V3 Place(float lx, float ly, float lz) const {
+        // Facing you (yaw 0): the front (+x) towards the eye (+z), the
+        // spine (+z) on your left (-x), as a case held up in front of you.
+        const float x0 = -lz, y0 = ly, z0 = lx;
+        // Turned about the upright axis: positive yaw swings the front to
+        // your right.
+        const float x1 = x0 * cosYaw + z0 * sinYaw;
+        const float z1 = -x0 * sinYaw + z0 * cosYaw;
+        // Tipped about the across axis: positive pitch brings the top
+        // (-y) towards you.
+        const float y2 = y0 * cosPitch + z1 * sinPitch;
+        const float z2 = -y0 * sinPitch + z1 * cosPitch;
+        return {cx + x1 * k, cy + y2 * k, cz + z2 * k};
+    }
+};
+
+// The disc's outline: this many points round it. Enough for a smooth
+// edge at the close-up's size (a disc some 200 pixels across).
+constexpr int kDiscPoints = 40;
+
+// The part of the disc outside the case, flat in the case's middle plane
+// (x = 0): its round outline cut where it meets the open edge (the rest is
+// inside, hidden by the case), each point with its place in the picture,
+// turned by `turn` so the picture spins while the outline stays put. A
+// round shape rather than a square: a turned square's corners reached past
+// the picture's own circle and smeared its edge pixels outwards. Returns
+// the number of points, 0 when none of it is out.
+int DiscOutside(const InspectFrame& frame, float out, float turn, V3 (&points)[kDiscPoints + 2],
+                float (&u)[kDiscPoints + 2], float (&v)[kDiscPoints + 2]) {
+    const float r = kDiscRadius;
+    const float middle = -kBoxW / 2 - out * kDiscOutReach * r;  // along z
+    const float edge = -kBoxW / 2;                               // the open edge
+    if (middle - r >= edge - 0.5f) return 0;
+    // The outline in the disc's own frame (along z, along y), then cut by
+    // the edge: points inside the case are dropped, and where the outline
+    // crosses the edge a point goes on the edge.
+    float zs[kDiscPoints + 2], ys[kDiscPoints + 2];
+    int count = 0;
+    const auto inside = [&](float z) { return z <= edge; };
+    for (int i = 0; i < kDiscPoints; ++i) {
+        const float a0 = 6.2831853f * i / kDiscPoints, a1 = 6.2831853f * (i + 1) / kDiscPoints;
+        const float z0 = middle + r * std::cos(a0), y0 = r * std::sin(a0);
+        const float z1 = middle + r * std::cos(a1), y1 = r * std::sin(a1);
+        if (inside(z0)) {
+            zs[count] = z0;
+            ys[count] = y0;
+            ++count;
+        }
+        if (inside(z0) != inside(z1) && count < kDiscPoints + 2) {
+            const float t = (edge - z0) / (z1 - z0);
+            zs[count] = edge;
+            ys[count] = y0 + (y1 - y0) * t;
+            ++count;
+        }
+    }
+    if (count < 3) return 0;
+    const float c = std::cos(turn), s = std::sin(turn);
+    for (int i = 0; i < count; ++i) {
+        points[i] = frame.Place(0.0f, ys[i], zs[i]);
+        // The point in the disc's own frame (its middle 0, its edge 1),
+        // turned back by the spin: the picture turns, not the outline.
+        const float dx = (middle - zs[i]) / r, dy = ys[i] / r;
+        const float tx = dx * c + dy * s, ty = -dx * s + dy * c;
+        u[i] = 0.5f + 0.5f * tx;
+        v[i] = 0.5f + 0.5f * ty;
+    }
+    return count;
+}
+
+void DrawInspectDisc(const BoxInspectPose& pose, const InspectFrame& frame, int alpha) {
+    V3 points[kDiscPoints + 2];
+    float u[kDiscPoints + 2], v[kDiscPoints + 2];
+    if (!pose.disc || pose.discOut <= 0.0f) return;
+    const int count = DiscOutside(frame, pose.discOut, pose.discTurn, points, u, v);
+    if (count == 0) return;
+    // The disc's picture, blended: its edge is soft.
+    const int side = std::max(pose.discW, pose.discH);
+    GXTexObj obj;
+    GX_InitTexObj(&obj, const_cast<u8*>(pose.disc), static_cast<u16>(pose.discW), static_cast<u16>(pose.discH),
+                  GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&obj, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&obj, GX_TEXMAP0);
+    // Its label faces the front cover, as in a real case. From the back's
+    // side you see the disc's underside instead: plain silver in the
+    // picture's shape (its edge and middle hole).
+    const V3 middle = frame.Place(0.0f, 0.0f, 0.0f), labelSide = Sub(frame.Place(1.0f, 0.0f, 0.0f), middle);
+    const bool underside = Dot(labelSide, Sub(V3{320.0f, 240.0f, kEye}, middle)) < 0.0f;
+    if (underside) {
+        GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC);
+        GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
+        GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+        GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    } else {
+        GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    }
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    // A square picture in a texture rounded up to whole tiles: its own
+    // part only.
+    const float su = static_cast<float>(side) / pose.discW, sv = static_cast<float>(side) / pose.discH;
+    const u8 a = static_cast<u8>(alpha);
+    // A fan from the first point: the outline is convex, cut or whole.
+    GX_Begin(GX_TRIANGLEFAN, GX_VTXFMT0, static_cast<u16>(count));
+    for (int i = 0; i < count; ++i) {
+        GX_Position3f32(points[i].x, points[i].y, points[i].z);
+        if (underside) {
+            GX_Color4u8(150, 152, 164, a);
+        } else {
+            GX_Color4u8(255, 255, 255, a);
+        }
+        GX_TexCoord2f32(u[i] * su, v[i] * sv);
+    }
+    GX_End();
+}
+
+}  // namespace
+
+float BoxInspectDiscShift(float yaw, float height, float discOut) {
+    // The disc reaches past the open edge by its middle's reach plus its
+    // radius; half of that is the room each side.
+    const float pastEdge = (kDiscOutReach * discOut + 1.0f) * kDiscRadius * height / kBoxH;
+    return discOut <= 0.0f ? 0.0f : std::cos(yaw) * pastEdge * std::min(1.0f, discOut * 4.0f) / 2.0f;
+}
+
+void DrawBoxInspect(const BoxInspectPose& pose, int alpha) {
+    InspectFrame frame;
+    frame.k = pose.height / kBoxH;
+    frame.cx = pose.cx;
+    frame.cy = pose.cy;
+    // The front facing you stands on the 2D view's plane, so the box
+    // starts exactly over the page's flat one.
+    frame.cz = -frame.k * kBoxT / 2;
+    frame.cosYaw = std::cos(pose.yaw);
+    frame.sinYaw = std::sin(pose.yaw);
+    frame.cosPitch = std::cos(pose.pitch);
+    frame.sinPitch = std::sin(pose.pitch);
+    // The corners by the shelf's bits (1: front side, 2: bottom, 4: spine).
+    Box box;
+    for (int i = 0; i < 8; ++i) {
+        const float lx = (i & 1) ? kBoxT / 2 : -kBoxT / 2;
+        const float ly = (i & 2) ? kBoxH / 2 : -kBoxH / 2;
+        const float lz = (i & 4) ? kBoxW / 2 : -kBoxW / 2;
+        box.p[i] = frame.Place(lx, ly, lz);
+    }
+    box.centre = frame.Place(0.0f, 0.0f, 0.0f);
+    // The art as the page and the shelf pick it.
+    const std::string& coverName = pose.coverName.empty() ? pose.id : pose.coverName;
+    const u8* front = riftwii::wii::CoverTexture(coverName);
+    const u8* art = riftwii::wii::TileBoxTexture(coverName, pose.id, front);
+    const u8* cover = art ? nullptr : front;
+    if (!art && !cover) cover = riftwii::wii::MadeUpCoverMade(coverName);
+    Face faces[6];
+    Face five[5];
+    BoxFaces(pose.id, box, art, cover, pose.hue, pose.caseColour, five);
+    for (int i = 0; i < 5; ++i) faces[i] = five[i];
+    // Tipped, the bottom shows too: the case's plastic, as its top.
+    Face& bottom = faces[5];
+    bottom = five[3];
+    bottom.c[0] = box.p[2];
+    bottom.c[1] = box.p[6];
+    bottom.c[2] = box.p[7];
+    bottom.c[3] = box.p[3];
+    bottom.normal = Normal(box, box.p[2], box.p[7]);
+    LoadPerspective();
+    // The disc comes out of the open edge (face 4): seen from that side it
+    // is in front of the case, else behind it, where the case hides the
+    // part next to it.
+    const bool discInFront = FacesEye(faces[4]);
+    if (!discInFront) DrawInspectDisc(pose, frame, alpha);
+    int order[6] = {0, 1, 2, 3, 4, 5};
+    const auto depth = [&](int i) {
+        const Face& f = faces[i];
+        return (f.c[0].z + f.c[2].z) / 2;
+    };
+    std::sort(order, order + 6, [&](int x, int y) { return depth(x) < depth(y); });
+    for (const int i : order)
+        if (FacesEye(faces[i])) DrawFace(faces[i], alpha);
+    if (discInFront) DrawInspectDisc(pose, frame, alpha);
+    LoadFlat();
+}
+
 void DrawMadeUpBoxBack(const u8* cover, GXColor hue, float x, float y, float w, float h, int alpha) {
     // At z = 0 the shelf's view puts a point where the 2D view does.
     Face f;
