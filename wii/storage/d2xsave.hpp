@@ -45,7 +45,8 @@ bool set_aside_cut_copy(const std::string& data_dir, std::string& error, std::st
 // marker until the last file is written. `cut_short`: a marked folder is
 // there; it is set aside and the copy starts again. On a failure `must_stop`
 // says the card was the reason: the game may not start on what is there.
-// Without it, the save code in the game may still make the copy.
+// Without it, no folder is there and the save code in the game may still make
+// the copy, as a first one.
 bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut_short, bool& must_stop,
                    std::string& error);
 

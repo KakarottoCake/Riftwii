@@ -302,14 +302,14 @@ bool set_aside_cut_copy(const std::string& data_dir, std::string& error, std::st
 
 bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut_short, bool& must_stop,
                    std::string& error) {
-    must_stop = false;
+    must_stop = true;
+    if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
     if (NandOpen() < 0) {
         error = "the Wii's save could not be read (ISFS)";
+        must_stop = false;
         return false;
     }
     const std::string marker = data_dir + "/riftwii.cln";
-    must_stop = true;
-    if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
     if (!make_dirs(data_dir)) {
         error = "cannot create the save folder " + data_dir;
         return false;
@@ -331,13 +331,15 @@ bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut
         // launch starts the copy again.
         if (card_failed) return false;
         // The Wii's memory didn't give the save here. The game itself may
-        // read it, so RiftWii's own save code gets its turn: for a first
-        // copy in a folder of its own, again with none of this one in it.
-        if (!cut_short) {
-            std::string aside;
-            if (!set_aside_cut_copy(data_dir, error, &aside)) return false;
-            remove_save_tree(aside);
+        // read it, so RiftWii's own save code gets its turn, as for a game
+        // with no folder yet: nothing of this copy, or of one cut short
+        // before it, may stay in the way.
+        std::string aside, not_moved;
+        if (!set_aside_cut_copy(data_dir, not_moved, &aside)) {
+            error = not_moved;
+            return false;
         }
+        remove_save_tree(aside);
         must_stop = false;
         return false;
     }
