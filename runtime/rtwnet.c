@@ -886,9 +886,16 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
     return at;
 }
 
-/* Both sticks and the two triggers. */
+/* Both sticks and the two triggers, read and cleared in one go: the build
+ * stops here if they ever stop lying in the wire's order, a byte each. */
 #define WNET_STICKS_AT offsetof(struct wnet_seat_input, stick_x)
 #define WNET_STICKS_BYTES 6u
+#define WNET_STICK_IS(field, place)                                  \
+    (offsetof(struct wnet_seat_input, field) == WNET_STICKS_AT + (place) && \
+     sizeof(((struct wnet_seat_input*)0)->field) == 1u)
+typedef char wnet_sticks_layout[(WNET_STICK_IS(stick_x, 0u) && WNET_STICK_IS(stick_y, 1u) &&
+                                 WNET_STICK_IS(rstick_x, 2u) && WNET_STICK_IS(rstick_y, 3u) &&
+                                 WNET_STICK_IS(l_trig, 4u) && WNET_STICK_IS(r_trig, 5u)) ? 1 : -1];
 
 /* `motion` is null for a game without Motion Plus: a packet with a reading
  * then comes from a console that found more in the game than this one. */
