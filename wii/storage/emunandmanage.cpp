@@ -29,6 +29,7 @@
 #include "riftwii/miidb.hpp"
 #include "riftwii/nandchannel.hpp"
 #include "riftwii/nandlist.hpp"
+#include "riftwii/sha1.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/wadfile.hpp"
 
@@ -287,15 +288,14 @@ bool unused_path(const Location& base, const std::string& suffix, Location& resu
     return false;
 }
 
-// Temporary real-NAND files stay in the permitted data folder (or the
-// FaceLib folder for Miis), with a twelve-byte name and no overwrite.
+// A temporary file on the card, in the folder its copy goes to, with a
+// twelve-byte name and no overwrite.
 bool temporary_path(const Location& root, const std::string& destination, Location& result) {
     for (unsigned index = 0; index < 10000; ++index) {
         char name[13];
         std::snprintf(name, sizeof(name), "rw%06u.tmp", index);
         result = child(root, name);
         if (result.path == destination) continue;
-        if (result.real && result.path.size() >= 64) return false;
         std::uint64_t ignored = 0;
         const Kind kind = inspect(result, ignored);
         if (kind == Kind::Missing) return true;
@@ -304,9 +304,47 @@ bool temporary_path(const Location& root, const std::string& destination, Locati
     return false;
 }
 
+// Where a file for the Wii's memory is written first. IOS moves a file only
+// to a folder where it keeps its name, and such a move takes the place of
+// the file there in one step: so the copy waits in RiftWii's own folder in
+// /tmp under its final name. What a copy cut short left there goes first.
+constexpr const char* kNandStaging = "/tmp/riftwii";
+constexpr s32 kNandExists = -105;
+
+bool nand_staging_path(const Location& to, Location& result) {
+    const Location folder{true, kNandStaging};
+    const NandPath path(folder.path);
+    const s32 made = ISFS_CreateDir(path.text, 0, 3, 3, 3);
+    if (made < 0 && made != kNandExists) return false;
+    std::vector<std::string> left;
+    if (!directory_names(folder, left)) return false;
+    for (const std::string& name : left) {
+        if (!remove_one(child(folder, name), false)) return false;
+    }
+    result = child(folder, to.path.substr(to.path.find_last_of('/') + 1));
+    return result.path.size() < sizeof(NandPath::text);
+}
+
+// Whether the file in the Wii's memory reads back as what was written.
+bool nand_file_matches(const Location& file, std::uint64_t size, const Sha1Digest& expected, u8* buffer) {
+    const NandPath path(file.path);
+    const s32 handle = ISFS_Open(path.text, ISFS_OPEN_READ);
+    if (handle < 0) return false;
+    Sha1 hash;
+    std::uint64_t total = 0;
+    s32 got = 0;
+    while (total <= size && (got = ISFS_Read(handle, buffer, kChunk)) > 0) {
+        hash.update(buffer, static_cast<std::size_t>(got));
+        total += static_cast<u32>(got);
+    }
+    return ISFS_Close(handle) >= 0 && got == 0 && total == size && hash.finish() == expected;
+}
+
 // Both endpoints are already bounded by the manifest. Copy in small aligned
 // pieces, close successfully, then publish with rename. Never delete the old
-// file to make room for the new one.
+// file to make room for the new one: on the card it is moved aside (a rename
+// there does not overwrite), in the Wii's memory the rename replaces it, so
+// the final name always has a whole file.
 bool copy_file(const Location& from, const Location& to, std::uint64_t size,
                const Location& temp_root, const Attributes& inherited, std::string& error) {
     std::uint64_t current_size = 0;
@@ -325,8 +363,8 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
         return false;
     }
     Location temp;
-    if (!temporary_path(temp_root, to.path, temp)) {
-        error = "there is no unused temporary filename";
+    if (to.real ? !nand_staging_path(to, temp) : !temporary_path(temp_root, to.path, temp)) {
+        error = to.real ? "the Wii's folder for temporary files could not be used" : "there is no unused temporary filename";
         return false;
     }
     using Buffer = std::unique_ptr<u8, decltype(&std::free)>;
@@ -354,11 +392,13 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
     }
     bool ok = created && (to.real ? output_nand >= 0 : output_card != nullptr);
     std::uint64_t done = 0;
+    Sha1 written;
     while (ok && done < size) {
         const u32 bytes = static_cast<u32>(std::min<std::uint64_t>(kChunk, size - done));
         ok = from.real ? ISFS_Read(input_nand, buffer.get(), bytes) == static_cast<s32>(bytes)
                        : std::fread(buffer.get(), 1, bytes, input_card) == bytes;
         if (ok) {
+            if (to.real) written.update(buffer.get(), bytes);
             ok = to.real ? ISFS_Write(output_nand, buffer.get(), bytes) == static_cast<s32>(bytes)
                          : std::fwrite(buffer.get(), 1, bytes, output_card) == bytes;
         }
@@ -368,11 +408,13 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
     if (input_card && std::fclose(input_card) != 0) ok = false;
     if (output_nand >= 0 && ISFS_Close(output_nand) < 0) ok = false;
     if (output_card && std::fclose(output_card) != 0) ok = false;
-    if (ok && to.real) ok = set_attributes(temp.path, attributes);
+    if (ok && to.real) {
+        ok = nand_file_matches(temp, size, written.finish(), buffer.get()) && set_attributes(temp.path, attributes);
+    }
 
     Location old;
     bool moved_old = false;
-    if (ok && destination_kind == Kind::File) {
+    if (ok && !to.real && destination_kind == Kind::File) {
         ok = temporary_path(temp_root, to.path, old) && rename_one(to, old);
         moved_old = ok;
     }
