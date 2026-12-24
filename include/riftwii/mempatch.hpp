@@ -24,6 +24,10 @@ struct MemoryRegion {
 // the top of the 32-bit address space cannot wrap into low memory.
 std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,
                                                    const std::vector<MemoryRegion>& exclusions);
+// The same into `out`, or false, with `out` empty, when there is no memory
+// for it. `out` is neither of the inputs.
+bool try_subtract_memory_regions(const std::vector<MemoryRegion>& regions, const std::vector<MemoryRegion>& exclusions,
+                                 std::vector<MemoryRegion>& out);
 
 // The first of `regions` that [start, start + length) overlaps, nullptr when
 // it is clear of them all.
@@ -47,7 +51,8 @@ class HeldWrites final : public MemoryAccess {
 public:
     HeldWrites(MemoryAccess& memory, std::vector<MemoryRegion> held) : memory_(memory), held_(std::move(held)) {}
     bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override;
-    // False too when there is no memory to keep the bytes in.
+    // False too when there is no memory to keep the bytes in: what waits
+    // stays as it was, and nothing is written.
     bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override;
     std::size_t waiting() const { return waiting_.size(); }
     // Writes what waits, in order, stopping at a write `memory` refuses. It

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/mempatch.hpp"
 
 #include <algorithm>
@@ -150,6 +151,22 @@ static void test_held_writes() {
     EXPECT_EQ(mem.str(0x800004FC, 12), std::string("keepHANDLER2"));
     EXPECT_EQ(mem.str(0x800000FC, 9), std::string("pastSTART"));
     EXPECT_EQ(mem.str(0x900001FC, 10), std::string("wallBEYOND"));
+}
+
+// A write there is no memory to keep changes nothing, the part beside the
+// held memory included. (More bytes than checkedalloc.hpp ever asks for:
+// refused without reading them.)
+static void test_held_write_without_memory() {
+    FakeMemory mem;
+    riftwii::HeldWrites held(mem, {{0x80000100u, 0x20000000u}});
+    const std::uint8_t bytes[8] = {'e', 'a', 'r', 'l', 'i', 'e', 'r', '!'};
+    EXPECT_TRUE(held.write(0x80000200u, bytes, sizeof(bytes)));
+    mem.put(0x800000F8u, "BESIDE..");
+    EXPECT_FALSE(held.write(0x800000F8u, bytes, riftwii::kMaxCheckedBytes + 16));
+    EXPECT_EQ(held.waiting(), std::size_t(1));
+    EXPECT_EQ(mem.str(0x800000F8u, 8), std::string("BESIDE.."));
+    EXPECT_TRUE(held.release());
+    EXPECT_EQ(mem.str(0x80000200u, 8), std::string("earlier!"));
 }
 
 static void test_overlapped_region() {
@@ -516,6 +533,7 @@ int main() {
     test_subtract_regions();
     test_target();
     test_held_writes();
+    test_held_write_without_memory();
     test_overlapped_region();
     test_plain();
     test_plain_original_outside_writable();
