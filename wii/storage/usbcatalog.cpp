@@ -1843,7 +1843,7 @@ bool refresh_cached_gamecube(ImageGame& game) {
     return true;
 }
 
-bool check_image_game(ImageGame& game, std::string& error) {
+static bool check_listed_game(ImageGame& game, std::string& error) {
     // Before the lock: reading a USB image takes it itself.
     if (game.cached_gamecube) {
         const bool readable = refresh_cached_gamecube(game);
@@ -1938,6 +1938,47 @@ bool check_image_game(ImageGame& game, std::string& error) {
     game = std::move(opened);
     error.clear();
     return !rvz_refused(game, error);
+}
+
+// A game of the saved list, picked: nothing has looked at its file since
+// an earlier start, so it is opened as a scan would have opened it.
+static bool check_saved_game(ImageGame& game, std::string& error) {
+    logf("%s: %s is from the saved list; checking %s\n", device_name(game.device), game.id.c_str(), game.path.c_str());
+    ImageGame opened = game;
+    opened.from_saved_list = false;
+    bool found = false;
+    if (!game.gc_patch_source.empty()) {
+        // Made on the card from the original, which the box that asks
+        // about it looks for (AskGcBuild): the patch only has to be there.
+        struct stat info {};
+        found = stat(game.path.c_str(), &info) == 0;
+        opened.checked = true;
+    } else if (game.gamecube) {
+        found = ReadGcImageHeader(game.path, opened);
+        opened.checked = true;
+        if (found && opened.id != game.id) opened.display = display_title(titles(), opened.id, opened.path, opened.title);
+    } else {
+        found = check_listed_game(opened, error);
+        // Read, and refused for a reason of its own (an RVZ).
+        if (!found && opened.checked) {
+            game = std::move(opened);
+            return false;
+        }
+    }
+    if (found) {
+        game = std::move(opened);
+        error.clear();
+        return true;
+    }
+    logf("%s: %s cannot be opened%s%s\n", device_name(game.device), game.path.c_str(), error.empty() ? "" : ": ", error.c_str());
+    error = game.device == ImageDevice::Usb && !g_raw_mounted
+        ? tr("The USB drive isn't connected or can't be read. Check it, then open the game again.")
+        : tr("This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.");
+    return false;
+}
+
+bool check_image_game(ImageGame& game, std::string& error) {
+    return game.from_saved_list ? check_saved_game(game, error) : check_listed_game(game, error);
 }
 
 bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool* no_fat32) {
@@ -3293,6 +3334,62 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     error.clear(); return true;
 }
 
+void check_saved_usb_cios(ImageCatalog& catalog) {
+    if (running_in_dolphin()) return;
+    // As scan_usb_games counts them.
+    bool every_game_reads_sd = !catalog.games.empty();
+    for (const ImageGame& game : catalog.games) {
+        if (!game.gamecube && game.format != UsbImageFormat::Rvz) every_game_reads_sd = false;
+    }
+    const std::vector<CiosSlotState> slots = readiness_slots(every_game_reads_sd);
+    catalog.cios = cios_readiness(slots.data(), slots.size());
+}
+
+void prepare_saved_game(ImageGame& game) {
+    game.from_saved_list = true;
+    game.format = UsbImageFormat::Iso;  // also a GameCube game's .gcm, and a patch
+    const std::string name = game.path.substr(game.path.find_last_of('/') + 1);
+    // As scan_wbfs names them. The partition is found once the drive opens.
+    unsigned slot = 0;
+    int used = 0;
+    if (game.device == ImageDevice::Usb && std::sscanf(name.c_str(), "wbfs slot %u%n", &slot, &used) == 1 &&
+        static_cast<std::size_t>(used) == name.size() && slot <= 0xFFFFu) {
+        game.format = UsbImageFormat::Wbfs;
+        game.wbfs_slot = static_cast<int>(slot);
+        return;
+    }
+    UsbImageFormat format;
+    if (catalog_image_format(name, UsbImageFormat::Wbfs, format)) game.format = format;
+}
+
+bool usb_is_raw_disc() {
+    UsbLocked locked;
+    return g_usb_raw_disc;
+}
+
+bool open_saved_usb_games(ImageCatalog& catalog, std::string& error) {
+    std::vector<ImageGame> games = std::move(catalog.games);
+    // Everything a scan does before its first folder, and nothing after.
+    const bool ok = scan_usb_games(catalog, error, [] { return true; });
+    catalog.games = std::move(games);
+    if (ok) {
+        UsbLocked locked;
+        for (ImageGame& game : catalog.games) {
+            if (!game.from_saved_list || game.wbfs_slot < 0) continue;
+            for (const WbfsPartition& partition : g_usb_wbfs) {
+                // The names scan_usb_games gives the partitions.
+                const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
+                const std::string device = legacy ? "usb:" : "usb" + std::to_string(partition.partition) + ":";
+                if (usb_path_device(game.path) == device) game.wbfs_partition_lba = partition.lba;
+            }
+        }
+    }
+    check_saved_usb_cios(catalog);
+    logf("USB: %s; its %u game(s) are from the saved list\n", ok ? "the drive is open" : "the drive could not be opened",
+         static_cast<unsigned>(catalog.games.size()));
+    return ok;
+}
+
 std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes) {
     std::uint64_t h = 1469598103934665603ull;  // FNV-1a
     for (std::size_t i = 0; i < bytes && i < 512; ++i) h = (h ^ sector[i]) * 1099511628211ull;
@@ -3315,6 +3412,26 @@ std::vector<std::string> usb_wanted_folders() {
     const std::vector<std::string>& defaults = default_wanted_folders();
     wanted.insert(wanted.end(), defaults.begin(), defaults.end());
     return wanted;
+}
+
+bool open_saved_sd_games(ImageCatalog& catalog, std::string& error) {
+    catalog.device = ImageDevice::Sd;
+    if (Settings().sd_games == "off") {
+        catalog = ImageCatalog{};
+        catalog.device = ImageDevice::Sd;
+        error.clear();
+        return true;
+    }
+    logf("SD: not looking for games (Settings: Look for games at start is off); its %u game(s) are from the saved list\n",
+         static_cast<unsigned>(catalog.games.size()));
+    if (!libogc_sd_inserted()) { error = "no SD card is inserted"; return false; }
+    if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
+    if (!running_in_dolphin()) {
+        const std::vector<CiosSlotState> slots = readiness_slots(true);
+        catalog.cios = cios_readiness(slots.data(), slots.size());
+    }
+    error.clear();
+    return true;
 }
 
 bool scan_sd_games(ImageCatalog& out, std::string& error) {

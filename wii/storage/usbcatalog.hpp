@@ -55,6 +55,10 @@ struct ImageGame {
     // opened at this scan. Picking it reads its header again
     // (check_image_game) before its choices or memory card are chosen.
     bool cached_gamecube = false;
+    // Listed from sd:/riftwii/homelist.txt at a start that didn't look for
+    // games (Settings: Look for games at start off). The file may have gone
+    // since: check_image_game opens it and clears this.
+    bool from_saved_list = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
@@ -115,6 +119,18 @@ bool mount_usb_files(std::string& error);
 // scanned too, under numbered USB paths.
 std::vector<std::string> usb_wanted_folders();
 bool scan_sd_games(ImageCatalog& out, std::string& error);
+// For a start that keeps the saved list (ImageGame::from_saved_list): the
+// drive is made ready to open its games, and no game folder is read. The
+// catalog keeps its games, whether the drive answers or not.
+bool open_saved_sd_games(ImageCatalog& catalog, std::string& error);
+bool open_saved_usb_games(ImageCatalog& catalog, std::string& error);
+// A saved game's format and WBFS slot, from its path.
+void prepare_saved_game(ImageGame& game);
+// Whether a cIOS that can start the USB drive's games is installed, for a
+// catalog whose drive was not opened. Nothing is asked of the drive.
+void check_saved_usb_cios(ImageCatalog& catalog);
+// The last look found a Wii disc in a USB DVD drive, not a drive of files.
+bool usb_is_raw_disc();
 void unmount_usb_games();
 // Unmounts and stops libogc's USB driver when it was started in this IOS
 // (before an IOS reload, and before d2x's own USB device takes the drive).

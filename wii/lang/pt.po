@@ -6420,6 +6420,24 @@ msgstr "Esta rede"
 msgid "Wait for friends over the internet. RiftWii gets a room code for them when it can."
 msgstr "Aguarde amigos pela internet. O RiftWii pega um código de sala para eles quando possível."
 
+msgid "Look for games at start"
+msgstr "Procurar jogos ao iniciar"
+
+msgid "Whether RiftWii looks for games each time it starts."
+msgstr "Se o RiftWii procura jogos toda vez que inicia."
+
+msgid "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again."
+msgstr "Não: mostra os jogos da última vez e só abre a unidade USB quando precisa. Para jogos novos, use Procurar jogos de novo."
+
+msgid "Look for new games on your drives every time RiftWii starts."
+msgstr "Procura jogos novos nas suas unidades toda vez que o RiftWii inicia."
+
+msgid "The USB drive isn't connected or can't be read. Check it, then open the game again."
+msgstr "A unidade USB não está conectada ou não pode ser lida. Verifique-a e abra o jogo de novo."
+
+msgid "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again."
+msgstr "Este jogo foi movido ou apagado, ou não pode ser lido. Use Configurações > Unidades > Procurar jogos de novo."
+
 msgid "Games on a USB drive"
 msgstr "Jogos em uma unidade USB"
 

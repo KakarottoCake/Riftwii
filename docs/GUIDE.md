@@ -973,6 +973,19 @@ changes at once.
   as Home opens, not once the games are read, and USB controllers answer
   sooner too. Nothing on a USB drive is used (games, packs or music) until
   it is set back to *Look for them*.
+- **Look for games at start** (Settings > Drives > Look for games at start,
+  on at first): *Off* skips the search for games each time RiftWii starts.
+  Home shows the games it found last time, and the USB drive isn't used
+  until you open a game. That game then opens once the drive is ready, which
+  can take a few seconds the first time. USB controllers answer sooner too,
+  as they no longer wait for the drives to be read.
+  - After you add, move or delete games on a computer, use **Look for games
+    again**. A game that has gone from the drive says so when you open it.
+  - Mod packs and channels on the SD card are still read at every start.
+  - RiftWii still opens the USB drive at the start if the drive has WADs or
+    emulator games on it, or the menu's music.
+  - RiftWii still looks once when it has no list yet, or when the USB drive
+    couldn't be read last time.
 - **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
