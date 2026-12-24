@@ -82,6 +82,10 @@ struct rtfat_volume {
     /* The card's root directory (what ".." names as cluster 0), 0 when
      * unknown; folder creation writes it. */
     uint32_t root_cluster;
+    /* LIST gives the names in order of their characters, not as they lie in
+     * the folder. In netplay the players' folders hold the same files, made
+     * in a different order. */
+    uint32_t sort_names;
 };
 
 /* An open file as the engine tracks it. The directory entry's location is
@@ -210,6 +214,7 @@ struct rtfat_op {
     uint8_t use_lfn;
     uint8_t need_entries;
     uint8_t new_attr;
+    uint8_t sort_names;          /* the volume's, for the scan */
     uint32_t short_taken[4];     /* ~1..~99 aliases already taken for the base (bit n) */
     uint32_t free_lba;           /* first sector holding need_entries free entries in a row */
     uint32_t free_index;

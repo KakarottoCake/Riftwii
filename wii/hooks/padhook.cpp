@@ -2856,9 +2856,10 @@ PadsPluginForLaunch::PadsPluginForLaunch(bool wanted) {
 }
 
 // Only a launch that failed and came back gets here (a started game never
-// returns): the copy goes with the plugin.
+// returns): the copy goes with the plugin. Guarded on pads being loaded so an
+// unused guard never shuts down another launch plugin (wiinet).
 PadsPluginForLaunch::~PadsPluginForLaunch() {
-    plugin::ShutdownAll("the launch no longer needs it");
+    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("the launch no longer needs it");
     forget_build();
 }
 
@@ -2872,7 +2873,7 @@ void pads_plugin_forget_refusal() {
 std::string pads_plugin_refusal() { return g_pads_refusal; }
 
 void release_pads_plugin() {
-    plugin::ShutdownAll("this game takes no pad code");
+    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("this game takes no pad code");
     forget_build();
 }
 

@@ -707,6 +707,22 @@ static void test_icon_texture() {
 
 static void test_card_paths() {
     EXPECT_EQ(gc_card_path("GMSE01", false), std::string("sd:/riftwii/gc/cards/GMSE01.raw"));
+    const auto own = gc_card_path("GMSE01", false);
+    for (const auto& option : {gc_card_path("GMSE01", true), std::string("sd:/riftwii/gc/cards/named/A.raw")}) {
+        const auto host = gc_session_card("GMSE01", option, false);
+        EXPECT_EQ(host.path, own);
+        EXPECT_TRUE(host.overrides_option && !host.temporary);
+    }
+    EXPECT_FALSE(gc_session_card("GMSE01", own, false).overrides_option);
+    const auto guest = gc_session_card("GMSE01", own, true);
+    EXPECT_TRUE(guest.temporary && guest.path != own);
+    EXPECT_EQ(guest.path, std::string("sd:/riftwii/gc/test/guest.tmp"));
+    for (unsigned bytes = 0x80000; bytes <= 0x1000000; bytes *= 2) {
+        EXPECT_TRUE(gc_session_card_fits(bytes, bytes));
+        EXPECT_FALSE(gc_session_card_fits(bytes, bytes / 2));
+    }
+    for (unsigned bytes : {0u, 0x40000u, 0x100001u, 0x180000u, 0x2000000u, 0xffffffffu})
+        EXPECT_FALSE(gc_session_card_fits(bytes, bytes));
     EXPECT_EQ(gc_card_path("GMSE01", true), std::string("sd:/riftwii/gc/cards/shared.raw"));
     EXPECT_EQ(gc_card_path("GMSP01", true), std::string("sd:/riftwii/gc/cards/shared.raw"));
     EXPECT_EQ(gc_card_path("GMSJ01", true), std::string("sd:/riftwii/gc/cards/shared-jp.raw"));

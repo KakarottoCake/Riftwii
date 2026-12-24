@@ -122,9 +122,16 @@ bool resolve_sd_directory(const std::string& sd_path, rtfat_volume& out, std::st
             }
         }
     }
-    logf("SD folder %s: cluster %u, %u clusters of %u sectors, FATs at %u (%u x %u sectors), data at %u, next free %u\n",
+    // The search for a free cluster is one sector of the FAT at a time once
+    // the game runs, and the game waits for it in its first save: 6 seconds
+    // on a tester's nearly full card, whose hint said 2. Here it takes a
+    // fraction of one.
+    const std::uint32_t card_hint = out.alloc_hint;
+    std::uint32_t free_cluster = 0;
+    if (g_volume.first_free_cluster(card_hint, free_cluster)) out.alloc_hint = free_cluster;
+    logf("SD folder %s: cluster %u, %u clusters of %u sectors, FATs at %u (%u x %u sectors), data at %u, next free %u (the card says %u)\n",
          sd_path.c_str(), out.dir_cluster, out.cluster_count, out.sectors_per_cluster, out.fat_lba, out.fat_count,
-         out.fat_sectors, out.data_lba, out.alloc_hint);
+         out.fat_sectors, out.data_lba, out.alloc_hint, card_hint);
     error.clear();
     return true;
 }

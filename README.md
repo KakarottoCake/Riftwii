@@ -86,7 +86,7 @@
 
 - **Cheats,** downloaded for you, or your own.
 - **Settings for each game:** picture width, deflicker, borders, video mode (480p, PAL 60), language and cIOS, with your play time.
-- **Online play** on Wiimmfi, WiiLink WFC, AltWFC, RiftWii's own server or your own, or NoSSL (the game's own server without https).
+- **Online play** on Wiimmfi, WiiLink WFC, AltWFC, RiftWFC (RiftWii's own server) or your own, or NoSSL (the game's own server without https).
 
 ### The menu
 
@@ -125,6 +125,9 @@ USB drive, and Riivolution never allowed it; its developer was firmly
 against USB loading. RiftWii exists to finally get past that.
 
 ## Credits
+
+MrBean35000vr and Chadderz's [netslug-wii](https://github.com/MrBean35000vr/netslug-wii)
+showed how to keep controllers and disc reads in step over a network.
 
 RiftWii stands on a lot of other people's work. [CREDITS.md](CREDITS.md)
 thanks each project and person, and [NOTICE.md](NOTICE.md) lists every

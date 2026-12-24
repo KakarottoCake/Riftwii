@@ -800,10 +800,18 @@ void TestHostilePublic() {
     Client c(kServer, lan_request(), test_nonce());
     c.join(code, 0, sink);
     Bytes joined = bytes_of(vec::kJoined);
-    const std::uint8_t own_lan[4] = {192, 168, 1, 30};
-    std::memcpy(joined.data() + 76, own_lan, 4);
+    const std::uint8_t own_lan[6] = {192, 168, 1, 30, 53780 >> 8, 53780 & 255};
+    std::memcpy(joined.data() + 76, own_lan, 6);
     feed(c, joined, kServer, 10, sink);
     EXPECT_TRUE(c.find(2) != nullptr && c.find(2)->entry.local == Addr{});
+    // The same address with another port is another Dolphin on the same
+    // computer: kept, as the router may not loop its public address back.
+    Client second(kServer, lan_request(), test_nonce());
+    second.join(code, 0, sink);
+    joined[81] ^= 1;
+    feed(second, joined, kServer, 10, sink);
+    const Addr neighbour{ip4(192, 168, 1, 30), 53780 ^ 1};
+    EXPECT_TRUE(second.find(2) != nullptr && second.find(2)->entry.local == neighbour);
 }
 
 // A host takes only the Created for the Create in flight: same nonce, same

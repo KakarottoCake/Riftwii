@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "usbcatalog.hpp"
 
@@ -76,6 +77,11 @@ struct GcImage {
     // The packs' <memory> patches, their valuefiles read (plan_gc_packs):
     // the plugin writes them into the game just before it starts.
     std::vector<MemoryPatch> pack_memory{};
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices this launch applies, each with its XML's fingerprint.
+    NetPackList netplay_packs{};
+    // And the patched files' paths and sizes (plan_gc_packs).
+    std::uint32_t netplay_files = 2166136261u;
     std::vector<Fragment> disc2_usb_fragments{};
     std::uint64_t disc2_usb_bytes = 0;
 };
