@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netplaypacks.hpp"
+#include "riftwii/logtext.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -27,7 +28,9 @@ std::uint32_t get_word(const std::uint8_t* at) {
     return (std::uint32_t(at[0]) << 24) | (std::uint32_t(at[1]) << 16) | (std::uint32_t(at[2]) << 8) | at[3];
 }
 
-// At most kNetPackNameBytes, never ending inside a UTF-8 character.
+// At most kNetPackNameBytes, never ending inside a UTF-8 character. A pack's
+// option names may hold control bytes, which get_text refuses: they are sent
+// as printable text.
 void put_text(std::string& out, std::string_view text) {
     std::size_t size = text.size();
     if (size > kNetPackNameBytes) {
@@ -35,14 +38,17 @@ void put_text(std::string& out, std::string_view text) {
         while (size > 0 && (static_cast<std::uint8_t>(text[size]) & 0xC0) == 0x80) --size;
     }
     out += static_cast<char>(size);
-    out.append(text.data(), size);
+    for (std::size_t index = 0; index < size; ++index) out += one_line_byte(text[index]);
 }
 
+// False for a text cut short, too long or not printable: it is shown to the
+// player and logged.
 bool get_text(const std::uint8_t*& at, const std::uint8_t* end, std::string_view& text) {
     if (at == end) return false;
     const std::size_t size = *at++;
     if (size > kNetPackNameBytes || static_cast<std::size_t>(end - at) < size) return false;
     text = std::string_view(reinterpret_cast<const char*>(at), size);
+    if (has_control_bytes(text)) return false;
     at += size;
     return true;
 }

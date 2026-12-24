@@ -263,6 +263,13 @@ void test_check_refuses() {
     bad[dir_at + 2] = 'a';
     assert(!check(bad, &why) && why.find("folder") != std::string::npos);
 
+    // A name with control bytes: refused, and the reason is printable.
+    bad = good;
+    bad[dir_at + 1] = 0x1B;
+    bad[dir_at + 2] = '\n';
+    assert(!check(bad, &why) && why.find("\"d? \"") != std::string::npos);
+    for (const char c : why) assert(static_cast<unsigned char>(c) >= 0x20 && c != 0x7F);
+
     // A file's size running past the end.
     bad = good;
     bad[bad.size() - 4 - 4] = 0x7F;
