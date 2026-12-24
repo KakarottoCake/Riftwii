@@ -197,6 +197,7 @@ public:
 // Timings (milliseconds).
 inline constexpr std::uint32_t kRequestRetryMs = 1000;   // a lost request or reply
 inline constexpr std::uint32_t kRequestGiveUpMs = 6000;  // the server is down or unreachable
+inline constexpr std::uint32_t kAnswerMs = 2000;         // a Keepalive's answer (the room's list) is overdue
 inline constexpr std::uint32_t kPunchEveryMs = 100;
 inline constexpr std::uint32_t kPunchForMs = 5000;
 inline constexpr unsigned kPunchWindows = 3;  // times one member id is punched for kPunchForMs
@@ -275,6 +276,12 @@ public:
     std::size_t connected_count() const { return opened_.count(); }
     // Members that never answered a Punch and are still in the room.
     std::size_t unreachable_count() const;
+    // For a host about to leave its room: everyone who ever came into it has
+    // an open path, at least one did, and the server still keeps the room.
+    // False when in doubt: the room closed (or a Closed came and is being
+    // checked), a friend still trying or one that left without a path, or a
+    // Keepalive unanswered for kAnswerMs.
+    bool everyone_came_in(std::uint32_t now_ms) const;
     // Seats in the room as the server gave them (Created).
     std::uint8_t max_players() const { return max_players_; }
     // Before create or join: `slots` (kPathSlots, zeroed, kept by the caller
@@ -339,6 +346,8 @@ private:
     Addr public_{};
     std::uint32_t keepalive_ms_ = 10000;
     std::uint32_t last_keepalive_ms_ = 0;
+    bool awaiting_answer_ = false;  // a Keepalive went and the server hasn't been heard since
+    std::uint32_t awaiting_since_ms_ = 0;
     // Roster order (PROTOCOL.md): the generation of the last full list
     // applied, and the highest seen in anything.
     std::uint16_t snap_gen_ = 0;
@@ -350,6 +359,7 @@ private:
     std::bitset<256> punched_twice_;
     bool closing_ = false;  // a Closed came: being checked (kCloseConfirmMs)
     std::uint32_t closing_ms_ = 0;
+    bool lost_one_ = false;    // a member left without a path
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
     std::uint8_t max_players_ = 0;

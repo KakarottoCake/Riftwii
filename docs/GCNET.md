@@ -354,6 +354,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     Wii's home IP are the fallback, shown when there is no room or a friend
     can't connect directly. The launch asks the router to open the port
     (`wii/online/portmap.cpp`), except when the room brought every friend in
+    and was still open at Start, on a server that answers
     (`MeetHostNeedsPort`). RiftWii can't close it from inside the game, so it
     notes it in `sd:/riftwii/open-ports.txt` and closes it at its next start
     (`CloseLeftOpenPorts`); otherwise the router does after 8 hours. Asking for a room means the meeting server sees

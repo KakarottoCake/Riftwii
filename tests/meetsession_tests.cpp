@@ -406,6 +406,117 @@ void TestMissedFriendNeedsPort() {
     EXPECT_TRUE(MeetHostNeedsPort());
 }
 
+// A room on the fake server that friend 1 came into by the code.
+void open_room_with_a_friend(MeetHostRoom& room) {
+    reset();
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    room.Pump();
+    enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+             0, 1, 1, 0, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+    riftwii::meet::Code code{};
+    EXPECT_TRUE(riftwii::meet::parse_room_code("KART42QX", code));
+    riftwii::meet::Datagram punch;
+    riftwii::meet::encode_punch(code, 1, false, {1, 2, 3, 4, 5, 6, 7, 8}, {}, punch);
+    enqueue({punch.bytes.begin(), punch.bytes.begin() + punch.size});
+    g_inbox.back().from.sin_addr.s_addr = 0xC6336407u;
+    g_inbox.back().from.sin_port = 40001;
+    room.Pump();
+    EXPECT_TRUE(has_log("1 friend(s) connected directly, 0 could not be reached"));
+}
+
+// The server's answer to a Keepalive, or its push of a change: nobody else is
+// in the room (a friend leaves it once connected).
+void enqueue_empty_room(std::uint8_t generation) {
+    enqueue({'R', 'W', 'B', 'A', 1, 0x17, 0, 11, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X', 0, generation, 0});
+}
+
+const std::vector<std::uint8_t> kClosedRoom = {'R', 'W', 'B', 'A', 1, 0x19, 0, 9, 'K',
+                                               'A', 'R', 'T', '4', '2', 'Q', 'X', 1};
+
+void wait_in(MeetHostRoom& room, int seconds, bool answered) {
+    for (int second = 0; second < seconds; ++second) {
+        meetsession_test_time += 1000;
+        room.Pump();
+        if (answered) enqueue_empty_room(2);
+    }
+    room.Pump();
+}
+
+// Whether the launch asks the router for a port, by how the room ended.
+void TestPortByHowTheRoomEnded() {
+    {   // Everyone in by the code, the server answering: no port, also after a long wait.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        wait_in(room, 45, true);
+        room.Finish();
+        EXPECT_TRUE(!MeetHostNeedsPort());
+    }
+    {   // The server closed the room before Start, as the host's screen says.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        meetsession_test_time += 3000;
+        enqueue(kClosedRoom);
+        room.Pump();
+        meetsession_test_time += 3000;
+        room.Pump();
+        EXPECT_TRUE(has_log("the server closed the room (reason 1)"));
+        room.Finish();
+        EXPECT_TRUE(MeetHostNeedsPort());
+    }
+    {   // Start while a Closed is still being checked.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        meetsession_test_time += 3000;
+        enqueue(kClosedRoom);
+        room.Pump();
+        EXPECT_TRUE(!has_log("closed the room"));
+        room.Finish();
+        EXPECT_TRUE(MeetHostNeedsPort());
+    }
+    {   // It closed while Finish still answered a friend who had just connected.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        g_on_empty_recv = []() {
+            if (meetsession_test_time == 0) enqueue(kClosedRoom);
+            meetsession_test_time += 100;
+        };
+        room.Finish();
+        g_on_empty_recv = nullptr;
+        EXPECT_TRUE(MeetHostNeedsPort());
+    }
+    {   // The server went silent: its Keepalive answer is overdue.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        wait_in(room, 13, false);
+        EXPECT_TRUE(!has_log("closed the room"));
+        room.Finish();
+        EXPECT_TRUE(MeetHostNeedsPort());
+    }
+    {   // It answered again before Start.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        wait_in(room, 13, false);
+        enqueue_empty_room(2);
+        room.Pump();
+        room.Finish();
+        EXPECT_TRUE(!MeetHostNeedsPort());
+    }
+    for (const bool left : {false, true}) {
+        // A second friend is still trying at Start, or gave up and left.
+        MeetHostRoom room;
+        open_room_with_a_friend(room);
+        enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+                 0, 2, 2, 0, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+        room.Pump();
+        meetsession_test_time += 3000;
+        if (left) enqueue_empty_room(3);
+        room.Pump();
+        EXPECT_TRUE(!has_log("1 could not be reached"));
+        room.Finish();
+        EXPECT_TRUE(MeetHostNeedsPort());
+    }
+}
+
 // The host answers at the end of its five seconds of Punch: its repeated
 // ones are still answered for two seconds. A list naming another address for
 // the host in between changes nothing.
@@ -536,6 +647,7 @@ int main() {
     TestHostRefusal();
     TestLaunchSendFailure();
     TestMissedFriendNeedsPort();
+    TestPortByHowTheRoomEnded();
     TestJoinOpenPathGetsItsGrace();
     TestJoinReportsHostUnreachable();
     TestClosedRoomKeepsItsPaths();
