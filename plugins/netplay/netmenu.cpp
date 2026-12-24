@@ -591,7 +591,10 @@ bool Screen::loop() {
             guide = false;
             removing = false;
         }
-        if (session.page != Page::Room) note = nullptr;
+        if (session.page != Page::Room) {
+            note = nullptr;
+            removing = false;  // HOME left the room with the list open
+        }
         if (session.page == Page::Ready && now - session.started >= 3000) {
             launch = true;
             break;
