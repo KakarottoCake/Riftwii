@@ -63,7 +63,7 @@ bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size);
 // packages uncompressed (tools/make_channel.py). The vWii package's last
 // content is the forwarder as a plain DOL, which runs on a Wii too. False
 // with `error` when the file holds no package RiftWii can read, or the
-// forwarder in it is not a whole DOL.
+// forwarder in it is not a whole DOL with the hash its package gives.
 bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std::size_t& offset,
                             std::size_t& length, std::string& error);
 

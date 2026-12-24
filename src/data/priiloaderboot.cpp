@@ -8,6 +8,8 @@
 #include <cstring>
 
 #include "riftwii/dol.hpp"
+#include "riftwii/nandchannel.hpp"
+#include "riftwii/sha1.hpp"
 
 namespace riftwii {
 namespace {
@@ -64,6 +66,21 @@ bool forwarder_in_package(const std::uint8_t* file, std::size_t size, std::size_
         }
     }
     return true;
+}
+
+// Whether the forwarder has the size and SHA-1 its package's own TMD (its
+// first part) gives for it: the third content, after the banner and the
+// boot program.
+constexpr std::uint16_t kVwiiForwarderContent = 2;
+bool forwarder_matches_tmd(const std::uint8_t* package, const std::uint8_t* forwarder, std::size_t length) {
+    TmdContents tmd;
+    std::string ignored;
+    if (!parse_tmd_contents(package + read_be32(package + kPackageHeaderBytes),
+                            read_be32(package + kPackageHeaderBytes + 4), tmd, ignored)) {
+        return false;
+    }
+    const TmdContent* content = tmd_content_by_index(tmd, kVwiiForwarderContent);
+    return content != nullptr && content->size == length && content->sha1 == sha1(forwarder, length);
 }
 
 }  // namespace
@@ -152,6 +169,11 @@ bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std
         }
         if (!is_riftwii_forwarder(installer + found_at, found_size)) {
             error = "the channel installer holds a program that is not RiftWii's forwarder";
+            return false;
+        }
+        // It becomes what the Wii starts at power-on: every byte counts.
+        if (!forwarder_matches_tmd(at, installer + found_at, found_size)) {
+            error = "the forwarder in the channel installer does not match its hash (a damaged file)";
             return false;
         }
         offset = found_at;

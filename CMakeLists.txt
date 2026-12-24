@@ -325,6 +325,17 @@ if(BUILD_TESTING)
     add_test(NAME movedchannels COMMAND movedchannels_tests)
     set_tests_properties(movedchannels PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/movedchannels-test")
+    # Start at power-on, with a stand-in for the Wii's memory that can fail.
+    add_executable(poweronboot_tests tests/poweronboot_tests.cpp wii/storage/poweronboot.cpp)
+    target_include_directories(poweronboot_tests PRIVATE
+        tests/movedchannels_mock tests/wii_mock wii/storage wii/core wii/online wii/launch)
+    target_link_libraries(poweronboot_tests PRIVATE riftwii)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(poweronboot_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
+    add_test(NAME poweronboot COMMAND poweronboot_tests)
+    set_tests_properties(poweronboot PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Refuse each optional artwork buffer after a download, in turn.
         # MSYS replaces malloc through its C++ runtime too, which makes
