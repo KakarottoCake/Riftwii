@@ -1129,7 +1129,47 @@ static void test_chosen_gc_layout_files() {
     EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
 }
 
+// A RiiFS.xml typed by hand: no quotation marks, curly ones, or no space
+// between two attributes. Riivolution reads these.
+static void test_attributes_typed_by_hand() {
+    const char* const files[] = {
+        "<?xml version=1.0?><wiidisc version=1 root=/mods><network protocol=riifs address=192.168.1.20 port=1200/></wiidisc>",
+        "<wiidisc version=\"1\"root=\"/mods\"><network protocol=\"riifs\"address=\"192.168.1.20\"port='1200'/></wiidisc>",
+        "<wiidisc version=\xE2\x80\x9C" "1\xE2\x80\x9D root=\"/mods\xE2\x80\x9D><!-- port=1 \"a -->\n"
+        "<network protocol=\xE2\x80\x98riifs\xE2\x80\x99" "address= \xE2\x80\x9E" "192.168.1.20\" port=1200 /></wiidisc>",
+    };
+    for (const char* const file : files) {
+        riftwii::Package pkg;
+        std::string err;
+        EXPECT_TRUE(riftwii::parse_package(file, pkg, err));
+        EXPECT_EQ(pkg.root, std::string("/mods"));
+        EXPECT_EQ(pkg.networks.size(), std::size_t(1));
+        if (pkg.networks.size() != 1) continue;
+        EXPECT_EQ(pkg.networks[0].address, std::string("192.168.1.20"));
+        EXPECT_EQ(pkg.networks[0].port, std::uint16_t(1200));
+    }
+    // A proper value keeps its curly quotes, also in a file that needs mending.
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=1><options><section name=\"Bob\xE2\x80\x99s = Pack\"><option name=\"Say \xE2\x80\x9Chi\xE2\x80\x9D\">"
+        "<choice name=\"On\"><patch id=\"p\"/></choice></option></section></options><patch id=\"p\"/></wiidisc>", pkg, err));
+    EXPECT_EQ(pkg.options.size(), std::size_t(1));
+    if (pkg.options.size() == 1) {
+        EXPECT_EQ(pkg.options[0].section, std::string("Bob\xE2\x80\x99s = Pack"));
+        EXPECT_EQ(pkg.options[0].name, std::string("Say \xE2\x80\x9Chi\xE2\x80\x9D"));
+    }
+    // What could mean more than one thing is still refused, with the line.
+    for (const char* const bad : {"<option name=My Mod/>", "<network address=\"192.168.1.20/>", "<network address=/>",
+                                  "<network address= port=\"1\"/>", "<network address=192.168.1.20\"/>",
+                                  "<network riifs address=\"192.168.1.20\"/>"}) {
+        EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\">\n" + std::string(bad) + "\n</wiidisc>", pkg, err));
+        EXPECT_TRUE(err.find("xml parse error on line ") == 0);
+    }
+}
+
 int main() {
+    test_attributes_typed_by_hand();
     test_successful();
     test_patch_gc_layout_attribute();
     test_chosen_gc_layout();
