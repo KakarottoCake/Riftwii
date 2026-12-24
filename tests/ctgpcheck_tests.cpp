@@ -307,6 +307,12 @@ void test_time_limits() {
     CtgpTransferWatch quiet(kCtgpDownloadLimits, 0);
     EXPECT_TRUE(quiet.may_wait(14999));
     EXPECT_TRUE(!quiet.may_wait(15000));
+    // Twenty seconds spent writing to the card are not the server's.
+    CtgpTransferWatch card(kCtgpDownloadLimits, 0);
+    card.received(20000, 1000);
+    card.begin_wait(21000);
+    EXPECT_TRUE(card.may_wait(21000));
+    EXPECT_TRUE(!card.may_wait(36000));
 }
 
 // The download the player agreed to (riftwii/ctgpfetch.hpp): a fresh check

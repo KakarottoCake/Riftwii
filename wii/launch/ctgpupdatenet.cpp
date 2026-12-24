@@ -306,6 +306,7 @@ bool CtgpUpdater::stop_asked() {
 // can hold up neither the player's Cancel nor the limits (watch_).
 bool CtgpUpdater::receive_some(std::uint8_t* out, std::size_t max, std::size_t& got) {
     got = 0;
+    watch_.begin_wait(clock_ms());
     do {
         if (stop_asked()) return false;
         if (!watch_.may_wait(clock_ms())) {

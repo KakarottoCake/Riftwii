@@ -93,6 +93,9 @@ public:
     CtgpTransferWatch() = default;
     CtgpTransferWatch(const CtgpTransferLimits& limits, std::uint64_t now_ms)
         : limits_(limits), started_(now_ms), stretch_(now_ms), last_(now_ms) {}
+    // A new wait begins: time the caller spent on what came before (writing
+    // it to a slow card) is not the server's silence.
+    void begin_wait(std::uint64_t now_ms) { last_ = now_ms; }
     void received(std::size_t bytes, std::uint64_t now_ms);
     bool may_wait(std::uint64_t now_ms);
     const char* why() const { return why_; }
@@ -101,7 +104,7 @@ private:
     CtgpTransferLimits limits_;
     std::uint64_t started_ = 0;
     std::uint64_t stretch_ = 0;  // when the present stretch began
-    std::uint64_t last_ = 0;     // when something last came
+    std::uint64_t last_ = 0;     // when something last came, or this wait began
     std::uint64_t stretch_bytes_ = 0;
     const char* why_ = "";
 };
