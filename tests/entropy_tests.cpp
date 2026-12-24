@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <iostream>
 #include <string>
 
@@ -211,6 +212,21 @@ void test_unread_seed_file_stays() {
     EXPECT_TRUE(start("1111", "srt") != with_one);
 }
 
+// A start stirs in the real clock's second (std::time), which the test
+// can't hold still as it does gettime(). Checks that compare two starts
+// are run again when the second turned over while they ran, so they don't
+// fail once in a while on a slow machine.
+void in_one_second(void (*checks)()) {
+    for (int attempt = 0;; ++attempt) {
+        const int failures_before = g_failures;
+        const std::time_t began = std::time(nullptr);
+        checks();
+        if (g_failures == failures_before || std::time(nullptr) == began || attempt == 4) return;
+        std::cerr << "the clock's second turned over during these checks; they run again" << std::endl;
+        g_failures = failures_before;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -218,7 +234,7 @@ int main(int argc, char** argv) {
     g_self = argv[0];
     mkdir("sd:", 0777);
     mkdir("sd:/riftwii", 0777);
-    test_take_starts_the_pool();
+    in_one_second(test_take_starts_the_pool);
     test_first_seed_file_is_made();
     test_unread_seed_file_stays();
     std::remove(kSeedFile);
