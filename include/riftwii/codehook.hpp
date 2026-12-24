@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "riftwii/mempatch.hpp"
 #include "riftwii/symsearch.hpp"
 
 // Where the Gecko code handler (vendor-gecko/) is called from in a game.
@@ -78,6 +79,28 @@ constexpr std::uint32_t kDolSwitchStubEnd = 0x80001300;  // the next exception v
 // False, and the copy untouched, when those two instructions are not
 // where they are expected.
 bool relocate_code_list(std::uint8_t* handler, std::size_t size, std::uint32_t address);
+
+// A mod with code of its own often puts it at the handler's usual place
+// (Newer Super Mario Bros. Wii's loader is 2,552 bytes at 0x80001800).
+// Where the handler and its list fit in what is left up to `end` (at most
+// kCodeListEnd), with the most room for the list; `handler` is 0 when they
+// don't. `taken` is everything already there, in any order; it is sorted in
+// place, so a caller that has no more use for it moves it in and nothing is
+// copied (a mod decides how long it is).
+struct CodeHandlerRoom {
+    std::uint32_t handler = 0;
+    std::uint32_t list = 0;
+    std::uint32_t list_end = 0;
+};
+CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uint32_t handler_bytes,
+                                       std::uint32_t end);
+
+// Makes a copy of the plain handler run at `address` (below 0x80008000)
+// instead of kCodeHandlerAddress: all its jumps are relative, and it holds
+// two addresses of its own, of the Gecko registers (8 bytes in) and, in the
+// first of them, of the four bytes it freezes for codes. False, and the copy
+// untouched, when those aren't where they are expected.
+bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_t address);
 
 // The handler with the WiiRD debugger (vendor-gecko/codehandler.bin for a
 // USB Gecko in slot B, codehandlerslota.bin for slot A), loaded at the

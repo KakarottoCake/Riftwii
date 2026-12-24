@@ -3,6 +3,21 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Give guests this address: {1}"
+msgstr "Da esta dirección a los invitados: {1}"
+
+msgid "Watching only. All controller ports are off."
+msgstr "Solo miras. Todos los puertos están desactivados."
+
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "Solo miras. Todos los mandos de Wii están desactivados."
+
+msgid "You are player {1}. Use controller port 1. The other ports are off."
+msgstr "Eres el jugador {1}. Usa el puerto de mando 1. Los demás puertos están desactivados."
+
+msgid "You are players {1}. Use controller ports {2}. The other ports are off."
+msgstr "Sois los jugadores {1}. Usad los puertos de mando {2}. Los demás puertos están desactivados."
+
 msgid "Player numbers"
 msgstr "Números de jugador"
 
@@ -2145,6 +2160,12 @@ msgstr "Jugado {1} veces"
 msgid "Recent"
 msgstr "Recientes"
 
+msgid "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2})."
+msgstr "La versión {1} del canal de RiftWii en el Menú de Wii está lista (tienes la {2})."
+
+msgid "The channel's new installer is still downloading. Try again later."
+msgstr "El nuevo instalador del canal aún se está descargando. Inténtalo más tarde."
+
 msgid "Update the RiftWii channel"
 msgstr "Actualiza el canal de RiftWii"
 
@@ -3785,6 +3806,12 @@ msgstr "{1} necesita que su carpeta de mod sea {2}."
 
 msgid "Required file: {1}"
 msgstr "Archivo necesario: {1}"
+
+msgid "This mod is for {1}. Your game is {2}."
+msgstr "Este mod es para {1}. Tu juego es {2}."
+
+msgid "Use the mod's files for {1} instead. If it has none, it doesn't work with your game."
+msgstr "Usa los archivos del mod para {1}. Si no los tiene, no funciona con tu juego."
 
 msgid "{1} is one folder too deep. Move its contents into {2}."
 msgstr "{1} está una carpeta demasiado adentro. Mueve su contenido a {2}."
@@ -6171,6 +6198,9 @@ msgstr "La búsqueda USB espera solicitudes anteriores. Inténtalo más tarde o 
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // referencia de la gestión de solicitudes e interfaces de almacenamiento USB."
 
+msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
+msgstr "netslug-wii de MrBean35000vr y Chadderz: cómo sincronizar juegos en red."
+
 msgid "# Code in RiftWii"
 msgstr "# Código en RiftWii"
 
@@ -6303,6 +6333,24 @@ msgstr "Pública"
 msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
 msgstr "Pública pone tu sala en riftwii.com/rooms y cualquiera puede unirse. No listada la reserva a los amigos que tengan el código."
 
+msgid "Friends join with this code."
+msgstr "Tus amigos se unen con este código."
+
+msgid "A room code has 8 letters and numbers, like KART-42QX."
+msgstr "Un código de sala tiene 8 letras y números, como KART-42QX."
+
+msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
+msgstr "No se pudo conectar directamente con el anfitrión. Prueba a unirte con su dirección, que aparece en su sala. Puede que antes tenga que configurar el juego por Internet."
+
+msgid "That code is for a LAN play room, not a netplay room."
+msgstr "Ese código es de una sala de juego LAN, no de una sala de netplay."
+
+msgid "The meeting server could not open a room (error {1})."
+msgstr "El servidor de encuentro no pudo abrir una sala (error {1})."
+
+msgid "The room is closed: its host left or started the game. Ask the host for a new room."
+msgstr "La sala está cerrada: el anfitrión salió o empezó el juego. Pídele una sala nueva."
+
 msgid "A friend could not connect directly."
 msgstr "Un amigo no pudo conectarse directamente."
 
@@ -6413,3 +6461,279 @@ msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio c
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Tu música está en la unidad USB, que no se revisa: pon Ajustes > Unidades > Juegos en una unidad USB en Buscarlos."
+
+msgid "Netplay"
+msgstr "Partida en red"
+
+msgid "To play Melee online, use Melee Unlocked."
+msgstr "Para jugar a Melee en línea, usa Melee Unlocked."
+
+msgid "RiftWii's netplay doesn't support Melee."
+msgstr "El juego en red de RiftWii no es compatible con Melee."
+
+msgid "To play Mario Kart Wii online, use RiftWFC."
+msgstr "Para jugar a Mario Kart Wii en línea, usa RiftWFC."
+
+msgid "RiftWii's netplay doesn't support Mario Kart Wii."
+msgstr "El juego en red de RiftWii no es compatible con Mario Kart Wii."
+
+msgid "Type here"
+msgstr "Escribe aquí"
+
+msgid "Play a game with other Wiis on your network."
+msgstr "Juega con otras Wii de tu red."
+
+msgid "Host"
+msgstr "Anfitrión"
+
+msgid "This Wii's address"
+msgstr "Dirección de esta Wii"
+
+msgid "Checking the network..."
+msgstr "Comprobando la red..."
+
+msgid "Not connected to the network. Check the Wii's Internet settings."
+msgstr "Sin conexión a la red. Comprueba los ajustes de Internet de la Wii."
+
+msgid "Port"
+msgstr "Puerto"
+
+msgid "Host address"
+msgstr "Dirección del anfitrión"
+
+msgid "Controllers on this Wii"
+msgstr "Mandos en esta Wii"
+
+msgid "Watch only"
+msgstr "Solo ver"
+
+msgid "The other console's pack list was cut short."
+msgstr "La lista de packs de la otra consola llegó incompleta."
+
+msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
+msgstr "No se pudo guardar netplay.txt. Comprueba que la tarjeta SD tenga espacio y se pueda escribir."
+
+msgid "Could not remove netplay.txt. Check the SD card."
+msgstr "No se pudo borrar netplay.txt. Comprueba la tarjeta SD."
+
+msgid "Allow watchers"
+msgstr "Permitir espectadores"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Connecting..."
+msgstr "Conectando..."
+
+msgid "Controller"
+msgstr "Mando"
+
+msgid "Could not reach the host."
+msgstr "No se pudo contactar con el anfitrión."
+
+msgid "Enter an IP address, then a port from 1 to 65535."
+msgstr "Escribe una dirección IP y un puerto del 1 al 65535."
+
+msgid "Everyone's ready"
+msgstr "Todos listos"
+
+msgid "Rooms on your home network"
+msgstr "Salas en tu red local"
+
+msgid "Open a room on this Wii. Friends join you."
+msgstr "Abre una sala en esta Wii. Tus amigos se unen."
+
+msgid "Play in a friend's room."
+msgstr "Juega en la sala de un amigo."
+
+msgid "See a friend's game. Your controllers stay off."
+msgstr "Mira la partida de un amigo. Tus mandos quedan apagados."
+
+msgid "Looking for rooms..."
+msgstr "Buscando salas..."
+
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "Todos los puertos de juego en red (53790 a 53798) están en uso. Cierra la otra sala e inténtalo de nuevo."
+
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "El juego en red necesita la red. Activa Ajustes > En línea > Descargas."
+
+msgid "A player left, so the game did not start."
+msgstr "Un jugador se fue, así que el juego no empezó."
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "Un jugador no respondió, así que el juego no empezó. Inténtalo de nuevo."
+
+msgid "Getting everyone ready..."
+msgstr "Preparando a todos..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "No se pueden buscar salas aquí. Escribe la dirección del anfitrión."
+
+msgid "This Wii"
+msgstr "Esta Wii"
+
+msgid "Type the host's address"
+msgstr "Escribe la dirección del anfitrión"
+
+msgid "Host a room"
+msgstr "Crear sala"
+
+msgid "Join a room"
+msgstr "Unirse a una sala"
+
+msgid "Leave room"
+msgstr "Salir de la sala"
+
+msgid "Leave the other controllers off."
+msgstr "Deja los demás mandos apagados."
+
+msgid "Netplay room"
+msgstr "Sala de juego"
+
+msgid "Button delay"
+msgstr "Retraso de botones"
+
+msgid "Short"
+msgstr "Corto"
+
+msgid "Room code"
+msgstr "Código de sala"
+
+msgid "Same game / Same mods"
+msgstr "Mismo juego y mods"
+
+msgid "Long"
+msgstr "Largo"
+
+msgid "Start game"
+msgstr "Iniciar juego"
+
+msgid "The host turned off watching."
+msgstr "El anfitrión no admite espectadores."
+
+msgid "The room is full."
+msgstr "La sala está llena."
+
+msgid "Turn off all controllers."
+msgstr "Apaga todos los mandos."
+
+msgid "Use the same game and revision as the host."
+msgstr "Usa el mismo juego y revisión que el anfitrión."
+
+msgid "Use the same version of RiftWii as the host."
+msgstr "Usa la misma versión de RiftWii que el anfitrión."
+
+msgid "Waiting for players"
+msgstr "Esperando jugadores"
+
+msgid "Waiting for the host to start"
+msgstr "Esperando al anfitrión"
+
+msgid "Watch"
+msgstr "Observar"
+
+msgid "Watchers"
+msgstr "Espectadores"
+
+msgid "Your mods or cheats differ from the host's."
+msgstr "Tus mods o trucos difieren de los del anfitrión."
+
+msgid "Fresh"
+msgstr "Nuevas"
+
+msgid "Host's"
+msgstr "Del anfitrión"
+
+msgid "Sending your SD save to the other consoles"
+msgstr "Enviando tu partida de la SD a las demás consolas"
+
+msgid "Copied your Wii save to the SD card; sending it"
+msgstr "Partida de la Wii copiada a la SD; enviándola"
+
+msgid "This game has no save yet: everyone starts fresh"
+msgstr "Este juego aún no tiene partida: todos empiezan de cero"
+
+msgid "Everyone starts a fresh save (the room's choice)"
+msgstr "Todos empiezan una partida nueva (elección de la sala)"
+
+msgid "The host's TV is set to 16:9, so the picture will look squeezed on this TV"
+msgstr "La tele del anfitrión está en 16:9, así que la imagen se verá estrecha en esta tele"
+
+msgid "The host's TV is set to 4:3, so the picture will look stretched on this TV"
+msgstr "La tele del anfitrión está en 4:3, así que la imagen se verá estirada en esta tele"
+
+msgid "Keep your netplay save?"
+msgstr "¿Conservar tu partida del juego en red?"
+
+msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "Jugaste a {1} en red, con una copia de la partida del anfitrión. ¿Conservar esa partida en la SD como la de este juego, o borrarla?"
+
+msgid "Replace this game's SD save?"
+msgstr "¿Reemplazar la partida de este juego en la SD?"
+
+msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1} ya tiene una partida en la SD. ¿Reemplazarla con tu partida del juego en red? Tu partida anterior se guarda como copia de seguridad y la página Partidas del juego puede recuperarla."
+
+msgid "Don't replace"
+msgstr "No reemplazar"
+
+msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
+msgstr "Tu partida de {1} en la SD queda como está. La partida del juego en red se queda en la SD hasta tu próximo juego en red."
+
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
+msgstr "Guardada como la partida de {1} en la SD. RiftWii la usa cuando las Partidas del juego están en 'SD, desde la de la Wii', y cuando eres anfitrión de este juego en red con Partidas en 'En la Wii'. Una sala con Partidas: Nuevas no la usa."
+
+msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
+msgstr "No se pudo conservar la partida. La partida del juego en red se queda en la SD hasta tu próximo juego en red. Consulta session.log para más detalles."
+
+msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
+msgstr "Pulsa A para devolver la partida de este juego en la SD a como estaba entonces. La partida actual se guarda antes como copia de seguridad."
+
+msgid "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it."
+msgstr "Tu partida en la SD vuelve a como estaba el {1}. Tu partida actual se guarda antes como copia, para que puedas volver a ella."
+
+msgid "The save could not be restored. See session.log for details."
+msgstr "No se pudo recuperar la partida. Consulta session.log para más detalles."
+
+msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
+msgstr "Devuelve la partida de este juego en la SD a una anterior: la que reemplazó una partida del juego en red o una descarga."
+
+msgid "This save has too many backups. Delete some old ones on a computer first."
+msgstr "Esta partida tiene demasiadas copias de seguridad. Borra algunas antiguas en un ordenador primero."
+
+msgid "Getting the host's save"
+msgstr "Recibiendo la partida del anfitrión"
+
+msgid "Getting the host's save ({1}%)"
+msgstr "Recibiendo la partida del anfitrión ({1}%)"
+
+msgid "Checking the router..."
+msgstr "Comprobando el router..."
+
+msgid "If the port is forwarded"
+msgstr "Si el puerto está redirigido"
+
+msgid "Set up internet play"
+msgstr "Configurar juego por Internet"
+
+msgid "Play over the internet"
+msgstr "Jugar por Internet"
+
+msgid "The router still didn't open the port."
+msgstr "El router sigue sin abrir el puerto."
+
+msgid "Your router didn't open the port for netplay by itself."
+msgstr "Tu router no abrió solo el puerto para la partida en red."
+
+msgid "In your router's settings, forward this port to this Wii:"
+msgstr "En los ajustes del router, redirige este puerto a esta Wii:"
+
+msgid "UDP port"
+msgstr "Puerto UDP"
+
+msgid "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves."
+msgstr "Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UPnP, que deja que los juegos abran el puerto solos."
+
+msgid "I've forwarded it"
+msgstr "Ya lo he redirigido"

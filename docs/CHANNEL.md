@@ -40,6 +40,13 @@ on a package it uses once.
   can't, it says so as above). **Update
   now** is also not offered when every slot with a ticket reads as a cIOS
   that is not d2x, the only kind the installer tries.
+
+  Only a channel too old to work as it should has to be updated before
+  RiftWii goes on: below 11 on a Wii, below 14 on a Wii U. For any other one
+  older than this release's, a start offers the update with **Not now**, which
+  `sd:/riftwii/channel_update_declined.txt` remembers until the next version.
+  Settings' **RiftWii channel** row says **Update available** and updates it
+  the same way, with no button to press in the installer.
 - **From the Homebrew Channel:** it is listed as RiftWii Channel Installer.
 
 The installer adds, updates or removes the channel. It needs a d2x cIOS in slot
@@ -222,7 +229,7 @@ The vWii loader (`channel/loader/start.S`) has no such clear: channels 11
 and 12 had it and never started on a vWii (12 skipped it by the CPU's PVR,
 which did not help). Since 13 the vWii loader is the one of 10 again, byte
 for byte, and `tools/make_channel.py` refuses a vWii loader with the clear
-(`L2_CLEAR`). A vWii needs channel 16 (`ChannelVersionNeeded`), a Wii 11.
+(`L2_CLEAR`). A vWii needs channel 14 (`ChannelVersionNeeded`), a Wii 11.
 
 ## The banner
 
@@ -274,6 +281,21 @@ The forwarder's start animation is drawn by the CPU, which takes longer than
 one screen refresh. Since version 15 it draws each frame into a second,
 hidden framebuffer and shows it at the next retrace, so the TV never shows a
 frame half drawn (before, the flash could cover only the top of the screen).
+
+## Raising the version
+
+Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. The pull request then says who gets asked about it:
+
+1. **Is it offered?** Normally yes: set `kChannelVersion` in `wii/launch/channel.hpp` to the same number. Everyone with an older channel then gets the pop-up once, on a Wii and on a Wii U, with **Not now**. If it isn't worth asking anyone, leave `kChannelVersion` as it is: the installer still puts the new version on, but it adds no new pop-up (a player who hasn't answered the last one still gets that). Never set it higher than `TITLE_VERSION`: the offer would come back after every update.
+2. **Is it required, and on which console?** Normally on neither. Raise the Wii's or the Wii U's number in `channel_version_needed` (`include/riftwii/channelupdate.hpp`) only when older channels fail on that console: they don't start, freeze or leave a black screen. RiftWii then can't be used there until the channel is updated. Say in the comment what fails, and update the cases in `tests/channelupdate_tests.cpp`.
+
+| Version | What changed | Offered | Required |
+| --- | --- | --- | --- |
+| 17 | The line under the banner's logo | Wii and Wii U | No |
+| 16 | Reads RiftWii during the start animation: about 0.9 s sooner on a vWii | With 17 | No |
+| 15 | The banner and icon keep their shape on 16:9 | With 17 | No |
+| 14 | Shows each start step, and an error instead of a freeze | With 17 on a Wii | Wii U |
+| 11 | Empties the L2 cache: no more black screens | | Wii |
 
 ## Building
 

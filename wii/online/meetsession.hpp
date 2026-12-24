@@ -43,6 +43,12 @@ void MeetHostReopenPaths(std::int32_t sock);
 // would fail at once, so the menu says so instead.
 bool MeetWarmUp();
 
+struct MeetReceiveStats {
+    unsigned datagrams = 0;
+    unsigned bytes = 0;
+    bool logged_error = false;
+};
+
 // A host's room, while its pre-launch screen waits for friends: its own
 // socket on the port the game will use, so the router keeps the same
 // outside port for the game. Nothing here blocks except Open's name lookup.
@@ -85,6 +91,7 @@ private:
     bool open_failed_ = false;
     bool listed_ = false;  // the room is on riftwii.com/rooms (the request's public flag)
     bool no_memory_ = false;  // no MEM2 for the path table: no room
+    MeetReceiveStats received_;
     std::string shown_;
     // What was last logged, so each change is logged once.
     meet::Client::State logged_state_ = meet::Client::State::idle;

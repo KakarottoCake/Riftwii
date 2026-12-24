@@ -222,6 +222,23 @@ int main() {
     expect(filtered.code_builds.size() == 1 && filtered.code_builds[0].picked,
            "folder checks ignore case and retain a code build chosen by hand");
 
+    // Riivolution's codes.xml has no game ID and reads the cheats in
+    // sd:/codes. Those files are no code builds, so a game that only has a
+    // cheat file there isn't a modded one on Home; a real code build is.
+    files = {{"codes.xml", "sd:/riivolution/codes.xml",
+              "<wiidisc version=\"1\"><options><section name=\"Cheats\"><option name=\"Ocarina\"><choice name=\"On\">"
+              "<patch id=\"codes\"/></choice></option></section></options><patch id=\"codes\">"
+              "<memory offset=\"0x800028B8\" valuefile=\"/codes/{$__gameid}{$__region}{$__maker}.gct\"/></patch></wiidisc>",
+              true}};
+    builds = {{"codes/GHQP7D.gct", "codes", "sd:/codes", "sd:/codes/GHQP7D.gct", "GHQP7D", false},
+              {"projectplus/RSBE01.gct", "projectplus", "sd:/projectplus", "sd:/projectplus/RSBE01.gct", "RSBE01", false}};
+    riftwii::PackIndex cheats_index;
+    const PackageCatalog cheats = ReadPackageCatalog(&cheats_index);
+    expect(cheats.code_builds.size() == 1 && cheats.code_builds[0].game_id == "RSBE01",
+           "a cheat file codes.xml reads is not listed as a code build");
+    expect(!cheats_index.has_packs("GHQP7D"), "a cheat file codes.xml reads does not mark its game as modded");
+    expect(cheats_index.has_packs("RSBE01"), "a code build in its own folder still marks its game");
+
     // The USB drive's part takes the code builds the card's part listed, as
     // they were before packs left any out, when no USB drive was mounted for
     // either part: only a drive could add a virtual SD card holding one.

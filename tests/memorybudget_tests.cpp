@@ -9,6 +9,7 @@
 #include "memorybudget_blobs.hpp"
 #include "riftwii/padplace.hpp"
 #include "rtgcwii.h"
+#include "stash.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -23,6 +24,15 @@ static bool wii_u = false;
 bool is_wii_u() { return wii_u; }
 
 LoaderSettings& Settings() { return settings; }
+namespace stash {
+LaunchBlob GetLaunchBlob(const char* name) {
+    const std::string wanted = name;
+    if (wanted == "rt.zst") return {budget_rt, sizeof(budget_rt)};
+    if (wanted == "rt_rvz.zst") return {budget_rt_rvz, sizeof(budget_rt_rvz)};
+    if (wanted == "shot.bin") return {reinterpret_cast<const std::uint8_t*>(&budget_shot), sizeof(budget_shot)};
+    return {};
+}
+}  // namespace stash
 const char* tr(const char* english) { return english; }
 // frontend.cpp's, without the drive lookups this test does not need.
 std::string EffectiveSaveMode(const FrontendState& state) {

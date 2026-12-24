@@ -121,6 +121,50 @@ void test_names() {
     CHECK(miis.size() == 1 && miis[0].name == "AB");
 }
 
+void test_shared_list() {
+    std::vector<std::uint8_t> wii = empty_db();
+    put_mii(wii, 3, u"Luigi", 0x85F2455C);
+    put_mii(wii, 99, u"Toad", 0x85F2EF9A);
+    store_crc(wii);
+    const std::vector<std::uint8_t> list = mii_list_pack(wii);
+    CHECK(list.size() == 1 + 2 * (1 + kMiiSize) && list[0] == 2 && list[1] == 3);
+    std::vector<std::uint8_t> shared;
+    std::string error;
+    CHECK(mii_list_build(list.data(), list.size(), shared, error));
+    // The same Miis in the same places, in a file the games accept.
+    CHECK(shared.size() == kMiiDbMinSize && mii_db_valid(shared, error));
+    CHECK(std::memcmp(shared.data(), wii.data(), kMiiFirst + kMiiSlots * kMiiSize) == 0);
+    CHECK(mii_list_pack(shared) == list);
+    // No Miis: an empty list, and a file without any.
+    const std::vector<std::uint8_t> none = mii_list_pack({});
+    CHECK(none.size() == 1 && none[0] == 0);
+    CHECK(mii_list_build(none.data(), none.size(), shared, error) && mii_db_list(shared).empty());
+    // From the network: cut short, too long, a slot past the end, out of order.
+    CHECK(!mii_list_build(list.data(), list.size() - 1, shared, error));
+    CHECK(!mii_list_build(list.data(), 0, shared, error) && !mii_list_build(nullptr, 5, shared, error));
+    std::vector<std::uint8_t> bad = list;
+    bad.push_back(0);
+    CHECK(!mii_list_build(bad.data(), bad.size(), shared, error));
+    bad = list;
+    bad[2 + kMiiSize] = 100;
+    CHECK(!mii_list_build(bad.data(), bad.size(), shared, error));
+    bad[2 + kMiiSize] = 3;
+    CHECK(!mii_list_build(bad.data(), bad.size(), shared, error));
+    bad.assign(1, 101);
+    CHECK(!mii_list_build(bad.data(), bad.size(), shared, error));
+    // The path in a game's program: changed with its final zero only.
+    std::vector<std::uint8_t> program(200, 0x55);
+    std::memcpy(program.data() + 7, kMiiDbPath, sizeof(kMiiDbPath));
+    std::memcpy(program.data() + 80, kMiiDbPath, sizeof(kMiiDbPath) - 1);  // a longer name follows
+    const std::vector<std::uint8_t> before = program;
+    CHECK(patch_mii_path(program.data(), program.size()) == 1);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(program.data() + 7), kSharedMiiPath) == 0);
+    CHECK(program[6] == 0x55 && program[7 + sizeof(kMiiDbPath)] == 0x55);
+    CHECK(std::equal(program.begin() + 80, program.end(), before.begin() + 80));
+    CHECK(patch_mii_path(program.data(), program.size()) == 0);
+    CHECK(patch_mii_path(program.data(), 3) == 0 && patch_mii_path(nullptr, 100) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -128,6 +172,7 @@ int main() {
     test_valid_and_list();
     test_copy_and_remove();
     test_names();
+    test_shared_list();
     if (failures) {
         std::cerr << failures << " failure(s)\n";
         return 1;

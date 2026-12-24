@@ -1,64 +1,101 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="RiftWii" width="640">
+  <a href="https://riftwii.com"><img src="docs/images/brand/riftwii-banner.png" alt="RiftWii: all-in-one Wii and GameCube gaming" width="860"></a>
+</p>
+
+<h3 align="center">Everything your Wii can play, in one place</h3>
+
+<p align="center">
+  RiftWii is an all-in-one Wii and GameCube gaming platform.<br>
+  Your games, mods, channels, cheats, themes and homebrew apps, in one menu that feels at home on a Wii.
 </p>
 
 <p align="center">
-  <b>A USB loader and Riivolution replacement for the Wii.</b> Play your games from a USB drive, the SD card or the disc, with or without Riivolution-format mods.
-  <br><br>
   <a href="https://github.com/KakarottoCake/Riftwii/releases/latest"><b>Download</b></a> ·
+  <a href="https://riftwii.com">Website</a> ·
   <a href="docs/GUIDE.md">Guide</a> ·
+  <a href="https://riftwii.com/compatibility.html">Compatibility</a> ·
   <a href="docs/GUIDE.md#troubleshooting">Troubleshooting</a> ·
-  <a href="https://github.com/KakarottoCake/Riftwii/issues">Report a problem</a> ·
   <a href="https://discord.gg/gGsTdjjQaK">Discord</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/home.png" alt="Home, with your games as covers" width="860">
+</p>
+
+## What it does
+
+**Plays your whole library.** Wii and GameCube games from a USB drive or the SD card, and Wii games from the disc, with your WiiWare and Virtual Console channels right next to them.
+
+**Loads mods without patching.** Riivolution-format mods go into the game as it starts, and your game files are never changed. You can find and install mods from the menu.
+
+**Takes care of the rest.** Cheats are downloaded for you, saves from modded games can stay apart from your own, and homebrew apps come from the built-in Rift Store.
+
+**Looks the way you like.** Covers, 3D cases, a carousel, a shelf or animated channels, with themes, sounds and music.
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/home.png" alt="Home"><br><p align="center">Your games, with covers from GameTDB</p></td>
-    <td width="50%"><img src="docs/images/covers3d.png" alt="3D covers view"><br><p align="center">Or as 3D cases on a turning wheel</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/carousel.png" alt="Carousel view"><br><p align="center">Fanned out on a carousel</p></td>
-    <td><img src="docs/images/shelf.png" alt="Shelf view"><br><p align="center">On a shelf (the Bookshelf theme)</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/channels.png" alt="Channels view"><br><p align="center">Or as channels, with each game's own icon</p></td>
-    <td><img src="docs/images/channel-banner.png" alt="A game's banner"><br><p align="center">and its banner, as on the Wii Menu</p></td>
+    <td width="50%"><img src="docs/images/covers3d.png" alt="3D cases view"><br><p align="center">Your games as 3D cases</p></td>
+    <td width="50%"><img src="docs/images/channels.png" alt="Channels view"><br><p align="center">Or as channels, with their own animated icons</p></td>
   </tr>
   <tr>
     <td><img src="docs/images/game.png" alt="A game's page"><br><p align="center">Each game's own page</p></td>
-    <td><img src="docs/images/mods.png" alt="Mods"><br><p align="center">Turn mod packs on and pick their options</p></td>
+    <td><img src="docs/images/mods.png" alt="Mods"><br><p align="center">Turn mods on and pick their options</p></td>
   </tr>
   <tr>
-    <td><img src="docs/images/cheats.png" alt="Cheats"><br><p align="center">Cheats, downloaded for you</p></td>
-    <td><img src="docs/images/settings.png" alt="Settings"><br><p align="center">Settings, a section at a time</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/midnight.png" alt="The Midnight theme"><br><p align="center">Themes (Midnight)</p></td>
-    <td><img src="docs/images/homemenu.png" alt="HOME Menu"><br><p align="center">A HOME Menu, like the Wii's</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/themes.png" alt="Six more themes"><br><p align="center">More themes, downloaded from inside RiftWii</p></td>
-    <td><img src="docs/images/store.png" alt="The Rift Store"><br><p align="center">The Rift Store: homebrew apps in a few presses</p></td>
+    <td><img src="docs/images/store.png" alt="The Rift Store"><br><p align="center">The Rift Store: homebrew in a few presses</p></td>
+    <td><img src="docs/images/themes.png" alt="Four themes"><br><p align="center">Themes, with more to download</p></td>
   </tr>
 </table>
 
+<details>
+<summary><b>More pictures</b></summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/carousel.png" alt="Carousel view"><br><p align="center">The carousel</p></td>
+    <td width="50%"><img src="docs/images/shelf.png" alt="Shelf view"><br><p align="center">The Bookshelf theme</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/channel-banner.png" alt="A game's banner"><br><p align="center">A game's banner, as on the Wii Menu</p></td>
+    <td><img src="docs/images/cheats.png" alt="Cheats"><br><p align="center">Cheats</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings.png" alt="Settings"><br><p align="center">Settings</p></td>
+    <td><img src="docs/images/homemenu.png" alt="HOME Menu"><br><p align="center">The HOME Menu</p></td>
+  </tr>
+</table>
+</details>
+
 ## Features
 
-- **Mods, no patching.** Riivolution-format packs (the same XML and folders) load into the game as it starts. Your game files are never changed.
-- **Play from anywhere.** The disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
+### Games
+
+- **Wii games** from the disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
+- **GameCube games** as files in their own folders (`games/<name>/game.iso` or `game.rvz`), with memory cards, controllers and mods.
 - **WiiWare and Virtual Console.** The channels on your Wii, and those in an emulated NAND on the SD card, are on Home with the rest, with cheats and video settings. WAD files can be installed into that emulated NAND from Settings.
-- **GameCube games.** GameCube discs as files in their own folders (`sd:/games/<name>/game.iso`, same on a USB drive, or `game.rvz`), with memory cards, controllers and packs.
-- **Big mods work.** Pulsar and CT-CODE packs such as CTGP Revolution (1.03 from the disc or a USB drive, its updates installed by RiftWii) and other Mario Kart Wii distributions, plus packs over the network from a PC (RiiFS), and Gecko code builds like Project+ and REX without their launchers.
-- **Saves kept apart.** Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
-- **Per game settings.** Play time, cheats (downloaded for you), picture width, deflicker, borders, video mode (480p, PAL 60), game language and cIOS.
-- **Online play.** Wiimmfi, WiiLink WFC, AltWFC, RiftWii's own server or your own server, or NoSSL (the game's own server without https).
-- **Feels like a Wii.** Covers, names and game details from GameTDB, several ways to show your games (covers, names, 3D cases on a turning wheel, a carousel, a shelf of boxes, or channels with each game's animated icon and banner), your own order (move games around as on the Wii Menu), themes (more to download from inside RiftWii), optional sounds and music read from your own Wii Menu into memory, favourites, recently played, search, letter jumps (hold B, or L on a GameCube controller, and press Left or Right), genres from GameTDB (hold B or L and press Up or Down), a HOME Menu and seven languages (English, Spanish, Japanese, Portuguese, Italian, French and Korean).
-- **Any controller.** Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote; in the menu, a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
-- **A Wii Menu channel**, on a Wii or a Wii U, and **updates** from inside RiftWii, always to the latest release.
-- **The Rift Store.** Homebrew apps and emulators to download and update from Home, without a computer.
-- **Problem reports in one step.** When something goes wrong, RiftWii uploads its logs and shows a QR code to send us; no need to take out your SD card.
+- **Any controller.** Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote. In the menu, also a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
 - **Experimental:** burned Wii discs, in the Wii's drive or a USB DVD drive.
+
+### Mods
+
+- **Riivolution-format packs,** the same XML and folders, from the SD card, a USB drive or a PC on your network (RiiFS).
+- **Big mods work.** Pulsar and CT-CODE packs such as CTGP Revolution (1.03 from the disc or a USB drive, its updates installed by RiftWii) and other Mario Kart Wii distributions, and Gecko code builds like Project+ and REX without their launchers.
+- **Saves kept apart.** Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
+
+### Each game your way
+
+- **Cheats,** downloaded for you, or your own.
+- **Settings for each game:** picture width, deflicker, borders, video mode (480p, PAL 60), language and cIOS, with your play time.
+- **Online play** on Wiimmfi, WiiLink WFC, AltWFC, RiftWFC (RiftWii's own server) or your own, or NoSSL (the game's own server without https).
+
+### The menu
+
+- **Several ways to show your games,** with covers, names and details from GameTDB, your own order (move games around as on the Wii Menu), favourites, recently played, search and genres.
+- **Themes** to download from inside RiftWii, and optional sounds and music read from your own Wii Menu into memory.
+- **The Rift Store.** Homebrew apps and emulators to download and update, without a computer.
+- **Seven languages:** English, Spanish, Japanese, Portuguese, Italian, French and Korean.
+- **A Wii Menu channel**, on a Wii or a Wii U, and **updates** from inside RiftWii, always to the latest release.
+- **Problem reports in one step.** When something goes wrong, RiftWii uploads its logs and shows a QR code to send us; no need to take out your SD card.
 
 ## Getting started
 
@@ -88,6 +125,9 @@ USB drive, and Riivolution never allowed it; its developer was firmly
 against USB loading. RiftWii exists to finally get past that.
 
 ## Credits
+
+MrBean35000vr and Chadderz's [netslug-wii](https://github.com/MrBean35000vr/netslug-wii)
+showed how to keep controllers and disc reads in step over a network.
 
 RiftWii stands on a lot of other people's work. [CREDITS.md](CREDITS.md)
 thanks each project and person, and [NOTICE.md](NOTICE.md) lists every

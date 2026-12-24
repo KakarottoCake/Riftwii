@@ -297,6 +297,14 @@ std::uint32_t memory_patch_target(const MemoryPatch& p) {
     return address | 0x80000000u;
 }
 
+std::uint32_t search_write_overrun(const std::vector<MemoryPatch>& patches) {
+    std::size_t most = 0;
+    for (const MemoryPatch& p : patches) {
+        if (p.search && p.value.size() > p.original.size()) most = std::max(most, p.value.size() - p.original.size());
+    }
+    return static_cast<std::uint32_t>(std::min<std::size_t>(most, 0xFFFFFFFFu));
+}
+
 // What `memory` holds at `address` with the writes so far over it.
 bool PatchedCode::read(MemoryAccess& memory, std::uint32_t address, std::vector<std::uint8_t>& out) const {
     if (!memory.read(address, out.data(), out.size())) return false;

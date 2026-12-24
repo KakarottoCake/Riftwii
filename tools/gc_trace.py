@@ -23,10 +23,14 @@ HEADER = os.path.join(os.path.dirname(__file__), '..', 'runtime', 'gc', 'gc_rt.h
 MAGIC = 0x52575452  # "RWTR"
 RECORD_BYTES = 512
 WHERE = {1: 'read', 2: 'pad', 3: 'ai', 4: 'ar', 5: 'jump', 6: 'beat', 7: 'fatal', 8: 'command', 9: 'leave',
-         10: 'restart', 11: 'exec', 12: 'pad_si', 13: 'disc', 14: 'usb_controller', 15: 'program', 16: 'stream'}
+         10: 'restart', 11: 'exec', 12: 'pad_si', 13: 'disc', 14: 'usb_controller', 15: 'program', 16: 'stream',
+         17: 'lan'}
 PAD_SI_WHERE = 12
 DISC_WHERE = 13
 DISC_NAMES = ['disc_state', 'disc_stops', 'disc_dicvr', 'disc_step']
+# The Broadband Adapter's counts (gc_rt.h's GC_TR_BBA_ words).
+LAN_NAMES = ['lan_sent', 'lan_send_drops', 'lan_received', 'lan_turned_away', 'lan_last_error', 'lan_state',
+             'lan_down_drops']
 PAD_SI_NAMES = ['si_type_1', 'si_type_2', 'si_type_3', 'si_type_4', 'sisr', 'pad_enabled_before',
                 'pad_enabled_after', 'pad_raw_errs', 'pad_native', 'pad_probes']
 # Counters read better in decimal; everything else (addresses, registers) in hex.
@@ -36,7 +40,8 @@ DECIMAL = {'seq', 'commands', 'reads', 'read_bytes', 'sd_requests', 'failures', 
            'stream_refills', 'ai_dmas', 'ar_dmas', 'alarms', 'beats', 'guard_hits', 'bt_events', 'bt_acl',
            'card_reads', 'card_flushes', 'card_dirty', 'vi_configures', 'projections', 'stream_starved',
            'stream_fetch_busy', 'stream_buffered', 'orthographics', 'ar_waits', 'ar_wait_longest',
-           'ar_wait_timeouts', 'restarts'}
+           'ar_wait_timeouts', 'restarts', 'lan_sent', 'lan_send_drops', 'lan_received', 'lan_turned_away',
+           'lan_down_drops'}
 
 
 def word_names():
@@ -67,7 +72,8 @@ def record_names(names, where):
     """Only records with a distinct diagnostic type reuse crash-only words."""
     overlay = {PAD_SI_WHERE: PAD_SI_NAMES, DISC_WHERE: DISC_NAMES,
                14: ['usb_vid_pid', 'usb_diagnostic', 'usb_result', 'usb_slot'],
-               16: ['stream_start', 'stream_length', 'stream_fetched', 'stream_consumed', 'ai_vr', 'ai_sc']}.get(where)
+               16: ['stream_start', 'stream_length', 'stream_fetched', 'stream_consumed', 'ai_vr', 'ai_sc'],
+               17: LAN_NAMES}.get(where)
     if overlay is None:
         return names
     overlaid = list(names)
@@ -124,6 +130,9 @@ def main():
                     fields.append('pad_probes=0x%x (SIProbe not hooked)' % value)
             elif name in ('pad_enabled_before', 'pad_enabled_after') and value == 0xFFFFFFFF:
                 fields.append('%s=unknown' % name)
+            elif name == 'lan_last_error':
+                # An IOS error, negative.
+                fields.append('lan_last_error=%d' % (value - (1 << 32) if value >> 31 else value))
             elif name in DECIMAL:
                 fields.append('%s=%d' % (name, value))
             elif name == 'vi_mode' and value & VI_WIDTH_KEPT:

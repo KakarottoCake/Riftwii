@@ -213,11 +213,14 @@ bool displaceable(std::uint32_t instruction, unsigned scratch_reg, std::string& 
     const std::uint32_t rd = (instruction >> 21) & 31;
     const std::uint32_t ra = (instruction >> 16) & 31;
     const std::uint32_t rb = (instruction >> 11) & 31;
-    // rD/rS and rA are registers in every integer form; the rB field is one
-    // only in register forms (opcode 31, rlwnm, paired-single 4), an
-    // immediate elsewhere.
-    const bool rb_is_register = opcode == 31 || opcode == 23 || opcode == 4;
-    if (rd == scratch_reg || ra == scratch_reg || (rb_is_register && rb == scratch_reg)) {
+    const std::uint32_t xo31 = opcode == 31 ? ((instruction >> 1) & 0x3FFu) : 0u;
+    // In XFX form (mfspr/mtspr/mftb), bits 16..20 and 11..15 encode SPR/TBR, not GPRs.
+    const bool xfx_spr = opcode == 31 && (xo31 == 339 || xo31 == 467 || xo31 == 371);
+    const bool ra_is_register = !xfx_spr;
+    // rD/rS and rA are registers in integer/load/store forms; rB is a register
+    // only in register forms (opcode 31 except XFX, rlwnm, paired-single 4).
+    const bool rb_is_register = (opcode == 31 && !xfx_spr) || opcode == 23 || opcode == 4;
+    if (rd == scratch_reg || (ra_is_register && ra == scratch_reg) || (rb_is_register && rb == scratch_reg)) {
         why = "it uses the scratch register";
         return false;
     }
@@ -285,7 +288,7 @@ bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, 
             return false;
         }
         const std::uint32_t stage = static_cast<std::uint32_t>(arena2_end - bytes) & ~31u;
-        if (stage < kMem2ArenaFloor || (mem2_top && stage < mem2_floor) || (!mem2_top && stage < end)) {
+        if (stage < kMem2ArenaFloor || stage < mem2_floor || (!mem2_top && stage < end)) {
             error = "resident data does not fit in the MEM2 arena";
             return false;
         }
