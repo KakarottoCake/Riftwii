@@ -630,10 +630,10 @@ void TestHelloTimingAndHostSuppression() {
     const std::uint8_t j0[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
     int slot = -1;
     int changed = 0;
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 100u, 7u, 0, &slot, &changed), 1);
     EXPECT_EQ(slot, 0);
     EXPECT_EQ(changed, 1);
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 1100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 1100u, 7u, 0, &slot, &changed), 1);
     EXPECT_EQ(slot, 0);
     EXPECT_EQ(changed, 0);
 }
@@ -646,25 +646,141 @@ void TestSeatStaysWithItsAddress() {
     const std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
     int slot = -1;
     int changed = 0;
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5000u, 100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5000u, 100u, 7u, 0, &slot, &changed), 1);
     // Another address, and another port of the same address.
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 200u, 7u, &slot, &changed), 0);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 200u, 7u, 0, &slot, &changed), 0);
     EXPECT_EQ(slot, -1);
     EXPECT_EQ(changed, 0);
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5001u, 200u, 7u, &slot, &changed), 0);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5001u, 200u, 7u, 0, &slot, &changed), 0);
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000001u, 5000u, 300u), 0);
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000002u, 5000u, 300u), -1);
     // A refused hello does not keep the seat alive, nor does it end it early.
     EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000002u, 5000u, 300u + GC_BBA_NET_PEER_TIMEOUT_MS - 1u, 7u), 0);
     // Silent for the timeout: the joiner is let in from its new address, and
     // the host has sent nothing there yet.
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 300u + GC_BBA_NET_PEER_TIMEOUT_MS, 7u, &slot,
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 300u + GC_BBA_NET_PEER_TIMEOUT_MS, 7u, 0, &slot,
                                      &changed),
               1);
     EXPECT_EQ(slot, 0);
     EXPECT_EQ(changed, 1);
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000001u, 5000u, 10400u), -1);
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000002u, 5000u, 10400u), 0);
+}
+
+// The published HalfSipHash-2-4 results (key 00..07, input 00, 01, ...).
+void TestHashMatchesItsPublishedResults() {
+    const std::uint8_t key[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    const std::uint8_t input[1] = {0};
+    const std::uint8_t empty[8] = {0x21, 0x8D, 0x1F, 0x59, 0xB9, 0xB8, 0x3C, 0xC8};
+    const std::uint8_t one[8] = {0xBE, 0x55, 0x24, 0x12, 0xF8, 0x38, 0x73, 0x15};
+    std::uint8_t out[8] = {};
+    gc_bbanet_hash(key, input, 0u, out);
+    EXPECT_TRUE(std::memcmp(out, empty, 8) == 0);
+    gc_bbanet_hash(key, input, 1u, out);
+    EXPECT_TRUE(std::memcmp(out, one, 8) == 0);
+}
+
+// The Hello, Check, Hello round trip, and that both older ends still work.
+void TestCheckRoundTrip() {
+    const std::uint8_t game[6] = {'G', 'M', '4', 'E', '0', '1'};
+    const std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    const std::uint8_t key[8] = {9, 8, 7, 6, 5, 4, 3, 2};
+    const std::uint32_t ip = 0xC6336407u;
+    std::uint8_t plain[64] = {};
+    std::uint8_t dgram[64] = {};
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    gc_bbanet_hello hello{};
+
+    // An older host reads the first Hello as its own kind: the same 24 bytes
+    // but for the flags, which it doesn't look at.
+    EXPECT_EQ(gc_bbanet_encode_hello(plain, sizeof(plain), game, 1u, mac), 24u);
+    EXPECT_EQ(gc_bbanet_encode_join_hello(dgram, sizeof(dgram), game, 1u, mac, nullptr), 24u);
+    EXPECT_EQ(dgram[15], GC_BBA_NET_HELLO_ANSWERS_CHECK);
+    dgram[15] = 0u;
+    EXPECT_TRUE(std::memcmp(plain, dgram, 24u) == 0);
+
+    // An older joiner's Hello is seated without a Check.
+    EXPECT_EQ(gc_bbanet_decode_hello(plain, 24u, &hello), 1);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 100u, key), GC_BBA_NET_ANSWER_SEAT);
+
+    // This build's gets a Check no larger than itself.
+    EXPECT_EQ(gc_bbanet_encode_join_hello(dgram, sizeof(dgram), game, 1u, mac, nullptr), 24u);
+    EXPECT_EQ(gc_bbanet_decode_hello(dgram, 24u, &hello), 1);
+    EXPECT_EQ(hello.has_proof, 0);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 100u, key), GC_BBA_NET_ANSWER_CHECK);
+    std::uint8_t made[8] = {};
+    std::uint8_t proof[8] = {};
+    std::uint8_t check[64] = {};
+    gc_bbanet_make_proof(key, ip, 5000u, mac, made);
+    EXPECT_EQ(gc_bbanet_encode_check(check, sizeof(check), made, mac), 24u);
+    EXPECT_EQ(gc_bbanet_kind(check, 24u), static_cast<int>(GC_BBA_NET_KIND_CHECK));
+    const std::uint8_t other_mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x11};
+    EXPECT_EQ(gc_bbanet_decode_check(check, 24u, other_mac, proof), 0);
+    EXPECT_EQ(gc_bbanet_decode_check(check, 23u, mac, proof), 0);
+    EXPECT_EQ(gc_bbanet_decode_check(check, 24u, mac, proof), 1);
+
+    // The proof comes back: good for this MAC at this address and port, with
+    // this launch's key.
+    EXPECT_EQ(gc_bbanet_encode_join_hello(dgram, sizeof(dgram), game, 1u, mac, proof), 32u);
+    EXPECT_EQ(gc_bbanet_decode_hello(dgram, 31u, &hello), 0);
+    EXPECT_EQ(gc_bbanet_decode_hello(dgram, 24u, &hello), 0);
+    EXPECT_EQ(gc_bbanet_decode_hello(dgram, 32u, &hello), 1);
+    EXPECT_EQ(hello.has_proof, 1);
+    EXPECT_EQ(gc_bbanet_accept_hello(&hello, game, 1u, kOwnMac), 1);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 100u, key), GC_BBA_NET_ANSWER_PROVEN);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5001u, 100u, key), GC_BBA_NET_ANSWER_CHECK);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip + 1u, 5000u, 100u, key), GC_BBA_NET_ANSWER_CHECK);
+    const std::uint8_t next_key[8] = {1};
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 100u, next_key), GC_BBA_NET_ANSWER_CHECK);
+
+    // Seated: its later Hellos need nothing, with or without the proof.
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, ip, 5000u, 100u, 7u, 1, nullptr, nullptr), 1);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 200u, next_key), GC_BBA_NET_ANSWER_SEAT);
+    hello.has_proof = 0u;
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 200u, key), GC_BBA_NET_ANSWER_SEAT);
+    EXPECT_EQ(gc_bbanet_host_answer(&table, &hello, ip, 5000u, 100u + GC_BBA_NET_PEER_TIMEOUT_MS, key),
+              GC_BBA_NET_ANSWER_CHECK);
+}
+
+// A joiner that sent the proof back gets in past seats nobody plays from, and
+// never takes one that is played from or was proven.
+void TestProvenJoinerGetsIn() {
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x00};
+    const auto seat = [&](std::uint8_t id, std::uint32_t ip, std::uint16_t port, int proven) {
+        mac[5] = id;
+        return gc_bbanet_hub_learn_ex(&table, mac, ip, port, 100u, 7u, proven, nullptr, nullptr);
+    };
+    const auto frame_from = [&](std::uint8_t id, std::uint32_t ip, std::uint16_t port) {
+        mac[5] = id;
+        return gc_bbanet_find_sender(&table, mac, ip, port, 100u);
+    };
+    for (std::uint8_t i = 1; i <= 7; ++i) EXPECT_EQ(seat(i, i, 5000u, 0), 1);
+    EXPECT_TRUE(frame_from(1, 1u, 5000u) >= 0);
+    EXPECT_EQ(seat(20, 20u, 5000u, 0), 0);
+    // Six quiet unproven seats yield, one after the other; then it is full.
+    for (std::uint8_t i = 0; i < 6; ++i) EXPECT_EQ(seat(static_cast<std::uint8_t>(20 + i), 20u + i, 5000u, 1), 1);
+    EXPECT_EQ(seat(30, 30u, 5000u, 1), 0);
+    EXPECT_TRUE(frame_from(1, 1u, 5000u) >= 0);
+    for (std::uint8_t i = 0; i < 6; ++i) EXPECT_TRUE(frame_from(static_cast<std::uint8_t>(20 + i), 20u + i, 5000u) >= 0);
+
+    // Its own MAC, its own (ip, port) and its own address's seats, held by
+    // quiet unproven ones, are no hindrance either.
+    gc_bbanet_table_reset(&table);
+    EXPECT_EQ(seat(1, 1u, 5000u, 0), 1);
+    EXPECT_EQ(seat(1, 2u, 5000u, 1), 1);
+    EXPECT_EQ(frame_from(1, 1u, 5000u), -1);
+    EXPECT_EQ(seat(2, 3u, 5000u, 0), 1);
+    EXPECT_EQ(seat(3, 3u, 5000u, 1), 1);
+    EXPECT_EQ(frame_from(2, 3u, 5000u), -1);
+    for (std::uint8_t i = 0; i < 3; ++i) EXPECT_EQ(seat(static_cast<std::uint8_t>(10 + i), 3u, static_cast<std::uint16_t>(6000u + i), 0), 1);
+    EXPECT_EQ(seat(13, 3u, 6003u, 0), 0);
+    EXPECT_EQ(seat(13, 3u, 6003u, 1), 1);
+    // A proven seat stays where it is while it is in use.
+    EXPECT_EQ(seat(1, 9u, 5000u, 1), 0);
+    EXPECT_EQ(seat(40, 2u, 5000u, 1), 0);
 }
 
 // Which source addresses each mode listens to.
@@ -935,6 +1051,9 @@ int main() {
     TestSeatStaysWithItsAddress();
     TestSeatsPerAddress();
     TestSourceAddresses();
+    TestHashMatchesItsPublishedResults();
+    TestCheckRoundTrip();
+    TestProvenJoinerGetsIn();
     TestLocalArpAndOwnMac();
     TestArpAddressWithTwoClaims();
     TestAdaptivePollBackoffAndHubSlots();

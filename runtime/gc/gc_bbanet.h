@@ -29,6 +29,7 @@ extern "C" {
 #define GC_BBA_NET_KIND_FRAME 0u
 #define GC_BBA_NET_KIND_HELLO 1u
 #define GC_BBA_NET_KIND_BUNDLE 2u
+#define GC_BBA_NET_KIND_CHECK 5u /* 3 and 4 are netplay's, 0x10 to 0x1B the meeting server's */
 #define GC_BBA_NET_HEADER_BYTES 8u
 #define GC_BBA_NET_MIN_FRAME 14u
 #define GC_BBA_NET_MAX_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_MAX_FRAME)
@@ -36,6 +37,19 @@ extern "C" {
 /* Hello payload: game_id (6), disc_rev (1), flags (1), mac (6), reserved (2). */
 #define GC_BBA_NET_HELLO_BYTES 16u
 #define GC_BBA_NET_HELLO_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_HELLO_BYTES)
+/* The Hello's flags: its sender answers a Check. Builds before Check send 0
+ * and look at neither the flags nor a Check. */
+#define GC_BBA_NET_HELLO_ANSWERS_CHECK 1u
+/* Check payload, a host's question to a joiner it doesn't know yet: proof
+ * (8), the joiner's mac (6), reserved (2). No larger than the Hello it
+ * answers. The joiner sends the proof back after its Hello's 16 bytes, which
+ * shows that it gets what is sent to the address it uses. */
+#define GC_BBA_NET_PROOF_BYTES 8u
+#define GC_BBA_NET_CHECK_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_PROOF_BYTES + 8u)
+#define GC_BBA_NET_PROVEN_HELLO_DGRAM (GC_BBA_NET_HELLO_DGRAM + GC_BBA_NET_PROOF_BYTES)
+/* Hellos sent with a proof before the short form is tried again, when
+ * nothing at all comes from the host (another one may have started there). */
+#define GC_BBA_NET_PROOF_TRIES 3u
 
 /* Bundled TX queue and kind-2 datagram bounds. */
 #define GC_BBA_NET_TX_QUEUE_CAP 4u
@@ -84,13 +98,17 @@ extern "C" {
 #define GC_BBA_NET_POLL_FAST_MS 50u
 #define GC_BBA_NET_TICKS_PER_MS 60750u
 
+/* A joiner that sent the host's proof back, and one that sent a frame. */
+#define GC_BBA_NET_PEER_PROVEN 1u
+#define GC_BBA_NET_PEER_SENT_FRAME 2u
+
 struct gc_bbanet_peer {
     uint8_t mac[6];
     uint8_t valid;
     uint8_t helloed;
     uint32_t ip;
     uint16_t port;
-    uint16_t pad;
+    uint16_t flags; /* GC_BBA_NET_PEER_* (host only) */
     uint32_t seq;
     uint32_t last_seen_ms;
 };
@@ -131,6 +149,8 @@ struct gc_bbanet_hello {
     uint8_t disc_rev;
     uint8_t flags;
     uint8_t mac[6];
+    uint8_t has_proof;
+    uint8_t proof[GC_BBA_NET_PROOF_BYTES];
 };
 
 struct gc_bbanet_hub_route {
@@ -232,6 +252,10 @@ struct gc_bbanet_state {
     /* Netplay's state (gc_netplay.h) when this launch is a netplay one, else 0. */
     uint32_t netplay;
     uint32_t netmask;            /* LAN mode: the home network's; 0: unknown, sources not checked */
+    uint8_t proof_key[8];        /* host: what this launch's proofs are made with */
+    uint8_t proof[GC_BBA_NET_PROOF_BYTES]; /* joiner: the host's, while proof_left isn't 0 */
+    uint32_t proof_left;
+    uint32_t last_check_ms;      /* joiner: the last Check answered at once */
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header
@@ -283,7 +307,37 @@ int gc_bbanet_source_ok(uint32_t mode, uint32_t src_ip, uint32_t host_ip, uint32
 uint32_t gc_bbanet_encode_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
                                 const uint8_t mac[6]);
 
-/* Validates and decodes a hello datagram (kind 1). Returns 1 on success. */
+/* A joiner's hello: as above, saying that it answers a Check, and with the
+ * host's proof at the end when `proof` isn't NULL (GC_BBA_NET_PROVEN_HELLO_DGRAM
+ * bytes). */
+uint32_t gc_bbanet_encode_join_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
+                                     const uint8_t mac[6], const uint8_t* proof);
+
+/* HalfSipHash-2-4 (Aumasson and Bernstein) with an 8-byte result. */
+void gc_bbanet_hash(const uint8_t key[8], const uint8_t* data, uint32_t len, uint8_t out[8]);
+
+/* The proof for a joiner at (ip, port) with this MAC: made again from the key
+ * when it comes back, so a Check leaves nothing behind on the host. */
+void gc_bbanet_make_proof(const uint8_t key[8], uint32_t ip, uint16_t port, const uint8_t mac[6],
+                          uint8_t out[GC_BBA_NET_PROOF_BYTES]);
+
+/* Encodes a Check (kind 5) for the joiner whose hello said `mac`. */
+uint32_t gc_bbanet_encode_check(uint8_t* out, uint32_t out_max, const uint8_t proof[GC_BBA_NET_PROOF_BYTES],
+                                const uint8_t mac[6]);
+
+/* Validates a Check meant for `own_mac` and gives its proof. */
+int gc_bbanet_decode_check(const uint8_t* dgram, uint32_t dgram_len, const uint8_t own_mac[6],
+                           uint8_t out_proof[GC_BBA_NET_PROOF_BYTES]);
+
+/* What the host does with an accepted hello from (src_ip, src_port). */
+#define GC_BBA_NET_ANSWER_SEAT 0u   /* learn it, unproven */
+#define GC_BBA_NET_ANSWER_PROVEN 1u /* learn it, proven */
+#define GC_BBA_NET_ANSWER_CHECK 2u  /* send a Check and keep nothing */
+uint32_t gc_bbanet_host_answer(const struct gc_bbanet_table* table, const struct gc_bbanet_hello* hello,
+                               uint32_t src_ip, uint16_t src_port, uint32_t now_ms, const uint8_t key[8]);
+
+/* Validates and decodes a hello datagram (kind 1), with or without a proof.
+ * Returns 1 on success. */
 int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_bbanet_hello* out);
 
 /* Checks whether a decoded hello matches our game ID and disc revision and
@@ -317,9 +371,11 @@ int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6],
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
 /* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
- * this is a newly taken seat (at an endpoint nothing was sent to yet). */
+ * this is a newly taken seat (at an endpoint nothing was sent to yet). A
+ * `proven` joiner that would be refused takes the seat in its way when the
+ * joiner there neither sent a proof nor a frame yet. */
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
-                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
+                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int proven, int* out_slot,
                            int* out_endpoint_changed);
 
 /* Drops helloed peers silent for at least `timeout_ms`. Returns count dropped. */

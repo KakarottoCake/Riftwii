@@ -374,6 +374,21 @@ hardware before adding a TCP/UDP gateway behind the exact same
     address or port is refused until the seat has been silent for 10
     seconds. One IPv4 address holds at most 4 of the 7 seats, and one
     `(ip, port)` never two.
+    **Check (kind `5`, 24 bytes):** a Joiner's Hello says with flags bit 0
+    that it answers a Check. The host answers such a Hello from an unknown
+    `(mac, ip, port)` with a Check: an 8-byte proof, the Joiner's MAC (6) and
+    2 reserved bytes, and keeps nothing. The Joiner sends its Hello again
+    with the proof after the 16 bytes (a 24-byte payload), and only then has
+    a seat. The proof is a keyed hash (HalfSipHash-2-4) of the address, port
+    and MAC with a key made for each launch. This shows that the Joiner
+    really is at the address it uses, and nothing the host sends to an
+    address before that is larger than what came from it.
+    A Hello without the flag comes from a build before Check and is seated
+    as before. When a proven Joiner would find no seat, it gets that of an
+    unproven one that has sent no frame yet. Older builds take part both
+    ways: an older host ignores the flag and never sends a Check, and a
+    Joiner that hears nothing after three Hellos with a proof goes back to
+    the short one (the host may have been restarted as an older build).
     All hub/hello/expiry rules live as pure C in `runtime/gc/gc_bbanet.c`
     with host tests in `tests/gcbbanet_tests.cpp`.
   - **Drop recovery (IOS Wi-Fi & socket recovery):** Inspection of

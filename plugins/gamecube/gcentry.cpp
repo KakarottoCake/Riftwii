@@ -121,6 +121,7 @@ riftwii::wii::GcLaunchExtras extras_of(const rwp_gc_launch& request) {
     extras.bba_host_ip = request.bba_host_ip;
     extras.bba_local_port = request.bba_local_port;
     extras.bba_netmask = request.bba_netmask;
+    std::copy_n(request.bba_proof_key, extras.bba_proof_key.size(), extras.bba_proof_key.begin());
     if (extras.bba_mac_set) {
         std::copy_n(request.bba_mac, extras.bba_mac.size(), extras.bba_mac.begin());
     }

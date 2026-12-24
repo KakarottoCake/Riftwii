@@ -50,7 +50,7 @@ static void bbanet_clear_peer(struct gc_bbanet_peer* peer) {
     peer->helloed = 0u;
     peer->ip = 0u;
     peer->port = 0u;
-    peer->pad = 0u;
+    peer->flags = 0u;
     peer->seq = 0u;
     peer->last_seen_ms = 0u;
 }
@@ -291,16 +291,123 @@ uint32_t gc_bbanet_encode_hello(uint8_t* out, uint32_t out_max, const uint8_t ga
     return GC_BBA_NET_HELLO_DGRAM;
 }
 
+uint32_t gc_bbanet_encode_join_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
+                                     const uint8_t mac[6], const uint8_t* proof) {
+    if (out_max < GC_BBA_NET_PROVEN_HELLO_DGRAM ||
+        gc_bbanet_encode_hello(out, out_max, game_id, disc_rev, mac) == 0u) {
+        return 0u;
+    }
+    out[15] = GC_BBA_NET_HELLO_ANSWERS_CHECK;
+    if (proof == 0) {
+        return GC_BBA_NET_HELLO_DGRAM;
+    }
+    out[7] = GC_BBA_NET_HELLO_BYTES + GC_BBA_NET_PROOF_BYTES;
+    bbanet_copy(out + GC_BBA_NET_HELLO_DGRAM, proof, GC_BBA_NET_PROOF_BYTES);
+    return GC_BBA_NET_PROVEN_HELLO_DGRAM;
+}
+
+static uint32_t bbanet_rotl(uint32_t value, uint32_t bits) {
+    return (value << bits) | (value >> (32u - bits));
+}
+
+static void bbanet_sip_rounds(uint32_t v[4], uint32_t rounds) {
+    while (rounds-- != 0u) {
+        v[0] += v[1];
+        v[1] = bbanet_rotl(v[1], 5u) ^ v[0];
+        v[0] = bbanet_rotl(v[0], 16u);
+        v[2] += v[3];
+        v[3] = bbanet_rotl(v[3], 8u) ^ v[2];
+        v[0] += v[3];
+        v[3] = bbanet_rotl(v[3], 7u) ^ v[0];
+        v[2] += v[1];
+        v[1] = bbanet_rotl(v[1], 13u) ^ v[2];
+        v[2] = bbanet_rotl(v[2], 16u);
+    }
+}
+
+static uint32_t bbanet_le32(const uint8_t* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+void gc_bbanet_hash(const uint8_t key[8], const uint8_t* data, uint32_t len, uint8_t out[8]) {
+    uint32_t v[4];
+    uint32_t at;
+    uint32_t i;
+    uint32_t last = len << 24;
+    v[0] = bbanet_le32(key);
+    v[1] = bbanet_le32(key + 4u);
+    v[2] = v[0] ^ 0x6C796765u;
+    v[3] = v[1] ^ 0x74656462u;
+    v[1] ^= 0xEEu;
+    for (at = 0u; len - at >= 4u; at += 4u) {
+        const uint32_t word = bbanet_le32(data + at);
+        v[3] ^= word;
+        bbanet_sip_rounds(v, 2u);
+        v[0] ^= word;
+    }
+    for (i = 0u; at + i < len; ++i) {
+        last |= (uint32_t)data[at + i] << (8u * i);
+    }
+    v[3] ^= last;
+    bbanet_sip_rounds(v, 2u);
+    v[0] ^= last;
+    v[2] ^= 0xEEu;
+    for (at = 0u; at < 8u; at += 4u) {
+        bbanet_sip_rounds(v, 4u);
+        for (i = 0u; i < 4u; ++i) {
+            out[at + i] = (uint8_t)((v[1] ^ v[3]) >> (8u * i));
+        }
+        v[1] ^= 0xDDu;
+    }
+}
+
+void gc_bbanet_make_proof(const uint8_t key[8], uint32_t ip, uint16_t port, const uint8_t mac[6],
+                          uint8_t out[GC_BBA_NET_PROOF_BYTES]) {
+    uint8_t who[12];
+    who[0] = (uint8_t)(ip >> 24);
+    who[1] = (uint8_t)(ip >> 16);
+    who[2] = (uint8_t)(ip >> 8);
+    who[3] = (uint8_t)ip;
+    who[4] = (uint8_t)(port >> 8);
+    who[5] = (uint8_t)port;
+    bbanet_copy(who + 6u, mac, 6u);
+    gc_bbanet_hash(key, who, sizeof(who), out);
+}
+
+uint32_t gc_bbanet_encode_check(uint8_t* out, uint32_t out_max, const uint8_t proof[GC_BBA_NET_PROOF_BYTES],
+                                const uint8_t mac[6]) {
+    if (out == 0 || out_max < GC_BBA_NET_CHECK_DGRAM) {
+        return 0u;
+    }
+    bbanet_put_header(out, GC_BBA_NET_KIND_CHECK, GC_BBA_NET_CHECK_DGRAM - GC_BBA_NET_HEADER_BYTES);
+    bbanet_copy(out + 8u, proof, GC_BBA_NET_PROOF_BYTES);
+    bbanet_copy(out + 16u, mac, 6u);
+    out[22] = 0u;
+    out[23] = 0u;
+    return GC_BBA_NET_CHECK_DGRAM;
+}
+
+int gc_bbanet_decode_check(const uint8_t* dgram, uint32_t dgram_len, const uint8_t own_mac[6],
+                           uint8_t out_proof[GC_BBA_NET_PROOF_BYTES]) {
+    if (dgram == 0 || dgram_len != GC_BBA_NET_CHECK_DGRAM ||
+        gc_bbanet_kind(dgram, dgram_len) != (int)GC_BBA_NET_KIND_CHECK ||
+        bbanet_be16(dgram + 6u) != GC_BBA_NET_CHECK_DGRAM - GC_BBA_NET_HEADER_BYTES ||
+        !bbanet_bytes_eq(dgram + 16u, own_mac, 6u)) {
+        return 0;
+    }
+    bbanet_copy(out_proof, dgram + 8u, GC_BBA_NET_PROOF_BYTES);
+    return 1;
+}
+
 int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_bbanet_hello* out) {
-    uint32_t payload_len;
-    if (dgram == 0 || out == 0 || dgram_len != GC_BBA_NET_HELLO_DGRAM) {
+    if (dgram == 0 || out == 0 ||
+        (dgram_len != GC_BBA_NET_HELLO_DGRAM && dgram_len != GC_BBA_NET_PROVEN_HELLO_DGRAM)) {
         return 0;
     }
     if (gc_bbanet_kind(dgram, dgram_len) != (int)GC_BBA_NET_KIND_HELLO) {
         return 0;
     }
-    payload_len = ((uint32_t)dgram[6] << 8) | (uint32_t)dgram[7];
-    if (payload_len != GC_BBA_NET_HELLO_BYTES) {
+    if (bbanet_be16(dgram + 6u) != dgram_len - GC_BBA_NET_HEADER_BYTES) {
         return 0;
     }
     if ((dgram[16] & 0x01u) != 0u) {
@@ -310,6 +417,10 @@ int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_b
     out->disc_rev = dgram[14];
     out->flags = dgram[15];
     bbanet_copy(out->mac, dgram + 16u, 6u);
+    out->has_proof = dgram_len == GC_BBA_NET_PROVEN_HELLO_DGRAM;
+    if (out->has_proof) {
+        bbanet_copy(out->proof, dgram + GC_BBA_NET_HELLO_DGRAM, GC_BBA_NET_PROOF_BYTES);
+    }
     return 1;
 }
 
@@ -437,7 +548,7 @@ void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], ui
     table->entries[slot].helloed = 0u;
     table->entries[slot].ip = src_ip;
     table->entries[slot].port = 0u;
-    table->entries[slot].pad = 0u;
+    table->entries[slot].flags = 0u;
     table->entries[slot].seq = table->next_seq++;
     table->entries[slot].last_seen_ms = 0u;
 }
@@ -449,12 +560,20 @@ static int bbanet_seat_live(const struct gc_bbanet_peer* peer, uint32_t now_ms) 
            (uint32_t)(now_ms - peer->last_seen_ms) < GC_BBA_NET_PEER_TIMEOUT_MS;
 }
 
+/* Whether a joiner that sent the host's proof back may have this seat: the
+ * one in it did not, and has sent no frame either. */
+static int bbanet_seat_yields(const struct gc_bbanet_peer* peer, int proven) {
+    return proven && (peer->flags & (GC_BBA_NET_PEER_PROVEN | GC_BBA_NET_PEER_SENT_FRAME)) == 0u;
+}
+
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
-                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
+                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int proven, int* out_slot,
                            int* out_endpoint_changed) {
     uint32_t i;
     uint32_t limit;
     uint32_t same_address = 0u;
+    int spare = -1;      /* a seat that yields to this joiner, anywhere */
+    int spare_here = -1; /* one of its own address's */
     int slot = -1;
     if (out_slot != 0) {
         *out_slot = -1;
@@ -479,6 +598,9 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
         }
         if (peer->ip == src_ip && peer->port == src_port) {
             peer->helloed = 1u;
+            if (proven) {
+                peer->flags |= GC_BBA_NET_PEER_PROVEN;
+            }
             peer->seq = table->next_seq++;
             peer->last_seen_ms = now_ms;
             if (out_slot != 0) {
@@ -489,28 +611,42 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
         /* A seat belongs to the address that took it for as long as anything
          * comes from there. A joiner whose router gave it another port gets
          * back in once the old seat has been silent for the peer timeout. */
-        if (bbanet_seat_live(peer, now_ms)) {
+        if (bbanet_seat_live(peer, now_ms) && !bbanet_seat_yields(peer, proven)) {
             return 0;
         }
         bbanet_clear_peer(peer);
     }
     for (i = 0u; i < limit; ++i) {
-        const struct gc_bbanet_peer* peer = &table->entries[i];
+        struct gc_bbanet_peer* peer = &table->entries[i];
+        if (peer->valid != 0u && peer->ip == src_ip && peer->port == src_port) {
+            /* One console has one adapter: a socket never holds two seats. */
+            if (!bbanet_seat_yields(peer, proven)) {
+                return 0;
+            }
+            bbanet_clear_peer(peer);
+        }
         if (peer->valid == 0u) {
             if (slot < 0) {
                 slot = (int)i;
             }
             continue;
         }
+        if (bbanet_seat_yields(peer, proven)) {
+            spare = (int)i;
+        }
         if (peer->ip == src_ip) {
-            /* One console has one adapter: a socket never holds two seats. */
-            if (peer->port == src_port) {
-                return 0;
-            }
             same_address++;
+            if (bbanet_seat_yields(peer, proven)) {
+                spare_here = (int)i;
+            }
         }
     }
-    if (slot < 0 || same_address >= GC_BBA_NET_SEATS_PER_ADDRESS) {
+    if (same_address >= GC_BBA_NET_SEATS_PER_ADDRESS) {
+        slot = spare_here;
+    } else if (slot < 0) {
+        slot = spare;
+    }
+    if (slot < 0) {
         return 0;
     }
     bbanet_copy(table->entries[slot].mac, src_mac, 6u);
@@ -518,7 +654,7 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
     table->entries[slot].helloed = 1u;
     table->entries[slot].ip = src_ip;
     table->entries[slot].port = src_port;
-    table->entries[slot].pad = 0u;
+    table->entries[slot].flags = proven ? GC_BBA_NET_PEER_PROVEN : 0u;
     table->entries[slot].seq = table->next_seq++;
     table->entries[slot].last_seen_ms = now_ms;
     if (out_slot != 0) {
@@ -532,7 +668,33 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
 
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers) {
-    return gc_bbanet_hub_learn_ex(table, src_mac, src_ip, src_port, now_ms, max_peers, 0, 0);
+    return gc_bbanet_hub_learn_ex(table, src_mac, src_ip, src_port, now_ms, max_peers, 0, 0, 0);
+}
+
+uint32_t gc_bbanet_host_answer(const struct gc_bbanet_table* table, const struct gc_bbanet_hello* hello,
+                               uint32_t src_ip, uint16_t src_port, uint32_t now_ms, const uint8_t key[8]) {
+    uint32_t i;
+    if (hello->has_proof) {
+        uint8_t want[GC_BBA_NET_PROOF_BYTES];
+        uint32_t wrong = 0u;
+        gc_bbanet_make_proof(key, src_ip, src_port, hello->mac, want);
+        for (i = 0u; i < GC_BBA_NET_PROOF_BYTES; ++i) {
+            wrong |= (uint32_t)(want[i] ^ hello->proof[i]);
+        }
+        if (wrong == 0u) {
+            return GC_BBA_NET_ANSWER_PROVEN;
+        }
+    } else if ((hello->flags & GC_BBA_NET_HELLO_ANSWERS_CHECK) == 0u) {
+        return GC_BBA_NET_ANSWER_SEAT;  /* a build from before Check: it would never answer one */
+    }
+    for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
+        const struct gc_bbanet_peer* peer = &table->entries[i];
+        if (bbanet_seat_live(peer, now_ms) && peer->ip == src_ip && peer->port == src_port &&
+            bbanet_bytes_eq(peer->mac, hello->mac, 6u)) {
+            return GC_BBA_NET_ANSWER_SEAT;
+        }
+    }
+    return GC_BBA_NET_ANSWER_CHECK;
 }
 
 uint32_t gc_bbanet_expire_peers(struct gc_bbanet_table* table, uint32_t now_ms, uint32_t timeout_ms) {
@@ -562,6 +724,7 @@ int gc_bbanet_find_sender(struct gc_bbanet_table* table, const uint8_t src_mac[6
         if (peer->valid != 0u && peer->helloed != 0u && peer->ip == src_ip && peer->port == src_port &&
             bbanet_bytes_eq(peer->mac, src_mac, 6u)) {
             peer->last_seen_ms = now_ms;
+            peer->flags |= GC_BBA_NET_PEER_SENT_FRAME;
             return (int)i;
         }
     }

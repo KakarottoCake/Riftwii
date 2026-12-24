@@ -4206,6 +4206,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->host_ip = extras.bba_host_ip;
         net->local_port = extras.bba_local_port;
         net->netmask = extras.bba_netmask;
+        std::memcpy(net->proof_key, extras.bba_proof_key.data(), sizeof(net->proof_key));
         std::memcpy(net->game_id, boot.data(), sizeof(net->game_id));
         net->disc_rev = boot[7];
         net->link_state = GC_BBA_NET_STATE_UP;

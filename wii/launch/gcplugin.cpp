@@ -30,6 +30,7 @@
 #include "boot.hpp"
 #include "channel.hpp"
 #include "codehandleronly_bin.h"
+#include "entropy.hpp"
 #include "gc_bbanet.h"
 #include "gc_netplay.h"
 #include "gc_crash.h"
@@ -1163,7 +1164,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         request.bba_host_ip = room_host.ip;
         request.bba_peer_port = room_host.port;
     }
-    if (mode == RWP_GC_LAN_HOST) MeetHostReopenPaths(sock);
+    if (mode == RWP_GC_LAN_HOST) {
+        EntropyTake(request.bba_proof_key, sizeof(request.bba_proof_key));
+        MeetHostReopenPaths(sock);
+    }
 
     const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (net_fd < 0) {

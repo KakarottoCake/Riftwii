@@ -200,6 +200,9 @@ typedef struct rwp_gc_launch {
     /* The home network's netmask, which LAN mode takes packets from; 0 when
      * it couldn't be read or a test build names its own peer (any source). */
     uint32_t bba_netmask;
+    /* Random for every launch: the internet host makes its joiners' proofs
+     * with it (runtime/gc/gc_bbanet.h, Check). */
+    uint8_t bba_proof_key[8];
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;
