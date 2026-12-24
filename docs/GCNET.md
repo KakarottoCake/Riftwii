@@ -359,10 +359,14 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `mac[6]`, 2 reserved bytes). Joiners send a Hello roughly once per
     second (and immediately upon reconnect), and the host replies with its own
     Hello, refuses mismatched game IDs/revisions (`hello_refused`), expires
-    silent joiners after 10 seconds, accepts frames only from verified
-    `(mac, ip, port)` entries, delivers host-bound/broadcast frames
+    silent joiners after 10 seconds, accepts frames only from
+    `(mac, ip, port)` entries that said Hello, delivers host-bound/broadcast frames
     locally, and forwards incoming frames to up to 7 joiners (all except
     sender for broadcast/multicast/unknown, or owning peer for unicast).
+    A seat stays with the address that took it: the same MAC from another
+    address or port is refused until the seat has been silent for 10
+    seconds. One IPv4 address holds at most 4 of the 7 seats, and one
+    `(ip, port)` never two.
     All hub/hello/expiry rules live as pure C in `runtime/gc/gc_bbanet.c`
     with host tests in `tests/gcbbanet_tests.cpp`.
   - **Drop recovery (IOS Wi-Fi & socket recovery):** Inspection of

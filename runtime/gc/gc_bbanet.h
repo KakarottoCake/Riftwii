@@ -52,6 +52,9 @@ extern "C" {
 /* Number of learned MAC -> IPv4 peer entries kept in MEM2 (1 host + 7 joiners). */
 #define GC_BBA_NET_PEERS 8u
 #define GC_BBA_NET_MAX_JOINERS 7u
+/* Of the host's seats, how many one IPv4 address may hold: a household of
+ * four behind one router, and still three left for everyone else. */
+#define GC_BBA_NET_SEATS_PER_ADDRESS 4u
 
 /* Transport modes (gc_bbanet_state.mode). */
 #define GC_BBA_NET_MODE_LAN 0u
@@ -297,13 +300,15 @@ void gc_bbanet_table_reset(struct gc_bbanet_table* table);
 void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip);
 
 /* Records or refreshes a joiner in the host's peer table (up to `max_peers`,
- * typically GC_BBA_NET_MAX_JOINERS = 7). Refuses new joiners when full.
- * Returns 1 if learned/refreshed, 0 if invalid or full. */
+ * typically GC_BBA_NET_MAX_JOINERS = 7). Refused: a new joiner when the table
+ * is full or its address holds GC_BBA_NET_SEATS_PER_ADDRESS seats, a second
+ * MAC from one (ip, port), and a MAC whose seat is still in use at another
+ * (ip, port). Returns 1 if learned/refreshed, 0 if invalid or refused. */
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
 /* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
- * this was a newly learned slot or changed (ip, port) endpoint. */
+ * this is a newly taken seat (at an endpoint nothing was sent to yet). */
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                            uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
                            int* out_endpoint_changed);

@@ -432,11 +432,20 @@ void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], ui
     table->entries[slot].last_seen_ms = 0u;
 }
 
+/* Whether this joiner still holds its seat (the once-a-second expiry may not
+ * have cleared a silent one yet). */
+static int bbanet_seat_live(const struct gc_bbanet_peer* peer, uint32_t now_ms) {
+    return peer->valid != 0u && peer->helloed != 0u &&
+           (uint32_t)(now_ms - peer->last_seen_ms) < GC_BBA_NET_PEER_TIMEOUT_MS;
+}
+
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                            uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
                            int* out_endpoint_changed) {
     uint32_t i;
     uint32_t limit;
+    uint32_t same_address = 0u;
+    int slot = -1;
     if (out_slot != 0) {
         *out_slot = -1;
     }
@@ -454,42 +463,61 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
         bbanet_renumber(table);
     }
     for (i = 0u; i < limit; ++i) {
-        if (table->entries[i].valid != 0u && bbanet_bytes_eq(table->entries[i].mac, src_mac, 6u)) {
-            const int changed = table->entries[i].ip != src_ip || table->entries[i].port != src_port;
-            table->entries[i].ip = src_ip;
-            table->entries[i].port = src_port;
-            table->entries[i].helloed = 1u;
-            table->entries[i].seq = table->next_seq++;
-            table->entries[i].last_seen_ms = now_ms;
+        struct gc_bbanet_peer* peer = &table->entries[i];
+        if (peer->valid == 0u || !bbanet_bytes_eq(peer->mac, src_mac, 6u)) {
+            continue;
+        }
+        if (peer->ip == src_ip && peer->port == src_port) {
+            peer->helloed = 1u;
+            peer->seq = table->next_seq++;
+            peer->last_seen_ms = now_ms;
             if (out_slot != 0) {
                 *out_slot = (int)i;
             }
-            if (out_endpoint_changed != 0) {
-                *out_endpoint_changed = changed;
-            }
             return 1;
         }
+        /* A seat belongs to the address that took it for as long as anything
+         * comes from there. A joiner whose router gave it another port gets
+         * back in once the old seat has been silent for the peer timeout. */
+        if (bbanet_seat_live(peer, now_ms)) {
+            return 0;
+        }
+        bbanet_clear_peer(peer);
     }
     for (i = 0u; i < limit; ++i) {
-        if (table->entries[i].valid == 0u) {
-            bbanet_copy(table->entries[i].mac, src_mac, 6u);
-            table->entries[i].valid = 1u;
-            table->entries[i].helloed = 1u;
-            table->entries[i].ip = src_ip;
-            table->entries[i].port = src_port;
-            table->entries[i].pad = 0u;
-            table->entries[i].seq = table->next_seq++;
-            table->entries[i].last_seen_ms = now_ms;
-            if (out_slot != 0) {
-                *out_slot = (int)i;
+        const struct gc_bbanet_peer* peer = &table->entries[i];
+        if (peer->valid == 0u) {
+            if (slot < 0) {
+                slot = (int)i;
             }
-            if (out_endpoint_changed != 0) {
-                *out_endpoint_changed = 1;
+            continue;
+        }
+        if (peer->ip == src_ip) {
+            /* One console has one adapter: a socket never holds two seats. */
+            if (peer->port == src_port) {
+                return 0;
             }
-            return 1;
+            same_address++;
         }
     }
-    return 0;
+    if (slot < 0 || same_address >= GC_BBA_NET_SEATS_PER_ADDRESS) {
+        return 0;
+    }
+    bbanet_copy(table->entries[slot].mac, src_mac, 6u);
+    table->entries[slot].valid = 1u;
+    table->entries[slot].helloed = 1u;
+    table->entries[slot].ip = src_ip;
+    table->entries[slot].port = src_port;
+    table->entries[slot].pad = 0u;
+    table->entries[slot].seq = table->next_seq++;
+    table->entries[slot].last_seen_ms = now_ms;
+    if (out_slot != 0) {
+        *out_slot = slot;
+    }
+    if (out_endpoint_changed != 0) {
+        *out_endpoint_changed = 1;
+    }
+    return 1;
 }
 
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,

@@ -636,9 +636,58 @@ void TestHelloTimingAndHostSuppression() {
     EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 1100u, 7u, &slot, &changed), 1);
     EXPECT_EQ(slot, 0);
     EXPECT_EQ(changed, 0);
-    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5001u, 2100u, 7u, &slot, &changed), 1);
+}
+
+// A seat stays with the address that took it until that address has been
+// silent for the whole peer timeout.
+void TestSeatStaysWithItsAddress() {
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    const std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    int slot = -1;
+    int changed = 0;
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5000u, 100u, 7u, &slot, &changed), 1);
+    // Another address, and another port of the same address.
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 200u, 7u, &slot, &changed), 0);
+    EXPECT_EQ(slot, -1);
+    EXPECT_EQ(changed, 0);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000001u, 5001u, 200u, 7u, &slot, &changed), 0);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000001u, 5000u, 300u), 0);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000002u, 5000u, 300u), -1);
+    // A refused hello does not keep the seat alive, nor does it end it early.
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000002u, 5000u, 300u + GC_BBA_NET_PEER_TIMEOUT_MS - 1u, 7u), 0);
+    // Silent for the timeout: the joiner is let in from its new address, and
+    // the host has sent nothing there yet.
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, mac, 0x0A000002u, 5000u, 300u + GC_BBA_NET_PEER_TIMEOUT_MS, 7u, &slot,
+                                     &changed),
+              1);
     EXPECT_EQ(slot, 0);
     EXPECT_EQ(changed, 1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000001u, 5000u, 10400u), -1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000002u, 5000u, 10400u), 0);
+}
+
+// One address never holds every seat, and one socket never holds two.
+void TestSeatsPerAddress() {
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000001u, 5000u, 100u, 7u), 1);
+    mac[5] = 0x11;
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000001u, 5000u, 100u, 7u), 0);
+    unsigned seated = 1;
+    for (unsigned i = 1; i < 20; ++i) {
+        mac[5] = static_cast<std::uint8_t>(0x10 + i);
+        seated += static_cast<unsigned>(
+            gc_bbanet_hub_learn(&table, mac, 0x0A000001u, static_cast<std::uint16_t>(5000 + i), 100u, 7u));
+    }
+    EXPECT_EQ(seated, GC_BBA_NET_SEATS_PER_ADDRESS);
+    // Friends elsewhere still get in.
+    mac[5] = 0x80;
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000002u, 5000u, 200u, 7u), 1);
+    // A seated console's own hellos still count at the limit.
+    mac[5] = 0x11;
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac, 0x0A000001u, 5001u, 300u, 7u), 1);
 }
 
 void TestLocalArpAndOwnMac() {
@@ -783,6 +832,8 @@ int main() {
     TestBundleEncodeDecodeAndHostileInputs();
     TestTxQueueAndFlushTriggers();
     TestHelloTimingAndHostSuppression();
+    TestSeatStaysWithItsAddress();
+    TestSeatsPerAddress();
     TestLocalArpAndOwnMac();
     TestAdaptivePollBackoffAndHubSlots();
     if (g_failures != 0) {
