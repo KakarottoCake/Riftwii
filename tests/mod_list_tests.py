@@ -121,31 +121,72 @@ class CappedTests(unittest.TestCase):
 
 
 class SevenZipTests(unittest.TestCase):
-    def read(self, name):
-        """What other_names_and_xml gives for an archive holding `name`, and
-        the commands it ran (7z itself is not needed)."""
-        commands = []
+    """How 7z is called, with a stand-in for the calls: 7z is not needed."""
+    NEW = b"Usage: 7z <command>\n  -so : write to stdout\n  -spd : disable wildcard matching for file names\n"
+    OLD = b"Usage: 7z <command>\n  -so : write to stdout\n  -ssc[-] : set sensitive case mode\n"
+
+    def setUp(self):
+        mod_list.takes_exact_names.cache_clear()
+        self.addCleanup(mod_list.takes_exact_names.cache_clear)
+        self.commands = []
+        self.usage = self.NEW
+        self.name = "Pack/riivolution/a.xml"
 
         def run(args, limit):
-            commands.append(args)
-            return f"Path = {name}\n".encode() if args[1] == "l" else b'<id game="RMG"/>'
-        with mock.patch.object(mod_list, "seven_zip", lambda: "7z"), \
-                mock.patch.object(mod_list, "run_capped", run):
-            return mod_list.other_names_and_xml(b"archive", "7z"), commands
+            self.commands.append(args)
+            if len(args) == 1:
+                if isinstance(self.usage, Exception):
+                    raise self.usage
+                return self.usage
+            return f"Path = {self.name}\n".encode() if args[1] == "l" else b'<id game="RMG"/>'
+        for patch in (mock.patch.object(mod_list, "seven_zip", lambda: "7z"),
+                      mock.patch.object(mod_list, "run_capped", run)):
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_an_entry_name_is_only_a_name(self):
-        name = "-pack*/riivolution/a.xml"
-        (names, xmls), commands = self.read(name)
-        self.assertEqual(names, [name])
-        self.assertEqual(list(xmls), [name])
-        extract = commands[1]
-        self.assertEqual(extract[-1], name)
-        self.assertEqual(extract[-3], "--")  # then the archive, then the name
-        self.assertIn("-spd", extract[:-3])
+    def read(self, name):
+        self.name = name
+        names, xmls = mod_list.other_names_and_xml(b"archive", "7z")
+        self.assertEqual((names, list(xmls)), ([name], [name]))
+        command = self.commands[-1]
+        self.assertEqual(command[-1], name)
+        return command[:-2]  # without the archive's temporary path and the name
+
+    def test_a_7z_with_exact_names(self):
+        for name in ("Pack/riivolution/a.xml", "-pack/riivolution/a.xml", "Pack*/riivolution/a?.xml"):
+            self.assertEqual(self.read(name), ["7z", "e", "-so", "-spd", "--"])
+        self.assertIn("by exact names", mod_list.seven_zip_note())
+
+    def test_a_7z_without_exact_names(self):
+        self.usage = self.OLD
+        self.assertEqual(self.read("Pack/riivolution/a.xml"), ["7z", "e", "-so", "--"])
+        for name in ("Pack*/riivolution/a.xml", "Pack/riivolution/a?.xml", "-pack/riivolution/a.xml"):
+            with self.subTest(name=name), self.assertRaisesRegex(mod_list.Skip, "no -spd"):
+                self.read(name)
+        self.assertIn("has no -spd", mod_list.seven_zip_note())
+
+    def test_the_help_is_asked_for_once(self):
+        for _ in range(3):
+            self.read("Pack/riivolution/a.xml")
+        mod_list.seven_zip_note()
+        self.assertEqual(self.commands.count(["7z"]), 1)
+
+    def test_no_help_means_no_exact_names(self):
+        for usage in (None, b"", OSError("not a program")):
+            mod_list.takes_exact_names.cache_clear()
+            self.usage = usage
+            self.assertEqual(self.read("Pack/riivolution/a.xml"), ["7z", "e", "-so", "--"])
 
     def test_a_name_7z_would_read_as_a_list_is_left_out(self):
-        with self.assertRaises(mod_list.Skip):
-            self.read("@pack/riivolution/a.xml")
+        for usage in (self.NEW, self.OLD):
+            mod_list.takes_exact_names.cache_clear()
+            self.usage = usage
+            with self.assertRaisesRegex(mod_list.Skip, "starts with @"):
+                self.read("@pack/riivolution/a.xml")
+
+    def test_the_log_says_when_there_is_no_7z(self):
+        with mock.patch.object(mod_list, "seven_zip", lambda: None):
+            self.assertIn("left out", mod_list.seven_zip_note())
 
 
 class XmlTests(unittest.TestCase):

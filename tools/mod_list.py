@@ -27,6 +27,7 @@ follow src/net/applist.cpp (the Wii's parser, which reads mods.json too);
 --check-tool runs that parser over the list, as app_list.py does.
 """
 import argparse
+import functools
 import hashlib
 import html
 import io
@@ -231,6 +232,42 @@ def run_capped(args, limit):
     return bytes(out) if child.returncode == 0 else None
 
 
+@functools.lru_cache(maxsize=None)
+def takes_exact_names(tool):
+    """Whether this 7z has -spd, which makes * and ? plain characters of a
+    name. Asked once a run, from the help 7z prints when run alone. An older
+    7z would refuse the unknown option, and with it every archive."""
+    try:
+        usage = run_capped([tool], MAX_LISTING)
+    except OSError:
+        return False
+    return usage is not None and re.search(rb"(?<!\S)-spd\b", usage) is not None
+
+
+def seven_zip_note():
+    """The log's line on how this run reads 7z and rar files."""
+    tool = seven_zip()
+    if not tool:
+        return "no 7z command: 7z and rar files are left out"
+    if takes_exact_names(tool):
+        return f"7z and rar files are read with {tool}, by exact names (-spd)"
+    return f"7z and rar files are read with {tool}, which has no -spd: XML names with * or ?, or starting with -, are left out"
+
+
+def extract_command(tool, path, name):
+    """The command that writes one entry of an archive to its output. Raises
+    Skip for a name this 7z could take for something other than a name."""
+    # "@name" is a file holding a list of names; "--" stops that only in
+    # newer versions.
+    if name.startswith("@"):
+        raise Skip(f"its XML {name} is in a folder whose name starts with @")
+    if takes_exact_names(tool):
+        return [tool, "e", "-so", "-spd", "--", path, name]
+    if name.startswith("-") or "*" in name or "?" in name:
+        raise Skip(f"its XML {name} has a name this 7z can't be given exactly (it has no -spd)")
+    return [tool, "e", "-so", "--", path, name]
+
+
 def checked_program(name_in_riivolution):
     """The pack's XML as the list names it ("riivolution/<name>"), refused
     when it is longer than the Wii's field holds (it would skip the mod)."""
@@ -275,13 +312,7 @@ def other_names_and_xml(data, ext):
         text = listing.decode("utf-8", "replace")
         names = [line[7:].replace("\\", "/") for line in text.splitlines() if line.startswith("Path = ")]
         wanted = [name for name in names if RIIVOLUTION_XML.search(name)]
-        # 7z reads "@name" as a file holding a list of names; "--" stops
-        # that only in newer versions.
-        if any(name.startswith("@") for name in wanted):
-            raise Skip("an XML in a folder whose name starts with @")
-        # -spd: * and ? are part of a name. After "--" a name starting with
-        # "-" is a name too, not an option.
-        xmls = read_pack_xmls(wanted, lambda name: run_capped([tool, "e", "-so", "-spd", "--", path, name], MAX_XML))
+        xmls = read_pack_xmls(wanted, lambda name: run_capped(extract_command(tool, path, name), MAX_XML))
         return names, xmls
 
 
@@ -793,6 +824,7 @@ def build(args):
         log_lines.append(line)
         print(line, flush=True)
 
+    log(seven_zip_note())
     web = Web(args.cache)
     builder = Builder(web, args.cache, log)
     games, searched = builder.riivolution_search()
