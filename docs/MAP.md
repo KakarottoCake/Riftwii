@@ -568,7 +568,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comments and attached pictures; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comments and attached pictures; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change; `riifs_server_tests.py` checks the test server's length limits (`tools/dolphin/riifs_server.py`). `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
