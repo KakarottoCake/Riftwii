@@ -33,6 +33,8 @@ const rwp_host& riftwii::plugin::host() { return services; }
 static std::deque<Bytes> inbox[lobby::max_room_links + 1];
 static void quiet_log(const char*, ...) {}
 
+static unsigned keys_made;
+
 static void prepare_room(lobby::Session* consoles, unsigned count) {
     using namespace riftwii::lobby;
     for (auto& queue : inbox) queue.clear();
@@ -68,6 +70,7 @@ static void prepare_room(lobby::Session* consoles, unsigned count) {
         auto* console = &consoles[index];
         console->crypto = {[](uint8_t* secret, uint8_t* public_key) {
             static uint8_t seed = 1;
+            ++keys_made;
             std::memset(secret, seed++, 32);
             NetPublic(secret, public_key);
         }, NetDerive, net_seal, net_open, nullptr};
@@ -90,6 +93,7 @@ static void prepare_room(lobby::Session* consoles, unsigned count) {
     server.room.roster = server.identity;
     server.room.roster.session.set(42);
     server.room.roster.type = Type::Roster;
+    server.crypto.generate(server.secret, server.next_key);
 }
 
 static void paired_room() {
@@ -121,6 +125,75 @@ static void paired_room() {
     server.pump(1621);
     client.pump(1621);
     assert(client.page == Page::Ready);
+}
+
+// A key pair costs the host an SD write, so one is made only for a guest that
+// got in: whatever else says Hello leaves nothing behind.
+static void only_guests_leave_a_trace() {
+    using namespace riftwii::lobby;
+    Session consoles[2];
+    prepare_room(consoles, 2);
+    auto& server = consoles[0];
+    auto& client = consoles[1];
+    Packet hello = client.identity;
+    NetPublic(client.secret, hello.public_key);
+    const auto offer = [&](const Packet& packet) {
+        inbox[1].clear();
+        keys_made = 0;
+        client.send(packet, Type::Hello, {0x0a000001, server.port});
+        server.pump(1000);
+    };
+    const Bytes key(server.next_key, server.next_key + 32);
+    Packet other = hello;
+    other.mods.set(5);
+    offer(other);
+    assert(server.room.roster.count == 1 && !keys_made && inbox[1].size() == 1);
+    // One whose key gives no shared secret.
+    other = hello;
+    std::memset(other.public_key, 0, sizeof(other.public_key));
+    offer(other);
+    assert(server.room.roster.count == 1 && !keys_made && inbox[1].empty());
+    assert(!server.channels[0].endpoint.ip);
+    assert(!std::memcmp(server.next_key, key.data(), 32));
+    // The next guest gets that key, and the one after it another.
+    client.connect({0x0a000001, server.port}, 1000);
+    keys_made = 0;
+    client.pump(1000);
+    server.pump(1000);
+    client.pump(1000);
+    assert(client.page == Page::Room && keys_made == 1);
+    assert(!std::memcmp(server.channels[0].welcome.public_key, key.data(), 32));
+    assert(std::memcmp(server.next_key, key.data(), 32));
+}
+
+// A console's token in the room comes from its random keys, not the clock.
+static void random_tokens() {
+    using namespace riftwii::lobby;
+    Session consoles[1];
+    prepare_room(consoles, 1);
+    services.net_ready = [](char*, uint32_t) -> int32_t { return 1; };
+    services.net_local_ip = []() -> uint32_t { return 0x0a000001; };
+    services.background_start = [](void (*job)(void*), void* arg) -> int32_t {
+        // The network check runs at once; the router is asked for nothing.
+        auto* session = static_cast<Session*>(arg);
+        if (session->mapping) return -1;
+        job(arg);
+        return 0;
+    };
+    services.udp_open = [](uint16_t) -> int32_t { return 0; };
+    services.remove_path = [](const char*) -> int32_t { return 0; };
+    uint32_t last = 0;
+    for (unsigned round = 0; round < 6; ++round) {
+        const bool create = round & 1;
+        assert(consoles[0].open(create, false));
+        const auto& key = consoles[0].next_key;
+        const uint32_t token = consoles[0].identity.members[0].token.get();
+        const uint32_t start = static_cast<uint32_t>(key[0]) << 24 | key[1] << 16 | key[2] << 8 | key[3];
+        assert(token == (start | 1u) && token != last);
+        assert(!create || consoles[0].room.roster.session.get() == token);
+        last = token;
+        consoles[0].leave(false);
+    }
 }
 
 static void full_wii_room() {
@@ -839,6 +912,8 @@ int main() {
     agreement();
     setup_packets();
     paired_room();
+    only_guests_leave_a_trace();
+    random_tokens();
     full_wii_room();
     internet::room_by_code(false);
     internet::room_by_code(true);
