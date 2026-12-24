@@ -2936,20 +2936,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                      std::uint32_t* error_code) {
 #if !GC_NETPLAY
     if (extras.netplay_role != 0) {
-        error = "Netplay needs RiftWii's gcnet add-on.";
+        error = "RiftPlay needs RiftWii's gcnet add-on.";
         return false;
     }
 #else
     if (image.real_card || image.real_card_b || image.real_card_b_as_a || image.external_card != nullptr) {
-        error = "Netplay needs an emulated card.";
+        error = "RiftPlay needs an emulated card.";
         return false;
     }
     if (image.exec || image.tgc_offset != 0) {
-        error = "Netplay does not support multi-program or bonus-disc launches.";
+        error = "RiftPlay does not support multi-program or bonus-disc launches.";
         return false;
     }
     if (extras.bba_active) {
-        error = "LAN play cannot be used with netplay.";
+        error = "LAN play cannot be used with RiftPlay.";
         return false;
     }
 #endif
@@ -3714,7 +3714,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #if GC_NETPLAY
     const auto play_addr = extras.netplay_role ? mem2_take(sizeof(gc_netplay)) : 0;
     if (extras.netplay_role && (!play_addr || !bba_net_addr || !session || card_runs.empty())) {
-        error = "Netplay could not set up the card or network.";
+        error = "RiftPlay could not set up the card or network.";
         return false;
     }
 #endif
@@ -4179,7 +4179,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             std::string why;
             if (!reserved || !resolve_sd_file(report_path, layout, why) || layout.fragments.empty() ||
                 layout.fragments.front().sector_count < 8) {
-                error = "Could not reserve the netplay report on SD.";
+                error = "Could not reserve the RiftPlay report on SD.";
                 return false;
             }
             play->sector = layout.fragments.front().sector;
@@ -4652,7 +4652,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             std::uint32_t disable_irq = 0, restore_irq = 0;
             if (!pad_read || !h.hook_net_frame ||
                 !hook_net_sdk(code, *play, blob_addr, h, disable_irq, restore_irq, net_text_end, net_sdk_anchors)) {
-                error = "No verified netplay frame hook for this disc.";
+                error = "No verified RiftPlay frame hook for this disc.";
                 return false;
             }
             std::uint32_t callback_setter = 0;
@@ -5550,7 +5550,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const bool main_card_hooked = ctx->card != 0;
 #if GC_NETPLAY
     if (play_addr && !main_card_hooked) {
-        error = "GameCube netplay could not connect the shared memory card to this game.";
+        error = "GameCube RiftPlay could not connect the shared memory card to this game.";
         return false;
     }
 #endif

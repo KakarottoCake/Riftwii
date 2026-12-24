@@ -138,7 +138,7 @@ NetSaveWriter::NetSaveWriter() {
 bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t size, std::string& error) {
     const char* what = kind == NetSaveKind::Folder ? "The save's folder" : "The save's file";
     if (!net_save_path_ok(path)) {
-        error = named(what, path, "has a name netplay can't send");
+        error = named(what, path, "has a name RiftPlay can't send");
         return false;
     }
     const std::string_view last(last_, last_size_);
@@ -154,7 +154,7 @@ bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t siz
     const std::size_t entry = 2 + path.size() + (kind == NetSaveKind::File ? 4 + size : 0);
     if (size > kNetSaveMaxBytes || out_.size() + entry > kNetSaveMaxBytes) {
         error = "The save is larger than " + std::to_string(kNetSaveMaxBytes / (1024 * 1024)) +
-                " MB, more than netplay can send.";
+                " MB, more than RiftPlay can send.";
         return false;
     }
     // Room for the whole entry first, so a Wii short of memory gets a
@@ -235,7 +235,7 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         return false;
     }
     if (size > kNetSaveMaxBytes) {
-        error = "The host's save is larger than netplay can take.";
+        error = "The host's save is larger than RiftPlay can take.";
         return false;
     }
     const std::uint32_t count = get_word(bytes + 8);

@@ -1224,16 +1224,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     const bool playing = netplay_file == NetplayFileStatus::Usable;
     if (playing) {
         if (image.real_card || image.real_card_b || image.real_card_b_as_a || !image.external_card.empty()) {
-            error = "Netplay needs an emulated card.";
+            error = "RiftPlay needs an emulated card.";
             return false;
         }
         if (image.exec || image.tgc_offset != 0) {
-            error = "Netplay does not support multi-program or bonus-disc launches.";
+            error = "RiftPlay does not support multi-program or bonus-disc launches.";
             return false;
         }
         const auto role = read_bba_test_settings(netplay_path).role;
         if (role != GC_NET_HOST && role != GC_NET_GUEST) {
-            error = "Netplay needs a host or guest role.";
+            error = "RiftPlay needs a host or guest role.";
             return false;
         }
         const auto session = gc_session_card(image.id, card, role == GC_NET_GUEST);
@@ -1477,11 +1477,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     } bba_net_guard{request, bba_net_started, mapping};
     if (!bba_ok) return false;
     if (playing && (!request.netplay_role || request.bba_socket < 0 || request.bba_net_fd < 0)) {
-        error = "Netplay settings or network unavailable.";
+        error = "RiftPlay settings or network unavailable.";
         return false;
     }
     if (request.netplay_role != (playing ? (guest ? GC_NET_GUEST : GC_NET_HOST) : 0)) {
-        error = "Netplay settings changed during launch.";
+        error = "RiftPlay settings changed during launch.";
         return false;
     }
 

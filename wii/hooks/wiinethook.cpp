@@ -311,15 +311,15 @@ constexpr std::uint32_t kPolicyMask = RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD 
 static_assert((kPolicyLoadHolds & (RT_WNET_FLAG_CLOCK | RT_WNET_FLAG_DI_HOLD | kWiinetPolicySettings | kPolicyBeat |
                                    kPolicyMotionPlus)) == 0u,
               "every setup mark needs its own bit");
-constexpr char kPolicyMismatchError[] = "Wii netplay: the consoles set up the game differently, so it stopped. Try again.";
+constexpr char kPolicyMismatchError[] = "RiftPlay: the consoles set up the game differently, so it stopped. Try again.";
 constexpr char kPolicySettingsError[] =
-    "Wii netplay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
+    "RiftPlay: a console's game couldn't be set to the host's language or TV shape, so it stopped. Set that Wii's "
     "language and TV shape (Wii Settings) to the host's, then try again.";
 // The error for a refusal: the settings one when they're all that differs.
 const char* policy_mismatch_error(std::uint8_t local, std::uint8_t other) {
     return ((local ^ other) & kPolicyMask) == kWiinetPolicySettings ? kPolicySettingsError : kPolicyMismatchError;
 }
-constexpr char kPolicyTimeoutError[] = "Wii netplay: timed out checking the consoles' setup.";
+constexpr char kPolicyTimeoutError[] = "RiftPlay: timed out checking the consoles' setup.";
 
 void encode_policy(std::uint8_t role, std::uint8_t phase, std::uint8_t policy, std::uint32_t stream_print,
                    std::uint8_t out[24]) {
@@ -537,7 +537,7 @@ bool run_watch_handshake(s32 sock, s32 net_fd, const WiinetConfig& cfg, const Ne
     }
 
     if (!handshaked || total_players < 1 || total_players > WNET_MAX_SEATS) {
-        error = handshaked ? "Wii netplay: host sent invalid player count" : "Wii netplay: timed out waiting for host";
+        error = handshaked ? "RiftPlay: host sent invalid player count" : "RiftPlay: timed out waiting for host";
         return false;
     }
 
@@ -588,14 +588,14 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         wiinet_services->logf_fn("Wii netplay: the network did not come back for the game (%s); trying once more.\n", net_err.c_str());
         net_err.clear();
         if (!wiinet_services->NetStart_fn(net_err, true)) {
-            error = "Wii netplay: could not start network: " + net_err;
+            error = "RiftPlay: could not start network: " + net_err;
             return false;
         }
     }
 
     const s32 sock = wiinet_services->net_socket_fn(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock < 0) {
-        error = "Wii netplay: net_socket failed (" + std::to_string(sock) + ")";
+        error = "RiftPlay: net_socket failed (" + std::to_string(sock) + ")";
         return false;
     }
     // The session owns both handles from here on: the DOL's side closes them
@@ -607,19 +607,19 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     local_addr.sin_port = htons(cfg.local_port);
     local_addr.sin_addr.s_addr = INADDR_ANY;
     if (wiinet_services->net_bind_fn(sock, reinterpret_cast<sockaddr*>(&local_addr), sizeof(local_addr)) < 0) {
-        error = "Wii netplay: could not bind UDP port " + std::to_string(cfg.local_port);
+        error = "RiftPlay: could not bind UDP port " + std::to_string(cfg.local_port);
         return false;
     }
 
     const s32 flags = wiinet_services->net_fcntl_fn(sock, F_GETFL, 0);
     if (flags < 0 || wiinet_services->net_fcntl_fn(sock, F_SETFL, flags | kIosNonBlock) < 0) {
-        error = "Wii netplay: could not make UDP socket nonblocking";
+        error = "RiftPlay: could not make UDP socket nonblocking";
         return false;
     }
 
     const s32 net_fd = riftwii::plugin::host().ios_open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
-        error = "Wii netplay: /dev/net/ip/top did not open (" + std::to_string(net_fd) + ")";
+        error = "RiftPlay: /dev/net/ip/top did not open (" + std::to_string(net_fd) + ")";
         return false;
     }
     out.net_fd = net_fd;
@@ -758,7 +758,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                     const unsigned first = start ? start : cfg.local_count;
                     if (!rp.local_count || first < cfg.local_count || first + rp.local_count > WNET_MAX_SEATS ||
                         (expected_total && rp.total_players && expected_total != rp.total_players)) {
-                        error = "Wii netplay: player counts do not match between consoles";
+                        error = "RiftPlay: player counts do not match between consoles";
                         return false;
                     }
                     // The guest answers only after its own check passed; this
@@ -786,7 +786,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                     (rp.phase == 3 && (rp.total_players < local_start + cfg.local_count ||
                                      rp.total_players > WNET_MAX_SEATS ||
                                      (cfg.total_players && cfg.total_players != rp.total_players)))) {
-                    error = "Wii netplay: player counts do not match between consoles";
+                    error = "RiftPlay: player counts do not match between consoles";
                     return false;
                 }
                 // Answer only after the host's list matched this one.
@@ -837,7 +837,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             }
             if (total_players > WNET_MAX_SEATS || occupied != (1u << total_players) - 1u ||
                 (expected_total && expected_total != total_players)) {
-                error = "Wii netplay: player counts do not match between consoles";
+                error = "RiftPlay: player counts do not match between consoles";
                 return false;
             }
             agreed_delay = wiinet_sampled_delay(cfg, samples);
@@ -892,9 +892,9 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     }
 
     if (!handshaked) {
-        error = g_other_setup_version ? "Wii netplay: the other console has another version of RiftWii. Put the same "
+        error = g_other_setup_version ? "RiftPlay: the other console has another version of RiftWii. Put the same "
                                         "version on every console, then try again."
-                                      : "Wii netplay: timed out waiting for peer";
+                                      : "RiftPlay: timed out waiting for peer";
         return false;
     }
 
@@ -1090,7 +1090,7 @@ bool send_wiinet_save(WiinetSession& session, const std::vector<std::uint8_t>& b
         }
         const NetSaveHostRun::State state = run.step(now_tb, peers);
         if (state == NetSaveHostRun::State::Failed) {
-            error = "Netplay: the other console stopped answering while it was getting your save.";
+            error = "RiftPlay: the other console stopped answering while it was getting your save.";
             return false;
         }
         if (state == NetSaveHostRun::State::Done) break;
@@ -1146,7 +1146,7 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
             }
             const NetSaveReceiver::Step step = run.take(message, now_tb, error);
             if (step == NetSaveReceiver::Step::Failed) {
-                error = "Netplay: " + error;
+                error = "RiftPlay: " + error;
                 return false;
             }
             if (step == NetSaveReceiver::Step::Offered) {
@@ -1178,7 +1178,7 @@ bool receive_wiinet_save(WiinetSession& session, std::vector<std::uint8_t>&& cop
         std::string why;
         const NetSaveGuestRun::State state = run.check(now_tb, why);
         if (state == NetSaveGuestRun::State::Failed) {
-            error = "Netplay: " + why;
+            error = "RiftPlay: " + why;
             return false;
         }
         if (state == NetSaveGuestRun::State::Done) {
@@ -1498,7 +1498,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (h.magic != RT_WNET_MAGIC ||
         h.version != RT_WNET_VERSION || h.size > blob_bytes ||
         h.context_offset != 0 || h.size < sizeof(rt_wnet_header)) {
-        why = "the embedded Wii netplay blob is damaged";
+        why = "the embedded RiftPlay blob is damaged";
         return false;
     }
 
@@ -1519,11 +1519,11 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         return false;
     }
     if (kpad.status_bytes < WNET_KPAD_EX_END) {
-        why = "the game's KPAD status is shorter than the 132 bytes netplay fills";
+        why = "the game's KPAD status is shorter than the 132 bytes RiftPlay fills";
         return false;
     }
     if (kpad.status_bytes > WNET_KPAD_SAMPLE_BYTES) {
-        why = "the game's KPAD status is longer than the 256 bytes netplay can read it into";
+        why = "the game's KPAD status is longer than the 256 bytes RiftPlay can read it into";
         return false;
     }
 
@@ -1748,7 +1748,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         out.state_base = state.base;
         out.new_arena2_hi = state.new_arena2_hi;
         if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
-            why = "not enough MEM1/MEM2 room for the Wii netplay blob";
+            why = "not enough MEM1/MEM2 room for the RiftPlay blob";
             return false;
         }
     }
@@ -1756,7 +1756,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     for (const MemoryPatch& p : patches) {
         if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
             (out.veneer != 0 && overlaps(p, out.veneer, kWiinetVeneerCount * 16u))) {
-            why = "a memory patch overlaps the Wii netplay blob";
+            why = "a memory patch overlaps the RiftPlay blob";
             return false;
         }
     }

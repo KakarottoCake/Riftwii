@@ -125,7 +125,7 @@ void Screen::hub() {
         const int start = left + column + 16;
         const int wide = width - column - 16;
         draw(RWP_DRAW_CARD, start, 135, wide, 254);
-        text(start + 14, 159, wide - 28, tr("Netplay"), 24, RWP_COLOR_ACCENT);
+        text(start + 14, 159, wide - 28, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
         text(start + 20, 209, wide - 40, tr("Play a game with other Wiis on your network."), 18, RWP_COLOR_INK, 3);
         text(start + 20, 293, wide - 40, tr("Use the same game and revision as the host."), 17, RWP_COLOR_INK_SOFT, 4);
     }
@@ -336,7 +336,7 @@ void Screen::note_card() {
     focus = 0;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
     draw(RWP_DRAW_CARD, 79, 140, 482, 200);
-    text(95, 156, 450, tr("Netplay"), 24, RWP_COLOR_ACCENT);
+    text(95, 156, 450, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
     text(95, 194, 450, note, 17, RWP_COLOR_INK, 4);
     button(CloseNote, 245, 288, 150, 40, tr("OK"), true);
 }
@@ -356,7 +356,7 @@ void Screen::port_guide() {
     draw(RWP_DRAW_CARD, x, 84, wide, 318);
     text(x + 16, 96, wide - 32, tr("Play over the internet"), 24, RWP_COLOR_ACCENT);
     const char* why = session.rechecked ? tr("The router still didn't open the port.")
-                                        : tr("Your router didn't open the port for netplay by itself.");
+                                        : tr("Your router didn't open the port for RiftPlay by itself.");
     text(x + 18, 132, wide - 36, why, 16, RWP_COLOR_INK, 2);
     text(x + 18, 160, wide - 36, tr("In your router's settings, forward this port to this Wii:"), 16,
          RWP_COLOR_INK, 2);
@@ -383,7 +383,7 @@ void Screen::frame(uint32_t now) {
     draw(RWP_DRAW_SKIN, view.left, 410, view.width, 70).arg = RWP_SKIN_FOOTER;
     const Page page = session.page;
     const bool in_room = page == Page::Room || page == Page::Starting || page == Page::Ready;
-    const char* heading = in_room ? tr("Netplay room") : tr("Netplay");
+    const char* heading = in_room ? tr("RiftPlay room") : tr("RiftPlay");
     if (page == Page::Join) heading = session.identity.members[0].seats ? tr("Join a room") : tr("Watch");
     text(left, 27, width, heading, 28, RWP_COLOR_ON_BAND);
     if (page != Page::Ready && (page != Page::Starting || session.stuck(now))) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
@@ -517,7 +517,7 @@ bool Screen::loop() {
             session.leave(false);
             guide = false;
             focus = 0;
-            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+            host().ask_choice(tr("RiftPlay"), why, tr("OK"), nullptr);
         }
         if (session.notice) {
             note = session.notice;

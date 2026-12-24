@@ -5732,11 +5732,11 @@ void write_play_log(const DiscProbe& probe, const std::array<std::string, 10>& b
 // match: a message, or null when the save can be shared.
 static const char* netplay_save_refusal(FileDeviceOffReason file_device_off) {
     if (g_extras.code_build_in_image)
-        return "Netplay can't share the host's save with a code build inside a disc image.";
+        return "RiftPlay can't share the host's save with a code build inside a disc image.";
     if (file_device_off == FileDeviceOffReason::PackExecutable)
-        return "This pack's program can't be given the host's save, so netplay can't start it.";
+        return "This pack's program can't be given the host's save, so RiftPlay can't start it.";
     if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks))
-        return "The game checks its own code (MetaFortress), so netplay can't share the host's save.";
+        return "The game checks its own code (MetaFortress), so RiftPlay can't share the host's save.";
     return nullptr;
 }
 
@@ -5760,17 +5760,17 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
         struct stat note;
         errno = 0;
         if (stat(ask.c_str(), &note) == 0) {
-            error = "Netplay save: the save from your last netplay game of this is still waiting. "
+            error = "RiftPlay save: the save from your last RiftPlay game of this is still waiting. "
                     "Start RiftWii again to keep or delete it.";
             return false;
         }
         if (errno != ENOENT && errno != ENOTDIR) {
-            error = "Netplay save: the SD card couldn't be read (" + ask + ").";
+            error = "RiftPlay save: the SD card couldn't be read (" + ask + ").";
             return false;
         }
     }
     if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
-        error = "Netplay save: " + why;
+        error = "RiftPlay save: " + why;
         return false;
     }
     if (!effective.savegame_dir.empty())
@@ -5796,7 +5796,7 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
         else {
             // Played on without it, the save would be replaced next time
             // without a question.
-            error = "Netplay save: " + ask + " couldn't be written to the SD card.";
+            error = "RiftPlay save: " + ask + " couldn't be written to the SD card.";
             return false;
         }
     }
@@ -5807,7 +5807,7 @@ static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effectiv
 static std::string netplay_folder_for(const DiscProbe& probe, std::string& error) {
     const std::string folder = NetplaySaveFolder(probe.header.game_id);
     if (!folder.empty() && probe.tmd.title_id != 0) return folder;
-    error = "Netplay can't make a save folder for this game.";
+    error = "RiftPlay can't make a save folder for this game.";
     return std::string();
 }
 
@@ -5819,7 +5819,7 @@ static bool use_shared_miis(const std::uint8_t* list, std::size_t size, std::str
     unsigned count = 0;
     std::string why;
     if (!WriteSharedMiis(list, size, count, why)) {
-        error = "Netplay: the host's Miis couldn't be used (" + why + ").";
+        error = "RiftPlay: the host's Miis couldn't be used (" + why + ").";
         return false;
     }
     g_netplay_miis = true;
@@ -5836,7 +5836,7 @@ static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8
     const std::vector<std::uint8_t> bundle =
         miis.empty() ? std::vector<std::uint8_t>{} : wiinet_shared_join(miis, save);
     if (bundle.empty()) {
-        error = "Netplay: there's no room in memory to send the save.";
+        error = "RiftPlay: there's no room in memory to send the save.";
         return false;
     }
     return send_wiinet_save(wiinet, bundle, note, error) && use_shared_miis(miis.data(), miis.size(), error);
@@ -5851,7 +5851,7 @@ static bool share_miis_only(WiinetSession& wiinet, bool host, std::string& error
     const std::uint8_t *miis = nullptr, *part_save = nullptr;
     std::size_t miis_size = 0, part_save_size = 0;
     if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
-        error = "Netplay: the host's Mii list was damaged.";
+        error = "RiftPlay: the host's Mii list was damaged.";
         return false;
     }
     return use_shared_miis(miis, miis_size, error);
@@ -5887,7 +5887,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     if (effective.savegame_dir.empty()) {
         const SaveOverride sd = resolve_save_override("separate", "", probe.header.game_id);
         if (sd.dir.empty() || probe.tmd.title_id == 0) {
-            error = "Netplay can't make a save folder for this game.";
+            error = "RiftPlay can't make a save folder for this game.";
             return false;
         }
         effective.savegame_dir = sd.dir;
@@ -5912,7 +5912,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     const SaveFolderState save_state =
         save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty);
     if (save_state.unread) {
-        error = "Netplay: the save folder " + data + " couldn't be read.";
+        error = "RiftPlay: the save folder " + data + " couldn't be read.";
         return false;
     }
     const bool copy_from_wii = save_state.clone;
@@ -5921,7 +5921,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     HostSaveNote note = HostSaveNote::SdSave;
     if (copy_from_wii) {
         if (!PackNandSave(probe.tmd.title_id, bundle, why)) {
-            error = "Netplay: your Wii save for this game couldn't be read (" + why + ").";
+            error = "RiftPlay: your Wii save for this game couldn't be read (" + why + ").";
             return false;
         }
         // The clone marker goes in first and comes out only once the copy is
@@ -5931,7 +5931,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         const std::string marker = data + "/riftwii.cln";
         if (save_state.marked && !set_aside_cut_copy(data, error)) return false;
         if (!make_directories(data + "/.")) {
-            error = "Netplay: the save folder " + data + " couldn't be made on the SD card.";
+            error = "RiftPlay: the save folder " + data + " couldn't be made on the SD card.";
             return false;
         }
         if (FILE* f = std::fopen(marker.c_str(), "wb")) {
@@ -5939,16 +5939,16 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         } else {
             // Empty and unmarked it would be taken for a save next time.
             if (!save_state.existed || save_state.marked) rmdir(data.c_str());
-            error = "Netplay: the save folder " + data + " couldn't be written to.";
+            error = "RiftPlay: the save folder " + data + " couldn't be written to.";
             return false;
         }
         FAT_setAttr(marker.c_str(), ATTR_HIDDEN | ATTR_ARCHIVE);
         if (!CopyNetSaveInto(bundle.data(), bundle.size(), data, why)) {
-            error = "Netplay: your Wii save couldn't be copied to the SD card (" + why + ").";
+            error = "RiftPlay: your Wii save couldn't be copied to the SD card (" + why + ").";
             return false;
         }
         if (unlink(marker.c_str()) != 0) {
-            error = "Netplay: the copy of your Wii save in " + data + " couldn't be marked as finished.";
+            error = "RiftPlay: the copy of your Wii save in " + data + " couldn't be marked as finished.";
             return false;
         }
         effective.savegame_clone = false;
@@ -5957,7 +5957,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         // files the Wii's save doesn't have, and the host plays on those too.
         bundle.clear();
         if (!PackSdSave(data, bundle, why)) {
-            error = "Netplay: your SD save for this game couldn't be read (" + why + ").";
+            error = "RiftPlay: your SD save for this game couldn't be read (" + why + ").";
             return false;
         }
         if (bundle.size() == kNetSaveHeaderBytes) {
@@ -5968,7 +5968,7 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
         }
     } else {
         if (!PackSdSave(data, bundle, why)) {
-            error = "Netplay: your SD save for this game couldn't be read (" + why + ").";
+            error = "RiftPlay: your SD save for this game couldn't be read (" + why + ").";
             return false;
         }
         logf("Netplay save: the game already has an SD save in %s; the host plays on it as it is\n", data.c_str());
@@ -6086,7 +6086,7 @@ static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effectiv
     const std::uint8_t *miis = nullptr, *part_save = nullptr;
     std::size_t miis_size = 0, part_save_size = 0;
     if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
-        error = "Netplay: the host's save was damaged.";
+        error = "RiftPlay: the host's save was damaged.";
         return false;
     }
     if (!use_shared_miis(miis, miis_size, error)) return false;

@@ -6229,9 +6229,9 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		return true;
 	}
 	const std::string game = FlatCappedChars(NetplaySaveGameName(state, id), 60);
-	const std::string title = tr("Keep your netplay save?");
+	const std::string title = tr("Keep your RiftPlay save?");
 	const int keepOrDelete = ShowPopupSafeFirst(title,
-		tr("You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
+		tr("You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
 		tr("Keep"), tr("Delete"));
 	if (keepOrDelete == 1) {
 		// The note first: a delete cut short must not offer to keep what's left.
@@ -6255,7 +6255,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	// first, so it is asked about and backed up like any other.
 	if (!riftwii::wii::move_flat_saves(sd.dir, target, moveError)) {
 		logf("Netplay save: %s\n", moveError.c_str());
-		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
 		return false;
 	}
 	if (PathThere(target) && !FolderHasEntries(target)) {
@@ -6267,11 +6267,11 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	bool replace = false;
 	if (PathThere(target)) {
 		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
-			tr("{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
+			tr("{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
 			tr("Don't replace"), tr("Replace")) != 1) {
 			logf("Netplay save: %s keeps its SD save; the netplay copy stays in %s until the next netplay game\n",
 				id.c_str(), folder.c_str());
-			ShowPopup(title, tr("Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game.", {game}), tr("OK"));
+			ShowPopup(title, tr("Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.", {game}), tr("OK"));
 			return true;
 		}
 		replace = true;
@@ -6283,7 +6283,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	std::string error;
 	if (backup.empty() || !MakeFolders(titleDir)) {
 		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
-		ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
 		return false;
 	}
 	if (riftwii::save_publish(data, target, backup, replace, ops, error)) {
@@ -6292,11 +6292,11 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		else
 			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
 		riftwii::wii::DeleteNetplaySave(folder);
-		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.", {game}), tr("OK"));
+		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.", {game}), tr("OK"));
 		return true;
 	}
 	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
-	ShowPopup(title, tr("The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."), tr("OK"));
+	ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
 	return false;
 }
 
@@ -13328,7 +13328,7 @@ static void MenuWiiSaves(FrontendState& state)
 	const auto note = [&](int row) -> std::string {
 		if (row == kGetRow) return tr("Download a save for this game. The current save is backed up first.");
 		if (canRestore && row == restoreRow)
-			return tr("Put this game's SD save back to an older one: the save a netplay save or a download replaced.");
+			return tr("Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.");
 		if (!ctgprFolder.empty())
 			return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {ctgprFolder});
 		if (kept) return tr("This pack keeps its own saves. Turn it off to choose here.");
@@ -18621,9 +18621,9 @@ struct NetplayElsewhereGame {
 };
 
 static const NetplayElsewhereGame kNetplayElsewhere[] = {
-	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftWii's netplay doesn't support Melee."},
-	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftWii's netplay doesn't support Mario Kart Wii."},
-	{"RSB", false, "To play Brawl online, use Brawl Online.", "RiftWii's netplay doesn't support Brawl."},
+	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftPlay doesn't support Melee."},
+	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftPlay doesn't support Mario Kart Wii."},
+	{"RSB", false, "To play Brawl online, use Brawl Online.", "RiftPlay doesn't support Brawl."},
 };
 
 static const NetplayElsewhereGame* NetplayElsewhere(const FrontendState& state)
@@ -18662,7 +18662,7 @@ static bool OpenNetplay(const FrontendState& state)
 	if (!riftwii::wii::NetplayPackList(state, packs, unreadable)) {
 		logf("Netplay: could not read the pack XML %s\n", unreadable.c_str());
 		HaltGui();
-		ShowPopup(tr("Netplay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
+		ShowPopup(tr("RiftPlay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
 		ResumeGui();
 		return false;
 	}
@@ -18672,7 +18672,7 @@ static bool OpenNetplay(const FrontendState& state)
 	wii::plugin::ShutdownAll("the netplay menu closed");
 	if (result != RWP_LAUNCH_DONE && !message.empty()) {
 		HaltGui();
-		ShowPopup(tr("Netplay"), message, tr("OK"));
+		ShowPopup(tr("RiftPlay"), message, tr("OK"));
 		ResumeGui();
 	}
 	const bool start = result == RWP_LAUNCH_DONE && request.start;
@@ -18785,7 +18785,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	add(GameTile::Play, tilesX, kTilesTop, playWidth, 84, play, playValue, &skin::iconPlay, false);
 	if (netplay)
 		add(GameTile::Netplay, tilesX + playWidth + 10, kTilesTop, modsX - tilesX - playWidth - 20, 84,
-			tr("Netplay"), "", nullptr, false);
+			tr("RiftPlay"), "", nullptr, false);
 	// "On" alone: the tile is narrow ("1 switched on" was cut to "1 switc..."),
 	// and Play beside it says how many.
 	add(GameTile::Mods, modsX, kTilesTop, page.right - modsX, 84, tr("Mods"),
@@ -20663,7 +20663,7 @@ static int MenuHome(FrontendState& state)
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
 			const NetplayElsewhereGame* elsewhere = tile == GameTile::Netplay ? NetplayElsewhere(state) : nullptr;
 			if (elsewhere) {
-				ShowPopup(tr("Netplay"), std::string(tr(elsewhere->popup)) + " " + tr(elsewhere->hint), tr("OK"));
+				ShowPopup(tr("RiftPlay"), std::string(tr(elsewhere->popup)) + " " + tr(elsewhere->hint), tr("OK"));
 			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
 				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
@@ -20904,7 +20904,7 @@ static int MenuHome(FrontendState& state)
 			} else if (!saveForStart()) {
 				// Not now stays on the page.
 			} else if (!RemoveNetplayFiles() && openRoom) {
-				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
+				ShowPopup(tr("RiftPlay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
 			} else if (openRoom && ![&]() {
 				// The room starts the game on every Wii at once, so a note
 				// before playing (an RVZ image, low memory) is read here, once,
@@ -20913,7 +20913,7 @@ static int MenuHome(FrontendState& state)
 				// same popup Play shows for a press of Play.
 				if (!LaunchNote(state).empty() && !state.warning_shown) {
 					state.warning_shown = true;
-					ShowPopup(tr("Netplay"), LaunchNote(state), tr("OK"));
+					ShowPopup(tr("RiftPlay"), LaunchNote(state), tr("OK"));
 				}
 				mainWindow->Remove(&w);
 				ResumeGui();

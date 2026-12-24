@@ -6330,8 +6330,8 @@ msgstr "Un codice stanza ha 8 lettere e numeri, come KART-42QX."
 msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
 msgstr "Impossibile collegarsi direttamente all'host. Prova a entrare con il suo indirizzo, mostrato nella sua stanza. Forse deve prima configurare il gioco via Internet."
 
-msgid "That code is for a LAN play room, not a netplay room."
-msgstr "Quel codice è di una stanza di gioco LAN, non di una stanza netplay."
+msgid "That code is for a LAN play room, not a RiftPlay room."
+msgstr "Quel codice è di una stanza di gioco LAN, non di una stanza RiftPlay."
 
 msgid "The meeting server could not open a room (error {1})."
 msgstr "Il server di incontro non è riuscito ad aprire una stanza (errore {1})."
@@ -6450,26 +6450,26 @@ msgstr "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Hom
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "La tua musica è sull'unità USB, che non viene cercata: metti Impostazioni > Unità > Giochi su un'unità USB su Cercali."
 
-msgid "Netplay"
-msgstr "Gioco in rete"
+msgid "RiftPlay"
+msgstr "RiftPlay"
 
 msgid "To play Melee online, use Melee Unlocked."
 msgstr "Per giocare a Melee online, usa Melee Unlocked."
 
-msgid "RiftWii's netplay doesn't support Melee."
-msgstr "Il netplay di RiftWii non supporta Melee."
+msgid "RiftPlay doesn't support Melee."
+msgstr "RiftPlay non supporta Melee."
 
 msgid "To play Mario Kart Wii online, use RiftWFC."
 msgstr "Per giocare a Mario Kart Wii online, usa RiftWFC."
 
-msgid "RiftWii's netplay doesn't support Mario Kart Wii."
-msgstr "Il netplay di RiftWii non supporta Mario Kart Wii."
+msgid "RiftPlay doesn't support Mario Kart Wii."
+msgstr "RiftPlay non supporta Mario Kart Wii."
 
 msgid "To play Brawl online, use Brawl Online."
 msgstr "Per giocare a Brawl online, usa Brawl Online."
 
-msgid "RiftWii's netplay doesn't support Brawl."
-msgstr "Il netplay di RiftWii non supporta Brawl."
+msgid "RiftPlay doesn't support Brawl."
+msgstr "RiftPlay non supporta Brawl."
 
 msgid "Type here"
 msgstr "Scrivi qui"
@@ -6546,11 +6546,11 @@ msgstr "Guarda la partita di un amico. I tuoi controller restano spenti."
 msgid "Looking for rooms..."
 msgstr "Ricerca stanze..."
 
-msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
-msgstr "Tutte le porte del gioco in rete (da 53790 a 53798) sono in uso. Chiudi l'altra stanza e riprova."
+msgid "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "Tutte le porte di RiftPlay (da 53790 a 53798) sono in uso. Chiudi l'altra stanza e riprova."
 
-msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
-msgstr "Il gioco in rete ha bisogno della rete. Attiva Impostazioni > Online > Download."
+msgid "RiftPlay needs the network. Turn on Settings > Online > Downloads."
+msgstr "RiftPlay ha bisogno della rete. Attiva Impostazioni > Online > Download."
 
 msgid "A player left, so the game did not start."
 msgstr "Un giocatore è uscito, quindi la partita non è iniziata."
@@ -6582,8 +6582,8 @@ msgstr "Esci dalla stanza"
 msgid "Leave the other controllers off."
 msgstr "Lascia spenti gli altri controller."
 
-msgid "Netplay room"
-msgstr "Stanza di gioco"
+msgid "RiftPlay room"
+msgstr "Stanza RiftPlay"
 
 msgid "Button delay"
 msgstr "Ritardo dei tasti"
@@ -6657,29 +6657,29 @@ msgstr "La TV dell'host è impostata su 16:9, quindi l'immagine sembrerà schiac
 msgid "The host's TV is set to 4:3, so the picture will look stretched on this TV"
 msgstr "La TV dell'host è impostata su 4:3, quindi l'immagine sembrerà allungata su questa TV"
 
-msgid "Keep your netplay save?"
-msgstr "Tenere il salvataggio del gioco in rete?"
+msgid "Keep your RiftPlay save?"
+msgstr "Tenere il salvataggio di RiftPlay?"
 
-msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
-msgstr "Hai giocato a {1} in rete, su una copia del salvataggio dell'host. Tenere quel salvataggio sulla SD come salvataggio di questo gioco, o eliminarlo?"
+msgid "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "Hai giocato a {1} con RiftPlay, su una copia del salvataggio dell'host. Tenere quel salvataggio sulla SD come salvataggio di questo gioco, o eliminarlo?"
 
 msgid "Replace this game's SD save?"
 msgstr "Sostituire il salvataggio SD di questo gioco?"
 
-msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
-msgstr "{1} ha già un salvataggio sulla SD. Sostituirlo con il salvataggio del gioco in rete? Quello vecchio resta come copia di sicurezza, e la pagina Salvataggi del gioco può ripristinarlo."
+msgid "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1} ha già un salvataggio sulla SD. Sostituirlo con il salvataggio di RiftPlay? Quello vecchio resta come copia di sicurezza, e la pagina Salvataggi del gioco può ripristinarlo."
 
 msgid "Don't replace"
 msgstr "Non sostituire"
 
-msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
-msgstr "Il tuo salvataggio SD di {1} resta com'è. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete."
+msgid "Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game."
+msgstr "Il tuo salvataggio SD di {1} resta com'è. Il salvataggio di RiftPlay resta sulla SD fino alla prossima partita con RiftPlay."
 
-msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
-msgstr "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii', e quando ospiti questo gioco in rete con i Salvataggi su 'Sulla Wii'. Una stanza con Salvataggi: Nuovi non lo usa."
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
+msgstr "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii', e quando ospiti questo gioco in RiftPlay con i Salvataggi su 'Sulla Wii'. Una stanza con Salvataggi: Nuovi non lo usa."
 
-msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
-msgstr "Impossibile tenere il salvataggio. Il salvataggio del gioco in rete resta sulla SD fino alla prossima partita in rete. Dettagli in session.log."
+msgid "The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."
+msgstr "Impossibile tenere il salvataggio. Il salvataggio di RiftPlay resta sulla SD fino alla prossima partita con RiftPlay. Dettagli in session.log."
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Premi A per riportare il salvataggio SD di questo gioco com'era allora. Il salvataggio attuale resta prima come copia di sicurezza."
@@ -6690,8 +6690,8 @@ msgstr "Il tuo salvataggio SD torna com'era il {1}. Quello attuale resta prima c
 msgid "The save could not be restored. See session.log for details."
 msgstr "Impossibile ripristinare il salvataggio. Dettagli in session.log."
 
-msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
-msgstr "Riporta il salvataggio SD di questo gioco a uno precedente: quello sostituito da un salvataggio in rete o da un download."
+msgid "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced."
+msgstr "Riporta il salvataggio SD di questo gioco a uno precedente: quello sostituito da un salvataggio di RiftPlay o da un download."
 
 msgid "This save has too many backups. Delete some old ones on a computer first."
 msgstr "Questo salvataggio ha troppe copie di sicurezza. Eliminane alcune vecchie su un computer prima."
@@ -6717,8 +6717,8 @@ msgstr "Giocare via Internet"
 msgid "The router still didn't open the port."
 msgstr "Il router non ha ancora aperto la porta."
 
-msgid "Your router didn't open the port for netplay by itself."
-msgstr "Il router non ha aperto da solo la porta per il gioco in rete."
+msgid "Your router didn't open the port for RiftPlay by itself."
+msgstr "Il router non ha aperto da solo la porta per RiftPlay."
 
 msgid "In your router's settings, forward this port to this Wii:"
 msgstr "Nelle impostazioni del router, inoltra questa porta a questa Wii:"
