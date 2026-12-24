@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/patch.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/logtext.hpp"
 #include "riftwii/mempatch.hpp"
 #include <pugixml.hpp>
 #include <algorithm>
@@ -432,9 +433,12 @@ struct Ctx {
     // <section>...): the parse fails at its end, as for one under <wiidisc>.
     bool stray_dlc = false;
 };
+// Most warnings quote the pack's own text, which may hold line breaks and
+// control bytes: each warning is one printable line.
 void Warn(Ctx& ctx, const std::string& message) {
     if (ctx.pkg.warnings.size() < kMaxWarnings) {
         ctx.pkg.warnings.push_back(message);
+        make_one_line(ctx.pkg.warnings.back());
     } else if (ctx.pkg.warnings.size() == kMaxWarnings) {
         ctx.pkg.warnings.push_back("further warnings suppressed");
     }
@@ -1363,9 +1367,7 @@ bool MendAttributes(const std::string& xml, std::string& out) {
     return out.size() <= kMaxXml;
 }
 
-}  // namespace
-
-bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
+bool ParsePackageText(const std::string& input, Package& output, std::string& error, const std::string& folder) {
     // Anything after the last '>' (NUL padding, a stray line) is not
     // XML; Riivolution cuts it off too. The copy is as big as the pack's
     // file, so its room is checked; the parse's own allocations are small
@@ -1629,6 +1631,14 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     output = std::move(tmp);
     error.clear();
     return true;
+}
+
+}  // namespace
+
+bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
+    const bool ok = ParsePackageText(input, output, error, folder);
+    make_one_line(error);  // it may quote the pack, as a warning does
+    return ok;
 }
 namespace {
 struct Selection {
