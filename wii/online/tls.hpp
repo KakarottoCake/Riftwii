@@ -29,11 +29,11 @@ public:
     // The handshake with `host` over `socket`, which stays owned by the
     // caller and must outlive this stream.
     bool open(SocketTransport& socket, const std::string& host, std::string& error);
-    // Reads (the handshake's too) fail once the time base reaches
+    // Reads and writes (the handshake's too) fail once the time base reaches
     // `deadline` (gettime() ticks; 0 for none). Set before open() to
     // count the handshake.
     void set_deadline(std::uint64_t deadline);
-    // Whether a read failed for the deadline.
+    // Whether a read or write failed for the deadline.
     bool timed_out() const;
     bool send(const void* data, std::size_t length);
     // Like SocketTransport::receive_some: `got` is 0 once the server has

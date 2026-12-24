@@ -119,10 +119,14 @@ public:
     bool send_some(const void* data, std::size_t max, std::size_t& sent);
     // The wait of each receive from now on (10 s until set).
     void set_receive_timeout(int timeout_ms) { timeout_ms_ = timeout_ms; }
+    // send() fails once the time base reaches `deadline` (gettime() ticks; 0
+    // for none), however steadily the bytes go out.
+    void set_send_deadline(std::uint64_t deadline) { send_deadline_ = deadline; }
 
 private:
     std::int32_t socket_ = -1;
     int timeout_ms_ = 10000;
+    std::uint64_t send_deadline_ = 0;
 };
 
 }  // namespace riftwii::wii

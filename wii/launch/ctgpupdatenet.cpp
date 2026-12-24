@@ -262,7 +262,10 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
         conn_.close();
         connected_ = false;
     };
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
+    request.io.send = [this](const std::uint8_t* d, std::size_t n) {
+        conn_.set_send_deadline(gettime() + millisecs_to_ticks(kCtgpCheckLimits.idle_ms));
+        return conn_.send(d, n);
+    };
     request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
         return receive_some(out, max, got);
     };
@@ -348,7 +351,10 @@ bool CtgpUpdater::download_now(std::uint32_t size, const CtgpDownloadProgress& p
     watch_ = CtgpTransferWatch(kCtgpDownloadLimits, clock_ms());
     request.download_bytes = size;
     request.download_progress = progress;
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
+    request.io.send = [this](const std::uint8_t* d, std::size_t n) {
+        conn_.set_send_deadline(gettime() + millisecs_to_ticks(kCtgpCheckLimits.idle_ms));
+        return conn_.send(d, n);
+    };
     request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
         return receive_some(out, max, got);
     };

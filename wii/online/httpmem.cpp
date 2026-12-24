@@ -211,6 +211,7 @@ bool Exchange(const HttpUrl& url, MemoryGet& get, Headers& headers, std::string&
     TlsStream tls;
     tls.use_memory(get.tls_block, get.tls_bytes);
     tls.set_deadline(started + millisecs_to_ticks(budget_ms));
+    socket.set_send_deadline(started + millisecs_to_ticks(budget_ms));
     if (url.tls && !tls.open(socket, url.host, error)) return tls.timed_out() ? too_slow() : false;
     const std::string request =
         get.user_agent && *get.user_agent ? http_get_request(url, get.user_agent) : http_get_request(url);
@@ -311,6 +312,7 @@ bool StreamExchange(const HttpUrl& url, StreamGet& get, Headers& headers, std::s
     TlsStream tls;
     tls.use_memory(get.tls_block, get.tls_bytes);
     tls.set_deadline(started + millisecs_to_ticks(budget_ms));
+    socket.set_send_deadline(started + millisecs_to_ticks(budget_ms));
     if (url.tls && !tls.open(socket, url.host, error)) return tls.timed_out() ? too_slow() : false;
     const std::string request =
         get.user_agent && *get.user_agent ? http_get_request(url, get.user_agent) : http_get_request(url);

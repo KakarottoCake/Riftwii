@@ -3,6 +3,7 @@
 #include "netsock.hpp"
 
 #include <network.h>
+#include <ogc/ipc.h>
 #include <ogc/lwp.h>
 #include <poll.h>
 
@@ -196,7 +197,7 @@ s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     const bool silent_dns = reply == Reply::Dns && !answers(last_destination);
     if (reply != Reply::Quiet && !silent_dns && received < 10000) {
         ++netsock_test_time;
-        sockets[0].revents = POLLIN;
+        sockets[0].revents = sockets[0].events;
         return 1;
     }
     netsock_test_time += timeout_ms;
@@ -279,6 +280,32 @@ void test_receive_timeout() {
     // between them: it ends within a slice and those pauses past the timeout.
     expect(netsock_test_time >= 500, "A receive gave up before its timeout");
     expect(netsock_test_time <= 700, "A receive waited past its own timeout");
+}
+
+// A server that takes one byte at a time always makes progress; a send with
+// a deadline still ends there, and one without goes through.
+void test_send_deadline() {
+    using namespace riftwii::wii;
+    reply = Reply::Valid;  // the socket is ready 1 ms after each poll
+    SocketTransport transport;
+    NetServer server;
+    server.ip = 0xC0A80114u;
+    server.port = 80;
+    std::string error;
+    expect(transport.connect(server, 1000, error), "The transport did not connect to the stub socket");
+    netsock_test_send_most = 1;
+    const std::vector<unsigned char> request(5000, 'x');
+    netsock_test_time = 1000;
+    received = 0;
+    transport.set_send_deadline(netsock_test_time + 2000);
+    expect(!transport.send(request.data(), request.size()), "A send went on past its deadline");
+    expect(netsock_test_time >= 2900 && netsock_test_time <= 3100, "A send did not end at its deadline");
+    transport.set_send_deadline(netsock_test_time + 20000);
+    expect(transport.send(request.data(), request.size()), "A slow send inside its deadline failed");
+    transport.set_send_deadline(0);
+    expect(transport.send(request.data(), request.size()), "A slow send without a deadline failed");
+    netsock_test_send_most = 0;
+    reply = Reply::Quiet;
 }
 
 // A connection selected with typed-in DNS servers: 10.0.0.53 and none.
@@ -730,6 +757,7 @@ int main() {
     test_cancelled_retry();
     test_launch_cleanup();
     test_receive_timeout();
+    test_send_deadline();
     for (Reply scenario : {Reply::Quiet, Reply::Valid, Reply::InvalidPort, Reply::Short}) {
         reply = scenario;
         netsock_test_time = 0;
