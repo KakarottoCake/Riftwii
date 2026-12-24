@@ -9,24 +9,25 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 # RiftPlay is here!
 Merry Christmas, everyone! This is my gift to you: **RiftWii {{VERSION}} with RiftPlay.**
-**Play Wii and GameCube games online with friends, each on your own Wii.** Open a game, pick **RiftPlay**, host a room, share the code. No port forwarding, no PC. Up to 4 consoles, even in games that never had online.
+RiftPlay lets you play Wii and GameCube games online with friends, each on your own Wii, including games that never had online. Open a game, pick **RiftPlay**, host a room and share the code. Up to 4 consoles can join, and you don't need a PC or port forwarding.
 
-**Games that work in our tests** (most only in emulators so far)**:** New Super Mario Bros. Wii (and Newer), Wii Sports, Wii Sports Resort, Wii Play, Wii Play: Motion, Wii Party, Mario Party 4, 6, 7, 8 and 9, Donkey Kong Country Returns, Mario Kart: Double Dash!!, Mario Super Sluggers, Kirby's Epic Yarn, Fortune Street, Budokai Tenkaichi 3, Soulcalibur II
+**Games that work in our tests** (most only in emulators so far)
+New Super Mario Bros. Wii (and Newer), Wii Sports, Wii Sports Resort, Wii Play, Wii Play: Motion, Wii Party, Mario Party 4, 6, 7, 8 and 9, Donkey Kong Country Returns, Mario Kart: Double Dash!!, Mario Super Sluggers, Kirby's Epic Yarn, Fortune Street, Budokai Tenkaichi 3, Soulcalibur II
 
-**Every other game is untested, so try yours!** Tell us if it works. If it doesn't, send a report from every Wii in the room so we can support it: Settings > Help > Send a problem report, then post the QR code's link here (no need to take out your SD card).
+**Every other game is untested, so please try yours** and tell us if it works. If it doesn't, send a report from every Wii in the room so we can support it. Go to Settings > Help > Send a problem report, then post the QR code's link here. Your SD card can stay in the Wii.
 
 **Got a YouTube channel?** If you've been waiting to show off RiftWii, now's the time. Ask here if you need a second player.
 
 **Also new**
 * GameCube LAN games over the internet with a room code
-* Cheats work together with mods like Newer
+* Cheats and mods like Newer at the same time
 * Wii U Pro Controller in Project+, REX and Project M
-* Controls packs: a button layout of its own for a game
-* Faster start, and USB drives that need a moment no longer fail
+* Controls packs, which give a game its own button layout
+* A faster start, and a fix for USB drives that were slow to answer
 * More memory for GameCube games
 * RiftWii channel 17
 
-Everyone in a room needs this version. Known issue: going back to the Wii Menu during a RiftPlay game can end on a black screen on some consoles.
+Everyone in a room needs this version. On some consoles, going back to the Wii Menu during a RiftPlay game ends on a black screen.
 
 {{RELEASE_URL}}
 How to play: <https://github.com/KakarottoCake/Riftwii/blob/main/docs/RIFTPLAY.md>

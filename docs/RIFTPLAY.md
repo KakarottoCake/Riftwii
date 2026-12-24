@@ -10,10 +10,10 @@ Up to four consoles can play in a room, and others can watch.
 ## What everyone needs
 
 - A Wii, or a Wii U in Wii mode, connected to the internet.
-- **The same RiftWii version** on every console (Settings > Online >
+- The same RiftWii version on every console (Settings > Online >
   Check for updates).
-- **Their own copy of the same game**: same region, same disc version, same
-  mods and options. The room checks this and says what differs.
+- Their own copy of the same game, with the same region, disc version, mods
+  and options. The room checks this and says what differs.
 
 ## Playing
 
@@ -25,7 +25,7 @@ Up to four consoles can play in a room, and others can watch.
 4. When everybody is in, the host presses **Start game**.
 
 Nobody has to open a port on their router for a room code. Each player uses
-the first controllers on their own console; the room shows who is which player.
+the first controllers on their own console, and the room shows who is which player.
 
 <table>
   <tr>
@@ -50,17 +50,17 @@ the first controllers on their own console; the room shows who is which player.
   </tr>
 </table>
 
-**Saves:** everyone plays on the host's save. Your own save isn't touched, and
+Everyone plays on the host's save. Your own save isn't touched, and
 after the game a guest can keep the host's save or delete it. A Wii room's
 host can also pick a fresh start.
 
-**Button delay** (Short, Normal, Long) is the host's choice. Short feels
-quicker; Long is smoother when the players live far apart.
+The host chooses the **Button delay** (Short, Normal or Long). Short feels
+quicker, and Long is smoother when the players live far apart.
 
 ## Games that work
 
 These games stayed in step on all consoles in our tests. Most of those tests
-ran on emulated consoles; the games marked with a star were also played on
+ran on emulated consoles. The games marked with a star were also played on
 real ones.
 
 | Wii | GameCube |
@@ -80,33 +80,34 @@ real ones.
 | Fortune Street | |
 | Dragon Ball Z: Budokai Tenkaichi 3 | |
 
-**Every other game is untested.** Please try yours! If it works, tell us on
+Every other game is untested, so please try yours. If it works, tell us on
 the [Discord](https://discord.gg/gGsTdjjQaK). If it doesn't, send a problem
-report from **every** console in the room (Settings > Help > Send a problem
-report): that is how we add support for it.
+report from every console in the room (Settings > Help > Send a problem
+report). We use those reports to add support for it.
 
-**Started fine, but not played far yet:** Mario Party 5, Super Mario Strikers, Luigi's Mansion, The Wind Waker and Resident Evil 4.
+Mario Party 5, Super Mario Strikers, Luigi's Mansion, The Wind Waker and
+Resident Evil 4 started fine, but we haven't played them far yet.
 
-**Known to have trouble:** Super Mario Galaxy 2 (the two screens can drift
-apart), Excite Truck (only the start was tried), F-Zero GX, Kirby Air Ride,
-Mario Power Tennis and Super Monkey Ball 2.
+These games have trouble or were barely tried: Super Mario Galaxy 2 (the two
+screens can drift apart), Excite Truck (only the start was tried), F-Zero GX,
+Kirby Air Ride, Mario Power Tennis and Super Monkey Ball 2.
 
-**Not in RiftPlay:** Mario Kart Wii, Super Smash Bros. Brawl and Super Smash
-Bros. Melee have online play of their own. For Mario Kart Wii use RiftWFC or
-another server; for Smash use Brawl Online or Melee Unlocked.
+Mario Kart Wii, Super Smash Bros. Brawl and Super Smash Bros. Melee aren't in
+RiftPlay, because they have online play of their own. For Mario Kart Wii use
+RiftWFC or another server. For Smash use Brawl Online or Melee Unlocked.
 
 ## If something goes wrong
 
-- **"Not in step"**: the consoles no longer show the same game. RiftWii stops
-  sharing the controllers. Send a report from every console.
-- **Going back to the Wii Menu** during a RiftPlay game can leave some real
+- "Not in step" means the consoles no longer show the same game, and RiftWii
+  has stopped sharing the controllers. Send a report from every console.
+- Going back to the Wii Menu during a RiftPlay game can leave some real
   consoles on a black screen. Hold POWER to turn the Wii off.
-- **New Super Mario Bros. Wii** went out of step once in World 1-4, and
-  **Mario Party 9** after a while on a board in an older test build. If you
+- New Super Mario Bros. Wii went out of step once in World 1-4, and
+  Mario Party 9 after a while on a board in an older test build. If you
   see either, reports help.
-- **A room that won't connect** by code: the players' routers may not allow a
+- If a room won't connect by code, the players' routers may not allow a
   direct connection. The host's room then shows **Set up internet play**, with
   the port to forward.
 
-How it works inside: [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md),
+For how it works inside, see [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md),
 [NETPLAY.md](NETPLAY.md) (GameCube) and [WIINETPLAY.md](WIINETPLAY.md) (Wii).
