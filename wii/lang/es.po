@@ -6465,6 +6465,12 @@ msgstr "Para jugar a Mario Kart Wii en línea, usa RiftWFC."
 msgid "RiftWii's netplay doesn't support Mario Kart Wii."
 msgstr "El juego en red de RiftWii no es compatible con Mario Kart Wii."
 
+msgid "To play Brawl online, use Brawl Online."
+msgstr "Para jugar a Brawl en línea, usa Brawl Online."
+
+msgid "RiftWii's netplay doesn't support Brawl."
+msgstr "El juego en red de RiftWii no es compatible con Brawl."
+
 msgid "Type here"
 msgstr "Escribe aquí"
 

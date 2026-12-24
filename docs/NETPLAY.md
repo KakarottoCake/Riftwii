@@ -604,6 +604,7 @@ yet shown: a whole party to its results screen. The test driver only
 presses A, Start and the stick, so it wanders into menus rather than
 finishing a party.
 
+- Super Smash Bros. Brawl's Netplay button points to Brawl Online (its 16 MB save doesn't fit in memory to be shared).
 - Mario Kart Wii's Netplay button points to RiftWFC; Wii games with their own online play are lower priority for netplay.
 - Players must use identical pack files; the pack check catches different packs, options and sizes, not same-size files with different contents.
 - The shared clock cannot cover games that read the hardware clock directly.
