@@ -57,11 +57,18 @@ struct SyncStats {
     std::uint64_t bytes = 0;       // copied bytes
     std::uint32_t removed = 0;     // local entries the server no longer has
     std::uint32_t missing = 0;     // items the server does not have
+    std::uint32_t too_big = 0;     // files past SyncOptions::max_file_bytes
+    std::uint32_t too_many = 0;    // files past SyncOptions::max_files
 };
 
 struct SyncOptions {
     bool force = false;
     std::vector<std::string> keep;  // server folders copied only while the card lacks them
+    // For what the folders list (0: no limit): a file bigger than this, and
+    // every file after this many, is left on the PC, and the card's copy of
+    // it goes as if the PC didn't have it. The copy goes on.
+    std::uint64_t max_file_bytes = 0;
+    std::uint32_t max_files = 0;
     // After every file; `current` is its server path. Return false to stop.
     std::function<bool(const SyncStats&, const std::string& current)> progress;
 };

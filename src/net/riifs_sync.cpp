@@ -199,7 +199,7 @@ public:
         }
         const std::size_t held_bytes = listing_bytes(remote);
         open_listings_ += held_bytes;
-        for (const DirEntry& e : remote) {
+        for (DirEntry& e : remote) {
             const std::string child = join_path(path == "/" ? std::string() : path, e.name);
             if (e.stat.is_directory()) {
                 if (recursive) {
@@ -209,12 +209,21 @@ public:
                     if (!ok) return false;
                 }
             } else if (ends_with(e.name, suffix)) {
+                const bool too_big = options_.max_file_bytes != 0 && e.stat.size > options_.max_file_bytes;
+                if (too_big || (options_.max_files != 0 && listed_files_ >= options_.max_files)) {
+                    ++(too_big ? stats_.too_big : stats_.too_many);
+                    e.name.clear();  // not among `present` below
+                    continue;
+                }
+                ++listed_files_;
                 if (!file(child, &e.stat)) return false;
             }
         }
         open_listings_ -= held_bytes;
         std::set<std::string> present;
-        for (const DirEntry& e : remote) present.insert(folded(e.name));
+        for (const DirEntry& e : remote) {
+            if (!e.name.empty()) present.insert(folded(e.name));
+        }
         return prune(path, present, recursive, suffix);
     }
 
@@ -326,6 +335,7 @@ private:
     bool seeding_ = false;
     unsigned depth_ = 0;
     unsigned folders_ = 0;
+    std::uint32_t listed_files_ = 0;  // counted against max_files
     std::size_t open_listings_ = 0;  // listing_bytes of the folders being copied
 };
 

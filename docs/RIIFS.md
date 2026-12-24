@@ -61,6 +61,11 @@ its name and 64 bytes), so a
 folder that links back to itself on the PC stops with an error instead
 of copying for ever.
 
+The pack list, read at every look at the drives, has limits of its own:
+from one server the first 256 XMLs, none bigger than the 1 MiB a pack's
+XML may be (the log says how many were left out), and 30 seconds in all.
+The search for servers takes the first eight that answer.
+
 ## The protocol
 
 TCP, port 1137 by default. Every number is a big-endian 32-bit word

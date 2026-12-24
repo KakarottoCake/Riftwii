@@ -35,6 +35,10 @@ namespace {
 constexpr const char* kSettingPath = "sd:/riftwii/network.txt";
 constexpr int kConnectMs = 4000;
 constexpr int kDiscoverMs = 1500;
+// One server's pack list, at every look at the drives: as many XMLs as the
+// menu lists from one folder, and the time they may take to come.
+constexpr std::uint32_t kMaxServerPacks = 256;
+constexpr int kPackListMs = 30000;
 bool g_force = false;
 std::string g_synced;  // the selection the last successful copy was for
 
@@ -452,6 +456,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
             last_error = error;
             continue;
         }
+        transport.set_time_limit(kPackListMs);
         // Both folders Riivolution reads; a server without one is fine.
         std::vector<riifs::SyncItem> lists(2);
         lists[0].path = "/riivolution";
@@ -463,9 +468,14 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         }
         riifs::SyncOptions options;
         options.force = true;  // small, and a pack list must never be stale
+        options.max_file_bytes = kMaxPackageXml;  // a bigger one isn't read as a pack
+        options.max_files = kMaxServerPacks;
         riifs::SyncStats stats;
         const std::string root = std::string(kNetCacheDir) + "/" + server.folder();
         if (!riifs::sync(client, card, root, lists, options, stats, error)) {
+            if (transport.time_is_up()) {
+                error = "the pack list took longer than " + std::to_string(kPackListMs / 1000) + " seconds";
+            }
             logf("Network packs: %s: %s\n", server.label().c_str(), error.c_str());
             last_error = error;
             continue;
@@ -473,6 +483,14 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         client.goodbye();
         ++reached;
         packs += stats.checked;
+        if (stats.too_big != 0) {
+            logf("Network packs: %s: %u XML(s) left out: bigger than the %u bytes a pack's may be\n",
+                 server.label().c_str(), static_cast<unsigned>(stats.too_big), static_cast<unsigned>(kMaxPackageXml));
+        }
+        if (stats.too_many != 0) {
+            logf("Network packs: %s: %u XML(s) left out: only the first %u are listed\n", server.label().c_str(),
+                 static_cast<unsigned>(stats.too_many), static_cast<unsigned>(kMaxServerPacks));
+        }
         logf("Network packs: %s: %u pack(s)\n", server.label().c_str(), static_cast<unsigned>(stats.checked));
     }
     NetStop();

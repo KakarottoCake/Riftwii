@@ -1018,6 +1018,49 @@ static void TestHostileServer() {
         EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
     }
 
+    // The pack list's limits: a file past the size, or past the count, stays
+    // on the PC, and an old copy of it leaves the card.
+    {
+        FakeServer server;
+        server.files["/riivolution/A.xml"] = std::vector<std::uint8_t>(2u << 20, ' ');
+        server.files["/riivolution/B.xml"] = std::vector<std::uint8_t>(1u << 20, ' ');  // just fits
+        for (int i = 0; i < 300; ++i) server.files["/riivolution/P" + std::to_string(1000 + i) + ".xml"] = bytes("<wiidisc/>");
+        server.files["/riivolution/readme.txt"] = bytes("hi");
+        server.files["/apps/riivolution/More.xml"] = bytes("<wiidisc/>");
+        Client client(server);
+        std::string error;
+        EXPECT_TRUE(client.handshake(error));
+        FakeCard card;
+        card.make_dirs(root + "/riivolution");
+        card.begin_file(root + "/riivolution/A.xml");
+        card.end_file(true);
+        card.begin_file(root + "/riivolution/P1299.xml");
+        card.end_file(true);
+        std::vector<SyncItem> lists(2);
+        lists[0].path = "/riivolution";
+        lists[1].path = "/apps/riivolution";
+        for (SyncItem& list : lists) {
+            list.folder = true;
+            list.recursive = false;
+            list.suffix = ".xml";
+        }
+        riftwii::riifs::SyncOptions options;
+        options.force = true;
+        options.max_file_bytes = 1u << 20;
+        options.max_files = 256;
+        riftwii::riifs::SyncStats stats;
+        EXPECT_TRUE(riftwii::riifs::sync(client, card, root, lists, options, stats, error));
+        EXPECT_EQ(stats.copied, 256u);
+        EXPECT_EQ(stats.too_big, 1u);
+        EXPECT_EQ(stats.too_many, 46u);  // 45 here, and the other folder's: the count is the server's
+        EXPECT_EQ(card.files.size(), 256u);
+        EXPECT_FALSE(card.has(root + "/riivolution/A.xml"));
+        EXPECT_TRUE(card.has(root + "/riivolution/B.xml"));
+        EXPECT_TRUE(card.has(root + "/riivolution/P1254.xml"));
+        EXPECT_FALSE(card.has(root + "/riivolution/P1255.xml"));
+        EXPECT_FALSE(card.has(root + "/riivolution/P1299.xml"));
+    }
+
     // Folders inside each other share that allowance: each listing here is
     // over half of it. Side by side, each has it to itself.
     for (const bool nested : {true, false}) {

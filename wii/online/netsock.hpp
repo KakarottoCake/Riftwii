@@ -87,7 +87,8 @@ bool ParseServerFolder(const std::string& name, NetServer& out);
 bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error,
                    bool can_stop = false);
 // RiiFS servers on the local network that answer a broadcast ping on
-// `port` within `timeout_ms`.
+// `port` within `timeout_ms`, the first kMaxDiscoveredServers of them.
+constexpr std::size_t kMaxDiscoveredServers = 8;
 std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms);
 
 // A TCP connection to a server; every receive waits at most `timeout_ms`.
@@ -115,8 +116,17 @@ public:
     bool send_some(const void* data, std::size_t max, std::size_t& sent);
     // The wait of each receive from now on (10 s until set).
     void set_receive_timeout(int timeout_ms) { timeout_ms_ = timeout_ms; }
+    // From now on receive() has this long in all, however many calls it
+    // takes, and fails after that: the timeout alone starts again with
+    // every piece that arrives.
+    void set_time_limit(int limit_ms);
+    bool time_is_up() const;
 
 private:
+    // The wait for the next piece: the timeout, or what the limit leaves.
+    int next_wait_ms() const;
+    int limit_ms_ = 0;  // 0: none
+    std::uint64_t limit_from_ = 0;  // gettime() when it was set
     std::int32_t socket_ = -1;
     int timeout_ms_ = 10000;
 };

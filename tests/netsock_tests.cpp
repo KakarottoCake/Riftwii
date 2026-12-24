@@ -18,12 +18,13 @@
 u64 netsock_test_time = 0;
 
 namespace {
-enum class Reply { Quiet, Valid, InvalidPort, Short, Dns, DnsOtherSender };
+enum class Reply { Quiet, Valid, InvalidPort, Short, ManyPorts, Dns, DnsOtherSender };
 Reply reply = Reply::Quiet;
 unsigned received = 0;
 unsigned sent = 0;
 unsigned closed = 0;
 int failures = 0;
+unsigned trickle_ms = 0;  // net_recv gives one byte and takes this long
 s32 init_result = 0;
 unsigned init_calls = 0;
 std::string cleanup_calls;
@@ -213,6 +214,13 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* to, socklen
     return size;
 }
 
+s32 net_recv(s32, void* data, s32, int) {
+    if (trickle_ms == 0) return 0;
+    netsock_test_time += trickle_ms;
+    *static_cast<std::uint8_t*>(data) = 0;
+    return 1;
+}
+
 s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
     ++received;
     auto* from = reinterpret_cast<sockaddr_in*>(address);
@@ -243,6 +251,7 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
     const unsigned char port[4] = {0, 0, 4, 0x71};  // 1137
     std::memcpy(data, port, sizeof(port));
     if (reply == Reply::InvalidPort) std::memset(data, 0, sizeof(port));
+    if (reply == Reply::ManyPorts) static_cast<std::uint8_t*>(data)[3] = static_cast<std::uint8_t>(received);
     return reply == Reply::Short ? 3 : 4;
 }
 
@@ -279,6 +288,34 @@ void test_receive_timeout() {
     // between them: it ends within a slice and those pauses past the timeout.
     expect(netsock_test_time >= 500, "A receive gave up before its timeout");
     expect(netsock_test_time <= 700, "A receive waited past its own timeout");
+}
+
+// A connection that sends a byte now and then never runs the timeout out;
+// the limit on the whole does.
+void test_receive_time_limit() {
+    reply = Reply::Valid;
+    received = 0;
+    trickle_ms = 400;
+    riftwii::wii::SocketTransport transport;
+    riftwii::wii::NetServer server;
+    server.ip = 0xC0A80114u;
+    server.port = 1137;
+    std::string error;
+    expect(transport.connect(server, 1000, error), "The transport did not connect to the stub socket");
+    transport.set_receive_timeout(500);
+    unsigned char data[100];
+    expect(transport.receive(data, sizeof(data)), "A slow receive failed with no limit set");
+    expect(!transport.time_is_up(), "Time was up with no limit set");
+    netsock_test_time = 1000;
+    transport.set_time_limit(2000);
+    expect(transport.receive(data, 2), "A receive within the limit failed");
+    expect(!transport.receive(data, sizeof(data)), "A receive went on past the limit");
+    expect(transport.time_is_up(), "The limit passed unnoticed");
+    expect(netsock_test_time >= 3000 && netsock_test_time <= 3500, "The limit did not end the receive in time");
+    expect(!transport.receive(data, 1), "A receive after the limit succeeded");
+    trickle_ms = 0;
+    received = 0;
+    reply = Reply::Quiet;
 }
 
 // A connection selected with typed-in DNS servers: 10.0.0.53 and none.
@@ -730,7 +767,8 @@ int main() {
     test_cancelled_retry();
     test_launch_cleanup();
     test_receive_timeout();
-    for (Reply scenario : {Reply::Quiet, Reply::Valid, Reply::InvalidPort, Reply::Short}) {
+    test_receive_time_limit();
+    for (Reply scenario : {Reply::Quiet, Reply::Valid, Reply::InvalidPort, Reply::Short, Reply::ManyPorts}) {
         reply = scenario;
         netsock_test_time = 0;
         received = sent = closed = 0;
@@ -742,6 +780,9 @@ int main() {
             expect(servers.size() == 1, "Duplicate replies were not reduced to one server");
             if (!servers.empty()) expect(servers[0].port == 1137, "Discovery lost the advertised port");
             expect(sent == 1, "Discovery retried after finding a server");
+        } else if (scenario == Reply::ManyPorts) {
+            expect(servers.size() == riftwii::wii::kMaxDiscoveredServers, "Discovery took more servers than it lists");
+            expect(received == riftwii::wii::kMaxDiscoveredServers, "Discovery went on once its list was full");
         } else {
             expect(servers.empty(), "An invalid reply became a server");
             expect(sent == 3, "Discovery did not retry unanswered pings");
