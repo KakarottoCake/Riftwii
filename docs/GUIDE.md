@@ -2347,7 +2347,10 @@ channel, only when you leave it.
 An update is installed only when its download matches the SHA-256
 GitHub gives for it. While the new RiftWii is being put in place, the
 power button waits until it is: the screen stays on for a moment, then
-the Wii turns off.
+the Wii turns off. If the power is cut at that moment and `boot.dol` is
+missing from `sd:/apps/riftwii`, the RiftWii channel (version 18 or newer)
+puts the version before, `boot.dol.old`, back in its place. Without the
+channel, rename `boot.dol.old` to `boot.dol` on a computer.
 
 **Experimental** features are in releases too, but they are not
 yet confirmed on real Wiis and may not work on yours. The menu marks

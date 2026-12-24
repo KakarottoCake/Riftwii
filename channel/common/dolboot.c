@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dolboot.h"
 
+#include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define DOL_MAX (16u << 20)
 #define MEM1_LO 0x80003f00u
@@ -34,6 +36,18 @@ u8* dolboot_read(const char* path, u32* size, void* (*alloc)(u32 size), void (*r
     fclose(f);
     *size = (u32)n;
     return data;
+}
+
+bool dolboot_put_back_old(const char* path) {
+    char old[128];
+    const int length = snprintf(old, sizeof(old), "%s.old", path);
+    if (length < 0 || (size_t)length >= sizeof(old)) return false;
+    // Only when the card says there is no such file: one that is there but
+    // can't be read is left for the player to see to.
+    struct stat st;
+    if (stat(path, &st) == 0 || errno != ENOENT) return false;
+    if (stat(old, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    return rename(old, path) == 0;
 }
 
 static bool overlaps(u32 lo, u32 hi, u32 other_lo, u32 other_hi) { return lo < other_hi && hi > other_lo; }

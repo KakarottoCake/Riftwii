@@ -23,6 +23,7 @@ bool ChannelInstalled(unsigned& version);
 // Version 16 reads RiftWii while its start animation plays: about 0.9 s
 // sooner on a vWii.
 // Version 17 changes the line under the banner's logo.
+// Version 18 (boot.dol.old put back after an update cut short) isn't offered.
 constexpr unsigned kChannelVersion = 17;
 // The oldest channel RiftWii runs with on this console
 // (channel_version_needed); an older one has to be updated first.
