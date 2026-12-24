@@ -798,10 +798,8 @@ struct RiivoFixture {
     }
 };
 
-int RunR(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
-    std::memset(low.request, 0, sizeof(*low.request));
-    low.request->fat.bounce = Addr(low.bounce);
-    low.request->fat.bounce_bytes = Low::kBounce;
+// A request in the slot as the one before it left it.
+int RunInSameSlot(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
     Begin(&fx.fs, low.request, &ipc);
     for (int guard = 0; guard < 100000 && low.request->classification == RTFS_NEEDS_IO; ++guard) {
         const int r = rtfs_step(&fx.fs, low.request);
@@ -813,6 +811,13 @@ int RunR(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
     TraceContext(fx.fs);
     fs_trace::Image(fx.dev.image.bytes.data(), fx.dev.image.bytes.size());
     return low.request->result;
+}
+
+int RunR(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
+    std::memset(low.request, 0, sizeof(*low.request));
+    low.request->fat.bounce = Addr(low.bounce);
+    low.request->fat.bounce_bytes = Low::kBounce;
+    return RunInSameSlot(fx, low, ipc);
 }
 
 // Buffers inside low.data: the path, a stats block, a name, a handle, file bytes.
@@ -1074,6 +1079,29 @@ void TestFileDeviceOwnFolders(Low& low) {
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/riftwii")), RTFS_RIIVO_ERROR);
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/apps/riftwii/plugins")), RTFS_RIIVO_ERROR);
     EXPECT_TRUE(static_cast<std::uint32_t>(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/riftwii"))) >= RTFS_DIR_BASE);
+    // Reads in the slot an open for writing elsewhere has just used: its
+    // flags don't count for them.
+    for (const std::uint32_t code : {RTFS_RIIVO_STAT, RTFS_RIIVO_OPENDIR}) {
+        for (const char* folder : {"/riftwii", "/apps/riftwii/plugins"}) {
+            const std::uint32_t flags = 2u | RTFS_RIIVO_CREAT;
+            const int fd = OpenR(fx, low, b, "file/pulsar/Settings.pul", flags);
+            EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
+            EXPECT_EQ(low.request->flags, flags);  // still there for the next request
+            const int result = RunInSameSlot(fx, low, DeviceIoctl(b, code, folder));
+            if (code == RTFS_RIIVO_STAT) {
+                EXPECT_EQ(result, RTFAT_OK);
+            } else {
+                EXPECT_TRUE(static_cast<std::uint32_t>(result) >= RTFS_DIR_BASE &&
+                            static_cast<std::uint32_t>(result) < RTFS_FD_BASE);
+                *b.handle = result;
+                rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
+                closedir.args.ioctl.in = Addr(b.handle);
+                closedir.args.ioctl.in_len = 4;
+                EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
+            }
+            if (fd >= static_cast<int>(RTFS_FD_BASE)) EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
+        }
+    }
     EXPECT_TRUE(fx.dev.image.bytes == before);
     // Its neighbours, and a folder of the same name elsewhere.
     for (const char* file : {"/apps/other/a.bin", "/riftwii2/a.bin", "/apps/a.bin"})

@@ -224,7 +224,7 @@ struct rtfs_request {
     uint32_t path_at;
     uint32_t walk_dir;
     uint32_t final_action;
-    uint32_t flags;              /* the open's flags */
+    uint32_t flags;              /* the open's flags; 0 in any other request (rtfs_begin clears them all) */
     struct rtfat_op fat;
 };
 
