@@ -339,6 +339,14 @@ void test_checks_on_their_own() {
     EXPECT_TRUE(!app_id_ok("name."));
     EXPECT_TRUE(app_category_ok("games"));
     EXPECT_TRUE(!app_category_ok("game tools"));
+    // The part of the rule that needs no list.
+    for (const char* path : {"apps/demo/boot.dol", "apps/demo/data/b..c.bin", "fceugx/a.txt", "riivolution/Mod.xml"})
+        EXPECT_TRUE(app_card_path_ok("demo", path));
+    for (const char* path : {"", "boot.dol", "apps/demo", "apps/demo/", "apps/demo/..", "apps/demo/../x", "apps//x", "/apps/demo/x",
+                             "apps/other/boot.dol", "apps/riftwii/boot.dol", "riftwii/settings.txt", "RiftWii/settings.txt",
+                             "riivolution/save/a.bin", "Riivolution/a.xml", "wbfs/a.wbfs", "apps/demo/a\\..\\b"})
+        EXPECT_TRUE(!app_card_path_ok("demo", path));
+    EXPECT_TRUE(!app_card_path_ok("riftwii", "apps/riftwii/boot.dol") && !app_card_path_ok("..", "apps/../x"));
     EXPECT_TRUE(app_data_folder_ok("fceugx"));
     EXPECT_TRUE(!app_data_folder_ok("NANDS"));
     EXPECT_TRUE(app_download_url_ok("https://static.wiidatabase.de/InspectMii.zip"));

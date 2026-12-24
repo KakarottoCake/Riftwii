@@ -96,7 +96,8 @@ bool RemoveTree(const std::string& folder, int depth = 0) {
     return Host().remove_path(folder.c_str()) == 0;
 }
 
-std::string RecordPath(const AppListing& app) { return std::string(kStoreFolder) + "/" + app.id + ".txt"; }
+std::string RecordPath(const std::string& id) { return std::string(kStoreFolder) + "/" + id + ".txt"; }
+std::string RecordPath(const AppListing& app) { return RecordPath(std::string(app.id)); }
 
 // The store's note of `app`, read whole. Unreadable is kept apart from
 // Absent: a note that is there but cannot be read (a short read, no
@@ -262,17 +263,30 @@ bool EndsWith(const std::string& text, const std::string& end) {
     return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
 }
 
-// One line of a move list. False for a line the store never writes.
-bool ReadMoveLine(const std::string& line, Move& move, std::string& backup) {
+// Whether `path` is `before`, a number and `after`, and nothing else.
+bool IsNumbered(const std::string& path, const std::string& before, const std::string& after) {
+    if (path.size() <= before.size() + after.size() || !StartsWith(path, before) || !EndsWith(path, after)) return false;
+    for (std::size_t i = before.size(); i < path.size() - after.size(); ++i) {
+        if (path[i] < '0' || path[i] > '9') return false;
+    }
+    return true;
+}
+
+// One line of the app `id`'s move list. False for a line the store never
+// writes: the target is a place an install may write (app_card_path_ok) or
+// the app's note, and the other two are names the store gives its own files.
+bool ReadMoveLine(const std::string& id, const std::string& line, Move& move, std::string& backup) {
     const std::size_t first = line.find('\t');
     const std::size_t second = first == std::string::npos ? first : line.find('\t', first + 1);
     if (second == std::string::npos) return false;
     move.target = line.substr(0, first);
     backup = line.substr(first + 1, second - first - 1);
     move.staged = line.substr(second + 1);
-    return StartsWith(move.target, "sd:/") && StartsWith(move.staged, std::string(kStoreFolder) + "/") &&
-           (backup.empty() || StartsWith(backup, std::string(kBackupFolder) + "/")) &&
-           line.find("/../") == std::string::npos;
+    const std::string root = "sd:/", staging = std::string(kStoreFolder) + "/staging/";
+    if (!app_id_ok(id) || !StartsWith(move.target, root)) return false;
+    return (move.target == RecordPath(id) || app_card_path_ok(id, move.target.substr(root.size()))) &&
+           (backup.empty() || IsNumbered(backup, std::string(kBackupFolder) + "/" + id + "-", ".bak")) &&
+           (move.staged == kDownloadFile || move.staged == staging + "note.part" || IsNumbered(move.staged, staging, ".part"));
 }
 
 // One file of a move that was cut short, as it was before the move.
@@ -305,12 +319,12 @@ bool UndoMove(const Move& move, const std::string& backup) {
     return Host().rename_path(backup.c_str(), move.target.c_str()) == 0;
 }
 
-// What `each` says of every line of the move list at `path`, read a piece
-// at a time (an app can have thousands of files). False when the list could
+// What `each` says of every line of the app `id`'s move list at `path`,
+// read a piece at a time (an app can have thousands of files). False when the list could
 // not be read or `each` said so for any line; the other lines are still
 // done, as each is about a file of its own.
 template <typename Each>
-bool ForEachMove(const std::string& path, std::uint64_t size, Each each) {
+bool ForEachMove(const std::string& id, const std::string& path, std::uint64_t size, Each each) {
     constexpr std::size_t kLongestLine = 2048;
     bool all = true;
     std::string line;
@@ -326,7 +340,7 @@ bool ForEachMove(const std::string& path, std::uint64_t size, Each each) {
             }
             Move move;
             std::string backup;
-            if (line + "\n" != kMoveListEnd) all = ReadMoveLine(line, move, backup) && each(move, backup) && all;
+            if (line + "\n" != kMoveListEnd) all = ReadMoveLine(id, line, move, backup) && each(move, backup) && all;
             line.clear();
         }
         at += static_cast<std::uint32_t>(got);
@@ -347,6 +361,7 @@ std::string UndoCutMoves() {
         const bool moving = EndsWith(entry.first, kMovingSuffix);
         if (entry.second || (!moving && !EndsWith(entry.first, kDoneSuffix))) continue;
         const std::string path = std::string(kBackupFolder) + "/" + entry.first;
+        const std::string id = entry.first.substr(0, entry.first.size() - std::strlen(moving ? kMovingSuffix : kDoneSuffix));
         // Without its last line the list was cut short itself, before the
         // first file moved. One that can't be read says neither: it stays.
         rwp_path_info info;
@@ -358,7 +373,7 @@ std::string UndoCutMoves() {
                                     Host().file_read(path.c_str(), static_cast<std::uint32_t>(info.size) - end_bytes, end,
                                                      end_bytes) == static_cast<std::int32_t>(end_bytes));
         const bool whole = long_enough && read && std::memcmp(end, kMoveListEnd, end_bytes) == 0;
-        const bool followed = read && (!whole || ForEachMove(path, info.size, [&](const Move& move, const std::string& backup) {
+        const bool followed = read && (!whole || ForEachMove(id, path, info.size, [&](const Move& move, const std::string& backup) {
             if (moving) return UndoMove(move, backup);
             return backup.empty() || !Exists(backup) || Host().remove_path(backup.c_str()) == 0;
         }));

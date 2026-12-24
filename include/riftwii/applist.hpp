@@ -162,5 +162,12 @@ bool parse_app_list(const std::string& text, AppListing* out, std::size_t max, s
 // the app's own folders: every part of the entry's path below its rule is
 // a plain name, so nothing climbs out.
 bool app_install_path(const AppListing& app, const std::string& zip_entry, std::string& card_path);
+// The part of that rule that needs no list: whether an install of the app
+// `id` may ever put a file at `card_path` (under the card's root). In
+// apps/<id>/, in a folder app_data_folder_ok takes, or in riivolution/ but
+// not its save/, with every part a plain name. app_install_path holds each
+// result to it, and so does the store when it reads back which files it
+// was moving.
+bool app_card_path_ok(const std::string& id, const std::string& card_path);
 
 }  // namespace riftwii

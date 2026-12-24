@@ -7,6 +7,7 @@
 // its calls change the card.
 #include "storedata.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -295,6 +296,75 @@ void test_other_files() {
     EXPECT_TRUE(fs::exists("sd:/riftwii/apps/backup/demo.moving"));
 }
 
+// Every file and folder on the card, with what is in it.
+std::string whole_card() {
+    std::vector<std::string> entries;
+    for (const auto& entry : fs::recursive_directory_iterator("sd:"))
+        entries.push_back(entry.path().string() + (entry.is_directory() ? "/" : "=" + read(entry.path().string())) + "\n");
+    std::sort(entries.begin(), entries.end());
+    std::string all;
+    for (const std::string& entry : entries) all += entry;
+    return all;
+}
+
+// A list whose line names a place no install uses changes nothing, in
+// either kind of list; the same card with a line of the store's is undone.
+void test_places_no_install_uses() {
+    const std::string own = "sd:/apps/demo/boot.dol", kept = "sd:/riftwii/apps/backup/demo-0.bak";
+    const std::string staged = "sd:/riftwii/apps/staging/0.part";
+    const struct { std::string target, backup, staged; } lines[] = {
+        {"sd:/riftwii/settings.txt", kept, staged},
+        {"sd:/riftwii/settings.txt", "", staged},
+        {"sd:/riftwii/apps/other.txt", kept, staged},
+        {"sd:/apps/riftwii/boot.dol", kept, staged},
+        {"sd:/apps/RiftWii/boot.dol", "", staged},
+        {"sd:/apps/other/boot.dol", kept, staged},
+        {"sd:/riivolution/save/a.bin", kept, staged},
+        {"sd:/keep.txt", kept, staged},
+        {"sd:/apps/demo/..", kept, staged},
+        {"sd:/apps/demo/../other/boot.dol", kept, staged},
+        {"sd:/apps/demo/..\\other\\boot.dol", kept, staged},
+        {"sd:/apps/demo//boot.dol", kept, staged},
+        {"sd:/apps/demo/", kept, staged},
+        {own, "sd:/keep.txt", staged},
+        {own, "sd:/riftwii/apps/backup/../demo-0.bak", staged},
+        {own, "sd:/riftwii/apps/backup/in/demo-0.bak", staged},
+        {own, "sd:/riftwii/apps/backup/..", staged},
+        {own, "sd:/riftwii/apps/backup/", staged},
+        {own, "sd:/riftwii/apps/backup/other-0.bak", staged},
+        {own, kept, "sd:/gone.part"},
+        {own, kept, "sd:/riftwii/apps/staging/.."},
+        {own, kept, "sd:/riftwii/apps/staging/in/0.part"},
+    };
+    const auto card_with = [](const std::string& list, const std::string& line) {
+        empty_card();
+        for (const char* folder : {"sd:/riftwii/apps/backup/in", "sd:/apps/demo", "sd:/apps/riftwii", "sd:/apps/other", "sd:/riivolution/save"})
+            fs::create_directories(folder);
+        for (const char* file : {"sd:/keep.txt", "sd:/riftwii/settings.txt", "sd:/riftwii/apps/demo-0.bak", "sd:/riftwii/apps/other.txt",
+                                 "sd:/riftwii/apps/backup/demo-0.bak", "sd:/riftwii/apps/backup/other-0.bak",
+                                 "sd:/riftwii/apps/backup/in/demo-0.bak", "sd:/apps/demo/boot.dol", "sd:/apps/riftwii/boot.dol",
+                                 "sd:/apps/other/boot.dol", "sd:/riivolution/save/a.bin"})
+            std::ofstream(file) << "was " << file;
+        std::ofstream("sd:/riftwii/apps/backup/" + list) << line << "\nend\n";
+    };
+    publish("1");
+    for (const char* list : {"demo.moving", "demo.done"}) {
+        for (const auto& line : lines) {
+            card_with(list, line.target + "\t" + line.backup + "\t" + line.staged);
+            const std::string before = whole_card();
+            visit();
+            if (whole_card() != before) {
+                std::cerr << "FAILED: " << list << " with " << line.target << " | " << line.backup << " | " << line.staged << std::endl;
+                ++g_failures;
+            }
+        }
+        card_with(list, own + "\t" + kept + "\t" + staged);
+        visit();
+        EXPECT_TRUE(!fs::exists(kept) && !fs::exists(std::string("sd:/riftwii/apps/backup/") + list));
+        EXPECT_TRUE(read(own) == "was " + (std::string(list) == "demo.moving" ? kept : own));
+    }
+}
+
 }  // namespace
 
 namespace riftwii::plugin {
@@ -308,6 +378,7 @@ int main() {
     test_undo_cut_at_every_step();
     test_refused_move();
     test_other_files();
+    test_places_no_install_uses();
     fs::remove_all("sd:");
     if (g_failures == 0) std::cout << "All store move tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;
