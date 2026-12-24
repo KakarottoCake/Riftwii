@@ -95,6 +95,7 @@ bool LoadGameCheats(const std::string& game_id, int revision, bool download, Che
                  path.c_str(), static_cast<unsigned>(out.other_revision_cheats), revision);
             status = tr("The cheat file only has cheats for other versions of this game.");
         } else {
+            logf("Cheats: %s cannot be read: %s\n", path.c_str(), error.c_str());
             status = tr("The cheat file has no cheats in it: {1}", {ShownPath(path)});
         }
         return false;

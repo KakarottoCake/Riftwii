@@ -1003,6 +1003,35 @@ void TestCheats() {
     }
 }
 
+// Long cheat files: many cheats of one name keep the names they had, and a
+// file with more lines or cheats than any real one is refused, not read.
+void TestLongCheatFiles() {
+    CheatFile file;
+    std::string error;
+    const std::string code = "\n04000000 00000001\n\n";
+    // 2,000 cheats named "A (2)" to "A (2001)", then 2,000 named "A".
+    std::string text;
+    for (int i = 0; i < 2000; ++i) text += "A (" + std::to_string(i + 2) + ")" + code;
+    for (int i = 0; i < 2000; ++i) text += "A" + code;
+    EXPECT_TRUE(parse_cheat_text(text, file, error));
+    EXPECT_EQ(file.cheats.size(), 4000u);
+    if (file.cheats.size() == 4000) {
+        EXPECT_EQ(file.cheats[0].name, "A (2)");
+        EXPECT_EQ(file.cheats[2000].name, "A");
+        EXPECT_EQ(file.cheats[2001].name, "A (2002)");
+        EXPECT_EQ(file.cheats[3999].name, "A (4000)");
+    }
+    std::string many;
+    for (std::size_t i = 0; i < kMaxCheatsInFile; ++i) many += "Cheat " + std::to_string(i) + code;
+    EXPECT_TRUE(parse_cheat_text(many, file, error));
+    EXPECT_EQ(file.cheats.size(), kMaxCheatsInFile);
+    EXPECT_FALSE(parse_cheat_text(many + "One more" + code, file, error));
+    EXPECT_EQ(error, "the cheat file has more than 4096 cheats");
+    EXPECT_TRUE(file.cheats.empty());
+    EXPECT_FALSE(parse_cheat_text(std::string(kMaxCheatText, '\n'), file, error));
+    EXPECT_EQ(error, "the cheat file has too many lines");
+}
+
 // A cheat file with a section per release of the game, in the shape the
 // GeckoCodes archive serves Super Smash Bros. Melee's (GALE01): the
 // header, then "Version 1.0" and "Version 1.1" headings, each followed by
@@ -4467,6 +4496,7 @@ int main() {
     TestReleaseMetadataPolicy();
     TestCheats();
     TestCheatRevisions();
+    TestLongCheatFiles();
     TestVideo();
     TestVideoModes();
     TestKeepsPictureWidth();
