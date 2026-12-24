@@ -213,3 +213,15 @@ results, readable games, unplug/rescan behavior, and the subsequent d2x
 launch. Test another enclosure and a known-working drive alongside it to
 check selection. Until those results exist, this change fixes the timeout
 and diagnosis; it does not claim that the JMS583 now reads successfully.
+
+## A drive opened again after a failed read
+
+A failed read makes the menu look for the drive once more, because IOS
+reports a USB network adapter starting as the drive's removal. libogc then
+opens whichever drive is plugged in. `MountedUsbDrive`
+(`src/fs/usbdrive.cpp`) remembers the mounted drive's sector size and a hash
+of its sector 0, and compares both before anything else is read or written.
+The same drive goes on as before. Another drive is refused for reads and
+writes until the next scan, which `session.log` says once. The check runs
+too when libfat mounts a partition of the drive, since that can open a drive
+as well. It costs one 4 KiB buffer in MEM2, kept for the session.

@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/usbdrive.hpp"
+
+#include <array>
+#include <cstring>
+#include <iostream>
+#include <vector>
+
+using namespace riftwii;
+using Reopened = MountedUsbDrive::Reopened;
+
+namespace {
+int failures = 0;
+#define EXPECT(condition) do { if (!(condition)) { \
+    std::cerr << "Failed at line " << __LINE__ << ": " #condition "\n"; \
+    ++failures; } } while (0)
+
+struct Drive {
+    std::uint32_t sector_bytes;
+    std::vector<std::uint8_t> data;
+};
+
+Drive make_drive(std::uint32_t sector_bytes, std::uint8_t fill) {
+    return Drive{sector_bytes, std::vector<std::uint8_t>(sector_bytes * 16, fill)};
+}
+
+// A port a drive can be pulled out of, and a driver that opens whatever is
+// in it when asked again, as libogc's does.
+class Port final : public UsbDriveIo {
+public:
+    Drive* plugged = nullptr;
+    Drive* open = nullptr;
+    bool sector0_unreadable = false;
+    int reads = 0;
+    int writes = 0;
+    int reopens = 0;
+
+    void swap(Drive* next) {
+        open = nullptr;
+        plugged = next;
+    }
+    std::uint32_t sector_bytes() override { return open ? open->sector_bytes : 0; }
+    bool read(std::uint32_t sector, std::uint32_t count, void* out) override {
+        ++reads;
+        if (!open || (sector == 0 && sector0_unreadable)) return false;
+        std::memcpy(out, open->data.data() + sector * open->sector_bytes, count * open->sector_bytes);
+        return true;
+    }
+    bool write(std::uint32_t sector, std::uint32_t count, const void* in) override {
+        ++writes;
+        if (!open) return false;
+        std::memcpy(open->data.data() + sector * open->sector_bytes, in, count * open->sector_bytes);
+        return true;
+    }
+    bool reopen() override {
+        ++reopens;
+        open = plugged;
+        return open != nullptr;
+    }
+};
+
+struct Mounted {
+    Port port;
+    MountedUsbDrive drive;
+    std::array<std::uint8_t, MountedUsbDrive::kCheckBytes> check{};
+
+    explicit Mounted(Drive& first) {
+        port.swap(&first);
+        port.reopen();
+        drive.use_buffer(check.data());
+        EXPECT(drive.remember(port));
+        port.reopens = 0;
+    }
+};
+
+void TestSameDriveComesBack() {
+    Drive first = make_drive(512, 'a');
+    Mounted m(first);
+    std::array<std::uint8_t, 512> sector{};
+    Reopened reopened = Reopened::Gone;
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::No && m.port.reopens == 0);
+
+    m.port.swap(&first);
+    sector.fill(0);
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Same);
+    EXPECT(sector[0] == 'a');
+    EXPECT(m.drive.write(m.port, 5, 1, sector.data()));
+
+    // Out for a while, then back: nothing to rescan for.
+    m.port.swap(nullptr);
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Gone);
+    m.port.swap(&first);
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+}
+
+void TestAnotherSectorSize() {
+    Drive first = make_drive(512, 'a');
+    Drive other = make_drive(4096, 'a');
+    Mounted m(first);
+    m.port.swap(&other);
+    // Room for one 512-byte sector, and bytes behind it that must stay.
+    std::array<std::uint8_t, 8192> buffer;
+    buffer.fill(0xEE);
+    Reopened reopened = Reopened::No;
+    const int reads = m.port.reads;
+    EXPECT(!m.drive.read(m.port, 1, 1, buffer.data(), reopened));
+    EXPECT(reopened == Reopened::Different);
+    EXPECT(m.port.reads == reads + 1);  // the failed one: nothing was read from the other drive
+    for (std::uint8_t byte : buffer) EXPECT(byte == 0xEE);
+}
+
+void TestAnotherSectorZero() {
+    Drive first = make_drive(512, 'a');
+    Drive other = make_drive(512, 'b');
+    Mounted m(first);
+    m.port.swap(&other);
+    std::array<std::uint8_t, 512> sector;
+    sector.fill(0xEE);
+    Reopened reopened = Reopened::No;
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Different);
+    EXPECT(sector[0] == 0xEE);
+    // Every later use is refused without asking the drive.
+    const int reads = m.port.reads;
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::No);
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(!m.drive.same_drive_inserted(m.port));
+    EXPECT(m.port.reads == reads && m.port.writes == 0);
+    EXPECT(other.data[5 * 512] == 'b');
+    // The next scan takes the drive as it is.
+    m.port.reopen();
+    EXPECT(m.drive.remember(m.port));
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(sector[0] == 'b');
+}
+
+void TestMountOpensAnotherDrive() {
+    Drive first = make_drive(512, 'a');
+    Drive other = make_drive(512, 'b');
+    Mounted m(first);
+    EXPECT(m.drive.same_drive_inserted(m.port));
+    m.port.swap(&other);
+    // libfat asks whether a drive is there before it reads or writes.
+    EXPECT(!m.drive.same_drive_inserted(m.port));
+    std::array<std::uint8_t, 512> sector{};
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.port.writes == 0);
+}
+
+void TestSectorZeroUnreadableAfterReopen() {
+    Drive first = make_drive(512, 'a');
+    Mounted m(first);
+    m.port.swap(&first);
+    m.port.sector0_unreadable = true;
+    std::array<std::uint8_t, 512> sector{};
+    Reopened reopened = Reopened::No;
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Unchecked);
+    // Not used until it was compared, even though it would answer.
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.port.writes == 0);
+    m.port.sector0_unreadable = false;
+    EXPECT(m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+}
+
+void TestOwnWriteToSectorZero() {
+    Drive first = make_drive(512, 'a');
+    Mounted m(first);
+    std::array<std::uint8_t, 1024> two;
+    two.fill('c');
+    EXPECT(m.drive.write(m.port, 0, 2, two.data()));
+    m.port.swap(&first);
+    std::array<std::uint8_t, 512> sector{};
+    Reopened reopened = Reopened::No;
+    EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Same);
+}
+
+}  // namespace
+
+int main() {
+    TestSameDriveComesBack();
+    TestAnotherSectorSize();
+    TestAnotherSectorZero();
+    TestMountOpensAnotherDrive();
+    TestSectorZeroUnreadableAfterReopen();
+    TestOwnWriteToSectorZero();
+    if (failures == 0) std::cout << "usbdrive: all tests passed\n";
+    return failures == 0 ? 0 : 1;
+}

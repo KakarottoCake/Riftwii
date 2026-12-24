@@ -15,6 +15,7 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/usbgame.hpp"
+#include "riftwii/usbdrive.hpp"
 #include "riftwii/usbscan.hpp"
 #include "resident.hpp"
 #include "usbnand.hpp"
@@ -134,7 +135,7 @@ bool usb_only_wiiu_drive();
 const std::string& usb_unreadable_devices();
 using riftwii::UsbReadFailure;
 UsbReadFailure usb_read_failure();
-std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes);
+using riftwii::usb_sector0_hash;
 // Opens a listed game that is not checked yet: its pieces, disc header and
 // d2x fragment list, filling title, revision and disc number (and the ID
 // from the header). Needs the catalog's drive still mounted.
