@@ -363,8 +363,9 @@ std::string UndoCutMoves() {
             return backup.empty() || !Exists(backup) || Host().remove_path(backup.c_str()) == 0;
         }));
         if (!followed || Host().remove_path(path.c_str()) != 0) {
-            stuck = path;
-            Host().log("an install that was cut short could not be undone in full; its list stays in %s", path.c_str());
+            // Old files that will not go keep no one from the store.
+            if (moving) stuck = path;
+            Host().log("an install that was cut short could not be tidied up in full; its list stays in %s", path.c_str());
         } else if (whole) {
             Host().log(moving ? "an install was cut short (%s): the version before it was put back"
                               : "an install was cut short after its last file (%s): its old files were removed",

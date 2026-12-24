@@ -283,6 +283,13 @@ void test_other_files() {
     // One with a line the store never writes is not followed, and stays.
     std::ofstream("sd:/riftwii/apps/backup/demo.moving") << "sd:/keep.txt\tsd:/elsewhere.bak\tsd:/riftwii/apps/staging/0.part\nend\n";
     std::ofstream("sd:/elsewhere.bak") << "other";
+    // The same line in a list of old files only: it stops no install.
+    fs::copy_file("sd:/riftwii/apps/backup/demo.moving", "sd:/riftwii/apps/backup/demo.done");
+    fs::rename("sd:/riftwii/apps/backup/demo.moving", "sd:/set-aside");
+    EXPECT_TRUE(install("1", 0) && install("2", 0) && is_version("2"));
+    EXPECT_TRUE(!fs::exists("sd:/riftwii/apps/backup/demo.moving") && !fs::exists("sd:/riftwii/apps/backup/demo-0.bak"));
+    fs::rename("sd:/set-aside", "sd:/riftwii/apps/backup/demo.moving");
+    EXPECT_TRUE(!install("3", 0) && is_version("2"));
     visit();
     EXPECT_TRUE(read("sd:/keep.txt") == "mine" && read("sd:/elsewhere.bak") == "other");
     EXPECT_TRUE(fs::exists("sd:/riftwii/apps/backup/demo.moving"));
