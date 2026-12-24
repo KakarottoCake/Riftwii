@@ -3348,23 +3348,23 @@ msgstr "Les auteurs des parties de RiftWii et sa licence."
 msgid "Your SteamGridDB key."
 msgstr "Votre clé SteamGridDB."
 
-msgid "The menu no longer runs out of memory in long sessions"
-msgstr "Le menu ne manque plus de mémoire à la longue"
+msgid "RiftPlay: play Wii and GameCube games with friends online"
+msgstr "RiftPlay : jouez à la Wii et à la GameCube en ligne"
 
-msgid "Screens give their memory back when you leave them"
-msgstr "Les écrans libèrent leur mémoire quand on les quitte"
+msgid "GameCube LAN games over the internet with a room code"
+msgstr "Jeux LAN GameCube par internet avec un code de salon"
 
-msgid "On Default, USB controllers play as Classic Controllers"
-msgstr "Par défaut, les manettes USB sont des Manettes Classiques"
+msgid "Cheats work together with mods like Newer Super Mario Bros."
+msgstr "Triches avec des mods comme Newer Super Mario Bros."
 
-msgid "Screenshots from GameCube and USB controllers in Wii games"
-msgstr "Captures depuis manettes GameCube et USB dans les jeux Wii"
+msgid "Wii U Pro Controller in Project+ and other Brawl mods"
+msgstr "Manette Pro Wii U dans Project+ et d'autres mods Brawl"
 
-msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
-msgstr "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013"
+msgid "The menu shows sooner after you start RiftWii"
+msgstr "Le menu s'affiche plus vite au démarrage de RiftWii"
 
-msgid "Bookshelf boxes stay put with other loaders' covers"
-msgstr "Bookshelf garde ses boîtes avec les jaquettes d'autres"
+msgid "Controls packs: a button layout of its own for a game"
+msgstr "Packs de commandes : des touches propres à un jeu"
 
 msgid "RVZ note before a game starts"
 msgstr "Avis RVZ avant le début d'un jeu"

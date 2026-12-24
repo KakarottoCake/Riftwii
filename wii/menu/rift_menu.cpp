@@ -5944,12 +5944,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"The menu no longer runs out of memory in long sessions",
-	"Screens give their memory back when you leave them",
-	"On Default, USB controllers play as Classic Controllers",
-	"Screenshots from GameCube and USB controllers in Wii games",
-	"Wii U Pro Controller fix for Pro Evolution Soccer 2013",
-	"Bookshelf boxes stay put with other loaders' covers",
+	"RiftPlay: play Wii and GameCube games with friends online",
+	"GameCube LAN games over the internet with a room code",
+	"Cheats work together with mods like Newer Super Mario Bros.",
+	"Wii U Pro Controller in Project+ and other Brawl mods",
+	"The menu shows sooner after you start RiftWii",
+	"Controls packs: a button layout of its own for a game",
 };
 
 static std::string WhatsNewText()

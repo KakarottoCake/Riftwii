@@ -6625,28 +6625,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "The menu no longer runs out of memory in long sessions": ("El menú ya no se queda sin memoria en sesiones largas", "長く使ってもメニューのメモリが足りなくならない", "O menu não fica mais sem memória em sessões longas", "Il menu non resta più senza memoria nelle sessioni lunghe"),
-    "Screens give their memory back when you leave them": ("Las pantallas liberan su memoria al salir de ellas", "画面を閉じるとメモリを返すように", "As telas liberam a memória quando você sai delas", "Le schermate liberano la memoria quando le chiudi"),
-    "On Default, USB controllers play as Classic Controllers": ("En Predeterminado, los mandos USB son Mandos Clásicos", "標準ではUSBコントローラがクラシックコントローラに", "No Padrão, controles USB jogam como Classic Controller", "Su Predefinito i controller USB fanno da tradizionali"),
-    "Screenshots from GameCube and USB controllers in Wii games": ("Capturas con mandos de GameCube y USB en juegos de Wii", "Wiiのゲームでゲームキューブ・USBコントローラから画面写真", "Capturas com controles de GameCube e USB em jogos de Wii", "Screenshot dai controller GameCube e USB nei giochi Wii"),
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": ("Mando Pro de Wii U arreglado en Pro Evolution Soccer 2013", "ウイニングイレブン2013でWii U PROコントローラを修正", "Controle Pro do Wii U corrigido no Pro Evolution Soccer 2013", "Wii U Pro Controller corretto in Pro Evolution Soccer 2013"),
-    "Bookshelf boxes stay put with other loaders' covers": ("Bookshelf ya no cambia sus cajas por portadas ajenas", "他のローダーのパッケージがあってもBookshelfの箱が変わらない", "Caixas do Bookshelf ficam com capas de outros loaders", "Bookshelf tiene le scatole con copertine di altri loader"),
+    "RiftPlay: play Wii and GameCube games with friends online": ("RiftPlay: juega a Wii y GameCube en línea con amigos", "RiftPlay: Wiiとゲームキューブのゲームをフレンドとオンラインで", "RiftPlay: jogue Wii e GameCube online com amigos", "RiftPlay: gioca a Wii e GameCube online con gli amici"),
+    "GameCube LAN games over the internet with a room code": ("Juegos LAN de GameCube por internet con código de sala", "ゲームキューブのLAN対応ゲームをルームコードでネット対戦", "Jogos LAN de GameCube pela internet com código de sala", "Giochi LAN GameCube via internet con un codice stanza"),
+    "Cheats work together with mods like Newer Super Mario Bros.": ("Los trucos funcionan con mods como Newer Super Mario Bros.", "Newer Super Mario Bros.などのMODとチートを同時に使える", "Truques funcionam com mods como Newer Super Mario Bros.", "I trucchi vanno con mod come Newer Super Mario Bros."),
+    "Wii U Pro Controller in Project+ and other Brawl mods": ("Mando Pro de Wii U en Project+ y otros mods de Brawl", "Project+などのBrawlのMODでWii U PROコントローラが使える", "Controle Pro do Wii U no Project+ e outros mods de Brawl", "Wii U Pro Controller in Project+ e altre mod di Brawl"),
+    "The menu shows sooner after you start RiftWii": ("El menú aparece antes al iniciar RiftWii", "RiftWiiの起動後、メニューが早く表示される", "O menu aparece mais rápido ao iniciar o RiftWii", "Il menu compare prima all'avvio di RiftWii"),
+    "Controls packs: a button layout of its own for a game": ("Packs de controles: una asignación propia para un juego", "操作パック: ゲームごとのボタン配置", "Pacotes de controles: botões próprios para um jogo", "Pacchetti di comandi: tasti su misura per un gioco"),
 })
 KO.update({
-    "The menu no longer runs out of memory in long sessions": "오래 써도 메뉴의 메모리가 부족해지지 않음",
-    "Screens give their memory back when you leave them": "화면을 닫으면 메모리를 돌려줌",
-    "On Default, USB controllers play as Classic Controllers": "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동",
-    "Screenshots from GameCube and USB controllers in Wii games": "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷",
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정",
-    "Bookshelf boxes stay put with other loaders' covers": "다른 로더의 커버가 있어도 Bookshelf 케이스 유지",
+    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로",
+    "GameCube LAN games over the internet with a room code": "게임큐브 LAN 게임을 방 코드로 인터넷에서",
+    "Cheats work together with mods like Newer Super Mario Bros.": "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용",
+    "Wii U Pro Controller in Project+ and other Brawl mods": "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용",
+    "The menu shows sooner after you start RiftWii": "RiftWii를 시작하면 메뉴가 더 빨리 표시됨",
+    "Controls packs: a button layout of its own for a game": "조작 팩: 게임별 전용 버튼 배치",
 })
 FR.update({
-    "The menu no longer runs out of memory in long sessions": "Le menu ne manque plus de mémoire à la longue",
-    "Screens give their memory back when you leave them": "Les écrans libèrent leur mémoire quand on les quitte",
-    "On Default, USB controllers play as Classic Controllers": "Par défaut, les manettes USB sont des Manettes Classiques",
-    "Screenshots from GameCube and USB controllers in Wii games": "Captures depuis manettes GameCube et USB dans les jeux Wii",
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013",
-    "Bookshelf boxes stay put with other loaders' covers": "Bookshelf garde ses boîtes avec les jaquettes d'autres",
+    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay : jouez à la Wii et à la GameCube en ligne",
+    "GameCube LAN games over the internet with a room code": "Jeux LAN GameCube par internet avec un code de salon",
+    "Cheats work together with mods like Newer Super Mario Bros.": "Triches avec des mods comme Newer Super Mario Bros.",
+    "Wii U Pro Controller in Project+ and other Brawl mods": "Manette Pro Wii U dans Project+ et d'autres mods Brawl",
+    "The menu shows sooner after you start RiftWii": "Le menu s'affiche plus vite au démarrage de RiftWii",
+    "Controls packs: a button layout of its own for a game": "Packs de commandes : des touches propres à un jeu",
 })
 
 T.update({

@@ -3348,23 +3348,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "The menu no longer runs out of memory in long sessions"
-msgstr "오래 써도 메뉴의 메모리가 부족해지지 않음"
+msgid "RiftPlay: play Wii and GameCube games with friends online"
+msgstr "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로"
 
-msgid "Screens give their memory back when you leave them"
-msgstr "화면을 닫으면 메모리를 돌려줌"
+msgid "GameCube LAN games over the internet with a room code"
+msgstr "게임큐브 LAN 게임을 방 코드로 인터넷에서"
 
-msgid "On Default, USB controllers play as Classic Controllers"
-msgstr "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동"
+msgid "Cheats work together with mods like Newer Super Mario Bros."
+msgstr "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용"
 
-msgid "Screenshots from GameCube and USB controllers in Wii games"
-msgstr "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷"
+msgid "Wii U Pro Controller in Project+ and other Brawl mods"
+msgstr "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용"
 
-msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
-msgstr "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정"
+msgid "The menu shows sooner after you start RiftWii"
+msgstr "RiftWii를 시작하면 메뉴가 더 빨리 표시됨"
 
-msgid "Bookshelf boxes stay put with other loaders' covers"
-msgstr "다른 로더의 커버가 있어도 Bookshelf 케이스 유지"
+msgid "Controls packs: a button layout of its own for a game"
+msgstr "조작 팩: 게임별 전용 버튼 배치"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"
