@@ -29,6 +29,7 @@
 #include "riftwii/miidb.hpp"
 #include "riftwii/nandchannel.hpp"
 #include "riftwii/nandlist.hpp"
+#include "riftwii/nandspace.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/wadfile.hpp"
@@ -450,6 +451,39 @@ bool copy_tree(const Location& from, const Location& to, const Tree& tree,
     return true;
 }
 
+// Whether the Wii's memory has room for `incoming` over `previous`, with a
+// megabyte left for the Wii itself. Asked before the first file changes: a
+// memory that fills up halfway leaves a mix of both saves.
+bool room_on_wii(const Tree& incoming, const Tree& previous, std::string& error) {
+    NandSpaceNeed need;
+    need.folder();  // kNandStaging
+    for (const Node& node : incoming.nodes) {
+        const auto old = std::find_if(previous.nodes.begin(), previous.nodes.end(),
+            [&](const Node& entry) { return entry.relative == node.relative; });
+        const bool there = old != previous.nodes.end();
+        if (node.directory) {
+            if (!there) need.folder();
+        } else if (there) {
+            need.file_over(node.size, old->size);
+        } else {
+            need.file(node.size);
+        }
+    }
+    u32 words[7] ATTRIBUTE_ALIGN(32) = {};
+    NandSpace free;
+    if (ISFS_GetStats(words) < 0 || !nand_space(words, free)) {
+        error = "the free space in the Wii's memory could not be read, so nothing was changed";
+        return false;
+    }
+    logf("Emulated NAND: the save needs %d clusters and %d entries of the Wii's memory at most; %u and %u are free.\n",
+         static_cast<int>(need.clusters()), static_cast<int>(need.entries()), static_cast<unsigned>(free.clusters),
+         static_cast<unsigned>(free.entries));
+    constexpr std::uint32_t kSpareClusters = 64, kSpareEntries = 8;
+    if (need.fits(free, kSpareClusters, kSpareEntries)) return true;
+    error = "the Wii's memory has too little free space for this save, so nothing was changed";
+    return false;
+}
+
 bool delete_tree(const Location& root, const Tree& tree, std::string& error) {
     for (auto node = tree.nodes.rbegin(); node != tree.nodes.rend(); ++node) {
         const Location at = child(root, node->relative);
@@ -751,6 +785,7 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
                 return false;
             }
         }
+        if (into_wii && !room_on_wii(incoming, previous, error)) return false;
         if (!copy_tree(source, destination, incoming, attributes, error)) return false;
         // A save is a complete folder, not a merge. Remove old-only entries
         // only after all incoming files are published and a backup is safe.

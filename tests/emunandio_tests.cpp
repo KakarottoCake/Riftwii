@@ -49,6 +49,9 @@ bool fail_write = false;
 bool damage_write = false;  // the write says it went well, and did not
 bool refuse_data = false;
 std::string fail_rename_to;
+bool stats_readable = true;
+u32 free_clusters = 2000;
+u32 free_entries = 3000;
 unsigned writes = 0;
 bool escaped = false;
 
@@ -106,6 +109,9 @@ void reset() {
     fail_write = refuse_data = escaped = false;
     fail_rename_to.clear();
     damage_write = false;
+    stats_readable = true;
+    free_clusters = 2000;
+    free_entries = 3000;
     always_whole.clear();
     writes = 0;
 }
@@ -173,6 +179,22 @@ void refused_and_failed_writes() {
     CHECK(nand_files[kData + "/save.bin"].bytes == "old save");
     CHECK(nand_files.count(kData + "/obsolete") == 1);
     CHECK(handles.empty() && !escaped);
+
+    // Too little room, or room that can't be told: refused before anything
+    // changes. Room to spare is a megabyte (64 clusters).
+    for (int refusal = 0; refusal < 3; ++refusal) {
+        reset();
+        card_file(kData + "/save.bin", std::string(20 * 1024, 'n'));  // 2 clusters
+        if (refusal == 0) free_clusters = 65;
+        if (refusal == 1) free_entries = 8;
+        if (refusal == 2) stats_readable = false;
+        CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
+        CHECK(writes == 0 && nand_files[kData + "/save.bin"].bytes == "old save");
+    }
+    reset();
+    card_file(kData + "/save.bin", std::string(20 * 1024, 'n'));
+    free_clusters = 66;
+    CHECK(emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
 
     // A copy that does not read back as it was written is not put in place.
     reset();
@@ -486,6 +508,12 @@ s32 ISFS_CreateFile(const char* path, u8, u8, u8, u8) {
     check_write(path);
     if (nand_files.count(path)) return -105;
     nand_files[path] = {false, ""};
+    return 0;
+}
+s32 ISFS_GetStats(void* stats) {
+    if (!stats_readable) return -101;
+    const u32 words[7] = {16 * 1024, free_clusters, 1000, 0, 0, free_entries, 500};
+    std::memcpy(stats, words, sizeof(words));
     return 0;
 }
 s32 ISFS_CreateDir(const char* path, u8 flags, u8 owner, u8 group, u8 other) {
