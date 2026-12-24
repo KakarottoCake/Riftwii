@@ -114,7 +114,12 @@ It keeps to these rules:
   signature checked against CTGP-R's own public list-signing key before it is
   trusted (`src/ctgpr/ctgpdsa.cpp`, `ctgphash.cpp`). Like the channel, DSA
   takes only the first 20 raw header bytes; the package name and version are
-  outside those bytes. A list is accepted, as the channel accepts it, when its
+  outside those bytes, and so are the last 12 of the 20 bytes of the list
+  body's SHA-1. The signature therefore ties a list to its body by the first
+  8 bytes (64 bits) of that SHA-1; the full 20 bytes are then checked against
+  the body itself. RiftWii also knows some bodies by their whole SHA-1, but
+  CTGP-R re-issues its lists, so one it doesn't know is not refused for that.
+  This is CTGP-R's format, and its own channel does the same. A list is accepted, as the channel accepts it, when its
   own version label is the version PACKAGES.BIN names; CTGP-R re-signs both
   lists under the same version when it updates. Because the label is not
   signed, an older signed list could stand in for a newer one, and it would

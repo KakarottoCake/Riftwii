@@ -82,8 +82,13 @@ bool ctgp_hash_list_signature_ok(const std::uint8_t* list, std::size_t size, std
         return false;
     }
     // The channel passes the raw 0x2C-byte header to DSA_verify; its DSA
-    // method truncates that to q's 20 bytes. The name/version are outside
-    // that range, which is why callers bind them to a known body afterwards.
+    // method truncates that to q's 20 bytes: the magic, the size, and the
+    // first 8 of the 20 bytes of the body's SHA-1 (0x0C-0x13). So the
+    // signature ties a list to its body by those 8 bytes, 64 bits; that is
+    // CTGP-R's format and can't be made stricter here. The rest of the
+    // SHA-1 and the name/version are outside that range, which is why
+    // callers check the body against the whole SHA-1 afterwards, and bind
+    // the name/version to a known body where there is one (reference_body).
     const std::uint32_t sig_length = be32(list + 0x2C);
     if (sig_length == 0 || sig_length > 0x30 || 0x30 + sig_length > kBody) {
         error = "the hash list's signature has a bad length";
