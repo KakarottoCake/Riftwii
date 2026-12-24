@@ -106,6 +106,11 @@ public:
     // Whether the last connect's login signed, also when that connection
     // has failed or been closed since (a share the server then denied, say).
     bool signed_session() const;
+    // Whether the next connection of the same Play must sign (#751): the
+    // last one did, or one of the signing checks stopped it
+    // (signing_failed). Not for a server that only wanted encryption, nor
+    // for a guest login the server refused: a guest has no key to sign with.
+    bool next_must_sign() const;
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this

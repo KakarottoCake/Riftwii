@@ -153,7 +153,7 @@ Sha1Digest g_stub_digest{};
 bool g_play_signed = false;
 std::string signing_lost_error() {
     return std::string("RVZ: ") +
-           tr("this SMB server signed when the game was opened but does not now, so the game was not started");
+           tr("this SMB server needed signing earlier but does not use it now, so the game was not started");
 }
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
@@ -181,7 +181,7 @@ public:
         // whether or not the connection came up: one that signed and then
         // failed, or failed over its signing, is no reason for the next one
         // to go without.
-        if (client_->signed_session() || client_->signing_failed()) signed_once_ = true;
+        if (client_->next_must_sign()) signed_once_ = true;
         if (!connected) return false;
         if (!client_->stat(game_.path, entry, error)) return false;
         size_ = entry.size;
