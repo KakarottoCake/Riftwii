@@ -672,7 +672,10 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
         state.exchange.begin();
         const auto got = state.smb ? usmb2_pread(state.smb, handle, destination, count, offset) :
                                      unfs4_pread(state.nfs, handle, destination, count, offset);
-        if (got <= 0 || got > count || state.exchange.failed) {
+        // usmb2 returns a refused read's status in place of the byte count,
+        // and a small status looks like one: only status 0 carries file data.
+        const bool refused = state.smb && state.exchange.last_status != 0;
+        if (got <= 0 || got > count || refused || state.exchange.failed) {
             ok = false;
             break;
         }

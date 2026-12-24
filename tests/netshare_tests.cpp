@@ -742,6 +742,22 @@ void smb_max_read() {
     EXPECT(handle.max_read == 0x10000);
 }
 
+// A read the server answers with a status that is not an error, and no file
+// data: the status is not taken as a count of bytes read.
+void smb_read_status() {
+    for (const std::uint32_t status : {1u, 2u, 0x104u}) {
+        Server server;
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(parsed("smb://u:p@host/Games"), error));
+        std::vector<std::uint8_t> data(0x200, 0xaa);
+        EXPECT(client.read("game.iso", 0, data.data(), 4, error));
+        server.refused_command = 8;
+        server.refused_status = status;
+        EXPECT(!client.read("game.iso", 0, data.data(), data.size(), error));
+    }
+}
+
 void connection_errors() {
     const Address address = parsed("smb://user:private@host/Games");
     struct Refusal {
@@ -920,6 +936,7 @@ int main() {
     discovery();
     rvz_discovery();
     connection_errors();
+    smb_read_status();
     clients();
     if (failures) std::cerr << failures << " netshare checks failed\n";
     return failures ? 1 : 0;
