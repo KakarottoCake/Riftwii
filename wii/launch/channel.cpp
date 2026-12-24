@@ -501,9 +501,11 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         USB_Deinitialize();
         libogc_sd_stop();
         std::string reload_error;
-        if (reload_ios(58, reload_error, true) == ReloadResult::Terminal) halt_after_terminal_reload();
+        const ReloadResult reloaded = reload_ios(58, reload_error, true);
+        if (reloaded == ReloadResult::Terminal) halt_after_terminal_reload();
         const bool card = libogc_sd_start() && fatMountSimple("sd", sd_interface());
         if (card) LogReopen();
+        if (reloaded == ReloadResult::Failed || reloaded == ReloadResult::NotInstalled) undo_keep_hardware_access("Homebrew app");
         logf("Homebrew app: IOS%d rev %d now%s\n", IOS_GetVersion(), IOS_GetRevision(),
              reload_error.empty() ? "" : (" (" + reload_error + ")").c_str());
         // The app is read again on the new IOS: on a Wii U the copy read

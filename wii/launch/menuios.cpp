@@ -100,6 +100,7 @@ bool LeaveSessionCios(bool sd_mounted, const char* why) {
     if (IOS_GetVersion() != 58) {
         g_menu_cios = IOS_GetVersion() == g_menu_cios ? g_menu_cios : 0;
         logf("Menu IOS: still on IOS%d (%s)\n", IOS_GetVersion(), error.c_str());
+        undo_keep_hardware_access("Menu IOS");
         return false;
     }
     g_menu_cios = 0;
@@ -151,6 +152,7 @@ bool StartMenuIos(bool sd_mounted, bool fresh, int session_slot, const char* ses
         if (sd_mounted && libogc_sd_start() && fatMountSimple("sd", sd_interface())) {
             LogReopen();
         }
+        if (r == ReloadResult::Failed || r == ReloadResult::NotInstalled) undo_keep_hardware_access("Menu IOS");
         if (!first_error.empty()) logf("Menu IOS: the reload into IOS58 after a restart failed once (%s)\n", first_error.c_str());
         logf("Menu IOS: fresh IOS%d after a restart%s%s\n", IOS_GetVersion(), error.empty() ? "" : ": ",
              error.c_str());

@@ -3776,7 +3776,10 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
     const PadPairings pads_before = ReadPadPairings();
     const ReloadResult r=reload_ios(cios_slot,error,true);
     if (r == ReloadResult::Terminal) return false;
-    if (r==ReloadResult::NotInstalled || r==ReloadResult::Failed) return post_reload_failure(log_path, error);
+    if (r==ReloadResult::NotInstalled || r==ReloadResult::Failed) {
+        undo_keep_hardware_access(device_name(game.device));
+        return post_reload_failure(log_path, error);
+    }
     const s32 running = IOS_GetVersion();
     const s32 revision = IOS_GetRevision();
     // The log is closed across the reload. Bring the card back first so

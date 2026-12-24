@@ -5656,6 +5656,10 @@ bool keep_hardware_access(const char* who) {
     return patched > 0;
 }
 
+void undo_keep_hardware_access(const char* who) {
+    if (keepaccess_undo() > 0) logf("%s: IOS%d stays, and its ES is as it was\n", who, IOS_GetVersion());
+}
+
 // The Wii Menu's play log, so the Message Board shows the game and how
 // long it was played, as it does for a disc started from the Wii Menu.
 // Written under the IOS running now (the game's may lack the patch); a

@@ -149,6 +149,7 @@ bool reload_cios(int slot, const riftwii::D2xInfo& info) {
     // mount start the SD interface under the new IOS.
     mount_sd();
     if (result < 0 || IOS_GetVersion() != slot) {
+        keepaccess_undo();
         installer::Log("Reloading IOS%d failed (%d); IOS%d revision %d is running.\n", slot, result,
                        IOS_GetVersion(), IOS_GetRevision());
         std::printf("  Reloading IOS%d failed (%d).\n", slot, result);
@@ -331,7 +332,7 @@ void leave() {
         // IOS 58 first, as the Homebrew Channel starts RiftWii, and only
         // then RiftWii read: a reload overwrites the bottom of MEM2, where
         // it is read to (RiftWii came back with its code damaged).
-        IOS_ReloadIOS(58);
+        if (IOS_ReloadIOS(58) < 0) keepaccess_undo();
         if (fatMountSimple("sd", &__io_wiisd)) {
             u32 size = 0;
             u8* dol = dolboot_read(kRiftWii, &size, [](u32 n) -> void* {

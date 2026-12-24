@@ -23,6 +23,12 @@ enum {
 // access on for this program. Call it right before IOS_ReloadIOS.
 int keepaccess_for_next_ios(void);
 
+// When that reload did not happen and the same IOS goes on running: puts
+// back what keepaccess_for_next_ios changed. A word that no longer reads as
+// it was left (another IOS runs) is not touched. Returns how many were put
+// back; harmless when there is nothing to undo.
+int keepaccess_undo(void);
+
 #ifdef __cplusplus
 }
 #endif
