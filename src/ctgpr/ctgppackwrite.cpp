@@ -19,6 +19,10 @@ constexpr std::uint32_t kSectorBytes = 512;
 constexpr std::uint32_t kFatEndOfChain = 0x0FFFFFF8u;
 constexpr std::uint32_t kFatMask = 0x0FFFFFFFu;
 constexpr std::uint32_t kFatBadCluster = 0x0FFFFFF7u;
+// FAT's own limits: a long name has at most 255 characters (20 pieces of 13),
+// and a folder at most 65536 entries of 32 bytes.
+constexpr std::size_t kMaxNamePieces = 20;
+constexpr std::uint64_t kMaxFolderBytes = 65536u * 32u;
 
 std::uint16_t le16(const std::uint8_t* p) {
     return std::uint16_t(p[0]) | (std::uint16_t(p[1]) << 8);
@@ -369,11 +373,18 @@ struct CtgpPackWriter::Impl {
             return false;
         }
         std::string long_name;
+        std::size_t name_pieces = 0;
         std::vector<std::uint8_t> block;
         if (!cluster_block(block, error)) {
             return false;
         }
+        std::uint64_t searched = 0;
         for (std::uint32_t cluster : chain) {
+            if (searched >= kMaxFolderBytes) {
+                error = "a package folder is larger than a folder can be";
+                return false;
+            }
+            searched += block.size();
             const std::uint64_t base = cluster_offset(cluster);
             if (!image->read(base, block.data(), block.size())) {
                 error = "could not read a package folder";
@@ -387,10 +398,18 @@ struct CtgpPackWriter::Impl {
                 }
                 if (entry[0] == 0xE5) {
                     long_name.clear();
+                    name_pieces = 0;
                     continue;
                 }
                 const std::uint8_t attributes = entry[11];
                 if (attributes == 0x0F) {
+                    // More pieces than a name can have: the file goes by its
+                    // short name only.
+                    if (name_pieces == kMaxNamePieces) {
+                        long_name.clear();
+                        continue;
+                    }
+                    ++name_pieces;
                     // A long-name piece: 13 UTF-16 units, in order 1,3,5.
                     std::uint16_t units[13];
                     const std::size_t offsets[3] = {1, 14, 28};
@@ -411,6 +430,7 @@ struct CtgpPackWriter::Impl {
                 }
                 if (attributes & 0x08) {
                     long_name.clear();  // volume label
+                    name_pieces = 0;
                     continue;
                 }
                 std::string short_name;
@@ -435,6 +455,7 @@ struct CtgpPackWriter::Impl {
                     return true;
                 }
                 long_name.clear();
+                name_pieces = 0;
             }
         }
         if (clean_end != nullptr) *clean_end = chain_clean && !chain.empty();

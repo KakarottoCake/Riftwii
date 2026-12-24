@@ -426,6 +426,47 @@ int main() {
         EXPECT_TRUE(back == data);
     }
 
+    // A folder with 2,000 long-name pieces before a file: that is no name (one
+    // has at most 20), and the file is still found by its short name. A file
+    // whose own long name has 20 pieces is found by it.
+    {
+        auto plain = make_plain(kEnd);
+        // The root folder goes on through clusters 4 to 19 (128 entries each).
+        for (std::uint32_t c = 4; c < 20; ++c) set_fat(plain, c, c == 19 ? kEnd : c + 1);
+        set_fat(plain, 2, 4);
+        const auto slot = [&plain](std::size_t i) {
+            return plain.data() + cluster_at(i < 128 ? 2 : std::uint32_t(4 + (i - 128) / 128)) + (i % 128) * 32;
+        };
+        const auto piece = [&slot](std::size_t i, char letter) {
+            std::uint8_t* e = slot(i);
+            std::memset(e, 0, 32);
+            for (const int at : {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30}) e[at] = std::uint8_t(letter);
+            e[0] = 0x41;
+            e[11] = 0x0F;
+        };
+        std::uint8_t file[32];
+        std::memcpy(file, slot(0), 32);
+        const auto put_file = [&](std::size_t i, const char* name) {
+            std::memcpy(slot(i), file, 32);
+            std::memcpy(slot(i), name, 11);
+        };
+        for (std::size_t i = 0; i < 2000; ++i) piece(i, 'x');
+        put_file(2000, "B       BIN");
+        for (std::size_t i = 2001; i < 2021; ++i) piece(i, 'y');
+        put_file(2021, "C       BIN");
+        auto image = encrypt(plain);
+        int writes = 0;
+        CtgpPackWriter w;
+        EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
+        bool present = false;
+        std::uint32_t size = 0;
+        EXPECT_TRUE(w.stat_file("/B.BIN", present, size, err) && present);
+        EXPECT_TRUE(w.stat_file("/C.BIN", present, size, err) && present);
+        EXPECT_TRUE(w.stat_file("/" + std::string(260, 'y'), present, size, err) && present);
+        EXPECT_TRUE(w.stat_file("/" + std::string(26000, 'x'), present, size, err) && !present);
+        EXPECT_TRUE(w.stat_file("/" + std::string(260, 'x'), present, size, err) && !present);
+    }
+
     if (g_failures == 0) std::cout << "ctgppackwrite: all tests passed" << std::endl;
     return g_failures ? 1 : 0;
 }

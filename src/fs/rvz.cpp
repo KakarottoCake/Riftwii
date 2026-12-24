@@ -327,7 +327,10 @@ bool RvzImage::open(std::shared_ptr<const ByteSource> file, std::unique_ptr<RvzI
             error = "raw data entry " + std::to_string(i) + " is out of range";
             return false;
         }
-        image->raw_.push_back(r);
+        if (!try_push_back(image->raw_, r)) {
+            error = "not enough memory for the image's tables";
+            return false;
+        }
     }
     if (!image->decode(head.group_table_offset, head.group_table_bytes, compressed, head.group_count * kRvzGroupEntry,
                        table) ||
@@ -342,6 +345,10 @@ bool RvzImage::open(std::shared_ptr<const ByteSource> file, std::unique_ptr<RvzI
     const std::uint32_t lists = head.chunk_size >= kTwoMiB ? head.chunk_size / kTwoMiB : 1;
     const std::uint64_t most_stored =
         2ull * head.chunk_size + std::uint64_t(lists) * (2 + 22 * kMaxExceptions) + kZstdSlack;
+    if (!try_reserve(image->groups_, head.group_count)) {
+        error = "not enough memory for the image's tables";
+        return false;
+    }
     for (std::uint32_t i = 0; i < head.group_count; ++i) {
         const std::uint8_t* e = table.data() + std::size_t(i) * kRvzGroupEntry;
         const Group g{be32(e), be32(e + 4), be32(e + 8)};
@@ -958,7 +965,10 @@ bool build_rvz_stub(const RvzImage& image, RvzStub& out, std::string& error) {
         r.stub_offset = at;
         at += r.length;
     }
-    out.bytes.resize(static_cast<std::size_t>(at));
+    if (!try_resize(out.bytes, static_cast<std::size_t>(at))) {
+        error = "not enough memory for the disc's headers";
+        return false;
+    }
     for (const RvzStubRange& r : out.ranges) {
         if (!image.read_raw(r.disc_offset, out.bytes.data() + r.stub_offset, static_cast<std::size_t>(r.length))) {
             error = "cannot read the disc at " + std::to_string(r.disc_offset) + " from the RVZ: " + image.last_error();

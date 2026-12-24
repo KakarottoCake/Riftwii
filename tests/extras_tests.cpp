@@ -604,6 +604,34 @@ void TestHttp() {
     EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n")));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n"), r, error));
 
+    // Headers past 64 KiB or 128 lines are an error, and the read stops there
+    // instead of taking the rest.
+    {
+        const std::string start = "HTTP/1.1 200 OK\r\n";
+        const std::string end = "Content-Length: 2\r\n\r\nok";
+        const auto lines = [](int count) {
+            std::string text;
+            for (int i = 0; i < count; ++i) text += "X-" + std::to_string(i) + ": 1\r\n";
+            return text;
+        };
+        EXPECT_TRUE(parse_http_response(bytes(start + lines(127) + end), r, error));
+        EXPECT_EQ(std::string(r.body.begin(), r.body.end()), "ok");
+        const auto many = bytes(start + lines(128) + end);
+        EXPECT_TRUE(http_response_complete(many));
+        EXPECT_FALSE(parse_http_response(many, r, error));
+        EXPECT_EQ(error, "the response has too many header lines");
+
+        EXPECT_TRUE(parse_http_response(bytes(start + "X: " + std::string(60000, 'a') + "\r\n" + end), r, error));
+        const std::string endless = start + "X: " + std::string(70000, 'a');
+        HttpReadState reading;
+        EXPECT_FALSE(http_response_complete(bytes(endless.substr(0, 65536)), reading));
+        EXPECT_TRUE(http_response_complete(bytes(endless), reading));
+        EXPECT_FALSE(parse_http_response(bytes(endless), r, error));
+        EXPECT_EQ(error, "the response's headers are too long");
+        EXPECT_FALSE(parse_http_response(bytes(endless + "\r\n" + end), r, error));
+        EXPECT_EQ(error, "the response's headers are too long");
+    }
+
     // Addresses: no user info, a numeric port, the query kept as the path,
     // the fragment left out, and never a key in a message.
     EXPECT_FALSE(parse_http_url("http://user@evil@example.org/", url, error));
@@ -990,6 +1018,35 @@ void TestCheats() {
         EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_EQ(file.cheats[0].words[0], 0x28000001u);
     }
+}
+
+// Long cheat files: many cheats of one name keep the names they had, and a
+// file with more lines or cheats than any real one is refused, not read.
+void TestLongCheatFiles() {
+    CheatFile file;
+    std::string error;
+    const std::string code = "\n04000000 00000001\n\n";
+    // 2,000 cheats named "A (2)" to "A (2001)", then 2,000 named "A".
+    std::string text;
+    for (int i = 0; i < 2000; ++i) text += "A (" + std::to_string(i + 2) + ")" + code;
+    for (int i = 0; i < 2000; ++i) text += "A" + code;
+    EXPECT_TRUE(parse_cheat_text(text, file, error));
+    EXPECT_EQ(file.cheats.size(), 4000u);
+    if (file.cheats.size() == 4000) {
+        EXPECT_EQ(file.cheats[0].name, "A (2)");
+        EXPECT_EQ(file.cheats[2000].name, "A");
+        EXPECT_EQ(file.cheats[2001].name, "A (2002)");
+        EXPECT_EQ(file.cheats[3999].name, "A (4000)");
+    }
+    std::string many;
+    for (std::size_t i = 0; i < kMaxCheatsInFile; ++i) many += "Cheat " + std::to_string(i) + code;
+    EXPECT_TRUE(parse_cheat_text(many, file, error));
+    EXPECT_EQ(file.cheats.size(), kMaxCheatsInFile);
+    EXPECT_FALSE(parse_cheat_text(many + "One more" + code, file, error));
+    EXPECT_EQ(error, "the cheat file has more than 4096 cheats");
+    EXPECT_TRUE(file.cheats.empty());
+    EXPECT_FALSE(parse_cheat_text(std::string(kMaxCheatText, '\n'), file, error));
+    EXPECT_EQ(error, "the cheat file has too many lines");
 }
 
 // A cheat file with a section per release of the game, in the shape the
@@ -4456,6 +4513,7 @@ int main() {
     TestReleaseMetadataPolicy();
     TestCheats();
     TestCheatRevisions();
+    TestLongCheatFiles();
     TestVideo();
     TestVideoModes();
     TestKeepsPictureWidth();

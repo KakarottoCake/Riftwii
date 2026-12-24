@@ -273,16 +273,6 @@ bool picked_write(sec_t sector, sec_t count, const void* in) {
     }
     return true;
 }
-// As for libogc's driver (usb_read_sectors): a failed read finds the drive
-// again once, under its new device id after a USB device change (a USB
-// LAN adapter starting), and is tried again.
-bool picked_read(sec_t sector, sec_t count, void* out) {
-    if (picked_read_once(sector, count, out)) return true;
-    const bool back = reopen_picked();
-    logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
-         back ? "was opened again (a USB device change, such as a network adapter starting?)" : "is gone");
-    return back && picked_read_once(sector, count, out);
-}
 bool picked_yes() { return g_picked.open; }
 bool picked_shutdown() {
     if (g_picked.open) USBStorage_Close(&g_picked.handle);
@@ -290,23 +280,65 @@ bool picked_shutdown() {
     return true;
 }
 const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_USB,
-                                  picked_yes, picked_yes, picked_read, picked_write, picked_yes, picked_shutdown};
+                                  picked_yes, picked_yes, picked_read_once, picked_write, picked_yes, picked_shutdown};
+
+// Whichever driver has the drive open: RiftWii's own for a picked one,
+// libogc's otherwise.
+class MenuUsbDriveIo final : public UsbDriveIo {
+public:
+    std::uint32_t sector_bytes() override {
+        return g_picked.open ? g_picked.sector_bytes : __io_usbstorage_sector_size;
+    }
+    bool read(std::uint32_t sector, std::uint32_t count, void* out) override {
+        return g_picked.open ? picked_read_once(sector, count, out) : __io_usbstorage.readSectors(sector, count, out);
+    }
+    bool write(std::uint32_t sector, std::uint32_t count, const void* in) override {
+        return g_picked.open ? picked_write(sector, count, in) : __io_usbstorage.writeSectors(sector, count, in);
+    }
+    bool reopen() override { return g_picked.open ? reopen_picked() : __io_usbstorage.isInserted(); }
+};
+MenuUsbDriveIo g_menu_usb_io;
+MountedUsbDrive g_mounted_usb;
+std::uint8_t* g_usb_check_sector = nullptr;  // MEM2, 32-byte aligned
 
 // libogc's storage driver takes a USB device change reported by IOS as
 // the drive's removal and fails every read from then on: bringing up the
 // network of a USB LAN adapter does that on IOS 58. isInserted() finds
 // the drive again (opened under its new device id), so a failed read does
-// that once and is tried again.
+// that once and is tried again. isInserted() opens any drive that is plugged
+// in by then, so MountedUsbDrive checks that it is still the mounted one.
 bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     UsbLocked locked;
-    if (g_picked.open) return picked_read(sector, count, out);
-    if (__io_usbstorage.readSectors(sector, count, out)) return true;
-    const bool back = __io_usbstorage.isInserted();
-    logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
-         back ? "was opened again (a USB device change, such as a network adapter starting?)" : "is gone");
-    return back && __io_usbstorage.readSectors(sector, count, out);
+    MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
+    const bool read = g_mounted_usb.read(g_menu_usb_io, sector, count, out, reopened);
+    const char* found = nullptr;
+    switch (reopened) {
+        case MountedUsbDrive::Reopened::No: return read;
+        case MountedUsbDrive::Reopened::Same:
+            found = "was opened again (a USB device change, such as a network adapter starting?)";
+            break;
+        case MountedUsbDrive::Reopened::Gone: found = "is gone"; break;
+        case MountedUsbDrive::Reopened::Unchecked:
+            found = "answers again, but its first sector could not be read to check that it is the same one";
+            break;
+        case MountedUsbDrive::Reopened::Different:
+            found = "plugged in now is another one; it is not used until the next scan";
+            break;
+    }
+    logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector), found);
+    return read;
 }
-// libfat's usb: goes through the same retry.
+bool usb_write_sectors(sec_t sector, sec_t count, const void* in) {
+    UsbLocked locked;
+    return g_mounted_usb.write(g_menu_usb_io, sector, count, in);
+}
+// libfat asks this at every mount, and libogc's answer may open a drive.
+bool usb_drive_inserted() {
+    UsbLocked locked;
+    if (g_picked.open) return true;
+    return g_mounted_usb.same_drive_inserted(g_menu_usb_io);
+}
+// libfat's usb: goes through the same retry and the same check.
 DISC_INTERFACE g_usb_io;
 
 bool usb_read(std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
@@ -684,6 +716,14 @@ bool ensure_usb(std::string& error) {
     // IOS58 descriptor probes open the same device identifier as the live
     // reader. Closing a probe removes its removal callback too. Shut down
     // the old reader first so libogc opens it and registers that callback anew.
+    // libfat's view of the old drive goes before that: its last writes belong
+    // to that drive, and are refused if another one took its place.
+    if (g_libfat_mounted) {
+        fatUnmount("usb:");
+        g_libfat_mounted = false;
+    }
+    g_mounted_usb.forget();
+    UsbExpectSectorBytes(0);
     if (g_usb_started) {
         __io_usbstorage.shutdown();
         g_usb_started = false;
@@ -708,6 +748,15 @@ bool ensure_usb(std::string& error) {
     if (UsbScanAllocationFailed()) {
         g_usb_read_failure = UsbReadFailure::Memory;
         error = "there is not enough MEM2 for the USB scan request buffers";
+        return false;
+    }
+    if (!g_usb_check_sector) {
+        g_usb_check_sector = skin::Mem2Alloc(MountedUsbDrive::kCheckBytes, skin::Mem2Part::UsbDrives);
+        g_mounted_usb.use_buffer(g_usb_check_sector);
+    }
+    if (!g_usb_check_sector) {
+        g_usb_read_failure = UsbReadFailure::Memory;
+        error = "there is not enough MEM2 to check which USB drive is plugged in";
         return false;
     }
     logf("USB: looking for readable storage; requests and retries share a 10 s limit.\n");
@@ -799,28 +848,25 @@ bool ensure_usb(std::string& error) {
     // Ready: the rest is ordinary reads with libogc's own per-request limits.
     ready_limit.reset();
     g_usb_read_failure = UsbReadFailure::Unspecified;
-    // libfat's mount path populates the default driver's sector-size state.
-    // It fails on NTFS, which is fine: the drive is read raw below.
+    // From here on, a transfer whose size does not fit these sectors is
+    // refused, and a drive opened again must be this one.
+    UsbExpectSectorBytes(g_menu_usb_io.sector_bytes());
+    const bool remembered = g_mounted_usb.remember(g_menu_usb_io);
+    if (!remembered) logf("USB: the drive's first sector could not be read; the drive is not opened again if it goes away\n");
     // Skip libfat for a known WBFS drive, whose failed FAT mount can take
-    // seconds. When the sector size is unknown, libfat must be tried first.
+    // seconds. libfat fails on NTFS, which is fine: the drive is read raw
+    // below.
     bool wbfs_drive = false;
-    if (!g_libfat_mounted && __io_usbstorage_sector_size == 512) {
-        // Room for a 4 KiB sector all the same: the size is the driver's
-        // word until libfat has asked the drive. Borrowed from the heap for
-        // the read rather than kept in .bss (the test build's .bss reached
-        // the pinned buffers at 0x80FFC000); with no memory, libfat is
-        // simply tried first, as for any drive.
-        std::uint8_t* const block0 = static_cast<std::uint8_t*>(memalign(32, kBlock0Bytes));
-        if (block0 != nullptr) {
-            wbfs_drive = usb_read(0, 1, block0) && classify_drive_block0(block0) == DriveBlock0::Wbfs;
-            free(block0);
-        }
+    if (remembered && __io_usbstorage_sector_size == 512) {
+        wbfs_drive = classify_drive_block0(g_usb_check_sector) == DriveBlock0::Wbfs;
         if (wbfs_drive) logf("USB: a WBFS drive; read raw without trying libfat\n");
     }
     if (!g_libfat_mounted && !wbfs_drive) {
         logf("USB: mounting\n");
         g_usb_io = g_picked.open ? kPickedIo : __io_usbstorage;
+        g_usb_io.isInserted = usb_drive_inserted;
         g_usb_io.readSectors = usb_read_sectors;
+        g_usb_io.writeSectors = usb_write_sectors;
         g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
         if (!g_libfat_mounted) logf("USB: libfat cannot mount it (not FAT32); reading it raw\n");
     }
@@ -2507,7 +2553,6 @@ bool write_usb_file_range(const std::string& path, std::uint64_t offset, const s
         offset > file.entry.size || length > file.entry.size - offset) return false;
     // Only file data is changed. Allocation tables and directory entries stay
     // intact, as for the runtime's card writes through these same extents.
-    const DISC_INTERFACE& io = g_picked.open ? kPickedIo : __io_usbstorage;
     std::uint8_t buffer[8192] ATTRIBUTE_ALIGN(32);
     std::uint64_t file_offset = 0;
     for (const Fragment& fragment : file.fragments) {
@@ -2523,7 +2568,7 @@ bool write_usb_file_range(const std::string& path, std::uint64_t offset, const s
             const std::uint64_t sector = fragment.sector + inside / 512;
             if (sector > 0xffffffffu || bytes / 512 > 0x100000000ull - sector) return false;
             std::memcpy(buffer, data, bytes);
-            if (!io.writeSectors(static_cast<sec_t>(sector), bytes / 512, buffer)) return false;
+            if (!usb_write_sectors(static_cast<sec_t>(sector), bytes / 512, buffer)) return false;
             data += bytes;
             length -= bytes;
             offset += bytes;
@@ -3291,12 +3336,6 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
             logf("USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
     error.clear(); return true;
-}
-
-std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes) {
-    std::uint64_t h = 1469598103934665603ull;  // FNV-1a
-    for (std::size_t i = 0; i < bytes && i < 512; ++i) h = (h ^ sector[i]) * 1099511628211ull;
-    return h;
 }
 
 bool usb_only_wiiu_drive() { return g_usb_wiiu_drive; }

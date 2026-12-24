@@ -417,5 +417,38 @@ int main() {
         EXPECT(caller[0] == 0xa5);
         EXPECT(!UsbScanPending(123));
     }
+    {
+        // A sector read outside a scan: 8 sectors, first of 512 bytes each,
+        // then of the 4096 the drive began to give while it was plugged in.
+        latency_us = 1000;
+        std::array<unsigned char, 31> command{};
+        std::memcpy(command.data(), "USBC", 4);
+        command[9] = 0x10;  // 4096 bytes, lowest byte first
+        command[15] = 0x28;
+        command[23] = 8;
+        s32 answer = -1;
+        const auto send = [&](u8 endpoint) {
+            return __wrap_USB_WriteBlkMsgAsync(123, endpoint, command.size(), command.data(), record, &answer);
+        };
+        UsbExpectSectorBytes(512);
+        int before = submitted;
+        EXPECT(send(0x02) == 0);
+        EXPECT(submitted == before + 1);
+        finish();
+        std::memcpy(command.data(), "USBC", 4);
+        std::memset(command.data() + 4, 0, command.size() - 4);
+        command[9] = 0x80;  // 32768 bytes
+        command[15] = 0x28;
+        command[23] = 8;
+        before = submitted;
+        EXPECT(send(0x02) < 0);
+        EXPECT(submitted == before);
+        EXPECT(last_log.find("another sector size") != std::string::npos);
+        // Nothing to compare with before a drive is mounted.
+        UsbExpectSectorBytes(0);
+        EXPECT(send(0x02) == 0);
+        EXPECT(submitted == before + 1);
+        finish();
+    }
     return failures == 0 ? 0 : 1;
 }

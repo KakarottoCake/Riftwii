@@ -470,6 +470,8 @@ public:
     std::vector<std::uint8_t> reply;
     std::size_t position = 0;
     std::uint64_t clock = 0;
+    std::uint64_t delay = 0;  // what each receive takes
+    bool endless_folder = false;
     unsigned directories = 0;
     std::int32_t socket = -1;  // What release_socket gives, once.
     std::uint32_t smb_max_read = 0x800000;  // NEGOTIATE's MaxReadSize (Samba's 8 MiB)
@@ -509,6 +511,11 @@ public:
             return false;
         }
         if (!connected || position > reply.size() || length > reply.size() - position) return false;
+        if (delay >= static_cast<std::uint64_t>(wait)) {
+            clock += wait;
+            return false;
+        }
+        clock += delay;
         std::memcpy(data, reply.data() + position, length);
         position += length;
         return true;
@@ -533,6 +540,7 @@ public:
         if (command == 5) body_size = 88;
         if (command == 6) body_size = 60;
         if (command == 8) body_size = 20;
+        if (endless_folder) directories = 0;
         if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
         const std::size_t challenge_bytes = long_challenge ? 700 : server_time.empty() ? 56 : 64;
         if (command == 1 && challenge && !saw_auth) body_size = 8 + challenge_bytes;
@@ -684,7 +692,7 @@ public:
                 }
                 append_attrs(reply);
                 append32(reply, 0);
-                append32(reply, 1);
+                append32(reply, endless_folder ? 0 : 1);
                 break;
             default:
                 EXPECT(false);
@@ -887,6 +895,52 @@ void connection_errors() {
     }
 }
 
+// Answers that each come in time but never add up to the whole: the call ends
+// at its own limit. The server gives 4 bytes a read.
+void whole_call_limits() {
+    for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
+        const auto address = parsed(protocol == Protocol::Smb2 ? "smb://u:p@host/Games" : "nfs://host/export");
+        std::string error;
+        std::vector<Entry> entries;
+        std::vector<char> data(4096);
+        {
+            Server server;
+            Client client(server);
+            EXPECT(client.connect(address, error));
+            server.delay = 4000;
+            const auto from = server.clock;
+            EXPECT(!client.read("game.iso", 0, data.data(), data.size(), error));
+            EXPECT(server.clock - from <= 21000);
+        }
+        {
+            // Slow, but inside the limit: the same reads as before.
+            Server server;
+            Client client(server);
+            EXPECT(client.connect(address, error));
+            server.delay = 1500;
+            EXPECT(client.read("game.iso", 0, data.data(), 8, error));
+            // A limit belongs to its call: the next one starts afresh.
+            server.clock += 100000;
+            EXPECT(client.read("game.iso", 0, data.data(), 8, error));
+            Entry entry;
+            server.clock += 100000;
+            EXPECT(client.stat("game.iso", entry, error));
+            server.directories = 0;
+            EXPECT(client.list("", entries, error) && entries.size() == 1);
+        }
+        {
+            Server server;
+            Client client(server);
+            EXPECT(client.connect(address, error));
+            server.delay = 2000;
+            server.endless_folder = true;
+            const auto from = server.clock;
+            EXPECT(!client.list("", entries, error));
+            EXPECT(entries.empty() && server.clock - from <= 61000);
+        }
+    }
+}
+
 void clients() {
     for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
         Server server;
@@ -965,6 +1019,7 @@ void clients() {
         clients[0]->disconnect();
         EXPECT(clients[4]->connect(address, error));
     }
+    whole_call_limits();
     hand_offs();
     smb_max_read();
     Server server;

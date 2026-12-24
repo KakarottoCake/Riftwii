@@ -907,12 +907,20 @@ bool SocketTransport::send(const void* data, std::size_t length) {
     const auto* p = static_cast<const std::uint8_t*>(data);
     // A server that stops reading must not hold the send for ever: the time
     // limit counts from the last bytes that went out, so a long send that
-    // keeps moving is never cut, and EAGAIN after a ready poll can't loop.
+    // keeps moving is cut only by a deadline its caller set, and EAGAIN after
+    // a ready poll can't loop.
     u64 progress_at = gettime();
     while (length > 0 && socket_ >= 0) {
-        const u64 waited = diff_msec(progress_at, gettime());
+        const u64 now = gettime();
+        const u64 waited = diff_msec(progress_at, now);
         if (waited >= static_cast<u64>(timeout_ms_)) return false;
-        if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
+        int wait_ms = timeout_ms_ - static_cast<int>(waited);
+        if (send_deadline_ != 0) {
+            if (now >= send_deadline_) return false;
+            const u64 left_ms = ticks_to_millisecs(send_deadline_ - now);
+            if (left_ms < static_cast<u64>(wait_ms)) wait_ms = static_cast<int>(left_ms);
+        }
+        if (!wait_for(socket_, POLLOUT, wait_ms)) return false;
         const s32 n = ios_send_once(socket_, p, length);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
@@ -968,6 +976,11 @@ bool SocketTransport::receive(void* data, std::size_t length) {
         length -= static_cast<std::size_t>(n);
     }
     return length == 0;
+}
+
+bool SocketTransport::wait_for_answer(int wait_ms) {
+    std::uint32_t revents = 0;
+    return socket_ < 0 || poll_for(socket_, POLLIN, wait_ms, revents) != 0;
 }
 
 bool SocketTransport::receive_some(void* data, std::size_t max, std::size_t& got) {

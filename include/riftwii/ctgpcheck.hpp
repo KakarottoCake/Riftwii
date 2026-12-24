@@ -71,6 +71,72 @@ struct CtgpCheckIo {
     std::function<bool(std::uint8_t* out, std::size_t max, std::size_t& got)> receive_some;
 };
 
+// How long one connection may take. The receive's own timeout only says that
+// something came lately; these say that it adds up.
+struct CtgpTransferLimits {
+    std::uint32_t idle_ms = 15000;      // nothing at all for this long
+    std::uint32_t total_ms = 0;         // the whole connection (0: no limit)
+    std::uint32_t pace_ms = 0;          // in each stretch of this long (0: no limit)...
+    std::uint32_t pace_bytes = 0;       // ...at least this much must come
+};
+// The check's reply is under 200 bytes, so this is only ever waiting time.
+constexpr CtgpTransferLimits kCtgpCheckLimits{15000, 20000, 0, 0};
+// About 550 bytes a second: a 12 MB update would take over six hours at that
+// speed, so no connection that can finish one is cut off.
+constexpr CtgpTransferLimits kCtgpDownloadLimits{15000, 0, 30000, 16384};
+
+// Watches one connection: `may_wait` is asked before every wait for data
+// (`now_ms` is any steady clock) and says no, with why() saying which limit,
+// once the connection has taken too long.
+class CtgpTransferWatch {
+public:
+    CtgpTransferWatch() = default;
+    CtgpTransferWatch(const CtgpTransferLimits& limits, std::uint64_t now_ms)
+        : limits_(limits), started_(now_ms), stretch_(now_ms), last_(now_ms) {}
+    // A new wait begins: time the caller spent on what came before (writing
+    // it to a slow card) is not the server's silence.
+    void begin_wait(std::uint64_t now_ms) { last_ = now_ms; }
+    void received(std::size_t bytes, std::uint64_t now_ms);
+    bool may_wait(std::uint64_t now_ms);
+    const char* why() const { return why_; }
+
+private:
+    CtgpTransferLimits limits_;
+    std::uint64_t started_ = 0;
+    std::uint64_t stretch_ = 0;  // when the present stretch began
+    std::uint64_t last_ = 0;     // when something last came, or this wait began
+    std::uint64_t stretch_bytes_ = 0;
+    const char* why_ = "";
+};
+
+// Here rather than in ctgpcheck.cpp: the menu has the connection, and that
+// file is only in the ctgpupd plugin.
+inline void CtgpTransferWatch::received(std::size_t bytes, std::uint64_t now_ms) {
+    if (bytes == 0) return;
+    last_ = now_ms;
+    stretch_bytes_ += bytes;
+}
+
+inline bool CtgpTransferWatch::may_wait(std::uint64_t now_ms) {
+    if (now_ms - last_ >= limits_.idle_ms) {
+        why_ = "the update server sent nothing for too long";
+        return false;
+    }
+    if (limits_.total_ms != 0 && now_ms - started_ >= limits_.total_ms) {
+        why_ = "the update server took too long to answer";
+        return false;
+    }
+    if (limits_.pace_ms != 0 && now_ms - stretch_ >= limits_.pace_ms) {
+        if (stretch_bytes_ < limits_.pace_bytes) {
+            why_ = "the update server sends too slowly";
+            return false;
+        }
+        stretch_ = now_ms;
+        stretch_bytes_ = 0;
+    }
+    return true;
+}
+
 // Sends the request and reads the whole reply.
 bool ctgp_check_exchange(const CtgpCheckIo& io, const std::vector<std::uint8_t>& request, CtgpCheckReply& out,
                          std::string& error);

@@ -54,7 +54,8 @@ struct TlsStream::State {
     ChainSorter sorter;
     br_sslio_context io;
     SocketTransport* socket = nullptr;
-    // The time base at which reads give up (0: none), and whether one did.
+    // The time base at which reads and writes give up (0: none), and whether
+    // one did.
     u64 deadline = 0;
     bool timed_out = false;
     unsigned char buffer[BR_SSL_BUFSIZE_MONO];
@@ -78,7 +79,12 @@ int LowRead(void* ctx, unsigned char* data, std::size_t length) {
 
 int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
     auto* s = static_cast<TlsStream::State*>(ctx);
-    return s->socket->send(data, length) ? static_cast<int>(length) : -1;
+    // The reads' deadline holds here too: a server that takes a few bytes at
+    // a time cannot hold a request for hours either.
+    s->socket->set_send_deadline(s->deadline);
+    if (s->socket->send(data, length)) return static_cast<int>(length);
+    if (s->deadline != 0 && gettime() >= s->deadline) s->timed_out = true;
+    return -1;
 }
 
 // A Wii clock earlier than this release is certainly wrong: its clock
@@ -129,6 +135,7 @@ bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
     };
     wait_only_until_give_up();
     const std::string request = http_head_request(url);
+    socket.set_send_deadline(give_up);
     if (!socket.send(request.data(), request.size())) {
         error = "the request could not be sent";
         return false;

@@ -46,6 +46,10 @@ namespace riftwii {
 constexpr std::size_t kMaxCheatFiles = 64;
 constexpr std::size_t kMaxCheatFileName = 128;
 constexpr std::size_t kMaxCheatText = 1u << 20;
+// A megabyte of code lines has under 60,000 lines, and the largest lists for
+// one game have one or two thousand cheats. A file past either is not read.
+constexpr std::size_t kMaxCheatLines = 100000;
+constexpr std::size_t kMaxCheatsInFile = 4096;
 
 // Only direct children of the three cheat folders on SD or mounted USB.
 bool valid_cheat_source(const std::string& path);
