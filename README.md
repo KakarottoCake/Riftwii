@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KakarottoCake/Riftwii/releases/latest"><b>Download</b></a> ·
-  <a href="https://riftwii.com">Website</a> ·
-  <a href="docs/GUIDE.md">Guide</a> ·
-  <a href="https://riftwii.com/compatibility.html">Compatibility</a> ·
-  <a href="docs/GUIDE.md#troubleshooting">Troubleshooting</a> ·
+  <a href="https://github.com/KakarottoCake/Riftwii/releases/latest"><b>Download</b></a> |
+  <a href="https://riftwii.com">Website</a> |
+  <a href="docs/GUIDE.md">Guide</a> |
+  <a href="https://riftwii.com/compatibility.html">Compatibility</a> |
+  <a href="docs/GUIDE.md#troubleshooting">Troubleshooting</a> |
   <a href="https://discord.gg/gGsTdjjQaK">Discord</a>
 </p>
 
@@ -24,13 +24,15 @@
 
 ## What it does
 
-**Plays your whole library.** Wii and GameCube games from a USB drive or the SD card, and Wii games from the disc, with your WiiWare and Virtual Console channels right next to them.
+RiftWii plays Wii and GameCube games from a USB drive or the SD card, and Wii games from the disc. Your WiiWare and Virtual Console channels are right next to them.
 
-**Loads mods without patching.** Riivolution-format mods go into the game as it starts, and your game files are never changed. You can find and install mods from the menu.
+With [RiftPlay](docs/RIFTPLAY.md), up to four consoles can play the same Wii or GameCube game together online, including games that never had online play. Host a room and share its code.
 
-**Takes care of the rest.** Cheats are downloaded for you, saves from modded games can stay apart from your own, and homebrew apps come from the built-in Rift Store.
+Riivolution-format mods load into the game as it starts, so your game files are never changed. You can find and install mods from the menu.
 
-**Looks the way you like.** Covers, 3D cases, a carousel, a shelf or animated channels, with themes, sounds and music.
+RiftWii downloads cheats for you, can keep saves from modded games apart from your own, and gets homebrew apps from the built-in Rift Store.
+
+You can see your games as covers, 3D cases, a carousel, a shelf or animated channels, and change the theme, sounds and music.
 
 <table>
   <tr>
@@ -66,36 +68,48 @@
 </table>
 </details>
 
+<p align="center">
+  <img src="docs/images/riftplay.png" alt="RiftPlay: the same game on two consoles" width="640"><br>
+  RiftPlay: two consoles, one game
+</p>
+
 ## Features
+
+### RiftPlay
+
+- Play Wii and GameCube games online, each player on their own console, with up to four consoles in a room and others watching.
+- Friends anywhere join with a room code, without port forwarding. Rooms on your home network are found by themselves.
+- Motion, the pointer and MotionPlus work. Everyone plays on the host's save, and mods work as long as everyone has the same ones.
+- See [which games work, and how to play](docs/RIFTPLAY.md). Other games are untested, so try yours and tell us.
 
 ### Games
 
-- **Wii games** from the disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
-- **GameCube games** as files in their own folders (`games/<name>/game.iso` or `game.rvz`), with memory cards, controllers and mods.
-- **WiiWare and Virtual Console.** The channels on your Wii, and those in an emulated NAND on the SD card, are on Home with the rest, with cheats and video settings. WAD files can be installed into that emulated NAND from Settings.
-- **Any controller.** Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote. In the menu, also a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
-- **Experimental:** burned Wii discs, in the Wii's drive or a USB DVD drive.
+- Wii games run from the disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
+- GameCube games are files in their own folders (`games/<name>/game.iso` or `game.rvz`), with memory cards, controllers and mods.
+- WiiWare and Virtual Console channels on your Wii, and those in an emulated NAND on the SD card, are on Home with the rest, with cheats and video settings. Settings can install WAD files into that emulated NAND.
+- Supported controllers are the Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote. The menu also takes a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
+- Burned Wii discs, in the Wii's drive or a USB DVD drive, are experimental.
 
 ### Mods
 
-- **Riivolution-format packs,** the same XML and folders, from the SD card, a USB drive or a PC on your network (RiiFS).
-- **Big mods work.** Pulsar and CT-CODE packs such as CTGP Revolution (1.03 from the disc or a USB drive, its updates installed by RiftWii) and other Mario Kart Wii distributions, and Gecko code builds like Project+ and REX without their launchers.
-- **Saves kept apart.** Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
+- Riivolution-format packs use the same XML and folders, from the SD card, a USB drive or a PC on your network (RiiFS).
+- Big mods work. That includes Pulsar and CT-CODE packs such as CTGP Revolution (1.03 from the disc or a USB drive, its updates installed by RiftWii) and other Mario Kart Wii distributions, and Gecko code builds like Project+ and REX without their launchers.
+- Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
 
 ### Each game your way
 
-- **Cheats,** downloaded for you, or your own.
-- **Settings for each game:** picture width, deflicker, borders, video mode (480p, PAL 60), language and cIOS, with your play time.
-- **Online play** on Wiimmfi, WiiLink WFC, AltWFC, RiftWii's own server or your own, or NoSSL (the game's own server without https).
+- Cheats are downloaded for you, or you can use your own.
+- Each game has its own settings for picture width, deflicker, borders, video mode (480p, PAL 60), language and cIOS, and shows your play time.
+- Games with their own online modes can play on Wiimmfi, WiiLink WFC, AltWFC, RiftWFC (RiftWii's own server) or your own, or NoSSL (the game's own server without https).
 
 ### The menu
 
-- **Several ways to show your games,** with covers, names and details from GameTDB, your own order (move games around as on the Wii Menu), favourites, recently played, search and genres.
-- **Themes** to download from inside RiftWii, and optional sounds and music read from your own Wii Menu into memory.
-- **The Rift Store.** Homebrew apps and emulators to download and update, without a computer.
-- **Seven languages:** English, Spanish, Japanese, Portuguese, Italian, French and Korean.
-- **A Wii Menu channel**, on a Wii or a Wii U, and **updates** from inside RiftWii, always to the latest release.
-- **Problem reports in one step.** When something goes wrong, RiftWii uploads its logs and shows a QR code to send us; no need to take out your SD card.
+- Home can show your games in several ways, with covers, names and details from GameTDB, your own order (move games around as on the Wii Menu), favourites, recently played, search and genres.
+- You can download themes from inside RiftWii, and use sounds and music read from your own Wii Menu into memory.
+- The Rift Store downloads and updates homebrew apps and emulators without a computer.
+- The menu speaks English, Spanish, Japanese, Portuguese, Italian, French and Korean.
+- RiftWii has a Wii Menu channel, on a Wii or a Wii U, and updates itself to the latest release.
+- When something goes wrong, RiftWii uploads its logs and shows a QR code to send us. You don't need to take out your SD card.
 
 ## Getting started
 
@@ -121,10 +135,13 @@ the testing on real hardware and the refusal to ship shortcuts like that
 are mine.
 
 This is a hobby project. As a kid I wanted to play mods straight from a
-USB drive, and Riivolution never allowed it; its developer was firmly
+USB drive, and Riivolution never allowed it. Its developer was firmly
 against USB loading. RiftWii exists to finally get past that.
 
 ## Credits
+
+MrBean35000vr and Chadderz's [netslug-wii](https://github.com/MrBean35000vr/netslug-wii)
+showed how to keep controllers and disc reads in step over a network.
 
 RiftWii stands on a lot of other people's work. [CREDITS.md](CREDITS.md)
 thanks each project and person, and [NOTICE.md](NOTICE.md) lists every

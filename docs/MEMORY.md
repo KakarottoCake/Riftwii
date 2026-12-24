@@ -105,7 +105,7 @@ The linker map's input sections, added up per source folder or library
 | `boot_after_unmount` | code | 30.2 |
 | `ko_po_zst`, `ja_po_zst`, `fr_po_zst`, `es_po_zst`, `it_po_zst`, `pt_po_zst` | data | 165.4 |
 | `riftwii_gc_bin` (GameCube runtime) | data | 25.6 |
-| `riftwii_rt_zst` (resident runtime) | data | 21.7 |
+| `riftwii_rt_zst` (resident runtime, in the start-up stash since the netplay work) | data | 21.7 |
 | `LaunchGcNative`, `RunAutorun`, `MenuSource`, `MenuHome`, `MenuSettingsSection` | code | 88.3 |
 | `g_line` (20.0), `g_tmd` (18.5), `g_stack` and `g_fallback_stack` (16 each), `g_pool` (15.6) | BSS | 86.1 |
 | `vwin8192` (Tremor), `s_excptStack`, `audio_buf`, `__conf_buffer`, `ReadPadPairings::conf` | data/BSS | 80.0 |

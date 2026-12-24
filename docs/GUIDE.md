@@ -155,6 +155,10 @@ a game that has none and choose **Play**.
 If you're not sure, pick **SD, from Wii save**: your mod gets its own
 save, and your real Wii save stays safe.
 
+**RiftPlay** (netplay) uses the host's save for everyone. The host plays on the game's save on the SD card: the folder its **Saves** choice uses, or the *SD, from Wii save* folder when Saves keep it on the Wii. When there's no SD save yet, RiftWii copies the Wii's save there first, except when the game's Saves is *SD, fresh start*: then the host starts with no save (the launch stops and says how much room it needs if the card is too full). The launch screen says which it did. The other consoles play on a copy of it, and their own saves aren't touched. After the game, the first Home screen asks the guest once whether to **Keep** that save as the game's SD save (the *SD, from Wii save* folder, which a host plays on when Saves is *On the Wii* or *SD, from Wii save*) or **Delete** it. If the game already has an SD save, RiftWii asks before replacing it and keeps the old one as a backup, and the game's **Saves** page then has **Restore an older save** to bring it back. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's own saves untouched. A host whose save is on a USB drive picks another Saves choice for RiftPlay, or **Saves: Fresh** in the room. A pack that keeps its own saves is the exception: each console plays on, and writes to, its own save for it. The game also uses the host's language and TV shape on every console, so a guest whose TV is set the other way sees a stretched or squeezed picture (the setup screen says so).
+
+To play with friends online, see [RiftPlay](RIFTPLAY.md).
+
 ### Step 7: Put RiftWii on the Wii Menu (optional, but recommended)
 
 This needs the d2x cIOS from Step 1.
@@ -179,7 +183,7 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
   Guide, a Switch Pro Controller's HOME, or a PlayStation pad's PS button
   where its layout has a Home key, as RiftWii's own layouts do) playing
   as a Classic Controller or a Wii Remote opens it with that button, in
-  every game; the combo doesn't on it.
+  every game, but the combo doesn't on it.
   **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
@@ -930,6 +934,12 @@ changes at once.
   names, covers, cheats, game details, themes and updates. Files already
   on the card still work when it is off. **Settings > Online > Get the
   latest game names** downloads the names again.
+- **RiftPlay rooms** without a room code, or where a friend couldn't
+  connect with it, show **Set up internet play** when the router won't
+  open the port by itself, with the port to forward. After **I've
+  forwarded it**, a room whose router didn't give its internet address
+  asks api4.ipify.org (or ipv4.icanhazip.com) for it, once. Those sites
+  only see the address the question comes from.
 - **Download missing covers** (Settings > Online > Download missing
   covers): retries the covers, boxes
   and 3D covers Home is missing when you return to Home, with downloads on.

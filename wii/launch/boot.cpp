@@ -43,6 +43,7 @@
 #include "menuios.hpp"
 #include "menumusic.hpp"
 #include "log.hpp"
+#include "plugins.hpp"
 #include "disclight.hpp"
 #include "memlimits.hpp"
 #include "mem1tail.h"
@@ -61,6 +62,8 @@
 #include "resident.hpp"
 #include "faulthook.hpp"
 #include "shothook.hpp"
+#include "wiinethook.hpp"
+#include "netwire.hpp"
 #include "vsdhook.hpp"
 #include "rtwlog.h"
 #include "wpadhook.hpp"
@@ -82,6 +85,9 @@
 #include "riftwii/dlcfiles.hpp"
 #include "riftwii/extrasbudget.hpp"
 #include "riftwii/gamelang.hpp"
+#include "riftwii/launch.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "rtwnet.h"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
@@ -89,6 +95,11 @@
 #include "riftwii/wfstitle.hpp"
 #include "riftwii/returnto.hpp"
 #include "d2xsave.hpp"
+#include "netmiis.hpp"
+#include "netsavepack.hpp"
+#include "riftwii/miidb.hpp"
+#include "riftwii/motionplus.hpp"
+#include "riftwii/netplaysave.hpp"
 #include "channel.hpp"
 #include "loadersettings.hpp"
 #include "restart.hpp"
@@ -100,6 +111,7 @@
 #include "keepaccess.h"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
+#include "netplaylist.hpp"
 
 namespace riftwii::wii {
 
@@ -129,7 +141,8 @@ constexpr std::uint32_t kCodeVeneers = 0x80002300;  // past the code handler (0x
 //   0x80002400..0x80002420  crash recorder (2 * 16 = 32 bytes)
 //   0x80002420..0x80002440  screenshots (2 * 16 = 32 bytes)
 //   0x80002440..0x80002470  Wii Remote log (print, unused exit, ioctlv = 3 * 16)
-//   0x80002480..kPadVeneers ordinary cheat list when low veneers are present
+//   0x80002480..kWiinetVeneers ordinary cheat list with netplay in MEM2
+//   kWiinetVeneers..kPadVeneers controller sync when MEM1's top is cleared
 //   0x80002EE0..0x80002FE0  pad hook (16 * 16 = 256 bytes)
 //   0x80002FE0..0x80003000  Return to RiftWii stub (32 bytes)
 constexpr std::uint32_t kFaultVeneerCount = 2;
@@ -157,7 +170,8 @@ constexpr std::uint32_t kCodeReturnStub = kLowReturnStub;
 // clears MEM1's top): its veneers (one per hook site, riftwii/padplace.hpp's
 // kPadHookSites), right below the stub.
 constexpr std::uint32_t kPadVeneers = kCodeReturnStub - kPadHookSites * 16;
-static_assert(kLowCodeListStart < kPadVeneers, "the relocated ordinary code list must fit before the pad veneers");
+constexpr std::uint32_t kWiinetVeneers = kPadVeneers - kWiinetVeneerCount * 16;
+static_assert(kLowCodeListStart < kWiinetVeneers, "the relocated code list must fit before the netplay veneers");
 static_assert(kPadVeneers + kPadHookSites * 16 == kCodeReturnStub, "the pad veneers sit right below the return stub");
 constexpr std::uint32_t kMem1Start = 0x80000000;
 constexpr std::uint32_t kMem1End = 0x81800000;
@@ -193,6 +207,17 @@ bool g_card_live_for_log = false;
 // card is unmounted, served in-game when the image is usable.
 VsdImage g_vsd;
 
+// What this launch's language and TV-shape patches changed, for netplay's
+// check that every console's game sees the host's (docs/WIINETPLAY.md,
+// section 7). Set by apply_video and apply_game_preferences.
+unsigned g_language_sites = 0;
+unsigned g_aspect_sites = 0;
+// The host's language and TV shape in a netplay launch: the host's own,
+// or what a guest or watcher took from the host's pack list.
+NetGameSettings g_netplay_settings;
+// The game reads the host's Miis (use_shared_miis), not this console's.
+bool g_netplay_miis = false;
+
 bool allow_game_patch(GamePatchKind kind, const char* setting) {
     if (gx_patch_allowed(g_extras.game_id, kind)) return true;
     logf("%s: not applied: it checks its own code (MetaFortress)\n", setting);
@@ -203,6 +228,7 @@ bool allow_game_patch(GamePatchKind kind, const char* setting) {
 // loaded bytes, including the country names that look like plain data.
 unsigned apply_game_preferences(char region, const std::vector<CodeSpan>& spans, GxReport& report,
                                 bool plain_code_build = false) {
+    g_aspect_sites = 0;
     if (plain_code_build) {
         if (g_extras.region_video || g_extras.region_strings || g_extras.rumble_off ||
             g_extras.speaker_off || g_extras.aspect >= 0) {
@@ -219,8 +245,10 @@ unsigned apply_game_preferences(char region, const std::vector<CodeSpan>& spans,
         changed += gx_rumble_off(spans, report);
     if (g_extras.speaker_off && allow_game_patch(GamePatchKind::Speaker, "Wii Remote speaker"))
         changed += gx_speaker_off(spans, report);
-    if (g_extras.aspect >= 0 && allow_game_patch(GamePatchKind::Aspect, "Aspect ratio"))
-        changed += gx_force_aspect(g_extras.aspect == 1, spans, report);
+    if (g_extras.aspect >= 0 && allow_game_patch(GamePatchKind::Aspect, "Aspect ratio")) {
+        g_aspect_sites = gx_force_aspect(g_extras.aspect == 1, spans, report);
+        changed += g_aspect_sites;
+    }
     return changed;
 }
 
@@ -830,6 +858,7 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
         language_sites += patch_game_language(bytes, r.length, language);
         if (video.any() || language >= 0) DCFlushRange(bytes, r.length);
     }
+    g_language_sites = language >= 0 ? language_sites : 0;
     logf("Video: %s (mode %s, width %s, deflicker %s, borders %s)\n", report.describe().c_str(),
          to_string(video.mode), to_string(video.width), to_string(video.deflicker),
          !video.remove_borders ? "kept"
@@ -853,6 +882,33 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
     if (mounted_here) {
         fatUnmount("sd:");
         sd_interface()->shutdown();
+    }
+}
+
+// Wii netplay: the game opens RiftWii's file with the host's Miis instead
+// of the console's own (use_shared_miis). A game without Miis has no such
+// path.
+void apply_shared_miis(const std::vector<MemoryRegion>& loaded) {
+    unsigned places = 0;
+    for (const MemoryRegion& r : loaded) {
+        std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
+        const unsigned found = patch_mii_path(bytes, r.length);
+        if (found != 0) DCFlushRange(bytes, r.length);
+        places += found;
+    }
+    if (places != 0) logf("Netplay Miis: the game reads the host's Miis (%u place(s) patched)\n", places);
+    else logf("Netplay Miis: the game's program names no Mii file, so it has none to share\n");
+}
+
+// Wii netplay: a console that never showed the Motion Plus video would
+// leave the shared game for it (Wii Sports Resort), and the others wait.
+void apply_motion_plus_video_seen(const std::vector<MemoryRegion>& loaded) {
+    for (const MemoryRegion& r : loaded) {
+        std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
+        if (patch_wiinet_motion_plus_video_seen(bytes, r.length) == 0) continue;
+        DCFlushRange(bytes, r.length);
+        ICInvalidateRange(bytes, r.length);
+        logf("Wii netplay: the game takes the Motion Plus video as seen on every console\n");
     }
 }
 
@@ -920,6 +976,9 @@ bool verify_sd_replacement(const sdio::Card& card, const SdReplacement& r, std::
 // (g_card_live_for_log is defined with g_extras, above.)
 void release_card_and_log() {
     if (!g_card_live_for_log) return;
+#ifdef RIFTWII_TEST_BUILD
+    LogRoomSetup();
+#endif
     if (LaunchMusicPlaying()) logf("Menu music: plays on until the game starts\n");
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
@@ -1828,6 +1887,8 @@ struct ExtrasContext {
     // The game-time runtime, when it is installed: its unhooked IOS
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
+    const WiinetSession* wiinet = nullptr;
+    const Fst* wiinet_fst = nullptr;
     // Where the virtual SD card's data is built until the handover copies it
     // down (just below the runtime's stage), 0: none or built in place.
     std::uint32_t vsd_stage = 0;
@@ -1865,6 +1926,7 @@ struct GameExtras {
     ShotHook shot;
     FaultHook fault;
     WpadLogHook wlog;
+    WiinetHook wiinet;
     Mem2CodeScan mem2_extra_code;
     // The launch rewrote the game's MEM2 set-ups for the resident runtime
     // at MEM2's top (Ghostbusters): their mappings stay needed after the
@@ -1874,16 +1936,17 @@ struct GameExtras {
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
 
-    bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
+    bool any() const { return pad.active || shot.active || fault.active || wlog.active || wiinet.active; }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
     // translator alone can come out after the codes' run, #710).
     bool has_mem2_extra_code(bool with_wlog = true) const {
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
-               (with_wlog && wlog.active && wlog.veneer != 0);
+               (with_wlog && wlog.active && wlog.veneer != 0) || (wiinet.active && wiinet.veneer != 0);
     }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
     // when there is none.
     std::uint32_t arena1_hi(std::uint32_t none) const {
+        if (wiinet.active) return wiinet.new_arena1_hi;
         if (wlog.active) return wlog.new_arena1_hi;
         if (fault.active) return fault.new_arena1_hi;
         if (shot.active) return shot.new_arena1_hi;
@@ -1893,6 +1956,7 @@ struct GameExtras {
     // The MEM2 arena's start above the highest blob's state; `none` when
     // there is none.
     std::uint32_t arena2_lo(std::uint32_t none) const {
+        if (wiinet.active) return wiinet.new_arena2_lo;
         if (wlog.active) return wlog.new_arena2_lo;
         if (fault.active) return fault.new_arena2_lo;
         if (shot.active) return shot.new_arena2_lo;
@@ -1902,6 +1966,7 @@ struct GameExtras {
     // The MEM2 arena's end below the lowest MEM2-top blob planned so far;
     // `none` when none was placed at MEM2's top.
     std::uint32_t arena2_hi(std::uint32_t none) const {
+        if (wiinet.active && wiinet.new_arena2_hi != 0) return wiinet.new_arena2_hi;
         if (wlog.active && wlog.new_arena2_hi != 0) return wlog.new_arena2_hi;
         if (fault.active && fault.new_arena2_hi != 0) return fault.new_arena2_hi;
         if (shot.active && shot.new_arena2_hi != 0) return shot.new_arena2_hi;
@@ -1934,6 +1999,11 @@ struct GameExtras {
             out.push_back(MemoryRegion{wlog.code_base, wlog.code_bytes});
             if (with_state) out.push_back(MemoryRegion{wlog.state_base, wlog.state_bytes});
             if (wlog.veneer != 0) out.push_back(MemoryRegion{wlog.veneer, kWlogVeneerCount * 16});
+        }
+        if (wiinet.active) {
+            out.push_back(MemoryRegion{wiinet.code_base, wiinet.code_bytes});
+            if (with_state) out.push_back(MemoryRegion{wiinet.state_base, wiinet.state_bytes});
+            if (wiinet.veneer != 0) out.push_back(MemoryRegion{wiinet.veneer, kWiinetVeneerCount * 16});
         }
     }
 };
@@ -2043,6 +2113,11 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     // and copied down at the handover too: MEM2-top blobs stay below both,
     // wherever they go (CodeRabbit on #670).
     std::uint32_t mem2_top_end = blob_top_limit(read32(0x80003128), resident_stage, ctx.vsd_stage, ctx.arena2_hi);
+    std::uint32_t mem2_top_floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+        const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+        plugin_arena_top_bounds(mem2_top_end, mem2_top_floor, loader_live_hi, plugin_lo, plugin_hi);
+    }
     // Reserve each state below the preceding one, above the loader and the
     // game's private MEM2. Failed plans leave the previous limit intact.
     const auto reserve_top = [&](bool active, std::uint32_t end) {
@@ -2056,7 +2131,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         placement.state_top_floor = ctx.state_top_floor;
         placement.mem1_veneer = veneer;
         if (veneer != 0 || ctx.state_top_floor != 0) placement.arena2_hi = mem2_top_end;
-        placement.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+        placement.loader_mem2_hi = mem2_top_floor;
         return placement;
     };
     // The GameCube adapter: below the runtime, or on its own.
@@ -2271,6 +2346,74 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         }
     }
     reserve_top(out.wlog.active, out.wlog.new_arena2_hi);
+    if (ctx.wiinet != nullptr && ctx.wiinet->active) {
+        // Resident Evil 4 clears MEM1 below its file table. Only use the
+        // low jumps when the game's MEM2 mapping can run the blob.
+        if (ctx.clears_mem1_top && !mem2_top_extras) {
+            logf("Wii netplay: controller sync can't use MEM1's top or run from MEM2.\n");
+            return;
+        }
+        // Controller sync patches the game's code and needs room for its
+        // own code, which these games don't allow. The launch is then refused
+        // ("This game can't be played online"), and the same on every
+        // console, since the room makes them all run the same game and mods.
+        if (ctx.gx_protected) {
+            logf("Wii netplay: off: the game checks its own code (MetaFortress)\n");
+            return;
+        }
+        if (ctx.code_build) {
+            logf("Wii netplay: off: %s\n", whole_mem1_reason(true, false));
+            return;
+        }
+        std::string why;
+        // The disc read hold goes in front of the runtime, at the function's
+        // own entry (its first word is then the runtime's branch, which the
+        // hook chains to): the runtime answers an RVZ game's reads and a
+        // pack's replaced files itself, so behind it netplay never saw them,
+        // and each console finished those loads at its own pace (testers,
+        // New Super Mario Bros. Wii from RVZ files: the two games split at
+        // the strap screen on real Wiis). Netplay sends its own packets
+        // through IOS_IoctlvAsync, so nothing of its own comes back here.
+        const std::uint32_t known_ioctl =
+            resident != nullptr ? resident->entries[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
+        const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
+        // Like the Remote log, keep wait reports out of redirected saves.
+        WiinetIos original;
+        if (resident) {
+            original.open = resident->originals[RT_IPC_SYNC(kIpcOpen)];
+            original.close = resident->originals[RT_IPC_SYNC(kIpcClose)];
+            original.write = resident->originals[RT_IPC_SYNC(kIpcWrite)];
+            original.ioctlv = resident->originals[RT_IPC_SYNC(kIpcIoctlvCmd)];
+            original.ioctl = resident->originals[RT_IPC_SYNC(kIpcIoctlCmd)];
+        }
+        BlobHookPlacement placement = hook_placement(mem2_top_extras ? kWiinetVeneers : 0);
+        // Its 24 KB of code runs from MEM2 like the pad code's, where the
+        // game's memory set-up is one RiftWii knows how to follow; MEM1 is
+        // what games run out of. Not for Twilight Princess, which keeps
+        // MEM2's bottom.
+        Mem2CodePlan mem2;
+        if (!mem2_top_extras && ctx.state_top_floor == 0) {
+            std::string mem2_no;
+            if (debug_off("netmem2")) {
+                mem2_no = "debug_off";
+            } else {
+                static const std::vector<MemoryRegion> kNoRegions;
+                mem2 = plan_mem2_code(dol, patches, ctx.loaded != nullptr ? *ctx.loaded : kNoRegions, true);
+                if (mem2.reason[0] != '\0') mem2_no = mem2.reason;
+                else mem2_extra_code_known(mem2.scan, mem2_no);
+            }
+            placement.code_in_mem2 = mem2_no.empty();
+            if (!mem2_no.empty()) logf("Wii netplay: its code goes to MEM1: %s\n", mem2_no.c_str());
+        }
+        if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
+                              *ctx.wiinet, known_ioctl, known_ioctlv, original, *ctx.wiinet_fst, patches,
+                              g_extras.game_id, out.wiinet, why, placement)) {
+            logf("Wii netplay: off: %s\n", why.c_str());
+        } else if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty()) {
+            out.mem2_extra_code = std::move(mem2.scan);
+        }
+    }
+    reserve_top(out.wiinet.active, out.wiinet.new_arena2_hi);
 }
 
 // Wii U Pro Controller test (settings.txt "wpad_probe = valid", off
@@ -2346,6 +2489,10 @@ void install_game_extras(GameExtras& extras) {
             if (extras.shot.active) logf("Screenshots: off: %s\n", why.c_str());
             if (extras.fault.active) logf("Game crashes: not recorded: %s\n", why.c_str());
             if (extras.wlog.active) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
+            if (extras.wiinet.active && extras.wiinet.veneer != 0) {
+                logf("Wii netplay: off: %s\n", why.c_str());
+                extras.wiinet.active = false;
+            }
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -2368,6 +2515,10 @@ void install_game_extras(GameExtras& extras) {
         std::string why;
         if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
+    if (extras.wiinet.active) {
+        std::string why;
+        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
+    }
 }
 
 // After Return to RiftWii: its exit hook takes the "li rZ,0" that
@@ -2381,7 +2532,7 @@ void install_wpad_log_last(GameExtras& extras) {
         else if (extras.pad.active && extras.wlog.record) log_pad_diagnostics(extras.pad.code_base, extras.wlog.print_entry);
     }
     // Keep shared mappings after the codes only if an extra actually went
-    // in; all three installers can still decline their planned hooks.
+    // in; installers can still decline their planned hooks.
     if (!extras.mem2_extra_code.sites.empty() || extras.runtime_mem2_code)
         extras.ledger.mappings_needed_by_extras = extras.runtime_mem2_code || extras.has_mem2_extra_code();
 }
@@ -2863,11 +3014,21 @@ static const char* FileDeviceOffText(FileDeviceOffReason reason) {
     return "";
 }
 
+// The menu leaves the sound chip at 48 kHz. A game's sound start-up (the
+// SDK's AIInit) wants 32 kHz, and to change over it times the chip's sample
+// counter against the clock until the result is in range. In netplay the clock
+// takes one fixed step per read before the first update, so the result never
+// is, and the game stays on a black screen. libogc makes the same change with
+// the real clock; the game then finds the chip at 32 kHz and skips its own.
+void set_sound_rate_for_netplay() {
+    AUDIO_SetDSPSampleRate(AI_SAMPLERATE_32KHZ);
+}
+
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
-                        const DlcOptions& dlc, const RvzResidentOptions& rvz, std::uint32_t required,
-                        FileDeviceOffReason file_device_off, std::string& error) {
+                        const DlcOptions& dlc, const RvzResidentOptions& rvz, WiinetSession& wiinet,
+                        std::uint32_t required, FileDeviceOffReason file_device_off, std::string& error) {
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
@@ -3094,6 +3255,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  static_cast<unsigned long long>(header.fst_max_size));
         }
         overrides.push_back(std::move(fst_override));
+        if (wiinet.active) layout.fst = std::move(fst);
         logf("Virtual window: %u file(s) at 0x%llx-0x%llx, FST rewritten\n",
              static_cast<unsigned>(options.virtual_files.size() + options.relocations.size()),
              static_cast<unsigned long long>(kVirtualWindowStart), static_cast<unsigned long long>(window_cursor));
@@ -3511,8 +3673,19 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool runs_no_mem2_code = game_runs_no_mem2_code(probe.header.game_id);
     const bool pad_slim = code_build;
     const bool pad_code_fits = !pad_slim && !(clears_mem1_top && runs_no_mem2_code);
-    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected, g_extras.gc_standin && pad_code_fits,
-                                 g_native_home && pad_code_fits, options.memory_patches, loaded,
+    // Wii netplay shares the Wii Remotes only. The GameCube controllers'
+    // stand-in tells the game another controller connected, and only on the
+    // console whose player turned it on (a Wii U has no GameCube ports), so
+    // the two games split from the first screen (tester, NSMBW, 18 Dec: the
+    // Wii's game stopped at the wrist strap screen). The adapter's hook goes
+    // with it: it reads the same Wii Remote statuses netplay replaces.
+    const bool wii_netplay = wiinet.active;
+    if (wii_netplay && (gc_adapter || g_extras.gc_standin || g_native_home))
+        logf("GameCube adapter: off: Wii netplay shares the Wii Remotes only, so every console's game sees the "
+             "same controllers\n");
+    gc_adapter = prepare_gc_pads(dol, gc_adapter && !wii_netplay, gx_protected,
+                                 g_extras.gc_standin && pad_code_fits && !wii_netplay,
+                                 g_native_home && pad_code_fits && !wii_netplay, options.memory_patches, loaded,
                                  !options.main_dol.empty(), extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's.
     // Refused before the adapter's handle was taken (pads_plugin_usable): the
@@ -3670,10 +3843,27 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // among them, so the Reset still goes through the runtime) stay at the
     // MEM1 arena's top, where a pack's loader leaves them alone as it left
     // the code. Said now, while boot.log is open.
-    const bool runtime_jumps_at_arena_top = options.install_resident && !runtime_code_in_mem2 &&
-                                            game_needs_runtime_code_in_mem2(probe.header.game_id) &&
-                                            !game_runs_no_mem2_code(probe.header.game_id);
-    if (runtime_jumps_at_arena_top) {
+    bool runtime_jumps_at_arena_top = options.install_resident && !runtime_code_in_mem2 &&
+                                      game_needs_runtime_code_in_mem2(probe.header.game_id) &&
+                                      !game_runs_no_mem2_code(probe.header.game_id);
+    // Netplay adds its own code and more to the game's memory, so the
+    // runtime (80 KB with an RVZ) goes to MEM2 the same way, where the
+    // game's MEM2 set-ups are known. Not where MEM2 is what runs short.
+    if (wii_netplay && options.install_resident && !runtime_code_in_mem2 && !runtime_jumps_at_arena_top &&
+        !clears_mem1_top && !keeps_mem2_bottom && !game_needs_most_of_mem2(probe.header.game_id) &&
+        !debug_off("netmem2")) {
+        Mem2CodePlan mem2 = plan_mem2_code(dol, options.memory_patches, loaded, true);
+        std::string why;
+        if (mem2.reason[0] != '\0') {
+            logf("Runtime: its code stays in MEM1: %s\n", mem2.reason);
+        } else if (!mem2_extra_code_known(mem2.scan, why)) {
+            logf("Runtime: its code stays in MEM1: %s\n", why.c_str());
+        } else {
+            logf("Runtime: its code in MEM2 with its data, to leave the game more MEM1 in netplay\n");
+            runtime_mem2 = std::move(mem2.scan);
+            runtime_jumps_at_arena_top = true;
+        }
+    } else if (runtime_jumps_at_arena_top) {
         logf("Runtime: its code in MEM2 with its data, only its jumps into it at the MEM1 arena's top: the game's "
              "own heaps need that MEM1 (Brawl's match)\n");
     }
@@ -3768,6 +3958,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             logf("USB drive: d2x's /dev/usb2, fd %d, for the packs on it\n", ro.usb_fd);
         }
         ro.savegame = savegame;
+        ro.savegame.volume.sort_names = wii_netplay ? 1 : 0;
         ro.savegame.file_device = file_device && card.fd >= 0;
         if (dlc.enabled && !ro.savegame.file_device) {
             // In words a player can act on: the technical "file device"
@@ -3818,12 +4009,21 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             if (clears_mem1_top || code_build) ro.mem1_veneers = kCodeVeneers;
             ro.mem2_top = true;
             if (keeps_mem2_bottom) {
-                ro.mem2_floor = std::max(kGameMem2BottomEnd,
-                                         reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
+                std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+                if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+                    const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+                    floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
+                }
+                ro.mem2_floor = std::max(kGameMem2BottomEnd, floor);
             }
         } else if (runtime_jumps_at_arena_top) {
             ro.veneers_at_arena_top = true;
         }
+        plugin::ArenaRange(ro.plugin_arena_lo, ro.plugin_arena_hi);
+        // Its data is built below a loaded plugin, so nearer to this
+        // program's own memory in MEM2, with room for that to grow.
+        const std::uint32_t own_memory_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+        if (ro.plugin_arena_lo != 0) ro.mem2_floor = std::max(ro.mem2_floor, own_memory_end);
         resident_low_veneers = ro.mem1_veneers == kCodeVeneers;
         if (!install_resident(dol, ro, resident, error, confirm_file_device)) return false;
         if (keeps_mem2_bottom && resident.new_arena2_hi != 0) {
@@ -3998,6 +4198,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.memory_patches = &options.memory_patches;
     extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
+    extras_context.wiinet = wiinet.active ? &wiinet : nullptr;
+    extras_context.wiinet_fst = &layout.fst;
     extras_context.vsd_stage = vsd.active && vsd.stage_base != vsd.data_base ? vsd.stage_base : 0;
     // In-place pass-through can reserve state at MEM2's top without a
     // stage. Its lowered arena end must still keep the extras below it.
@@ -4010,8 +4212,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
     if (keeps_mem2_bottom) {
-        extras_context.state_top_floor = std::max(kGameMem2BottomEnd,
-                                                  reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
+        std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+            const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+            floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
+        }
+        extras_context.state_top_floor = std::max(kGameMem2BottomEnd, floor);
     }
     extras_context.runs_no_mem2_code = runs_no_mem2_code;
     extras_context.pad_place = pad_place;
@@ -4035,6 +4241,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         logf("CTGP-R: none of RiftWii's in-game extras (GameCube adapter, screenshots, crash recorder)\n");
     } else {
         plan_game_extras(dol, extras_context, extras);
+    }
+    if (wiinet.active && !extras.wiinet.active) {
+        error = "This game can't be played online.";
+        return false;
     }
     if (pad_reset && (!extras.pad.active || extras.pad.restart_os == 0)) {
         logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the adapter's "
@@ -4225,6 +4435,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         for (const auto& piece : mem::HeapPieces()) {
             if (piece.second > piece.first) exclusions.push_back(MemoryRegion{piece.first, piece.second - piece.first});
         }
+        // Keep pack memory patches out of an active launch plugin (wiinet).
+        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+            exclusions.push_back(MemoryRegion{plugin_lo, plugin_hi - plugin_lo});
+        }
         if (vsd.active) {
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
@@ -4265,6 +4479,18 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         unsigned changed = gx_game_patches(probe.header.game_id, dol, loaded_spans, gx, own_executable);
         if (di::frag_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
             changed += gx_sd_card_patches(probe.header.game_id, loaded_spans, gx);
+        // Wii netplay routes each player's Wii Remote speaker sound to that
+        // player's own remote. When the game's speaker functions were not all
+        // found, fall back to turning the speaker off on every console so no
+        // remote plays another player's sounds.
+        if (wiinet.active && !g_extras.speaker_off && !extras.wiinet.speaker_planned()) {
+            g_extras.speaker_off = true;
+            logf("Wii netplay: not all Wii Remote speaker functions were found, so the Wii Remote speaker is off for "
+                 "this game.\n");
+        }
+        if (wiinet.active && g_extras.speaker_off) {
+            extras.wiinet.clear_speaker_hooks();
+        }
         if (probe.header.game_id.size() >= 4)
             changed += apply_game_preferences(probe.header.game_id[3], loaded_spans, gx, plain_code_build);
         for (const std::string& note : gx.notes) logf("Game fixes: %s\n", note.c_str());
@@ -4300,6 +4526,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     // The menu's extras, over the game as loaded and patched.
     apply_video(loaded, card.fd < 0, language);  // not while the runtime's card handle is open
+    if (g_netplay_miis) {
+        apply_shared_miis(loaded);
+        apply_motion_plus_video_seen(loaded);
+    }
     bool codes_first = false;  // run the codes once before the game starts
     if (!g_extras.cheat_gct.empty() || g_extras.wiird_debugger) {
         std::string why;
@@ -4315,12 +4545,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // plain handler is used and an ordinary code list is relocated past
         // them to kLowCodeListStart.
         const bool low_veneers = resident_low_veneers || extras.shot.veneer != 0 || extras.fault.veneer != 0 ||
-                                 extras.wlog.veneer != 0 || g_extras.code_list_start != 0;
-        // The adapter's veneers at kPadVeneers (Resident Evil 4's MEM2-top
-        // adapter) end the ordinary list's room; a code build's list moved.
-        const bool pad_low_veneers = extras.pad.active && extras.pad.place == PadPlace::Mem2Top;
-        const std::uint32_t list_end =
-            pad_low_veneers ? std::min(return_plan.code_list_end, kPadVeneers) : return_plan.code_list_end;
+                                 extras.wlog.veneer != 0 || extras.wiinet.veneer == kWiinetVeneers ||
+                                 g_extras.code_list_start != 0;
+        // End the ordinary list before the first reserved jump slot.
+        std::uint32_t list_end = return_plan.code_list_end;
+        if (extras.pad.active && extras.pad.place == PadPlace::Mem2Top)
+            list_end = std::min(list_end, kPadVeneers);
+        if (extras.wiinet.active && extras.wiinet.veneer == kWiinetVeneers) list_end = std::min(list_end, kWiinetVeneers);
         bool debugger_handler = false;
         if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler,
                             MemoryRegion{dol.bss_address, dol.bss_size}))
@@ -4365,7 +4596,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         GameCodeMemory memory;
         std::string why;
         if (!install_mem2_extra_code(runtime_mem2, memory, extras.ledger, why)) {
-            error = "RiftWii's runtime can't run from the top of MEM2: " + why;
+            error = "RiftWii's runtime can't run from MEM2: " + why;
             return false;
         }
         unsigned rewritten = 0;
@@ -4375,6 +4606,41 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         extras.pad.mem2_code_done = true;
     }
     install_game_extras(extras);
+    if (wiinet.active && !extras.wiinet.active) {
+        error = "This game can't be played online.";
+        return false;
+    }
+    if (wiinet.active && extras.wiinet.active && !g_extras.speaker_off && !extras.wiinet.speaker_routed &&
+        !options.ctgpr && !plain_code_build && allow_game_patch(GamePatchKind::Speaker, "Wii Remote speaker")) {
+        GxReport gx;
+        if (gx_speaker_off(loaded_spans, gx)) sync_loaded();
+        for (const std::string& note : gx.notes) logf("Game fixes: %s\n", note.c_str());
+    }
+    if (wiinet.active && extras.wiinet.active) {
+        // Each console says whether its game sees the host's language and
+        // TV shape: patched to them, or its own already matching.
+        std::uint8_t policy = extras.wiinet.policy;
+        const int seen_language = language >= 0 && g_language_sites > 0 ? language : CONF_GetLanguage();
+        const int seen_aspect = g_extras.aspect >= 0 && g_aspect_sites > 0
+                                    ? g_extras.aspect
+                                    : (CONF_GetAspectRatio() == CONF_ASPECT_16_9 ? 1 : 0);
+        const NetGameSettings& host = g_netplay_settings;
+        const bool language_ok = host.language == kNetSettingUnset || seen_language == host.language;
+        const bool aspect_ok = host.aspect == kNetSettingUnset || seen_aspect == host.aspect;
+        if (language_ok && aspect_ok) {
+            policy |= kWiinetPolicySettings;
+        } else {
+            logf("Wii netplay: this game sees %s and %s, not the host's %s and %s.\n", game_language_name(seen_language),
+                 seen_aspect == 1 ? "16:9" : "4:3",
+                 host.language == kNetSettingUnset ? "language" : game_language_name(host.language),
+                 host.aspect == kNetSettingUnset ? "TV shape" : host.aspect == 1 ? "16:9" : "4:3");
+        }
+        wiinet.stream_print = extras.wiinet.stream_print;
+        if (!confirm_wiinet_policy(wiinet, policy, error)) return false;
+        // Every call into the wiinet plugin is done; give its MEM2 arena back
+        // before WFC, libogc shutdown and the handover copy-down.
+        release_wiinet_plugin("Wii netplay is installed");
+    }
     if (!options.ctgpr) {
         apply_debug_crash(dol);
         // OSRestart as the runtime or, with none, the adapter's hook took it: its first word is a branch now, which
@@ -4481,6 +4747,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.
     card_handed_to_runtime = true;
+    wiinet.port_map.detach();
+    wiinet.socket = -1;
+    wiinet.net_fd = -1;
+    wiinet.active = false;
     // libogc's shutdown clears the BI2 pointer (0x800000F4) with its own
     // exception fields. The apploader set it, and a game's start-up code
     // may read it: Other M Redux's finds the top of memory through it and
@@ -4502,7 +4772,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
     TvShapeEndAccess();  // nothing can fail from here on
+    LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
     store32(0x800000F4, bi2);
     if (options.install_resident && resident.data_bytes != 0 && resident.data_base != resident.stage_base) {
         // The runtime's data to the bottom of the MEM2 arena, over what was
@@ -4528,7 +4800,33 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                  "codes' run before the game; its hook is taken back out\n");
             code_ledger.mappings_needed_by_extras = mappings_without_translator;
         }
-        keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
+        const AfterCodes after_codes = keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
+        // Netplay's speaker hooks go in and out together (install_wiinet_hook).
+        // If a code wrote over one, they are all out now and the game would
+        // feed a guest's remote player 1's sounds again: the speaker goes off
+        // instead, as when the hooks were never found. Where the code put
+        // its own word over WPADControlSpeaker, that word stays; where it put
+        // the game's first instruction back, the speaker goes off too.
+        if (extras.wiinet.speaker_routed) {
+            bool all_ours = true;
+            for (const int index : extras.wiinet.speaker_ledger) {
+                if (index >= 0 && !after_codes.settled.ours(index)) all_ours = false;
+            }
+            const int control_index = extras.wiinet.speaker_ledger[0];
+            const bool control_rewritten =
+                control_index >= 0 && (after_codes.settled.rewritten & (std::uint64_t{1} << control_index)) != 0;
+            if (!all_ours) {
+                extras.wiinet.speaker_routed = false;
+                const std::uint32_t control = extras.wiinet.wpad_speaker_control;
+                if (!control_rewritten || load32(control) == code_ledger.hooks[control_index].original) {
+                    store32(control, 0x4E800020u);  // blr: WPADControlSpeaker returns at once
+                    DCFlushRange(reinterpret_cast<void*>(control & ~31u), 32);
+                    ICInvalidateRange(reinterpret_cast<void*>(control & ~31u), 32);
+                }
+                logf("Wii netplay: a code changed a Wii Remote speaker function before the game, so the speaker "
+                     "is off for this game.\n");
+            }
+        }
     }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and
@@ -4657,6 +4955,41 @@ static bool remount_sd(const char* after, std::string& error) {
 // for the runtime's FAT engine. libfat writes back lazily, so the card is
 // unmounted (which flushes) and mounted again before the raw reads, the
 // log closed and reopened around that.
+// A save folder as this launch finds it: whether it is there, holds the
+// clone marker (a hidden file left until the runtime's copy of the Wii's
+// save finishes), and so whether the runtime copies the Wii's save in. One
+// decision for prepare_savegame and for Wii netplay's host, which sends the
+// save the game is about to see.
+struct SaveFolderState {
+    bool existed = false;
+    bool marked = false;
+    bool clone = false;
+    bool unread = false;  // the card didn't answer: none of this is known
+};
+
+static SaveFolderState save_folder_state(const std::string& dir, bool clone, bool clone_empty) {
+    SaveFolderState state;
+    struct stat st;
+    const auto missing = [] { return errno == ENOENT || errno == ENOTDIR; };
+    errno = 0;
+    const bool found = stat(dir.c_str(), &st) == 0;
+    state.unread = !found && !missing();
+    state.existed = found && S_ISDIR(st.st_mode);
+    if (state.existed) {
+        errno = 0;
+        const bool marker = stat((dir + "/riftwii.cln").c_str(), &st) == 0;
+        state.unread = !marker && !missing();
+        state.marked = marker && !S_ISDIR(st.st_mode);
+    }
+    // A new folder, or an empty one where that counts as no save (the shared
+    // emulated NAND), or a copy cut short.
+    bool contents_unread = false;
+    const bool unsaved = !state.existed || (clone_empty && save_folder_empty(dir, &contents_unread));
+    state.unread = state.unread || contents_unread;
+    state.clone = clone && !state.unread && (unsaved || state.marked);
+    return state;
+}
+
 bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, SavegameOptions& out, std::string& error) {
     if (!options.install_resident) {
         error = "savegame redirection needs the resident runtime";
@@ -4679,9 +5012,28 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
         dir = own_save_data_dir(options.savegame_dir, probe.tmd.title_id);
         if (!move_flat_saves(options.savegame_dir, dir, error)) return false;
     }
-    struct stat existing;
-    const bool existed = stat(dir.c_str(), &existing) == 0 && S_ISDIR(existing.st_mode);
-    if (!existed && !make_directories(dir + "/.")) {
+    SaveFolderState state = save_folder_state(dir, options.savegame_clone, options.savegame_clone_empty);
+    if (state.unread) {
+        error = "the save folder " + dir + " couldn't be read";
+        return false;
+    }
+    // A copy cut short, by a full card for instance: finished here, or the
+    // launch stops. The runtime would take the marker away even when some
+    // files fail again.
+    if (state.clone && state.marked) {
+        bool must_stop = false;
+        if (copy_wii_save(probe.tmd.title_id, dir, true, must_stop, error)) {
+            state = save_folder_state(dir, false, false);
+        } else {
+            error = "Saves: " + error;
+            return false;
+        }
+        if (state.unread) {
+            error = "the save folder " + dir + " couldn't be read";
+            return false;
+        }
+    }
+    if (!state.existed && !make_directories(dir + "/.")) {
         error = "cannot create the save folder " + dir;
         return false;
     }
@@ -4691,11 +5043,9 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     // is complete. The game never sees hidden entries (rtfat skips
     // them). Without clone, a stale marker goes.
     const std::string marker = dir + "/riftwii.cln";
-    const bool marked = stat(marker.c_str(), &existing) == 0 && !S_ISDIR(existing.st_mode);
-    const bool unsaved = !existed || (options.savegame_clone_empty && save_folder_empty(dir));
-    out.clone = options.savegame_clone && (unsaved || marked);
+    out.clone = state.clone;
     if (out.clone) {
-        if (!marked) {
+        if (!state.marked) {
             FILE* f = std::fopen(marker.c_str(), "wb");
             if (f == nullptr) {
                 error = "cannot create the clone marker " + marker;
@@ -4716,7 +5066,7 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
             error = "cannot verify the hidden clone marker " + marker;
             return false;
         }
-    } else if (!out.clone && marked && unlink(marker.c_str()) != 0) {
+    } else if (!out.clone && state.marked && unlink(marker.c_str()) != 0) {
         error = "cannot remove the stale clone marker " + marker;
         return false;
     }
@@ -4727,10 +5077,10 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     out.prefix = prefix;
     out.enabled = true;
     logf("Savegame: %s served from %s%s\n", prefix, dir.c_str(),
-         out.clone ? (!existed ? " (new folder: the NAND save is cloned in)"
-                      : marked  ? " (marked folder: the NAND save is cloned in again)"
-                                : " (empty folder: the NAND save is cloned in)")
-                   : existed ? " (existing folder)" : " (new folder)");
+         out.clone ? (!state.existed ? " (new folder: the NAND save is cloned in)"
+                      : state.marked  ? " (marked folder: the NAND save is cloned in again)"
+                                      : " (empty folder: the NAND save is cloned in)")
+                   : state.existed ? " (existing folder)" : " (new folder)");
     return true;
 }
 
@@ -5267,11 +5617,13 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify, padmem2"
+// closepart, identify, padmem2, netmem2, netaudio"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
 // padmem2 puts the pad code back below the MEM1 arena's top, for a game
-// that turns out not to run code from MEM2 (riftwii/padplace.hpp).
+// that turns out not to run code from MEM2 (riftwii/padplace.hpp); netmem2
+// does so for netplay's code and the resident runtime's in a netplay game. netaudio
+// skips set_sound_rate_for_netplay.
 bool debug_off(const char* what) {
     const auto it = Settings().other.find("debug_off");
     if (it == Settings().other.end()) return false;
@@ -5374,6 +5726,374 @@ void write_play_log(const DiscProbe& probe, const std::array<std::string, 10>& b
         logf("Message Board: play log not written (error %d under IOS%d)\n", r, IOS_GetVersion());
     }
     NandCloseAll();  // not left open for the game's IOS reload
+}
+
+// Wii netplay shares the host's save (docs/WIINETPLAY.md, section 6): two
+// consoles with different saves split at the game's first read of them.
+// What stops it, the same on every console since their packs and game
+// match: a message, or null when the save can be shared.
+static const char* netplay_save_refusal(FileDeviceOffReason file_device_off) {
+    if (g_extras.code_build_in_image)
+        return "RiftPlay can't share the host's save with a code build inside a disc image.";
+    if (file_device_off == FileDeviceOffReason::PackExecutable)
+        return "This pack's program can't be given the host's save, so RiftPlay can't start it.";
+    if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks))
+        return "The game checks its own code (MetaFortress), so RiftPlay can't share the host's save.";
+    return nullptr;
+}
+
+// RiftWii's netplay folder for the game (NetplaySaveFolder), emptied and
+// filled with `bundle`, and served by the resident runtime whatever the
+// game page's Saves choice is. The console's own save, on the Wii or the
+// SD card, isn't opened.
+// `ask_after`: a console whose player plays on the copy (a guest, or
+// anyone in a Fresh room; not a watcher) leaves a note beside it, so the
+// first Home screen after the game asks whether to keep that save
+// (riftwii/netsavekeep.hpp).
+static bool play_on_netplay_folder(const DiscProbe& probe, BootOptions& effective, const std::string& folder,
+                                   const std::vector<std::uint8_t>& bundle, bool ask_after, std::string& error) {
+    std::string why;
+    // The note of an earlier session: the player hasn't said yet whether to
+    // keep that save, or keeping it failed, so it isn't replaced. One made by
+    // a launch of this same run that failed is about a save nobody played.
+    static std::string noted_now;
+    const std::string ask = netplay_ask_path(probe.header.game_id);
+    if (!ask.empty() && ask != noted_now) {
+        struct stat note;
+        errno = 0;
+        if (stat(ask.c_str(), &note) == 0) {
+            error = "RiftPlay save: the save from your last RiftPlay game of this is still waiting. "
+                    "Start RiftWii again to keep or delete it.";
+            return false;
+        }
+        if (errno != ENOENT && errno != ENOTDIR) {
+            error = "RiftPlay save: the SD card couldn't be read (" + ask + ").";
+            return false;
+        }
+    }
+    if (!UnpackNetSave(bundle.data(), bundle.size(), folder, own_save_data_dir(folder, probe.tmd.title_id), why)) {
+        error = "RiftPlay save: " + why;
+        return false;
+    }
+    if (!effective.savegame_dir.empty())
+        logf("Netplay save: not %s, this console's own save for the game\n", effective.savegame_dir.c_str());
+    effective.savegame_dir = folder;
+    effective.savegame_own = true;
+    effective.savegame_clone = false;
+    effective.savegame_clone_empty = false;
+    if (!effective.install_resident) {
+        effective.install_resident = true;
+        logf("Netplay save: the resident runtime serves the shared save\n");
+    }
+    logf("Netplay: this console plays on a copy of the shared save in %s. Its own save isn't opened.\n",
+         folder.c_str());
+    if (ask_after && !ask.empty()) {
+        noted_now = ask;
+        const std::string text = netplay_ask_text(probe.tmd.title_id);
+        FILE* f = std::fopen(ask.c_str(), "wb");
+        bool written = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (f != nullptr && std::fclose(f) != 0) written = false;
+        if (written)
+            logf("Netplay save: after the game, the Home screen asks whether to keep this save\n");
+        else {
+            // Played on without it, the save would be replaced next time
+            // without a question.
+            error = "RiftPlay save: " + ask + " couldn't be written to the SD card.";
+            return false;
+        }
+    }
+    return true;
+}
+
+// The game's netplay folder, or empty with `error` when it can't have one.
+static std::string netplay_folder_for(const DiscProbe& probe, std::string& error) {
+    const std::string folder = NetplaySaveFolder(probe.header.game_id);
+    if (!folder.empty() && probe.tmd.title_id != 0) return folder;
+    error = "RiftPlay can't make a save folder for this game.";
+    return std::string();
+}
+
+// The Miis every console's game sees: the host's, from its own list or as
+// they came with the save. Miis differ on every Wii, and a game that lists
+// them puts the players at different places on each one (Wii Sports and Wii
+// Play split at "Select a Mii").
+static bool use_shared_miis(const std::uint8_t* list, std::size_t size, std::string& error) {
+    unsigned count = 0;
+    std::string why;
+    if (!WriteSharedMiis(list, size, count, why)) {
+        error = "RiftPlay: the host's Miis couldn't be used (" + why + ").";
+        return false;
+    }
+    g_netplay_miis = true;
+    logf("Netplay Miis: every console's game sees the host's %u Mii(s); no console's own Miis are changed\n", count);
+    return true;
+}
+
+// The save with this console's Miis in front, to every other console.
+static bool send_host_shared(WiinetSession& wiinet, const std::vector<std::uint8_t>& save, HostSaveNote note,
+                             std::string& error) {
+    const std::vector<std::uint8_t> miis = ReadOwnMiis();
+    // A console without Miis still gives a one-byte list; an empty one is a
+    // failure, which the others would only find after taking the save.
+    const std::vector<std::uint8_t> bundle =
+        miis.empty() ? std::vector<std::uint8_t>{} : wiinet_shared_join(miis, save);
+    if (bundle.empty()) {
+        error = "RiftPlay: there's no room in memory to send the save.";
+        return false;
+    }
+    return send_wiinet_save(wiinet, bundle, note, error) && use_shared_miis(miis.data(), miis.size(), error);
+}
+
+// A pack that keeps its own save still needs the shared Miis.
+static bool share_miis_only(WiinetSession& wiinet, bool host, std::string& error) {
+    const std::vector<std::uint8_t> save = wiinet_empty_save();
+    if (host) return send_host_shared(wiinet, save, HostSaveNote::Fresh, error);
+    std::vector<std::uint8_t> bundle;
+    if (!receive_wiinet_save(wiinet, wiinet_shared_join(ReadSharedMiis(), save), bundle, error)) return false;
+    const std::uint8_t *miis = nullptr, *part_save = nullptr;
+    std::size_t miis_size = 0, part_save_size = 0;
+    if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
+        error = "RiftPlay: the host's Mii list was damaged.";
+        return false;
+    }
+    return use_shared_miis(miis, miis_size, error);
+}
+
+// The host's side: the save its own game is about to use, sent to the
+// guest and the watchers. It keeps playing on that save itself. A pack
+// that keeps its own save is left alone, on every console.
+static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effective, bool fresh,
+                                   FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
+    if (LaunchPackKeepsSaves()) {
+        logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
+             "stay in step\n");
+        return share_miis_only(wiinet, true, error);
+    }
+    if (const char* refusal = netplay_save_refusal(file_device_off)) {
+        error = refusal;
+        return false;
+    }
+    // The room's "Save: Fresh": everyone, this console too, starts from no
+    // save, in the game's netplay folder.
+    if (fresh) {
+        const std::string folder = netplay_folder_for(probe, error);
+        if (folder.empty()) return false;
+        const std::vector<std::uint8_t> bundle = wiinet_empty_save();
+        logf("Netplay save: everyone starts from a fresh save (the room's choice)\n");
+        return send_host_shared(wiinet, bundle, HostSaveNote::Fresh, error) &&
+               play_on_netplay_folder(probe, effective, folder, bundle, true, error);
+    }
+    // Every console plays on the game's SD save. A host whose Saves leave the
+    // game's save on the Wii uses the game's "SD, from Wii save" folder
+    // instead, as that choice would.
+    if (effective.savegame_dir.empty()) {
+        const SaveOverride sd = resolve_save_override("separate", "", probe.header.game_id);
+        if (sd.dir.empty() || probe.tmd.title_id == 0) {
+            error = "RiftPlay can't make a save folder for this game.";
+            return false;
+        }
+        effective.savegame_dir = sd.dir;
+        effective.savegame_own = true;
+        effective.savegame_clone = sd.clone;
+        effective.savegame_clone_empty = sd.clone_into_empty;
+        if (!effective.install_resident) {
+            effective.install_resident = true;
+            logf("Netplay save: the resident runtime serves the game's SD save\n");
+        }
+        logf("Netplay save: the host plays on the game's SD save in %s, not on the Wii's own\n", sd.dir.c_str());
+    }
+    const std::string data =
+        effective.savegame_own ? own_save_data_dir(effective.savegame_dir, probe.tmd.title_id) : effective.savegame_dir;
+    if (effective.savegame_own && !move_flat_saves(effective.savegame_dir, data, error)) return false;
+    // prepare_savegame's own decision: a folder with no save yet (or a copy
+    // cut short) would get the Wii's save copied in by the runtime. Under
+    // netplay that copy is made now, so the host's save is on the SD card
+    // before it is sent.
+    // A card that didn't answer isn't a folder with no save: the copy would
+    // go over the save that is there.
+    const SaveFolderState save_state =
+        save_folder_state(data, effective.savegame_clone, effective.savegame_clone_empty);
+    if (save_state.unread) {
+        error = "RiftPlay: the save folder " + data + " couldn't be read.";
+        return false;
+    }
+    const bool copy_from_wii = save_state.clone;
+    std::vector<std::uint8_t> bundle;
+    std::string why;
+    HostSaveNote note = HostSaveNote::SdSave;
+    if (copy_from_wii) {
+        if (!PackNandSave(probe.tmd.title_id, bundle, why)) {
+            error = "RiftPlay: your Wii save for this game couldn't be read (" + why + ").";
+            return false;
+        }
+        // The clone marker goes in first and comes out only once the copy is
+        // whole, as the runtime's own copy does: a copy cut short (a full
+        // card, a pulled one) is made again at the next launch rather than
+        // played on and sent as it stands.
+        const std::string marker = data + "/riftwii.cln";
+        if (save_state.marked && !set_aside_cut_copy(data, error)) return false;
+        if (!make_directories(data + "/.")) {
+            error = "RiftPlay: the save folder " + data + " couldn't be made on the SD card.";
+            return false;
+        }
+        if (FILE* f = std::fopen(marker.c_str(), "wb")) {
+            std::fclose(f);
+        } else {
+            // Empty and unmarked it would be taken for a save next time.
+            if (!save_state.existed || save_state.marked) rmdir(data.c_str());
+            error = "RiftPlay: the save folder " + data + " couldn't be written to.";
+            return false;
+        }
+        FAT_setAttr(marker.c_str(), ATTR_HIDDEN | ATTR_ARCHIVE);
+        if (!CopyNetSaveInto(bundle.data(), bundle.size(), data, why)) {
+            error = "RiftPlay: your Wii save couldn't be copied to the SD card (" + why + ").";
+            return false;
+        }
+        if (unlink(marker.c_str()) != 0) {
+            error = "RiftPlay: the copy of your Wii save in " + data + " couldn't be marked as finished.";
+            return false;
+        }
+        effective.savegame_clone = false;
+        effective.savegame_clone_empty = false;
+        // Sent as the folder now holds it: a copy cut short may have left
+        // files the Wii's save doesn't have, and the host plays on those too.
+        bundle.clear();
+        if (!PackSdSave(data, bundle, why)) {
+            error = "RiftPlay: your SD save for this game couldn't be read (" + why + ").";
+            return false;
+        }
+        if (bundle.size() == kNetSaveHeaderBytes) {
+            logf("Netplay save: the game has no save on the SD card or the Wii, so everyone starts a new one\n");
+            note = HostSaveNote::NoSaveYet;
+        } else {
+            note = HostSaveNote::CopiedFromWii;
+        }
+    } else {
+        if (!PackSdSave(data, bundle, why)) {
+            error = "RiftPlay: your SD save for this game couldn't be read (" + why + ").";
+            return false;
+        }
+        logf("Netplay save: the game already has an SD save in %s; the host plays on it as it is\n", data.c_str());
+    }
+    return send_host_shared(wiinet, bundle, note, error);
+}
+
+// A guest's (or watcher's) side: the host's save, received in the setup,
+// in the game's netplay folder.
+// The language and TV shape the host's game will see, sent to every
+// console with the host's pack list (docs/WIINETPLAY.md, section 7): the
+// game's own choices, or the console's settings where RiftWii won't patch
+// them. The setup check confirms it once the patches are in.
+static NetGameSettings netplay_host_settings(const DiscProbe& probe) {
+    NetGameSettings out;
+    const bool plain = launch_is_code_build() && g_extras.code_build_plain;
+    const std::string& id = probe.header.game_id;
+    const int console_language = CONF_GetLanguage();
+    int language = g_extras.language;
+    if (language < 0 && !plain) language = resolve_disc_language(language, console_language, video_region_letter(probe));
+    if (language < 0 || !gx_patch_allowed(id, GamePatchKind::Language)) language = console_language;
+    if (language >= 0 && language <= 9) out.language = static_cast<std::uint8_t>(language);
+    const bool forced = g_extras.aspect >= 0 && !plain && gx_patch_allowed(id, GamePatchKind::Aspect);
+    out.aspect = forced ? static_cast<std::uint8_t>(g_extras.aspect)
+                        : (CONF_GetAspectRatio() == CONF_ASPECT_16_9 ? 1 : 0);
+    return out;
+}
+
+// A guest or watcher gives its game the host's language and TV shape,
+// over its own choices, and says when the picture won't fit its TV.
+static void take_netplay_host_settings(const NetGameSettings& host) {
+    g_netplay_settings = host;
+    if (host.language != kNetSettingUnset) {
+        if (g_extras.language != host.language)
+            logf("Wii netplay: the game gets the host's language, %s\n", game_language_name(host.language));
+        g_extras.language = host.language;
+    }
+    if (host.aspect != kNetSettingUnset) {
+        if (g_extras.aspect != host.aspect)
+            logf("Wii netplay: the game gets the host's TV shape, %s\n", host.aspect == 1 ? "16:9" : "4:3");
+        g_extras.aspect = host.aspect;
+        const bool own_wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+        if ((host.aspect == 1) != own_wide) note_host_tv_shape(host.aspect == 1);
+    }
+    if (!host.any()) logf("Wii netplay: the host sent no language or TV shape; the game keeps this console's\n");
+}
+
+// Every console in a Wii netplay game must show the same number of pictures
+// a second. Each update waits for every console's controls, so one console
+// at 50 Hz would hold the others to 50 updates a second, and each 60 Hz one
+// would show every fifth picture twice: a steady stutter. 60 Hz is the rate
+// every console's TV takes (a PAL TV takes PAL 60, an NTSC TV can't show
+// 50 Hz), so a game that would run at 50 Hz here runs at PAL 60 instead. A
+// European game always gets PAL 60, even on a console set to 60 Hz: some
+// pick their own 50 Hz modes whatever the console says, and then consoles
+// with different settings would still differ.
+static void netplay_use_60hz(const DiscProbe& probe) {
+    VideoMode& mode = g_extras.video.mode;
+    const char region = video_region_letter(probe);
+    const bool pal_console = CONF_GetVideo() == CONF_VIDEO_PAL;
+    const bool console_60hz = !pal_console || CONF_GetEuRGB60() > 0;
+    bool may_run_50hz = false;
+    switch (mode) {
+    case VideoMode::Pal50: may_run_50hz = true; break;
+    case VideoMode::System: may_run_50hz = !console_60hz; break;
+    case VideoMode::Game: {
+        const int standard = region_video_standard(region);
+        may_run_50hz = standard == VI_PAL || (standard < 0 && !console_60hz);
+        break;
+    }
+    default: break;  // NTSC, PAL 60, 480p and 240p all run at 60 Hz
+    }
+    if (!may_run_50hz) return;
+    if (!gx_patch_allowed(probe.header.game_id, GamePatchKind::VideoModes)) {
+        logf("Wii netplay: this game checks its own code, so its picture can't be switched to 60 Hz; if another "
+             "console runs it at a different rate, the game will stutter\n");
+        return;
+    }
+    // 480p stays 480p: RiftWii's 480p is already 60 Hz (EuRGB60's for a
+    // European game). Only through a component cable with 480p on.
+    const bool progressive = CONF_GetProgressiveScan() > 0 && VIDEO_HaveComponentCable();
+    const VideoMode was = mode;
+    mode = progressive ? VideoMode::Progressive : VideoMode::Pal60;
+    logf("Wii netplay: the game runs at 60 Hz on this console (video mode %s instead of %s), as on every console "
+         "in the game, so no console waits for a slower picture\n",
+         to_string(mode), to_string(was));
+}
+
+static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective,
+                                   FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
+    if (LaunchPackKeepsSaves()) {
+        logf("Netplay save: the pack keeps its own save, so each console plays on its own and the game may not "
+             "stay in step\n");
+        return share_miis_only(wiinet, false, error);
+    }
+    if (const char* refusal = netplay_save_refusal(file_device_off)) {
+        error = refusal;
+        return false;
+    }
+    const std::string folder = netplay_folder_for(probe, error);
+    if (folder.empty()) return false;
+    const std::string data = own_save_data_dir(folder, probe.tmd.title_id);
+    // Last session's copy, which the game may have saved to since: when it
+    // is still the host's save, nothing needs sending.
+    std::vector<std::uint8_t> copy;
+    std::string why;
+    struct stat st = {};
+    if (stat(data.c_str(), &st) == 0 && !PackSdSave(data, copy, why)) {
+        logf("Netplay save: last session's copy couldn't be read (%s); getting the host's\n", why.c_str());
+        copy.clear();
+    }
+    std::vector<std::uint8_t> bundle;
+    if (!copy.empty()) copy = wiinet_shared_join(ReadSharedMiis(), copy);
+    if (!receive_wiinet_save(wiinet, std::move(copy), bundle, error)) return false;
+    const std::uint8_t *miis = nullptr, *part_save = nullptr;
+    std::size_t miis_size = 0, part_save_size = 0;
+    if (!wiinet_shared_split(bundle.data(), bundle.size(), miis, miis_size, part_save, part_save_size)) {
+        error = "RiftPlay: the host's save was damaged.";
+        return false;
+    }
+    if (!use_shared_miis(miis, miis_size, error)) return false;
+    bundle.erase(bundle.begin(), bundle.begin() + (part_save - bundle.data()));
+    return play_on_netplay_folder(probe, effective, folder, bundle, wiinet.role != WNET_ROLE_WATCH, error);
 }
 
 bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) {
@@ -5602,6 +6322,18 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         RvzResidentOptions& rvz;
         ~ShareStreamGuard() { release_share_stream(rvz); }
     } share_stream_guard{rvz};
+    WiinetConfig wiinet_cfg;
+    if (!read_wiinet_config(wiinet_cfg, error)) return false;
+    WiinetSession wiinet;
+    struct WiinetSessionGuard {
+        WiinetSession& session;
+        ~WiinetSessionGuard() {
+            // Only a launch that failed gets here: a started game never returns.
+            LogRoomTraffic();
+            close_wiinet_session(session);
+            release_wiinet_plugin("the Wii netplay launch stopped");
+        }
+    } wiinet_guard{wiinet};
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an
         // IOS reload would take away, and the game's from the runtime.
@@ -5639,6 +6371,66 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     }
     DlcOptions dlc;
     if (!prepare_dlc(effective, dlc, error)) return false;
+    if (wiinet_cfg.enabled) {
+        if (options.ctgpr) {
+            logf("Wii netplay: off: the native CTGP-R launch takes none of RiftWii's extras.\n");
+            error = "This game can't be played online.";
+            return false;
+        }
+        // What every console must apply alike: the packs and choices, the
+        // patched files with the packs' memory patches and executable, the
+        // codes (riftwii/netplaypacks.hpp), the served DLC layout, and the
+        // game itself (disc ID and revision).
+        std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
+        files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
+        if (dlc.enabled) {
+            files = net_pack_hash_word(0x444C4300u, files);
+            files = net_pack_hash(dlc.root.data(), dlc.root.size(), files);
+            files = net_pack_hash_word(static_cast<std::uint32_t>(dlc.tmd_bytes.size()), files);
+            files = net_pack_hash(dlc.tmd_bytes.data(), dlc.tmd_bytes.size(), files);
+        }
+        NetPackList pack_list = LaunchNetPacks(effective.netplay_packs, files, g_extras);
+        net_pack_add(pack_list, NetPackKind::Game, probe.header.game_id, probe.header.version);
+        g_netplay_settings = NetGameSettings{};
+        g_netplay_miis = false;
+        if (wiinet_cfg.role == 1) {
+            pack_list.settings = netplay_host_settings(probe);
+            g_netplay_settings = pack_list.settings;
+            logf("Wii netplay: every console's game gets this one's language (%s) and TV shape (%s)\n",
+                 pack_list.settings.language == kNetSettingUnset ? "unknown"
+                                                                 : game_language_name(pack_list.settings.language),
+                 pack_list.settings.aspect == 1 ? "16:9" : "4:3");
+        }
+        const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
+        if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        wiinet.pack_files = std::move(effective.netplay_media);
+        // Leave only a single open/write/close for the game's exit hook.
+        if (NandOpen() >= 0) {
+            ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);
+            ISFS_CreateFile(WNET_STATS_PATH, 0, 3, 3, 3);
+            NandClose();
+        }
+        if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);
+        netplay_use_60hz(probe);
+        if (!effective.preserve_current_ios) {
+            effective.preserve_current_ios = true;
+            logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
+        }
+        if (!wiinet.seat_note.empty()) {
+            const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
+            ProgressNote(note_tr, wiinet.seat_note.c_str());
+        }
+        // Every console starts from the host's save (docs/WIINETPLAY.md,
+        // section 6): the host sends it, and a guest or watcher plays on a
+        // throwaway copy, never on its own; with the room's Save: Fresh,
+        // everyone starts from none. Two different saves split the game at
+        // its first read of them.
+        const bool saves_shared =
+            wiinet_cfg.role == 1
+                ? send_netplay_host_save(probe, effective, wiinet_cfg.fresh_save, file_device_off, wiinet, error)
+                : use_netplay_guest_save(probe, effective, file_device_off, wiinet, error);
+        if (!saves_shared) return false;
+    }
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
@@ -5738,7 +6530,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // loaded (fetch_pad_build). Not for CTGP-R: it takes no pad code
     // (plan_game_extras is skipped for it), and the plugin would only sit in
     // the arena through the handover.
-    const PadsPluginForLaunch pads_plugin(LaunchMayTakePadCode(options.ctgpr != nullptr));
+    const PadsPluginForLaunch pads_plugin(LaunchMayTakePadCode(options.ctgpr != nullptr || wiinet.active));
     // Everything IOS holds for us dies with a reload: the Wii Remote stack
     // (which also saves its pairings to NAND on shutdown, so it must go
     // while IPC is still alive), the log, DI and the SD card. With the
@@ -5756,7 +6548,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         sd_interface()->shutdown();
     }
 
-    boot_after_unmount(probe, effective, savegame, dlc, rvz, required, file_device_off, error);
+    boot_after_unmount(probe, effective, savegame, dlc, rvz, wiinet, required, file_device_off, error);
     if (reload_terminal_failure()) return false;
     if (g_card_live_for_log) {
         g_card_live_for_log = false;  // failed before the card was released: it and the log are still up
@@ -6324,6 +7116,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
     TvShapeEndAccess();  // nothing can fail from here on
+    LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     // libogc clears this field during shutdown, as in the disc path.
     store32(0x800000F4, bi2_address);

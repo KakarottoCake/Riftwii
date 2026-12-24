@@ -22,7 +22,6 @@ inline const auto budget_fault = budget_blob<rt_fault_header>(2816);
 inline const auto budget_shot = budget_blob<rt_shot_header>(4096);
 inline const auto budget_vsd = budget_blob<vsd_header>(9216);
 inline const auto* riftwii_fault_bin = reinterpret_cast<const std::uint8_t*>(&budget_fault);
-inline const auto* riftwii_shot_bin = reinterpret_cast<const std::uint8_t*>(&budget_shot);
 inline const auto* riftwii_vsd_bin = reinterpret_cast<const std::uint8_t*>(&budget_vsd);
 
 // The pad builds' sizes (Makefile.runtime's riftwii_pad_sizes.h): the full
@@ -41,7 +40,5 @@ inline constexpr std::uint32_t kBudgetClassicFull = 8448u, kBudgetNunchukFull = 
                                  kBudgetPointingFull = 9216u, kBudgetGameCubeFull = 9472u;
 
 // Single-segment frames with four-byte content sizes: 96 KiB and 160 KiB.
-inline const std::uint8_t riftwii_rt_zst[] = {0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0, 0x80, 1, 0};
-inline const std::uint8_t riftwii_rt_rvz_zst[] = {0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0, 0x80, 2, 0};
-inline const auto riftwii_rt_zst_size = sizeof(riftwii_rt_zst);
-inline const auto riftwii_rt_rvz_zst_size = sizeof(riftwii_rt_rvz_zst);
+inline const std::uint8_t budget_rt[] = {0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0, 0x80, 1, 0};
+inline const std::uint8_t budget_rt_rvz[] = {0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0, 0x80, 2, 0};

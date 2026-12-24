@@ -113,6 +113,10 @@ riftwii::wii::GcLaunchExtras extras_of(const rwp_gc_launch& request) {
     extras.bba_mac_set = request.bba_mac_set != 0;
     extras.bba_active = request.bba_active != 0;
     extras.bba_peer_port = request.bba_peer_port;
+    extras.netplay_role = request.netplay_role;
+    extras.netplay_delay = request.netplay_delay;
+    extras.netplay_jitter = request.netplay_jitter;
+    extras.sync_card = request.sync_card;
     extras.bba_mode = request.bba_mode;
     extras.bba_host_ip = request.bba_host_ip;
     extras.bba_local_port = request.bba_local_port;

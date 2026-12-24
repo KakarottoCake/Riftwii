@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,7 +34,8 @@ class IngameMemoryTests(unittest.TestCase):
         # Each blob's size as the check reads it (a pad build's from its
         # header, less its gesture player), and its gesture player's.
         args = self.args[:1] + (["--record"] if record else []) + self.args[1:]
-        with mock.patch.object(check, "blob_bytes", side_effect=lambda n: (self.sizes[n], self.gestures.get(n, 0))):
+        with mock.patch.object(check, "check_wnet_header"), \
+                mock.patch.object(check, "blob_bytes", side_effect=lambda n: (self.sizes[n], self.gestures.get(n, 0))):
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 result = check.main(args)
         return result, output.getvalue()
@@ -90,6 +92,21 @@ class IngameMemoryTests(unittest.TestCase):
         result, output = self.run_check()
         self.assertEqual(result, 1, output)
         self.assertIn("its gesture player", output)
+
+    def test_netplay_blob_of_another_version_fails(self):
+        # The loader refuses it at the launch: netplay was off in a build
+        # whose assembly still wrote the version before (Dolphin, 22 Dec).
+        layout = (REPO / "runtime/wiinet/wnet_layout.h").read_text(encoding="utf-8")
+        version = int(re.search(r"#define RT_WNET_VERSION (\d+)", layout).group(1))
+        with tempfile.TemporaryDirectory() as folder:
+            blob = Path(folder) / "wnet.bin"
+            for mark, built, fits in ((b"RWNT", version, True), (b"RWNT", version - 1, False), (b"RWNX", version, False)):
+                blob.write_bytes(mark + built.to_bytes(4, "big") + bytes(24))
+                if fits:
+                    check.check_wnet_header(str(blob))
+                else:
+                    with self.assertRaises(SystemExit):
+                        check.check_wnet_header(str(blob))
 
     def test_recording_build_has_its_allowance(self):
         # The heaviest launch just past TOTAL_CAP: the ordinary build fails,

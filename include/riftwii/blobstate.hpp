@@ -13,6 +13,7 @@ struct BlobHookPlacement {
     std::uint32_t mem1_veneer = 0;
     std::uint32_t arena2_hi = 0;       // zero: use the current arena end
     std::uint32_t loader_mem2_hi = 0;  // caller supplies the live loader end for a veneer
+    bool code_in_mem2 = false;         // code and state at MEM2's bottom, its jumps at the MEM1 arena's top
 };
 
 struct BlobStatePlacement {
@@ -31,6 +32,34 @@ inline std::uint32_t blob_top_limit(std::uint32_t arena_end, std::uint32_t resid
         if (limit != 0 && limit < end) end = limit;
     }
     return end;
+}
+
+// When a plugin lives in MEM2 [plugin_lo, plugin_hi) during the launch
+// (wiinet, until confirm_wiinet_policy finishes), a downward placement of
+// `bytes` from `arena2_end` must not land inside that range. If it fits
+// strictly above plugin_hi, keep arena2_end; otherwise drop below plugin_lo.
+inline std::uint32_t avoid_plugin_arena(std::uint32_t arena2_end, std::uint32_t bytes,
+                                        std::uint32_t plugin_lo, std::uint32_t plugin_hi) {
+    if (plugin_lo == 0 || plugin_hi <= plugin_lo || arena2_end <= plugin_lo) return arena2_end;
+    const std::uint32_t base = arena2_end >= bytes ? (arena2_end - bytes) & ~31u : 0u;
+    return base < plugin_hi ? plugin_lo : arena2_end;
+}
+
+// Keeps MEM2-top extras out of an active plugin arena [plugin_lo, plugin_hi).
+// Above plugin_hi (Dolphin's 2 MiB headroom), raise the floor to plugin_hi so
+// blobs never dip into the arena; at or below plugin_hi (a real Wii, or once a
+// staged runtime already dropped below plugin_lo), cap top_end to plugin_lo and
+// use the loader's live MEM2 heap end (`loader_live_hi`) as the floor.
+inline void plugin_arena_top_bounds(std::uint32_t& top_end, std::uint32_t& floor,
+                                    std::uint32_t loader_live_hi,
+                                    std::uint32_t plugin_lo, std::uint32_t plugin_hi) {
+    if (plugin_lo == 0 || plugin_hi <= plugin_lo) return;
+    if (top_end > plugin_hi) {
+        if (floor < plugin_hi) floor = plugin_hi;
+    } else {
+        if (top_end > plugin_lo) top_end = plugin_lo;
+        floor = loader_live_hi;
+    }
 }
 
 // Shared downward allocation for state alone or a code-and-state image.

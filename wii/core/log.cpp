@@ -148,6 +148,11 @@ void LogClose() {
     g_file = nullptr;
 }
 
+void LogCardGone() {
+    Locked lock;
+    g_path.clear();
+}
+
 void logf(const char* format, ...) {
     Locked lock;
     va_list args;

@@ -17,9 +17,7 @@
 #include "riftwii/returnto.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wpadlog.hpp"
-#include "riftwii_wlog_bin.h"
-#include "riftwii_wlog_trace_bin.h"
-#include "riftwii_wlog_translate_bin.h"
+#include "stash.hpp"
 #include "wlog/wlog_hook.h"
 
 namespace riftwii::wii {
@@ -42,9 +40,9 @@ struct WlogImage {
 };
 
 WlogImage image_for(bool record, bool translate) {
-    if (!record) return {riftwii_wlog_translate_bin, riftwii_wlog_translate_bin_size};
-    if (!translate) return {riftwii_wlog_trace_bin, riftwii_wlog_trace_bin_size};
-    return {riftwii_wlog_bin, riftwii_wlog_bin_size};
+    const stash::LaunchBlob blob =
+        stash::GetLaunchBlob(!record ? "wlog_translate.bin" : !translate ? "wlog_trace.bin" : "wlog.bin");
+    return {blob.data, blob.size};
 }
 
 std::uint32_t load_word(std::uint32_t address) { return *reinterpret_cast<const volatile std::uint32_t*>(address); }
@@ -195,6 +193,10 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
     const WlogImage image = image_for(record, out.translate);
+    if (image.bytes == 0) {
+        why = stash::kNoLaunchBlob;
+        return false;
+    }
     const rt_wlog_header& h = *reinterpret_cast<const rt_wlog_header*>(image.data);
     if (image.bytes < sizeof(rt_wlog_header) || h.magic != RT_WLOG_MAGIC ||
         h.version != RT_WLOG_VERSION || h.size > image.bytes || h.size < RT_WLOG_CONTEXT_BYTES ||

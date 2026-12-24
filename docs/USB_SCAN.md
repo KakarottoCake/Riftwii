@@ -63,11 +63,11 @@ An already-open picked handle is not descriptor-probed.
 ten-second deadline, including the default reader's `isInserted()` calls.
 An empty or non-storage-only device list is retried within that same budget;
 a drive appearing later gets only the time remaining. A Wii with no drive
-waits the whole budget at every start; Settings > Drives > Games on a USB
+waits the whole budget at every start. Settings > Drives > Games on a USB
 drive set to *Don't look* (`usb_games = off`) skips the search, so Home's
 scan ends sooner. The GameCube adapter then starts as Home opens instead
 of waiting for the scan (the scan waits for its first look instead, so
-its start meets none of the card reads); the USB keyboard, mouse and pen
+its start meets none of the card reads). The USB keyboard, mouse and pen
 tablet still wait for the scan, which ends sooner.
 Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,

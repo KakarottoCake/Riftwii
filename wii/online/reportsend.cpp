@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reportsend.hpp"
+#include "rtwnet.h"
+#include "riftwii/wiinethistory.hpp"
 
 #include <dirent.h>
 #include <malloc.h>
@@ -353,6 +355,9 @@ void add_gc_remotes(std::vector<ReportPart>& parts) {
         if (riftwii::describe_gc_usb_pads(trace, text)) {
             parts.push_back({std::string("USB controllers in the GameCube game (") + path + ")", text, true});
         }
+        if (riftwii::describe_gc_lan(trace, text)) {
+            parts.push_back({std::string("GameCube LAN play (") + path + ")", text, true});
+        }
         if (!riftwii::describe_gc_remotes(trace, text)) continue;
         parts.push_back({std::string("Wii Remotes in the GameCube game (") + path + ")", text, true});
         return;
@@ -696,6 +701,70 @@ static bool import_gc_crash() {
         line = end + 1;
     }
     return true;
+}
+
+void ImportNetplayWaits() {
+    if (NandOpen() < 0) return;
+    // Keep the ring off the menu thread's stack. IOS needs whole cache lines.
+    static_assert(sizeof(wnet_stats) <= 16384, "Waits must fit in one NAND cluster");
+    auto* record = static_cast<wnet_stats*>(memalign(32, (sizeof(wnet_stats) + 31u) & ~31u));
+    if (!record) {
+        NandClose();
+        return;
+    }
+    auto& stats = *record;
+    const s32 fd = ISFS_Open(WNET_STATS_PATH, ISFS_OPEN_READ);
+    if (fd >= 0) {
+        const s32 got = ISFS_Read(fd, &stats, sizeof(stats));
+        ISFS_Close(fd);
+        ISFS_Delete(WNET_STATS_PATH);
+        if (got >= static_cast<s32>(offsetof(wnet_stats, history)) && stats.magic == WNET_STATS_MAGIC) {
+            logf("Wii netplay: last game waited on %u of %u frames (delay %u). Over a quarter frame: %u; "
+                 "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
+                 stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
+                 static_cast<unsigned>(stats.longest_ticks * 1000000ull / 60750000u), stats.skipped_packets);
+            if (stats.frames)
+                logf("Wii netplay: its own work took %u us a frame on average.\n",
+                     static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
+            if (stats.reason == WNET_END_OUT_OF_STEP) {
+                LogBatch batch;
+                if (!print_wiinet_history(stats, got, [](const char* text) { logf("%s", text); }))
+                    logf("Wii netplay: the saved update history is missing, incomplete or damaged.\n");
+            }
+            stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
+            if (stats.motion_plus[0])
+                logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
+            if (stats.settled)
+                logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
+                     "%u TV refreshes given up, longest %u ms.\n",
+                     static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
+                     static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.reason == WNET_END_OUT_OF_STEP)
+                logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
+                     "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
+                     stats.reason_frame, stats.own_words[0], stats.own_words[1], stats.own_words[2], stats.own_words[3],
+                     stats.other_words[0], stats.other_words[1], stats.other_words[2], stats.other_words[3]);
+            else if (stats.reason != WNET_END_LEFT || stats.stage > WNET_STAGE_PLAYING)
+                logf("Wii netplay: last game stopped sharing because %s.\n",
+                     stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
+                     : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                                                          : "this console left the game");
+            static const char* const kStages[] = {
+                "it was still playing",
+                "it started to leave for the menu, but didn't get as far as telling the other consoles",
+                "it told the other consoles that it was leaving, but didn't get as far as closing its connection",
+                "it closed its connection, but didn't get as far as shutting the network down",
+                "it shut the network down; anything after that is the game's own way back to the menu"};
+            // A frozen record deliberately stops following the exit stages.
+            if (stats.reason != WNET_END_OUT_OF_STEP && stats.stage >= WNET_STAGE_PLAYING &&
+                stats.stage <= WNET_STAGE_NETWORK_OFF)
+                logf("Wii netplay: the last thing that game saved: %s.\n", kStages[stats.stage - WNET_STAGE_PLAYING]);
+        } else {
+            logf("Wii netplay: the last game left no complete record in the Wii's memory (read %d).\n", static_cast<int>(got));
+        }
+    }
+    free(record);
+    NandClose();
 }
 
 void ImportGameCrash() {

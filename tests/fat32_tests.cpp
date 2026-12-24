@@ -816,6 +816,60 @@ static void test_active_fat_when_not_mirrored() {
     EXPECT_EQ(f.fragments[0].sector_count, 2 * fx.bpc());
 }
 
+// The first free cluster, with a FAT of more than one 64 KiB read.
+static void test_first_free_cluster() {
+    constexpr std::uint32_t kClusters = 40000;  // 313 blocks of FAT
+    fatimg::Image img(512, 1, 0, kClusters);
+    for (std::uint32_t c = 3; c < kClusters + 2; ++c) img.set_fat(c, 0x0FFFFFFF);
+    img.set_fat(35001, 0);
+    img.set_fat(35002, 0);
+    riftwii::Fat32Volume v;
+    std::string err;
+    std::uint32_t blocks = 0;
+    const riftwii::BlockReader plain = img.reader();
+    bool refuse = false;
+    const riftwii::BlockReader counted = [&](std::uint64_t lba, std::uint32_t count, std::uint8_t* out) {
+        blocks += count;
+        return !refuse && plain(lba, count, out);
+    };
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(counted, v, err));
+    std::uint32_t found = 0;
+    blocks = 0;
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    EXPECT_TRUE(blocks <= 313 + 1);
+    // From a good hint only what is there is read; a hint past the last free
+    // cluster goes round once; one outside the card counts as the start.
+    EXPECT_TRUE(v.first_free_cluster(35002, found));
+    EXPECT_EQ(found, std::uint32_t(35002));
+    EXPECT_TRUE(v.first_free_cluster(35003, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    EXPECT_TRUE(v.first_free_cluster(0xFFFFFFFFu, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    // The card's last cluster counts, and the FAT's spare entries past it don't.
+    img.set_fat(35001, 0x0FFFFFFF);
+    img.set_fat(35002, 0xF0000000);  // the top 4 bits aren't part of the entry
+    img.set_fat(kClusters + 1, 0);
+    EXPECT_TRUE(v.first_free_cluster(35003, found));
+    EXPECT_EQ(found, std::uint32_t(kClusters + 1));
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35002));
+    img.set_fat(35002, 0x0FFFFFFF);
+    img.set_fat(kClusters + 1, 0x0FFFFFFF);
+    found = 7;
+    EXPECT_FALSE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(7));
+    img.set_fat(35001, 0);
+    refuse = true;
+    EXPECT_FALSE(v.first_free_cluster(2, found));
+    refuse = false;
+    // Mirroring off: only the FAT in use says what is free.
+    put16(img.boot() + 0x28, 0x81);
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(img.reader(), v, err));
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+}
+
 // Free space as pieces of a new file: every third cluster used, so the
 // free clusters lie in runs of two.
 static void test_free_pieces() {
@@ -936,6 +990,7 @@ static void test_forget_folder_of() {
 
 int main() {
     test_cycles_at_file_size_cap();
+    test_first_free_cluster();
     test_free_pieces();
     test_chain_capped_by_size();
     test_file_of_four_gib();

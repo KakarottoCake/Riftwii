@@ -38,6 +38,10 @@ RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA D
 
 # Learned from
 
+netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.
+
+miniupnpc by Thomas Bernard (BSD-3-Clause) // how home routers misbehave when asked to open a port (read, not copied).
+
 dolxz by FIX94 (MIT) // the idea of the packed boot.dol (RiftWii's own stub and format).
 
 libruntimeiospatch by Joseph Jordan, damysteryman, Christopher Bratusek, DarkMatterCore, megazig and FIX94 // how a reloaded IOS keeps hardware access (followed, not copied).
@@ -69,6 +73,8 @@ doldecomp/ogws, libogc and Dolphin // controller reconnection and saved player n
 Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.
 
 Mario Party 4 community decompilation // GameCube font encoding behavior, read as documentation only.
+
+Swiftshine's Kirby's Epic Yarn decompilation // MSL random-number generator and seeding behavior, read as documentation only.
 
 OGWS community decompilation // Wii sequence envelopes, volume controls and pan, read as documentation only.
 

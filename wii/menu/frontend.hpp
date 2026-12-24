@@ -11,6 +11,7 @@
 #include "nandchannels.hpp"
 #include "packcatalog.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/profiles.hpp"
 #include "usbcatalog.hpp"
 
@@ -184,5 +185,10 @@ void SelectProfile(FrontendState& state, const riftwii::Profile& profile);
 // What Home keys the open tile on (play history, favourites): the
 // profile's key, or the game ID.
 std::string TileKey(const FrontendState& state);
+// The packs, code builds and cheats a netplay room compares (its mod
+// fingerprint is net_pack_list_print of this list), as the Netplay page and
+// the test build's `room` command both send it. False, with the XML's path
+// in `unreadable`, when a chosen pack's XML can't be read.
+bool NetplayPackList(const FrontendState& state, NetPackList& packs, std::string& unreadable);
 
 }  // namespace riftwii::wii

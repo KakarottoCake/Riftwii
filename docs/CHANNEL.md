@@ -182,7 +182,7 @@ turns the Wii off and RESET goes back to the Wii Menu (before, libogc's
 default ignored a short POWER press). Not covered: a step that loops on
 the CPU without waiting (a damaged FAT whose cluster chain links back on
 itself) keeps the time limit and those checks from running, since the
-loader runs above them; holding POWER still turns the Wii off.
+loader runs above them, but holding POWER still turns the Wii off.
 `make -f Makefile.channel
 CHANNEL_TEST_HANG=<step>` builds a forwarder that stops at that step
 (`StepId` in `main.c`; 1 is mounting the SD card), to see that screen in

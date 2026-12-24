@@ -58,6 +58,12 @@ inline hostent* net_gethostbyname(const char*) {
     host.h_addr_list = list;
     return &host;
 }
+// The router's address in the connection's settings; 0: not known.
+inline u32 mock_gateway = 0;
+inline s32 if_configex(in_addr*, in_addr*, in_addr* gateway, bool, int) {
+    gateway->s_addr = htonl(mock_gateway);
+    return 0;
+}
 inline s32 net_socket(int, int, int) { return 1; }
 inline s32 net_setsockopt(s32, int, int, const void*, std::size_t) { return 0; }
 inline s32 net_fcntl(s32, int, u32) { return 0; }
