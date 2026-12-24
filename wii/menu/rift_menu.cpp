@@ -15807,6 +15807,17 @@ static std::string PageCoverName(const FrontendState& state) {
 	return state.profile_key.empty() ? state.game_id : state.profile_key;
 }
 
+// The page's game's case colour, as Home's tile has it (its case on the
+// shelf): from GameTDB's details, or the player's own pick.
+static GXColor PageCaseColour(const FrontendState& state) {
+	std::uint8_t rgb[3];
+	std::string databaseCase;
+	riftwii::wii::PeekCaseColour(GameInfoKey(state.game_id, state.use_channel), databaseCase);
+	riftwii::resolve_case_colour(state.game_id, SelectedGcGame(state) != nullptr, riftwii::wii::PlayerCaseColours(),
+				     databaseCase, rgb);
+	return {rgb[0], rgb[1], rgb[2], 255};
+}
+
 // The page's box, as the shelf's (riftwii::wii::TileBoxTexture): the
 // player's own cover for the page's tile (#384) comes before GameTDB's
 // full box on the game page and up close; a mod tile's own box before its
@@ -16008,89 +16019,212 @@ private:
 	const riftwii::wii::DiscArt* discArt = nullptr;
 };
 
-// The game's box up close (A on the box on its page): it grows out of the
-// box over the dimmed page to most of the screen's height; Down turns it
-// over to its back, Up back to its front, B puts it back. The back comes
-// from the full cover the shelf keeps (wii/menu/boxart.hpp); with only the
-// small cover there is a front alone.
+// The game's box up close (A on the box on its page), in 3D: it grows out
+// of the box over the dimmed page and turns any way you like. A turns it
+// over to its other side; with the pointer, A held and dragged turns and
+// tips it with the pointer and lets it glide on when let go. Left and
+// Right, held, spin it round, and so does tilting the Wii Remote to one
+// side while pointing; Up and Down tip its top towards or away from you.
+// 2 slides the disc out of its open edge and back in. B puts it back on
+// the page. The back comes from the full cover the shelf keeps
+// (wii/menu/boxart.hpp); with only the small cover, from a back made up
+// from it, as the shelf makes one.
 class CoverCloseup : public GuiElement {
 public:
-	CoverCloseup(std::string id, std::string cover) : id(std::move(id)), coverName(std::move(cover)) {
+	CoverCloseup(std::string id, std::string cover, GXColor hue, GXColor caseColour,
+		     const riftwii::wii::DiscArt* disc)
+		: id(std::move(id)), coverName(std::move(cover)), hue(hue), caseColour(caseColour), discArt(disc) {
 		width = screenwidth;
 		height = screenheight;
 		selectable = true;
 	}
-	// The side to show; the box turns to it.
-	void ShowBack(bool back) { wantBack = back; }
-	bool ShowingBack() const { return wantBack; }
-	// A back to turn to: the full cover is in memory. Read by the menu thread.
-	bool HasBack() const { return hasBack; }
-	// Shrinks back into the page's box, turning to its front on the way
-	// as the page shows it; Closed() once it is there.
+	// A disc to take out: GameTDB's picture of it is in memory.
+	bool HasDisc() const { return discArt && discArt->data; }
+	bool DiscWanted() const { return discWanted; }
+	void ToggleDisc() { discWanted = !discWanted && HasDisc(); }
+	// Turns it over: from the side nearest you to the other one.
+	void TurnOver() {
+		const float pi = static_cast<float>(M_PI);
+		yawTarget = (std::round(yawTarget / pi) + 1.0f) * pi;
+		glide = 0.0f;
+	}
+	// The back is the side nearest you (or will be once it has turned).
+	bool ShowingBack() const { return std::cos(yawTarget) < 0.0f; }
+	// Puts the disc back, turns the box to its front and shrinks it back
+	// into the page's box; Closed() once it is there.
 	void Close() {
 		closing = true;
-		wantBack = false;
+		discWanted = false;
+		dragging = false;
+		glide = 0.0f;
+		const float turn = 2.0f * static_cast<float>(M_PI);
+		yawTarget = std::round(yawTarget / turn) * turn;
+		pitchTarget = 0.0f;
 	}
 	bool Closed() const { return closing && open <= 0.0f; }
-	// Down, Up and B since the last call, from any controller.
-	bool TakeDown() { return Take(down); }
-	bool TakeUp() { return Take(up); }
+	// B, A (as a turn over) and 2 since the last call, from any controller.
 	bool TakeBack() { return Take(back); }
+	bool TakeTurnOver() { return Take(turnOver); }
+	bool TakeDisc() { return Take(discPress); }
 
 	void Draw() override {
-		riftwii::wii::DrawTrace trace("the cover up close");
-		open += ((closing ? 0.0f : 1.0f) - open) * 0.25f;
+		riftwii::wii::DrawTrace trace("the box up close");
+		// The clock's seconds, not the frames', so it turns as fast at 50
+		// as at 60 a second; a long stall does not throw it.
+		const u64 now = gettime();
+		const float dt = last == 0 ? 0.0f : std::min(0.05f, ticks_to_microsecs(now - last) / 1e6f);
+		last = now;
+		// Closing, it first puts the disc back and turns to its front, then
+		// shrinks: the page's box is its front.
+		const bool settled = std::fabs(yaw - yawTarget) < 0.05f && std::fabs(pitch) < 0.05f && discOut < 0.05f;
+		const float wantOpen = closing && settled ? 0.0f : 1.0f;
+		open += (wantOpen - open) * 0.25f;
 		if (open < 0.01f) open = 0.0f;
 		if (open > 0.99f) open = 1.0f;
-		const float target = wantBack && hasBack ? 1.0f : 0.0f;
-		turn += (target - turn) * 0.2f;
-		if (std::fabs(target - turn) < 0.01f) turn = target;
+
+		if (!closing) {
+			float spin = 0.0f, tip = 0.0f;
+			for (int c = 0; c < kChannels; ++c) {
+				spin += heldSpin[c] + tiltSpin[c];
+				tip += heldTip[c];
+			}
+			spin = std::max(-1.0f, std::min(1.0f, spin));
+			tip = std::max(-1.0f, std::min(1.0f, tip));
+			if (!dragging) {
+				yawTarget += (spin * kSpinSpeed + glide) * dt;
+				pitchTarget = std::max(-kMaxPitch, std::min(kMaxPitch, pitchTarget + tip * kTipSpeed * dt));
+				glide *= std::exp(-kGlideDrag * dt);
+				if (std::fabs(glide) < 0.05f) glide = 0.0f;
+			}
+		}
+		const float follow = 1.0f - std::exp(-kFollow * dt);
+		yaw += (yawTarget - yaw) * follow;
+		pitch += (pitchTarget - pitch) * follow;
+		discOut += ((discWanted ? 1.0f : 0.0f) - discOut) * (1.0f - std::exp(-kDiscFollow * dt));
+		if (discOut < 0.002f) discOut = 0.0f;
+		// The disc turns while it is out, as one just lifted off a spindle.
+		discTurn = std::fmod(discTurn + kDiscSpin * discOut * dt, 2.0f * static_cast<float>(M_PI));
 
 		f32 vx, vy, vw, vh;
 		Menu_VisibleArea(&vx, &vy, &vw, &vh);
 		Menu_DrawRectangle(vx, vy, vw, vh, (GXColor){0, 0, 0, static_cast<u8>(200 * open)}, 1);
+		// The page's own prompts under ours, dimmed once more: four of ours
+		// over its four read as a jumble.
+		const float promptsTop = GuiPrompts::CardTop() - 6.0f;
+		Menu_DrawRectangle(vx, promptsTop, vw, vy + vh - promptsTop, (GXColor){0, 0, 0, static_cast<u8>(200 * open)}, 1);
+		if (open <= 0.0f) return;
 
-		const u8* box = PageBox(id, coverName);
-		const u8* cover = box || id.empty() ? nullptr : riftwii::wii::CoverTexture(coverName);
-		hasBack = box != nullptr;
-		if (!box && !cover) return;
-		// Large: as tall as fits between the band's top and the prompts,
-		// as wide as the art's own shape; grown out of the page's box.
-		const float artW = box ? riftwii::kBoxFrontWidth : riftwii::kCoverWidth;
-		const float artH = box ? riftwii::kBoxHeight : riftwii::kCoverHeight;
-		constexpr float kBigH = 340.0f, kBigY = 40.0f;
-		const float bigW = kBigH * artW / artH, bigX = (screenwidth - bigW) / 2;
+		// Grown out of the page's box, which is its front: the same size and
+		// place at first, then as tall as fits between the band and the
+		// prompts, moved aside for the disc while it is out.
 		const float e = open * open * (3 - 2 * open);  // eased
-		const float w = kHeroW + (bigW - kHeroW) * e, h = kHeroH + (kBigH - kHeroH) * e;
-		const float fromX = WidePageBounds().left;
-		const float x = fromX + (bigX - fromX) * e, y = kHeroY + (kBigY - kHeroY) * e;
-		// Turned about its middle: narrower towards the half turn, where the
-		// side changes.
-		const float face = std::fabs(std::cos(turn * static_cast<float>(M_PI)));
-		const float fw = std::max(1.0f, w * face), fx = x + (w - fw) / 2;
-		const bool showBack = turn > 0.5f;
-		const float m = riftwii::kShadowMargin;
-		skin::DrawNine(skin::dropShadow9, fx - m + 2, y - m + 8, fw + 2 * m - 4, h + 2 * m, riftwii::kShadowCorner,
-			       static_cast<int>(255 * open));
-		if (box) {
-			const float spine = static_cast<float>(riftwii::kBoxSpineWidth) / riftwii::kBoxWidth;
-			const float front = static_cast<float>(riftwii::kBoxSpineWidth + riftwii::kBoxFrontWidth) / riftwii::kBoxWidth;
-			if (showBack) skin::DrawRgb5a3Part(box, riftwii::kBoxWidth, riftwii::kBoxHeight, front, 1.0f, fx, y, fw, h);
-			else skin::DrawRgb5a3Part(box, riftwii::kBoxWidth, riftwii::kBoxHeight, spine, front, fx, y, fw, h);
-		} else {
-			// Square, as the box's front is: the cover's rounded corners
-			// are the covers view's.
-			skin::DrawRgb5a3Part(cover, riftwii::kCoverWidth, riftwii::kCoverHeight, 0.0f, 1.0f, fx, y, fw, h, 255, true);
+		const float fromCx = WidePageBounds().left + kHeroW / 2.0f, fromCy = kHeroY + kHeroH / 2.0f;
+		const float bigCx = screenwidth / 2.0f - BoxInspectDiscShift(yaw, kBigH, discOut);
+		BoxInspectPose pose;
+		pose.id = id;
+		pose.coverName = coverName;
+		pose.hue = hue;
+		pose.caseColour = caseColour;
+		pose.cx = fromCx + (bigCx - fromCx) * e;
+		pose.cy = fromCy + (kBigCy - fromCy) * e;
+		pose.height = kHeroH + (kBigH - kHeroH) * e;
+		pose.yaw = yaw;
+		pose.pitch = pitch;
+		if (HasDisc()) {
+			pose.disc = discArt->data;
+			pose.discW = discArt->w;
+			pose.discH = discArt->h;
+			pose.discOut = discOut;
+			pose.discTurn = discTurn;
 		}
+		DrawBoxInspect(pose, static_cast<int>(255 * std::min(1.0f, open * 1.5f)));
 	}
 	void Update(GuiTrigger* t) override {
 		if (state == STATE::DISABLED || !t || closing) return;
-		if (t->Down()) down = true;
-		else if (t->Up()) up = true;
+		const int c = t->chan;
+		if (c < 0 || c >= kChannels) return;
+		const WPADData* wpad = t->wpad;
 		const u32 wpadB = WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B;
-		if ((t->wpad && (t->wpad->btns_d & wpadB)) || (t->pad.btns_d & PAD_BUTTON_B) ||
+		if ((wpad && (wpad->btns_d & wpadB)) || (t->pad.btns_d & PAD_BUTTON_B) ||
 		    (t->wiidrcdata.btns_d & WIIDRC_BUTTON_B))
 			back = true;
+		const u32 wpad2 = WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X;
+		if ((wpad && (wpad->btns_d & wpad2)) || (t->pad.btns_d & PAD_TRIGGER_Z) ||
+		    (t->wiidrcdata.btns_d & WIIDRC_BUTTON_Y))
+			discPress = true;
+
+		// Held directions, and a stick by how far it is pushed. A Wii Remote
+		// held sideways has its D-pad turned with it, as the menu's own.
+		const bool turned = t->WiimoteTurned;
+		const u32 held = wpad ? wpad->btns_h : 0;
+		const auto wii = [&](u32 upright, u32 sideways, u32 classic) {
+			return (held & ((turned ? sideways : upright) | classic)) != 0;
+		};
+		const bool left = wii(WPAD_BUTTON_LEFT, WPAD_BUTTON_UP, WPAD_CLASSIC_BUTTON_LEFT) ||
+				  (t->pad.btns_h & PAD_BUTTON_LEFT) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_LEFT);
+		const bool right = wii(WPAD_BUTTON_RIGHT, WPAD_BUTTON_DOWN, WPAD_CLASSIC_BUTTON_RIGHT) ||
+				   (t->pad.btns_h & PAD_BUTTON_RIGHT) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_RIGHT);
+		const bool up = wii(WPAD_BUTTON_UP, WPAD_BUTTON_RIGHT, WPAD_CLASSIC_BUTTON_UP) ||
+				(t->pad.btns_h & PAD_BUTTON_UP) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_UP);
+		const bool down = wii(WPAD_BUTTON_DOWN, WPAD_BUTTON_LEFT, WPAD_CLASSIC_BUTTON_DOWN) ||
+				  (t->pad.btns_h & PAD_BUTTON_DOWN) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_DOWN);
+		// The GamePad's stick reads smaller (WIIDRCCAL where a GameCube
+		// stick's line is PADCAL): put on the same scale first.
+		const int stickX = Larger(Larger(t->pad.stickX, t->WPAD_StickX(0)), t->wiidrcdata.stickX * PADCAL / WIIDRCCAL);
+		const int stickY = Larger(Larger(t->pad.stickY, t->WPAD_StickY(0)), t->wiidrcdata.stickY * PADCAL / WIIDRCCAL);
+		heldSpin[c] = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f) + StickShare(stickX);
+		heldTip[c] = (up ? 1.0f : 0.0f) - (down ? 1.0f : 0.0f) + StickShare(stickY);
+
+		// Tilting the Remote to one side while pointing spins it that way,
+		// past a margin a hand holds it in anyway; never while dragging.
+		const bool pointing = wpad && wpad->ir.valid;
+		tiltSpin[c] = 0.0f;
+		if (pointing && !(dragging && dragChan == c)) {
+			const float roll = wpad->orient.roll;
+			const float past = std::fabs(roll) - kTiltMargin;
+			if (past > 0.0f) tiltSpin[c] = std::min(1.0f, past / kTiltFull) * (roll > 0 ? 1.0f : -1.0f);
+		}
+
+		const u32 wpadA = WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A;
+		const bool pressedA = (wpad && (wpad->btns_d & wpadA)) || (t->pad.btns_d & PAD_BUTTON_A) ||
+				      (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
+		const bool heldA = (wpad && (wpad->btns_h & wpadA)) || (t->pad.btns_h & PAD_BUTTON_A) ||
+				   (t->wiidrcdata.btns_h & WIIDRC_BUTTON_A);
+		const u64 now = gettime();
+		if (pointing && heldA && open > 0.9f) {
+			const float px = wpad->ir.x, py = wpad->ir.y;
+			if (!dragging) {
+				// Grabbed: it turns as far as the pointer goes.
+				dragging = true;
+				dragChan = c;
+				dragTravel = 0.0f;
+				dragStart = now;
+				glide = 0.0f;
+			} else if (c == dragChan) {
+				const float dx = px - dragX, dy = py - dragY;
+				const float dts = std::max(0.001f, ticks_to_microsecs(now - dragTime) / 1e6f);
+				yawTarget += dx * kDragTurn;
+				pitchTarget = std::max(-kMaxPitch, std::min(kMaxPitch, pitchTarget + dy * kDragTurn));
+				dragTravel += std::fabs(dx) + std::fabs(dy);
+				glide = 0.6f * glide + 0.4f * dx * kDragTurn / dts;
+			}
+			if (c == dragChan) {
+				dragX = px;
+				dragY = py;
+				dragTime = now;
+			}
+		} else if (dragging && c == dragChan) {
+			dragging = false;
+			// Let go without having moved it: a tap, which turns it over.
+			if (dragTravel < kTapTravel && ticks_to_millisecs(now - dragStart) < 500) turnOver = true;
+			// Held still at the end of a drag, it stays where it was put.
+			if (ticks_to_millisecs(now - dragTime) > 80) glide = 0.0f;
+			glide = std::max(-kMaxGlide, std::min(kMaxGlide, glide));
+		}
+		// An A press that did not grab it (no pointer): it turns over. With
+		// the pointer, a press while it is still opening is neither: held on,
+		// it becomes a drag once open, and only a tap after that turns it.
+		if (pressedA && !(dragging && c == dragChan) && !(pointing && open <= 0.9f)) turnOver = true;
 	}
 
 private:
@@ -16099,23 +16233,58 @@ private:
 		flag = false;
 		return was;
 	}
+	// The one of two stick readings pushed further.
+	static int Larger(int a, int b) { return std::abs(a) >= std::abs(b) ? a : b; }
+	// A stick's push past its slack, as a share of full (signed).
+	static float StickShare(int value) {
+		constexpr int kSlack = 24, kFull = 70;
+		const int past = std::abs(value) - kSlack;
+		if (past <= 0) return 0.0f;
+		const float share = std::min(1.0f, static_cast<float>(past) / (kFull - kSlack));
+		return value < 0 ? -share : share;
+	}
+	static constexpr int kChannels = 4;
+	// As tall as the old flat close-up, a little less for the room a
+	// tipped box needs: from under the band to above the prompts.
+	static constexpr float kBigH = 300.0f, kBigCy = 212.0f;
+	// Radians a second: a held direction turns it round in about two and
+	// a half seconds; tipped at most about 40 degrees either way.
+	static constexpr float kSpinSpeed = 2.6f, kTipSpeed = 1.6f, kMaxPitch = 0.7f;
+	static constexpr float kFollow = 12.0f;     // how quickly it catches up with where it is turned to
+	static constexpr float kDragTurn = 0.012f;  // radians a pointer pixel
+	static constexpr float kGlideDrag = 3.0f, kMaxGlide = 9.0f;
+	static constexpr float kTapTravel = 10.0f;  // pointer pixels a tap may wander
+	static constexpr float kTiltMargin = 15.0f, kTiltFull = 45.0f;  // degrees of roll
+	static constexpr float kDiscFollow = 7.0f, kDiscSpin = 2.2f;
 	std::string id;
 	std::string coverName;  // the tile's cover (CoverName): a mod tile's own, else the game's
-	float open = 0.0f, turn = 0.0f;
-	bool wantBack = false, closing = false;
-	volatile bool hasBack = false;
-	bool down = false, up = false, back = false;
+	GXColor hue, caseColour;
+	const riftwii::wii::DiscArt* discArt;
+	float open = 0.0f;
+	float yaw = 0.0f, yawTarget = 0.0f, pitch = 0.0f, pitchTarget = 0.0f, glide = 0.0f;
+	float discOut = 0.0f, discTurn = 0.0f;
+	bool discWanted = false;
+	float heldSpin[kChannels] = {}, heldTip[kChannels] = {}, tiltSpin[kChannels] = {};
+	u64 last = 0, dragTime = 0, dragStart = 0;
+	float dragX = 0.0f, dragY = 0.0f, dragTravel = 0.0f;
+	int dragChan = -1;
+	bool dragging = false, closing = false;
+	bool back = false, turnOver = false, discPress = false;
 };
 
 // Shows the game's box up close until B (or the Close prompt), over the
-// game page, which stays where it is underneath.
-static void MenuCoverCloseup(const std::string& game_id, const std::string& cover)
+// game page, which stays where it is underneath. `disc`: GameTDB's picture
+// of the game's disc, or nullptr (none to take out).
+static void MenuCoverCloseup(const std::string& game_id, const std::string& cover, GXColor caseColour,
+			     const riftwii::wii::DiscArt* disc)
 {
-	CoverCloseup closeup(game_id, cover);
+	CoverCloseup closeup(game_id, cover, skin::HueFor(game_id), caseColour, disc);
 	GuiPrompts prompts;
 	const int promptClose = prompts.Add("B", tr("Close"));
-	const int promptTurn = prompts.Add("D-pad", tr("Back of the box"));
-	prompts.SetShown(promptTurn, false);
+	const int promptTurn = prompts.Add("A", tr("Back of the box"));
+	const int promptSpin = prompts.Add("D-pad", tr("Spin"));
+	const int promptDisc = prompts.Add("2", tr("Take out the disc"));
+	prompts.SetShown(promptDisc, closeup.HasDisc());
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&closeup);
 	w.Append(&prompts);
@@ -16123,27 +16292,28 @@ static void MenuCoverCloseup(const std::string& game_id, const std::string& cove
 	mainWindow->Append(&w);
 	w.SetState(STATE::DEFAULT);
 	ResumeGui();
-	bool shownBack = false, shownTurn = false, closing = false;
+	bool shownBack = false, shownDiscOut = false, closing = false;
 	while (!closeup.Closed()) {
 		usleep(10000);
 		HaltGui();
 		if (closing) {
-			// shrinking back: no more presses
+			// putting the disc away and shrinking back: no more presses
 		} else if (closeup.TakeBack()) {
 			closeup.Close();
 			closing = true;
-			prompts.SetShown(promptClose, false);
-		} else if (closeup.HasBack()) {
-			if (closeup.TakeDown()) closeup.ShowBack(true);
-			if (closeup.TakeUp()) closeup.ShowBack(false);
+			for (const int prompt : {promptClose, promptTurn, promptSpin, promptDisc}) prompts.SetShown(prompt, false);
+		} else {
+			if (closeup.TakeTurnOver()) closeup.TurnOver();
+			if (closeup.TakeDisc()) closeup.ToggleDisc();
 		}
-		// Down for the back, or Up for the front: the other side's name.
-		const bool turnShown = closeup.HasBack() && !closing;
-		if (turnShown != shownTurn || closeup.ShowingBack() != shownBack) {
-			shownTurn = turnShown;
+		// A shows the other side's name; 2 says which way the disc goes.
+		if (!closing && closeup.ShowingBack() != shownBack) {
 			shownBack = closeup.ShowingBack();
-			prompts.SetShown(promptTurn, shownTurn);
 			prompts.SetAction(promptTurn, shownBack ? tr("Front of the box") : tr("Back of the box"));
+		}
+		if (!closing && closeup.DiscWanted() != shownDiscOut) {
+			shownDiscOut = closeup.DiscWanted();
+			prompts.SetAction(promptDisc, shownDiscOut ? tr("Put the disc back") : tr("Take out the disc"));
 		}
 		ResumeGui();
 	}
@@ -20700,7 +20870,9 @@ static int MenuHome(FrontendState& state)
 				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
-				if (hero.HasArt()) MenuCoverCloseup(state.game_id, PageCoverName(state));
+				if (hero.HasArt())
+					MenuCoverCloseup(state.game_id, PageCoverName(state), PageCaseColour(state),
+							 discArt.data ? &discArt : nullptr);
 				else say(tr("There is no box art for this game yet."));
 			} else if (tile == GameTile::Disc) {
 				if (discArt.data) MenuDiscCloseup(&discArt);

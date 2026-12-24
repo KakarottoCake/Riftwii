@@ -3642,6 +3642,12 @@ msgstr "앞면"
 msgid "Spin"
 msgstr "돌리기"
 
+msgid "Take out the disc"
+msgstr "디스크 꺼내기"
+
+msgid "Put the disc back"
+msgstr "디스크 넣기"
+
 msgid "Music file"
 msgstr "음악 파일"
 

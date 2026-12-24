@@ -7186,6 +7186,19 @@ KO.update({
 FR.update({
     "Spin": "Faire tourner",
 })
+T.update({
+    # The game page's box up close: its disc out of the case and back
+    "Take out the disc": ("Sacar el disco", "ディスクを出す", "Tirar o disco", "Estrai il disco"),
+    "Put the disc back": ("Guardar el disco", "ディスクを戻す", "Guardar o disco", "Rimetti il disco"),
+})
+KO.update({
+    "Take out the disc": "디스크 꺼내기",
+    "Put the disc back": "디스크 넣기",
+})
+FR.update({
+    "Take out the disc": "Sortir le disque",
+    "Put the disc back": "Ranger le disque",
+})
 
 T.update({
     # Settings > Music file (the player's own menu music) and its picker

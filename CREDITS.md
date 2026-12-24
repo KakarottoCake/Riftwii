@@ -5,6 +5,9 @@
 - **miniupnpc** by Thomas Bernard (https://github.com/miniupnp/miniupnp,
   BSD-3-Clause): how home routers misbehave when asked to open a port, read
   for RiftWii's own port forwarding (no code copied).
+- **Nintendoesn't** by AveyCole (https://github.com/AveyCole/Nintendoesnt):
+  its 3D case inspect, read as the design for RiftWii's box close-up (turn
+  it over, spin it, tilt the Wii Remote, slide the disc out). No code copied.
 
 RiftWii stands on a lot of other people's work. Code that follows or
 contains theirs names them in its file header, and

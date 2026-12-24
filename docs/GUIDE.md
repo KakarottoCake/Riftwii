@@ -497,10 +497,23 @@ pressed too.
   mods are on.
 
 - **The box** can be lit too (Left from Play, Up from Favourite, or
-  point at it). A shows it up close, as large as the screen takes; Down
-  turns it over to its back and Up to its front again, and B puts it
-  back. The back comes with the full cover the Home shelf downloads;
-  with only the small cover, there is a front alone.
+  point at it). A shows it up close as a real case, as large as the
+  screen takes, and you can look at it from any side:
+  - **A** turns it over to its back, or to its front again.
+  - **Left** and **Right**, held, spin it round. Tilting the Wii Remote to
+    one side while you point at the screen spins it that way too.
+  - **Up** and **Down**, held, tip its top towards you or away.
+  - With the pointer, hold **A** on it and drag: it turns and tips with
+    the pointer, and keeps turning a little when you let go.
+  - **2** (**Z** on a GameCube controller) slides the disc out of the
+    case's open side and back in, when **Disc art** is on and the game has
+    a disc picture. From the back you see the disc's silver underside.
+  - **B** puts the disc away, turns the box to its front and puts it back
+    on the page.
+
+  The back and spine come with the full cover the Home shelf downloads.
+  With only the small cover, the back is made up from the front, as on
+  the shelf.
 
 - **Mods** opens the packs made for this game. Each pack has an On/Off
   switch; once it is on, its settings show under it, with arrows on
