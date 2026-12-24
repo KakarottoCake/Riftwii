@@ -51,6 +51,20 @@ NetPackList sent(const NetPackList& list, std::uint32_t& print) {
     return out;
 }
 
+// A pack whose own option names hold line breaks still gets its list across.
+void test_unprintable_choices() {
+    PackageChoices pack;
+    pack.xml_sd_path = "sd:/riivolution/Example.xml";
+    pack.choices = {{"Main/Two\nlines", "On\x1b"}};
+    NetPackList list;
+    net_pack_add(list, pack, 1);
+    std::uint32_t print = 0;
+    const NetPackList back = sent(list, print);
+    assert(compare(list, back, "The host").empty());
+    NetPackEntry entry = entries(back)[0];
+    assert(net_pack_choice(entry, "Main/Two lines") == "On?");
+}
+
 void test_names() {
     assert(net_pack_name("sd:/riivolution/NewerSMBW.xml") == "NewerSMBW");
     assert(net_pack_name("usb:/riivolution/Project+.XML") == "Project+");
@@ -115,6 +129,21 @@ void test_wire_round_trip() {
     std::string shape = bytes;
     shape[15] = 2;  // neither 4:3 nor 16:9
     assert(!decode_net_packs(shape.data(), shape.size(), out, got));
+    // Names and choices are printable text, in any alphabet.
+    const std::size_t name_at = bytes.find("Newer");
+    const std::size_t choice_at = bytes.find("Hard");
+    assert(name_at != std::string::npos && choice_at != std::string::npos);
+    for (const std::size_t at : {name_at, choice_at}) {
+        for (const char control : {'\0', '\n', '\r', '\t', '\x1b', '\x7f'}) {
+            std::string text = bytes;
+            text[at + 1] = control;
+            assert(!decode_net_packs(text.data(), text.size(), out, got));
+        }
+        std::string accent = bytes;
+        accent[at] = '\xC3';
+        accent[at + 1] = '\xA9';
+        assert(decode_net_packs(accent.data(), accent.size(), out, got));
+    }
     const std::uint8_t other[] = {'R', 'W', 'B', 'A', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     assert(!is_net_packs(other, sizeof other));
     assert(!decode_net_packs(other, sizeof other, out, got));
@@ -312,6 +341,7 @@ void test_host_settings() {
 
 int main() {
     test_names();
+    test_unprintable_choices();
     test_host_settings();
     test_same_lists_match();
     test_wire_round_trip();

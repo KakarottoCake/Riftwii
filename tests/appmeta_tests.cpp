@@ -33,6 +33,13 @@ void test_metadata() {
     expect(!riftwii::parse_app_meta("", meta), "empty metadata fails");
     expect(riftwii::app_display_name(meta, "example_app") == "Example app", "folder name fallback");
     expect(riftwii::app_release_date("20261301").empty(), "invalid month is refused");
+    expect(riftwii::parse_app_meta(
+        "<app><name>Two&#10;lines\x7f\xC3\xA9</name><version>1&#13;2</version>"
+        "<long_description>First&#10;Second</long_description>"
+        "<arguments><arg>a&#9;b</arg></arguments></app>", meta), "metadata with control bytes parses");
+    expect(meta.name == "Two lines?\xC3\xA9" && meta.version == "1 2", "name and version are one printable line");
+    expect(meta.description == "First\nSecond", "a description keeps its lines");
+    expect(meta.arguments == std::vector<std::string>({"a\tb"}), "an argument is passed as written");
 
     std::string xml = "<app><name>" + std::string(100, 'n') + "</name><short_description>Short</short_description>"
         "<long_description>Long</long_description><arguments>";

@@ -104,6 +104,14 @@ struct LogFile {
 };
 
 int main() {
+    // A message is one printable line, whatever the game printed.
+    {
+        LogFile log;
+        log.add(1, "one\ntwo\x1b[5A\x7f %s", {0}, {"a\x01z"});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_TRUE(has(text, "one two?[5A? \"a?z\""));
+    }
     {
         LogFile log;
         log.add(0, "RiftWii USB controller diagnostic", {0x054C0268, GCAD_HID_WAKE, 17});

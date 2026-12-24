@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/logtext.hpp"
 #include "riftwii/netplaypacks.hpp"
 
 // Kept small, like the pack check: the menu's program sits under the
@@ -57,6 +58,7 @@ std::string named(const char* what, std::string_view path, const char* problem) 
     std::string text = what;
     text += " \"";
     text.append(path.data(), cut ? kNetSavePathBytes : path.size());
+    make_one_line(text);  // a refused path may hold any byte
     if (cut) text += "...";
     text += "\" ";
     text += problem;

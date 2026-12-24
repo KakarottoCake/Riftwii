@@ -728,7 +728,7 @@ void ImportNetplayWaits() {
                      static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
             if (stats.reason == WNET_END_OUT_OF_STEP) {
                 LogBatch batch;
-                if (!print_wiinet_history(stats, got, [](const char* text) { logf("%s", text); }))
+                if (!print_wiinet_history(stats, got, LogLines))
                     logf("Wii netplay: the saved update history is missing, incomplete or damaged.\n");
             }
             stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
