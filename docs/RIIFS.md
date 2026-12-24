@@ -42,7 +42,13 @@ file.
 
 Saves: a pack's `<savegame>` folder is copied from the PC once, when the
 cache has none, and lives on the card after that; nothing is written
-back to the PC.
+back to the PC. RiftWii notes each such folder in
+`sd:/riftwii/riifs/<address>_<port>.saves.txt`, one a line, at the first
+launch that uses it. From then on no copy replaces or removes what is in
+it, also when a later pack list no longer calls it a save folder, or
+another pack copies the folder around it. If a pack's author moves the
+saves elsewhere and the old folder should be copied like any other again,
+delete its line.
 
 Limits: anything on the network can answer as a server, so nothing it
 sends may reach outside the cache. A name in a listing must be one name

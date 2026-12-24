@@ -1202,7 +1202,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |
-| `sd:/riftwii/riifs/` | Files copied from network packs |
+| `sd:/riftwii/riifs/` | Files copied from network packs, a folder for each PC. `<address>_<port>.saves.txt` beside a PC's folder lists its packs' save folders, which no copy touches (`docs/RIIFS.md`) |
 | `sd:/riftwii/riifs-controls/` | A network pack's layout and gestures, copied apart from its patches and saves |
 | `sd:/riftwii/session.log`, `session-previous.log`, `boot.log` | The menu's log, the one of the start before, and the last launch's log |
 | `sd:/riftwii/crash.txt` | RiftWii's last crash |

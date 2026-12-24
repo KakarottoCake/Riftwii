@@ -315,6 +315,25 @@ public:
         if (!keep) files.erase(open_);
         return true;
     }
+    bool read_file(const std::string& path, std::size_t cap, std::string& out, bool& exists) override {
+        const auto f = files.find(fold(path));
+        out.clear();
+        exists = f != files.end();
+        if (!read_fails.empty() && fold(path) == fold(read_fails)) return false;
+        if (!exists) return true;
+        out.assign(f->second.begin(), f->second.end());
+        return out.size() <= cap;
+    }
+    bool append_file(const std::string& path, const std::string& added) override {
+        if (!begin_fails.empty() && fold(path) == fold(begin_fails)) return false;
+        std::vector<std::uint8_t>& file = files[fold(path)];
+        file.insert(file.end(), added.begin(), added.end());
+        return true;
+    }
+    void put(const std::string& path, const std::string& content) {
+        make_dirs(path.substr(0, path.find_last_of('/')));
+        files[fold(path)].assign(content.begin(), content.end());
+    }
     bool remove(const std::string& path) override {
         if (!remove_fails.empty() && fold(path) == fold(remove_fails)) return false;
         const std::string p = fold(path);
@@ -335,6 +354,7 @@ public:
     bool has(const std::string& path) { return files.count(fold(path)) != 0; }
     std::string list_fails;   // a folder whose listing fails
     std::string begin_fails;  // a file that can't be created
+    std::string read_fails;   // a file that can't be read
     std::string remove_fails; // a path that can't be removed
 
 private:
@@ -1111,8 +1131,116 @@ static void TestHostileServer() {
     }
 }
 
+// A folder that ever was a pack's save folder stays the card's, whatever
+// later launches copy.
+static void TestRememberedSaves() {
+    using riftwii::riifs::remember_saves;
+    using riftwii::riifs::sync;
+    const std::string root = "sd:/riftwii/riifs/pc_1137";
+    const std::string list = "sd:/riftwii/riifs/pc_1137.saves.txt";
+    EXPECT_EQ(riftwii::riifs::saves_list_path(root + "/"), list);
+    FakeServer server;
+    server.files["/mod/stage.arc"] = bytes("STAGE");
+    server.files["/mod/SaveGame/slot0.bin"] = bytes("PC");
+    Client client(server);
+    std::string error;
+    EXPECT_TRUE(client.handshake(error));
+    FakeCard card;
+    riftwii::riifs::SyncStats stats;
+
+    // The first launch: the pack names its save folder, seeded from the PC.
+    std::vector<riftwii::riifs::SyncItem> save(1);
+    save[0].path = "/mod/SaveGame";
+    save[0].folder = true;
+    EXPECT_TRUE(remember_saves(card, root, {"/mod/SaveGame"}, error));
+    EXPECT_TRUE(sync(client, card, root, save, {}, stats, error));
+    EXPECT_EQ(card.text(root + "/mod/SaveGame/slot0.bin"), "PC");
+    EXPECT_EQ(card.text(list), "/mod/SaveGame\n");
+    // Noted once, in any spelling the card takes for the same folder.
+    EXPECT_TRUE(remember_saves(card, root + "/", {"/mod/savegame", "/mod/SaveGame.", "/mod/x/../SaveGame/"}, error));
+    EXPECT_EQ(card.text(list), "/mod/SaveGame\n");
+
+    // The game saves.
+    card.put(root + "/mod/SaveGame/slot0.bin", "forty hours");
+    card.put(root + "/mod/SaveGame/slot1.bin", "another");
+    const auto saves_untouched = [&]() {
+        return card.text(root + "/mod/SaveGame/slot0.bin") == "forty hours" &&
+               card.text(root + "/mod/SaveGame/slot1.bin") == "another";
+    };
+
+    // Later launches copy the folder around it and name no save folder.
+    std::vector<riftwii::riifs::SyncItem> whole(1);
+    whole[0].path = "/mod";
+    whole[0].folder = true;
+    for (const bool force : {false, true}) {
+        riftwii::riifs::SyncOptions options;
+        options.force = force;
+        stats = {};
+        EXPECT_TRUE(sync(client, card, root, whole, options, stats, error));
+        EXPECT_TRUE(saves_untouched());
+        EXPECT_TRUE(card.has(root + "/mod/stage.arc"));
+        EXPECT_EQ(stats.removed, 0u);
+        EXPECT_EQ(stats.kept, 1u);
+        // One of its files by name.
+        std::vector<riftwii::riifs::SyncItem> one(1);
+        one[0].path = "/mod/savegame/slot0.bin";
+        EXPECT_TRUE(sync(client, card, root, one, options, stats, error));
+        EXPECT_TRUE(saves_untouched());
+    }
+    // The PC no longer has the save folder, then none of it.
+    server.files.erase("/mod/SaveGame/slot0.bin");
+    EXPECT_TRUE(sync(client, card, root, whole, {}, stats, error));
+    EXPECT_TRUE(saves_untouched());
+    server.files.clear();
+    EXPECT_TRUE(sync(client, card, root, whole, {}, stats, error));
+    EXPECT_TRUE(saves_untouched());
+    EXPECT_FALSE(card.has(root + "/mod/stage.arc"));
+
+    // The list isn't in the copied tree: a PC's file of that name is another.
+    server.files["/pc_1137.saves.txt"] = bytes("x");
+    std::vector<riftwii::riifs::SyncItem> top(1);
+    top[0].path = "/";
+    top[0].folder = true;
+    EXPECT_TRUE(sync(client, card, root, top, {}, stats, error));
+    EXPECT_EQ(card.text(list), "/mod/SaveGame\n");
+    EXPECT_TRUE(saves_untouched());
+
+    // Folders that hold no saves are not noted: the packs' own would keep
+    // the pack list from ever being read again.
+    EXPECT_TRUE(remember_saves(card, root, {"/", "", "/riivolution", "/Riivolution.", "/apps/x", "/../x", "/a|b"}, error));
+    EXPECT_EQ(card.text(list), "/mod/SaveGame\n");
+
+    // A line cut short names nothing, also once more lines follow it.
+    card.put(list, "/mod/SaveGame\r\n/mod/st");
+    EXPECT_TRUE(remember_saves(card, root, {"/riivolution/save/x"}, error));
+    EXPECT_EQ(card.text(list), "/mod/SaveGame\r\n/mod/st?\n/riivolution/save/x\n");
+    server.files["/mod/st/a.arc"] = bytes("A");
+    server.files["/mod/SaveGame/slot0.bin"] = bytes("PC again");
+    EXPECT_TRUE(sync(client, card, root, whole, {}, stats, error));
+    EXPECT_TRUE(card.has(root + "/mod/st/a.arc"));
+    EXPECT_TRUE(saves_untouched());
+
+    // A list that can't be read stops the copy: nothing says what to leave.
+    card.read_fails = list;
+    const std::uint32_t writes = card.writes;
+    EXPECT_FALSE(sync(client, card, root, whole, {}, stats, error));
+    EXPECT_TRUE(error.find(list) != std::string::npos);
+    EXPECT_EQ(card.writes, writes);
+    EXPECT_FALSE(remember_saves(card, root, {"/mod/other"}, error));
+    card.read_fails.clear();
+    // Nor is one written that the card can't take, or that is full.
+    card.begin_fails = list;
+    EXPECT_FALSE(remember_saves(card, root, {"/mod/other"}, error));
+    card.begin_fails.clear();
+    card.put(list, std::string(riftwii::riifs::kMaxSavesList - 5, 'x') + "\n");
+    EXPECT_FALSE(remember_saves(card, root, {"/mod/other"}, error));
+    EXPECT_TRUE(error.find("full") != std::string::npos);
+    EXPECT_TRUE(remember_saves(card, root, {}, error));
+}
+
 int main() {
     TestClient();
+    TestRememberedSaves();
     TestMissingSaveParent();
     TestSync();
     TestHostileServer();

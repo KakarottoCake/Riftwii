@@ -132,6 +132,18 @@ public:
         }
         return closed;
     }
+    bool read_file(const std::string& path, std::size_t cap, std::string& out, bool& exists) override {
+        std::uint64_t size = 0;
+        out.clear();
+        if (!file_size(path, size, exists)) return false;
+        return !exists || ReadTextFile(path, out, cap);
+    }
+    bool append_file(const std::string& path, const std::string& text) override {
+        FILE* f = std::fopen(path.c_str(), "ab");
+        if (!f) return false;
+        const bool written = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        return std::fclose(f) == 0 && written;
+    }
     bool remove(const std::string& path) override {
         free_known_ = false;
         struct stat st;
@@ -656,13 +668,21 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
 
     const bool force = g_force;
     g_force = false;
+    CardStore card;
+    // Before the network: a game started without the PC saves here too.
+    for (const auto& saves : keep) {
+        std::string why;
+        if (riifs::remember_saves(card, "sd:" + saves.first, saves.second, why)) continue;
+        const std::string note = why + "; another pack's copy could replace this pack's saves";
+        warnings.push_back(note);
+        logf("%s\n", note.c_str());
+    }
     if (!NetStart(error)) {
         warnings.push_back("RiiFS: " + error + "; the files copied last time are used");
         logf("RiiFS: %s; the files copied last time are used\n", error.c_str());
         error.clear();
         return true;
     }
-    CardStore card;
     bool ok = true;
     unsigned unreached = 0;
     bool controls_failed = false;
@@ -710,6 +730,10 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         logf("RiiFS: %s: %u file(s) checked, %u copied (%s), %u removed, %u missing on the PC\n",
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,
              stats.missing);
+        if (stats.kept != 0) {
+            logf("RiiFS: %u file(s) or folder(s) left as they are on the card: save folders (listed in %s)\n",
+                 stats.kept, riifs::saves_list_path("sd:" + root).c_str());
+        }
     }
     NetStop();
     if (!remount_card() && ok) {
