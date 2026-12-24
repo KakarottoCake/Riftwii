@@ -134,7 +134,9 @@ void SetTvShapeForWiiGame(bool told) {
 
 void TvShapeKeepAccess() {
     g_access_note.clear();
-    if (g_gamecube || !TvShapeSwitchable() || TvShowsWide() == ConsoleWide()) return;
+    if (g_gamecube || !TvShapeSwitchable()) return;
+    // Nothing to put back: the game and the menu both have the console's own.
+    if (TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
     const bool asked = keep_hardware_access("Wii U picture");
     g_kept_access = asked || g_kept_access;

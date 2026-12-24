@@ -29,6 +29,7 @@
 #include <gccore.h>
 #include <fat.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/machine/processor.h>
 #include <ogc/usbstorage.h>
 #include <sdcard/wiisd_io.h>
 
@@ -321,6 +322,22 @@ static int ease_out(int t, int span) {  // 0..256 over span frames, slowing down
     return 256 - u * u / 256;
 }
 
+// A Wii U shows its Wii side's picture in the shape it was last sent, and a
+// game RiftWii started in 4:3 leaves its bars there (wii/core/tvshape.cpp,
+// which has the same registers and messages): back to the console's own
+// setting before the intro shows. RiftWii sets the menu's own shape later.
+static void restore_tv_shape(void) {
+    u32 contents = 0;
+    const s32 aspect = CONF_GetAspectRatio();
+    // Only with hardware access, and only on a Wii U: its Wii side has the
+    // BC-NAND title, a Wii has none.
+    if (read32(0x0D800064) != 0xFFFFFFFF || (aspect != CONF_ASPECT_16_9 && aspect != CONF_ASPECT_4_3) ||
+        ES_GetTitleContentsCount(0x0000000100000200ULL, &contents) < 0 || contents == 0)
+        return;
+    write32(0x0D8006A0, aspect == CONF_ASPECT_16_9 ? 0x30000004 : 0x30000002);
+    mask32(0x0D8006A8, 0, 2);
+}
+
 static void video_init(void) {
     VIDEO_Init();
     g_mode = VIDEO_GetPreferredMode(NULL);
@@ -328,6 +345,7 @@ static void video_init(void) {
     // has it (a tester saw black bars at the sides), the art narrowed to
     // keep its shape.
     CONF_Init();
+    restore_tv_shape();
     if (CONF_GetAspectRatio() == CONF_ASPECT_16_9) {
         g_mode->viWidth = VI_MAX_WIDTH_PAL;
         g_squeeze = 192;
