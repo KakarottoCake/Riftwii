@@ -2091,6 +2091,45 @@ static void TestFsAsyncIntercept() {
         EXPECT_TRUE(lines[2].find("save read refused by IOS (try 1): IPC -1") != std::string::npos);
         EXPECT_TRUE(lines[3].find("save read failed (try 2): IPC -4") != std::string::npos);
         EXPECT_TRUE(lines[3].find("from the IPC interrupt") != std::string::npos);
+        // The player hears of a transfer that failed, even one that went
+        // through when it was sent again.
+        EXPECT_TRUE(riftwii::card_log_trouble(parsed));
+        // Not of status checks alone that got no answer after writes IOS
+        // took (a tester's card: 12 of them in each game, 35 transfers, none
+        // failed or sent again): that stays in the log's text.
+        riftwii::CardLog checks;
+        checks.events = 12;
+        checks.path = 1;
+        checks.transfers = 35;
+        checks.settle_polls = 19;
+        checks.kept.resize(12);
+        for (riftwii::CardLogEvent& e : checks.kept) {
+            e.kind = RT_CARDLOG_STATUS_FAILED;
+            e.attempt = 1;
+            e.flags = RT_CARDLOG_WRITE;
+            e.result = -1056964604;
+            e.polls = 1;
+        }
+        EXPECT_FALSE(riftwii::card_log_trouble(checks));
+        const std::vector<std::string> check_lines = riftwii::describe_card_log(checks);
+        EXPECT_EQ(check_lines.size(), std::size_t(14));
+        EXPECT_TRUE(check_lines[1].find("No save transfer failed") != std::string::npos);
+        EXPECT_TRUE(check_lines[2].find("save write status check failed (try 1)") != std::string::npos);
+        // Any other event among them is trouble, and so is a failure past
+        // the kept events, which only the counters show.
+        for (const unsigned kind : {RT_CARDLOG_REFUSED, RT_CARDLOG_FAILED, RT_CARDLOG_WAIT_TIMEOUT,
+                                    RT_CARDLOG_CARD_ERROR, RT_CARDLOG_GAVE_UP, RT_CARDLOG_MOD_READ}) {
+            riftwii::CardLog mixed = checks;
+            mixed.kept[5].kind = kind;
+            EXPECT_TRUE(riftwii::card_log_trouble(mixed));
+        }
+        riftwii::CardLog later = checks;
+        later.failures = 1;
+        EXPECT_TRUE(riftwii::card_log_trouble(later));
+        later.failures = 0;
+        later.retries = 1;
+        EXPECT_TRUE(riftwii::card_log_trouble(later));
+        EXPECT_FALSE(riftwii::card_log_trouble(riftwii::CardLog()));  // only DLC counters
         const std::vector<std::uint8_t> blank(512, 0);
         EXPECT_FALSE(riftwii::parse_card_log(blank.data(), blank.size(), parsed));
         ios.delivered.clear();

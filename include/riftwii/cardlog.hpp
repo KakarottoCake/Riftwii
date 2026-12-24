@@ -55,6 +55,15 @@ struct CardLog {
 
 // False when `bytes` is not a card log (a blank sector, another version).
 bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out);
+// Whether the player should hear about it: a save transfer that was refused,
+// failed or was sent again, a write error the card reported, a card still busy
+// when the wait gave up, or a mod file that couldn't be read. Not for a log
+// whose only events are status checks that got no answer after a write IOS
+// took: nothing was lost that the log knows of, and a tester's card did it
+// after every bigger write (24 of them, no transfer failed), so the warning
+// came after every game. Events past the kept ones count through `failures`
+// and `retries` only.
+bool card_log_trouble(const CardLog& log);
 // The log as text lines: a summary, then one line per kept event.
 std::vector<std::string> describe_card_log(const CardLog& log);
 

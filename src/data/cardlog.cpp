@@ -9,6 +9,8 @@
 namespace riftwii {
 namespace {
 
+constexpr unsigned kStatusCheckFailed = 3;  // RT_CARDLOG_STATUS_FAILED
+
 constexpr double kTicksPerSecond = 60750000.0;  // the Wii's time base: the 243 MHz bus / 4
 
 std::string format(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -25,7 +27,7 @@ const char* kind_name(unsigned kind) {
     switch (kind) {
     case 1: return "refused by IOS";
     case 2: return "failed";
-    case 3: return "status check failed";
+    case kStatusCheckFailed: return "status check failed";
     case 4: return "card still busy when the wait gave up";
     case 5: return "card reported a write error";
     case 6: return "gave up, the error reached the game";
@@ -89,6 +91,14 @@ bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out) {
     return true;
 }
 
+bool card_log_trouble(const CardLog& log) {
+    if (log.failures != 0 || log.retries != 0) return true;
+    for (const CardLogEvent& e : log.kept) {
+        if (e.kind != kStatusCheckFailed) return true;
+    }
+    return false;
+}
+
 std::vector<std::string> describe_card_log(const CardLog& log) {
     static const char* const kPaths[] = {"/dev/sdio/slot0, SDSC", "/dev/sdio/slot0, SDHC", "d2x /dev/sdio/sdhc"};
     std::vector<std::string> lines;
@@ -106,6 +116,9 @@ std::vector<std::string> describe_card_log(const CardLog& log) {
                                static_cast<unsigned>(log.es_requests), static_cast<unsigned>(log.es_refused),
                                static_cast<unsigned>(log.es_short_reads), static_cast<unsigned>(log.es_learned),
                                static_cast<unsigned>(log.es_card_opens)));
+    }
+    if (!log.kept.empty() && !card_log_trouble(log)) {
+        lines.push_back("No save transfer failed: only status checks after a write got no answer, so the player isn't warned.");
     }
     const std::uint32_t first = log.kept.empty() ? 0 : log.kept.front().time;
     for (const CardLogEvent& e : log.kept) {
