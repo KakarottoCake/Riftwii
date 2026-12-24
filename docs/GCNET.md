@@ -281,6 +281,10 @@ hardware before adding a TCP/UDP gateway behind the exact same
     and broadcast, multicast, and unknown destinations go to the subnet
     broadcast address. Incoming datagrams whose source MAC matches this
     Wii's own MAC are dropped so echoed broadcasts do not loop back.
+    Datagrams from outside the home network (the Wii's IP and netmask) are
+    dropped too, unless the netmask couldn't be read or the switch file
+    names a peer; in Join mode only the host's address is listened to
+    (`gc_bbanet_source_ok`).
   - Inside the game, `gc_rt.c` pumps `GC_IO_NET` on the cooperative I/O
     worker only when no disc read, stream, or memory-card job is active,
     using MEM2 DMA buffers (`tx_buf`, `rx_buf`), wrapping finished frames
@@ -342,6 +346,9 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `src/net/gclan.cpp` (host-tested in `tests/gclan_tests.cpp`) and
     resolved before launch in `wii/launch/gcplugin.cpp` using
     `ResolveServer` / `net_gethostbyname` (never inside the game).
+    A name whose answer is no console's address (`0.0.0.0`, loopback,
+    multicast, broadcast) stops the start with the message for a name that
+    couldn't be found.
     "Join" also takes a room code (Stage 5). "Host" shows a pre-launch
     room screen with a room code from the meeting server and how many
     friends are ready, and the port `53780` forwarding instructions with this

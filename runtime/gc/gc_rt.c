@@ -2241,6 +2241,7 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
          * (CodeRabbit on #797). A test's peer address stays as it is. */
         net->broadcast_ip = 0xFFFFFFFFu;
     }
+    if ((((uint32_t)ip_raw ^ net->local_ip) & net->netmask) != 0u) net->netmask = 0u;  /* likewise */
     net->local_ip = (uint32_t)ip_raw;
     BBA_RECOVER_WAIT();
     net->tx_params[0] = GC_BBA_IOS_AF_INET;
@@ -2731,6 +2732,11 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
             continue;
         }
         kind = gc_bbanet_kind(net->rx_buf, (uint32_t)result);
+        if (!gc_bbanet_source_ok(net->mode, src_ip, net->host_ip, net->local_ip, net->netmask)) {
+            if (kind == (int)GC_BBA_NET_KIND_HELLO) net->hello_refused++;
+            net->rx_refused++;
+            continue;
+        }
         if (kind == (int)GC_BBA_NET_KIND_HELLO) {
             struct gc_bbanet_hello hello;
             if (!gc_bbanet_decode_hello(net->rx_buf, (uint32_t)result, &hello) ||
@@ -2742,7 +2748,7 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
             if (net->mode == GC_BBA_NET_MODE_HOST) {
                 int slot = -1;
                 int endpoint_changed = 0;
-                if (!from_inet || src_port == 0u ||
+                if (src_port == 0u ||
                     !gc_bbanet_hub_learn_ex(&net->peers, hello.mac, src_ip, src_port, now_ms,
                                             GC_BBA_NET_MAX_JOINERS, &slot, &endpoint_changed)) {
                     net->hello_refused++;
@@ -2763,14 +2769,6 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                     }
                 }
             } else if (net->mode == GC_BBA_NET_MODE_JOIN) {
-                /* The host's address only: a router that forwards a port
-                 * or rewrites it sends the host's packets from another
-                 * port than the one the joiner typed (DeepSeek on #797). */
-                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
-                    net->hello_refused++;
-                    net->rx_refused++;
-                    continue;
-                }
                 net->hello_rx++;
                 net->join_acked = 1u;
                 gc_bbanet_learn(&net->peers, hello.mac, src_ip);
@@ -2798,12 +2796,8 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_carried_frames += frame_count;
 
         if (net->mode == GC_BBA_NET_MODE_JOIN) {
-            if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
-                net->rx_refused++;
-                continue;
-            }
             net->join_acked = 1u;
-        } else if (net->mode == GC_BBA_NET_MODE_HOST && (!from_inet || src_port == 0u)) {
+        } else if (net->mode == GC_BBA_NET_MODE_HOST && src_port == 0u) {
             net->rx_refused++;
             continue;
         }

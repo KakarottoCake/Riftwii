@@ -263,6 +263,16 @@ int gc_bbanet_txq_should_flush(const struct gc_bbanet_tx_queue* q, uint32_t bund
     return 0;
 }
 
+int gc_bbanet_source_ok(uint32_t mode, uint32_t src_ip, uint32_t host_ip, uint32_t local_ip, uint32_t netmask) {
+    if (mode == GC_BBA_NET_MODE_JOIN) {
+        return host_ip != 0u && src_ip == host_ip;
+    }
+    if (mode == GC_BBA_NET_MODE_HOST) {
+        return src_ip != 0u;
+    }
+    return ((src_ip ^ local_ip) & netmask) == 0u;
+}
+
 uint32_t gc_bbanet_encode_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
                                 const uint8_t mac[6]) {
     if (out == 0 || game_id == 0 || mac == 0 || out_max < GC_BBA_NET_HELLO_DGRAM) {

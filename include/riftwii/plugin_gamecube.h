@@ -197,6 +197,9 @@ typedef struct rwp_gc_launch {
     uint32_t bba_mode;       /* RWP_GC_LAN_* */
     uint32_t bba_host_ip;    /* resolved host IPv4 when joining over internet */
     uint32_t bba_local_port; /* bound local UDP port (53780 or 0) */
+    /* The home network's netmask, which LAN mode takes packets from; 0 when
+     * it couldn't be read or a test build names its own peer (any source). */
+    uint32_t bba_netmask;
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;

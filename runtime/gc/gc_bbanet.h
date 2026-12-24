@@ -231,6 +231,7 @@ struct gc_bbanet_state {
     int32_t stale_kd;
     /* Netplay's state (gc_netplay.h) when this launch is a netplay one, else 0. */
     uint32_t netplay;
+    uint32_t netmask;            /* LAN mode: the home network's; 0: unknown, sources not checked */
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header
@@ -268,6 +269,14 @@ int gc_bbanet_txq_push(struct gc_bbanet_tx_queue* q, const uint8_t* frame, uint3
 uint32_t gc_bbanet_txq_bundle_bytes(const struct gc_bbanet_tx_queue* q);
 int gc_bbanet_txq_should_flush(const struct gc_bbanet_tx_queue* q, uint32_t bundle_hold_ms, uint32_t max_bytes,
                                uint32_t now_ms);
+
+/* Whether a received datagram's source address may speak to this console at
+ * all: any known one for the internet host (its Hellos decide), the host's
+ * own for a joiner (never while the host's isn't known, `host_ip` 0), and
+ * one of the home network's in LAN mode, where `netmask` 0 means it couldn't
+ * be read and nothing is checked. A joiner doesn't look at the port: a
+ * router may send the host's packets from another one than was typed. */
+int gc_bbanet_source_ok(uint32_t mode, uint32_t src_ip, uint32_t host_ip, uint32_t local_ip, uint32_t netmask);
 
 /* Encodes a hello datagram (kind 1) carrying game ID, revision and MAC.
  * Returns GC_BBA_NET_HELLO_DGRAM on success, or 0 on invalid inputs. */

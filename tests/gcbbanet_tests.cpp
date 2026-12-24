@@ -667,6 +667,30 @@ void TestSeatStaysWithItsAddress() {
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac, 0x0A000002u, 5000u, 10400u), 0);
 }
 
+// Which source addresses each mode listens to.
+void TestSourceAddresses() {
+    const std::uint32_t own = 0xC0A8010Au;     // 192.168.1.10
+    const std::uint32_t near = 0xC0A80114u;    // 192.168.1.20
+    const std::uint32_t other = 0xC0A80214u;   // 192.168.2.20
+    const std::uint32_t far = 0xC6336407u;     // 198.51.100.7
+    const std::uint32_t mask24 = 0xFFFFFF00u;
+    // A joiner: its host only, and nobody while the host isn't known.
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_JOIN, far, far, own, mask24), 1);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_JOIN, near, far, own, mask24), 0);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_JOIN, far, 0u, own, mask24), 0);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_JOIN, 0u, 0u, own, mask24), 0);
+    // An internet host: anyone with an address.
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_HOST, far, 0u, own, mask24), 1);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_HOST, 0u, 0u, own, mask24), 0);
+    // LAN: the home network, whatever its size; anyone when it isn't known.
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, near, 0u, own, mask24), 1);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, other, 0u, own, mask24), 0);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, far, 0u, own, mask24), 0);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, 0u, 0u, own, mask24), 0);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, other, 0u, own, 0xFFFF0000u), 1);
+    EXPECT_EQ(gc_bbanet_source_ok(GC_BBA_NET_MODE_LAN, far, 0u, own, 0u), 1);
+}
+
 // One address never holds every seat, and one socket never holds two.
 void TestSeatsPerAddress() {
     gc_bbanet_table table{};
@@ -910,6 +934,7 @@ int main() {
     TestHelloTimingAndHostSuppression();
     TestSeatStaysWithItsAddress();
     TestSeatsPerAddress();
+    TestSourceAddresses();
     TestLocalArpAndOwnMac();
     TestArpAddressWithTwoClaims();
     TestAdaptivePollBackoffAndHubSlots();
