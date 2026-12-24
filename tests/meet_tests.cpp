@@ -126,6 +126,79 @@ const std::uint8_t kPunch[] = {
     0x34,0x32,0x51,0x58,0x03,0x00,0x51,0x52,0x53,0x54,0x55,0x56,
     0x57,0x58,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,
 };
+// Protocol version 3 (riftwii-meet branch room-join-limits), same values.
+// Challenge3, 24 bytes
+const std::uint8_t kChallenge3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x1a,0x00,0x10,0xa0,0xa1,0xa2,0xa3,
+    0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xab,0x52,0x57,0x4d,0x33,
+};
+// Create3, 52 bytes
+const std::uint8_t kCreate3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x10,0x00,0x2c,0xa0,0xa1,0xa2,0xa3,
+    0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xab,0x52,0x57,0x4d,0x33,
+    0x01,0x47,0x4d,0x34,0x45,0x30,0x31,0x01,0x08,0x00,0x00,0x00,
+    0x00,0xc0,0xa8,0x01,0x1e,0xd2,0x14,0x03,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,
+};
+// Created3, 53 bytes
+const std::uint8_t kCreated3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x11,0x00,0x2d,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x00,0x08,0x00,0x1e,
+    0x00,0x0a,0xcb,0x00,0x71,0x05,0xd2,0x14,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,0x03,
+};
+// Join3, 58 bytes
+const std::uint8_t kJoin3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x12,0x00,0x32,0xa0,0xa1,0xa2,0xa3,
+    0xa4,0xa5,0xa6,0xa7,0xa8,0xa9,0xaa,0xab,0x52,0x57,0x4d,0x33,
+    0x4b,0x41,0x52,0x54,0x34,0x32,0x51,0x58,0x01,0x47,0x4d,0x34,
+    0x45,0x30,0x31,0x01,0x00,0x00,0x00,0x00,0xc0,0xa8,0x01,0x1e,
+    0xd2,0x14,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,
+};
+// Joined3, 76 bytes
+const std::uint8_t kJoined3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x13,0x00,0x44,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x03,0x00,0x1e,0x00,
+    0x0a,0xc6,0x33,0x64,0x07,0x9c,0x42,0x00,0x05,0x01,0x00,0x01,
+    0xcb,0x00,0x71,0x05,0xd2,0x14,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x71,0x72,0x73,0x74,
+    0x75,0x76,0x77,0x78,
+};
+// Error3, 18 bytes
+const std::uint8_t kError3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x14,0x00,0x0a,0x12,0x03,0x71,0x72,
+    0x73,0x74,0x75,0x76,0x77,0x78,
+};
+// Keepalive3, 34 bytes
+const std::uint8_t kKeepalive3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x16,0x00,0x1a,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x03,0x01,
+};
+// Room3, 57 bytes
+const std::uint8_t kRoom3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x17,0x00,0x31,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x00,0x08,0x01,0x00,0x01,0xcb,0x00,0x71,
+    0x05,0xd2,0x14,0x00,0x00,0x00,0x00,0x00,0x00,0x51,0x52,0x53,
+    0x54,0x55,0x56,0x57,0x58,0x30,0x31,0x32,0x33,0x34,0x35,0x36,
+    0x37,0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,
+};
+// Peer3, 56 bytes
+const std::uint8_t kPeer3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x15,0x00,0x30,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x00,0x06,0x04,0x00,0x64,0x01,0x00,0x09,
+    0x04,0xd2,0x00,0x00,0x00,0x00,0x00,0x00,0x61,0x62,0x63,0x64,
+    0x65,0x66,0x67,0x68,0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+    0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,
+};
+// Closed3, 33 bytes
+const std::uint8_t kClosed3[] = {
+    0x52,0x57,0x42,0x41,0x01,0x19,0x00,0x19,0x4b,0x41,0x52,0x54,
+    0x34,0x32,0x51,0x58,0x01,0x30,0x31,0x32,0x33,0x34,0x35,0x36,
+    0x37,0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,
+};
 }  // namespace vec
 
 namespace {
@@ -363,19 +436,19 @@ void TestEncodeReference() {
     Datagram d;
     RoomRequest create = lan_request();
     create.is_public = true;
-    encode_create(cookie, create, test_nonce(), d);
+    encode_create(cookie, create, test_nonce(), false, d);
     EXPECT_TRUE(same(d, bytes_of(vec::kCreate)));
 
     RoomRequest join = lan_request();
     join.mode = kModeNetplay;
     join.pack_hash = 0xDEADBEEFu;
     join.local = Addr{ip4(10, 0, 0, 2), 50000};
-    encode_join(cookie, code, join, d);
+    encode_join(cookie, code, join, nullptr, d);
     EXPECT_TRUE(same(d, bytes_of(vec::kJoin)));
 
-    encode_member(kKeepalive, code, token, 3, d);
+    encode_member(kKeepalive, code, token, 3, false, d);
     EXPECT_TRUE(same(d, bytes_of(vec::kKeepalive)));
-    encode_member(kLeave, code, token, 3, d);
+    encode_member(kLeave, code, token, 3, false, d);
     EXPECT_TRUE(same(d, bytes_of(vec::kLeave)));
     encode_punch(code, 3, false, pair, test_nonce(), d);
     EXPECT_TRUE(same(d, bytes_of(vec::kPunch)));
@@ -383,7 +456,7 @@ void TestEncodeReference() {
     // A public or portless local address is never reported.
     RoomRequest odd = lan_request();
     odd.local = Addr{ip4(8, 8, 8, 8), 53780};
-    encode_create(cookie, odd, test_nonce(), d);
+    encode_create(cookie, odd, test_nonce(), false, d);
     EXPECT_EQ(d.bytes[8 + 16 + 1 + 6 + 1 + 1 + 4], 0);
     EXPECT_EQ(d.bytes[8 + 16 + 1 + 6 + 1 + 1 + 4 + 5], 0);
 }
@@ -1005,7 +1078,7 @@ void TestCreatedForThisAttempt() {
     // Decoding: only 44 or 53 bytes, and no unknown flag bit.
     Message m;
     Bytes unknown = bytes_of(vec::kCreatedPublic);
-    unknown.back() = 0x03;
+    unknown.back() = 0x05;
     EXPECT_FALSE(decode(unknown.data(), unknown.size(), m));
     for (std::size_t extra : {1u, 7u, 8u, 10u}) {
         Bytes b = bytes_of(vec::kCreated);
@@ -1020,6 +1093,130 @@ void TestCreatedForThisAttempt() {
 }
 
 }  // namespace
+
+// The version 3 forms, against the server's own encoder.
+void TestTaggedReference() {
+    std::array<std::uint8_t, kCookieLen> cookie{};
+    Message m;
+    Bytes b = bytes_of(vec::kChallenge3);
+    EXPECT_TRUE(decode(b.data(), b.size(), m));
+    cookie = m.cookie;
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART-42QX", code));
+    RoomRequest request = lan_request();
+    const auto nonce = test_nonce();
+    Datagram d;
+    encode_join(cookie, code, request, &nonce, d);
+    EXPECT_TRUE(same(d, bytes_of(vec::kJoin3)));
+    request.is_public = true;
+    encode_create(cookie, request, nonce, true, d);
+    EXPECT_TRUE(same(d, bytes_of(vec::kCreate3)));
+    std::array<std::uint8_t, kTokenLen> token{};
+    for (std::size_t i = 0; i < token.size(); ++i) token[i] = static_cast<std::uint8_t>(0x30 + i);
+    encode_member(kKeepalive, code, token, 3, true, d);
+    EXPECT_TRUE(same(d, bytes_of(vec::kKeepalive3)));
+
+    b = bytes_of(vec::kCreated3);
+    EXPECT_TRUE(decode(b.data(), b.size(), m));
+    EXPECT_EQ(m.created_flags, kCreatePublic | kCreateTagged);
+    for (const Bytes& with_nonce : {bytes_of(vec::kJoined3), bytes_of(vec::kError3)}) {
+        EXPECT_TRUE(decode(with_nonce.data(), with_nonce.size(), m));
+        EXPECT_TRUE(m.has_nonce && m.nonce == nonce);
+    }
+    for (const Bytes& with_tag : {bytes_of(vec::kRoom3), bytes_of(vec::kPeer3), bytes_of(vec::kClosed3)}) {
+        EXPECT_TRUE(decode(with_tag.data(), with_tag.size(), m));
+        EXPECT_TRUE(m.has_tag && m.token == token);
+        // Any other length is refused.
+        Bytes cut(with_tag.begin(), with_tag.end() - 1);
+        cut[7] = static_cast<std::uint8_t>(cut[7] - 1);
+        EXPECT_FALSE(decode(cut.data(), cut.size(), m));
+    }
+}
+
+// From the marked cookie on, only messages with this attempt's nonce or this
+// member's token count.
+void TestTaggedJoin() {
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART-42QX", code));
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    c.join(code, 1000, sink);
+    EXPECT_EQ(sink.sent.back().d.size, 50u);  // the first request is one any server reads
+    feed(c, bytes_of(vec::kChallenge3), kServer, 1010, sink);
+    EXPECT_TRUE(same(sink.sent.back().d, bytes_of(vec::kJoin3)));
+    // A cookie without the mark changes nothing any more.
+    const std::size_t sent = sink.sent.size();
+    feed(c, bytes_of(vec::kChallenge), kServer, 1020, sink);
+    EXPECT_EQ(sink.sent.size(), sent);
+
+    Bytes other = bytes_of(vec::kError3);
+    other.back() ^= 1;
+    feed(c, bytes_of(vec::kError), kServer, 1030, sink);
+    feed(c, other, kServer, 1030, sink);
+    feed(c, bytes_of(vec::kJoined), kServer, 1030, sink);
+    other = bytes_of(vec::kJoined3);
+    other.back() ^= 1;
+    feed(c, other, kServer, 1030, sink);
+    EXPECT_TRUE(c.state() == Client::State::asking);
+    feed(c, bytes_of(vec::kJoined3), kServer, 1040, sink);
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+    EXPECT_EQ(c.member_count(), 1u);
+
+    // Peer, Room and Closed: without a token, with another, with its own.
+    feed(c, bytes_of(vec::kPeerJoin), kServer, 1050, sink);
+    other = bytes_of(vec::kPeer3);
+    other.back() ^= 1;
+    feed(c, other, kServer, 1050, sink);
+    EXPECT_EQ(c.member_count(), 1u);
+    feed(c, bytes_of(vec::kPeer3), kServer, 1060, sink);
+    EXPECT_EQ(c.member_count(), 2u);
+    feed(c, bytes_of(vec::kRoom), kServer, 1070, sink);
+    EXPECT_EQ(c.member_count(), 2u);
+    feed(c, bytes_of(vec::kRoom3), kServer, 1080, sink);
+    EXPECT_EQ(c.member_count(), 1u);
+
+    c.tick(1040 + 10000, sink);
+    EXPECT_EQ(sink.count_to(kServer, kKeepalive), 1u);
+    for (const Sent& s : sink.sent) {
+        if (s.d.bytes[5] == kKeepalive) EXPECT_TRUE(same(s.d, bytes_of(vec::kKeepalive3)));
+    }
+
+    feed(c, bytes_of(vec::kClosed), kServer, 11100, sink);
+    other = bytes_of(vec::kClosed3);
+    other.back() ^= 1;
+    feed(c, other, kServer, 11100, sink);
+    c.tick(11100 + kCloseConfirmMs, sink);
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+    // Its own is final at once.
+    feed(c, bytes_of(vec::kClosed3), kServer, 13000, sink);
+    EXPECT_TRUE(c.state() == Client::State::closed);
+    EXPECT_EQ(c.closed_reason(), 1);
+}
+
+void TestTaggedCreateAndRefusal() {
+    RoomRequest request = lan_request();
+    request.is_public = true;
+    ListSink sink;
+    Client c(kServer, request, test_nonce());
+    c.create(1000, sink);
+    EXPECT_EQ(sink.sent.back().d.bytes[43], kCreatePublic);
+    feed(c, bytes_of(vec::kChallenge3), kServer, 1010, sink);
+    EXPECT_TRUE(same(sink.sent.back().d, bytes_of(vec::kCreate3)));
+    // The answer to a version 2 request is not this one's.
+    feed(c, bytes_of(vec::kCreatedPublic), kServer, 1020, sink);
+    EXPECT_TRUE(c.state() == Client::State::asking);
+    feed(c, bytes_of(vec::kCreated3), kServer, 1030, sink);
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART-42QX", code));
+    Client j(kServer, lan_request(), test_nonce());
+    j.join(code, 1000, sink);
+    feed(j, bytes_of(vec::kChallenge3), kServer, 1010, sink);
+    feed(j, bytes_of(vec::kError3), kServer, 1020, sink);
+    EXPECT_TRUE(j.state() == Client::State::failed);
+    EXPECT_EQ(j.error_reason(), kErrRoomFull);
+}
 
 int main() {
     TestCodes();
@@ -1038,6 +1235,9 @@ int main() {
     TestHostileLocal();
     TestHostilePublic();
     TestCreatedForThisAttempt();
+    TestTaggedReference();
+    TestTaggedJoin();
+    TestTaggedCreateAndRefusal();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

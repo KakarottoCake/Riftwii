@@ -532,7 +532,11 @@ hardware before adding a TCP/UDP gateway behind the exact same
     joiner's host stays in the list as long as the room, and one id is
     punched three times 5 s at most. A Closed is asked about: the console
     sends a Keepalive every 500 ms and ends the room when no list of it
-    came for 1.5 s. A host whose room was closed before Start still sends
+    came for 1.5 s. With a version 3 meeting server (its cookie ends in
+    `RWM3`) the console uses the version 3 forms instead: only an answer
+    with this attempt's nonce, and a Peer, Room or Closed with this
+    member's token, counts, and such a Closed is final at once. Older
+    servers and older consoles are talked to as before. A host whose room was closed before Start still sends
     to the friends who had connected.
   - **Older builds:** the code is kept in the same setting as an address
     (`gc_lan_host`). A build older than this one reads a saved code such
