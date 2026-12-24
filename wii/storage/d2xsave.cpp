@@ -302,13 +302,15 @@ bool set_aside_cut_copy(const std::string& data_dir, std::string& error, std::st
 
 bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut_short, bool& must_stop,
                    std::string& error) {
-    must_stop = true;
-    if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
+    const char* const again = " (an earlier copy was cut short; try again, or pick another Saves choice for the game)";
     if (NandOpen() < 0) {
         error = "the Wii's save could not be read (ISFS)";
-        must_stop = false;
+        if (cut_short) error += again;
+        must_stop = cut_short;
         return false;
     }
+    must_stop = true;
+    if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
     const std::string marker = data_dir + "/riftwii.cln";
     if (!make_dirs(data_dir)) {
         error = "cannot create the save folder " + data_dir;
@@ -327,13 +329,15 @@ bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut
     NandPermissionSession permissions("Save copy");
     if (!copy_nand_tree(nand, data_dir, files, permissions.IsOpen(), why, cut_short, card_failed)) {
         error = "the Wii's save could not be copied: " + why;
-        // The card's fault: the folder stays, with its marker, and the next
-        // launch starts the copy again.
-        if (card_failed) return false;
+        // The card's fault, or the second try at a copy: the folder stays,
+        // with its marker, and the next launch starts the copy again. The
+        // save code in the game would take the marker away even when some of
+        // its own files fail.
+        if (cut_short) error += again;
+        if (card_failed || cut_short) return false;
         // The Wii's memory didn't give the save here. The game itself may
-        // read it, so RiftWii's own save code gets its turn, as for a game
-        // with no folder yet: nothing of this copy, or of one cut short
-        // before it, may stay in the way.
+        // read it, so RiftWii's own save code gets its turn, with none of
+        // this copy in the way.
         std::string aside, not_moved;
         if (!set_aside_cut_copy(data_dir, not_moved, &aside)) {
             error = not_moved;

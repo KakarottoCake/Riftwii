@@ -44,7 +44,8 @@ bool set_aside_cut_copy(const std::string& data_dir, std::string& error, std::st
 // The Wii's own save into `data_dir`, which holds none yet, under the clone
 // marker until the last file is written. `cut_short`: a marked folder is
 // there; it is set aside and the copy starts again. On a failure `must_stop`
-// says the card was the reason: the game may not start on what is there.
+// says the card was the reason, or that this was the second try: the game may
+// not start on what is there.
 // Without it, no folder is there and the save code in the game may still make
 // the copy, as a first one.
 bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut_short, bool& must_stop,

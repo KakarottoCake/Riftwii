@@ -5017,19 +5017,14 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     }
     // A copy cut short, by a full card for instance: finished here, or the
     // launch stops. The runtime would take the marker away even when some
-    // files fail again. It still gets its turn where only the Wii's memory
-    // can't be read from here.
+    // files fail again.
     if (state.clone && state.marked) {
         bool must_stop = false;
         if (copy_wii_save(probe.tmd.title_id, dir, true, must_stop, error)) {
             state = save_folder_state(dir, false, false);
-        } else if (must_stop) {
+        } else {
             error = "Saves: " + error;
             return false;
-        } else {
-            logf("Saves: %s; the game's own calls copy it instead\n", error.c_str());
-            error.clear();
-            state = save_folder_state(dir, options.savegame_clone, options.savegame_clone_empty);
         }
         if (state.unread) {
             error = "the save folder " + dir + " couldn't be read";
