@@ -38,7 +38,9 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 void MeetHostReopenPaths(std::int32_t sock);
 
 // Whether the host's launch still needs a port on the router: not when the
-// room just finished brought every friend in by its code. Ask before
+// room just finished brought every friend in by its code and was still open
+// on a server that answers. A room the server closed, or a server gone
+// silent, needs one, as friends may then try the host's address. Ask before
 // MeetHostReopenPaths, which is done with the room.
 bool MeetHostNeedsPort();
 

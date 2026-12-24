@@ -183,7 +183,7 @@ struct HostPaths {
     meet::Code code{};
     meet::PathSlot* table = nullptr;
     std::size_t count = 0;
-    bool missed = false;  // a friend had the code but no way in
+    bool everyone = false;  // each friend who tried the code came in (Client::everyone_came_in)
 };
 HostPaths g_host_paths;
 
@@ -498,7 +498,9 @@ void MeetHostRoom::Finish() {
         g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
-        g_host_paths.missed = client_->unreachable_count() > 0;
+        // Asked now, after the wait above: the server may have closed the
+        // room during it.
+        g_host_paths.everyone = client_->everyone_came_in(now_ms());
         g_host_paths.table = table_;  // the launch's now
         table_ = nullptr;
     }
@@ -526,7 +528,7 @@ void MeetHostRoom::Leave() {
 }
 
 bool MeetHostNeedsPort() {
-    return g_host_paths.attempt != g_host_attempt || g_host_paths.count == 0 || g_host_paths.missed;
+    return g_host_paths.attempt != g_host_attempt || !g_host_paths.everyone;
 }
 
 void MeetHostReopenPaths(std::int32_t sock) {

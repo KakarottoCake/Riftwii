@@ -404,10 +404,16 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
                 fail(Failure::refused, m.reason);
             return;
         case kPeer:
-            if (state_ == State::in_room && m.code == code_) on_peer(m, now_ms);
+            if (state_ == State::in_room && m.code == code_) {
+                awaiting_answer_ = false;
+                on_peer(m, now_ms);
+            }
             return;
         case kRoom:
-            if (state_ == State::in_room && m.code == code_) on_room(m, now_ms);
+            if (state_ == State::in_room && m.code == code_) {
+                awaiting_answer_ = false;
+                on_room(m, now_ms);
+            }
             return;
         case kClosed:
             if (state_ == State::in_room && m.code == code_) {
@@ -438,9 +444,11 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     if (every_s > 60) every_s = 60;
     keepalive_ms_ = every_s * 1000u;
     last_keepalive_ms_ = now_ms;
+    awaiting_answer_ = false;
     member_count_ = 0;
     gone_.reset();
     opened_.reset();
+    lost_one_ = false;
     snap_gen_ = m.kind == kJoined ? m.gen : 0;
     max_gen_ = snap_gen_;
     for (std::uint8_t i = 0; i < m.peer_count; ++i) apply_entry(m.peers[i], now_ms);
@@ -471,6 +479,7 @@ std::size_t Client::unreachable_count() const {
 void Client::remove_member(std::uint8_t id) {
     for (std::size_t i = 0; i < member_count_; ++i) {
         if (members_[i].entry.id != id) continue;
+        if (!members_[i].open) lost_one_ = true;
         members_[i] = members_[member_count_ - 1];
         members_[member_count_ - 1] = Member{};
         --member_count_;
@@ -605,6 +614,16 @@ std::optional<Addr> Client::opened_path_of(std::uint8_t id) const {
     return std::nullopt;
 }
 
+bool Client::everyone_came_in(std::uint32_t now_ms) const {
+    if (state_ != State::in_room || opened_path_count_ == 0) return false;
+    if (awaiting_answer_ && now_ms - awaiting_since_ms_ >= kAnswerMs) return false;
+    for (std::size_t i = 0; i < member_count_; ++i) {
+        if (!members_[i].open) return false;
+    }
+    // The second for one whose arrival was never heard of, only its leaving.
+    return !lost_one_ && (gone_ & ~opened_).none();
+}
+
 void Client::punch_members(std::uint32_t now_ms, Sink& sink) {
     for (std::size_t i = 0; i < member_count_; ++i) {
         Member& member = members_[i];
@@ -640,6 +659,8 @@ void Client::tick(std::uint32_t now_ms, Sink& sink) {
         encode_member(kKeepalive, code_, token_, member_id_, d);
         sink.send(server_, d);
         last_keepalive_ms_ = now_ms;
+        if (!awaiting_answer_) awaiting_since_ms_ = now_ms;
+        awaiting_answer_ = true;
     }
     punch_members(now_ms, sink);
 }
