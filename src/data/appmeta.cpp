@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/appmeta.hpp"
+#include "riftwii/logtext.hpp"
 
 #include <cctype>
 #include <cstddef>
@@ -39,6 +40,13 @@ std::string cleaned(const char* text, std::size_t most) {
     return out;
 }
 
+// A value shown or logged on one line, such as the app's name.
+std::string line_of(const char* text, std::size_t most) {
+    std::string out = cleaned(text, most);
+    make_one_line(out);
+    return out;
+}
+
 std::string digits_of(const std::string& text) {
     std::string out;
     for (const char c : text)
@@ -66,10 +74,10 @@ bool parse_app_meta(const std::string& text, AppMeta& out) {
         return true;
     }
     out.valid = true;
-    out.name = cleaned(app.child_value("name"), kNameMax);
-    out.coder = cleaned(app.child_value("coder"), kValueMax);
-    out.version = cleaned(app.child_value("version"), kValueMax);
-    out.release_date = cleaned(app.child_value("release_date"), kValueMax);
+    out.name = line_of(app.child_value("name"), kNameMax);
+    out.coder = line_of(app.child_value("coder"), kValueMax);
+    out.version = line_of(app.child_value("version"), kValueMax);
+    out.release_date = line_of(app.child_value("release_date"), kValueMax);
     out.description = cleaned(app.child_value("short_description"), kDescriptionMax);
     if (out.description.empty()) out.description = cleaned(app.child_value("long_description"), kDescriptionMax);
     std::size_t total = 0;

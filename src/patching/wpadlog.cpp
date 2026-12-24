@@ -9,6 +9,7 @@
 
 #include "rtwlog.h"
 #include "riftwii/hidconfig.hpp"
+#include "riftwii/logtext.hpp"
 
 namespace riftwii {
 namespace {
@@ -188,11 +189,9 @@ std::string message_text(const std::uint8_t* entry) {
         }
     }
     out += format.substr(at);
-    // One line: the format's own line breaks become spaces.
+    // One printable line: the format's own line breaks become spaces.
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
-    for (char& ch : out) {
-        if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-    }
+    make_one_line(out);
     return out;
 }
 
