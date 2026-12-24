@@ -280,6 +280,10 @@ hardware before adding a TCP/UDP gateway behind the exact same
     and broadcast, multicast, and unknown destinations go to the subnet
     broadcast address. Incoming datagrams whose source MAC matches this
     Wii's own MAC are dropped so echoed broadcasts do not loop back.
+    Datagrams from outside the home network (the Wii's IP and netmask) are
+    dropped too, unless the netmask couldn't be read or the switch file
+    names a peer; in Join mode only the host's address is listened to
+    (`gc_bbanet_source_ok`).
   - Inside the game, `gc_rt.c` pumps `GC_IO_NET` on the cooperative I/O
     worker only when no disc read, stream, or memory-card job is active,
     using MEM2 DMA buffers (`tx_buf`, `rx_buf`), wrapping finished frames
@@ -341,6 +345,9 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `src/net/gclan.cpp` (host-tested in `tests/gclan_tests.cpp`) and
     resolved before launch in `wii/launch/gcplugin.cpp` using
     `ResolveServer` / `net_gethostbyname` (never inside the game).
+    A name whose answer is no console's address (`0.0.0.0`, loopback,
+    multicast, broadcast) stops the start with the message for a name that
+    couldn't be found.
     "Join" also takes a room code (Stage 5). "Host" shows a pre-launch
     room screen with a room code from the meeting server and how many
     friends are ready, and the port `53780` forwarding instructions with this
@@ -362,10 +369,29 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `mac[6]`, 2 reserved bytes). Joiners send a Hello roughly once per
     second (and immediately upon reconnect), and the host replies with its own
     Hello, refuses mismatched game IDs/revisions (`hello_refused`), expires
-    silent joiners after 10 seconds, accepts frames only from verified
-    `(mac, ip, port)` entries, delivers host-bound/broadcast frames
+    silent joiners after 10 seconds, accepts frames only from
+    `(mac, ip, port)` entries that said Hello, delivers host-bound/broadcast frames
     locally, and forwards incoming frames to up to 7 joiners (all except
     sender for broadcast/multicast/unknown, or owning peer for unicast).
+    A seat stays with the address that took it: the same MAC from another
+    address or port is refused until the seat has been silent for 10
+    seconds. One IPv4 address holds at most 4 of the 7 seats, and one
+    `(ip, port)` never two.
+    **Check (kind `5`, 24 bytes):** a Joiner's Hello says with flags bit 0
+    that it answers a Check. The host answers such a Hello from an unknown
+    `(mac, ip, port)` with a Check: an 8-byte proof, the Joiner's MAC (6) and
+    2 reserved bytes, and keeps nothing. The Joiner sends its Hello again
+    with the proof after the 16 bytes (a 24-byte payload), and only then has
+    a seat. The proof is a keyed hash (HalfSipHash-2-4) of the address, port
+    and MAC with a key made for each launch. This shows that the Joiner
+    really is at the address it uses, and nothing the host sends to an
+    address before that is larger than what came from it.
+    A Hello without the flag comes from a build before Check and is seated
+    as before. When a proven Joiner would find no seat, it gets that of an
+    unproven one that has sent no frame yet. Older builds take part both
+    ways: an older host ignores the flag and never sends a Check, and a
+    Joiner that hears nothing after three Hellos with a proof goes back to
+    the short one (the host may have been restarted as an older build).
     All hub/hello/expiry rules live as pure C in `runtime/gc/gc_bbanet.c`
     with host tests in `tests/gcbbanet_tests.cpp`.
   - **Drop recovery (IOS Wi-Fi & socket recovery):** Inspection of
@@ -453,9 +479,11 @@ hardware before adding a TCP/UDP gateway behind the exact same
     that Joiner anything for `>= 1 s` (`gc_bbanet_host_needs_hello_reply`).
   - **Local answers and own-MAC skip:**
     - *Local ARP responder (`gc_bbanet_arp_*`):* Learns each peer's virtual
-      `(IPv4 -> MAC)` from accepted incoming ARP packets and IPv4 frames
-      (8-entry table in `gc_bbanet_state`, ignoring `0.0.0.0`, broadcast,
-      multicast, loopback, and own MAC). Normal outgoing ARP requests whose
+      `(IPv4 -> MAC)` from accepted incoming ARP packets (IPv4 frames only
+      keep a known pair fresh, and an address two consoles claim is left to
+      the network until one has had it alone for 10 seconds; 8-entry table
+      in `gc_bbanet_state`, ignoring `0.0.0.0`, broadcast, multicast,
+      loopback, and own MAC). Normal outgoing ARP requests whose
       target IP is known and active (`< 10 s` old) are answered locally with
       a 60-byte ARP reply instead of broadcasting across Wi-Fi/internet.
       RFC 3927 Duplicate Address Detection probes (`spa == 0.0.0.0`) and
@@ -501,6 +529,18 @@ hardware before adding a TCP/UDP gateway behind the exact same
     also sends its small Punch reply to that address. A Punch without the
     matching secret is dropped with no reply. A later server idea: a separate leave token, so the
     keepalive token alone can't close a room.
+  - **What the console checks (`meet::Client`):** Created, Joined and Error
+    count only after this attempt's Challenge. A member's addresses and pair
+    secret stay as first given (the server never changes them for an id), a
+    joiner's host stays in the list as long as the room, and one id is
+    punched three times 5 s at most. A Closed is asked about: the console
+    sends a Keepalive every 500 ms and ends the room when no list of it
+    came for 1.5 s. With a version 3 meeting server (its cookie ends in
+    `RWM3`) the console uses the version 3 forms instead: only an answer
+    with this attempt's nonce, and a Peer, Room or Closed with this
+    member's token, counts, and such a Closed is final at once. Older
+    servers and older consoles are talked to as before. A host whose room was closed before Start still sends
+    to the friends who had connected.
   - **Older builds:** the code is kept in the same setting as an address
     (`gc_lan_host`). A build older than this one reads a saved code such
     as `M3GB-3AUC` as a host name. If a DNS server answers for it, that

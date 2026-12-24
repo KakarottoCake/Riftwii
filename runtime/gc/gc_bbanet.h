@@ -29,6 +29,7 @@ extern "C" {
 #define GC_BBA_NET_KIND_FRAME 0u
 #define GC_BBA_NET_KIND_HELLO 1u
 #define GC_BBA_NET_KIND_BUNDLE 2u
+#define GC_BBA_NET_KIND_CHECK 5u /* 3 and 4 are netplay's, 0x10 to 0x1B the meeting server's */
 #define GC_BBA_NET_HEADER_BYTES 8u
 #define GC_BBA_NET_MIN_FRAME 14u
 #define GC_BBA_NET_MAX_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_MAX_FRAME)
@@ -36,6 +37,19 @@ extern "C" {
 /* Hello payload: game_id (6), disc_rev (1), flags (1), mac (6), reserved (2). */
 #define GC_BBA_NET_HELLO_BYTES 16u
 #define GC_BBA_NET_HELLO_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_HELLO_BYTES)
+/* The Hello's flags: its sender answers a Check. Builds before Check send 0
+ * and look at neither the flags nor a Check. */
+#define GC_BBA_NET_HELLO_ANSWERS_CHECK 1u
+/* Check payload, a host's question to a joiner it doesn't know yet: proof
+ * (8), the joiner's mac (6), reserved (2). No larger than the Hello it
+ * answers. The joiner sends the proof back after its Hello's 16 bytes, which
+ * shows that it gets what is sent to the address it uses. */
+#define GC_BBA_NET_PROOF_BYTES 8u
+#define GC_BBA_NET_CHECK_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_PROOF_BYTES + 8u)
+#define GC_BBA_NET_PROVEN_HELLO_DGRAM (GC_BBA_NET_HELLO_DGRAM + GC_BBA_NET_PROOF_BYTES)
+/* Hellos sent with a proof before the short form is tried again, when
+ * nothing at all comes from the host (another one may have started there). */
+#define GC_BBA_NET_PROOF_TRIES 3u
 
 /* Bundled TX queue and kind-2 datagram bounds. */
 #define GC_BBA_NET_TX_QUEUE_CAP 4u
@@ -52,6 +66,9 @@ extern "C" {
 /* Number of learned MAC -> IPv4 peer entries kept in MEM2 (1 host + 7 joiners). */
 #define GC_BBA_NET_PEERS 8u
 #define GC_BBA_NET_MAX_JOINERS 7u
+/* Of the host's seats, how many one IPv4 address may hold: a household of
+ * four behind one router, and still three left for everyone else. */
+#define GC_BBA_NET_SEATS_PER_ADDRESS 4u
 
 /* Transport modes (gc_bbanet_state.mode). */
 #define GC_BBA_NET_MODE_LAN 0u
@@ -81,13 +98,17 @@ extern "C" {
 #define GC_BBA_NET_POLL_FAST_MS 50u
 #define GC_BBA_NET_TICKS_PER_MS 60750u
 
+/* A joiner that sent the host's proof back, and one that sent a frame. */
+#define GC_BBA_NET_PEER_PROVEN 1u
+#define GC_BBA_NET_PEER_SENT_FRAME 2u
+
 struct gc_bbanet_peer {
     uint8_t mac[6];
     uint8_t valid;
     uint8_t helloed;
     uint32_t ip;
     uint16_t port;
-    uint16_t pad;
+    uint16_t flags; /* GC_BBA_NET_PEER_* (host only) */
     uint32_t seq;
     uint32_t last_seen_ms;
 };
@@ -101,7 +122,7 @@ struct gc_bbanet_arp_entry {
     uint8_t mac[6];
     uint8_t ip[4];
     uint8_t valid;
-    uint8_t pad;
+    uint8_t contested; /* two consoles claimed the address: never answered here */
     uint32_t last_seen_ms;
 };
 
@@ -128,6 +149,8 @@ struct gc_bbanet_hello {
     uint8_t disc_rev;
     uint8_t flags;
     uint8_t mac[6];
+    uint8_t has_proof;
+    uint8_t proof[GC_BBA_NET_PROOF_BYTES];
 };
 
 struct gc_bbanet_hub_route {
@@ -228,6 +251,11 @@ struct gc_bbanet_state {
     int32_t stale_kd;
     /* Netplay's state (gc_netplay.h) when this launch is a netplay one, else 0. */
     uint32_t netplay;
+    uint32_t netmask;            /* LAN mode: the home network's; 0: unknown, sources not checked */
+    uint8_t proof_key[8];        /* host: what this launch's proofs are made with */
+    uint8_t proof[GC_BBA_NET_PROOF_BYTES]; /* joiner: the host's, while proof_left isn't 0 */
+    uint32_t proof_left;
+    uint32_t last_check_ms;      /* joiner: the last Check answered at once */
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header
@@ -266,12 +294,50 @@ uint32_t gc_bbanet_txq_bundle_bytes(const struct gc_bbanet_tx_queue* q);
 int gc_bbanet_txq_should_flush(const struct gc_bbanet_tx_queue* q, uint32_t bundle_hold_ms, uint32_t max_bytes,
                                uint32_t now_ms);
 
+/* Whether a received datagram's source address may speak to this console at
+ * all: any known one for the internet host (its Hellos decide), the host's
+ * own for a joiner (never while the host's isn't known, `host_ip` 0), and
+ * one of the home network's in LAN mode, where `netmask` 0 means it couldn't
+ * be read and nothing is checked. A joiner doesn't look at the port: a
+ * router may send the host's packets from another one than was typed. */
+int gc_bbanet_source_ok(uint32_t mode, uint32_t src_ip, uint32_t host_ip, uint32_t local_ip, uint32_t netmask);
+
 /* Encodes a hello datagram (kind 1) carrying game ID, revision and MAC.
  * Returns GC_BBA_NET_HELLO_DGRAM on success, or 0 on invalid inputs. */
 uint32_t gc_bbanet_encode_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
                                 const uint8_t mac[6]);
 
-/* Validates and decodes a hello datagram (kind 1). Returns 1 on success. */
+/* A joiner's hello: as above, saying that it answers a Check, and with the
+ * host's proof at the end when `proof` isn't NULL (GC_BBA_NET_PROVEN_HELLO_DGRAM
+ * bytes). */
+uint32_t gc_bbanet_encode_join_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
+                                     const uint8_t mac[6], const uint8_t* proof);
+
+/* HalfSipHash-2-4 (Aumasson and Bernstein) with an 8-byte result. */
+void gc_bbanet_hash(const uint8_t key[8], const uint8_t* data, uint32_t len, uint8_t out[8]);
+
+/* The proof for a joiner at (ip, port) with this MAC: made again from the key
+ * when it comes back, so a Check leaves nothing behind on the host. */
+void gc_bbanet_make_proof(const uint8_t key[8], uint32_t ip, uint16_t port, const uint8_t mac[6],
+                          uint8_t out[GC_BBA_NET_PROOF_BYTES]);
+
+/* Encodes a Check (kind 5) for the joiner whose hello said `mac`. */
+uint32_t gc_bbanet_encode_check(uint8_t* out, uint32_t out_max, const uint8_t proof[GC_BBA_NET_PROOF_BYTES],
+                                const uint8_t mac[6]);
+
+/* Validates a Check meant for `own_mac` and gives its proof. */
+int gc_bbanet_decode_check(const uint8_t* dgram, uint32_t dgram_len, const uint8_t own_mac[6],
+                           uint8_t out_proof[GC_BBA_NET_PROOF_BYTES]);
+
+/* What the host does with an accepted hello from (src_ip, src_port). */
+#define GC_BBA_NET_ANSWER_SEAT 0u   /* learn it, unproven */
+#define GC_BBA_NET_ANSWER_PROVEN 1u /* learn it, proven */
+#define GC_BBA_NET_ANSWER_CHECK 2u  /* send a Check and keep nothing */
+uint32_t gc_bbanet_host_answer(const struct gc_bbanet_table* table, const struct gc_bbanet_hello* hello,
+                               uint32_t src_ip, uint16_t src_port, uint32_t now_ms, const uint8_t key[8]);
+
+/* Validates and decodes a hello datagram (kind 1), with or without a proof.
+ * Returns 1 on success. */
 int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_bbanet_hello* out);
 
 /* Checks whether a decoded hello matches our game ID and disc revision and
@@ -297,15 +363,19 @@ void gc_bbanet_table_reset(struct gc_bbanet_table* table);
 void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip);
 
 /* Records or refreshes a joiner in the host's peer table (up to `max_peers`,
- * typically GC_BBA_NET_MAX_JOINERS = 7). Refuses new joiners when full.
- * Returns 1 if learned/refreshed, 0 if invalid or full. */
+ * typically GC_BBA_NET_MAX_JOINERS = 7). Refused: a new joiner when the table
+ * is full or its address holds GC_BBA_NET_SEATS_PER_ADDRESS seats, a second
+ * MAC from one (ip, port), and a MAC whose seat is still in use at another
+ * (ip, port). Returns 1 if learned/refreshed, 0 if invalid or refused. */
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
 /* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
- * this was a newly learned slot or changed (ip, port) endpoint. */
+ * this is a newly taken seat (at an endpoint nothing was sent to yet). A
+ * `proven` joiner that would be refused takes the seat in its way when the
+ * joiner there neither sent a proof nor a frame yet. */
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
-                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
+                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int proven, int* out_slot,
                            int* out_endpoint_changed);
 
 /* Drops helloed peers silent for at least `timeout_ms`. Returns count dropped. */
@@ -342,8 +412,9 @@ int gc_bbanet_is_own_frame(const uint8_t* frame, uint32_t frame_len, const uint8
 int gc_bbanet_is_to_own_mac(const uint8_t* frame, uint32_t frame_len, const uint8_t own_mac[6]);
 
 /* Local ARP table & responder (pure C). Learns peer (MAC, IPv4) from accepted
- * incoming ARP and IPv4 frames and answers outgoing ARP requests for known
- * active peers locally so broadcasts stay off Wi-Fi. */
+ * incoming ARP packets (IPv4 frames only keep a known pair fresh) and answers
+ * outgoing ARP requests for known active peers locally so broadcasts stay off
+ * Wi-Fi. An address two consoles claim is left to the network to answer. */
 void gc_bbanet_arp_reset(struct gc_bbanet_arp_table* table);
 void gc_bbanet_arp_learn_frame(struct gc_bbanet_arp_table* table, const uint8_t* frame, uint32_t frame_len,
                                const uint8_t own_mac[6], uint32_t now_ms);

@@ -118,6 +118,8 @@ struct GcLaunchExtras {
     std::uint32_t bba_mode = 0;       // RWP_GC_LAN_*
     std::uint32_t bba_host_ip = 0;
     std::uint32_t bba_local_port = 0;
+    std::uint32_t bba_netmask = 0;    // LAN mode; 0: any source
+    std::array<std::uint8_t, 8> bba_proof_key{};
 };
 
 // Starts the game (gcnative.cpp). Returns only on failure.

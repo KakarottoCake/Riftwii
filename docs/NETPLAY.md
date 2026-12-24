@@ -526,8 +526,8 @@ update. Leave the generators intact. Loaded modules may have other sources.
 
 ## Transport
 
-RWBA packet kinds: 1 for LAN greetings, 2 for Ethernet bundles (both
-version 1), 3 for controller data (version 2, and version 1 controller packets
+RWBA packet kinds (5 is LAN play's Check, see GCNET.md): 1 for LAN greetings,
+2 for Ethernet bundles (both version 1), 3 for controller data (version 2, and version 1 controller packets
 are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use

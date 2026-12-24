@@ -45,6 +45,11 @@ inline constexpr std::size_t kNonceLen = 8;
 // Create's and Created's flags byte (protocol version 2): bit 0, a public
 // room. No other bit is defined.
 inline constexpr std::uint8_t kCreatePublic = 1;
+// Asks for version 3's tagged messages, and is echoed in Created.
+inline constexpr std::uint8_t kCreateTagged = 2;
+// A version 3 server's cookies end in this; older consoles send it back
+// without looking.
+inline constexpr std::array<std::uint8_t, 4> kCookieMark{'R', 'W', 'M', '3'};
 // No 0, 1, I or O: 32 symbols, so 8 make 40 bits.
 inline constexpr const char kCodeAlphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -141,7 +146,11 @@ struct Message {
     // answers, when `has_nonce` (a version 1 server sends none).
     std::array<std::uint8_t, kNonceLen> nonce{};
     bool has_nonce = false;
-    std::uint8_t created_flags = 0;  // Created with a nonce: kCreatePublic or 0
+    std::uint8_t created_flags = 0;  // Created with a nonce: kCreatePublic, kCreateTagged
+    // Protocol version 3: Joined and Error end in the request's `nonce` (when
+    // `has_nonce`), Peer, Room and Closed in this member's `token` (when
+    // `has_tag`), which only the server and this console know.
+    bool has_tag = false;
 };
 
 struct Datagram {
@@ -166,14 +175,15 @@ struct RoomRequest {
 };
 // Create carries `nonce` (protocol version 2): the server echoes it in
 // Created, with the room's public flag, so a late reply to an earlier
-// attempt on the same port is never taken for this one's.
+// attempt on the same port is never taken for this one's. `tagged` asks a
+// version 3 server for its tagged messages, as `nonce` does in a Join.
 void encode_create(const std::array<std::uint8_t, kCookieLen>& cookie, const RoomRequest& request,
-                   const std::array<std::uint8_t, kNonceLen>& nonce, Datagram& out);
+                   const std::array<std::uint8_t, kNonceLen>& nonce, bool tagged, Datagram& out);
 void encode_join(const std::array<std::uint8_t, kCookieLen>& cookie, const Code& code, const RoomRequest& request,
-                 Datagram& out);
-// Keepalive and Leave share their fields.
+                 const std::array<std::uint8_t, kNonceLen>* nonce, Datagram& out);
+// Keepalive and Leave share their fields; only a Keepalive can be `tagged`.
 void encode_member(std::uint8_t kind, const Code& code, const std::array<std::uint8_t, kTokenLen>& token,
-                   std::uint8_t member_id, Datagram& out);
+                   std::uint8_t member_id, bool tagged, Datagram& out);
 void encode_punch(const Code& code, std::uint8_t member_id, bool reply, const Secret& pair,
                   const std::array<std::uint8_t, 8>& nonce, Datagram& out);
 
@@ -189,6 +199,11 @@ inline constexpr std::uint32_t kRequestRetryMs = 1000;   // a lost request or re
 inline constexpr std::uint32_t kRequestGiveUpMs = 6000;  // the server is down or unreachable
 inline constexpr std::uint32_t kPunchEveryMs = 100;
 inline constexpr std::uint32_t kPunchForMs = 5000;
+inline constexpr unsigned kPunchWindows = 3;  // times one member id is punched for kPunchForMs
+// After a Closed: the server is asked again this often, and the room is
+// closed when no list of it came for this long.
+inline constexpr std::uint32_t kCloseAskEveryMs = 500;
+inline constexpr std::uint32_t kCloseConfirmMs = 1500;
 
 // A path that opened, kept after its member leaves the room (a joiner
 // leaves as its game starts): the host's launch sends to it once more.
@@ -228,8 +243,8 @@ public:
 
     // `server` is the meeting server's address; `nonce`, new for every
     // attempt, goes in the Create (only the Created that echoes it, with
-    // the request's public flag, is taken) and in every Punch this console
-    // starts, to recognise the replies.
+    // the request's public flag, is taken), in a version 3 server's Join and
+    // in every Punch this console starts, to recognise the replies.
     Client(const Addr& server, const RoomRequest& request, const std::array<std::uint8_t, 8>& nonce);
 
     void create(std::uint32_t now_ms, Sink& sink);
@@ -283,6 +298,15 @@ public:
 
 private:
     void send_request(std::uint32_t now_ms, Sink& sink);
+    void send_keepalive(std::uint32_t now_ms, Sink& sink);
+    // The server sent this attempt's Challenge, without which it answers no
+    // request: any other reply before that is not to this attempt.
+    bool answered() const { return state_ == State::asking && cookie_ != decltype(cookie_){}; }
+    // Whether a version 3 server's message is for this attempt or member; an
+    // older server's messages say nothing about it.
+    bool for_this_attempt(const Message& m) const { return !tagged_ || (m.has_nonce && m.nonce == nonce_); }
+    bool for_this_member(const Message& m) const { return !tagged_ || (m.has_tag && m.token == token_); }
+    bool take_punch_window(std::uint8_t id);
     void enter_room(const Message& m, std::uint32_t now_ms);
     void apply_entry(const PeerEntry& entry, std::uint32_t now_ms);
     void remove_member(std::uint8_t id);
@@ -304,6 +328,9 @@ private:
     std::uint8_t dropped_created_ = 0;
     std::uint8_t asked_kind_ = 0;  // kCreate or kJoin
     std::array<std::uint8_t, kCookieLen> cookie_{};
+    // The server is a version 3 one (its cookie has the mark): from there on
+    // only messages with this attempt's nonce or this member's token count.
+    bool tagged_ = false;
     std::uint32_t asked_ms_ = 0;
     std::uint32_t last_sent_ms_ = 0;
     Code code_{};
@@ -318,6 +345,11 @@ private:
     std::uint16_t max_gen_ = 0;
     std::bitset<256> gone_;    // ids are never reused in a room
     std::bitset<256> opened_;  // ids whose path opened
+    // How often each id was punched, a two-bit count (take_punch_window).
+    std::bitset<256> punched_once_;
+    std::bitset<256> punched_twice_;
+    bool closing_ = false;  // a Closed came: being checked (kCloseConfirmMs)
+    std::uint32_t closing_ms_ = 0;
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
     std::uint8_t max_players_ = 0;

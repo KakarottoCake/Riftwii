@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "entropy.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
 #include "ios_reload.hpp"
@@ -54,6 +55,8 @@ socklen_t g_bind_length = 0;
 std::uint16_t g_bind_port = 0;
 bool g_answer_join = false;
 std::array<std::uint8_t, 8> g_last_punch_nonce{};
+std::array<std::uint8_t, 8> g_last_create_nonce{};
+unsigned g_entropy_takes = 0;
 void (*g_on_empty_recv)() = nullptr;
 
 int g_failures = 0;
@@ -151,6 +154,15 @@ void logf(const char* format, ...) {
     g_logs.emplace_back(line);
 }
 
+// A stand-in for the random pool: a count in the last byte, so every take
+// differs.
+void EntropyTake(void* out, std::size_t size) {
+    ++g_entropy_takes;
+    auto* bytes = static_cast<std::uint8_t*>(out);
+    for (std::size_t i = 0; i < size; ++i) bytes[i] = static_cast<std::uint8_t>(0xE0 + i);
+    bytes[size - 1] = static_cast<std::uint8_t>(g_entropy_takes);
+}
+
 bool NetStart(std::string&, bool) { return true; }
 
 static bool resolve_to_fake_server(std::uint16_t port, NetServer& out) {
@@ -243,6 +255,7 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, so
         return size;  // Leaf/Keepalive to the fake server: taken, no reply.
     }
     if (size != 52) return -1;
+    std::memcpy(g_last_create_nonce.data(), bytes + 44, 8);
     bool zero_cookie = true;
     for (std::size_t i = 8; i < 24; ++i) zero_cookie = zero_cookie && bytes[i] == 0;
     if (zero_cookie) {
@@ -393,7 +406,10 @@ void TestMissedFriendNeedsPort() {
     EXPECT_TRUE(MeetHostNeedsPort());
 }
 
-void TestJoinOpenPathSurvivesGiveUpTimeout() {
+// The host answers at the end of its five seconds of Punch: its repeated
+// ones are still answered for two seconds. A list naming another address for
+// the host in between changes nothing.
+void TestJoinOpenPathGetsItsGrace() {
     reset();
     EXPECT_TRUE(MeetWarmUp());
     g_answer_join = true;
@@ -406,16 +422,16 @@ void TestJoinOpenPathSurvivesGiveUpTimeout() {
             enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
                      0, 2, 0, 1, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
         } else if (step == 4) {
-            meetsession_test_time = 13500;
+            meetsession_test_time = 10400;
             riftwii::meet::Code code{};
             riftwii::meet::parse_room_code("KART42QX", code);
             riftwii::meet::Datagram reply;
             riftwii::meet::encode_punch(code, 0, true, {1, 2, 3, 4, 5, 6, 7, 8}, g_last_punch_nonce, reply);
             enqueue({reply.bytes.begin(), reply.bytes.begin() + reply.size});
-            g_inbox.back().from.sin_addr.s_addr = 0xC6336408u;
-            g_inbox.back().from.sin_port = 40002;
+            g_inbox.back().from.sin_addr.s_addr = 0xC6336407u;
+            g_inbox.back().from.sin_port = 40001;
         } else if (step >= 6) {
-            meetsession_test_time = std::max<decltype(meetsession_test_time)>(15000, meetsession_test_time + 100);
+            meetsession_test_time += 100;
         }
     };
     const auto request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780);
@@ -424,34 +440,23 @@ void TestJoinOpenPathSurvivesGiveUpTimeout() {
     riftwii::meet::Addr host{};
     std::string error;
     EXPECT_TRUE(MeetJoinRoom(3, code, request, host, error));
-    EXPECT_TRUE(host.ip == 0xC6336408u && host.port == 40002);
-    // The host's repeated punches are answered for two seconds, past the limit.
-    EXPECT_TRUE(meetsession_test_time >= 15500);
+    EXPECT_TRUE(host.ip == 0xC6336407u && host.port == 40001);
+    EXPECT_TRUE(meetsession_test_time >= 12400);
     EXPECT_TRUE(has_log("a direct path to the host is open"));
-    EXPECT_TRUE(!has_log("joining took too long"));
     EXPECT_TRUE(g_rejected_send_lengths == 0);
     EXPECT_TRUE(g_rejected_receive_lengths == 0);
 }
 
-void TestJoinTimeoutInRoomReportsHostUnreachable() {
+// Five seconds without the host's answer end the join, also when messages
+// keep naming other addresses for it.
+void TestJoinReportsHostUnreachable() {
     reset();
     EXPECT_TRUE(MeetWarmUp());
     g_answer_join = true;
-    static int step = 0;
-    step = 0;
     g_on_empty_recv = []() {
-        ++step;
-        if (step == 2) {
-            meetsession_test_time = 9500;
-            enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
-                     0, 2, 0, 1, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
-        } else if (step == 4) {
-            meetsession_test_time = 13500;
-            enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
-                     0, 3, 0, 1, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
-        } else if (step >= 6) {
-            meetsession_test_time = 15000;
-        }
+        meetsession_test_time += 500;
+        enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+                 0, 2, 0, 1, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
     };
     const auto request = MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780);
     riftwii::meet::Code code{};
@@ -460,7 +465,49 @@ void TestJoinTimeoutInRoomReportsHostUnreachable() {
     std::string error;
     EXPECT_TRUE(!MeetJoinRoom(3, code, request, host, error));
     EXPECT_TRUE(error.find("Could not connect to the host directly") != std::string::npos);
-    EXPECT_TRUE(has_log("joining took too long"));
+    EXPECT_TRUE(has_log("did not answer the hole punch"));
+    EXPECT_TRUE(meetsession_test_time < 11500);
+}
+
+// A host whose room the server closed before Start still reaches the friends
+// who connected.
+void TestClosedRoomKeepsItsPaths() {
+    reset();
+    MeetHostRoom room;
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    room.Pump();
+    enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+             0, 1, 1, 0, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+    riftwii::meet::Code code{};
+    EXPECT_TRUE(riftwii::meet::parse_room_code("KART42QX", code));
+    riftwii::meet::Datagram punch;
+    riftwii::meet::encode_punch(code, 1, false, {1, 2, 3, 4, 5, 6, 7, 8}, {}, punch);
+    enqueue({punch.bytes.begin(), punch.bytes.begin() + punch.size});
+    g_inbox.back().from.sin_addr.s_addr = 0xC6336407u;
+    g_inbox.back().from.sin_port = 40001;
+    enqueue({'R', 'W', 'B', 'A', 1, 0x19, 0, 9, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X', 1});
+    room.Pump();
+    EXPECT_TRUE(!has_log("closed the room"));
+    meetsession_test_time += 2500;
+    room.Pump();
+    EXPECT_TRUE(has_log("the server closed the room (reason 1)"));
+    room.Finish();
+    MeetHostReopenPaths(4);
+    EXPECT_TRUE(has_log("tried to reopen paths to 1 friend(s)"));
+}
+
+// Every attempt has a nonce of its own from the random pool.
+void TestNonceComesFromTheRandomPool() {
+    reset();
+    const unsigned before = g_entropy_takes;
+    MeetHostRoom room;
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    EXPECT_TRUE(g_entropy_takes == before + 2);
+    const std::array<std::uint8_t, 8> want = {0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6,
+                                              static_cast<std::uint8_t>(before + 2)};
+    EXPECT_TRUE(g_last_create_nonce == want);
+    room.Close();
 }
 
 void TestSendFailureIsLogged() {
@@ -489,8 +536,10 @@ int main() {
     TestHostRefusal();
     TestLaunchSendFailure();
     TestMissedFriendNeedsPort();
-    TestJoinOpenPathSurvivesGiveUpTimeout();
-    TestJoinTimeoutInRoomReportsHostUnreachable();
+    TestJoinOpenPathGetsItsGrace();
+    TestJoinReportsHostUnreachable();
+    TestClosedRoomKeepsItsPaths();
+    TestNonceComesFromTheRandomPool();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

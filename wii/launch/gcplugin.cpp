@@ -1052,6 +1052,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
         const u32 mask = ntohl(netmask.s_addr);
         broadcast_ip = (host_ip & mask) | ~mask;
+        request.bba_netmask = mask;
         logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
              static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
              static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
@@ -1068,8 +1069,16 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         } else {
             NetServer resolved;
             std::string resolve_error;
-            if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
-                // The reason names the host, which stays out of the log.
+            bool found = ResolveServer(join_target.host, join_target.port, resolved, resolve_error);
+            // An answer that is no console's address (0.0.0.0, this Wii itself,
+            // multicast or broadcast) is as good as no answer.
+            if (found && !meet::usable_public({resolved.ip, join_target.port})) {
+                found = false;
+                logf("GameCube: the LAN play host's name gave %s, which is not a usable address.\n",
+                     meet::log_ip(resolved.ip).c_str());
+            }
+            if (!found) {
+                // resolve_error names the host, which stays out of the log.
                 logf("GameCube: LAN play could not find the address of the host's name.\n");
                 NetStop();
                 net_started = false;
@@ -1149,7 +1158,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         request.bba_host_ip = room_host.ip;
         request.bba_peer_port = room_host.port;
     }
-    if (mode == RWP_GC_LAN_HOST) MeetHostReopenPaths(sock);
+    if (mode == RWP_GC_LAN_HOST) {
+        EntropyTake(request.bba_proof_key, sizeof(request.bba_proof_key));
+        MeetHostReopenPaths(sock);
+    }
 
     const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
@@ -1167,7 +1179,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     request.bba_broadcast_ip = broadcast_ip;
     request.bba_local_port = bind_port;
     if (mode == RWP_GC_LAN_LOCAL && test_override_peer) {
-        // Every frame goes to the named peer, which replies from its own port.
+        // Every frame goes to the named peer, which replies from its own port
+        // and may be on another network (two Dolphins on one PC).
+        request.bba_netmask = 0;
         if (test_peer_port != 0) {
             request.bba_broadcast_ip = test_peer_ip;
             request.bba_peer_port = test_peer_port;
