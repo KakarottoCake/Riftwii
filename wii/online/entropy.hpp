@@ -19,11 +19,16 @@
 namespace riftwii::wii {
 
 // At start, once the card is mounted: the seed file and the console's ID.
+// The menu's start calls it; a start that did not gets the same from its
+// first EntropyTake.
 void EntropyStart();
 // Mixes `size` bytes of `data` into the pool, with the time base now.
 void EntropyAdd(const void* data, std::size_t size);
 // `size` bytes from the pool for a seeding; the pool moves on (what was
-// given cannot be worked out from it later) and the seed file is renewed.
+// given cannot be worked out from it later) and the seed file is renewed,
+// unless it is there and could not be read: then it is left as it is.
+// Without an EntropyStart before it, the first call must be the only one
+// running: it makes the locks.
 void EntropyTake(void* out, std::size_t size);
 
 }  // namespace riftwii::wii
