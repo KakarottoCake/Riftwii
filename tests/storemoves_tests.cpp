@@ -35,6 +35,9 @@ int g_steps = 0;
 int g_cut_at = 0;         // the step the power goes before; 0: never
 bool g_dead = false;
 std::string g_refuse;     // a rename onto this path fails
+bool g_sd_error = false;  // from that rename on, every rename and the removal of g_stuck fail
+std::string g_stuck;
+bool g_erring = false;
 
 // Whether a call that changes the card still can.
 bool powered() {
@@ -71,9 +74,12 @@ void fill_table() {
         return fs::is_directory(path) ? 0 : -1;
     };
     g_table.remove_path = [](const char* path) -> std::int32_t {
+        if (g_erring && g_stuck == path) return -1;
         return fs::exists(path) && powered() && std::remove(path) == 0 ? 0 : -1;
     };
     g_table.rename_path = [](const char* from, const char* to) -> std::int32_t {
+        if (g_sd_error && g_refuse == to) g_erring = true;
+        if (g_erring) return -1;
         return g_refuse != to && !fs::exists(to) && powered() && std::rename(from, to) == 0 ? 0 : -1;
     };
     g_table.list_directory = [](const char* path, void (*each)(const char*, std::uint32_t, void*), void* arg) -> std::int32_t {
@@ -270,6 +276,48 @@ void test_refused_move() {
     EXPECT_TRUE(nothing_left_over());
 }
 
+// An SD error stops the install at a file and goes on while the others are
+// put back, so the list stays. A file the old app makes before the next
+// visit is its own, whether the new one of that name was in for a moment or
+// never; the visit undoes the rest.
+void test_failed_roll_back() {
+    const std::string own = "sd:/apps/demo/";
+    const std::string moving = "sd:/riftwii/apps/backup/demo.moving";
+    // Stopped at the store's note, with every new file in, and at more/new.bin.
+    for (const std::string& stop : {std::string("sd:/riftwii/apps/demo.txt"), own + "more/new.bin"}) {
+        for (const std::string& stuck : {std::string(), own + "data/a.bin", own + "more/new.bin"}) {
+            for (const bool second_try_fails : {false, true}) {
+                // While the store's own new.bin is in the way, the app has
+                // none to make: only once a visit has taken it out.
+                if (!second_try_fails && stuck == own + "more/new.bin") continue;
+                empty_card();
+                EXPECT_TRUE(install("1", 0));
+                g_refuse = stop;
+                g_stuck = stuck;
+                g_sd_error = true;
+                EXPECT_TRUE(!install("2", 0));
+                EXPECT_TRUE(g_erring && fs::exists(moving));
+                if (second_try_fails) {
+                    g_stuck.clear();  // it can go now, but no old file comes back
+                    visit();
+                    EXPECT_TRUE(fs::exists(moving));
+                }
+                // The card works again, and the app makes the file.
+                g_erring = g_sd_error = false;
+                g_refuse.clear();
+                g_stuck.clear();
+                fs::create_directories(own + "more");
+                std::ofstream(own + "more/new.bin") << "the app's own";
+                visit();
+                EXPECT_TRUE(read(own + "more/new.bin") == "the app's own");
+                EXPECT_TRUE(read(own + "boot.dol") == "program 1" && read(own + "data/a.bin") == "a 1" &&
+                            read(own + "data/b..c.bin") == "b 1" && fs::exists("sd:/riftwii/apps/demo.txt"));
+                EXPECT_TRUE(nothing_left_over());
+            }
+        }
+    }
+}
+
 // Backups no list names, and a list that is not whole.
 void test_other_files() {
     empty_card();
@@ -377,6 +425,7 @@ int main() {
     test_first_install_cut_at_every_step();
     test_undo_cut_at_every_step();
     test_refused_move();
+    test_failed_roll_back();
     test_other_files();
     test_places_no_install_uses();
     fs::remove_all("sd:");

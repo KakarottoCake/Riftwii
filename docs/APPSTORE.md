@@ -220,7 +220,10 @@ An install, on RiftWii's network thread:
    the old version or the new one, never a mix. What goes where is
    written to `backup/<id>.moving` before the first file moves: after a
    power cut in the middle, the next visit to the store puts the old
-   version back from it. Once every file is in, that list is renamed
+   version back from it. The list and the staged files also stay when an
+   SD card error keeps something from being put back, for the next visit to
+   finish; an empty staged file marks a new file that was taken out again,
+   so one the app makes under that name since is left alone. Once every file is in, that list is renamed
    `<id>.done`, and after a cut from then on the next visit only removes
    the old files. A fresh install that fails leaves no folder. Files of the old version
    the new one does not have (its settings) stay.

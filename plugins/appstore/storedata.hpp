@@ -188,6 +188,7 @@ private:
     enum class Job { None, List, Icon, Install, Place, Remove, RemoveData };
     void PlaceStaged(const AppListing& app);
     void CleanUpInstall();
+    void ForgetStaged();
     void FailInstall(const AppListing& app, const std::string& why, const char* logged = nullptr);
     void Start(Job job, std::size_t index);
     void Finish();

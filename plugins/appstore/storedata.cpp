@@ -288,6 +288,20 @@ bool ReadMoveLine(const std::string& id, const std::string& line, Move& move, st
            (move.staged == kDownloadFile || move.staged == staging + "note.part" || IsNumbered(move.staged, staging, ".part"));
 }
 
+// The list of the app `id`'s move under way.
+std::string MovingList(const std::string& id) { return std::string(kBackupFolder) + "/" + id + kMovingSuffix; }
+
+// For a list that stays: a new file that was put in and taken out again
+// leaves neither itself nor its staged file, which would read as "put in".
+// An empty file in the staging folder says it is out, so a file the app
+// makes under that name before the next visit is not taken for the store's.
+void MarkTakenOut(const Move& move) {
+    if (Exists(move.staged) || Exists(move.target)) return;
+    FILE* mark = MakeParents(move.staged) ? std::fopen(move.staged.c_str(), "wb") : nullptr;
+    if (!mark || std::fclose(mark) != 0)
+        Host().log("%s could not be written; %s may be taken for the store's", move.staged.c_str(), move.target.c_str());
+}
+
 // One file of a move that was cut short, as it was before the move.
 bool UndoMove(const Move& move, const std::string& backup) {
     const bool put_in = !Exists(move.staged);  // the new file had left the staging folder
@@ -377,6 +391,12 @@ std::string UndoCutMoves() {
             return backup.empty() || !Exists(backup) || Host().remove_path(backup.c_str()) == 0;
         }));
         if (!followed || Host().remove_path(path.c_str()) != 0) {
+            if (moving && read && whole) {
+                ForEachMove(id, path, info.size, [](const Move& move, const std::string&) {
+                    MarkTakenOut(move);
+                    return true;
+                });
+            }
             // Old files that will not go keep no one from the store.
             if (moving) stuck = path;
             Host().log("an install that was cut short could not be tidied up in full; its list stays in %s", path.c_str());
@@ -397,7 +417,7 @@ std::string UndoCutMoves() {
 std::string Commit(const std::vector<Move>& moves, const std::string& own, const std::string& id) {
     const bool fresh = !IsFolder(own);
     const std::string list = std::string(kBackupFolder) + "/" + id;
-    const std::string moving = list + kMovingSuffix, done = list + kDoneSuffix;
+    const std::string moving = MovingList(id), done = list + kDoneSuffix;
     // Where each old file goes, chosen and written down before the first
     // one moves; `moved` counts the files that have.
     std::vector<std::string> backups;
@@ -472,6 +492,9 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
     if (fresh && new_left.empty() && !old_left && IsFolder(own)) RemoveTree(own);
     // Kept when a file is not back as it was, so the next visit tries again.
     if (new_left.empty() && !old_left) Host().remove_path(moving.c_str());
+    if (Exists(moving)) {
+        for (std::size_t i = 0; i < moved; ++i) MarkTakenOut(moves[i]);
+    }
     std::string why = "the app's files could not be put in place";
     if (new_left.empty() && !old_left) return why + "; the old ones were put back";
     if (!new_left.empty()) why += "; some new files could not be removed, such as " + new_left;
@@ -846,6 +869,11 @@ void Store::RunIcon() {
 void Store::CleanUpInstall() {
     Host().remove_path(kDownloadFile);
     if (IsFolder(kStagingFolder)) RemoveTree(kStagingFolder);
+    ForgetStaged();
+}
+
+// What the install knows of its staged files; the files stay.
+void Store::ForgetStaged() {
     std::vector<Move>().swap(staged_);
     std::vector<AppRecordFile>().swap(staged_files_);
 }
@@ -1048,7 +1076,18 @@ void Store::PlaceStaged(const AppListing& app) {
     if (!gate_.compare_exchange_strong(expected, Committing)) return fail("stopped");
     progress.SetStage(InstallStage::Finish);
     const std::string not_placed = Commit(moves, own, app.id);
-    if (!not_placed.empty()) return fail(not_placed);
+    if (!not_placed.empty()) {
+        if (!Exists(MovingList(app.id))) return fail(not_placed);
+        // Not everything is back as it was, and the next visit goes on from
+        // the list (UndoCutMoves). It tells by the staged files which new
+        // files are in, so they stay until then: not through fail(), whose
+        // clean-up would take them.
+        job_error_ = not_placed;
+        progress.SetStage(InstallStage::Failed);
+        ForgetStaged();
+        Host().log("%s was not installed: %s", app.id, not_placed.c_str());
+        return;
+    }
     const unsigned placed_files = static_cast<unsigned>(moves.size() - 1);
     CleanUpInstall();
     progress.SetStage(InstallStage::Done);
