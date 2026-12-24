@@ -255,6 +255,14 @@ int strcmp(const char* a, const char* b) {
     return static_cast<unsigned char>(*a) - static_cast<unsigned char>(*b);
 }
 
+int strcasecmp(const char* a, const char* b) {
+    while (*a != '\0' && tolower(static_cast<unsigned char>(*a)) == tolower(static_cast<unsigned char>(*b))) {
+        ++a;
+        ++b;
+    }
+    return tolower(static_cast<unsigned char>(*a)) - tolower(static_cast<unsigned char>(*b));
+}
+
 char* strcpy(char* to, const char* from) {
     char* out = to;
     while ((*out++ = *from++) != '\0') {

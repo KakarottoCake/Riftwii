@@ -447,6 +447,34 @@ static void test_target() {
     EXPECT_EQ(riftwii::memory_patch_target(p), 0x90001000u);
 }
 
+// A search's value may be longer than what it matched, so it can end past the
+// region it was found in: what the launch keeps free there.
+void test_search_overrun() {
+    riftwii::MemoryPatch search;
+    search.search = true;
+    search.original = Bytes("ABCD");
+    search.value = std::vector<std::uint8_t>(32, 0x11);
+    riftwii::MemoryPatch shorter = search;
+    shorter.value = Bytes("A");
+    riftwii::MemoryPatch plain;
+    plain.has_offset = true;
+    plain.offset = 0x1800;
+    plain.value = std::vector<std::uint8_t>(64, 0x22);
+    EXPECT_EQ(riftwii::search_write_overrun({}), 0u);
+    EXPECT_EQ(riftwii::search_write_overrun({plain, shorter}), 0u);
+    EXPECT_EQ(riftwii::search_write_overrun({shorter, search, plain}), 28u);
+
+    // Matched in the region's last 4 bytes, it writes exactly that far.
+    FakeMemory memory;
+    memory.put(0x800021FC, "ABCD");
+    std::vector<std::string> notes;
+    std::string error;
+    EXPECT_TRUE(riftwii::apply_memory_patches({search}, {{0x80002100u, 0x100}}, {{FakeMemory::kMem1, FakeMemory::kMem1Size}},
+                                              memory, notes, error));
+    EXPECT_EQ(memory.word(0x80002200u + 28 - 4), 0x11111111u);
+    EXPECT_EQ(memory.word(0x80002200u + 28), 0u);
+}
+
 int main() {
     test_subtract_regions();
     test_target();
@@ -454,6 +482,7 @@ int main() {
     test_plain_original_outside_writable();
     test_search();
     test_ocarina();
+    test_search_overrun();
     if (g_failures == 0) {
         std::cout << "ALL MEMPATCH TESTS PASSED" << std::endl;
         return 0;

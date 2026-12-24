@@ -84,7 +84,8 @@ private:
 // is damaged or not the Wii's TMD's; what this call wrote is then removed.
 bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double)>& progress, std::string& error);
 
-// At start: removes the contents an earlier session copied to the Wii
+// Once a start, on Home's scan thread before it lists the Wii's channels
+// (homescan.cpp): removes the contents an earlier session copied to the Wii
 // for a moved channel, while that channel's content.bin is still on the
 // card (a channel the Wii Menu has since moved back keeps its files).
 // Only exact content paths of channel titles are taken from the list, and

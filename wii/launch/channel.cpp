@@ -9,6 +9,7 @@
 #include <ogc/machine/processor.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <sys/stat.h>
 
 #include <cstring>
@@ -47,6 +48,7 @@ namespace {
 constexpr u64 kChannelTitles[] = {0x0001000155465457ull, 0x0001000152465457ull};
 constexpr const char* kInstaller = "sd:/apps/riftwii_channel/boot.dol";
 constexpr const char* kInstallerMarker = "sd:/riftwii/channel_installer_opened.txt";
+constexpr const char* kUpdateDeclined = "sd:/riftwii/channel_update_declined.txt";
 
 void clear_installer_marker(const char* reason) {
     if (std::remove(kInstallerMarker) == 0) {
@@ -121,8 +123,34 @@ bool ChannelInstalled(unsigned& version) {
 }
 
 unsigned ChannelVersionNeeded() {
-    return is_wii_u() ? kChannelVersion : 11;
+    return riftwii::channel_version_needed(is_wii_u());
 }
+
+bool ChannelUpdateAvailable(unsigned& version) {
+    const bool installed = ChannelInstalled(version);
+    return riftwii::channel_update_available(installed, version, ChannelVersionNeeded(), kChannelVersion);
+}
+
+unsigned ChannelUpdateDeclined() {
+    unsigned declined = 0;
+    if (FILE* f = std::fopen(kUpdateDeclined, "r")) {
+        char line[16];
+        if (std::fgets(line, sizeof(line), f)) declined = static_cast<unsigned>(std::strtoul(line, nullptr, 10));
+        std::fclose(f);
+    }
+    return declined;
+}
+
+void NoteChannelUpdateDeclined() {
+    bool saved = false;
+    if (FILE* f = std::fopen(kUpdateDeclined, "w")) {
+        const bool wrote = std::fprintf(f, "%u\n", kChannelVersion) > 0;
+        saved = std::fclose(f) == 0 && wrote;
+    }
+    if (!saved) logf("Channel: the answer could not be saved to the SD card, so the next start asks again.\n");
+}
+
+void ForgetChannelUpdateDeclined() { std::remove(kUpdateDeclined); }
 
 riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     struct stat st;
@@ -143,7 +171,7 @@ riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     const bool installed = ChannelInstalled(version);
     const auto state = channel_update_state(installed, version, ChannelVersionNeeded(), attempt, refused);
     if (state.clear_marker) {
-        clear_installer_marker(refused ? "the installer could not be opened" : "the channel needs no update");
+        clear_installer_marker(refused ? "the installer could not be opened" : "the installed channel is new enough");
     }
     return state;
 }

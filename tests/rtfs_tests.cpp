@@ -48,6 +48,12 @@ static std::uint8_t* LowBuffer(std::size_t) { return nullptr; }
 namespace {
 std::uint32_t Addr(const void* p) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p)); }
 
+// The parts the old engine has too, without the volume's sort_names.
+void TraceContext(const rtfs_context& fs) {
+    fs_trace::Bytes(&fs.volume, offsetof(rtfat_volume, root_cluster) + sizeof(fs.volume.root_cluster));
+    fs_trace::Bytes(&fs.fs_fd, sizeof(fs) - offsetof(rtfs_context, fs_fd));
+}
+
 struct Low {
     std::uint8_t* base = nullptr;
     rtfs_request* request = nullptr;
@@ -173,7 +179,7 @@ int Run(Fixture& fx, Low& low, const rtfs_ipc& ipc) {
     fs_trace::Value(ipc.command);
     fs_trace::Value(low.request->classification);
     fs_trace::Value(low.request->result);
-    fs_trace::Value(fx.fs);
+    TraceContext(fx.fs);
     fs_trace::Image(fx.dev.image.bytes.data(), fx.dev.image.bytes.size());
     return low.request->result;
 }
@@ -804,7 +810,7 @@ int RunR(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
     fs_trace::Value(ipc.command);
     fs_trace::Value(low.request->classification);
     fs_trace::Value(low.request->result);
-    fs_trace::Value(fx.fs);
+    TraceContext(fx.fs);
     fs_trace::Image(fx.dev.image.bytes.data(), fx.dev.image.bytes.size());
     return low.request->result;
 }

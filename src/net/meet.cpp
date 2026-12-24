@@ -496,9 +496,11 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     if (!usable_public(in.pub) || in.pub == public_ || is_private_ipv4(in.pub.ip) || shared_cgn) return;
     PeerEntry entry = in;
     // A member's local address is its own claim: punched only behind the
-    // same public address, only if private and with a port.
+    // same public address, only if private and with a port. Never this
+    // console's own socket; the same address with another port is a second
+    // Dolphin on this computer.
     if ((entry.flags & kPeerSameNat) == 0 || !is_private_ipv4(entry.local.ip) || entry.local.port == 0 ||
-        entry.local.ip == request_.local.ip)
+        entry.local == request_.local)
         entry.local = Addr{};
     if (Member* known = find_mutable(entry.id)) {
         const bool moved = known->entry.pub != entry.pub || known->entry.local != entry.local;

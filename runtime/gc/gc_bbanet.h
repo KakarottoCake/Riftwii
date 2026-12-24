@@ -226,6 +226,8 @@ struct gc_bbanet_state {
      * next try. -1: none. Last, so the counters the test harness reads at
      * fixed offsets stay where they are. */
     int32_t stale_kd;
+    /* Netplay's state (gc_netplay.h) when this launch is a netplay one, else 0. */
+    uint32_t netplay;
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header

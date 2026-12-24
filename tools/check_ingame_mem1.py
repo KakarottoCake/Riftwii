@@ -51,6 +51,7 @@ CAPS = {
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
+    "wnet": 32 * KIB,           # Wii netplay controller sync (16,320 -> 17,760 bytes with watcher support and checkpoints; 18,944 after whole-datagram validation, ordered checkpoints, exact endpoints and unified motion; 19,456 with the interrupts-off game clock; raised to 20 KiB on 17 Dec with KakarottoCake's OK, as the game fixes coming in need room; 21 KiB on 18 Dec, with KakarottoCake's OK, for New Super Mario Bros. Wii's held load marks (20,768 bytes); 23 KiB on 19 Dec, with KakarottoCake's OK, for authenticated packets and three link keys (23,232 bytes); 24 KiB on 20 Dec for per-seat Wii Remote speaker routing and callback wrapping; 28 KiB on 21 Dec for Wii Motion Plus and background loads, in MEM2 for every game that runs code from it; only installed when netplay is active; 32 KiB on 22 Dec, with KakarottoCake's OK, for speed and the fixes testers' games need (28,640 bytes))
     "wlog": 12 * KIB,           # the Wii Remote log, recording and translating (11,040)
     "wlog_trace": 6 * KIB,      # recording only (4,352)
     "wlog_translate": 9 * KIB,  # translating only (7,936)
@@ -256,6 +257,26 @@ def blob_bytes(path):
     return size - (end - start), end - start
 
 
+def check_wnet_header(path):
+    """The netplay blob's mark and version, as built, are those the loader takes.
+
+    The loader refuses any other blob at the launch, so netplay would be off
+    in a build that otherwise looks right."""
+    layout = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runtime", "wiinet", "wnet_layout.h")
+    with open(layout, encoding="utf-8") as f:
+        text = f.read()
+    with open(path, "rb") as f:
+        header = f.read(8)
+    for at, name in ((0, "RT_WNET_MAGIC"), (4, "RT_WNET_VERSION")):
+        m = re.search(r"#define %s (\w+)" % name, text)
+        if not m:
+            raise SystemExit("check_ingame_mem1: no %s in %s" % (name, layout))
+        built = int.from_bytes(header[at:at + 4], "big")
+        if built != int(m.group(1), 0):
+            raise SystemExit("check_ingame_mem1: %s's header has 0x%x where the loader expects %s %s"
+                             % (path, built, name, m.group(1)))
+
+
 def main(argv):
     record = len(argv) > 1 and argv[1] == "--record"
     if record:
@@ -273,6 +294,8 @@ def main(argv):
             print("check_ingame_mem1: %s has no cap: give it one in tools/check_ingame_mem1.py" % name,
                   file=sys.stderr)
             return 1
+        if name == "wnet":
+            check_wnet_header(path)
         sizes[name], gestures[name] = blob_bytes(path)
     missing = sorted(set(CAPS) - set(sizes))
     if missing:

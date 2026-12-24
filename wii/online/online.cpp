@@ -1176,6 +1176,7 @@ bool UpdateInstalled(const std::string& latest) {
 
 namespace {
 volatile int g_card_writes = 0;
+volatile bool g_card_writes_closed = false;
 }  // namespace
 
 // Holds are taken on the menu thread and the download threads: the count
@@ -1194,6 +1195,17 @@ CardWriteHold::~CardWriteHold() {
     _CPU_ISR_Restore(level);
 }
 bool CardWritesBusy() { return g_card_writes > 0; }
+
+// The count and the flag in one step, as above: no hold comes in between.
+bool CloseCardWrites() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const bool idle = g_card_writes == 0;
+    if (idle) g_card_writes_closed = true;
+    _CPU_ISR_Restore(level);
+    return idle;
+}
+bool CardWritesClosed() { return g_card_writes_closed; }
 
 namespace {
 

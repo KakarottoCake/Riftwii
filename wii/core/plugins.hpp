@@ -39,6 +39,13 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
 // back to the heap. `why` is for the log ("the menu closed").
 void ShutdownAll(const char* why);
 
+// True while plugin `name` is currently loaded in the arena.
+bool Loaded(const char* name);
+
+// The active plugin arena [lo, hi) in MEM2 while any plugin is loaded.
+// Returns false with lo = hi = 0 when no plugin is loaded.
+bool ArenaRange(u32& lo, u32& hi);
+
 // The folder the plugins are read from: settings.txt's "plugins = <dir>"
 // (a test override), else the running boot.dol's folder (argv[0]) plus
 // "plugins/", else sd:/apps/riftwii/plugins/.

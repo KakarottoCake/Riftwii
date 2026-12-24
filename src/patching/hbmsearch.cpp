@@ -925,6 +925,347 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
     return found;
 }
 
+WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text) {
+    constexpr std::size_t kMaxWords = 2048;
+    constexpr std::int32_t kBlockFields = 0x400;
+    constexpr std::uint32_t kSpeakerRegHi = 0x04A2u;  // 0x04A20000: Wii Remote speaker register bank
+    constexpr std::int32_t kReportEnable = 0x14;      // HID report 0x14: speaker enable
+    constexpr std::int32_t kReportMute = 0x19;        // HID report 0x19: speaker mute
+    constexpr std::uint32_t kBctrl = 0x4E800421u;
+    WpadControlSpeaker found;
+    unsigned matches = 0;
+    bool unhookable = false;
+    each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        regs.follow(3);  // channel
+        regs.follow(4);  // command
+        regs.follow(5);  // callback
+        bool has_block = false, has_speaker_reg = false, has_enable = false, has_mute = false;
+        bool has_no_ctrl = false, has_busy = false, has_cmd_zero = false, calls_cb = false;
+        int channel_index = -1;
+        int block = -1;
+        std::uint32_t table = 0;
+        std::int32_t field_offset[32] = {};
+        std::int32_t enabled_offset = 0;
+        std::size_t cmd_zero_at = end;
+        bool ctr_from_cb = false;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::uint32_t channel = regs.copies(3);
+            const std::uint32_t command = regs.copies(4);
+            const std::uint32_t callback = regs.copies(5);
+            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
+            const int rb = static_cast<int>((insn >> 11) & 31u);
+            const bool indexes = indexes_channel(insn, channel);
+            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+            std::uint32_t loaded_table = 0;
+            bool block_load = false;
+            if (lwzx && channel_index >= 0) {
+                if (rb == channel_index && a != 0) {
+                    loaded_table = regs.address(a);
+                    block_load = true;
+                } else if (a != 0 && static_cast<int>(a) == channel_index) {
+                    loaded_table = regs.address(static_cast<unsigned>(rb));
+                    block_load = true;
+                }
+            }
+            if (block_load) {
+                block = static_cast<int>(d);
+                has_block = true;
+                if (loaded_table != 0 && table == 0) table = loaded_table;
+            }
+            // Record word fields loaded from the control block before the command switch.
+            const bool loads_field = opcode(insn) == 32 && block >= 0 && static_cast<int>(a) == block &&
+                                     simm(insn) >= kBlockFields;
+            if (loads_field) field_offset[d] = simm(insn);
+            if (opcode(insn) == 15 && a == 0 && (insn & 0xFFFFu) == kSpeakerRegHi) has_speaker_reg = true;
+            if (is_li(insn, kReportEnable)) has_enable = true;
+            if (is_li(insn, kReportMute)) has_mute = true;
+            if (is_cmpwi(insn, -1)) has_no_ctrl = true;
+            if (is_li(insn, -2)) has_busy = true;
+            // Command 0 (WPAD_SPEAKER_OFF) is checked against the channel's speakerEnabled word.
+            const bool cmp_zero = is_cmpwi(insn, 0) || (opcode(insn) == 10 && d == 0 && (insn & 0xFFFFu) == 0u);
+            if (cmp_zero && ((command >> a) & 1u) && !has_cmd_zero) {
+                has_cmd_zero = true;
+                cmd_zero_at = k;
+            } else if (cmp_zero && has_cmd_zero && enabled_offset == 0 && k - cmd_zero_at <= 8 &&
+                       field_offset[a] >= kBlockFields) {
+                enabled_offset = field_offset[a];
+            }
+            // Callback invoked through CTR on early/synchronous exit.
+            if ((insn & 0xFC1FFFFFu) == 0x7C0903A6u) {  // mtctr rS
+                ctr_from_cb = ((callback >> d) & 1u) != 0u;
+            }
+            if (insn == kBctrl && ctr_from_cb) calls_cb = true;
+
+            regs.step(k);
+            if (indexes)
+                channel_index = static_cast<int>(a);
+            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
+                channel_index = -1;
+            if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
+                !epilogue_restore(r.bytes, k, end))
+                block = -1;
+            for (unsigned g = 0; g < 32; ++g) {
+                if (field_offset[g] != 0 && !(loads_field && g == d) && regs.clobbers(k, g) &&
+                    !epilogue_restore(r.bytes, k, end))
+                    field_offset[g] = 0;
+            }
+        }
+        if (!(has_block && has_speaker_reg && has_enable && has_mute && has_no_ctrl && has_busy && has_cmd_zero &&
+              calls_cb))
+            return;
+        if (lr_saved_before_frame(r.bytes, start)) {
+            unhookable = true;
+            return;
+        }
+        found.address = r.address + static_cast<std::uint32_t>(4 * start);
+        found.block_table = table;
+        found.enabled_offset = enabled_offset;
+        ++matches;
+    });
+    if (matches != 1 || unhookable) return WpadControlSpeaker{};
+    return found;
+}
+
+WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
+    constexpr std::size_t kMaxWords = 256;
+    constexpr std::int32_t kReportStream = 0x18;      // HID report 0x18: speaker stream data
+    constexpr std::int32_t kStreamPayloadBytes = 21;  // 1-byte length header + 20-byte ADPCM frame
+    WpadSendStream found;
+    unsigned matches = 0;
+    bool unhookable = false;
+    each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        regs.follow(3);  // channel
+        regs.follow(4);  // data buffer
+        regs.follow(5);  // length
+        bool has_block = false, has_len_shift = false, has_report = false, has_payload = false;
+        bool has_cmp_neg1 = false, returns_neg1 = false, returns_neg2 = false;
+        int channel_index = -1;
+        std::uint32_t table = 0;
+        std::uint32_t helper = 0;
+        bool two_helpers = false;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::uint32_t channel = regs.copies(3);
+            const std::uint32_t length = regs.copies(5);
+            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
+            const int rb = static_cast<int>((insn >> 11) & 31u);
+            const bool indexes = indexes_channel(insn, channel);
+            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+            if (lwzx && channel_index >= 0) {
+                if (rb == channel_index && a != 0) {
+                    has_block = true;
+                    if (table == 0) table = regs.address(a);
+                } else if (a != 0 && static_cast<int>(a) == channel_index) {
+                    has_block = true;
+                    if (table == 0) table = regs.address(static_cast<unsigned>(rb));
+                }
+            }
+            // `rlwinm rA,rLen,3,24,28`: packs stream length into report 0x18's upper 5 bits.
+            if ((insn & 0xFC00FFFFu) == 0x54001E38u && ((length >> d) & 1u)) has_len_shift = true;
+            if (is_li(insn, kReportStream)) has_report = true;
+            if (is_li(insn, kStreamPayloadBytes)) has_payload = true;
+            if (is_cmpwi(insn, -1)) has_cmp_neg1 = true;
+            if (is_li(insn, -1) && d == 3) returns_neg1 = true;
+            if (is_li(insn, -2) && d == 3) returns_neg2 = true;
+            // Busy check helper called with the channel in r3, followed by `cmpwi r3,0`.
+            if (is_call(insn) && ((channel >> 3) & 1u) && k + 1 < end) {
+                const std::uint32_t next = be32(r.bytes + 4 * (k + 1));
+                if (is_cmpwi(next, 0) && reg_a(next) == 3) {
+                    std::int32_t offset = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
+                    if (offset & 0x02000000) offset -= 0x04000000;
+                    const std::uint32_t target =
+                        r.address + static_cast<std::uint32_t>(4 * k) + static_cast<std::uint32_t>(offset);
+                    if (helper != 0 && helper != target) two_helpers = true;
+                    helper = target;
+                }
+            }
+            regs.step(k);
+            if (indexes)
+                channel_index = static_cast<int>(a);
+            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
+                channel_index = -1;
+        }
+        if (!(has_block && has_len_shift && has_report && has_payload && has_cmp_neg1 && returns_neg1 && returns_neg2))
+            return;
+        if (lr_saved_before_frame(r.bytes, start)) {
+            unhookable = true;
+            return;
+        }
+        found.address = r.address + static_cast<std::uint32_t>(4 * start);
+        found.block_table = table;
+        found.busy_helper = two_helpers ? 0u : helper;
+        ++matches;
+    });
+    if (matches != 1 || unhookable) return WpadSendStream{};
+    return found;
+}
+
+std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text, const WpadSendStream& send) {
+    if (send.address == 0) return 0;
+    const std::size_t max_words = send.busy_helper != 0 ? 96u : 192u;
+    std::uint32_t found = 0;
+    unsigned matches = 0;
+    bool unhookable = false;
+    each_framed_function(text, max_words, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
+        if (addr == send.address) return;
+        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        regs.follow(3);  // channel
+        bool has_block = false, has_cmp_neg1 = false, calls_helper = false;
+        bool returns_zero = false, returns_one = false, returns_error = false;
+        bool has_no_dev = false, has_queue_limit = false, has_buf_limit = false;
+        int channel_index = -1;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::uint32_t channel = regs.copies(3);
+            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
+            const int rb = static_cast<int>((insn >> 11) & 31u);
+            const bool indexes = indexes_channel(insn, channel);
+            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+            if (lwzx && channel_index >= 0) {
+                std::uint32_t loaded_table = 0;
+                if (rb == channel_index && a != 0)
+                    loaded_table = regs.address(a);
+                else if (a != 0 && static_cast<int>(a) == channel_index)
+                    loaded_table = regs.address(static_cast<unsigned>(rb));
+                if (send.block_table == 0 || loaded_table == send.block_table) has_block = true;
+            }
+            if (is_cmpwi(insn, -1)) has_cmp_neg1 = true;
+            if (is_li(insn, 0) && d == 3) returns_zero = true;
+            if (is_li(insn, 1) && d == 3) returns_one = true;
+            if ((is_li(insn, -1) || is_li(insn, -2)) && d == 3) returns_error = true;
+            if (send.busy_helper != 0) {
+                if (is_call(insn) && ((channel >> 3) & 1u) && k + 1 < end) {
+                    const std::uint32_t next = be32(r.bytes + 4 * (k + 1));
+                    if (is_cmpwi(next, 0) && reg_a(next) == 3) {
+                        std::int32_t offset = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
+                        if (offset & 0x02000000) offset -= 0x04000000;
+                        const std::uint32_t target =
+                            r.address + static_cast<std::uint32_t>(4 * k) + static_cast<std::uint32_t>(offset);
+                        if (target == send.busy_helper) calls_helper = true;
+                    }
+                }
+            } else {
+                // Inlined busy check: devType == 255, queue >= 21, WUD buffers == 10.
+                const bool cmplwi = opcode(insn) == 10 && d == 0;
+                if (cmplwi && (insn & 0xFFFFu) == 255u) has_no_dev = true;
+                if (is_cmpwi(insn, 21)) has_queue_limit = true;
+                if (cmplwi && (insn & 0xFFFFu) == 10u) has_buf_limit = true;
+            }
+            regs.step(k);
+            if (indexes)
+                channel_index = static_cast<int>(a);
+            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
+                channel_index = -1;
+        }
+        const bool busy_ok = send.busy_helper != 0 ? calls_helper : (has_no_dev && has_queue_limit && has_buf_limit);
+        if (!(has_block && has_cmp_neg1 && busy_ok && returns_zero && returns_one && !returns_error)) return;
+        if (lr_saved_before_frame(r.bytes, start)) {
+            unhookable = true;
+            return;
+        }
+        found = addr;
+        ++matches;
+    });
+    if (matches != 1 || unhookable) return 0;
+    return found;
+}
+
+std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, const WpadControlSpeaker& control) {
+    constexpr std::size_t kMaxWords = 32;
+    constexpr std::int32_t kBlockFields = 0x400;
+    if (control.block_table == 0 || control.enabled_offset < kBlockFields) return 0;
+    std::uint32_t found = 0;
+    unsigned matches = 0;
+    bool unhookable = false;
+    each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
+        if (addr == control.address) return;
+        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        regs.follow(3);  // channel
+        bool has_block = false, loaded_enabled = false, returned_enabled = false;
+        bool has_compare = false, has_non_stack_store = false, has_other_block_load = false;
+        int channel_index = -1;
+        int block = -1;
+        int result_reg = -1;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::uint32_t channel = regs.copies(3);
+            const std::uint32_t op = opcode(insn), d = reg_d(insn), a = reg_a(insn);
+            const int rb = static_cast<int>((insn >> 11) & 31u);
+            const bool indexes = indexes_channel(insn, channel);
+            const bool lwzx = op == 31 && ((insn >> 1) & 0x3FFu) == 23;
+            bool block_load = false;
+            if (lwzx && channel_index >= 0) {
+                std::uint32_t loaded_table = 0;
+                if (rb == channel_index && a != 0)
+                    loaded_table = regs.address(a);
+                else if (a != 0 && static_cast<int>(a) == channel_index)
+                    loaded_table = regs.address(static_cast<unsigned>(rb));
+                if (loaded_table == control.block_table) {
+                    has_block = true;
+                    block = static_cast<int>(d);
+                    block_load = true;
+                }
+            }
+            if (op == 10 || op == 11 || (op == 31 && (((insn >> 1) & 0x3FFu) == 0 || ((insn >> 1) & 0x3FFu) == 32)))
+                has_compare = true;
+            // Pure getter: no stores outside the stack frame (r1).
+            if ((op == 36 || op == 37 || op == 38 || op == 39 || op == 44 || op == 45) && a != 1)
+                has_non_stack_store = true;
+            bool load_hit = false;
+            bool r3_set_here = false;
+            if ((op == 32 || op == 34 || op == 40) && block >= 0 && static_cast<int>(a) == block) {
+                if (op == 32 && simm(insn) == control.enabled_offset) {
+                    loaded_enabled = true;
+                    result_reg = static_cast<int>(d);
+                    if (d == 3) r3_set_here = true;
+                    load_hit = true;
+                } else {
+                    has_other_block_load = true;
+                }
+            }
+            // `mr r3, rResult` returns the loaded speaker-enabled word.
+            const bool is_mr = op == 31 && ((insn >> 1) & 0x3FFu) == 444 && (insn & 1u) == 0 &&
+                               static_cast<int>(d) == rb;
+            if (is_mr && a == 3 && result_reg >= 0 && static_cast<int>(d) == result_reg) r3_set_here = true;
+
+            regs.step(k);
+            if (indexes)
+                channel_index = static_cast<int>(a);
+            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
+                channel_index = -1;
+            if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
+                !epilogue_restore(r.bytes, k, end))
+                block = -1;
+            if (result_reg >= 0 && !load_hit && regs.clobbers(k, static_cast<unsigned>(result_reg)) &&
+                !epilogue_restore(r.bytes, k, end))
+                result_reg = -1;
+            // The getter returns the word only if r3 still holds it when the
+            // function leaves: anything that writes r3 afterwards (`li r3,0`)
+            // means it returns something else.
+            if (r3_set_here)
+                returned_enabled = true;
+            else if (regs.clobbers(k, 3u))
+                returned_enabled = false;
+        }
+        if (!(has_block && loaded_enabled && returned_enabled && !has_compare && !has_non_stack_store &&
+              !has_other_block_load))
+            return;
+        if (lr_saved_before_frame(r.bytes, start)) {
+            unhookable = true;
+            return;
+        }
+        found = addr;
+        ++matches;
+    });
+    if (matches != 1 || unhookable) return 0;
+    return found;
+}
+
 std::uint32_t find_wpad_probe(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kNoDevice = 253;     // WPAD's "not known yet"
     constexpr std::uint32_t kIndexChannel = 0x5460103Au;  // slwi r0,r3,2
@@ -991,6 +1332,12 @@ KpadUnified find_kpad_unified(const std::vector<CodeRange>& text) {
                     if (reg_a(w) == 3 && simm(w) >= 256) channel_block = true;
                     else if (n_multiples < 8) multiples[n_multiples++] = simm(w);
                 }
+                // 64-byte statuses are indexed with a shift instead (slwi, a
+                // rlwinm that keeps every bit): Wii Sports Resort.
+                const std::uint32_t shift = (w >> 11) & 31u;
+                if (opcode(w) == 21 && ((w >> 6) & 31u) == 0 && ((w >> 1) & 31u) == 31u - shift && shift == 6 &&
+                    n_multiples < 8)
+                    multiples[n_multiples++] = 64;
                 if (opcode(w) == 14 && reg_a(w) == 0) {  // li
                     if (simm(w) == 16) limit = true;
                     if (reg_d(w) == 5 && n_copies < 8) copies[n_copies++] = simm(w);
@@ -1103,18 +1450,22 @@ static bool writes_r3(std::uint32_t insn) {
     }
 }
 
-static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc) {
+constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
+constexpr std::uint32_t kButtonAt172 = 0x806300ACu;  // lwz r3,172(r3)
+
+static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc,
+                                std::uint32_t button_load = kButtonAt176) {
     // After its one call, exactly the five games' tail: the menu's pointer
     // back into r3 (`lwz r3,d(rX)`), then its state tested and either -1 or
     // the button returned, then only the epilogue to the `blr` (nothing
     // more writes r3). Nothing looser is taken (CodeRabbit CLI).
-    static const std::uint32_t kTail[] = {
+    const std::uint32_t tail[] = {
         0x80030010u,  // lwz r0,16(r3): the menu's state
         0x2C000012u,  // cmpwi r0,18: ended?
         0x4182000Cu,  // beq: to the button
         0x3860FFFFu,  // li r3,-1: still running
         0x48000008u,  // b: to the epilogue
-        0x806300B0u,  // lwz r3,176(r3): the button
+        button_load,  // the button
     };
     std::uint32_t call = 0;
     unsigned calls = 0;
@@ -1128,7 +1479,7 @@ static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_
     if (calls != 1) return false;
     std::uint32_t at = call + 4, w = 0;
     if (!word_at(text, at, w) || opcode(w) != 32 || reg_d(w) != 3) return false;  // the pointer reloaded
-    for (const std::uint32_t expected : kTail) {
+    for (const std::uint32_t expected : tail) {
         at += 4;
         if (!word_at(text, at, w) || w != expected) return false;
     }
@@ -1139,6 +1490,39 @@ static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_
         if (writes_r3(w)) return false;
     }
     return false;
+}
+
+// The 2006 HOME Menu (Excite Truck, Wii Sports, Twilight Princess, Wii
+// Play, WarioWare: Smooth Moves): the same C++ menu before it registered a
+// banner. Its HBMCalc is known by its own code alone: one call into the
+// menu with the menu's pointer loaded the same way before and after it,
+// then calc_returns_select's tail, the button at 172 (at 176 in the last of
+// them, Mario Party 8). Exactly one such function, or none is taken. That
+// tail is the proof that HBMCalc gives the button itself, so an
+// HBMGetSelectBtnNum the game may also have (Excite Truck) isn't looked for.
+static HbmFunctions find_hbm_without_banner(const std::vector<CodeRange>& text) {
+    HbmFunctions found;
+    unsigned matches = 0;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t k = 1; k + 2 < words; ++k) {
+            const auto word = [&](std::size_t n) { return be32(r.bytes + 4 * n); };
+            // The tail's test, right after the pointer's reload and the call.
+            if (word(k + 2) != 0x80030010u || !is_call(word(k)) || word(k + 1) != word(k - 1)) continue;
+            const std::uint32_t call = r.address + static_cast<std::uint32_t>(4 * k);
+            const std::uint32_t calc = function_start(text, call, 8);
+            std::uint32_t first = 0;
+            if (calc == 0 || !word_at(text, calc, first) || !is_stwu_r1(first)) continue;
+            if (!calc_returns_select(text, calc, kButtonAt172) && !calc_returns_select(text, calc, kButtonAt176))
+                continue;
+            found.calc = calc;
+            ++matches;
+        }
+    }
+    if (matches != 1) return HbmFunctions{};
+    found.calc_selects = true;
+    return found;
 }
 
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
@@ -1156,6 +1540,7 @@ HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::v
             ++banners;
         }
     }
+    if (banners == 0) return find_hbm_without_banner(text);
     if (banners != 1) return HbmFunctions{};
     // 2. The word pointing at it (__HBMVersion), outside the code.
     std::uint32_t pointer = 0;

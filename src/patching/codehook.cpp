@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/codehook.hpp"
 
+#include <algorithm>
+#include <array>
+
 namespace riftwii {
 namespace {
 
@@ -32,6 +35,14 @@ constexpr std::size_t kMaxDistance = 0x1000;  // bytes from the pattern to the f
 // kCodeListAddress), 0x104 bytes in.
 constexpr std::size_t kListLoadOffset = 0x104;
 constexpr std::uint32_t kLisR15 = 0x3DE00000, kOriR15 = 0x61EF0000;
+// Its `ori r7, r31, 0x1808` right after them, r31 holding 0x80000000: the
+// Gecko registers, kept 8 bytes into the handler.
+constexpr std::size_t kDataLoadOffset = 0x10C;
+constexpr std::uint32_t kOriR7R31 = 0x63E70000;
+constexpr std::uint32_t kHandlerDataOffset = 8;
+// The first Gecko register starts as the address of the handler's own
+// `frozenvalue` (codehandleronly.s), where codes copy memory to by default.
+constexpr std::uint32_t kFrozenValueAddress = 0x80002160;
 // The debugger handler's two loads of its list (codehandler.s's `upload`
 // and `_codehandler`), the same in its slot A build.
 constexpr std::size_t kDebuggerUploadLoadOffset = 0x4DC;
@@ -120,6 +131,69 @@ bool relocate_code_list(std::uint8_t* handler, std::size_t size, std::uint32_t a
     put(lis, kLisR15 | (address >> 16));
     put(ori, kOriR15 | (address & 0xFFFF));
     return true;
+}
+
+bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_t address) {
+    if (handler == nullptr || size < kDataLoadOffset + 4) return false;
+    if (address < 0x80000000u || address + kHandlerDataOffset > 0x80008000u) return false;
+    std::uint8_t* ori = handler + kDataLoadOffset;
+    if (word(ori) != (kOriR7R31 | ((kCodeHandlerAddress + kHandlerDataOffset) & 0xFFFF))) return false;
+    std::uint8_t* first_register = handler + kHandlerDataOffset;
+    if (word(first_register) != kFrozenValueAddress) return false;
+    put(ori, kOriR7R31 | ((address + kHandlerDataOffset) & 0xFFFF));
+    put(first_register, kFrozenValueAddress - kCodeHandlerAddress + address);
+    return true;
+}
+
+CodeHandlerRoom find_code_handler_room(std::vector<MemoryRegion> taken, std::uint32_t handler_bytes,
+                                       std::uint32_t end) {
+    // The free stretches, in whole cache lines so that nothing of a mod's
+    // shares one with the handler or the list.
+    std::sort(taken.begin(), taken.end(),
+              [](const MemoryRegion& a, const MemoryRegion& b) { return a.address < b.address; });
+    end = std::min(end, kCodeListEnd);
+    // A mod's line at least lies between two stretches, so the window's 192
+    // lines hold 96 at most: a fixed list, which can't run out of memory.
+    constexpr std::size_t kMostStretches = (kCodeListEnd - kCodeHandlerAddress) / 32 / 2;
+    std::array<MemoryRegion, kMostStretches> free{};
+    std::size_t free_count = 0;
+    std::uint32_t at = kCodeHandlerAddress;
+    const auto add_free = [&](std::uint32_t until) {
+        const std::uint32_t first = (at + 31u) & ~31u;
+        const std::uint32_t last = until & ~31u;
+        if (first < last && free_count < free.size()) free[free_count++] = MemoryRegion{first, last - first};
+    };
+    for (const MemoryRegion& region : taken) {
+        if (region.length == 0 || region.address >= end) continue;
+        const std::uint64_t region_end = std::uint64_t(region.address) + region.length;
+        if (region_end <= at) continue;
+        if (region.address > at) add_free(region.address);
+        at = static_cast<std::uint32_t>(std::min<std::uint64_t>(region_end, end));
+    }
+    add_free(end);
+
+    // The list goes after the handler or in another stretch, whichever is longer.
+    CodeHandlerRoom best;
+    for (std::size_t p = 0; p < free_count; ++p) {
+        const MemoryRegion& place = free[p];
+        if (place.length < handler_bytes) continue;
+        CodeHandlerRoom room;
+        room.handler = place.address;
+        room.list = (place.address + handler_bytes + 7u) & ~7u;
+        room.list_end = place.address + place.length;
+        if (room.list > room.list_end) room.list = room.list_end;
+        for (std::size_t o = 0; o < free_count; ++o) {
+            const MemoryRegion& other = free[o];
+            if (other.address == place.address || other.length <= room.list_end - room.list) continue;
+            room.list = other.address;
+            room.list_end = other.address + other.length;
+        }
+        if (best.handler == 0 || room.list_end - room.list > best.list_end - best.list) best = room;
+    }
+    // The shortest list that does anything: its header, one line and its end.
+    constexpr std::uint32_t kShortestListBytes = 24;
+    if (best.list_end - best.list < kShortestListBytes) return {};
+    return best;
 }
 
 bool relocate_debugger_code_list(std::uint8_t* handler, std::size_t size, std::uint32_t address) {

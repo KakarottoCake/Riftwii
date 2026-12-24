@@ -127,13 +127,28 @@ Two scripts on the card drive a run without hands on a controller:
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
   `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
   path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
-  `launch`, `channelread <16-digit-title>` (reads a channel's program,
+  `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
+  (a room code in place of the address joins through the meeting server),
+  `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
   `channelboot <16-digit-title>` (reads them and starts the channel),
   `returncopy <sd:/folder> <16-digit-title>` (copies the return channel
   and the IOS it starts on from the Wii's own NAND, where both must be
   installed, into that emulated NAND, as a launch from it does; it fills
   in an existing emulated NAND and does not make a new one).
+  For a two-player test, select the same game on both cards first (`disc`,
+  `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
+  on one and `room join <host-ip>:53801 53802` on the other. Start the
+  host first. The default local ports are 53790 and 53791. Use matching
+  test plugins. The room saves `netplay.txt`, passes keys in memory and
+  launches automatically, also with `online = off` on the card. `room host code` also asks the live meeting
+  server for a room code and, in a test build only, writes it to `autorun.log`
+  (`Test build only, room code: ...`) for the other side's `room join
+  <code>`. The test room skips router setup; the game
+  launch still uses the normal network settings. For three or four Wiis,
+  start the extra guests with the same host address and a different local
+  port each. The Wii test host waits six seconds after the last room size
+  change and needs a reply from each guest before starting.
   `test_channel_layout` checks the channel's SD header overlay using
   synthetic one- and two-partition tables, without changing a game image.
   `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`
@@ -167,6 +182,10 @@ Two scripts on the card drive a run without hands on a controller:
   `wii/menu/guiscript.hpp`). After a restart the menu reads
   `guiscript-restart.txt` instead. Pull the screenshots (and
   `crashscreen.bmp`) out of the SD image afterwards.
+- `sd:/riftwii/test_netplay_menu` (an empty file, test builds only) lets
+  such a script open the netplay pages with `online = off` on the card. The
+  room then asks the live meeting server for a code, and does not ask the
+  router to open its port.
 
 - GameCube games have test switches too: empty files in
   `sd:/riftwii/gc/test/`, read only from there so a stray file among a
@@ -393,7 +412,9 @@ stand-in) back below the MEM1 arena's top, where it was before it moved to
 MEM2, for a game that turns out not to run code from MEM2 (it then belongs
 in `game_runs_no_mem2_code`). It leaves a code build and a game that clears
 MEM1's top alone: they keep the pad code at MEM2's top, and one of those
-games that runs no code from MEM2 gets none either way. `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
+games that runs no code from MEM2 gets none either way. `netmem2` does the
+same for netplay's code and the resident runtime's in a netplay game. `netaudio` leaves the sound chip
+at the menu's 48 kHz for a netplay game (docs/WIINETPLAY.md). `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
 start the game again through the RiftWii channel
 ([HEADLESS.md](HEADLESS.md)). `slotb` keeps the codes that write to memory
 card slot B on a Wii U (a USB Gecko log; RiftWii switches them off there,

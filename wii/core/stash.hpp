@@ -32,6 +32,16 @@ u32 ReservedEnd();
 // stash is missing (riftwii.elf started directly has none) or damaged.
 bool Find(const char* name, const u8*& data, u32& size);
 
+// Code a game gets at its launch (Makefile.wii's STASHFILES), as it is in the
+// stash: only a launch reads it, so it stays out of the menu's MEM1.
+// Empty, with `why` for the log, when the stash is missing or damaged.
+struct LaunchBlob {
+    const u8* data = nullptr;
+    u32 size = 0;
+};
+LaunchBlob GetLaunchBlob(const char* name);
+constexpr const char* kNoLaunchBlob = "RiftWii's start-up data is missing or damaged; copy its boot.dol to the card again";
+
 // An entry unpacked (the stash's entries are zstd-compressed), up to
 // 1 MiB, asking for its memory first; false when it is missing, damaged
 // or doesn't fit. `no_memory`, when given, is set to whether the failure

@@ -113,6 +113,8 @@ struct GcLaunchExtras {
     bool bba_mac_set = false;
     bool bba_active = false;
     std::uint32_t bba_peer_port = 0;  // 0: RiftWii's LAN port
+    std::uint32_t netplay_role = 0, netplay_delay = 0, netplay_jitter = 0;
+    std::uint32_t (*sync_card)(std::uint8_t*, std::uint32_t, const std::uint8_t*, std::uint32_t*) = nullptr;
     std::uint32_t bba_mode = 0;       // RWP_GC_LAN_*
     std::uint32_t bba_host_ip = 0;
     std::uint32_t bba_local_port = 0;

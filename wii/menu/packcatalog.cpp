@@ -90,9 +90,6 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
             catalog.builds_reusable = !usb_mounted && listed_all;
         }
     }
-    if (index) {
-        for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
-    }
     std::size_t cached_bytes = 0;
     for (const PackFile& pack : catalog.files) cached_bytes += pack.text.size();
     for (PackFile& pack : catalog.files) {
@@ -127,6 +124,12 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
             pack.text.swap(uncached_text);
             pack.text_cached = true;
         }
+    }
+    if (index) {
+        // Only now: the packs above decide which code builds are left. A
+        // cheat file in sd:/codes that codes.xml reads is none, and marking
+        // its game earlier showed a game without mods in the Mods view.
+        for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
     }
     catalog.ready = true;
     return catalog;
