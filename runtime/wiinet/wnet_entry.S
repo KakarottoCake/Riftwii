@@ -33,6 +33,7 @@ wnet_context_data:
     .long wnet_hook_gravity - _wnet_blob_start, wnet_replay_gravity - _wnet_blob_start, wnet_continue_gravity - _wnet_blob_start
     .long wnet_hook_force - _wnet_blob_start, wnet_replay_force - _wnet_blob_start, wnet_continue_force - _wnet_blob_start
     .long wnet_hook_retrace - _wnet_blob_start
+    .long wnet_on_movie_picture - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES

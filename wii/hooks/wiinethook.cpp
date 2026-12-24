@@ -2059,12 +2059,26 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         if (movies.pace != 0) {
             const std::uint32_t nothing = 0x60000000u;
             store_words(movies.pace, movies.pace_words, MoviePlayer::kPaceWords);
-            store_words(movies.loop, movies.loop_words, MoviePlayer::kLoopWords);
+            reinterpret_cast<rt_wnet_state*>(hook.state_base)->movie_reading = movies.reading;
+            const std::uint32_t call = hook.code_base + h.movie_picture;
+            const std::uint32_t loop[MoviePlayer::kLoopWords] = {
+                0x3C600000u | ((call + 0x8000u) >> 16),             // lis r3
+                0x38630000u | (call & 0xFFFFu),                     // addi r3, r3
+                0x7C6903A6u,                                        // mtctr r3
+                0x3C600000u | ((hook.state_base + 0x8000u) >> 16),  // lis r3
+                0x38630000u | (hook.state_base & 0xFFFFu),          // addi r3, r3
+                0x4E800421u,                                        // bctrl
+            };
+            store_words(movies.loop, loop, MoviePlayer::kLoopWords);
             sync_code(movies.pace, MoviePlayer::kPaceWords * 4);
             sync_code(movies.loop, MoviePlayer::kLoopWords * 4);
             for (const std::uint32_t yield : movies.yields) {
                 store_words(yield, &nothing, 1);
                 sync_code(yield, 4);
+            }
+            for (const MoviePlayer::Word& change : movies.preview) {
+                store_words(change.address, &change.word, 1);
+                sync_code(change.address, 4);
             }
         }
     }

@@ -63,6 +63,7 @@ struct rt_wnet_header {
     uint32_t hook_gravity, replay_gravity, continue_gravity;
     uint32_t hook_force, replay_force, continue_force;
     uint32_t hook_retrace;
+    uint32_t movie_picture; /* wnet_on_movie_picture, called by the game itself */
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -497,6 +498,8 @@ struct rt_wnet_state {
     uint32_t retrace_waits;  /* wnet_at_rest */
     uint32_t retrace_busy;   /* in retrace_work: an interrupt, but the game's own code */
     uint32_t first_waiting;  /* the SDK's look at the drive's queue (find_first_waiting_read), or 0 */
+    uint32_t movie_reading;  /* where the movie player notes that a read is on its way, a word after
+                              * the one for a read that failed (find_movie_player) */
     uint32_t announce_early; /* game_loads_until_remote_connects */
     uint32_t small_reads;    /* game_loads_in_small_reads */
     uint32_t loading;        /* wnet_long_load */

@@ -150,13 +150,22 @@ struct MoviePlayer {
     static constexpr std::size_t kPaceWords = 10;
     std::uint32_t pace = 0;
     std::uint32_t pace_words[kPaceWords] = {};
-    // In the loop of the thread that decodes, between two pictures: the read it
-    // began ends first.
+    // In the loop of the thread that decodes, between two pictures: room for a
+    // call that waits for the read it began, and the word that says one is on
+    // its way (after the one that says it failed).
     static constexpr std::size_t kLoopWords = 6;
     std::uint32_t loop = 0;
-    std::uint32_t loop_words[kLoopWords] = {};
+    std::uint32_t reading = 0;
     // The calls that let a frame pass while the first reads run.
     std::uint32_t yields[2] = {};
+    // Its other player, for the short previews on a minigame's screen, reads a
+    // file bit by bit while a thread shows it, and counts retraces in a loop
+    // without a pause: single words to change.
+    struct Word {
+        std::uint32_t address, word;
+    };
+    static constexpr std::size_t kPreviewWords = 11;
+    Word preview[kPreviewWords] = {};
 };
 MoviePlayer find_movie_player(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);

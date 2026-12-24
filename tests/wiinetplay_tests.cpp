@@ -396,7 +396,7 @@ void test_find_read_status() {
 
 // A movie by the picture: five pictures in twelve retraces.
 void test_find_movie_player() {
-    std::vector<uint8_t> code(0x400, 0);
+    std::vector<uint8_t> code(0x800, 0);
     const auto put = [&](uint32_t at, std::initializer_list<uint32_t> words) {
         for (uint32_t word : words)
             for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
@@ -410,13 +410,34 @@ void test_find_movie_player() {
     put(0x100, {0x3860FFFFu, 0x48000018u, 0x4BFAC12Du, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x806D9148u});
     put(0x140, {0x3BA0FFFFu, 0x48000018u, 0x4BFAB8EDu, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x83AD9148u});
     put(0x300, {0x38C02000u, 0x4805A5A1u, 0x906D9170u, 0x38000000u, 0x900D9178u, 0x38000001u, 0xB00D9164u});
+    assert(riftwii::find_movie_player(text).pace == 0u);  // no previews yet
+    // The previews, laid out as in Mario Party 8 (0x8006B0C8 to 0x8006B15C, and 0x8006BE18).
+    put(0x4C8, {0x4181FFE4u}), put(0x500, {0x4181FFD0u});
+    put(0x540, {0x7C1D0040u, 0x41800008u, 0x3BA00000u, 0x4BFA0B91u, 0x80010008u, 0x7C030040u, 0x4080FF04u, 0x4BFFFFF0u});
+    put(0x600, {0x3B600000u, 0x4800000Cu, 0x3B7B0001u, 0x4BFA7299u, 0x806D9180u, 0x3863005Cu, 0x4805FFD1u, 0x2C030000u,
+                0x4082FFE8u});
     const auto pace = riftwii::find_movie_player(text);
     assert(pace.pace == 0x80100040u);
     assert(pace.pace_words[0] == 0x808D9178u && pace.pace_words[4] == 0x908D9178u);
     assert(pace.yields[0] == 0x80100108u && pace.yields[1] == 0x80100148u);
-    // The player is at 0x802377E0; the loop waits while it reads and nothing failed.
-    assert(pace.loop == 0x80100294u && pace.loop_words[0] == 0x3C608023u);
-    assert(pace.loop_words[1] == 0x80037890u && pace.loop_words[2] == 0x8083788Cu);
+    // The player is at 0x802377E0.
+    assert(pace.loop == 0x80100294u && pace.reading == 0x80237890u);
+    const auto goes_to = [&](std::size_t n) {
+        const auto& change = pace.preview[n];
+        const bool conditional = (change.word >> 26) == 16u;
+        const uint32_t sign = conditional ? 0x8000u : 0x02000000u, bits = conditional ? 0xFFFCu : 0x03FFFFFCu;
+        return change.address + (((change.word & bits) ^ sign) - sign);
+    };
+    const uint32_t retrace_wait = 0x80100280u + 44u + 0x65C2Cu;
+    assert(pace.preview[0].address == 0x8010054Cu && goes_to(0) == retrace_wait && goes_to(1) == retrace_wait);
+    assert(goes_to(2) == 0x80100554u + 4u - 0xFCu);  // where its bge went: 0x80100558 - 0xFC
+    assert(pace.preview[3].address == 0x80100558u && goes_to(3) == retrace_wait);
+    assert(goes_to(4) == 0x801004ACu);  // the first look: 0x801004C8 - 0x1C
+    assert(pace.preview[5].address == 0x801004C8u && goes_to(5) == 0x80100558u);
+    assert(pace.preview[6].address == 0x80100500u && goes_to(6) == 0x80100558u);
+    assert(pace.preview[7].address == 0x80100600u && goes_to(7) == 0x8010060Cu + 0xFFFA7298u);
+    for (std::size_t n = 8; n < 11; ++n)
+        assert(pace.preview[n].address == 0x80100600u + 4 * (n - 7) && pace.preview[n].word == 0x60000000u);
     // "Not yet" goes where it went: 0x24 + 0x158 from the start of the check.
     assert((pace.pace_words[5] >> 16) == 0x4080u && 0x14u + (pace.pace_words[5] & 0xFFFCu) == 0x24u + 0x158u);
     int32_t word = 0;

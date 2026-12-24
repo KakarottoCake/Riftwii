@@ -68,6 +68,7 @@ uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_leave(struct rt_wnet_context* context);
 void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c);
+void wnet_on_movie_picture(const struct rt_wnet_state* st);
 static void wnet_wait_early_reads(struct rt_wnet_context* c, struct rt_wnet_state* st);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
@@ -1277,6 +1278,17 @@ void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
         return;
     }
     --*(volatile uint32_t*)(uintptr_t)c->retrace_count_ptr;
+}
+
+/* The thread that decodes a movie, between two pictures: the read it began
+ * ends first, in this update. Not while a shared read is out: that one goes
+ * back to the game at an update, and the movie's waits behind it in the
+ * drive's queue on every console. Mario Party 8 loads a minigame while it
+ * shows a movie of it. */
+void wnet_on_movie_picture(const struct rt_wnet_state* st) {
+    const volatile uint32_t* const reading = (const volatile uint32_t*)(uintptr_t)st->movie_reading;
+    while (reading[0] > reading[-1] && wnet_reads_out(st->di_slots, ~1u) == 0u) {
+    }
 }
 
 int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count, int32_t* err,
