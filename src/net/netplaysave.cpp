@@ -513,7 +513,17 @@ bool NetSaveSender::status(std::uint32_t offset) {
     // the bundle again (it arrived damaged), or an old status came late;
     // either way, sending again from there is safe.
     if (offset < acked_ || sent_ < offset) sent_ = offset;
+    const bool back = offset < acked_;
     acked_ = offset;
+    // Only what gets the transfer on is news, and one start from the
+    // beginning: a console that goes back and forth stands still.
+    if (back && !restarted_) {
+        restarted_ = true;
+        furthest_ = offset;
+        return true;
+    }
+    if (offset <= furthest_) return first;
+    furthest_ = offset;
     return true;
 }
 
@@ -527,7 +537,7 @@ bool NetSaveSender::next(std::uint32_t& offset) {
 
 NetSaveHostRun::NetSaveHostRun(std::uint32_t size, unsigned peers, std::uint32_t now, std::uint32_t ticks_per_sec,
                                unsigned guests)
-    : count_(peers < kNetSaveMaxPeers ? peers : kNetSaveMaxPeers), guests_(guests), tps_(ticks_per_sec) {
+    : clock_(now), count_(peers < kNetSaveMaxPeers ? peers : kNetSaveMaxPeers), guests_(guests), tps_(ticks_per_sec) {
     for (unsigned i = 0; i < count_; ++i) {
         peers_[i].sender = NetSaveSender(size);
         peers_[i].offer_at = now - tps_;  // the first offer goes at once
@@ -546,6 +556,7 @@ bool NetSaveHostRun::status(unsigned peer, std::uint32_t offset, std::uint32_t n
 
 NetSaveHostRun::State NetSaveHostRun::step(std::uint32_t now, Outbox& out) {
     bool all = true;
+    const bool too_long = clock_.seconds(now, tps_) >= kNetSaveLimitSeconds;
     for (unsigned i = 0; i < count_; ++i) {
         Peer& p = peers_[i];
         if (p.dropped) continue;
@@ -559,7 +570,7 @@ NetSaveHostRun::State NetSaveHostRun::step(std::uint32_t now, Outbox& out) {
             continue;
         }
         all = false;
-        if (passed(now, p.progress_at, kNetSaveStallSeconds * tps_)) {
+        if (too_long || passed(now, p.progress_at, kNetSaveStallSeconds * tps_)) {
             if (i < guests_) return State::Failed;
             p.dropped = true;
             out.dropped(i);
@@ -585,7 +596,7 @@ NetSaveHostRun::State NetSaveHostRun::step(std::uint32_t now, Outbox& out) {
 }
 
 NetSaveGuestRun::NetSaveGuestRun(std::uint32_t now, std::uint32_t ticks_per_sec)
-    : tps_(ticks_per_sec), progress_at_(now), host_at_(now), status_at_(now) {}
+    : clock_(now), tps_(ticks_per_sec), progress_at_(now), host_at_(now), status_at_(now) {}
 
 NetSaveReceiver::Step NetSaveGuestRun::take(const NetSaveXfer& message, std::uint32_t now, std::string& why) {
     host_at_ = now;
@@ -612,6 +623,10 @@ bool NetSaveGuestRun::status_due(std::uint32_t now) {
 }
 
 NetSaveGuestRun::State NetSaveGuestRun::check(std::uint32_t now, std::string& why) {
+    if (clock_.seconds(now, tps_) >= kNetSaveLimitSeconds + 60u && !receiver_.done() && !moved_on_) {
+        why = "sending the host's save took too long.";
+        return State::Failed;
+    }
     if (receiver_.complete()) {
         // The host's Done comes once every console has the save; until then
         // it repeats its offer here each second. Only a host quiet for

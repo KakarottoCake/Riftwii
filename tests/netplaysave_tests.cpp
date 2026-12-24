@@ -797,6 +797,61 @@ void test_host_run() {
     }
 }
 
+// Consoles that keep the others waiting with messages that lead nowhere.
+void test_transfer_ends_whatever_arrives() {
+    constexpr std::uint32_t kSec = 1000;
+    const std::uint32_t size = static_cast<std::uint32_t>(kNetSaveChunkBytes * 4000);
+    // A guest that says one thing, then another: 30 seconds after the last
+    // real progress it is over.
+    {
+        NetSaveHostRun run(size, 1, 0, kSec);
+        FakeOutbox out;
+        std::uint32_t t = 0;
+        while (run.step(t, out) == NetSaveHostRun::State::Sending) {
+            run.status(0, (t / 100) % 2 ? 2400 : 1200, t);
+            t += 100;
+        }
+        assert(t >= 30000 && t < 31000);
+    }
+    // One that gets a byte further every ten seconds, at the limit, on a
+    // tick counter that starts over many times.
+    {
+        const std::uint32_t ticks = 60750000u, step = ticks / 2u;
+        NetSaveHostRun run(size, 1, 5u, ticks);
+        FakeOutbox out;
+        std::uint32_t now = 5u, halves = 0;
+        while (run.step(now, out) == NetSaveHostRun::State::Sending) {
+            now += step;
+            ++halves;
+            if (halves % 20 == 0) run.status(0, halves / 20, now);
+        }
+        assert(halves == 2 * kNetSaveLimitSeconds);
+    }
+    // A host that offers another save every second, and one that never says
+    // that everybody has it.
+    const std::vector<std::uint8_t> bundle = big_save(3000, 7);
+    for (const bool complete : {false, true}) {
+        NetSaveGuestRun run(0, kSec);
+        std::vector<std::uint8_t> buffer;
+        std::string why;
+        NetSaveXfer offer;
+        offer.kind = NetSaveMsg::Offer;
+        offer.size = static_cast<std::uint32_t>(bundle.size());
+        std::uint32_t t = 0;
+        while (run.check(t, why) == NetSaveGuestRun::State::Waiting) {
+            t += kSec;
+            offer.print = complete ? net_save_print(bundle) : t;
+            run.take(wire(offer, buffer), t, why);
+            if (complete && t == kSec) {
+                for (std::uint32_t at = 0; at < offer.size; at += kNetSaveChunkBytes)
+                    run.take(wire(net_save_chunk(bundle, offer.print, at), buffer), t, why);
+                assert(run.receiver().complete());
+            }
+        }
+        assert(t == (kNetSaveLimitSeconds + 60) * kSec && why.find("too long") != std::string::npos);
+    }
+}
+
 // A guest's timing on the same made-up clock.
 void test_guest_run() {
     constexpr std::uint32_t kSec = 1000;
@@ -960,6 +1015,7 @@ int main() {
     test_copy_and_new_offer();
     test_shared_miis();
     test_host_run();
+    test_transfer_ends_whatever_arrives();
     test_guest_run();
     std::puts("netplaysave tests passed");
     return 0;

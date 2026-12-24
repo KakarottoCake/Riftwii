@@ -248,8 +248,8 @@ public:
     // How many chunks may be on their way at once.
     static constexpr std::uint32_t kWindow = 32;
     NetSaveSender(std::uint32_t size) : size_(size) {}
-    // A status from the receiver: true when it is news (the first one, or
-    // another offset, backwards too when the receiver started again).
+    // A status from the receiver: true when it is news (the first one, more
+    // than it ever had, or once a start from the beginning).
     bool status(std::uint32_t offset);
     // When no status came for a while: send again from what it has.
     void resend() { sent_ = acked_; }
@@ -262,6 +262,8 @@ public:
 private:
     std::uint32_t size_;
     std::uint32_t acked_ = 0;
+    std::uint32_t furthest_ = 0;  // the highest status since the start, or since the one restart
+    bool restarted_ = false;
     std::uint32_t sent_ = 0;
     bool heard_ = false;
 };
@@ -275,6 +277,25 @@ private:
 // How long a console may go with no progress before it's given up on: as
 // long as the netplay setup's own wait.
 constexpr std::uint32_t kNetSaveStallSeconds = 30;
+// The whole transfer, whatever arrives: a console that keeps the others
+// waiting with messages that lead nowhere ends it too. The largest save at 27
+// KB a second takes this long. A guest gives the host a minute more.
+constexpr std::uint32_t kNetSaveLimitSeconds = 600;
+// Seconds since the start, on a tick counter that starts over about every 70.
+class NetSaveClock {
+public:
+    explicit NetSaveClock(std::uint32_t now) : last_(now) {}
+    // Called often: at least once while the counter goes round.
+    std::uint32_t seconds(std::uint32_t now, std::uint32_t ticks_per_sec) {
+        ticks_ += static_cast<std::uint32_t>(now - last_);
+        last_ = now;
+        return static_cast<std::uint32_t>(ticks_ / ticks_per_sec);
+    }
+
+private:
+    std::uint32_t last_;
+    std::uint64_t ticks_ = 0;
+};
 // Up to three playing guests and two watchers.
 constexpr unsigned kNetSaveMaxPeers = 5;
 
@@ -319,6 +340,7 @@ private:
         return static_cast<std::uint32_t>(now - then) >= ticks;
     }
 
+    NetSaveClock clock_;
     Peer peers_[kNetSaveMaxPeers];
     unsigned count_;
     unsigned guests_;
@@ -361,6 +383,7 @@ private:
     }
 
     NetSaveReceiver receiver_;
+    NetSaveClock clock_;
     std::uint32_t tps_;
     std::uint32_t progress_at_;  // the offer, or the last chunk that was news
     std::uint32_t host_at_;      // the host's last transfer message
