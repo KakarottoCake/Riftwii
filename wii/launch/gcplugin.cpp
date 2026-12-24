@@ -1078,8 +1078,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
             NetServer resolved;
             std::string resolve_error;
             if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
-                logf("GameCube: LAN play could not find host \"%s\" (%s).\n", join_target.host.c_str(),
-                     resolve_error.c_str());
+                logf("GameCube: LAN play could not find the host by its name (%s).\n", resolve_error.c_str());
                 NetStop();
                 net_started = false;
                 error = tr("Could not find \"{1}\". Check the host address and your internet connection.",

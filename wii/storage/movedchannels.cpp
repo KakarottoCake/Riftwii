@@ -95,12 +95,11 @@ bool key_for(std::uint32_t console_id, BackupKey& out, std::string& error) {
     char text[200];
     if (!have_own) {
         std::snprintf(text, sizeof text,
-                      "this Wii's key could not be read, and %s is not the key of the Wii that moved it (%08x)",
-                      kBootMiiKeys, static_cast<unsigned>(console_id));
+                      "this Wii's key could not be read, and %s is not the key of the Wii that moved it",
+                      kBootMiiKeys);
     } else {
         std::snprintf(text, sizeof text,
-                      "another Wii (console %08x) moved it to the card, and %s is not that Wii's key",
-                      static_cast<unsigned>(console_id), kBootMiiKeys);
+                      "another Wii moved it to the card, and %s is not that Wii's key", kBootMiiKeys);
     }
     error = text;
     return false;

@@ -133,7 +133,11 @@ void TestRoomCodes() {
     // Logs never show a code, nor a mistyped one.
     EXPECT_EQ(riftwii::gc_lan_target_for_log("kart-42qx"), std::string("a room code"));
     EXPECT_EQ(riftwii::gc_lan_target_for_log("KART-42Q!"), std::string("an entry that isn't a room code or an address"));
-    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.1.42:53780"));
+    // Nor enough of an address to reach the host.
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.x.x:53780"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("203.0.113.7"), std::string("203.0.x.x"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("friend.example.net:5000"), std::string("a host name"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("203.0.113.777"), std::string("an entry that isn't a room code or an address"));
 }
 
 int main() {

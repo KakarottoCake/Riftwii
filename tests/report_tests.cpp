@@ -3,6 +3,7 @@
 // Problem reports: the bundle, its size cap, and what is read from the
 // boot log, the choices file and paste.rs's answer.
 #include "riftwii/problemreport.hpp"
+#include "riftwii/reportprivacy.hpp"
 
 #include <iostream>
 #include <string>
@@ -20,6 +21,123 @@ static std::string numbered_lines(int count, const char* tag) {
     std::string text;
     for (int i = 0; i < count; ++i) text += std::string(tag) + " line " + std::to_string(i) + "\n";
     return text;
+}
+
+static std::string hidden(const std::string& text, std::uint32_t console_id = 0) {
+    std::vector<std::string> names;
+    collect_private_hosts(text, names);
+    return hide_private_text(text, names, console_id);
+}
+
+// What names a person, a console or a network, one kind at a time. All
+// values are made up.
+static void TestPrivateText() {
+    // IPv4 addresses, wherever they stand.
+    EXPECT_EQ(hidden("Network: up, this Wii is 192.168.1.20\n"), "Network: up, this Wii is 192.168.x.x\n");
+    EXPECT_EQ(hidden("203.0.113.77"), "203.0.x.x");
+    EXPECT_EQ(hidden("at 10.0.0.5:1137, 10.0.0.255."), "at 10.0.x.x:1137, 10.0.x.x.");
+    EXPECT_EQ(hidden("http://192.168.1.20/x"), "http://192.168.x.x/x");
+    EXPECT_EQ(hidden("192.168.1.20.192.168.1.21"), "192.168.x.x.192.168.x.x");
+    EXPECT_EQ(hidden("invalid peer address 192.168.1.999"), "invalid peer address 192.168.x.x");
+    // Netmasks, no address and this console; versions and other numbers.
+    for (const char* same : {"255.255.255.0", "255.255.255.255", "0.0.0.0", "127.0.0.1", "192.168.x.x", "v1.2.3.4", "1.2.3",
+                             "1.2.", "1.2.3.4567", "1234.1.2.3", "[   12.345] 4.3", "Network: up, this Wii is unknown", ""})
+        EXPECT_EQ(hidden(same), std::string(same));
+
+    // MAC and Bluetooth addresses keep their last byte.
+    EXPECT_EQ(hidden("saved for controller aa:bb:cc:dd:ee:5f."), "saved for controller xx:xx:xx:xx:xx:5f.");
+    EXPECT_EQ(hidden("(MAC 00:09:BF:AB:CD:EF, IP 192.168.77.55, broadcast 192.168.77.255)"),
+              "(MAC xx:xx:xx:xx:xx:EF, IP 192.168.x.x, broadcast 192.168.x.x)");
+    EXPECT_EQ(hidden("aa:bb:cc:dd:ee:5f:1234"), "xx:xx:xx:xx:xx:5f:1234");
+    EXPECT_EQ(hidden("MAC:00-09-bf-ab-cd-ef"), "MAC:xx-xx-xx-xx-xx-ef");
+    EXPECT_EQ(hidden("MAC:00:09:bf:ab:cd:ef"), "MAC:xx:xx:xx:xx:xx:ef");
+    for (const char* same : {"aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee:ff:00", "aa:bb:cc:dd:ee:fff", "2026-12-24 18:35:01",
+                             "xx:xx:xx:xx:xx:5f", "aa:bb:cc-dd:ee:ff"})
+        EXPECT_EQ(hidden(same), std::string(same));
+
+    // A share's user and PC; the share and the path stay.
+    EXPECT_EQ(hidden("scanning smb://first.last@192.168.77.9/Games."), "scanning smb://(user)@192.168.x.x/Games.");
+    EXPECT_EQ(hidden("smb://first%20last:pw@DESKTOP-SYNTH/Games/a b.iso"), "smb://(user)@(host)/Games/a b.iso");
+    EXPECT_EQ(hidden("nfs://synthpc and SMB://nas.lan"), "nfs://(host) and SMB://(host)");
+    EXPECT_EQ(hidden("https://me:pw@files.example/x"), "https://(user)@files.example/x");
+    EXPECT_EQ(hidden("https://dpaste.com/api/v2/ mail@example.org"), "https://dpaste.com/api/v2/ mail@example.org");
+    EXPECT_EQ(hidden("smb://"), "smb://");
+
+    // LAN play's host, in a choices file and in the launch log's lines.
+    EXPECT_EQ(hidden("*riftwii*\tgclanhost\t203.0.113.77:5000\r\n"), "*riftwii*\tgclanhost\t203.0.x.x:5000\r\n");
+    EXPECT_EQ(hidden("*riftwii*\tgclanhost\tK7QM-42QX\n"), "*riftwii*\tgclanhost\ta room code\n");
+    EXPECT_EQ(hidden("*riftwii*\tgclanhost\tsynth.example.net"), "*riftwii*\tgclanhost\ta host name");
+    EXPECT_EQ(hidden("GameCube: LAN play set to join over the internet (host synth.example.net:5000)"),
+              "GameCube: LAN play set to join over the internet (host a host name)");
+    EXPECT_EQ(hidden("GameCube: LAN play set to join over the internet (host a room code)"),
+              "GameCube: LAN play set to join over the internet (host a room code)");
+    EXPECT_EQ(hidden("GameCube: LAN play set to join over the internet (host 203.0.x.x:5000)"),
+              "GameCube: LAN play set to join over the internet (host 203.0.x.x:5000)");
+    EXPECT_EQ(hidden("GameCube: LAN play join target (synth!.example) is invalid (x)."),
+              "GameCube: LAN play join target (an entry that isn't a room code or an address) is invalid (x).");
+    // The same name on a line that doesn't say what it is. One without a
+    // dot may be a common word, so only lines about the network lose it.
+    EXPECT_EQ(hidden("GameCube: LAN play could not find host \"Synth.example.net\" (no)\nDNS: did not answer about synth.example.net; x"),
+              "GameCube: LAN play could not find host \"a host name\" (no)\nDNS: did not answer about (host); x");
+    EXPECT_EQ(hidden("smb://games/a\nDNS: asking for games\nsd:/games/x.iso"), "smb://(host)/a\nDNS: asking for (host)\nsd:/games/x.iso");
+
+    // Room codes, and what only looks a little like one.
+    EXPECT_EQ(hidden("Test build only, room code: K7QM-42QX."), "Test build only, room code: (room code).");
+    EXPECT_EQ(hidden("room code: KRQM-WXQX"), "room code: (room code)");
+    for (const char* same : {"GAME-CUBE", "K7QM-42QX-AB23", "K1QM-42QX", "k7qm-42qx", "2222-3333", "K7QM-42Q", "XK7QM-42QX"})
+        EXPECT_EQ(hidden(same), std::string(same));
+
+    // Console IDs: this one's anywhere, another's where older logs had it.
+    EXPECT_EQ(hidden("asked for /t/04ABCDEF.bin, 04abcdef", 0x04ABCDEFu), "asked for /t/(console ID).bin, (console ID)");
+    EXPECT_EQ(hidden("0x04ABCDEF 04ABCDEF0", 0x04ABCDEFu), "0x04ABCDEF 04ABCDEF0");
+    EXPECT_EQ(hidden("another Wii (console 1234abcd) moved it to the card"), "another Wii (console (console ID)) moved it to the card");
+    EXPECT_EQ(hidden("not the key of the Wii that moved it (1234abcd)"), "not the key of the Wii that moved it ((console ID))");
+    EXPECT_EQ(hidden("PC 80001234 00000000"), "PC 80001234 00000000");
+
+    // Cut at every length: never past the text, and twice is the same as once.
+    const std::string all = "smb://u:p@PC-1/s aa:bb:cc:dd:ee:ff K7QM-42QX 192.168.1.20 *riftwii*\tgclanhost\tpc.example";
+    for (std::size_t n = 0; n <= all.size(); ++n) {
+        const std::string once = hidden(all.substr(0, n));
+        EXPECT_EQ(hidden(once), once);
+    }
+}
+
+// Each part goes through the same steps, whatever its file is called, and so
+// do the parts' names and the summary.
+static void TestReportLeavesOut() {
+    const std::string settings = "\xEF\xBB\xBFriitag_key = SYNTHKEY\nriitag_id = SYNTHID\nparental_pin = SYNTHPIN\ntheme = default\n";
+    const std::vector<ReportPart> parts = {
+        {"sd:/riftwii/settings.txt", settings},
+        {"sd:/RiftWii//settings.txt", settings},
+        {"mod.xml @ 192.168.1.20:1137", "", false},
+        {"sd:/riftwii/choices/GKYE01.txt", "*riftwii*\tgclan\tjoin\n*riftwii*\tgclanhost\tsynth.example.net:5000\n"},
+        {"sd:/riftwii/boot.log",
+         "[ 1.0] DNS: asking the saved DNS server 192.168.1.1 for synth.example.net\n"
+         "[ 1.1] Player 1 was saved for controller aa:bb:cc:dd:ee:5f.\n"
+         "[ 1.2] Network shares: scanning smb://first.last@SYNTHPC/Games.\n"
+         "[ 1.3] PC 80001234\n"},
+        {"sd:/riftwii/session-previous.log", "[ 1.0] Could not find \"synth.example.net\". asked for /04abcdef\n"},
+    };
+    const std::string r = assemble_report("Why: 203.0.113.77 ?key=SYNTHURL", parts, 20000, 0x04ABCDEFu);
+    for (const char* gone : {"SYNTHKEY", "SYNTHID", "SYNTHPIN", "SYNTHURL", "SYNTHPC", "synth.example", "first.last", "192.168.1.",
+                             "203.0.113", "aa:bb", "04abcdef"})
+        EXPECT_FALSE(has(r, gone));
+    for (const char* kept : {"theme = default", "mod.xml @ 192.168.x.x:1137 (not there)", "the saved DNS server 192.168.x.x for (host)",
+                             "xx:xx:xx:xx:xx:5f", "smb://(user)@(host)/Games.", "PC 80001234", "Why: 203.0.x.x", "gclan\tjoin"})
+        EXPECT_TRUE(has(r, kept));
+}
+
+// Only a pack's XML goes in by a choices file's word.
+static void TestPackFiles() {
+    for (const char* name : {"RetroRewind6.xml", "a/B.XML"}) EXPECT_TRUE(pack_xml_name(name));
+    for (const char* name : {"RiftWii/settings.txt", "riftwii/steamgriddb.txt", ".xml", "xml", "", "a.xml.txt"})
+        EXPECT_FALSE(pack_xml_name(name));
+    EXPECT_TRUE(pack_xml_text("\xEF\xBB\xBF<?xml version=\"1.0\"?>\n<!-- x --><wiidisc version=\"1\"><broken"));
+    EXPECT_TRUE(pack_xml_text("<<wiidisc>"));
+    EXPECT_TRUE(pack_xml_text(std::string("<\0w\0i\0i\0d\0i\0s\0c\0>\0", 18)));
+    EXPECT_FALSE(pack_xml_text("<Tag URL=\"http://tag.example/\" Key=\"SYNTHTAGKEY\" />"));
+    EXPECT_FALSE(pack_xml_text("<wiidis"));
+    EXPECT_FALSE(pack_xml_text(""));
 }
 
 int main() {
@@ -54,8 +172,19 @@ int main() {
               std::string("language = auto\nriitag_key = (hidden)\r\nonline = on\n"));
     EXPECT_EQ(hide_settings_secrets("riitag_key=x"), std::string("riitag_key= (hidden)"));
     EXPECT_EQ(hide_settings_secrets("riitag_id = 1202176528943681576\n"), std::string("riitag_id = (hidden)\n"));
-    // Only the key itself: a longer name that starts the same is not a secret.
-    EXPECT_EQ(hide_settings_secrets("riitag_keys = on"), std::string("riitag_keys = on"));
+    // Spelled another way, or after a byte order mark: RiftWii does not
+    // read such a line, but the secret is in it all the same.
+    for (const char* key : {"\xEF\xBB\xBFriitag_key", "??riitag_key", "RiiTag_Key", "riitag-key", "riitag key", "rii_tag_key",
+                            "ritag_key", "riitag_keys", "\triitag_id", "Parental_PIN", "PIN", "password", "api_key"}) {
+        EXPECT_EQ(hide_settings_secrets("a = b\n" + std::string(key) + " = SYNTH1\nc = d"),
+                  "a = b\n" + std::string(key) + " = (hidden)\nc = d");
+    }
+    // Saved as UTF-16: a NUL after each letter.
+    EXPECT_FALSE(has(hide_settings_secrets(std::string("p\0i\0n\0=\0S\0Y\0N\0T\0H\0", 18)), "S"));
+    // Not a secret setting's line: unchanged.
+    for (const char* line : {"parental_exits = pin", "RiiTag: https://tag.example/wii?game=X", "[ 1.0] a riitag line, x=1",
+                             "<param name=\"riitag\" value=\"1\"/>", "last_game_key = RMCP01", "=", "riitag_key", "", "\r\n\r\n"})
+        EXPECT_EQ(hide_settings_secrets(line), std::string(line));
     EXPECT_EQ(hide_settings_secrets("theme = default"), std::string("theme = default"));
     // The parental PIN's hash: four digits are quick to try against it.
     EXPECT_EQ(hide_settings_secrets("parental_pin = pbkdf2-sha256$10000$00ff$abcd\nparental_mode = lock\n"),
@@ -66,15 +195,6 @@ int main() {
     EXPECT_EQ(hide_url_keys("x?KEY=a&b=c"), std::string("x?KEY=(hidden)&b=c"));
     EXPECT_EQ(hide_url_keys("monkey=1 &keys=2 key=3"), std::string("monkey=1 &keys=2 key=3"));
     EXPECT_EQ(hide_url_keys("end?key="), std::string("end?key=(hidden)"));
-    // The Wii's network address, as an older version logged it in full.
-    EXPECT_EQ(hide_wii_address("a\nNetwork: up, this Wii is 192.168.1.20\nb"),
-              std::string("a\nNetwork: up, this Wii is 192.168.x.x\nb"));
-    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 10.0.0.5"), std::string("Network: up, this Wii is 10.0.x.x"));
-    // As this version logs it, or anything that is not an address: unchanged.
-    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 192.168.x.x\n"),
-              std::string("Network: up, this Wii is 192.168.x.x\n"));
-    EXPECT_EQ(hide_wii_address("Network: up, this Wii is unknown"), std::string("Network: up, this Wii is unknown"));
-    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 1.2."), std::string("Network: up, this Wii is 1.2."));
     {
         const std::vector<ReportPart> parts = {{"session-previous.log", "Network: up, this Wii is 192.168.1.20\n"}};
         const std::string r = assemble_report("summary", parts, 10000);
@@ -325,6 +445,10 @@ int main() {
         EXPECT_TRUE(has(r, "Disc: ?} title"));
         EXPECT_EQ(printable_utf8(r), r);
     }
+
+    TestPrivateText();
+    TestReportLeavesOut();
+    TestPackFiles();
 
     if (g_failures == 0) {
         std::cout << "ALL REPORT TESTS PASSED" << std::endl;

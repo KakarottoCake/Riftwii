@@ -466,6 +466,7 @@ reader helpers stay beside their source.
 | `cardlog` | The runtime's SD card log, as text |
 | `shotfile` | Screenshot file headers and conversion |
 | `problemreport` | A problem report's text |
+| `reportprivacy` | What a problem report leaves out: addresses, room codes, user, PC and host names, console IDs |
 | `gamefault` | A game's crash record, as text |
 | `gccrash` | A GameCube game's crash, from its loader's trace, as text |
 | `gccontrols` | A GameCube game's Wii Remote controls: the built-in map and `sd:/riftwii/gc/controls/` files that change it (built into the `gamecube` plugin only, not the DOL: `Makefile.wii`'s `EXCLUDES`) |

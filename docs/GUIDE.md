@@ -2434,6 +2434,15 @@ of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
 
+RiftWii leaves out what could name you, your Wii or your network: your
+RiiTag key and Discord ID, the parental PIN's hash, passwords, room codes,
+the user and PC names of network shares, the LAN play host you typed in
+and your console's ID. IP addresses keep only their first two numbers,
+and the addresses of network cards and controllers only their last part.
+File and folder names, the packs' XMLs and the names of shared folders
+stay as they are. The log files on the SD card are not changed, so send
+the report's link or `report.txt` rather than those.
+
 The last launch's card log also counts the game's requests for a pack's
 DLC that RiftWii answered (counts, not a list of songs). Those include
 the title's details, which RiftWii answers from memory without opening a
