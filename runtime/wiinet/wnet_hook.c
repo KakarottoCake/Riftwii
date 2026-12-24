@@ -1258,8 +1258,9 @@ static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_w
  * controllers with it. It comes at another point of the game's work on every
  * console (a load, a full frame). The consoles are only alike when that work
  * is done (wnet_at_rest). A retrace before that never happened: no work for
- * it, and the count goes back, so VIWaitForRetrace waits on. Nine seconds of
- * it is a game that never rests, or netplay ended. */
+ * it, and the count goes back, so VIWaitForRetrace waits on. After
+ * nine seconds of it one counts all the same (and makes an update, so the
+ * next nine seconds begin), or all of them once netplay has ended. */
 void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
     struct rt_wnet_state* st = (struct rt_wnet_state*)(uintptr_t)c->state;
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;

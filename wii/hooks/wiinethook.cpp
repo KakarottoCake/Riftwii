@@ -113,8 +113,9 @@ struct SetupPacket {
 // count toward an update, 8 for files that aren't on the disc, 9 for music
 // and movies a pack renamed (their places are compared in the setup check's
 // echo word, which nothing else uses there), 10 for what a guest's report says
-// about the delay (WNET_PKT_VOTE).
-constexpr std::uint8_t kSetupVersion = 10;
+// about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
+// loads and movies.
+constexpr std::uint8_t kSetupVersion = 11;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1480,6 +1481,26 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
+// The instructions the changes at the controllers' start and in the movie
+// player replace, as one number (FNV-1a). They are found before a pack's
+// memory patches go in and replaced after, so a patch in between shows.
+static std::uint32_t words_to_replace(const WiinetHook& hook) {
+    std::uint32_t sum = 2166136261u;
+    const auto add = [&sum](std::uint32_t address, std::size_t words) {
+        for (std::size_t i = 0; i < words; ++i)
+            sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
+    };
+    if (hook.start_wait == 0) return sum;
+    add(hook.start_wait, 1);
+    add(hook.start_wait + kRetraceWorkAddress, 2);
+    if (hook.movies.pace == 0) return sum;
+    add(hook.movies.pace, MoviePlayer::kPaceWords);
+    add(hook.movies.loop, MoviePlayer::kLoopWords);
+    for (const std::uint32_t yield : hook.movies.yields) add(yield, 1);
+    for (const MoviePlayer::Word& change : hook.movies.preview) add(change.address, 1);
+    return sum;
+}
+
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const WiinetIos& original,
@@ -1659,6 +1680,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
                                      : "Wii netplay: the game's movie player was not found (0x%08x), so movies can end "
                                        "at different times.\n",
                                  out.movies.pace);
+        out.replaced_words = words_to_replace(out);
     }
 
     out.code_bytes = align_up(h.size);
@@ -1928,6 +1950,11 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     const stash::LaunchBlob packed = blob();
     if (packed.size < sizeof(rt_wnet_header)) {
         why = stash::kNoLaunchBlob;
+        hook.active = false;
+        return false;
+    }
+    if (hook.start_wait != 0 && words_to_replace(hook) != hook.replaced_words) {
+        why = "a memory patch changed the game's controller start or its movie player, which RiftPlay changes too";
         hook.active = false;
         return false;
     }
