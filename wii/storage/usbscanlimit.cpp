@@ -14,6 +14,7 @@
 
 #include "log.hpp"
 #include "skin.hpp"
+#include "riftwii/usbdrive.hpp"
 #include "riftwii/usbscan.hpp"
 
 extern "C" {
@@ -38,6 +39,8 @@ s32 g_command_device = -1;
 bool g_command_known = false;
 u8 g_command = 0xff;
 u8 g_lun = 0;
+std::atomic<std::uint32_t> g_expected_sector_bytes{0};
+std::atomic<bool> g_size_change_logged{false};
 
 std::uint64_t clock_now_us() { return ticks_to_microsecs(gettime()); }
 bool limited() { return g_owner.load(std::memory_order_acquire) == LWP_GetSelf(); }
@@ -167,6 +170,11 @@ UsbScanLimit::~UsbScanLimit() {
     UnlockUsbScan();
 }
 
+void UsbExpectSectorBytes(std::uint32_t bytes) {
+    g_expected_sector_bytes = bytes;
+    g_size_change_logged = false;
+}
+
 bool UsbScanLimit::expired() const { return clock_now_us() >= g_deadline; }
 bool UsbScanExpired() { return limited() && clock_now_us() >= g_deadline; }
 bool UsbScanExhausted() { return limited() && g_pool && g_pool->exhausted(); }
@@ -191,6 +199,14 @@ bool UsbScanPending(std::int32_t device) {
 extern "C" s32 __wrap_USB_WriteBlkMsgAsync(s32 fd, u8 endpoint, u16 length, void* data,
                                           usbcallback callback, void* context) {
     using namespace riftwii::wii;
+    const bool to_device = (endpoint & 0x80) == 0;
+    if (to_device && riftwii::usb_transfer_size_changed(static_cast<const u8*>(data), length, g_expected_sector_bytes)) {
+        if (!g_size_change_logged.exchange(true)) {
+            logf("USB: device %08x now gives another sector size than when it was mounted; it is not used until the next scan.\n",
+                 static_cast<unsigned>(fd));
+        }
+        return riftwii::UsbScanTransfer::kInvalid;
+    }
     if (!limited()) return __real_USB_WriteBlkMsgAsync(fd, endpoint, length, data, callback, context);
     riftwii::UsbScanRequest request;
     request.device = fd;

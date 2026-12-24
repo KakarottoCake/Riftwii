@@ -225,3 +225,9 @@ The same drive goes on as before. Another drive is refused for reads and
 writes until the next scan, which `session.log` says once. The check runs
 too when libfat mounts a partition of the drive, since that can open a drive
 as well. It costs one 4 KiB buffer in MEM2, kept for the session.
+
+libogc also asks a drive for its sector size again after a minute without
+reads, inside its own read and write calls. `usbscanlimit.cpp` sees every
+command on its way out. One that asks for a different number of bytes than
+the mounted sector size makes of it is not sent, so a drive that changes its
+answer fails its reads instead of getting past the end of a buffer.

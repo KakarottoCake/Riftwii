@@ -723,6 +723,7 @@ bool ensure_usb(std::string& error) {
         g_libfat_mounted = false;
     }
     g_mounted_usb.forget();
+    UsbExpectSectorBytes(0);
     if (g_usb_started) {
         __io_usbstorage.shutdown();
         g_usb_started = false;
@@ -847,7 +848,9 @@ bool ensure_usb(std::string& error) {
     // Ready: the rest is ordinary reads with libogc's own per-request limits.
     ready_limit.reset();
     g_usb_read_failure = UsbReadFailure::Unspecified;
-    // From here on, a drive opened again must be this one.
+    // From here on, a transfer whose size does not fit these sectors is
+    // refused, and a drive opened again must be this one.
+    UsbExpectSectorBytes(g_menu_usb_io.sector_bytes());
     const bool remembered = g_mounted_usb.remember(g_menu_usb_io);
     if (!remembered) logf("USB: the drive's first sector could not be read; the drive is not opened again if it goes away\n");
     // Skip libfat for a known WBFS drive, whose failed FAT mount can take

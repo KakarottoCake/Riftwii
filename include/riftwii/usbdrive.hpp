@@ -69,4 +69,10 @@ private:
     bool refused_ = false;
 };
 
+// A USB mass-storage command block (31 bytes) that reads or writes sectors,
+// and whose data is not `sector_bytes` for each one. libogc asks a drive for
+// its sector size again after a minute's rest and uses the new answer, while
+// the buffers are still sized by the first. False for any other request.
+bool usb_transfer_size_changed(const std::uint8_t* command, std::size_t length, std::uint32_t sector_bytes);
+
 }  // namespace riftwii

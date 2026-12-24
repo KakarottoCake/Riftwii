@@ -183,6 +183,25 @@ void TestOwnWriteToSectorZero() {
     EXPECT(reopened == Reopened::Same);
 }
 
+void TestTransferSize() {
+    std::array<std::uint8_t, 31> command{};
+    std::memcpy(command.data(), "USBC", 4);
+    command[8] = 0x00;
+    command[9] = 0x02;  // 512 bytes
+    command[15] = 0x28;
+    command[23] = 1;
+    EXPECT(!usb_transfer_size_changed(command.data(), command.size(), 512));
+    EXPECT(usb_transfer_size_changed(command.data(), command.size(), 2048));
+    EXPECT(!usb_transfer_size_changed(command.data(), command.size(), 0));
+    command[9] = 0x10;  // 4096 bytes for one sector
+    EXPECT(usb_transfer_size_changed(command.data(), command.size(), 512));
+    command[15] = 0x2A;
+    EXPECT(usb_transfer_size_changed(command.data(), command.size(), 512));
+    command[15] = 0x25;  // the capacity question has a fixed answer size
+    EXPECT(!usb_transfer_size_changed(command.data(), command.size(), 512));
+    EXPECT(!usb_transfer_size_changed(command.data(), 30, 512));
+    EXPECT(!usb_transfer_size_changed(nullptr, 31, 512));
+}
 }  // namespace
 
 int main() {
@@ -192,6 +211,7 @@ int main() {
     TestMountOpensAnotherDrive();
     TestSectorZeroUnreadableAfterReopen();
     TestOwnWriteToSectorZero();
+    TestTransferSize();
     if (failures == 0) std::cout << "usbdrive: all tests passed\n";
     return failures == 0 ? 0 : 1;
 }

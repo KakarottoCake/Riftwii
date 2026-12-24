@@ -83,4 +83,18 @@ bool MountedUsbDrive::same_drive_inserted(UsbDriveIo& io) {
     return !known_ || compare(io) == Reopened::Same;
 }
 
+bool usb_transfer_size_changed(const std::uint8_t* command, std::size_t length, std::uint32_t sector_bytes) {
+    constexpr std::size_t kCommandBlockBytes = 31;
+    constexpr std::uint8_t kRead10 = 0x28, kWrite10 = 0x2A;
+    if (sector_bytes == 0 || !command || length != kCommandBlockBytes) return false;
+    if (std::memcmp(command, "USBC", 4) != 0) return false;
+    const std::uint8_t* const scsi = command + 15;
+    if (scsi[0] != kRead10 && scsi[0] != kWrite10) return false;
+    const std::uint32_t data_bytes = command[8] | (static_cast<std::uint32_t>(command[9]) << 8) |
+                                     (static_cast<std::uint32_t>(command[10]) << 16) |
+                                     (static_cast<std::uint32_t>(command[11]) << 24);
+    const std::uint32_t sectors = (static_cast<std::uint32_t>(scsi[7]) << 8) | scsi[8];
+    return data_bytes != static_cast<std::uint64_t>(sectors) * sector_bytes;
+}
+
 }  // namespace riftwii
