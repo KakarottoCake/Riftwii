@@ -217,6 +217,7 @@ bool Exchange(const HttpUrl& url, MemoryGet& get, Headers& headers, std::string&
         get.user_agent && *get.user_agent ? http_get_request(url, get.user_agent) : http_get_request(url);
     const bool sent = url.tls ? tls.send(request.data(), request.size()) : socket.send(request.data(), request.size());
     if (!sent) {
+        if (ticks_to_millisecs(diff_ticks(started, gettime())) >= budget_ms) return too_slow();
         error = "cannot send the request to " + url.host;
         return false;
     }
@@ -318,6 +319,7 @@ bool StreamExchange(const HttpUrl& url, StreamGet& get, Headers& headers, std::s
         get.user_agent && *get.user_agent ? http_get_request(url, get.user_agent) : http_get_request(url);
     const bool sent = url.tls ? tls.send(request.data(), request.size()) : socket.send(request.data(), request.size());
     if (!sent) {
+        if (ticks_to_millisecs(diff_ticks(started, gettime())) >= budget_ms) return too_slow();
         error = "cannot send the request to " + url.host;
         return false;
     }
