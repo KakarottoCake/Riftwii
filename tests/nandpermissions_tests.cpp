@@ -568,16 +568,19 @@ int main() {
     fail_restore = true;
     close_nand_permissions("failed final close");
     check(nand_permission_note_valid(*saved));
-    CloseAllNandPermissions("handoff still blocked");
+    check(!CloseAllNandPermissions("handoff still blocked"));
     check(nand_permission_note_valid(*saved) && current == 0x428BE001u);
     fail_restore = false;
-    CloseAllNandPermissions("handoff retry");
+    check(CloseAllNandPermissions("handoff retry"));
     check(current == kBefore && saved->magic == 0);
     check(g_last_log.find("failed final close:") == 0);
+
+    check(CloseAllNandPermissions("nothing open"));
 
     check(open_nand_permissions("unreachable final close"));
     stuck_protection = true;
     close_nand_permissions("unreachable final close");
+    check(!CloseAllNandPermissions("handoff still unreachable"));
     stuck_protection = false;
     CloseAllNandPermissions("handoff retry");
     check(current == kBefore && saved->magic == 0 && protection == 1);
@@ -595,12 +598,12 @@ int main() {
     fail_restore = false;
     hardware = false;
     const unsigned writes_before_handoff = writes;
-    CloseAllNandPermissions("no hardware access");
+    check(CloseAllNandPermissions("no hardware access"));
     check(writes == writes_before_handoff && nand_permission_note_valid(*saved));
     hardware = true;
     ++revision;
     current = 0x1234E001u;
-    CloseAllNandPermissions("new revision");
+    check(CloseAllNandPermissions("new revision"));
     check(writes == writes_before_handoff && saved->magic == 0 && current == 0x1234E001u);
     current = kBefore;
     // Repopulate the cache invalidated at handoff for the cache tests below.

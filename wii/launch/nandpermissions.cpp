@@ -511,12 +511,16 @@ void close_nand_permissions(const char* who) {
     ClosePermissions(who, messages);
 }
 
-void CloseAllNandPermissions(const char* who) {
+bool CloseAllNandPermissions(const char* who) {
     PermissionLog messages;
     Locked lock;
-    if (!lock.acquired) return;
+    if (!lock.acquired) return true;  // before the lock is made nothing has been opened
     ClosePermissions(who, messages, true);
     g_check = {};
+    // A close that did not take keeps the note. One from before this start,
+    // or one that can't be looked at without hardware access, says nothing
+    // about this IOS.
+    return !g_note_is_new || !nand_permission_note_valid(*note()) || read32(0x0D800064) != 0xFFFFFFFF;
 }
 
 }  // namespace riftwii::wii

@@ -10905,6 +10905,11 @@ T.update({
         "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。",
         "Inicie como no Menu Wii, sem trapaças nem outros recursos do RiftWii.",
         "Avvia come dal menu Wii, senza trucchi né altre funzioni di RiftWii."),
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.": (
+        "No se pudo volver a activar la protección de archivos de la Wii, así que el juego no se inició. Apaga y enciende la Wii e inténtalo de nuevo.",
+        "Wiiのファイル保護を元に戻せなかったため、ゲームを起動しませんでした。Wiiの電源を入れ直してから、もう一度試してください。",
+        "Não foi possível reativar a proteção de arquivos do Wii, por isso o jogo não foi iniciado. Desligue e ligue o Wii e tente de novo.",
+        "Non è stato possibile riattivare la protezione dei file della Wii, quindi il gioco non è stato avviato. Spegni e riaccendi la Wii, poi riprova."),
     "This game can't be played online.": (
         "Este juego no se puede jugar en línea.",
         "このゲームはオンラインで遊べません。",
@@ -11721,6 +11726,8 @@ KO.update({
         "게임이 멈추거나 화면이 검게 나오면 필요 없는 기능을 끄고 다시 해 보세요.",
     "Start like the Wii Menu to skip cheats and other RiftWii features.":
         "Wii 메뉴처럼 치트와 다른 RiftWii 기능 없이 시작해요.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "Wii의 파일 보호를 다시 켤 수 없어 게임을 시작하지 않았어요. Wii를 껐다 켠 뒤 다시 시도해 보세요.",
     "This game can't be played online.":
         "이 게임은 온라인으로 플레이할 수 없어요.",
     "Turn off the mod pack to choose your own online server.":
@@ -12147,6 +12154,8 @@ FR.update({
         "Si le jeu plante ou reste sur un écran noir, coupez les options inutiles et réessayez.",
     "Start like the Wii Menu to skip cheats and other RiftWii features.":
         "Lancez le jeu comme depuis le menu Wii, sans codes de triche ni autres fonctions de RiftWii.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "La protection des fichiers de la Wii n'a pas pu être réactivée, le jeu n'a donc pas été lancé. Éteignez puis rallumez la Wii et réessayez.",
     "This game can't be played online.":
         "Ce jeu ne se joue pas en ligne.",
     "Turn off the mod pack to choose your own online server.":

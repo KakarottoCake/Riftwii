@@ -4256,8 +4256,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             card = sdio::Card{};
         }
     }
-    // Never left open for the game (it may keep this IOS).
-    CloseAllNandPermissions("Launch");
+    // Never left open for the game (it may keep this IOS): tried twice, and
+    // the game is not started with it open.
+    if (!CloseAllNandPermissions("Launch") && !CloseAllNandPermissions("Launch, again")) {
+        error = "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.";
+        return false;
+    }
     logf("Handing over\n");
 
     // Low-memory globals the SDK expects from the System Menu (wiibrew
