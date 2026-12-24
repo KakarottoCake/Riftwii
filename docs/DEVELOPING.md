@@ -144,7 +144,7 @@ Two scripts on the card drive a run without hands on a controller:
   launches automatically, also with `online = off` on the card. `room host code` also asks the live meeting
   server for a room code and, in a test build only, writes it to `autorun.log`
   (`Test build only, room code: ...`) for the other side's `room join
-  <code>`. The test room skips router setup; the game
+  <code>`. The test room skips router setup, but the game
   launch still uses the normal network settings. For three or four Wiis,
   start the extra guests with the same host address and a different local
   port each. The Wii test host waits six seconds after the last room size
@@ -242,8 +242,8 @@ Two scripts on the card drive a run without hands on a controller:
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
   GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
   Broadband Adapter so a game sees one, and bridges Ethernet frames over
-  UDP port 53780 when Wi-Fi is up—falling back to stage 2 drop-only mode
-  if network setup fails; use `tools/gcnet_peer.py` on a PC on the same LAN,
+  UDP port 53780 when Wi-Fi is up, falling back to stage 2 drop-only mode
+  if network setup fails. Use `tools/gcnet_peer.py` on a PC on the same LAN,
   optionally with `--echo-arp`, to inspect frames and test ARP replies) and
   `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
@@ -345,7 +345,7 @@ It is on when the menu saw a Wii U Pro Controller: a pairing alone is not
 enough, because the log takes 43 KB of the game's MEM2 and the blob 10 KB of
 MEM1 (Newer Super Mario Bros. Wii from an RVZ ran out of MEM2 with them).
 `wpad_log = on` in `settings.txt` keeps it for every launch but code builds
-(Dolphin tests; a code build needs `pro_controller = every`, below),
+(Dolphin tests, while a code build needs `pro_controller = every`, below),
 `wpad_log = off` never. Not in games that clear MEM1's top. A code build
 (Super Smash Bros. REX, Project+, the Project M mods) has no room for the
 log: it gets the Pro Controller translator alone (`riftwii_wlog_translate`,
@@ -358,8 +358,8 @@ except where the log ends before the plan (a virtual SD card on the SD card,
 or the game-time runtime reading the SD card): it then says only that the
 translator was wanted, and the rest is on screen. A code in the run before
 the game that changes its memory, or moves the MEM2 arena's end over it,
-takes its hook back out (as the adapter's check does for its own code);
-codes that change it later, while the game runs, aren't seen.
+takes its hook back out (as the adapter's check does for its own code).
+Codes that change it later, while the game runs, aren't seen.
 
 Test builds (`make -f Makefile.wii WII_DEFINES=-DRIFTWII_TEST_LIMITS`) can
 also run a game short of memory, to find out whether a crash is one:

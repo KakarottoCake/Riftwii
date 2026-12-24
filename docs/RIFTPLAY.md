@@ -109,5 +109,5 @@ RiftWFC or another server. For Smash use Brawl Online or Melee Unlocked.
   direct connection. The host's room then shows **Set up internet play**, with
   the port to forward.
 
-For how it works inside, see [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md),
-[NETPLAY.md](NETPLAY.md) (GameCube) and [WIINETPLAY.md](WIINETPLAY.md) (Wii).
+For how it works inside, see [NETPLAY.md](NETPLAY.md) (the design rules and
+GameCube games) and [WIINETPLAY.md](WIINETPLAY.md) (Wii games).

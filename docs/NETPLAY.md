@@ -1,16 +1,20 @@
 # GameCube controller sync
 
-**December 15, 2026 — experimental.** Mario Party 4 matched on four Dolphins
+This page covers RiftPlay for GameCube games. The menu calls the feature
+RiftPlay, and the code and these pages call it netplay.
+[RIFTPLAY.md](RIFTPLAY.md) lists the games that work.
+
+In the first tests, on December 15, 2026, Mario Party 4 matched on four Dolphins
 through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
 through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
 537303496). On December 18, Mario Party 6 between a real Wii and Dolphin
-stayed in step from start to end over Wi-Fi (see `slack` below); two real
+stayed in step from start to end over Wi-Fi (see `slack` below). Two real
 Wiis together, four consoles on real hardware and internet connections
 remain untested. Games
 without a recognized update loop can now try the standard GameCube
-controller routines; the paired tests below list how far each got.
+controller routines. The paired tests below list how far each got.
 Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
 mismatch report. A race with players driving is not checked at a held
 update yet (see "Comparing two consoles at one update").
@@ -30,7 +34,7 @@ copies no replay tool's or emulator's source.
 
 ### From replaying recorded inputs on a real console
 
-1. **Advance on the game's own reads, never on a timer.** A replay device
+1. **Advance on the game's own reads instead of a timer.** A replay device
    moves to the next input when the game reads the controller, not on a
    clock. That is why it survives slowdowns and skipped frames. Our gates
    are at the game's controller read or video wait. An "update" is one
@@ -55,14 +59,14 @@ copies no replay tool's or emulator's source.
    shared, make it a fixed function of the update count, or agree on it
    over the network, even if that is a little slower.
 
-4. **Record where it goes wrong, not only that it did.** Replay tools log
+4. **Record where it goes wrong.** Replay tools log
    how many times the game polls the controller each frame, which points
    at the exact frame a replay went wrong. Our read records do this for
    disc reads. When a new split appears, add a record for the event you
    suspect (controller polls, sound interrupts, retrace waits per update)
    rather than guessing.
 
-5. **One console is predictable; two are not.** On one console the
+5. **One console is predictable, but two are not.** On one console the
    processor, video and sound share one clock, so a replay only fights the
    disc. Two consoles have two clocks that drift, so their sound and video
    interrupts fall at different points between updates. Never assume a
@@ -90,37 +94,37 @@ copies no replay tool's or emulator's source.
    option: the host plays with no added delay and the guests carry it, for
    one-against-many play or uneven connections.
 
-10. **No rollback.** An emulator can rewind to a snapshot and replay; a
+10. **No rollback.** An emulator can rewind to a snapshot and replay, but a
     real console can't. Our answer to lag is a small fixed delay and
-    pausing cleanly, never guessing inputs.
+    pausing. RiftWii doesn't guess inputs.
 
 11. **What makes emulator netplay easy is what we lack.** In Dolphin the
     disc, sound, video and processor run on one emulated clock, so only
-    inputs need sharing. On real consoles each runs on real time; rules 2
+    inputs need sharing. On real consoles each runs on real time, and rules 2
     to 5 are how we make up for it.
 
 ## Playing from the menu
 
-Open a game's page and choose **Netplay** (between Play and Mods). One
-console picks **Host a room**; the others pick **Join a room** and either
+Open a game's page and choose **RiftPlay** (between Play and Mods). One
+console picks **Host a room**, and the others pick **Join a room** and either
 choose the room under "Rooms on your home network" or type the host's
 address (the host's room shows it). **Watch** joins with every controller
 off. The room lists each player, their controller and ping, and checks
 that everyone has the same game, revision and mods. The host sets
-Button delay (Short, Normal, Long: `slack` 2, 4 or 8 for GameCube; Wii
+Button delay (Short, Normal, Long: `slack` 2, 4 or 8 for GameCube, while Wii
 games keep their tuned 9-frame minimum on Short and Normal and add 4
 frames on Long), how many controllers
 each console brings and whether watchers may join, then presses **Start
 game**. Every console writes the `netplay.txt` below at the same moment,
 shows which controller to use for three seconds and starts the game.
 
-Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one, unless the game's Saves is *SD, fresh start*), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`; their own saves aren't touched. After the game, a guest is asked once whether to keep that copy as the game's SD save or delete it. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack. Every console's Wii game also gets the host's language and TV shape; a console that can't be given them stops the launch ([WIINETPLAY.md](WIINETPLAY.md#7-settings-the-hosts-language-and-tv-shape)).
+Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one, unless the game's Saves is *SD, fresh start*), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`, and their own saves aren't touched. After the game, a guest is asked once whether to keep that copy as the game's SD save or delete it. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack. Every console's Wii game also gets the host's language and TV shape. A console that can't be given them stops the launch ([WIINETPLAY.md](WIINETPLAY.md#7-settings-the-hosts-language-and-tv-shape)).
 
 ## Room codes
 
 A room asks the meeting server, `meet.riftwii.com` (UDP 53781), for a code
 and shows it, like `KART-42QX`. A friend in another home picks **Join a
-room**, then **Room code**, and types it; nobody forwards a port. The code
+room**, then **Room code**, and types it. Nobody forwards a port. The code
 only finds the way: the server tells each console the other's address, and
 both send to each other until their routers let the packets through. The
 room and the game then go straight between the consoles, protected as
@@ -129,7 +133,7 @@ below. The server never carries them. Codes are not listed anywhere.
 - All of it uses the room's own UDP socket, because a router opens the way
   for that port only. `RoomCode` in `plugins/netplay/session.cpp` runs the
   client GameCube LAN rooms use (`src/net/meet.cpp`) with mode 2 (netplay).
-  The server's messages are at most 256 bytes and start with `RWBA`; a
+  The server's messages are at most 256 bytes and start with `RWBA`, and a
   room's are always longer.
 - The server learns the game's ID and revision, a number made from the
   mods, and this console's address. It refuses a code for another game,
@@ -158,7 +162,7 @@ below. The server never carries them. Codes are not listed anywhere.
 ## Joining by address
 
 A friend outside the home network can also join by the host's public
-address; the host's router is asked to open the port (UPnP).
+address, and the host's router is asked to open the port (UPnP).
 
 When the router doesn't open it (UPnP off, as on many Xfinity gateways),
 the address card shows **Set up internet play**: in a room with a code only
@@ -169,8 +173,8 @@ turned on) and **I've forwarded it** (for routers that never answer). After
 the second, the card shows the public address marked "If the port is
 forwarded". When the router didn't give that address, the room looks it up
 once: `https://api4.ipify.org/`, then `https://ipv4.icanhazip.com/` if the
-first fails. Those sites only learn the address the request comes from;
-the answer is kept only if it is one dotted public address
+first fails. Those sites only learn the address the request comes from,
+and the answer is kept only if it is one dotted public address
 (`public_ipv4`), and the log shows its first two numbers.
 
 A `netplay.txt` only steers a launch that came from a room. One left on
@@ -196,8 +200,8 @@ There is no unprotected fallback. Use the same build on every console.
 
 Each direction counts sends separately, including retries. The room,
 setup and game use separate ranges. A bad tag cannot move the count
-forward. A duplicate or an older packet is dropped like a lost packet;
-the sender repeats anything still needed. In play the count replaces
+forward. A duplicate or an older packet is dropped like a lost packet,
+and the sender repeats anything still needed. In play the count replaces
 the fixed first four bytes and the check adds 16 bytes. Room and setup
 messages keep their whole header and add 20 bytes instead.
 
@@ -241,7 +245,7 @@ most a third of it before sending (it sends every 1 + (D - L) / 3 updates,
 in whole updates, and each packet also repeats any samples not yet
 acknowledged) and keeps the other two thirds for Wi-Fi hiccups. More slack is
 smoother but the controls answer later. On a home network the default gives
-a delay of 5 frames (about 83 ms) and about 30 packets a second each way;
+a delay of 5 frames (about 83 ms) and about 30 packets a second each way.
 `slack 2` feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests
 take the host's value. (Earlier builds sent every D - L + 1 updates,
 about 12 packets a second: the batching used up the whole slack, so any hiccup
@@ -252,7 +256,7 @@ Replace the addresses and UDP ports with the other console's. List one
 `peer` per guest on the host (up to three). Guests list just the host.
 The host takes the first seats, then guests in arrival order, four players
 in all. Plug controllers into ports 1 through `seats` on each console.
-Other ports are off. Use `seats 0` to watch; the console still exchanges
+Other ports are off. Use `seats 0` to watch. The console still exchanges
 timing and read confirmations. For a remote guest the host asks its router
 to open the port using UPnP, then NAT-PMP if needed. A router can change the
 guest's source port: a `peer` line needs the port the host sees, which the
@@ -284,7 +288,7 @@ prove equal game state.
 
 Two Dolphins on separate cards, one controller each (spectators for Luigi's
 Mansion and The Wind Waker), the guest with up to 12 ms of extra disc delay,
-on the build of this branch. "In step" means the run's 150 seconds ended
+on that day's build. "In step" means the run's 150 seconds ended
 with equal fingerprints and no report.
 
 | Game | Exchange point | Result |
@@ -292,9 +296,9 @@ with equal fingerprints and no report.
 | Mario Party 7 | Video wait | In step through update 8,220 |
 | Soulcalibur II | Controller read | In step through 8,700 |
 | Luigi's Mansion | Controller read, spectator | In step through 4,980 |
-| The Wind Waker | Controller read, spectator | In step on three launches (4,020 to 5,100) after the field fix below; before it, one launch in two stopped at 60 |
-| Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix; one 150-second run stopped at 7,320 |
-| Mario Party 5 | Video wait | Past start-up on every launch after the field fix; stopped at 1,500, 2,100 or 4,200 on four of five runs |
+| The Wind Waker | Controller read, spectator | In step on three launches (4,020 to 5,100) after the field fix below. Before it, one launch in two stopped at 60 |
+| Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix. One 150-second run stopped at 7,320 |
+| Mario Party 5 | Video wait | Past start-up on every launch after the field fix, but stopped at 1,500, 2,100 or 4,200 on four of five runs |
 | Super Monkey Ball 2 | Controller read | Stops during the opening movie (240, 900 or 1,080) |
 
 **Soulcalibur II into a match (December 20).** Two Dolphins played VS
@@ -306,7 +310,7 @@ in the way:
   `movie.afs`. The player refills its buffer by how much each console has
   played, so the opening movie's fifth piece was 370,688 bytes on one
   console and 362,496 on the other. `.afs` reads are local for this game
-  (the per-game list in `gcnative.cpp`); the fights' data is in `root.olk`
+  (the per-game list in `gcnative.cpp`), and the fights' data is in `root.olk`
   and stays shared.
 - Its main loop keeps calling a function that draws `rand()` and refills
   its Mersenne Twister until a video retrace callback moves a byte flag:
@@ -314,11 +318,11 @@ in the way:
   the other. The two random states parted before the first fight (a
   different sound bank loaded on each). Even one call a pass parted them,
   as the loop doesn't run exactly once an update at start-up. The loader
-  finds the loop (`find_gc_random_stir`) and leaves the call out; the
+  finds the loop (`find_gc_random_stir`) and leaves the call out, so the
   random numbers move only when the game's logic draws them, from the
   seed the shared clock gave both consoles.
 - The same wait could hang. Netplay runs the retrace callbacks once an
-  update; when this update's ran during the frame, before the loop noted
+  update. When this update's ran during the frame, before the loop noted
   the flag, the loop waited for one that only the next update brings (the
   host stopped at character select, the guest timed out). The loop now
   waits until `retrace_done`, the update whose callbacks have run, equals
@@ -350,9 +354,6 @@ Three things were in the way, all on the Wii side:
   blob's assembly kept its own copy of the context size: both now read
   `runtime/wiinet/wnet_layout.h`.
 
-An earlier table measured the same seven games on a saved 9:04 AM build
-that predates the last read and status fixes; it no longer applies.
-
 **Start-up split (fixed).** Mario Party 5 and 6 ask `VIGetNextField` once
 at start-up and wait one more frame on one of its two answers. The answer
 comes from the TV beam's position at that moment, so on about every other
@@ -369,18 +370,18 @@ agreed, but such a request can join the game's disc queue before or after
 a request of the game's own: in Monkey Ball 2's opening movie the host read
 two sound pieces before the next movie piece and the guest after it, and
 the disc histories split. Pacing those interrupts by the update count, not
-real time, is the likely fix; it is not done.
+real time, is the likely fix, but it is not done.
 
 ## Comparing two consoles at one update
 
 A still from each console's window is the last frame each drew, often a
 frame or two apart: a race's item roulette or an animation looks different
 in two stills even when the games agree. To compare, the test harness
-writes `test_hold` (in `gc_netplay`) on both consoles; each stops at the
+writes `test_hold` (in `gc_netplay`) on both consoles. Each stops at the
 gate before that update, untimed, and lets go when it is cleared. Nothing
 on a console writes it. A harness script holds two Dolphins at one
 update, saves both stills and compares MEM1 in 4 KiB blocks. Double Dash's
-demo held at update 9,211 drew the same picture on both; the MEM1
+demo held at update 9,211 drew the same picture on both. The MEM1
 differences were display lists, the two frame buffers, thread stacks,
 clocks and alarms, none of the race's own state.
 
@@ -391,7 +392,7 @@ One minute of simulated 60 Hz play on the same lossless link, counting
 packets per second / bytes per second, rounded. The moving test changed
 one stick byte every update on both sides (`.local/rates.cpp`, 3,600
 updates with all checkpoints compared). That run used nine frames of
-slack and the send period of the time (every D - L + 1 updates); the
+slack and the send period of the time (every D - L + 1 updates). The
 "after" columns were measured before 071791cc4, which sends every
 1 + (D - L) / 3 updates, so the same slack now gives at least about 15
 packets a second, and the default four about 30 (see `slack` above).
@@ -404,7 +405,7 @@ packets a second, and the default four about 30 (see `slack` above).
 The host relays all players' inputs. Batches encode repeated frames and
 changed controller bytes, with acknowledgments and checks on the same
 packets. That measurement used nine frames of slack (a ten-update delay
-on a short link); the default four gives five. One idle second
+on a short link), while the default four gives five. One idle second
 in `.local/t5-22match.log` measured 7 packets / 491 bytes each way including
 28 bytes per packet for UDP and IP. The earlier 30 / 1,949 and 29 / 1,885
 payload samples were 2,789 and 2,697 bytes with headers. During four-console
@@ -413,7 +414,7 @@ play `.local/t5-hub.log` recorded 39 sends / 2,766 bytes and 26 receives /
 samples, not sustained rates. With two active controllers per machine,
 `.local/t5-newpair.log` at step 200 shows 7 packets each way, 511 and 515
 bytes. In `.local/t5-22ports.log` the two machines saw opposite local and
-remote stick pairs (32/64 and 95/127); neither sent ports three and four.
+remote stick pairs (32/64 and 95/127), and neither sent ports three and four.
 
 The loader now searches for the SDK clock and both drive status functions,
 not seven call addresses or module offsets. On a second status check for
@@ -438,16 +439,16 @@ callback's function pointer is read from the game's small-data slot, because
 the MEM1 veneer uses r12.
 Hardware waits and the SDK's own retrace loops keep the real field word.
 F-Zero GX counts its fields in the post retrace callback this way. Mario
-Power Tennis copies the SDK retrace count into game state in its main loop;
-the loader finds that main loop (a saved copy compared after the count, the
+Power Tennis copies the SDK retrace count into game state in its main loop,
+and the loader finds that main loop (a saved copy compared after the count, the
 wait between them, and the store back) and keeps the agreed update in the
 saved word, so its loaded-module wait loops advance together. The stub and
 the finder are in `runtime/gc/gc_entry.S`, `runtime/gc/gc_rt.c` and
 `src/patching/gcnetsearch.cpp` with host tests in `tests/gcnetplay_tests.cpp`.
 
 Sunshine (`GMSE01`) uses a controller manager rather than the sampling
-callback. Its multiply-and-add generator accesses `8040ce30` in this build;
-the loader finds the instruction sequence, not that address. On the first
+callback. Its multiply-and-add generator accesses `8040ce30` in this build,
+and the loader finds the instruction sequence, not that address. On the first
 attempt the host delivered 16 reads before update one and the guest only
 one (`sun1-*.txt`). The first wait now holds reads as soon as the controller
 thread enters, even though the update number is still zero. Both screens
@@ -456,10 +457,10 @@ That run took eleven updates per consecutive read. In the controller
 manager path, a contiguous read started on the previous chunk's delivery
 update now waits for local storage at the next update. A new stream still
 uses the shared counts. `.local/fastintro-host.txt` shows one update per
-movie chunk; `.local/fastintro-151.png`, `air3-0.png` and `air13-0.png`
+movie chunk. `.local/fastintro-151.png`, `air3-0.png` and `air13-0.png`
 show both screens on the airstrip, swimming and back on the runway. The
 guest had zero seats. During movie loading, one second at update 7,800
-cost the host 7 packets / 1,151 bytes sent, 6 / 977 received; the idle
+cost the host 7 packets / 1,151 bytes sent, 6 / 977 received. The idle
 target does not describe heavy loading. The guest watched the host clear
 the airstrip (`shine4-0.png`), save on the test card and enter the plaza
 (`trial-240.png`). `.local/plaza.log` sampled both machines every five
@@ -469,8 +470,8 @@ both had compared update 66,000 with no mismatch (`plaza-245.png`).
 The PowerPC build puts 557,760 bytes of session data (including 524,288
 bytes for reads) and 3,584 bytes of socket state in MEM2. The release
 runtime is 91,008 bytes, the test runtime 92,672. Only the 2,820-byte front
-of the blob is copied into MEM1, 2,880 with alignment and scratch space;
-`main` at 57999536f places its whole runtime there. Release and test DOLs
+of the blob is copied into MEM1, 2,880 with alignment and scratch space,
+while `main` at 57999536f places its whole runtime there. Release and test DOLs
 were 2,738,528 and 2,755,712 bytes. Their GameCube plugins used 351,936 and
 355,040 bytes of the 393,216-byte plugin area. All 261 host tests passed.
 
@@ -481,7 +482,7 @@ were 2,738,528 and 2,755,712 bytes. Their GameCube plugins used 351,936 and
 The paired Dolphin capture `.local/final.txt` shows updates 54,055 and
 54,057, 900 comparisons each, no mismatch, and 260 counted reads each.
 At 54,000 both reported 3094376531. Guest disc jitter was 12 ms. The
-last one-second sample was 12 sends / 396 bytes each; the first run's
+last one-second sample was 12 sends / 396 bytes each. The first run's
 commit notes about 13–15 packets/s. Delay four, period four left only one
 frame for delivery. Test plugin/GC blob/DOL: 412,764 / 87,136 / 2,748,896
 bytes. Release: 403,556 / 81,760 / 2,716,576 bytes.
@@ -507,7 +508,7 @@ update. Leave the generators intact. Loaded modules may have other sources.
 ## Transport
 
 RWBA packet kinds: 1 for LAN greetings, 2 for Ethernet bundles (both
-version 1), 3 for controller data (version 2; version 1 controller packets
+version 1), 3 for controller data (version 2, and version 1 controller packets
 are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use
@@ -515,8 +516,8 @@ D = min(L + slack, 12), period k = 1 + (D - L) / 3. The first unsent sample must
 leave after at most k - 1 more samples, leaving two thirds of D - L for late
 packets. While the game waits at the gate for input, the console looks for
 it every 2 ms. Send changes immediately with one
-frame or less to spare. Lost packets and missed deadlines stall the game;
-no prediction. Frame numbers start at one. The initial delay is neutral.
+frame or less to spare. Lost packets and missed deadlines stall the game,
+and nothing is predicted. Frame numbers start at one. The initial delay is neutral.
 Repeat unacknowledged
 samples only. Each batch starts from the last acknowledged state, retained
 in a 32-slot ring. Idle frames still need positive confirmation: silence might
@@ -524,7 +525,7 @@ mean a lost button press.
 
 Delay stays fixed in play. For a future one-frame change the host proposes
 a sampling boundary F at least two windows ahead. Every player must confirm
-the old delay, new delay and F before a commit; pause at F without the
+the old delay, new delay and F before a commit. Pause at F without the
 commit. Through F-1 use the old mapping. For 4 to 5 repeat the last pad at
 F+4 and use sample F at F+5. For 5 to 4 discard sample F (sample F-1
 already owns F+4). From F+1 use the new mapping. Never rewrite sent input.
@@ -546,8 +547,8 @@ separate running 32-bit input and disc digests, the completion count and
 an independent 32-bit digest of both streams in order. This gives each
 history two lanes, separate from the packet's authentication tag. The decoded input header is
 32 bytes, plus 32 when it carries a checkpoint digest, which repeats until
-replaced. A host stop is verdict 2;
-the guest also checks locally so a missing verdict cannot allow progress.
+replaced. A host stop is verdict 2,
+and the guest also checks locally so a missing verdict cannot allow progress.
 The histories include frame numbers, so swapping two completion times can
 be visible even when the count agrees. This is not proof of identical RAM.
 No scan of stacks, audio, video, IOS buffers or loader memory. The host
@@ -563,7 +564,7 @@ send up to that limit) and `fault TYPE F`. Set one fault or outage per run.
 Fault 1 advances the first generator, 2 holds the next eligible guest read
 at a live update gate for one extra update, 3 flips
 a byte in the third generator. A quarter second at a blocked gate records
-the missing player; ten seconds ends the wait. The reserved SD file
+the missing player, and ten seconds ends the wait. The reserved SD file
 `riftwii/netplay/desync.bin` is 4096 bytes, big endian. Read four words
 (frame, difference mask, waiting seat, timed-out seat), then local and peer
 sets of eight words (three generators, inputs, disc, count, loop counter,
@@ -577,12 +578,12 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 
 | Source | What the game can see and what remains open |
 | --- | --- |
-| Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer; for larger reads only the callback waits. The SDK controller fallback checks a worker's completion routine for the instruction that passes the DVD wait queue. Those blocking transfers finish locally; other background requests go through the shared count. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
-| Audio, DSP, ARAM | The disc file table identifies music, sound and movie files by their names even on a seek into the middle: ADX, PDT, SSM, HPS, AST, STR, IDSP, H4M and THP (and `.dat` for Kirby Air Ride, `.afs` for Soulcalibur II: a per-game list in `gcnative.cpp`). They stay out of the read count and both hashes, so each console reads them at its own pace; a movie's end can still change the scene, on each console in its own time. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
-| Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. The game-thread gate waits for pending card callbacks, and between two updates none arrive (`gc_net_card_due`), so every console sees a card operation end at the same update; a game that waits for the card without making updates gets its results after four fields. Before that Mario Party 4 could accept a file selection on only one console in a Dolphin/Gecko pair; that pair has not been run again. |
+| Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer. For larger reads only the callback waits. The SDK controller fallback checks a worker's completion routine for the instruction that passes the DVD wait queue. Those blocking transfers finish locally, while other background requests go through the shared count. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
+| Audio, DSP, ARAM | The disc file table identifies music, sound and movie files by their names even on a seek into the middle: ADX, PDT, SSM, HPS, AST, STR, IDSP, H4M and THP (and `.dat` for Kirby Air Ride, `.afs` for Soulcalibur II: a per-game list in `gcnative.cpp`). They stay out of the read count and both hashes, so each console reads them at its own pace, but a movie's end can still change the scene, on each console in its own time. Playback positions, interrupts and DMA completion remain local. Games that branch on them need more work. |
+| Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`, and its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. The game-thread gate waits for pending card callbacks, and between two updates none arrive (`gc_net_card_due`), so every console sees a card operation end at the same update. A game that waits for the card without making updates gets its results after four fields. Before that Mario Party 4 could accept a file selection on only one console in a Dolphin/Gecko pair, and that pair has not been run again. |
 | Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
-| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. When the SDK fallback found the VI handler's callback calls (above), a game's own pre/post retrace callbacks run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number; callbacks in other games, or at call sites the finder doesn't recognize, still run on local fields; Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |
-| I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
+| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. When the SDK fallback found the VI handler's callback calls (above), a game's own pre/post retrace callbacks run at most once per agreed update, so a field counter the game keeps in one (F-Zero GX) follows the update number, while callbacks in other games, or at call sites the finder doesn't recognize, still run on local fields, and Mario Power Tennis's main loop saves the agreed update as its retrace count instead of the local field. The SDK's own retrace polls and waits keep local fields. |
+| I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait, but only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
 
 ## Milestones
 
@@ -594,7 +595,7 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 ## Open problems
 
 **Real hardware:** one real Wii against Dolphin (Mario Party 6, December
-18) stayed in step; it stuttered over Wi-Fi until 071791cc4 kept two thirds
+18) stayed in step, but it stuttered over Wi-Fi until 071791cc4 kept two thirds
 of the slack for late packets. Two real Wiis, four consoles and internet
 play still need testing.
 
@@ -605,15 +606,15 @@ yet shown: a whole party to its results screen. The test driver only
 presses A, Start and the stick, so it wanders into menus rather than
 finishing a party.
 
-- Super Smash Bros. Brawl's Netplay button points to Brawl Online (its 16 MB save doesn't fit in memory to be shared).
-- Mario Kart Wii's Netplay button points to RiftWFC; Wii games with their own online play are lower priority for netplay.
-- Players must use identical pack files; the pack check catches different packs, options and sizes, not same-size files with different contents.
+- Super Smash Bros. Brawl's RiftPlay button points to Brawl Online (its 16 MB save doesn't fit in memory to be shared).
+- Mario Kart Wii's RiftPlay button points to RiftWFC. Wii games with their own online play are lower priority for netplay.
+- Players must use identical pack files. The pack check catches different packs, options and sizes. It misses files of the same size with different contents.
 - The shared clock cannot cover games that read the hardware clock directly.
 - A guest whose card differs in size from the host's stops the host with a
   log line, but the guest only gives up after 90 seconds without progress.
 - A timeout at a non-checkpoint can leave the two update numbers apart. The
   wait message is in the in-memory report, not a screen overlay. Return to
-  the loader depends on the launch path; a failed return leaves the game
+  the loader depends on the launch path, and a failed return leaves the game
   stopped.
 - Real Wii timing, Wi-Fi, SD writes, interrupts and controller adapters
   need two consoles. No real Wii measurements were made.
@@ -642,12 +643,12 @@ gate records (who waited, how long, how many reads were issued meanwhile):
 
 Runs (guest disc delayed by up to 12 ms a read, loopback):
 
-- `advance-6.log`: 89,100 updates, 1,485 fingerprint comparisons, all equal;
-  665 reads each, every one given out on the same update. Ended on the
+- `advance-6.log`: 89,100 updates, 1,485 fingerprint comparisons, all equal,
+  and 665 reads each, every one given out on the same update. Ended on the
   Manta Rings rules screen, which wants Start rather than A.
 - `party2.log`, continuing the same session: practice round, the full
   Manta Rings round (identical positions and scores on both screens), then
-  the board's settings menu; 136,057 updates, 724 reads, no difference.
+  the board's settings menu. 136,057 updates, 724 reads, no difference.
 - The largest read was 524,288 bytes, the game's own chunk and exactly the
   staging buffer. Bigger reads now skip staging instead of failing.
 - `advance-7.log`, final build: 71,927 updates, 1,198 comparisons, all
@@ -655,8 +656,8 @@ Runs (guest disc delayed by up to 12 ms a read, loopback):
 - `v3-fault-1-180`, `v3-fault-3-180` (a changed random word, a changed
   memory word, on the guest at update 180): both consoles stopped at 180
   and both SD reports say "out of step at frame 180".
-- `v3-outage-3000-120`: both stalled at 120, resumed, and matched at 600;
-  no report. `v3-outage-13000-120`: both timed out at 120 and the reports
+- `v3-outage-3000-120`: both stalled at 120, resumed, and matched at 600,
+  with no report. `v3-outage-13000-120`: both timed out at 120 and the reports
   say "player 2 timed out" (host) and "player 1 timed out" (guest).
 - Saves: the host's card holds `MARIPA4BOX0`, the guest's own card
   `MARIPA4BOX1`. After a session the guest's temporary card holds
@@ -681,8 +682,8 @@ are under `.local/` (ignored, not release assets).
   build, but that is **not** a delayed callback. The real late-read switch
   did not find an eligible gate before the opening stalled. The host test
   exercises a 17→18 completion and checks both digest lanes.
-- `v2-outage-500-120` and `v2-outage-3000-120`: both resumed update 120;
-  both matched 2045609759 at 240 after 0.5 s and 3002122371 at 180 after
+- `v2-outage-500-120` and `v2-outage-3000-120`: both resumed update 120,
+  and both matched 2045609759 at 240 after 0.5 s and 3002122371 at 180 after
   3 s. Later load gates still stalled. With 13 s off, the first matrix
   recorded both at 120 and both SD files named the timed-out peer. These
   outages deliberately start at a checkpoint, not an arbitrary update.
@@ -702,4 +703,4 @@ are under `.local/` (ignored, not release assets).
 - Test plugin/GC blob/DOL: 416,324 / 89,760 / 2,750,016 bytes. Release:
   403,556 / 81,760 / 2,716,576 bytes. The test plugin occupies 390,496 of
   393,216 arena bytes. Host suite: 260 passed. Both builds and project
-  rules passed; no configured formatter or linter.
+  rules passed. No configured formatter or linter.

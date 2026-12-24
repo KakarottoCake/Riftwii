@@ -1,10 +1,9 @@
 # GameCube Broadband Adapter: LAN and online play on Wii
 
-How RiftWii can let GameCube games that used the Broadband Adapter (BBA)
-play over the Wii's Wi-Fi: first LAN play between Wiis, then online play
-through revival servers. Stage 1 (this document and the host-tested
-`gc_bba` device model) puts the adapter's behaviour in place without
-wiring it into a running game yet.
+How RiftWii lets GameCube games that used the Broadband Adapter (BBA)
+play over the Wii's Wi-Fi. LAN play between Wiis is built, at home and over
+the internet with a room code. Online play through revival servers is
+planned. The roadmap below gives the state of each stage.
 
 ## Plain overview
 
@@ -30,7 +29,7 @@ and frames coming back from Wi-Fi are placed into the adapter's receive
 ring and announced with the adapter's interrupt.
 
 For **LAN play** between Wiis (Mario Kart: Double Dash!!, Kirby Air
-Ride, 1080° Avalanche), each Wii simply sends and receives whole
+Ride, 1080° Avalanche), each Wii sends and receives whole
 Ethernet frames wrapped in UDP packets on the local network. For
 **online play** (Phantasy Star Online on revival servers), a small
 built-in router later turns the game's IP packets into normal Wii TCP
@@ -43,10 +42,10 @@ raw Ethernet frames onto the internet.
   Kirby Air Ride (LAN), 1080° Avalanche (LAN), and Phantasy Star Online
   (Episode I & II, Episode I & II Plus, Episode III on revival servers).
 - **Modem Adapter (DOL-012):** Phantasy Star Online also supported the
-  dial-up Modem Adapter; the LAN racing and action games use only the
+  dial-up Modem Adapter, while the LAN racing and action games use only the
   Broadband Adapter. Both adapters plug into Serial Port 1.
 - **EXI bus address:** Serial Port 1 is **EXI channel 0, device 2**
-  (channel 0, device 0 is Slot A's memory card; channel 0, device 1 is
+  (channel 0, device 0 is Slot A's memory card, and channel 0, device 1 is
   the internal real-time clock, SRAM and boot ROM).
 - **Adapter EXI ID:** `0x04020200`, returned by `EXIGetID(0, 2, &id)` or
   by selecting `(0, 2)`, writing `0x00 0x00`, and reading 4 bytes.
@@ -63,7 +62,7 @@ The first byte written after selecting `(0, 2)` chooses which side of
 the bridge the transfer talks to:
 
 - **EXI bridge registers (2-byte header, bit 7 = `0`):**
-  - Byte 0: bit 6 (`0x40`) = `1` for write, `0` for read; bits 5..0 =
+  - Byte 0: bit 6 (`0x40`) = `1` for write, `0` for read, and bits 5..0 =
     6-bit bridge register number (`0x00..0x0F`).
   - Byte 1: `0x00`.
   - Data bytes follow immediately in big-endian order (for example,
@@ -81,7 +80,7 @@ the bridge the transfer talks to:
 - `0x00` (`EXI_ID`): 4-byte device ID (`0x04020200`).
 - `0x01` (`REVISION_ID`): 1-byte hardware revision (`0x00`).
 - `0x02` (`INTERRUPT_MASK`): 1-byte mask for bridge interrupts (`0x00`
-  masks all; drivers write `0xF8` to enable bits 7..3).
+  masks all, and drivers write `0xF8` to enable bits 7..3).
 - `0x03` (`INTERRUPT`): 1-byte status, write-1-to-clear. Bit 7 (`0x80`)
   is set whenever the MX chip has an unmasked interrupt pending.
 - `0x04` (`DEVICE_ID`, 2 bytes, default `0xD107`), `0x05` (`ACSTART`,
@@ -117,35 +116,35 @@ the bridge the transfer talks to:
   by the top 6 bits of the IEEE 802.3 CRC-32 over the 6-byte
   destination MAC).
 - `0x30` (`NWAYC`) & `0x31` (`NWAYS`): PHY auto-negotiation config
-  (`0x84`) and link status (`0x1E` = 100BASE-T full duplex link up; bits
+  (`0x84`) and link status (`0x1E` = 100BASE-T full duplex link up, and bits
   `0x01` / `0x02` indicate 10/100 link up).
 - `0x32` (`GCA`): GMAC configuration A.
-- `0x3D` (`MISC1`): misc control (`0x3C` on reset); `0x50` (`MISC2`):
+- `0x3D` (`MISC1`): misc control (`0x3C` on reset). `0x50` (`MISC2`):
   bit 7 (`0x80`) `AUTORCVR`.
 - `0x3E..0x3F` (`TXFIFOCNT`, read-only) & `0x48` (`WRTXFIFOD`): direct
   TX FIFO byte count and FIFO write port. Writes to `0x48` append to
-  the 1518-byte TX FIFO without incrementing the transfer address;
-  setting `NCRA_ST1` sends the accumulated frame, clears `ST1` and
+  the 1518-byte TX FIFO without incrementing the transfer address,
+  and setting `NCRA_ST1` sends the accumulated frame, clears `ST1` and
   `TXFIFOCNT`, and sets `INT_T`.
 
 ### Receive buffer and ring wrap
 
-Page `0x00` (`0x000..0x0FF`) holds the MX registers; pages `0x01..0x0F`
+Page `0x00` (`0x000..0x0FF`) holds the MX registers, and pages `0x01..0x0F`
 (`0x100..0xFFF`, 3840 bytes) hold the receive ring. A driver writes `BP`,
 `RHBP`, `RWP`, and `RRP` (note `gcif.c` writes `RHBP = 0x10`, so
 clamping `RHBP` to `0x0F` keeps every write inside the 4 KiB buffer).
 
 Each received frame begins at page `RWP` with a 4-byte little-endian
 descriptor:
-- bits `0..11`: next packet page pointer (the new `RWP`);
-- bits `12..23`: total byte count (`4 + frame_len`);
+- bits `0..11`: next packet page pointer (the new `RWP`)
+- bits `12..23`: total byte count (`4 + frame_len`)
 - bits `24..31`: RX status (`0x20` set when multicast/broadcast).
 
 The `frame_len` bytes follow immediately at `(RWP << 8) + 4`, wrapping
 page-by-page from `RHBP` back to `BP` at each 256-byte page boundary.
 `RWP` advances by `ceil((4 + frame_len) / 256)` pages. `RWP == RRP`
 means the ring is empty, so a new frame is accepted only if at least one
-sentinel page remains free (`pages_needed < free_pages`); otherwise the
+sentinel page remains free (`pages_needed < free_pages`). Otherwise the
 frame is dropped and counted, existing unread frames stay untouched, and
 `INT_RBF` is set. Sequential reads from the packet buffer also wrap at
 `RHBP` back to `BP` so a driver can read a wrapped frame in one DMA
@@ -177,7 +176,7 @@ will trigger channel 2's EXI control-block callback (`ecb[2]`) from an
    Kirby Air Ride on UDP port 26502), Wiis on the same Wi-Fi network can
    play together with no TCP/IP stack in the middle. (Dolphin's adapter
    doesn't speak this wrapping, so playing against Dolphin would need its
-   own bridge; not planned.)
+   own bridge. Not planned.)
 2. **(b) Built-in IP router (for online play):**
    A small freestanding IPv4/ARP/DHCP/DNS/TCP/UDP gateway in C (like
    Dolphin's `BuiltInBBAInterface`) that answers the game's ARP and DHCP
@@ -230,7 +229,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
 
 ## Roadmap after stage 1
 
-- **Stage 2 — EXI wiring and loopback probe (built):**
+- **Stage 2: EXI wiring and loopback probe (built):**
   - Enabled in test builds (`make -f Makefile.wii TEST=1`) by creating the
     empty test switch `sd:/riftwii/gc/test/bba`.
   - When the memory card's EXI hooks are in place, the loader places
@@ -253,10 +252,10 @@ hardware before adding a TCP/UDP gateway behind the exact same
     off), the game sets the adapter's interrupt mask and receive pages,
     and races still play. Gecko shows Double Dash as a green screen with
     or without the adapter, so it can't check this game.
-  - Not done yet: no menu setting, and no network transport—frames the
+  - Not done yet: no menu setting, and no network transport. Frames the
     game transmits are taken, counted in `gc_rt_cold.bba_tx_dropped`, and
     dropped, and nothing arrives on the receive ring.
-- **Stage 3 — Wii-to-Wii LAN over UDP (built, test switch):**
+- **Stage 3: Wii-to-Wii LAN over UDP (built, test switch):**
   - Still enabled only in test builds (`make -f Makefile.wii TEST=1`) via
     `sd:/riftwii/gc/test/bba` (no menu setting yet).
   - After `NetStopForLaunch`, the loader brings Wi-Fi back up, opens a
@@ -278,8 +277,8 @@ hardware before adding a TCP/UDP gateway behind the exact same
     host-tested in `tests/gcbbanet_tests.cpp`).
   - An 8-entry peer table in MEM2 (`struct gc_bbanet_state`) learns each
     sender MAC's source IPv4 address from decoded incoming datagrams
-    (oldest-first replacement). Unicast frames go to the learned IP;
-    broadcast, multicast, and unknown destinations go to the subnet
+    (oldest-first replacement). Unicast frames go to the learned IP,
+    and broadcast, multicast, and unknown destinations go to the subnet
     broadcast address. Incoming datagrams whose source MAC matches this
     Wii's own MAC are dropped so echoed broadcasts do not loop back.
   - Inside the game, `gc_rt.c` pumps `GC_IO_NET` on the cooperative I/O
@@ -333,7 +332,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     and 1080° Avalanche LAN between two Wiis, that IOS's network keeps
     working once a GameCube game runs, and that disc reads and streamed
     music don't stutter while frames flow.
-- **Stage 4 — Menu setting, internet hub, drop recovery, local DHCP (implemented):**
+- **Stage 4: Menu setting, internet hub, drop recovery, local DHCP (implemented):**
   - **Player setting and launch wiring:** Per-game `LAN play` setting
     (`Off`, `This network`, `Host over the internet`, `Join over the
     internet`) in `GameSettings` (`gc_lan`, `gc_lan_host`,
@@ -345,20 +344,20 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `ResolveServer` / `net_gethostbyname` (never inside the game).
     "Join" also takes a room code (Stage 5). "Host" shows a pre-launch
     room screen with a room code from the meeting server and how many
-    friends are ready; the port `53780` forwarding instructions with this
+    friends are ready, and the port `53780` forwarding instructions with this
     Wii's home IP are the fallback, shown when there is no room or a friend
     can't connect directly. Asking for a room means the meeting server sees
     the host's public address (RiftWii itself still never looks it up). Both
     Wi-Fi and USB Ethernet go through the same IOS `/dev/net/ip/top`
     driver. In `TEST=1` builds, `sd:/riftwii/gc/test/bba` still
-    overrides the setting (`port`, `peer`, `mac`); release builds ignore
+    overrides the setting (`port`, `peer`, `mac`), but release builds ignore
     that file.
   - **Internet play with port forwarding (hub):** Host binds UDP port
-    `53780`; Joiners bind UDP port `0` and send everything to the host.
+    `53780`, and Joiners bind UDP port `0` and send everything to the host.
     Uses byte 5 of the RWBA header as packet kind: `0` = Ethernet frame,
     `1` = 16-byte Hello payload (`game_id[6]`, `disc_rev`, `flags`,
     `mac[6]`, 2 reserved bytes). Joiners send a Hello roughly once per
-    second (and immediately upon reconnect); the host replies with its own
+    second (and immediately upon reconnect), and the host replies with its own
     Hello, refuses mismatched game IDs/revisions (`hello_refused`), expires
     silent joiners after 10 seconds, accepts frames only from verified
     `(mac, ip, port)` entries, delivers host-bound/broadcast frames
@@ -369,7 +368,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
   - **Drop recovery (IOS Wi-Fi & socket recovery):** Inspection of
     libogc's `network_wii.c` (`net_init_chain` / `net_wc24cleanup`) shows
     IOS does not automatically re-associate Wi-Fi or restart its IP stack
-    after a drop; startup issues `/dev/net/kd/request` `ioctl 7`
+    after a drop. Startup issues `/dev/net/kd/request` `ioctl 7`
     (`NWC24iCleanupSocket`) and `ioctl 6` (`NWC24iStartupSocket`) with a
     32-byte output buffer, followed by `/dev/net/ip/top` `ioctl 31`
     (`SOStartup`). In `runtime/gc/gc_rt.c`, all recovery calls stay on
@@ -378,7 +377,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `gc_bbanet_step` closes the socket (`ioctl 3`), moves `link_state` to
     `GC_BBA_NET_STATE_DOWN`, and retries every 2s (up to 30 tries). If
     `SO_GETHOSTID` (`ioctl 16`) returns `0` or a small error, it kicks KD
-    cleanup/startup and `SOStartup`; once an IP returns, it opens a fresh
+    cleanup/startup and `SOStartup`. Once an IP returns, it opens a fresh
     UDP socket (`ioctl 15`), sets `SO_RCVBUF`
     (`ioctl 9`), binds `local_port` (`ioctl 2`), sets nonblocking (`ioctl 5`
     flag `4`), sets `link_state` back to `UP`, increments `reconnects`,
@@ -395,7 +394,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `169.254.x.y` address derived from the BBA MAC (avoiding `.0.` and
     `.255.`, netmask `255.255.0.0`, no router option). Host-tested in
     `tests/gcbbadhcp_tests.cpp`.
-- **Stage 4b — Packet and IOS IPC call reduction (implemented):**
+- **Stage 4b: Packet and IOS IPC call reduction (implemented):**
   - **Measurement counters (`struct gc_bbanet_state`):** Appended at fixed
     offsets immediately after `test_down_polls` (`0xE6C`) so Dolphin
     inspection scripts can sample packets and IOS `/dev/net/ip/top` IPC
@@ -413,7 +412,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     (whose bytes `6..7` hold the total payload byte length), each frame is
     prefixed by a 16-bit big-endian length (`14..1518`) followed by its bytes.
     Single-frame datagrams continue to use kind `0` (`gc_bbanet_pack_frames`)
-    to save 2 bytes and stay compatible with older peers; the receiver
+    to save 2 bytes and stay compatible with older peers, and the receiver
     (`gc_bbanet_decode_bundle`) accepts both kind `0` and kind `2`, strictly
     bounds-checking payload length, every frame length, total bytes consumed,
     and frame count (at most `16` frames per bundle), rejecting malformed
@@ -435,8 +434,8 @@ hardware before adding a TCP/UDP gateway behind the exact same
       only adds up to 2 ms of latency per tick. Dolphin counter runs can
       compare `tx_carried_frames / tx_dgrams` at `bundle_hold_ms = 2` vs
       poking `bundle_hold_ms = 0` (immediate flush that still coalesces
-      same-tick bursts or disc-read backlogs without holding single frames);
-      if steady-state races show `tx_carried_frames` near `tx_dgrams`,
+      same-tick bursts or disc-read backlogs without holding single frames).
+      If steady-state races show `tx_carried_frames` near `tx_dgrams`,
       `GC_BBA_NET_BUNDLE_HOLD_MS` should be set to `0` so no unnecessary
       delay is added. (Not yet measured in Dolphin in this stage.)
   - **No idle hellos when traffic flows:** Once a Joiner receives a Hello or
@@ -480,7 +479,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     to all other helloed joiners (never echoed back to the sender), and
     unicast frames are sent only to the joiner (or host) owning the
     destination MAC.
-- **Stage 5 — Meeting server (NAT traversal):** Optional lobby/rendezvous
+- **Stage 5: Meeting server (NAT traversal):** Optional lobby/rendezvous
   protocol using new RWBA packet kinds so players behind strict NATs can
   connect without router port forwarding. Part 1 (#794): Host over the
   internet gets a room code from `meet.riftwii.com` and Join takes the
@@ -488,25 +487,25 @@ hardware before adding a TCP/UDP gateway behind the exact same
   `wii/online/meetsession.cpp`).
   - **Trust:** a code join trusts the meeting server's introduction of the
     host's address. A join by address doesn't use the meeting server at
-    all; a host name still goes through DNS (`ResolveServer`), so only a
+    all, but a host name still goes through DNS (`ResolveServer`), so only a
     typed IP address trusts no server.
   - **Nothing is encrypted:** the room token and the pair secret can be
     read by anyone on the network path. The token only lets its holder
     send Keepalive and Leave for that member (a host's Leave closes the
     room). Someone on the path who has read the pair secret can send a
     Punch with a spoofed source: the client then marks that path open, and
-    the join may treat it as the host's and start with it; the console
+    the join may treat it as the host's and start with it, and the console
     also sends its small Punch reply to that address. A Punch without the
     matching secret is dropped with no reply. A later server idea: a separate leave token, so the
     keepalive token alone can't close a room.
   - **Older builds:** the code is kept in the same setting as an address
     (`gc_lan_host`). A build older than this one reads a saved code such
-    as `M3GB-3AUC` as a host name; if a DNS server answers for it, that
+    as `M3GB-3AUC` as a host name. If a DNS server answers for it, that
     build would join whatever address came back. Before joining on an
     older build, replace a saved code with the host's address.
   - **What the menu does:** choosing "Host over the internet" contacts
     `meet.riftwii.com` (the game's ID and revision, and this Wii's address)
-    as soon as the room screen opens, before Start or Cancel; that is the
+    as soon as the room screen opens, before Start or Cancel. That is the
     design Ishtar asked for. A joiner's meeting-server address comes from
     the menu's lookup before the launch, so a headless or autorun launch
     with a saved code can't join: use the host's address there, or launch
@@ -515,23 +514,23 @@ hardware before adding a TCP/UDP gateway behind the exact same
     when it is Host over the internet) is Unlisted by default. Public sets
     the Create's public flag, so the room is listed on riftwii.com/rooms and
     in the Discord bot (the meeting server builds the list and never puts an
-    address, name or token in it, only the code, game, revision and seats;
-    see the protocol docs in
+    address, name or token in it, only the code, game, revision and seats.
+    See the protocol docs in
     [RiftWii/riftwii-meet](https://github.com/RiftWii/riftwii-meet)). The meeting server fixes the flag when the room is created and
     has no message to change it later, so it is a setting rather than a
-    choice on the room screen; the screen's first line says "Public room
+    choice on the room screen. The screen's first line says "Public room
     code" or "Unlisted room code", and a public room says that anyone can
     join. A friend types the code with any case, with or without the dash,
     and with spaces or tabs around or inside it.
-- **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
+- **Stage 6: Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
-- **Stage 7 — Optional XLink Kai client:** Add XLink Kai UDP framing as
+- **Stage 7: Optional XLink Kai client:** Add XLink Kai UDP framing as
   a transport option.
 
 ## Sources
 
-Behavioural references read (read only; no code, tables, or comments
+Behavioural references read (read only, with no code, tables, or comments
 copied):
 
 - Dolphin Emulator Project (`GPL-2.0-or-later`):
