@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/fat32.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -659,6 +660,35 @@ bool Fat32Volume::free_pieces(std::uint64_t file_bytes, std::uint64_t max_pieces
     out.verdict = taken >= needed ? (pieces > max_pieces ? FreeSpaceVerdict::TooFragmented : FreeSpaceVerdict::Fits)
                                   : FreeSpaceVerdict::NotEnoughSpace;
     return true;
+}
+
+bool Fat32Volume::first_free_cluster(std::uint32_t from, std::uint32_t& out) const {
+    constexpr std::uint32_t kEntriesPerBlock = kFatBlockBytes / 4;
+    constexpr std::uint32_t kChunkBlocks = 128;  // 64 KiB a read
+    const std::uint32_t end = geo_.cluster_count + 2;  // one past the last cluster
+    if (!reader_) return false;
+    if (from < 2 || from >= end) from = 2;
+    const std::uint64_t fat_start_sector =
+        std::uint64_t(geo_.reserved_sectors) + std::uint64_t(geo_.active_fat) * geo_.fat_sectors;
+    const std::uint64_t fat_lba = geo_.volume_lba + fat_start_sector * geo_.blocks_per_sector();
+    std::vector<std::uint8_t> buffer;
+    if (!try_resize(buffer, std::size_t(kChunkBlocks) * kFatBlockBytes)) return false;
+    const auto search = [&](std::uint32_t first, std::uint32_t last_end) {
+        const std::uint32_t blocks_end = (last_end + kEntriesPerBlock - 1) / kEntriesPerBlock;
+        for (std::uint32_t block = first / kEntriesPerBlock; block < blocks_end; block += kChunkBlocks) {
+            const std::uint32_t count = std::min(kChunkBlocks, blocks_end - block);
+            if (!reader_(fat_lba + block, count, buffer.data())) return false;
+            for (std::uint32_t i = 0; i < count * kEntriesPerBlock; ++i) {
+                const std::uint32_t cluster = block * kEntriesPerBlock + i;
+                if (cluster < first || cluster >= last_end) continue;
+                if ((le32(buffer.data() + std::size_t(i) * 4) & kFatMask) != 0) continue;
+                out = cluster;
+                return true;
+            }
+        }
+        return false;
+    };
+    return search(from, end) || (from > 2 && search(2, from));
 }
 
 void Fat32Volume::forget_cached() const {

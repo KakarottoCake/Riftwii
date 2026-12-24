@@ -43,9 +43,21 @@ constexpr int kArrowRepeat = 8;  // frames between rows while an arrow is held
 // While the list scrolls, its arrows and track take the right end of the
 // list's own width (so a scrolling list and a short one span the same
 // space, the page's 40 to 600): the rows end this far in.
-constexpr int kScrollColumn = kArrow + 8;
+static_assert(GuiFlowList::kScrollColumn == kArrow + 8);
 constexpr int kIconSide = 32;       // a row's picture (FlowRow::icon)
 constexpr int kIconRoom = kIconSide + 10;  // what it and the gap after it take from the label
+// A row's badge (FlowRow::badge): skin::ControlIcon's 40 px picture drawn at
+// 28 px, after the label's text. skin::Draw scales about the picture's
+// middle, so its corner lands kBadgeShrink px right of and below where it is
+// drawn; the draw below takes that back, and the room after the label is
+// what the badge covers (GitHub CodeRabbit on fork #30). It sits centred on
+// the row 14 px after the text, as it was drawn in Dolphin on 2 Dec (where a
+// 6 px lift and that shift cancelled out).
+constexpr float kBadgeScale = 0.7f;
+constexpr int kBadgeSide = 28;
+constexpr int kBadgeShrink = 6;  // (40 - kBadgeSide) / 2
+constexpr int kBadgeGap = 14;
+constexpr int kBadgeRoom = kBadgeSide + kBadgeGap;
 constexpr int kCardGap = 3;         // above and below each card, inside its row
 constexpr int kCardShadow = 8;      // skin::tile9's margin
 constexpr u32 kWpadA = WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A;
@@ -234,8 +246,8 @@ bool GuiFlowList::Actionable(int row) const {
 int GuiFlowList::ControlsRight() const { return RowsRight() - kPad; }
 
 // Where the rows end: the list's right edge, or short of its scroll
-// column while it scrolls.
-int GuiFlowList::RowsRight() const { return x0 + rowWidth - (Count() > visible ? kScrollColumn : 0); }
+// column while it scrolls (always, with SetKeepScrollColumn).
+int GuiFlowList::RowsRight() const { return x0 + rowWidth - (keepScrollColumn || Count() > visible ? kScrollColumn : 0); }
 
 // A card's edges: indented under its heading as its text is, short of the
 // scroll arrows while they show.
@@ -347,6 +359,7 @@ void GuiFlowList::Draw() {
                 labelPoints[i] = FitLabel(label[i], compactPoints, textRoom);
                 stackedButton[i] = onButton && label[i]->GetTextWidth() > textRoom;
                 if (stackedButton[i]) labelPoints[i] = FitLabel(label[i], compactPoints, room);
+                labelMax[i] = stackedButton[i] ? room : textRoom;
                 if (!onButton && r.kind != FlowRow::Kind::Info) value[i]->SetMaxWidth(textRoom);
                 detail[i]->SetText(nullptr);
                 continue;
@@ -365,8 +378,10 @@ void GuiFlowList::Draw() {
                 value[i]->SetMaxWidth(stepperMiddle[i] - 20);
                 control = StepperWidth(index);
             }
-            const int labelRoom = textRoom - (control ? control + kPad : 0);
+            // A badge (FlowRow::badge) goes after the label's text: its room comes off the label's.
+            const int labelRoom = textRoom - (control ? control + kPad : 0) - (r.badge.empty() ? 0 : kBadgeRoom);
             labelPoints[i] = FitLabel(label[i], labelPoints[i], labelRoom);
+            labelMax[i] = labelRoom;
             detail[i]->SetText(r.detail.empty() ? nullptr : r.detail.c_str());
             detail[i]->SetColor(skin::kInkDim);
             detail[i]->SetMaxWidth(labelRoom);
@@ -472,6 +487,14 @@ void GuiFlowList::Draw() {
         } else if (r.detail.empty()) {
             label[i]->SetPosition(textLeft, y + (rowH - labelH) / 2 - 2);
             label[i]->Draw();
+            if (!r.badge.empty()) {
+                // The badge after the label's text, centred on its line.
+                const skin::Tex& badge = skin::ControlIcon(r.badge);
+                const int labelW = std::min(label[i]->GetTextWidth(), labelMax[i]);
+                skin::Draw(badge, static_cast<float>(textLeft + labelW + kBadgeGap - kBadgeShrink),
+                           static_cast<float>(y + (rowH - kBadgeSide) / 2 - kBadgeShrink), r.dim ? alpha / 2 : alpha,
+                           kBadgeScale);
+            }
         } else {
             const int fullPoints = r.heading ? 20 : (r.kind == FlowRow::Kind::Info && !fact) ? 15 : 18;
             label[i]->SetPosition(textLeft, y + rowH / 2 - 21 + (fullPoints - labelH) / 2);

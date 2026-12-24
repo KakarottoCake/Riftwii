@@ -16,9 +16,12 @@
 #include "riftwii/fst.hpp"
 #include "riftwii/gameconfig.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netplaypacks.hpp"
+#include "riftwii/padlayout.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
+#include "riftwii/wiinetsearch.hpp"
 #include "rtpadcal.h"
 
 // E1: boot an unmodified disc the way the System Menu would, from a
@@ -198,6 +201,13 @@ struct BootOptions {
     // RiftWii's into the game (no runtime, packs, codes, online server,
     // in-game extras or Return to RiftWii): CTGP-R hooks the same places.
     std::shared_ptr<const CtgpLaunchPlan> ctgpr;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices compiled (net_pack_add) and the patched files' fingerprint
+    // (CompiledMod::files_print). boot_game adds the codes and the memory
+    // patches.
+    NetPackList netplay_packs;
+    std::uint32_t netplay_files = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged
@@ -283,6 +293,25 @@ struct LaunchExtras {
     // pads as Classic Controllers (gc_standin with the Classic Controller
     // form), the adapter's and the Wii's own GameCube controllers as they are.
     bool gc_usb_classic = false;
+    // The game's own layout for the stand-in's form (#658 step 5: a stand-in
+    // pack's layout file, the player's sd:/riftwii/layouts/<game ID>.txt over
+    // it; riftwii/padlayout.hpp), read while the card is RiftWii's; present
+    // false: the form's built-in layout. gc_layout_swap: its sticks trade jobs.
+    GcLayout gc_layout;
+    bool gc_layout_swap = false;
+    std::vector<GcLaunchContext> gc_layout_contexts;  // its contexts for the form (layouts by situation, chords)
+    std::vector<GcGesture> gc_layout_gestures;        // its gestures, by number - 1 (part 4)
+    // The pack's layout file those came from ("" for none), so a network
+    // pack's can be read again once the launch has copied it down
+    // (ReloadNetworkPadLayout).
+    std::string gc_layout_pack;
+    // The stand-in's form, from the flags above.
+    GcShape gc_standin_shape() const {
+        return gc_standin_nunchuk    ? GcShape::Nunchuk
+               : gc_standin_sideways ? GcShape::Sideways
+               : gc_standin_pointing ? GcShape::Pointing
+                                     : GcShape::Classic;
+    }
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME
@@ -300,6 +329,11 @@ const LaunchExtras& CurrentLaunchExtras();
 // unlike SetLaunchExtras it leaves USB alone, since those commands may
 // already run under the image's cIOS.
 void SetLaunchCrashLogs(bool crash_logs);
+// A network (RiiFS) pack's layout file and its gestures reach the card with
+// the launch's network copy (SyncNetworkPackages), after PrepareLaunchExtras
+// first looked for them: read them again from the copy, before the game's
+// extras are planned. Nothing for any other pack's layout.
+void ReloadNetworkPadLayout();
 // The GameCube adapter for a GameCube game (runtime/gc/gc_gcad.h), by
 // Settings > GameCube adapter and the rules Wii games follow on the IOS
 // the game keeps (`game_on_usb`: d2x reads the USB drive for it): true

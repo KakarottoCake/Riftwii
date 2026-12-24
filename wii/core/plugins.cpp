@@ -4,6 +4,11 @@
 
 #include <dirent.h>
 #include <fat.h>
+#include <fcntl.h>
+#include <network.h>
+#include "netsock.hpp"
+#include "portmap.hpp"
+#include "riftwii/gcrouter.hpp"
 #include <gccore.h>
 #include <malloc.h>
 #include <ogc/lwp_watchdog.h>
@@ -340,6 +345,105 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size given here straight through (only net_bind fixes
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
+static PluginPortClaims port_claims;
+// The home network's broadcast address, looked up at a room's first
+// announcement and forgotten when a socket opens: the next room may be on
+// another network after a reconnect.
+static uint32_t subnet_broadcast = 0;
+
+static int32_t UdpOpen(uint16_t port) {
+    const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (socket < 0) return -1;
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_len = kIosAddressSize;
+    local.sin_port = htons(port);
+    const int flags = net_fcntl(socket, F_GETFL, 0);
+    if (flags < 0 || net_fcntl(socket, F_SETFL, flags | 4) < 0 ||
+        net_bind(socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) < 0) {
+        net_close(socket);
+        return -1;
+    }
+    if (!port_claims.socket_opened(socket, port)) {
+        net_close(socket);
+        return -1;
+    }
+    subnet_broadcast = 0;
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS has no such option (asking fails on a real Wii).
+    return socket;
+}
+
+static void UdpClose(int32_t socket) {
+    port_claims.socket_closed(socket);
+    net_close(socket);
+}
+
+// The home network's broadcast address (10.0.0.255 for 10.0.0.x with a
+// 255.255.255.0 mask). A real Wii doesn't pass 255.255.255.255 on to the
+// network the way Dolphin does, so rooms announced there were never seen.
+static uint32_t SubnetBroadcast() {
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !local.s_addr) return 0xffffffffu;
+    const uint32_t netmask = ntohl(mask.s_addr);
+    if (netmask == 0 || netmask == 0xffffffffu) return 0xffffffffu;
+    return (ntohl(local.s_addr) & netmask) | ~netmask;
+}
+
+static int32_t UdpSend(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes) {
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_len = kIosAddressSize;
+    target.sin_port = htons(port);
+    target.sin_addr.s_addr = htonl(ip);
+    return net_sendto(socket, data, bytes, 0, reinterpret_cast<sockaddr*>(&target), kIosAddressSize);
+}
+
+static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) {
+    sockaddr_in from{};
+    socklen_t length = kIosAddressSize;
+    const int received = net_recvfrom(socket, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
+    *ip = ntohl(from.sin_addr.s_addr);
+    *port = ntohs(from.sin_port);
+    return received;
+}
+
+static PortMap lobby_mapping;
+
+static uint32_t OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    if (pluginhost::TestNetplayMenu()) return 0;
+    const uint32_t ticket = port_claims.mapping_opened(port);
+    if (ticket == 0) return 0;
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
+    const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
+    // Said in the log as the launch says it: a room that shows "Home network
+    // only" otherwise leaves no trace of why the router didn't open the port.
+    log_port_map("Netplay room", result, port);
+    if (!result.mapped) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
+    if (result.address_class == gcrouter::AddressClass::Public)
+        std::snprintf(external, capacity, "%s", result.external_ip.c_str());
+    return ticket;
+}
+
+static void CloseMapping(uint32_t ticket, uint32_t handoff) {
+    if (!port_claims.mapping_closed(ticket)) return;
+    if (handoff) lobby_mapping.detach();
+    else lobby_mapping.close();
+}
+
 int32_t HostIosClose(int32_t fd) { return IOS_Close(fd); }
 
 void HostReadSram(rwp_sram* out) {
@@ -538,10 +642,27 @@ const rwp_host kHost = {
     pluginscreen::AskRisky,
     HostZstdDecompressDict,
     HostIosClose,
+    UdpOpen,
+    UdpClose,
+    UdpSend,
+    UdpReceive,
+    [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
+        // Asked once a room opens: if_configex is an IOS call, and the
+        // host announces its room every few hundred milliseconds. A failed
+        // lookup keeps 255.255.255.255 until the next room, so 0 alone
+        // means not asked yet (no broadcast address is 0).
+        if (subnet_broadcast == 0) subnet_broadcast = SubnetBroadcast();
+        return UdpSend(socket, subnet_broadcast, port, data, bytes);
+    },
+    NetLocalIp,
+    OpenMapping,
+    CloseMapping,
+    []() { return static_cast<uint32_t>(ticks_to_millisecs(gettime())); },
+    pluginhost::NetResolve,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 67 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 77 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 
@@ -859,6 +980,22 @@ void ShutdownAll(const char* why) {
         ReleaseArena();
     }
     if (resume_mp3) MenuMusicResumeAfterPluginShutdown();
+}
+
+bool Loaded(const char* name) {
+    if (name == nullptr) return false;
+    const Slot* slot = Find(name);
+    return slot != nullptr && slot->loaded;
+}
+
+bool ArenaRange(u32& lo, u32& hi) {
+    if (g_arena_hi == 0 || !ArenaInUse()) {
+        lo = hi = 0;
+        return false;
+    }
+    lo = g_arena_lo;
+    hi = g_arena_hi;
+    return true;
 }
 
 void RemoveOtherVersions() {

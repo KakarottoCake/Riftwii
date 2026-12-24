@@ -217,6 +217,27 @@ void TestUsbExtraButtons() {
     rtgcwii_pads(&w, pads.s, 1080);
     rtgcwii_classic(&w, 1, &hold, &trig, &release, axes);
     EXPECT_EQ(hold, RTHOME_CL_B);
+    // With a layout on (a player's own file on Default reaches a USB pad
+    // too): the table maps the GameCube buttons, and - and HOME stay the
+    // pad's own, so the HOME Menu still opens (CodeRabbit CLI).
+    w.shape.layout_on = 1;
+    w.shape.layout[8] = RTHOME_CL_X;  // A presses X
+    pads.plug(0, kGcA);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, pads.s, 1100);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_X | RTHOME_CL_MINUS | RTHOME_CL_HOME);
+    // Its shoulders stay its own too: the top L (no GameCube button) and R
+    // (the GameCube Z here) aren't the layout's (CodeRabbit CLI).
+    w.shape.layout[4] = RTHOME_CL_A;  // Z presses A
+    pads.plug(0, kGcA | kGcZ);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L | GCAD_EXTRA_R;
+    rtgcwii_pads(&w, pads.s, 1116);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_X | RTHOME_CL_L | RTHOME_CL_R);
+    w.shape.layout[4] = 0;
+    w.shape.layout_on = 0;
+    w.extra[0] = 0;
     // Connected only: no extras either.
     rtgcwii quiet = fresh();
     quiet.slot.inputless = 1;

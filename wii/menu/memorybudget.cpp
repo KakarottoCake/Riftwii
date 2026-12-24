@@ -15,9 +15,6 @@
 #include "riftwii/padplace.hpp"
 #include "riftwii_fault_bin.h"
 #include "riftwii_pad_sizes.h"
-#include "riftwii_rt_rvz_zst.h"
-#include "riftwii_rt_zst.h"
-#include "riftwii_shot_bin.h"
 #include "riftwii_vsd_bin.h"
 #include "pad_hook.h"
 #include "rt_hook.h"
@@ -25,6 +22,7 @@
 #include "rtgcad.h"
 #include "rtgcwii.h"
 #include "shot_hook.h"
+#include "stash.hpp"
 #include "vsd_hook.h"
 #include "zstd.h"
 
@@ -36,8 +34,9 @@ namespace {
 std::uint32_t align(std::uint64_t n) { return static_cast<std::uint32_t>((n + 31) & ~31ull); }
 
 // A runtime blob's size unpacked, from its zstd frame header.
-std::uint32_t frame_bytes(const std::uint8_t* packed, std::size_t size) {
-    const unsigned long long bytes = ZSTD_getFrameContentSize(packed, size);
+std::uint32_t frame_bytes(const char* name) {
+    const stash::LaunchBlob packed = stash::GetLaunchBlob(name);
+    const unsigned long long bytes = ZSTD_getFrameContentSize(packed.data, packed.size);
     if (bytes == ZSTD_CONTENTSIZE_UNKNOWN || bytes == ZSTD_CONTENTSIZE_ERROR) return 0;
     return align(bytes);
 }
@@ -45,6 +44,11 @@ std::uint32_t frame_bytes(const std::uint8_t* packed, std::size_t size) {
 template <typename Header>
 std::uint32_t blob_bytes(const std::uint8_t* blob) {
     return align(reinterpret_cast<const Header*>(blob)->size);
+}
+
+std::uint32_t shot_bytes() {
+    const stash::LaunchBlob shot = stash::GetLaunchBlob("shot.bin");
+    return shot.size < sizeof(rt_shot_header) ? 0 : blob_bytes<rt_shot_header>(shot.data);
 }
 
 // The pad code's full build, or with the game's GameCube controllers
@@ -111,8 +115,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     const bool runtime = packs || saves || rvz;
     const bool code_to_mem2 = whole_mem1 || (game_needs_runtime_code_in_mem2(id) && !game_runs_no_mem2_code(id));
     if (runtime) {
-        const std::uint32_t code = rvz ? frame_bytes(riftwii_rt_rvz_zst, riftwii_rt_rvz_zst_size)
-                                       : frame_bytes(riftwii_rt_zst, riftwii_rt_zst_size);
+        const std::uint32_t code = frame_bytes(rvz ? "rt_rvz.zst" : "rt.zst");
         std::uint32_t data = 0;
         if (packs) data += kTypicalTable + RT_MAX_PENDING * RT_BOUNCE_BYTES;
         if (saves) data += align(sizeof(rt_fs_state)) + 32;
@@ -182,7 +185,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         if (crash_logs && (!standin || pad_place != PadPlace::Mem1 || keeps_mem2_bottom))
             b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
-            b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));
+            b.add(tr("screenshots"), shot_bytes(), align(sizeof(rt_shot_state)));
         // In MEM2 the code goes with its state, only its jumps at the MEM1
         // arena's top (wii/hooks/padhook.cpp); on the MEM1 fallback the code
         // is below that top, as before. The figure assumes MEM2 wherever
@@ -199,7 +202,8 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
             b.add(tr("GameCube adapter"), code, state);
     } else if (!protected_game && mem2_top_extras) {
         // A game that clears MEM1's top and runs code from MEM2 (Resident
-        // Evil 4, 007 Quantum of Solace): every extra's code and state go to
+        // Evil 4, 007 Quantum of Solace, and Ghostbusters with its MEM2
+        // set-ups rewritten): every extra's code and state go to
         // the top of the MEM2 arena, reached through veneers in low memory.
         const bool crash_logs = state.model.game.crash_logs != "off";
         if (crash_logs)
@@ -207,7 +211,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
                   blob_bytes<rt_fault_header>(riftwii_fault_bin) + align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
             b.add(tr("screenshots"), 0,
-                  blob_bytes<rt_shot_header>(riftwii_shot_bin) + align(sizeof(rt_shot_state)));
+                  shot_bytes() + align(sizeof(rt_shot_state)));
         if (adapter || standin) {
             const std::uint32_t code = pad_build_bytes(gc_controllers);
             const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
@@ -216,8 +220,8 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
         // A code build keeps all of MEM1: the adapter's code and state go
         // to MEM2's top through low-memory veneers (wii/hooks/padhook.cpp).
-        // A game that clears MEM1's top and runs no code from MEM2
-        // (Ghostbusters) gets no adapter at all.
+        // A game that clears MEM1's top and runs no code from MEM2 gets no
+        // adapter at all (no game now: Ghostbusters was, until #734).
         b.add(tr("GameCube adapter"), 0,
               pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
     }

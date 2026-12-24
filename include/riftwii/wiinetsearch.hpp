@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "riftwii/fst.hpp"
+#include "riftwii/hbmsearch.hpp"
+
+namespace riftwii {
+
+struct WiinetGameSymbols {
+    std::uint32_t os_get_tick = 0;
+    std::uint32_t os_get_system_time = 0;
+    std::uint32_t os_get_time = 0;
+    std::uint32_t gx_reset_start = 0;      // GXAbortFrame and its twin in the graphics shutdown,
+    std::uint32_t gx_reset_bytes = 0;      // 0 when not found
+    std::uint32_t ipc_log_read = 0;        // where the IPC library's call log gets the time back, 0: no log
+    std::uint32_t retrace_count_addr = 0;
+    std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
+    std::uint32_t os_sleep_thread = 0;     // set with the two above
+    std::uint32_t rng_seed = 0;
+    std::uint32_t sc_find_byte_array = 0;
+    std::uint32_t small_data_base = 0;     // what r13 holds, 0 when not found
+};
+
+// Finds OSGetTick, __OSGetSystemTime, OSGetTime, the code that holds the
+// graphics chip in reset while it waits on the plain clock read
+// (os_get_system_time), the return address of the clock read in the IPC
+// library's call log (newer SDKs), VI's sdata retraceCount
+// word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
+// game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
+// instruction structure.
+WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
+                                           const std::vector<CodeRange>& all,
+                                           std::uint32_t dol_entry);
+
+// The "is this background job done" check of the engine behind Super Mario
+// Galaxy and Super Mario Galaxy 2 (FunctionAsyncExecutor::isEnd), found by
+// its instruction shape (checked on both games' US releases). 0 when
+// the shape is missing or appears more than once.
+std::uint32_t find_async_end(const std::vector<CodeRange>& text);
+
+// Wii Sports' scene loop, just before it polls the loader's message queue.
+// Only a unique loop with a null-safe receive helper is usable.
+std::uint32_t find_scene_poll(const std::vector<CodeRange>& text);
+
+// The step where New Super Mario Bros. Wii's loader thread marks a load
+// finished (its disc library's command done), found by its shape (checked
+// on the US release). 0 when the shape is missing or appears more than once.
+std::uint32_t find_load_done(const std::vector<CodeRange>& text);
+
+// The one seed a game keeps in small data and hands to the MSL C library's
+// rand_r (Mario Party 9, Hudson's `addi r3, r13, seed; bl rand_r`). 0 when
+// the function is missing or the callers use more than one.
+std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base);
+
+// The end of the SDK's DVDFastOpen: the check for a folder, the "no such
+// file" answer and the lines that fill in the file's place and length.
+constexpr std::size_t kFileOpenWords = 17;
+struct FileOpenEnd {
+    std::uint32_t address = 0;  // 0: not found, or more than one
+    std::uint32_t before[kFileOpenWords] = {};
+    std::uint32_t after[kFileOpenWords] = {};
+};
+
+// DVDFastOpen leaves the file's place and length alone when there is no such
+// file, and Wii Play: Motion never looks at the answer: its missing
+// /RFL/debug_rsd.bin was read from wherever the stack's leftovers pointed. Each
+// console has its own leftovers, and one whose length was 0 skipped the read
+// and reached the title about 15 updates early. `after` does the same work as
+// `before` in the same space and leaves a missing file at 0 with 0 bytes.
+FileOpenEnd find_file_open_end(const std::vector<CodeRange>& text);
+
+// Where the game takes over the music's beat (New Super Mario Bros. Wii: its
+// small-data offsets) or its playing position (Wii Play: Motion: no offsets,
+// the position is the function's result).
+struct MusicBeatSite {
+    std::uint32_t store = 0;
+    std::int16_t tempo_offset = 0;
+    std::int16_t beat_offset = 0;
+};
+
+MusicBeatSite find_music_beat(const std::vector<CodeRange>& text);
+MusicBeatSite find_music_position(const std::vector<CodeRange>& text);
+
+// Read from the assembled file, not necessarily from one external source.
+constexpr std::size_t kWiinetHeaderBytes = 12;
+inline bool wiinet_stream_header(const std::uint8_t* header, std::size_t available, std::uint64_t file_size) {
+    if (available < kWiinetHeaderBytes || file_size < kWiinetHeaderBytes) return false;
+    if (std::memcmp(header, "RSTM", 4) == 0) {
+        if (header[4] != 0xFE || header[5] != 0xFF) return false;
+        std::uint32_t declared = 0;
+        for (unsigned index = 8; index < 12; ++index) declared = (declared << 8) | header[index];
+        return declared >= 0x40 && declared <= file_size;
+    }
+    // Kirby's Return to Dream Land uses MOC5. Two letters alone also match ordinary text.
+    return std::memcmp(header, "THP\0", 4) == 0 || std::memcmp(header, "BIK", 3) == 0 ||
+           std::memcmp(header, "MOC5", 4) == 0;
+}
+
+struct WiinetPackFile {
+    std::uint32_t start_word;
+    bool stream;
+};
+
+// A stretch of the disc that holds only files streamed at the sound and video
+// hardware's pace: music (.brstm) and movies (Mobiclip .mo, THP, Bink .bik).
+struct WiinetStreamSpan {
+    std::uint32_t start_word = 0;  // disc offsets are in words
+    std::uint32_t bytes = 0;
+};
+
+// The function every IOS call of the SDK ends in (__ios_Ipc2): it sends the
+// finished request, whose callback is already in it. Found from
+// IOS_IoctlAsync as the call after `lwz r3, 8(r1)`, the request on its
+// stack, which the library's other calls make too. 0 when it isn't clear.
+std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t ioctl_async);
+
+// The loop of game_loads_in_small_reads' game that loads one file at once:
+// it calls the loader until the file is there. The address of its first
+// instruction, 0 when it isn't found once.
+std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text);
+
+// The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
+// controller's own calibration, how many counts of its raw samples are one g.
+// Told by its shape: it stores three halves twice, for the Wii Remote and
+// for the Nunchuk. 0 when no function or more than one looks like it.
+std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text);
+
+// The disc's streamed files, sorted, with files that touch joined into one
+// span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
+// `full` says whether a file was left out.
+// Pack files are sorted by final disc address, so shifts follow their source's contents.
+std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
+                                                 const std::vector<WiinetPackFile>& pack_files = {});
+
+}  // namespace riftwii

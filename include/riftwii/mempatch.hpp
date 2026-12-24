@@ -59,6 +59,11 @@ bool apply_memory_patches(const std::vector<MemoryPatch>& patches, const std::ve
 // uncached views of the same RAM are one place).
 std::uint32_t memory_patch_target(const MemoryPatch& p);
 
+// How far past the end of a loaded region a search patch may write: a match
+// lies inside the region, but `value` may be longer than `original`. The most
+// of any search patch in `patches`; 0 when none writes more than it matched.
+std::uint32_t search_write_overrun(const std::vector<MemoryPatch>& patches);
+
 // What the plain patches will leave in memory, for a search that runs
 // before they are applied (RiftWii's PADRead search). In document order,
 // as apply_memory_patches goes: a later write wins over an earlier one,

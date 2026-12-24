@@ -13,6 +13,14 @@
 
 namespace riftwii {
 
+// Where network (RiiFS) packs are copied on the card, a folder per server
+// ("sd:/riftwii/riifs/192.168.1.20_1137/riivolution/x.xml"), laid out as on
+// the server (wii/online/netpacks.hpp).
+constexpr const char* kNetworkPackCache = "sd:/riftwii/riifs";
+// A network pack's controls (its layout and gestures), kept apart from its
+// patches and saves: <this>/<server folder>/<path on the PC>.
+constexpr const char* kNetworkControlsCache = "sd:/riftwii/riifs-controls";
+
 // What a frontend hands the compiler for one package: its path and the
 // choices to apply over the package's defaults (option as "Section/Option",
 // choice by name, "" for off; see select_choice).
@@ -194,6 +202,11 @@ struct GameSettings {
     // "join" (join a host over the internet at gc_lan_host).
     std::string gc_lan = "off";
     std::string gc_lan_host;
+    // Host over the internet: "off" keeps the room unlisted (only friends
+    // with its code can find it); "on" lists it on riftwii.com/rooms and in
+    // Discord (the meeting server fixes this when the room is created, so it
+    // is a setting rather than a choice on the room screen).
+    std::string gc_lan_public = "off";
 };
 
 // The GameCube's languages in the order of their number in its settings
@@ -304,6 +317,13 @@ std::string gc_picture_width(const GameSettings& game, const GcConsoleSettings& 
 // when Settings says the console's, else -1.
 int gc_language_number(const GameSettings& game, const GcConsoleSettings& console);
 
+// The file a pack at `pack_path` (its XML's path) means by its
+// riftwii-layout `named`, as LaunchModel::pack_gc_layout finds it; empty
+// where it names no usable file (above the card's root, the root itself,
+// or one a network copy can't keep), said in `skipped` if given.
+std::string gc_layout_file(const std::string& pack_path, const std::string& named,
+                           std::vector<std::string>* skipped = nullptr);
+
 class LaunchModel {
 public:
     std::vector<LaunchPackage> packages;
@@ -362,9 +382,24 @@ public:
     // frontend shows the save setting as the pack's instead of offering it.
     std::string pack_save_owner() const;
     // The GameCube controllers' stand-in form an enabled pack for this disc
-    // asks for (its `riftwii-gc-controllers`, with something of it chosen),
+    // asks for (its `riftwii-controllers`, with something of it chosen),
     // empty for none; the first such pack's when several do.
     std::string pack_gc_controllers() const;
+    // The layout file (riftwii-layout, #658 step 5) of the first enabled
+    // pack for this disc that names one, with something of it chosen, empty
+    // for none, on the device its XML came from ("sd:/riivolution/x/layout.txt").
+    // A chosen patch's own layout (on its <patch>) is used over the one on
+    // <wiidisc>: the first such patch, options in order.
+    // A pack may give a layout without a form: it is read for whatever Wii
+    // controller form the launch uses (none with the GameCube controller
+    // choice, which has no layout). A pack whose path climbs above its
+    // card's root is skipped for the next one, and said in `skipped` (the
+    // pack, its path), for the log. A network pack's root is its server's
+    // folder in kNetworkControlsCache, where its copy puts the layout in a
+    // folder of its own (riifs::controls_set_folder): "/x.txt" from one is
+    // "sd:/riftwii/riifs-controls/<server>/x.txt-<code>/layout.txt", and a
+    // path climbing out of that folder is skipped.
+    std::string pack_gc_layout(std::vector<std::string>* skipped = nullptr) const;
     // The form this launch uses: the game's own choice of a form, or with
     // it at Default ("off"), the one a pack asks for ("off" for none).
     std::string effective_gc_controllers() const;

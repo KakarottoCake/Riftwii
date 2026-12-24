@@ -136,7 +136,8 @@ std::int32_t Run(rtfat_volume& vol, rtfat_op& op, Device& dev, std::uint32_t kin
         if (r == RTFAT_DONE) {
             fs_trace::Value(kind);
             fs_trace::Value(op.result);
-            fs_trace::Value(vol);
+            // What the old engine has too, without sort_names.
+            fs_trace::Bytes(&vol, offsetof(rtfat_volume, root_cluster) + sizeof(vol.root_cluster));
             const auto trace_entry = [](const rtfat_dirent& entry) {
                 // A scan fills names through their NUL, not their unused
                 // tail or structure padding, which can contain stack bytes.
@@ -1307,6 +1308,31 @@ static void TestList(Low& low) {
     }
     SetName(op.name, "toolon~1.txt");
     EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_LOOKUP), RTFAT_OK);
+
+#ifndef RTFAT_REFERENCE
+    // In netplay: in order of their characters, and the first ones when not all fit.
+    std::FILE* const transcript = fs_trace::output;
+    const std::uint64_t transfers = fs_trace::transfers;
+    fs_trace::output = nullptr;
+    fx.vol.sort_names = 1;
+    for (const std::uint32_t room : {8u, 5u, 3u, 1u, 0u}) {
+        std::memset(low.data, 0xAA, 13 * 8);
+        op.buffer = Addr(low.data);
+        op.length = room;
+        EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_LIST), int(std::min(room, 5u)));
+        const char* p = reinterpret_cast<const char*>(low.data);
+        const char* expect[5] = {"LOOP.BIN", "RKSYS.DAT", "TOOLON~1.TXT", "banner.bin", "wiimote.data"};
+        std::size_t at = 0;
+        for (std::uint32_t n = 0; n < std::min(room, 5u); ++n) {
+            EXPECT_EQ(std::string(p + at), expect[n]);
+            at += std::string(expect[n]).size() + 1;
+        }
+        for (std::size_t past = 13 * room; past < 13 * 8; ++past) EXPECT_EQ(low.data[past], 0xAA);
+    }
+    fx.vol.sort_names = 0;
+    fs_trace::transfers = transfers;
+    fs_trace::output = transcript;
+#endif
 
     op.length = 2;
     EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_LIST), 2);

@@ -193,6 +193,82 @@ Bytes read_file(const std::string& path) {
     return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
+// The handler moved out of the way of a mod's own code.
+void test_moved_handler(const std::string& root) {
+    const Bytes original = read_file(root + "/vendor-gecko/codehandleronly.bin");
+    EXPECT_EQ(original.size(), 2736u);
+    if (original.size() != 2736) return;
+    Bytes handler = original;
+    EXPECT_TRUE(relocate_code_list(handler.data(), handler.size(), 0x80002CB0));
+    EXPECT_TRUE(relocate_code_handler(handler.data(), handler.size(), 0x80002200));
+    EXPECT_EQ(get(handler, 0x104), 0x3DE08000u);  // lis r15
+    EXPECT_EQ(get(handler, 0x108), 0x61EF2CB0u);  // ori r15
+    EXPECT_EQ(get(handler, 0x10C), 0x63E72208u);  // ori r7, r31: the Gecko registers
+    std::size_t changed = 0;
+    for (std::size_t at = 0; at < handler.size(); at += 4) changed += get(handler, at) != get(original, at);
+    EXPECT_EQ(changed, 3u);
+    EXPECT_EQ(get(handler, 8), 0x80002B60u);  // the first register: the moved frozenvalue
+    // No other word of the handler points into its usual place.
+    for (std::size_t at = 0; at < handler.size(); at += 4) {
+        const std::uint32_t value = get(handler, at);
+        EXPECT_FALSE(value >= kCodeHandlerAddress && value < kCodeHandlerAddress + handler.size() && at != 8);
+    }
+    const Bytes before = handler;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002400));
+    EXPECT_TRUE(handler == before);
+    handler = original;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80008000));  // out of ori's reach
+    EXPECT_FALSE(relocate_code_handler(handler.data(), 0x10C, 0x80002200));
+    EXPECT_TRUE(handler == original);
+    handler[11] ^= 4;  // another first register: another handler
+    const Bytes other = handler;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002200));
+    EXPECT_TRUE(handler == other);
+}
+
+void test_handler_room() {
+    // Newer Super Mario Bros. Wii's loader, 2,552 bytes at the handler's place.
+    const MemoryRegion newer{0x80001800, 2552};
+    CodeHandlerRoom room = find_code_handler_room({newer}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002200u);
+    EXPECT_EQ(room.list, 0x80002CB0u);
+    EXPECT_EQ(room.list_end, 0x80003000u);
+    // The return stub at the end keeps its 32 bytes.
+    room = find_code_handler_room({newer}, 2736, 0x80002FE0);
+    EXPECT_EQ(room.list_end, 0x80002FE0u);
+    // With RiftWii's own jumps at 0x80002300 too: the handler after them, the list before.
+    room = find_code_handler_room({newer, {0x80002300, 0x180}}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002480u);
+    EXPECT_EQ(room.list, 0x80002200u);
+    EXPECT_EQ(room.list_end, 0x80002300u);
+    // Code in the middle, and the handler fits on either side: where the list gets most.
+    room = find_code_handler_room({{0x80002400, 0x100}}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002500u);
+    EXPECT_EQ(room.list, 0x80001800u);
+    EXPECT_EQ(room.list_end, 0x80002400u);
+    // Overlapping, unordered and part of a cache line; what starts before or ends after is cut.
+    room = find_code_handler_room({{0x80001A00, 0x21}, {0x80001700, 0x200}, {0x80001880, 0x190}, {0x80002FF0, 0x100}},
+                                  2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80001A40u);
+    EXPECT_EQ(room.list_end, 0x80002FE0u);
+    // Everything taken, and an odd length that runs past the address space.
+    EXPECT_EQ(find_code_handler_room({{0x80001800, 0x1800}}, 2736, kCodeListEnd).handler, 0u);
+    EXPECT_EQ(find_code_handler_room({{0x80001900, 0xFFFFFFF0}}, 2736, kCodeListEnd).handler, 0u);
+    // Every second line of what is below the handler's place taken: many
+    // small stretches, and the longest one still holds both.
+    std::vector<MemoryRegion> every_second_line;
+    for (std::uint32_t line = 0x80001800; line < 0x80002400; line += 64) every_second_line.push_back({line, 4});
+    room = find_code_handler_room(every_second_line, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x800023E0u);
+    EXPECT_EQ(room.list_end, 0x80003000u);
+    // The most stretches there can be, none of them long enough.
+    for (std::uint32_t line = 0x80002400; line < kCodeListEnd; line += 64) every_second_line.push_back({line, 4});
+    EXPECT_EQ(find_code_handler_room(every_second_line, 2736, kCodeListEnd).handler, 0u);
+    EXPECT_EQ(find_code_handler_room(every_second_line, 32, kCodeListEnd).handler, 0x80001820u);
+    // Room for the handler but not for one line of codes.
+    EXPECT_EQ(find_code_handler_room({{0x800022C0, 0xD40}}, 2736, kCodeListEnd).handler, 0u);
+}
+
 // The shipped debugger handlers (slot B and slot A): the entry, list and
 // pause word install_cheats uses are where these bytes have them.
 void test_debugger_handlers(const std::string& root) {
@@ -1243,6 +1319,8 @@ int main(int argc, char** argv) {
     test_builtin_handler_branch();
     test_relocate();
     test_debugger_handlers(argv[1]);
+    test_moved_handler(argv[1]);
+    test_handler_room();
     test_join();
     test_runs_before_start();
     test_slot_b_codes();

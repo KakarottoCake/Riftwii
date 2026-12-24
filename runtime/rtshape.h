@@ -8,7 +8,9 @@
  * Remote's tilt. Only the shapes know a layout; ownership and delivery
  * never look at a controller's buttons. The build picks the shape today
  * (RT_PAD_FORM_NUNCHUK, RT_PAD_FORM_SIDEWAYS, else the Classic Controller);
- * the layouts are tables a pack's own layout file can fill later. Free of
+ * a game's own layout (a stand-in pack's layout file, the player's own:
+ * riftwii/padlayout.hpp) replaces the form's built-in one as a table, and
+ * can swap the two sticks' jobs (struct rtshape's layout). Free of
  * the hardware, so the host tests run it. */
 #ifndef RIFTWII_RTSHAPE_H
 #define RIFTWII_RTSHAPE_H
@@ -43,6 +45,13 @@
 #define RTSHAPE_SHAKE_RAMP 6      /* the peak in ramp sixths */
 #define RTSHAPE_SHAKE_TOP 3u      /* counts held at each peak */
 #define RTSHAPE_SHAKE_SPEED 502   /* |(1.13, 1.13, 1.13)| g: one ramp step */
+/* A game's own layout can tune the shake (#658 step 5, part 3: struct
+ * rtshape's shake_burst and shake_peak): a burst plays shake_burst frames
+ * of swing per press, then rests RTSHAPE_BURST_REST_FRAMES frames before
+ * the next while the button stays held, each burst starting the other way
+ * round (de Blob refuses the same direction every time); the peak is
+ * shake_peak over RTHOME_AXIS_FULL instead of RTSHAPE_SHAKE_G. */
+#define RTSHAPE_BURST_REST_FRAMES 8u
 /* Full C-stick moves the pointer this much a sample (the screen is two
  * RTHOME_POINTER_FULL wide, so about a second across), and it stays inside
  * +-RTSHAPE_POINTER_EDGE, so the cursor never leaves the screen. */
@@ -53,6 +62,72 @@
  * sideways Wii Remote, Excite Truck's tutorial, 22 Nov): full C-stick is
  * sin 55 degrees of it, over RTHOME_AXIS_FULL. */
 #define RTSHAPE_TILT_SIN 210
+
+/* A layout's table (struct rtshape's layout): a word per GameCube button,
+ * bits 0-12 of a sample's button word (bit 7 is none). */
+#define RTSHAPE_LAYOUT_BUTTONS 13u
+#define RTSHAPE_LAYOUT_SHAKE 0x80000000u
+#define RTSHAPE_STICKS_SWAP 1u
+/* A button's gesture (#658 step 5, part 4: a recorded motion a press plays
+ * once): its number in struct rtshape's gesture table plus 1, in these
+ * bits of its word; 0 for none. */
+#define RTSHAPE_LAYOUT_GESTURE 0x0F000000u
+#define RTSHAPE_LAYOUT_GESTURE_SHIFT 24u
+#define RTSHAPE_GESTURES 8u
+
+/* A gesture as the loader puts it beside the stand-in's state: `moments`
+ * moments `ticks` apart (the time base's), each the Wii Remote's x, y, z
+ * (RTSHAPE_GESTURE_REMOTE), the Nunchuk's (RTSHAPE_GESTURE_NUNCHUK) or the
+ * Wii Remote's then the Nunchuk's (both), over RTHOME_AXIS_FULL; with
+ * RTSHAPE_GESTURE_LOOP it plays again from the start while its button is
+ * still held. */
+#define RTSHAPE_GESTURE_REMOTE 1u
+#define RTSHAPE_GESTURE_NUNCHUK 2u
+#define RTSHAPE_GESTURE_LOOP 4u
+/* A gesture that ended stays this many frames for KPAD's raw samples from
+ * before its end, and a long loop keeps at least this much of its past
+ * when its start moves on by whole rounds (once it's RTSHAPE_GESTURE_REBASE
+ * ticks old, about 18 s); a moment within RTSHAPE_GESTURE_STILL of 1 g
+ * (over RTHOME_AXIS_FULL) is still enough for KPAD's tilt reading. */
+#define RTSHAPE_GESTURE_KEPT_FRAMES 8u
+#define RTSHAPE_GESTURE_REBASE 0x40000000u
+#define RTSHAPE_GESTURE_STILL 51
+struct rtshape_gesture {
+    uint32_t moments;
+    uint32_t ticks;
+    uint32_t flags;
+    const int16_t* samples;
+};
+
+/* A layout's contexts (riftwii/padlayout.hpp: layouts by situation, and
+ * chords, a layout while a button is held): at most RTSHAPE_CONTEXTS, each
+ * with its condition and its whole table. `when` is one of RTSHAPE_WHEN_*
+ * (the same numbers as GcWhen), with RTSHAPE_WHEN_POINTER where `address`
+ * holds a pointer and the value is at it + `offset`. */
+#define RTSHAPE_CONTEXTS 4u
+#define RTSHAPE_WHEN_NONE 0u
+#define RTSHAPE_WHEN_HELD 1u      /* any of `value`'s buttons held (a sample's bits, RTSHAPE_HELD_STICK_*) */
+#define RTSHAPE_WHEN_EQUAL 2u     /* the memory value == `value` */
+#define RTSHAPE_WHEN_NOT_EQUAL 3u /* the memory value != `value` */
+#define RTSHAPE_WHEN_ANY_BITS 4u  /* the memory value & `value` not 0 */
+#define RTSHAPE_WHEN_KIND 0xFFu
+#define RTSHAPE_WHEN_POINTER 0x100u
+/* The held condition's bits beside a sample's buttons: the control stick
+ * past half way. */
+#define RTSHAPE_HELD_STICK_LEFT (1u << 16)
+#define RTSHAPE_HELD_STICK_RIGHT (1u << 17)
+#define RTSHAPE_HELD_STICK_UP (1u << 18)
+#define RTSHAPE_HELD_STICK_DOWN (1u << 19)
+
+struct rtshape_context {
+    uint32_t when;     /* RTSHAPE_WHEN_*, | RTSHAPE_WHEN_POINTER */
+    uint32_t bytes;    /* a memory value's size: 1, 2 or 4 */
+    uint32_t address;  /* the value's (or the pointer's) address */
+    uint32_t offset;   /* added to the pointer */
+    uint32_t value;    /* the value, the mask, or the held buttons */
+    uint32_t layout[RTSHAPE_LAYOUT_BUTTONS];
+    uint32_t sticks;   /* RTSHAPE_STICKS_SWAP */
+};
 
 /* The motion each slot's shape keeps between samples. */
 struct rtshape {
@@ -99,6 +174,58 @@ struct rtshape {
      * began while the menu ran. In every build, as above. */
     uint32_t ab_down;
     uint32_t ab_menu;
+    /* The game's own layout (#658 step 5: a stand-in pack's layout file and
+     * the player's own, riftwii/padlayout.hpp), loader-filled. layout_on 0:
+     * the form's built-in layout. Otherwise, for each GameCube button by its
+     * bit in a sample's button word, the Wii buttons it presses in this
+     * build's form, RTSHAPE_LAYOUT_SHAKE where it shakes; and
+     * layout_sticks's RTSHAPE_STICKS_SWAP: the control stick does the
+     * C-stick's built-in job and the C-stick the control stick's. The
+     * layout that plays on a slot is this one or the context rtshape_pick
+     * chose for it. */
+    uint32_t layout_on;
+    uint32_t layout[RTSHAPE_LAYOUT_BUTTONS];
+    uint32_t layout_sticks;
+    /* Its contexts, in the file's order, and which plays on each slot now:
+     * 0 the plain layout, n context n - 1 (rtshape_pick, once a sample).
+     * Loader-filled: `context` points at `contexts` entries the loader
+     * puts after the stand-in's state, only for a layout that has some, so
+     * every other launch spends no memory on them (0 and none). */
+    uint32_t contexts;
+    const struct rtshape_context* context;
+    uint32_t active[RTSHAPE_PORTS];
+    /* The layout's shake (part 3), loader-filled: shake_burst frames of
+     * swing per press (0: the held wave, as without a layout), the peak
+     * (0: RTSHAPE_SHAKE_G). Its speed is shake_flip's, set by the loader.
+     * Per slot: when the burst began (low bit set, 0: none playing), which
+     * way the latest one started, whether its button was let go since it
+     * began, and whether it was pressed again after that (one bit each). */
+    uint32_t shake_burst;
+    uint32_t shake_peak;
+    uint32_t burst_from[RTSHAPE_PORTS];
+    uint32_t shake_sign;
+    uint32_t burst_up;
+    uint32_t burst_again;
+    /* The layout's gestures (part 4), loader-filled: `gesture` points at
+     * `gestures` tables the loader puts beside the state with their samples,
+     * only for a layout that names some. Per slot: the gesture playing (its
+     * number + 1, 0: none), when it began (low bit set; a long loop moves
+     * it on by whole rounds), its moment at the latest sample, the GameCube
+     * buttons held then (a press is a button held now and not then), how
+     * many rounds it plays (a looping one held at a round's end plays
+     * another), and the one before it (the one that ended, or the one a new
+     * press cut short) with its own start and rounds, for KPAD's raw samples
+     * from before then (CodeRabbit CLI). In every build. */
+    uint32_t gestures;
+    const struct rtshape_gesture* gesture;
+    uint32_t gesture_play[RTSHAPE_PORTS];
+    uint32_t gesture_from[RTSHAPE_PORTS];
+    uint32_t gesture_at[RTSHAPE_PORTS];
+    uint32_t gesture_down[RTSHAPE_PORTS];
+    uint32_t gesture_rounds[RTSHAPE_PORTS];
+    uint32_t gesture_ended[RTSHAPE_PORTS];
+    uint32_t gesture_ended_from[RTSHAPE_PORTS];
+    uint32_t gesture_ended_rounds[RTSHAPE_PORTS];
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
@@ -121,6 +248,11 @@ struct rtshape_out {
      * KPAD skips samples far from 1 g. Level: (RTHOME_AXIS_FULL, 0). */
     int32_t vertical[2];
 #ifdef RT_PAD_FORM_POINTING
+    /* The Wii Remote's acc before any shake (its tilt, at rest
+     * (0, -RTHOME_AXIS_FULL, 0)): the raw samples' shake at other moments
+     * turns with it (rtshape_shake_at). The sideways form tilts about X
+     * alone, so vertical holds its tilt; the Nunchuk form never tilts. */
+    int32_t tilt[3];
     /* The pointing form's roll as the camera sees it (KPAD's horizon: the
      * line between the sensor bar's lights), cos and sin over
      * RTHOME_AXIS_FULL: a game with the pointer may read its twist there. */
@@ -161,6 +293,31 @@ uint32_t rtshape_sideways_menu(struct rtshape* sh, uint32_t port, uint32_t hold)
  * the C-stick tilts it, R shakes it, L nothing (rtshape_pointing). */
 uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p);
 
+/* The buttons this build's form presses for sample `p`: the game's own
+ * layout where the loader gave one (layout_on), else the form's built-in
+ * one above (the Classic Controller's without a Wii Remote form). */
+uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p);
+
+/* Once a sample, from `port`'s sample as its controller gave it (before any
+ * stick swap): which of the layout's contexts plays (the first whose
+ * condition holds, else the plain layout). Nothing without contexts. */
+void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* raw);
+
+#if !defined(RT_TARGET_PPC) && !defined(RT_PAD_FORM_GAMECUBE)
+/* Host tests: the game's memory a context reads, a buffer standing for the
+ * `rtshape_test_memory_bytes` bytes from `rtshape_test_memory_at` (big-endian,
+ * as the Wii's). Outside it, nothing matches. */
+extern const uint8_t* rtshape_test_memory;
+extern uint32_t rtshape_test_memory_at;
+extern uint32_t rtshape_test_memory_bytes;
+#endif
+
+/* The game's own layout's sticks on sample `p`, before anything reads it:
+ * with RTSHAPE_STICKS_SWAP the control stick and the C-stick trade places,
+ * so each does the other's built-in job (Excite Truck's tilt on the main
+ * stick). The triggers stay as they are. */
+void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc_sample* p);
+
 /* The pointing form's pointer moves by time: a frame (1/60 s) of the Wii's
  * time base (60.75 MHz), and the longest gap between two samples that
  * still counts in full. */
@@ -173,6 +330,12 @@ uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p);
  * and off), and the shake counts while its button is held. Nothing in the
  * Classic shape. */
 void rtshape_step(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now);
+
+/* A repeated sample (a wireless pad's dropped report, rtsrc's
+ * RTSRC_REPEAT): only the gesture playing moves on by time, so a short one
+ * ends when it should (GitHub CodeRabbit on #837); the buttons, as held
+ * already, press nothing new. Nothing without gestures. */
+void rtshape_gesture_tick(struct rtshape* sh, uint32_t port, uint32_t now);
 
 /* `port`'s controller unplugged: its shake and pointer's last move are
  * forgotten (an old mark never reads as recent after the time base wraps). */
@@ -226,9 +389,26 @@ void rtshape_take_step(struct rtshape* sh, uint32_t port);
 
 /* The Wii Remote's acceleration on `port` `ago` ticks before `now`, for a
  * delivery that needs past moments (KPAD's raw samples, each at its own
- * time): 0 when no time-kept shake is held (nothing written); 1 when one
- * is but that moment was before it began (`acc` at rest); 2 with `acc` at
- * the shake's step then. */
+ * time). `acc` comes in as the form's tilt (rtgcwii_report): 0 when no
+ * time-kept shake is held (nothing written); 1 when one is but that moment
+ * was before it began (`acc` left at the tilt); 2 with `acc` at the
+ * shake's step then, turned with the tilt. */
 int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]);
+
+/* The gesture playing on `port` (part 4) over `out`'s motion, after the
+ * form's own (rtshape_nunchuk, rtshape_sideways, rtshape_pointing): its
+ * moment at the latest sample, for the Wii Remote, the Nunchuk or both, with
+ * the acceleration's length and its change from the moment before. Nothing
+ * when none plays. */
+void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtshape_out* out);
+
+/* The gesture's moment `ago` ticks before `now`, for KPAD's raw samples
+ * (each at its own time), into `acc` (the Wii Remote's) and `fs` (the
+ * Nunchuk's): its RTSHAPE_GESTURE_* device bits, 0 when none plays then
+ * (before it began, after its end, or none at all). Only the devices in
+ * the bits returned are written: the caller's own motion (the form's, or a
+ * shake held then) stays for the rest (GitHub CodeRabbit on fork #30). */
+uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3],
+                            int32_t fs[3]);
 
 #endif

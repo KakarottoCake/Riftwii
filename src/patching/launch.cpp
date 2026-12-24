@@ -8,6 +8,7 @@
 #include "riftwii/checkedalloc.hpp"
 
 #include "riftwii/gccard.hpp"
+#include "riftwii/riifs_sync.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
@@ -406,13 +407,88 @@ std::string LaunchModel::pack_save_owner() const {
     return "";
 }
 
+namespace {
+// An enabled pack for this disc that applies: something of it chosen, or
+// no options at all (it applies as a whole). Code builds don't count.
+bool pack_applies(const LaunchPackage& p) {
+    if (!p.valid || !p.for_disc || !p.enabled || p.code_build()) return false;
+    bool chosen = p.package.options.empty();
+    for (const Option& o : p.package.options)
+        if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
+    return chosen;
+}
+}  // namespace
+
 std::string LaunchModel::pack_gc_controllers() const {
+    for (const LaunchPackage& p : packages)
+        if (!p.package.gc_controllers.empty() && pack_applies(p)) return p.package.gc_controllers;
+    return "";
+}
+
+std::string gc_layout_file(const std::string& pack_path, const std::string& named, std::vector<std::string>* skipped) {
+    // From the folder the pack's XML was read from, on its device
+    // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck). A
+    // network pack's device is its server's folder in the controls
+    // cache, where its copy puts the layout and its gestures, laid out as
+    // on the PC (wii/online/netpacks.cpp).
+    const std::size_t colon = pack_path.find(':');
+    const std::size_t slash = pack_path.find('/');
+    const bool has_device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
+    std::string device = has_device ? pack_path.substr(0, colon + 1) : std::string();
+    std::string rest = has_device ? pack_path.substr(colon + 1) : pack_path;
+    const std::string cache = std::string(kNetworkPackCache) + "/";
+    bool network = false;
+    if (pack_path.compare(0, cache.size(), cache) == 0) {
+        const std::size_t server_end = pack_path.find('/', cache.size());
+        if (server_end != std::string::npos && server_end > cache.size()) {
+            device = std::string(kNetworkControlsCache) + pack_path.substr(cache.size() - 1, server_end - cache.size() + 1);
+            network = true;
+            rest = pack_path.substr(server_end);
+        }
+    }
+    const std::size_t last = rest.rfind('/');
+    const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
+    std::string resolved;
+    // One that climbs above the card's root from its folder, or is too
+    // long a path once joined to it, is no file (the launch gives the next pack
+    // that names a layout its turn).
+    if (!resolve_path(folder, named, resolved)) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" isn't a path on the card (it climbs above the card's root, or a network pack's server "
+                               "folder, or is too long)");
+        return "";
+    }
+    // One that comes to the card's root itself names a folder, not a
+    // file (CodeRabbit CLI).
+    if (resolved == "/" || resolved.empty()) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" names the card's root, not a file");
+        return "";
+    }
+    // A network layout's set has a folder of its own (riifs::copy_controls).
+    if (!network) return device + resolved;
+    std::string set_folder;
+    // One the copy can't keep (a name the card can't take, or too long a
+    // path) is skipped like any other, so it can't hide a later pack's
+    // (CodeRabbit on GitHub, 17 Dec).
+    if (!riifs::controls_set_folder(resolved, set_folder)) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" can't be copied from the PC (a name the card can't take, or too long a path)");
+        return "";
+    }
+    return device + set_folder + "/" + riifs::kControlsLayoutName;
+}
+
+std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const {
     for (const LaunchPackage& p : packages) {
-        if (!p.valid || !p.for_disc || !p.enabled || p.code_build() || p.package.gc_controllers.empty()) continue;
-        bool chosen = p.package.options.empty();
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
-        if (chosen) return p.package.gc_controllers;
+        if (!pack_applies(p)) continue;
+        const std::string named = chosen_gc_layout(p.package);
+        if (named.empty()) continue;
+        const std::string file = gc_layout_file(p.path, named, skipped);
+        if (!file.empty()) return file;
     }
     return "";
 }
@@ -563,6 +639,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
     if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
         text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
+    if (game.gc_lan == "host" && game.gc_lan_public == "on") text += "*riftwii*\tgclanpublic\ton\n";
     if (!game.gc_lan_host.empty()) {
         GcLanTarget target;
         std::string ignored;
@@ -701,6 +778,8 @@ void LaunchModel::restore(const std::string& text) {
                 game.gc_volume = value == "3" || value == "6" ? value : "off";
             } else if (key == "gclan") {
                 game.gc_lan = (value == "lan" || value == "host" || value == "join") ? value : "off";
+            } else if (key == "gclanpublic") {
+                game.gc_lan_public = value == "on" ? "on" : "off";
             } else if (key == "gclanhost") {
                 GcLanTarget target;
                 std::string ignored;

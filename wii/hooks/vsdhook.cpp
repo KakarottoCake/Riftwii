@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "log.hpp"
+#include "plugins.hpp"
 #include "riftwii/blobstate.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/hook.hpp"
@@ -368,8 +369,17 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     out.code_in_mem2 = mem1_veneers != 0;
     out.veneers = mem1_veneers;
     out.data_bytes = out.state_bytes + (out.code_in_mem2 ? out.code_bytes : 0);
-    const std::uint32_t arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
-    const std::uint32_t loader_top = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    std::uint32_t arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
+    std::uint32_t loader_top = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    std::uint32_t plugin_lo = 0, plugin_hi = 0;
+    const bool has_plugin = plugin::ArenaRange(plugin_lo, plugin_hi);
+    // Live loader MEM2 heap end plus headroom, used when staging drops below
+    // an active plugin arena (wiinet).
+    const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+    if (has_plugin) {
+        arena2_end = avoid_plugin_arena(arena2_end, out.data_bytes, plugin_lo, plugin_hi);
+        loader_top = arena2_end <= plugin_lo ? loader_live_hi : std::max(loader_top, plugin_hi);
+    }
     BlobStatePlacement top;
     const bool top_fits = plan_blob_state(arena2_lo, arena2_end, out.data_bytes,
                                           std::max(loader_top, mem2_floor), top);
@@ -402,11 +412,17 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
         }
         out.new_arena2_lo = out.data_base + out.data_bytes;
         out.new_arena2_hi = 0;
-        out.stage_base = (runtime_stage - out.data_bytes) & ~31u;
-        if (runtime_stage < out.data_bytes || out.stage_base < loader_top || out.stage_base < out.new_arena2_lo) {
+        std::uint32_t stage_ceiling = runtime_stage;
+        std::uint32_t stage_floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+        if (has_plugin) {
+            stage_ceiling = avoid_plugin_arena(stage_ceiling, out.data_bytes, plugin_lo, plugin_hi);
+            stage_floor = stage_ceiling <= plugin_lo ? loader_live_hi : std::max(stage_floor, plugin_hi);
+        }
+        out.stage_base = (stage_ceiling - out.data_bytes) & ~31u;
+        if (stage_ceiling < out.data_bytes || out.stage_base < stage_floor || out.stage_base < out.new_arena2_lo) {
             char buf[160];
             std::snprintf(buf, sizeof(buf), "no room above the runtime's data (0x%08x, its stage at 0x%08x, this "
-                          "loader's memory ends at 0x%08x)", arena2_lo, runtime_stage, loader_top);
+                          "loader's memory ends at 0x%08x)", arena2_lo, runtime_stage, stage_floor);
             why = buf;
             return false;
         }

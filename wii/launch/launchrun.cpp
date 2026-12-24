@@ -5,6 +5,8 @@
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
 #include "dlcinstall.hpp"
+#include "netplayarm.hpp"
+#include "wiinethook.hpp"
 #include "progress.hpp"
 #include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
@@ -53,6 +55,38 @@
 #include "wfsdrive.hpp"
 
 namespace riftwii::wii {
+
+// A Wii netplay launch (sd:/riftwii/netplay.txt): every console plays on
+// the host's save (boot.cpp's netplay save steps), which the host reads and
+// a guest's folder gets during the setup, after d2x's NAND emulation would
+// have started. So d2x keeps no save for netplay, and only a host sharing
+// its own save reads this console's.
+struct NetplaySaveUse {
+    std::uint8_t role = 0;  // 1 host, 2 guest, 3 watcher; 0 for no netplay
+    bool fresh = false;     // the room's Save: Fresh (no console's save)
+    bool any() const { return role != 0; }
+    bool reads_own() const { return role == 1 && !fresh; }
+};
+
+// Reading the file uses up the room's arm (netplayarm.hpp), so it is armed
+// again for boot_game's own read; a launch the room didn't arm is no netplay.
+// Also loads the wiinet plugin early, while the SD card / USB drive is still
+// mounted and before any IOS reload; a missing or wrong-version plugin stops
+// the launch immediately with the loader's refusal text.
+static bool NetplaySaves(NetplaySaveUse& use, std::string& error) {
+    use = NetplaySaveUse{};
+    if (!NetplayArmed()) return true;
+    WiinetConfig cfg;
+    const bool read = read_wiinet_config(cfg, error);
+    ArmNetplay();
+    if (!read) return false;
+    if (cfg.enabled) {
+        use.role = cfg.role;
+        use.fresh = cfg.fresh_save;
+    }
+    return true;
+}
+
 namespace {
 
 std::string basename_of(const std::string& disc_path);
@@ -230,9 +264,23 @@ void ClearIosReloadBlock(std::string& error) {
     error += "; restart the console before starting another game";
 }
 
+Session::~Session() {
+    release_wiinet_plugin("the Wii netplay launch ended");
+    TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
+    if (keep_reload_block) return;
+    std::string ignored;
+    ClearIosReloadBlock(ignored);
+}
+
 bool Session::ensure_probe(std::string& error) {
     if (probed) return true;
     ProgressStage(source.kind == LaunchSource::Kind::Disc ? "Reading the disc" : "Opening the game image", 3);
+    // Load the wiinet plugin first when netplay is armed, while the SD card
+    // and USB drive are still mounted and before any IOS reload. Wii netplay
+    // never uses the pads plugin (boot.cpp turns off adapter/stand-in/home),
+    // so skip pads when netplay is armed.
+    NetplaySaveUse netplay;
+    if (!NetplaySaves(netplay, error)) return false;
     // The pads plugin is read from where RiftWii runs (the USB drive or the
     // SD card, wii/core/plugins.cpp), so it is loaded before anything takes
     // that storage away: an image's activation and a disc's cIOS reload for
@@ -249,7 +297,8 @@ bool Session::ensure_probe(std::string& error) {
     const bool plugins_off_sd = plugin::Directory().rfind("sd:", 0) != 0;
     const bool storage_goes =
         source.kind != LaunchSource::Kind::Disc || (usb_packs && MenuCiosSlot() == 0) || plugins_off_sd;
-    if (storage_goes && !pads_plugin) pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
+    if (storage_goes && !pads_plugin && !netplay.any())
+        pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
     if (source.kind != LaunchSource::Kind::Disc) {
         bool active = false;
         // Saves on the SD card kept by d2x (wii/storage/d2xsave.hpp): the
@@ -257,19 +306,30 @@ bool Session::ensure_probe(std::string& error) {
         // for an RVZ on the card (RiftWii reads it from the card while
         // the game runs) or a game whose title ID is not known.
         bool d2x_ready = false;
-        // Dolphin's own IOS has no d2x to keep a folder on the USB drive.
-        if (own_saves_on_usb && running_in_dolphin()) {
+        bool must_stop = false;
+        if (netplay.any() && !own_saves_dir.empty()) {
+            // A guest's or watcher's own save, and a Fresh host's, isn't
+            // used; a host sharing its save must be able to read it.
+            if (netplay.reads_own() && own_saves_on_usb) {
+                error = "Saves: netplay can't share a save kept on the USB drive. Pick another Saves choice for the "
+                        "game.";
+                return false;
+            }
+            logf("Saves: RiftWii's own save code, not d2x's NAND emulation: %s\n",
+                 netplay.reads_own() ? "netplay shares this save during its setup, after d2x would have started"
+                                     : "netplay plays on a throwaway save on the SD card, not this console's");
+        } else if (own_saves_on_usb && running_in_dolphin()) {
+            // Dolphin's own IOS has no d2x to keep a folder on the USB drive.
             error = "Saves: the emulated NAND on the USB drive needs d2x's NAND emulation, which Dolphin does not have";
             return false;
-        }
-        if (!own_saves_dir.empty() && !running_in_dolphin()) {
+        } else if (!own_saves_dir.empty() && !running_in_dolphin()) {
             std::string why;
             if (source.game.title_id == 0) why = "the game's title ID is not known";
             // On the USB drive (#487) the SD card stays RiftWii's: packs,
             // code builds and an RVZ's tables on it are no trouble.
             else if (own_saves_on_usb && !usb_d2x_nand_partition(own_saves_dir, own_saves_usb_partition, why)) {}
             else if (own_saves_on_usb) d2x_ready = prepare_d2x_saves(source.game, own_saves_dir, own_saves_clone,
-                                                                     own_saves_clone_empty, why, &own_saves_whole);
+                                                                     own_saves_clone_empty, why, &own_saves_whole, must_stop);
             else if (sd_after_probe)
                 why = "RiftWii reads the SD card while the game loads and runs (packs or a code build on it), and "
                       "d2x's FAT module must have the card to itself";
@@ -279,7 +339,12 @@ bool Session::ensure_probe(std::string& error) {
             else if (source.game.format == UsbImageFormat::Rvz)
                 why = "an RVZ game (RiftWii keeps its group table on the SD card and reads the card as it runs)";
             else d2x_ready = prepare_d2x_saves(source.game, own_saves_dir, own_saves_clone,
-                                                    own_saves_clone_empty, why, &own_saves_whole);
+                                                    own_saves_clone_empty, why, &own_saves_whole, must_stop);
+            // RiftWii's own save code would start on a copy that isn't whole.
+            if (!d2x_ready && must_stop) {
+                error = "Saves: " + why;
+                return false;
+            }
             // RiftWii's own save code keeps saves on the SD card only: a
             // USB folder d2x cannot keep stops the launch rather than
             // saving somewhere the player did not choose.
@@ -388,7 +453,7 @@ bool Session::ensure_probe(std::string& error) {
     } else {
         // A disc's saves go through RiftWii's own save code, which keeps
         // them on the SD card only (#487).
-        if (own_saves_on_usb) {
+        if (own_saves_on_usb && (!netplay.any() || netplay.reads_own())) {
             error = "Saves: the emulated NAND on the USB drive is for games started from the SD card or the USB drive; "
                     "choose another save location on this disc's page";
             return false;
@@ -589,7 +654,17 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
 static std::vector<std::string> InstalledDlcFor(const std::string& game_id, const LaunchSource& source) {
     const std::string id = !game_id.empty() ? game_id : source.game.id;
     if (source.game.gamecube || id.size() < 4) return {};
-    return find_installed_dlc(id);
+    std::vector<std::string> installed = find_installed_dlc(id);
+    // Netplay's setup check compares the content each console serves, so
+    // two players with different songs installed could not play together:
+    // no console serves its own there. A pack's <dlc> is served, and
+    // compared, as before.
+    if (!installed.empty() && NetplayArmed()) {
+        logf("DLC: the content installed in %s is not served in netplay: each console may have its own\n",
+             kInstalledDlcRoot);
+        installed.clear();
+    }
+    return installed;
 }
 
 // The card is kept for the runtime after the probe, unless the game page's
@@ -686,6 +761,9 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
     UseInstalledDlc(s, installed_dlc, options);
+    options.netplay_packs = std::move(mod.netplay_packs);
+    options.netplay_files = mod.files_print;
+    options.netplay_media = std::move(mod.netplay_media);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
@@ -883,6 +961,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                      protection_before, now);
                 if (now != 0x3400) logf("CTGP-R channel: the readback is not 0x3400, the move did not take\n");
             }
+            release_wiinet_plugin("another app starts");  // it never comes back here
             if (StartHomebrewApp(app, error, !ctgpr_channel)) return true;
             if (moved) {
                 write16(0xCD8B420C, protection_before);
@@ -962,6 +1041,9 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
     options.dlc_dir = mod.dlc_dir;
     UseInstalledDlc(s, installed_dlc, options);
+    options.netplay_packs = std::move(mod.netplay_packs);
+    options.netplay_files = mod.files_print;
+    options.netplay_media = std::move(mod.netplay_media);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);

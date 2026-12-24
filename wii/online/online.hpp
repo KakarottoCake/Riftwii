@@ -122,6 +122,13 @@ public:
     CardWriteHold& operator=(const CardWriteHold&) = delete;
 };
 bool CardWritesBusy();
+// The way out, for the power button and the menu's watchdog: false while a
+// hold is out, else true, and from then on CardWritesClosed. Work that can
+// wait for the next start takes its hold first and then asks
+// CardWritesClosed: either it sees the exit, or the exit waits for it. (A
+// CardWritesBusy check alone let it start during the exit's fade.)
+bool CloseCardWrites();
+bool CardWritesClosed();
 // The player turned down `latest` at start (Not now, twice). Logged to the
 // session now, and to boot.log by LogDeclinedUpdate at a launch, so a bug
 // report shows the version that might already fix it was declined.

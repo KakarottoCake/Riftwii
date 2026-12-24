@@ -340,18 +340,62 @@ void TestShake() {
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_pointing(&w, 0, &f);
     EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
-    // Shaking wins over tilt (the swing's next count, on its ramp).
+    // Shaking wins over tilt (the swing's next count, on its ramp), turned
+    // with it (TestShakeTurnsWithTilt).
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 65);
     rtgcwii_pointing(&w, 0, &f);
     EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
-    EXPECT_EQ(f.acc[1], f.acc[0]);
-    EXPECT_EQ(f.acc[2], -f.acc[0]);
+    EXPECT_TRUE(f.acc[1] != f.acc[0]);
     // Still held: the swing moves on down its ramp, not stuck at the peak
     // (CodeRabbit on #650).
+    // Rolled, x turns too: its strength says where on the ramp it is.
     rtgcwii_pads(&w, p.s, 81);
     rtgcwii_pointing(&w, 0, &f);
-    EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
+    EXPECT_EQ(f.acc_value, static_cast<int>(RTGCWII_SHAKE_G * 5 / 6 * RTGCWII_SHAKE_VALUE / RTGCWII_SHAKE_G));
+}
+
+bool near(int a, int b, int slack) { return a - b <= slack && b - a <= slack; }
+
+// Tilted any way, the shake turns with the Wii Remote: held level it is
+// (v, v, -v), so turned it keeps v along the tilted up (the tilt's
+// opposite) and its strength, rolled, dipped or both; level, as it always
+// was. The tilt is kept beside it for the raw samples (tilt).
+void TestShakeTurnsWithTilt() {
+    const struct {
+        int cx, cy;
+    } cases[] = {{0, 0}, {72, 0}, {-72, 0}, {0, 72}, {0, -72}, {72, 72}, {-72, 36}};
+    for (const auto& c : cases) {
+        rtgcwii w = fresh();
+        Pads p;
+        std::uint8_t* s = p.plug(0);
+        s[4] = s8(c.cx);
+        s[5] = s8(c.cy);
+        rtgcwii_pads(&w, p.s, 1);
+        rtshape_out still;
+        rtgcwii_pointing(&w, 0, &still);
+        EXPECT_EQ(still.tilt[0], still.acc[0]);
+        EXPECT_EQ(still.tilt[1], still.acc[1]);
+        EXPECT_EQ(still.tilt[2], still.acc[2]);
+        p.plug(0, kGcR);
+        s[4] = s8(c.cx);
+        s[5] = s8(c.cy);
+        rtgcwii_pads(&w, p.s, 17);
+        rtshape_out f;
+        rtgcwii_pointing(&w, 0, &f);
+        EXPECT_EQ(f.tilt[0], still.acc[0]);  // the tilt kept, under the shake
+        EXPECT_EQ(f.tilt[2], still.acc[2]);
+        const int v = -static_cast<int>(RTGCWII_SHAKE_G);  // the first count: the negative top
+        const int up = -(f.acc[0] * still.acc[0] + f.acc[1] * still.acc[1] + f.acc[2] * still.acc[2]) / RTHOME_AXIS_FULL;
+        EXPECT_TRUE(near(up, v, 4));
+        const int len2 = f.acc[0] * f.acc[0] + f.acc[1] * f.acc[1] + f.acc[2] * f.acc[2];
+        EXPECT_TRUE(near(len2, 3 * v * v, 3 * v * v / 100));
+        if (c.cx == 0 && c.cy == 0) {
+            EXPECT_EQ(f.acc[0], v);
+            EXPECT_EQ(f.acc[1], v);
+            EXPECT_EQ(f.acc[2], -v);
+        }
+    }
 }
 
 // The words (newly pressed once), and a channel with no stand-in.
@@ -461,6 +505,7 @@ int main() {
     TestTilt();
     TestHorizon();
     TestShake();
+    TestShakeTurnsWithTilt();
     TestWords();
     TestClassicHomeMenuPointer();
     if (g_failures == 0) std::cout << "gcwii_pointing: all passed" << std::endl;

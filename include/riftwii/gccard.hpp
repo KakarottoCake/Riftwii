@@ -155,6 +155,22 @@ std::string gc_card_text_utf8(const std::string& raw, bool shift_jis);
 // formats as Shift-JIS), shared-jp.raw. A card holds one encoding's
 // file names, so Western and Japanese games cannot share one file.
 std::string gc_card_path(const std::string& game_id, bool shared);
+
+// The card a netplay session plays on. Everyone starts from the host's
+// save, so the host always uses the game's own card, even when the Memory
+// card option picks the shared one or a named one (overrides_option tells
+// the log to say so), and a guest plays on a temporary copy of the host's
+// card that is thrown away at the next netplay launch.
+struct GcSessionCard {
+    std::string path;
+    bool temporary;
+    bool overrides_option;
+};
+
+GcSessionCard gc_session_card(const std::string& game_id, const std::string& selected, bool guest);
+// True when a card size another console sent matches this console's card
+// and is one RiftWii's emulated cards can have.
+bool gc_session_card_fits(std::uint32_t advertised, std::uint32_t capacity);
 // A file here records a launch without the game's SD memory card.
 // Returns an empty path unless the ID has the six bytes of a disc ID.
 constexpr char kGcCardOffDirectory[] = "sd:/riftwii/gc/";

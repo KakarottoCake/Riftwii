@@ -29,6 +29,9 @@ bool NetFailed();
 // menu compares it with the count it last saw to ask again for what could
 // not be downloaded meanwhile.
 unsigned NetRecoveries();
+// This Wii's IPv4 address (host order, as NetServer::ip) while the network is
+// up; 0 when it is not. Shown on the Netplay screen only, never logged whole.
+std::uint32_t NetLocalIp();
 // The network is down after failing or being lost, and the pause before
 // the next try is over: the menu starts one itself (NetStart on its
 // background thread), so the Wii keeps looking for its Wi-Fi even when no
@@ -78,7 +81,11 @@ bool ParseServerFolder(const std::string& name, NetServer& out);
 // names (one word, or under .lan, .local, .home, .internal, .localdomain
 // or .home.arpa) go only to the Wii's own settings. Public addresses are
 // kept for ten minutes, until a connection to one fails.
-bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error);
+// `can_stop`: for a cancellable job that must end soon after it is told to.
+// IOS's own look-up can't be stopped, so the router is asked directly.
+// It also never closes the network when no server answers.
+bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error,
+                   bool can_stop = false);
 // RiiFS servers on the local network that answer a broadcast ping on
 // `port` within `timeout_ms`.
 std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms);

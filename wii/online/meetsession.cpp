@@ -12,6 +12,7 @@
 #include <wiiuse/wpad.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstring>
 
 #include "i18n.hpp"
@@ -28,18 +29,30 @@ std::uint32_t now_ms() {
     return static_cast<std::uint32_t>(ticks_to_millisecs(gettime()));
 }
 
+// A real Wii's network stack takes 8-byte addresses (length, family, port,
+// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
+// libogc passes the size here straight through (net_bind and net_connect fix
+// it), and Dolphin doesn't check, so this only failed on real consoles.
+constexpr socklen_t kIosAddressSize = 8;
+
 class SocketSink final : public meet::Sink {
 public:
     explicit SocketSink(std::int32_t sock) : sock_(sock) {}
     void send(const meet::Addr& to, const meet::Datagram& d) override {
         sockaddr_in addr{};
-        addr.sin_len = sizeof(addr);
+        addr.sin_len = kIosAddressSize;
         addr.sin_family = AF_INET;
         addr.sin_port = htons(to.port);
         addr.sin_addr.s_addr = htonl(to.ip);
-        // A send that fails is like a lost datagram: the client retries.
-        (void)net_sendto(sock_, d.bytes.data(), static_cast<s32>(d.size), 0, reinterpret_cast<sockaddr*>(&addr),
-                         sizeof(addr));
+        // A send that fails is like a lost datagram: the client retries. Say
+        // so in the log, or a hardware-only send failure looks like silence.
+        const s32 sent = net_sendto(sock_, d.bytes.data(), static_cast<s32>(d.size), 0,
+                                    reinterpret_cast<sockaddr*>(&addr), kIosAddressSize);
+        if (sent != static_cast<s32>(d.size)) {
+            logf("Meeting server: sending %u bytes to %s (UDP port %u) failed (result %d).\n",
+                 static_cast<unsigned>(d.size), meet::log_ip(to.ip).c_str(), static_cast<unsigned>(to.port),
+                 static_cast<int>(sent));
+        }
     }
 
 private:
@@ -48,15 +61,25 @@ private:
 
 // Everything waiting on the (nonblocking) socket, then the client's timers.
 // One byte more than the largest datagram is asked for, so one too long
-// shows as that and is dropped rather than read cut short.
-void pump_socket(std::int32_t sock, meet::Client& client) {
+// shows as that and is dropped rather than read cut short. `datagrams` and
+// `bytes` count everything that reached the socket, decoded or not.
+void pump_socket(std::int32_t sock, meet::Client& client, MeetReceiveStats& received) {
     SocketSink sink(sock);
     std::uint8_t buf[meet::kMaxDatagram + 1];
     for (int i = 0; i < 32; ++i) {
         sockaddr_in from{};
-        socklen_t from_len = sizeof(from);
+        socklen_t from_len = kIosAddressSize;
         const s32 got = net_recvfrom(sock, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
-        if (got <= 0) break;
+        if (got < 0) {
+            // An empty queue is normal. Report a persistent error only once per attempt.
+            if (got != -EAGAIN && got != -EWOULDBLOCK && !received.logged_error) {
+                logf("Meeting server: receiving failed (result %d).\n", static_cast<int>(got));
+                received.logged_error = true;
+            }
+            break;
+        }
+        ++received.datagrams;
+        received.bytes += static_cast<unsigned>(got);
         if (static_cast<std::size_t>(got) > meet::kMaxDatagram) continue;
         const meet::Addr source{ntohl(from.sin_addr.s_addr), ntohs(from.sin_port)};
         client.receive(buf, static_cast<std::size_t>(got), source, now_ms(), sink);
@@ -64,10 +87,17 @@ void pump_socket(std::int32_t sock, meet::Client& client) {
     client.tick(now_ms(), sink);
 }
 
-// Not a secret (the pair secret is what proves a Punch): only something
-// this console's replies can be told apart by.
+// Not a secret (the server's cookie and the pair secret are what prove a
+// request and a Punch): only something this attempt's replies can be told
+// apart by, the Created for its Create and the replies to its Punches. New
+// for every attempt, as the clock moves on.
 std::array<std::uint8_t, 8> make_nonce(std::int32_t sock) {
-    const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40);
+    // A count of calls in the top bytes too, so two attempts differ even if
+    // the clock read the same.
+    static std::uint32_t calls = 0;
+    ++calls;
+    const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40) ^
+                            (static_cast<std::uint64_t>(calls) << 48);
     std::array<std::uint8_t, 8> nonce{};
     for (std::size_t i = 0; i < nonce.size(); ++i) nonce[i] = static_cast<std::uint8_t>(t >> (8 * i));
     return nonce;
@@ -169,6 +199,12 @@ void forget_host_paths() {
 // launch never sends to an earlier room's friends.
 std::uint32_t g_host_attempt = 0;
 
+std::string room_refused_text(std::uint8_t reason) {
+    if (reason == meet::kErrRateLimited || reason == meet::kErrServerBusy)
+        return tr("The meeting server is busy. Wait a moment and try again.");
+    return tr("The meeting server could not put this Wii in that room (error {1}).", {std::to_string(reason)});
+}
+
 // What a joiner is told when the server refuses the room.
 std::string join_refused_text(std::uint8_t reason) {
     switch (reason) {
@@ -179,18 +215,15 @@ std::string join_refused_text(std::uint8_t reason) {
         case meet::kErrGameMismatch:
         case meet::kErrRevisionMismatch:
             return tr("That room is for another game or another version of this game.");
-        case meet::kErrRateLimited:
-        case meet::kErrServerBusy:
-            return tr("The meeting server is busy. Wait a moment and try again.");
         default:
-            return tr("The meeting server could not put this Wii in that room (error {1}).", {std::to_string(reason)});
+            return room_refused_text(reason);
     }
 }
 
 }  // namespace
 
 meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc_rev, std::uint32_t lan_ip,
-                                   std::uint16_t lan_port) {
+                                   std::uint16_t lan_port, bool listed) {
     meet::RoomRequest request;
     request.mode = meet::kModeLan;
     for (std::size_t i = 0; i < request.game.size(); ++i) request.game[i] = i < game_id.size() ? game_id[i] : '0';
@@ -198,6 +231,7 @@ meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc
     request.max_players = 8;  // the Broadband Adapter games' LAN mode tops out at 8 consoles
     request.pack_hash = 0;
     request.local = meet::Addr{lan_ip, lan_port};
+    request.is_public = listed;
     return request;
 }
 
@@ -227,6 +261,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
     constexpr std::uint32_t kGraceMs = 2000;
     constexpr std::uint32_t kGiveUpMs = 15000;
     bool joined_logged = false;
+    MeetReceiveStats received;
     std::uint32_t opened_at = 0;
     bool opened = false;
     // After Closed, the host's PunchReply may still be on its way (it can
@@ -236,7 +271,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
     bool closed_seen = false;
     for (;;) {
         usleep(10000);
-        pump_socket(sock, client);
+        pump_socket(sock, client, received);
         const std::uint32_t now = now_ms();
         const meet::Client::State state = client.state();
         if (cancel_held()) {
@@ -254,6 +289,8 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
                      static_cast<unsigned>(client.error_reason()));
                 player_error = join_refused_text(client.error_reason());
             }
+            logf("Meeting server: %u datagram(s), %u bytes, arrived during the join attempt.\n",
+                 received.datagrams, received.bytes);
             return false;
         }
         // The host closes the room as it starts its game. A path that is
@@ -304,10 +341,16 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
                 return false;
             }
         }
-        if (now - started >= kGiveUpMs) {
+        // An open path gets its whole kGraceMs, even past the limit.
+        if (!opened && now - started >= kGiveUpMs) {
             logf("Meeting server: joining took too long.\n");
+            logf("Meeting server: %u datagram(s), %u bytes, arrived during the join attempt.\n",
+                 received.datagrams, received.bytes);
             client.leave(sink);
-            player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
+            player_error =
+                joined_logged
+                    ? tr("Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address.")
+                    : tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
             return false;
         }
     }
@@ -321,6 +364,7 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     attempt_ = ++g_host_attempt;
     forget_host_paths();
     lan_ip_text_ = lan_ip_text;
+    listed_ = request.is_public;
     open_failed_ = true;
     no_memory_ = false;
     // Every friend's path, for the launch: without it, no room (the box
@@ -354,27 +398,38 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     }
     sock_ = sock;
     open_failed_ = false;
+    received_ = {};
+    logged_state_ = meet::Client::State::idle;
+    logged_connected_ = 0;
+    logged_unreachable_ = 0;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
+    server_ip_ = server.ip;
+    // A late reply to an earlier attempt (same port) can still come: the
+    // client takes only the Created that echoes this attempt's nonce and
+    // public flag (protocol version 2), so it is sent at once.
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
-    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server.ip).c_str());
+    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server_ip_).c_str());
     return true;
 }
 
 void MeetHostRoom::Pump() {
     if (sock_ < 0 || !client_) return;
-    pump_socket(sock_, *client_);
+    pump_socket(sock_, *client_, received_);
     const meet::Client& c = *client_;
     if (c.state() != logged_state_) {
         logged_state_ = c.state();
         if (c.state() == meet::Client::State::in_room) {
-            logf("Meeting server: room ready for %u players (this router's outside address %s).\n",
-                 static_cast<unsigned>(c.max_players()), meet::log_ip(c.public_addr().ip).c_str());
+            logf("Meeting server: %s room ready for %u players (this router's outside address %s).\n",
+                 listed_ ? "public" : "unlisted", static_cast<unsigned>(c.max_players()),
+                 meet::log_ip(c.public_addr().ip).c_str());
         } else if (c.state() == meet::Client::State::failed) {
-            logf("Meeting server: no room (%s %u).\n",
+            logf("Meeting server: no room (%s %u; %u room replies not for this request).\n",
                  c.failure() == meet::Client::Failure::no_answer ? "no answer" : "refused, error",
-                 static_cast<unsigned>(c.error_reason()));
+                 static_cast<unsigned>(c.error_reason()), static_cast<unsigned>(c.dropped_created()));
+            logf("Meeting server: %u datagram(s), %u bytes, arrived at the host's socket.\n",
+                 received_.datagrams, received_.bytes);
         } else if (c.state() == meet::Client::State::closed) {
             logf("Meeting server: the server closed the room (reason %u).\n",
                  static_cast<unsigned>(c.closed_reason()));
@@ -394,6 +449,8 @@ std::string MeetHostRoom::Status() const {
     if (!open_failed_ && !client_) return tr("Getting a room code...");  // before Open
     if (no_memory_)
         return std::string(tr("No room code: not enough memory.")) + "\n" + port_forward_hint(lan_ip_text_);
+    if (client_ && client_->failure() == meet::Client::Failure::refused)
+        return room_refused_text(client_->error_reason()) + "\n" + port_forward_hint(lan_ip_text_);
     if (open_failed_ || !client_ || client_->state() == meet::Client::State::failed) {
         return std::string(tr("No room code: the meeting server could not be reached.")) + "\n" +
                port_forward_hint(lan_ip_text_);
@@ -404,11 +461,16 @@ std::string MeetHostRoom::Status() const {
     if (c.state() == meet::Client::State::closed) {
         return std::string(tr("The meeting server closed the room.")) + "\n" + port_forward_hint(lan_ip_text_);
     }
-    std::string text = tr("Room code: {1}", {meet::format_room_code(c.code())}) + "\n";
+    // The code's own line says which kind of room this is (the Room setting),
+    // so a host who forgot it sees it before pressing Start.
+    const std::string shown_code = meet::format_room_code(c.code());
+    std::string text = (listed_ ? tr("Public room code: {1}", {shown_code}) : tr("Unlisted room code: {1}", {shown_code})) + "\n";
     if (c.unreachable_count() > 0) {
         text += std::string(tr("A friend could not connect directly.")) + "\n" + port_forward_hint(lan_ip_text_);
     } else {
-        text += std::string(tr("Friends choose Join over the internet and enter this code.")) + "\n" +
+        // A public room is for strangers too: say so rather than the friends' line.
+        text += std::string(listed_ ? tr("The code is on riftwii.com/rooms, so anyone can join.")
+                                    : tr("Friends choose Join over the internet and enter this code.")) + "\n" +
                 tr("Nobody can join after you press Start.");
     }
     text += "\n" + tr("Friends ready: {1}", {std::to_string(c.connected_count())});
@@ -429,7 +491,7 @@ void MeetHostRoom::Finish() {
         const std::uint32_t started = now_ms();
         while (client_->opened_within(now_ms(), 2000) && now_ms() - started < 2000) {
             usleep(10000);
-            pump_socket(sock_, *client_);
+            pump_socket(sock_, *client_, received_);
         }
         forget_host_paths();
         g_host_paths.attempt = attempt_;
@@ -483,7 +545,7 @@ void MeetHostReopenPaths(std::int32_t sock) {
             if (meet::read_path_slot(saved.table[i], path)) sink.send(path, d);
         }
     }
-    logf("Meeting server: the game's socket sent to the %u friend(s) of the room, so this router lets them in.\n",
+    logf("Meeting server: the game's socket tried to reopen paths to %u friend(s).\n",
          static_cast<unsigned>(count));
 }
 

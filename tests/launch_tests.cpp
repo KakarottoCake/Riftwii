@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/riifs_sync.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/riiconfig.hpp"
 
@@ -52,14 +53,14 @@ static const char* kModMultiOption =
     "<patch id=\"a\"/><patch id=\"b\"/></wiidisc>";
 
 static const char* kModAsksNunchuk =
-    "<wiidisc version=\"1\" riftwii-gc-controllers=\"nunchuk\"><id game=\"RMCE\"/>"
+    "<wiidisc version=\"1\" riftwii-controllers=\"nunchuk\"><id game=\"RMCE\"/>"
     "<options><section name=\"Solo\"><option name=\"Enable\" default=\"0\">"
     "<choice name=\"Apply\"><patch id=\"p\"/></choice></option></section></options>"
     "<patch id=\"p\"><file disc=\"/a.bin\" external=\"a.bin\"/></patch>"
     "</wiidisc>";
 
 static const char* kModAsksSideways =
-    "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>";
+    "<wiidisc version=\"1\" riftwii-controllers=\"sideways\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>";
 
 static void test_simple_package_activation() {
     riftwii::DiscIdentity disc{"RMCE01", 0, 0};
@@ -631,6 +632,22 @@ static void test_saves() {
         EXPECT_EQ(bad_lan.game.gc_lan, std::string("off"));
         EXPECT_TRUE(bad_lan.game.gc_lan_host.empty());
         gc.game.gc_lan_host.clear();
+        // A host's room is unlisted unless asked: nothing is written for
+        // that, "on" round-trips, and anything else reads as unlisted.
+        EXPECT_EQ(gc.game.gc_lan_public, std::string("off"));
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan_public = "on";
+        gc.game.gc_lan = "host";
+        back.game.gc_lan_public = "off";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_lan_public, std::string("on"));
+        back.restore("*riftwii*\tgclanpublic\tmaybe\n");
+        EXPECT_EQ(back.game.gc_lan_public, std::string("off"));
+        // Public is saved only while hosting: another LAN mode keeps nothing.
+        gc.game.gc_lan = "join";
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan = "off";
+        gc.game.gc_lan_public = "off";
         {
             riftwii::GameSettings w;
             riftwii::GcConsoleSettings settings;
@@ -1131,7 +1148,7 @@ static void test_exclusive_pack_reenabled() {
     EXPECT_TRUE(model.packages[1].enabled);
 }
 
-// The form packs ask for (riftwii-gc-controllers) against the game's own
+// The form packs ask for (riftwii-controllers) against the game's own
 // setting: the setting wins when it's on; with it Off, the first enabled
 // pack that asks, with something of it chosen (CodeRabbit, fork #25).
 static void test_pack_gc_controllers() {
@@ -1154,9 +1171,121 @@ static void test_pack_gc_controllers() {
     EXPECT_EQ(model.effective_gc_controllers(), std::string("off"));
 }
 
+// The layout file an enabled pack names (riftwii-layout, #658 step 5),
+// on the device its XML came from; with or without a form of its own.
+static void test_pack_gc_layout() {
+    riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("s.xml", "sd:/riivolution/s.xml", kModAsksSideways, &disc);
+    model.add("l.xml", "usb:/riivolution/l.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"mk/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    EXPECT_TRUE(model.set_enabled(0, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // a form, no layout
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("usb:/riivolution/mk/layout.txt"));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));  // the other pack's form
+    EXPECT_TRUE(model.set_enabled(1, false));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // An XML in a folder of its own: its layout is found beside it (CodeRabbit CLI).
+    model.add("t.xml", "sd:/riivolution/truck/t.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(2, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
+    model.packages[2].package.gc_layout = "/packs/t/layout.txt";  // from the card's root
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
+    // A network pack's root is its server's folder in the controls cache,
+    // where its copy puts the layout (CodeRabbit on GitHub, 16-17 Dec): from
+    // the root, beside the XML, and never climbing out of that folder.
+    const auto controls_set = [](const std::string& layout) {
+        std::string folder;
+        riftwii::riifs::controls_set_folder(layout, folder);
+        return "sd:/riftwii/riifs-controls/pc_1137" + folder + "/layout.txt";
+    };
+    model.packages[2].path = "sd:/riftwii/riifs/pc_1137/riivolution/t.xml";
+    EXPECT_EQ(model.pack_gc_layout(), controls_set("/packs/t/layout.txt"));
+    model.packages[2].package.gc_layout = "pad/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), controls_set("/riivolution/pad/layout.txt"));
+    model.packages[2].package.gc_layout = "../../other_1137/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // One the network copy can't keep (a name the card can't take) is
+    // skipped, not returned (CodeRabbit on GitHub, 17 Dec).
+    model.packages[2].package.gc_layout = "pad/lay:out.txt";
+    std::vector<std::string> skipped_net;
+    EXPECT_EQ(model.pack_gc_layout(&skipped_net), std::string(""));
+    EXPECT_EQ(skipped_net.size(), 1u);
+    model.packages[2].path = "sd:/riivolution/truck/t.xml";
+    model.packages[2].package.gc_layout = "/packs/t/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
+    // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
+    model.packages[2].package.gc_layout = "../../shared/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
+    // The same check on its own, as the mod plan's controls-only exception
+    // asks it: a pack naming the card's root has no usable layout (GitHub
+    // CodeRabbit on #837).
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "/"), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "../../.."), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "pad.txt"),
+              std::string("sd:/riivolution/truck/pad.txt"));
+    // One that climbs above the root is no file, and the next pack's layout is used.
+    model.add("u.xml", "sd:/riivolution/u.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(3, true));
+    model.packages[2].package.gc_layout = "../../../../x.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
+    // Nor is one that comes to the card's root itself (CodeRabbit CLI).
+    model.packages[2].package.gc_layout = "../..";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
+}
+
+// A layout per choice: a chosen patch's own riftwii-layout is used over
+// the pack's, the first such patch, options in order; a choice whose patches
+// name none falls back to the pack's.
+static void test_choice_gc_layout() {
+    riftwii::DiscIdentity disc{"SMNE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("n.xml", "sd:/riivolution/n.xml",
+              "<wiidisc version=\"1\" riftwii-controllers=\"sideways\" riftwii-layout=\"n/a-jumps.txt\">"
+              "<id game=\"SMN\"/><options><section name=\"GameCube controls\">"
+              "<option name=\"Play on\">"
+              "<choice name=\"GameCube\"><patch id=\"gc\"/></choice>"
+              "<choice name=\"DualSense\"><patch id=\"pics\"/><patch id=\"ds\"/></choice>"
+              "</option>"
+              "<option name=\"Extra\"><choice name=\"On\"><patch id=\"extra\"/></choice></option>"
+              "</section></options>"
+              "<patch id=\"gc\"/><patch id=\"pics\"/><patch id=\"ds\" riftwii-layout=\"n/b-jumps.txt\"/>"
+              "<patch id=\"extra\" riftwii-layout=\"n/extra.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(0, true));
+    std::vector<riftwii::Option>& options = model.packages[0].package.options;
+    options[0].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/a-jumps.txt"));  // the pack's
+    options[0].selected = 2;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // its second patch's
+    options[1].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // the first option's wins
+    options[0].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/extra.txt"));
+    options[1].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // nothing chosen: the pack doesn't apply
+    // A patch id defined twice is both definitions: the second's layout counts.
+    model.add("d.xml", "sd:/riivolution/d.xml",
+              "<wiidisc version=\"1\"><id game=\"SMN\"/><options><section name=\"S\">"
+              "<option name=\"O\"><choice name=\"On\"><patch id=\"p\"/></choice></option></section></options>"
+              "<patch id=\"p\"/><patch id=\"p\" riftwii-layout=\"d/layout.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/d/layout.txt"));
+}
+
 int main() {
     test_save_keeps_unavailable_packs();
     test_cheat_sources();
+    test_pack_gc_layout();
+    test_choice_gc_layout();
     test_exclusive_pack_reenabled();
     test_riivolution_config();
     test_model();

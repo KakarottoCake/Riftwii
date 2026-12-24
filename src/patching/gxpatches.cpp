@@ -236,7 +236,8 @@ bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
 // PKE meter's tutorial, from a WBFS and an ISO, and the crash recorder
 // alone below its FST did it: without it (debug_off = fault) a tester's
 // Wii played on (2610-350). Its runtime, the adapter's code and the
-// stand-in now go to the top of MEM2 (game_runs_no_mem2_code).
+// stand-in now go to the top of MEM2, its MEM2 set-ups rewritten for code
+// (runtime_mem2_place: #669's rewrite, taken off the list in #734).
 // A game that needs all of MEM1 gets the same: 007 Quantum of Solace
 // (RJ2?52) stopped at "Out of memory: physicalmemory.cpp, line 1303" with
 // the runtime's 108 KiB off MEM1's top (an RVZ, on a tester's Wii and in
@@ -285,6 +286,37 @@ bool game_needs_runtime_code_in_mem2(const std::string& id) { return id_is(id, "
 // Wii U (2610-408), and in Dolphin it dies at its start with 352 KiB less
 // MEM2 than it gets from a disc.
 bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
+
+// New Super Mario Bros. Wii makes enemies hop to music that keeps playing
+// while a console waits for inputs. Give gameplay the host's beat instead.
+// Wii Play: Motion launches its title screen's pictures from the music's
+// playing position, and draws random numbers for each of them.
+bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN") || id_is(id, "SC8"); }
+
+// Resident Evil 4 reads only channel zero per step (RB4E08, return
+// address 0x80129e04). After a network wait two steps can land in one
+// retrace. Counting only one left the random sequence a whole step apart.
+bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
+
+// Donkey Kong Country Returns reads only the channels with a controller. An
+// update began at player 2's, in the middle of a sweep, and moved to player
+// 1's on one console alone once a load made its steps longer than a
+// retrace: the consoles split before the title screen.
+bool game_polls_connected_remotes(const std::string& id) { return id_is(id, "SF8"); }
+
+// Donkey Kong Country Returns asks for a controller's buttons only once the
+// Remote's "connected" message has come, and goes on loading until then.
+// That moment is each console's own: in Dolphin one console was 15 disc
+// reads ahead of the other when netplay's updates began, and they split at
+// the title screen.
+bool game_loads_until_remote_connects(const std::string& id) { return id_is(id, "SF8"); }
+
+// The same game loads a level with well over a thousand small reads, one
+// after the other. In netplay each waited for the other consoles' word, a
+// button delay long, so the clouds before the first level stayed for
+// minutes. It has a single thread, which starts every read at the same
+// update everywhere, so in a long load no word is needed.
+bool game_loads_in_small_reads(const std::string& id) { return id_is(id, "SF8"); }
 
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin

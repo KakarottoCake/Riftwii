@@ -85,6 +85,7 @@ an `SPDX-FileCopyrightText` line at the top; this table has the detail
 | Priiloader (how to tell it is installed) | `src/data/nandchannel.cpp` (`priiloader_copy_path`), `wii/storage/nandchannels.cpp` (`PriiloaderInstalled`) | DacoTaco's Priiloader installer (https://github.com/DacoTaco/priiloader at commit `45eaa45d091f1e4f4b7dd1d01a9c409a8de34e3e`, `src/Installer/source/installer.cpp`, `InitializeInstaller` and `PriiloaderInstalled`), read as documentation | GPL-2.0. A fact only: the installer keeps the Wii Menu's boot content as a copy whose content ID has 1 for its first hex digit, and looks for that copy to know Priiloader is there; RiftWii does the same check in its own code (the HOME Menu's Priiloader or Restart button), no text copied. |
 | Priiloader (its settings and installed-file layouts) | `src/data/priiloaderboot.cpp`, `wii/storage/poweronboot.cpp` | DacoTaco's Priiloader (https://github.com/DacoTaco/priiloader at commit `c565dab546a80b8eab570405f585510c76e4e617`: `src/priiloader/include/settings.h`, `src/priiloader/source/settings.cpp` and `src/priiloader/source/main.cpp`), read as documentation | GPL-2.0. Facts only: `loader.ini` is 32 bytes whose first byte is the start-up choice (4 the installed file), the installed file is `main.bin` beside it, and `main.nfo` holds its hardware-access flag and arguments; RiftWii reads and writes them in its own code, no text copied. |
 | CTGP-R's update signature rule and filler pattern (behaviour reference, constants carried) | `src/ctgpr/ctgpupdate.cpp` (`ctgp_dia_verify_signature`, `kFill`), `src/ctgpr/ctgphash.cpp` (`ctgp_hash_list_signature_ok`), `src/ctgpr/ctgpdsa.cpp` (public key) | CTGP-R's own channel program (CTGP-R 1.03, read in the player's own install; CTGP-R 1.03 channel, as installed on my Wii, the addresses in the code comments such as the key at `0x809da1e0` belong to it). Read as documentation of behaviour: an update's signature is a DSA signature of the SHA-1 of the whole file, taken with the signature length zeroed and the signature's 48 bytes replaced by a fixed filler pattern; a hash list's signature covers its first 0x2C bytes. The 48-byte filler pattern and the 512-bit DSA public key are data carried over as they are; the checking code is RiftWii's own | No CTGP-R code is carried. The key is a public key and can only check a signature. The filler pattern and public key are kept only so RiftWii can check CTGP-R's own signatures on its updates; they are not used for anything else. |
+| Kirby's Epic Yarn random number state (behaviour reference only) | `src/patching/wiinetsearch.cpp` (`find_msl_rng_seed`), `tests/wiinetplay_tests.cpp` | Swiftshine's Kirby's Epic Yarn decompilation (https://github.com/swiftshine/key, commit `ad3447802eccf586b87a90b3ee7588f415bad58e`), `src/PowerPC_EABI_Support/MSL/MSL_C/MSL_Common/rand.c` (`random_next = random_next * 1103515245 + 12345`) and `src/fluff/object/FlfFriend.cpp` (`srand(time(nullptr))`): the MSL C library generator's constants and its state in small data, used to find the watched seed word; checked against the player's RK5E01 executable | Repository dedication CC0-1.0. Read as documentation only; no game source text or instruction bytes copied. RiftWii's finder and its synthetic tests are its own. |
 
 Data fetched at run time, when the Wii is online and "Download names and
 cheats" is on: game names and cover art from GameTDB
@@ -126,6 +127,12 @@ such glyphs). brotli is not linked either: `wii/menu/ftnobrotli.c` fails FreeTyp
 WOFF2 unpacking (the menu font is a plain TTF).
 
 ## Design provenance
+
+[netslug-wii](https://github.com/MrBean35000vr/netslug-wii) by MrBean35000vr
+and Chadderz (`master`, `d51d48d56ebc6d4ba44c0408b8ba0b23bc9340c9` on
+December 14, 2026; MIT/zlib files in a GPL-2.0 labelled repository): design
+reference for waiting for each frame's inputs, timing disc completions and
+sharing a host random seed. No code copied.
 
 RiftWii is a clean-room implementation. No Riivolution source code was
 copied. For 2.0, Riivolution's source was read for behaviour
@@ -318,6 +325,19 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   (zlib-style), at the commits in the table row "GameCube Broadband
   Adapter". Both were read for behaviour only; no source code or tables
   were taken, and RiftWii's implementation is its own.
+- Router port forwarding (`include/riftwii/gcrouter.hpp`,
+  `src/net/gcrouter.cpp`, `wii/online/portmap.hpp`,
+  `wii/online/portmap.cpp`): the list of router quirks handled here
+  (trying `AddPortMapping` even when `GetExternalIPAddress` fails or
+  says `0.0.0.0`, reading SOAP `<errorCode>` values to retry 725 with a
+  zero lease, check ownership on 718 and refuse cleanly on 606/724/727,
+  deleting on close only mappings made or reused by this run, loose SSDP
+  reply parsing, and classifying private and carrier-shared
+  `100.64.0.0/10` external addresses) came from reading miniupnpc's code
+  and issues (miniupnpc 2.3.5, commit `75ac14e891221a6fa946dffc2f69f401d9ac3b08`,
+  https://github.com/miniupnp/miniupnpc, BSD-3-Clause, Copyright (c)
+  2005-2026 Thomas Bernard). Behaviour ideas only; no code was copied
+  and RiftWii's implementation is its own.
 
 ## Emulator artwork services
 

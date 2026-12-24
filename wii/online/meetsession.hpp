@@ -16,9 +16,11 @@ namespace riftwii::wii {
 
 // The request for a GameCube LAN play room: mode 1, the disc's ID and
 // revision, 8 players, and this Wii's LAN address and port as the hint for
-// a friend behind the same router.
+// a friend behind the same router. `listed` puts a host's room on
+// riftwii.com/rooms (the server fixes that when the room is created; a
+// joiner's request ignores it). Unlisted by default.
 meet::RoomRequest MeetGcLanRequest(const std::string& game_id, std::uint8_t disc_rev, std::uint32_t lan_ip,
-                                   std::uint16_t lan_port);
+                                   std::uint16_t lan_port, bool listed = false);
 
 // Joins the room `code` from `sock` (a bound, nonblocking UDP socket the
 // game keeps afterwards) and opens a direct path to its host. On success
@@ -40,6 +42,12 @@ void MeetHostReopenPaths(std::int32_t sock);
 // then uses (for ten minutes). False when it can't be found: the launch
 // would fail at once, so the menu says so instead.
 bool MeetWarmUp();
+
+struct MeetReceiveStats {
+    unsigned datagrams = 0;
+    unsigned bytes = 0;
+    bool logged_error = false;
+};
 
 // A host's room, while its pre-launch screen waits for friends: its own
 // socket on the port the game will use, so the router keeps the same
@@ -75,12 +83,15 @@ private:
     void Leave();
 
     std::int32_t sock_ = -1;
+    std::uint32_t server_ip_ = 0;
     std::uint32_t attempt_ = 0;  // which room this is (g_host_attempt)
     meet::PathSlot* table_ = nullptr;  // MEM2, every opened path by member id
     std::optional<meet::Client> client_;
     std::string lan_ip_text_;
     bool open_failed_ = false;
+    bool listed_ = false;  // the room is on riftwii.com/rooms (the request's public flag)
     bool no_memory_ = false;  // no MEM2 for the path table: no room
+    MeetReceiveStats received_;
     std::string shown_;
     // What was last logged, so each change is logged once.
     meet::Client::State logged_state_ = meet::Client::State::idle;
