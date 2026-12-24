@@ -379,7 +379,8 @@ struct rt_cardlog {
     uint32_t es_short_reads;
     uint32_t es_card_opens;
     uint32_t es_learned;
-    uint32_t spare[3];       /* explicit: zero, so the records start at 64 bytes */
+    uint32_t trouble;        /* events other than RT_CARDLOG_STATUS_FAILED, kept or not */
+    uint32_t spare[2];       /* explicit: zero, so the records start at 64 bytes */
     struct rt_cardlog_record records[RT_CARDLOG_RECORDS];
 };
 /* Both come out of the game's MEM2 arena. Saves are small and written

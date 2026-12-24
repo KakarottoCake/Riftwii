@@ -1052,7 +1052,8 @@ std::vector<std::uint8_t> CardLogBytes(const rt_cardlog& log) {
     word(log.transfers); word(log.failures); word(log.retries); word(log.settle_polls);
     word(log.es_requests); word(log.es_refused); word(log.es_short_reads); word(log.es_card_opens);
     word(log.es_learned);
-    for (int i = 0; i < 3; ++i) word(0);
+    word(log.trouble);
+    for (int i = 0; i < 2; ++i) word(0);
     for (const rt_cardlog_record& r : log.records) {
         out.push_back(r.kind);
         out.push_back(r.attempt);
@@ -2059,6 +2060,7 @@ static void TestFsAsyncIntercept() {
         EXPECT_EQ(st->io_retries, retries0 + 2u);
         EXPECT_EQ(st->fs.busy, 0u);
         EXPECT_EQ(st->cardlog.events, 2u);
+        EXPECT_EQ(st->cardlog.trouble, 2u);
         EXPECT_EQ(st->cardlog.records[0].kind, RT_CARDLOG_REFUSED);
         EXPECT_EQ(st->cardlog.records[0].attempt, 1u);
         EXPECT_EQ(st->cardlog.records[0].flags, RT_CARDLOG_ASYNC);  // the read of the sector the bytes go into
@@ -2070,6 +2072,34 @@ static void TestFsAsyncIntercept() {
         EXPECT_EQ(st->cardlog_dirty, 0u);
         EXPECT_EQ(st->cardlog_writing, 0u);
         EXPECT_EQ(std::memcmp(card.image.bytes.data() + std::size_t(log_lba) * 512, &st->cardlog, 512), 0);
+        // A log already full of status checks that got no answer (a tester's
+        // card gives three for each save): a write IOS refuses then still
+        // gets a place, the last check's, and is counted as trouble. The
+        // same bytes again, over themselves.
+        const rt_cardlog two_events = st->cardlog;
+        for (rt_cardlog_record& record : st->cardlog.records) record.kind = RT_CARDLOG_STATUS_FAILED;
+        st->cardlog.events = RT_CARDLOG_RECORDS + 3u;
+        st->cardlog.trouble = 0;
+        ios.delivered.clear();
+        args[0] = fd_a; args[1] = 0; args[2] = 0;
+        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
+        ios.refuse_issues = 1;
+        args[0] = fd_a; args[1] = FsAddr(data); args[2] = 16; args[3] = 0x80001044; args[4] = 0x80002044;
+        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_ASYNC(4), args, &result), 1);
+        ios.drain();
+        EXPECT_EQ(st->cardlog.events, RT_CARDLOG_RECORDS + 4u);
+        EXPECT_EQ(st->cardlog.trouble, 1u);
+        EXPECT_EQ(st->cardlog.records[RT_CARDLOG_RECORDS - 2u].kind, RT_CARDLOG_STATUS_FAILED);
+        EXPECT_EQ(st->cardlog.records[RT_CARDLOG_RECORDS - 1u].kind, RT_CARDLOG_REFUSED);
+        riftwii::CardLog full;
+        const std::vector<std::uint8_t> full_bytes = CardLogBytes(st->cardlog);
+        EXPECT_TRUE(riftwii::parse_card_log(full_bytes.data(), full_bytes.size(), full));
+        EXPECT_EQ(full.trouble, 1u);
+        EXPECT_TRUE(riftwii::card_log_trouble(full));
+        ios.delivered.clear();
+        st->failures -= 1;  // as before, for the checks below
+        st->io_retries -= 1;
+        st->cardlog = two_events;
         st->cardlog_lba = 0;
         // What the loader reads back from it.
         const std::vector<std::uint8_t> bytes = CardLogBytes(st->cardlog);
@@ -2115,8 +2145,8 @@ static void TestFsAsyncIntercept() {
         EXPECT_EQ(check_lines.size(), std::size_t(14));
         EXPECT_TRUE(check_lines[1].find("No save transfer failed") != std::string::npos);
         EXPECT_TRUE(check_lines[2].find("save write status check failed (try 1)") != std::string::npos);
-        // Any other event among them is trouble, and so is a failure past
-        // the kept events, which only the counters show.
+        // Any other event among them is trouble, and so is one past the kept
+        // events, which only the counters show.
         for (const unsigned kind : {RT_CARDLOG_REFUSED, RT_CARDLOG_FAILED, RT_CARDLOG_WAIT_TIMEOUT,
                                     RT_CARDLOG_CARD_ERROR, RT_CARDLOG_GAVE_UP, RT_CARDLOG_MOD_READ}) {
             riftwii::CardLog mixed = checks;
@@ -2124,6 +2154,9 @@ static void TestFsAsyncIntercept() {
             EXPECT_TRUE(riftwii::card_log_trouble(mixed));
         }
         riftwii::CardLog later = checks;
+        later.trouble = 1;
+        EXPECT_TRUE(riftwii::card_log_trouble(later));
+        later.trouble = 0;
         later.failures = 1;
         EXPECT_TRUE(riftwii::card_log_trouble(later));
         later.failures = 0;

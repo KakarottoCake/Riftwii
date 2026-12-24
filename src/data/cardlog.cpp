@@ -71,6 +71,7 @@ bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out) {
     log.es_short_reads = be32(bytes + 40);
     log.es_card_opens = be32(bytes + 44);
     log.es_learned = be32(bytes + 48);
+    log.trouble = be32(bytes + 52);
     const std::size_t kept = log.events < kCardLogRecords ? log.events : kCardLogRecords;
     for (std::size_t i = 0; i < kept; ++i) {
         const std::uint8_t* r = bytes + kCardLogHeaderBytes + i * 32;
@@ -92,7 +93,7 @@ bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out) {
 }
 
 bool card_log_trouble(const CardLog& log) {
-    if (log.failures != 0 || log.retries != 0) return true;
+    if (log.trouble != 0 || log.failures != 0 || log.retries != 0) return true;
     for (const CardLogEvent& e : log.kept) {
         if (e.kind != kStatusCheckFailed) return true;
     }

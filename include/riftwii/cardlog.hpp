@@ -50,6 +50,9 @@ struct CardLog {
     std::uint32_t es_short_reads = 0;  // reads that ended before their length
     std::uint32_t es_card_opens = 0;   // content files opened on the card
     std::uint32_t es_learned = 0;      // /dev/es opens done for the game
+    // Events other than a failed status check, kept or not. An older
+    // RiftWii's log has 0 here.
+    std::uint32_t trouble = 0;
     std::vector<CardLogEvent> kept;
 };
 
@@ -61,8 +64,7 @@ bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out);
 // whose only events are status checks that got no answer after a write IOS
 // took: nothing was lost that the log knows of, and a tester's card did it
 // after every bigger write (24 of them, no transfer failed), so the warning
-// came after every game. Events past the kept ones count through `failures`
-// and `retries` only.
+// came after every game.
 bool card_log_trouble(const CardLog& log);
 // The log as text lines: a summary, then one line per kept event.
 std::vector<std::string> describe_card_log(const CardLog& log);
