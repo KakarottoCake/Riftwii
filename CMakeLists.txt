@@ -292,10 +292,12 @@ if(BUILD_TESTING)
     target_link_libraries(startupnote_tests PRIVATE riftwii)
     add_test(NAME startupnote COMMAND startupnote_tests)
     # The mods list builder's offline tests (tools/mod_list.py), when a
-    # Python 3 is around; they never reach GameBanana.
+    # Python 3 is around; they never reach GameBanana. With them, the
+    # project rules' own (tools/ci_rules.py).
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mod_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mod_list_tests.py)
+        add_test(NAME ci_rules COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ci_rules_tests.py)
         add_test(NAME ingame_mem1 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ingame_mem1_tests.py)
     endif()
     add_executable(nandpermissions_tests tests/nandpermissions_tests.cpp wii/launch/nandpermissions.cpp)
