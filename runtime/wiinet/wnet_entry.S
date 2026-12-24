@@ -332,24 +332,14 @@ wnet_finish_load:
 /* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
     .globl wnet_complete_net
 wnet_complete_net:
-    mr 5, 4
-    mr 4, 3
     mflr 0
-    bl 10f
-10: mflr 3
-    addi 3, 3, wnet_context_data - 10b
-    mtlr 0
+    bl wnet_forward
     b wnet_on_net_done
 
     .globl wnet_complete_di
 wnet_complete_di:
-    mr 5, 4
-    mr 4, 3
     mflr 0
-    bl 11f
-11: mflr 3
-    addi 3, 3, wnet_context_data - 11b
-    mtlr 0
+    bl wnet_forward
     b wnet_on_di_done
 
     .macro WNET_REPLAY name

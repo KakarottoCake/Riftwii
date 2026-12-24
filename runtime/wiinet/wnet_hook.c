@@ -1271,8 +1271,8 @@ void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
                                  : *(const volatile uint32_t*)(uintptr_t)c->retrace_queue;
     /* Not in the middle of an update either, made by a read of the clock. */
     if (!st->in_wnet &&
-        (wnet_at_rest(st->di_slots, os[0xE4u / 4u], waiting, &st->retrace_waits) ||
-         (int32_t)(wnet_tb() - st->last_gate_tb) >> 29 > 0)) { /* 8.8 seconds */
+        (st->stopped || wnet_at_rest(st->di_slots, os[0xE4u / 4u], waiting, &st->retrace_waits) ||
+         (uint32_t)(wnet_tb() - st->last_gate_tb) >> 29 != 0u)) { /* 8.8 seconds */
         st->retrace_busy = 1u;
         ((void (*)(uint32_t))(uintptr_t)st->retrace_work)(count);
         st->retrace_busy = 0u;
