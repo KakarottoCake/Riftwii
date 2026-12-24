@@ -1,0 +1,89 @@
+# RiftPlay: play Wii and GameCube games online with friends
+
+RiftPlay lets friends in different homes play the same Wii or GameCube game
+together, on their own consoles. Every console runs its own copy of the game,
+and RiftWii only sends what the players press, so it needs very little
+internet. It works on the same home network too.
+
+Up to four consoles can play in a room, and others can watch.
+
+## What everyone needs
+
+- A Wii, or a Wii U in Wii mode, connected to the internet.
+- **The same RiftWii version** on every console (Settings > Check for a new
+  version).
+- **Their own copy of the same game**: same region, same disc version, same
+  mods and options. The room checks this and says what differs.
+
+## Playing
+
+1. Open the game's page and pick **RiftPlay**.
+2. One player picks **Host a room**. The room shows a code, like `KART-42QX`.
+3. The others pick **Join a room**, then **Room code**, and type it. On the
+   same home network the room is in the list, with no code needed. **Watch**
+   joins without a controller.
+4. When everybody is in, the host presses **Start game**.
+
+Nobody has to open a port on their router for a room code. Each player uses
+the first controllers on their own console; the room shows who is which player.
+
+**Saves:** everyone plays on the host's save. Your own save isn't touched, and
+after the game a guest can keep the host's save or delete it. A Wii room's
+host can also pick a fresh start.
+
+**Button delay** (Short, Normal, Long) is the host's choice. Short feels
+quicker; Long is smoother when the players live far apart.
+
+## Games that work
+
+These games stayed in step on all consoles in our tests. Most of those tests
+ran on emulated consoles; the games marked with a star were also played on
+real ones.
+
+| Wii | GameCube |
+| --- | --- |
+| New Super Mario Bros. Wii ★ | Mario Party 4 |
+| Newer Super Mario Bros. Wii ★ | Mario Party 6 ★ |
+| Wii Sports ★ | Mario Party 7 |
+| Wii Sports Resort ★ | Mario Kart: Double Dash!! |
+| Wii Play | Soulcalibur II |
+| Wii Play: Motion | |
+| Wii Party | |
+| Mario Party 8 | |
+| Mario Party 9 | |
+| Donkey Kong Country Returns | |
+| Mario Super Sluggers | |
+| Kirby's Epic Yarn | |
+| Fortune Street | |
+| Dragon Ball Z: Budokai Tenkaichi 3 | |
+
+**Every other game is untested.** Please try yours! If it works, tell us on
+the [Discord](https://discord.gg/gGsTdjjQaK). If it doesn't, send a problem
+report from **every** console in the room (Settings > Help > Send a problem
+report): that is how we add support for it.
+
+**Started fine, but not played far yet:** Mario Party 5, Super Mario Strikers, Luigi's Mansion, The Wind Waker and Resident Evil 4.
+
+**Known to have trouble:** Super Mario Galaxy 2 (the two screens can drift
+apart), Excite Truck (only the start was tried), F-Zero GX, Kirby Air Ride,
+Mario Power Tennis and Super Monkey Ball 2.
+
+**Not in RiftPlay:** Mario Kart Wii, Super Smash Bros. Brawl and Super Smash
+Bros. Melee have online play of their own. For Mario Kart Wii use RiftWFC or
+another server; for Smash use Brawl Online or Melee Unlocked.
+
+## If something goes wrong
+
+- **"Not in step"**: the consoles no longer show the same game. RiftWii stops
+  sharing the controllers. Send a report from every console.
+- **Going back to the Wii Menu** during a RiftPlay game can leave some real
+  consoles on a black screen. Hold POWER to turn the Wii off.
+- **New Super Mario Bros. Wii** went out of step once in World 1-4, and
+  **Mario Party 9** after a while on a board in an older test build. If you
+  see either, reports help.
+- **A room that won't connect** by code: the players' routers may not allow a
+  direct connection. **Set up internet play** in the room shows the port to
+  forward.
+
+How it works inside: [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md),
+[NETPLAY.md](NETPLAY.md) (GameCube) and [WIINETPLAY.md](WIINETPLAY.md) (Wii).
