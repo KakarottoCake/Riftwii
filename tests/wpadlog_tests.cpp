@@ -342,6 +342,15 @@ int main() {
         EXPECT_EQ(riftwii::find_extension_tables(spans), 0u);
     }
 
+    // A width or precision of more than two digits is cut to two.
+    {
+        LogFile log;
+        log.add(0, "wide %2000000000d|%.1000000000d|%-010d|%08x|%5d", {7, 7, 7, 0x1234, 7});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_TRUE(has(text, "wide " + std::string(19, ' ') + "7|0000000007|7         |00001234|    7"));
+    }
+
     // Not a log, or another version: refused with a reason.
     {
         std::vector<std::uint8_t> junk(64, 0);
