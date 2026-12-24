@@ -6731,3 +6731,15 @@ msgstr "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, 
 
 msgid "I've forwarded it"
 msgstr "L'ho inoltrata"
+
+msgid "This mod comes from a PC"
+msgstr "Questa mod viene da un PC"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} viene copiata da un PC della tua rete. Giocaci solo se ti fidi di quel PC."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} è cambiata sul PC da quando l'hai consentita l'ultima volta. Giocaci solo se ti fidi di quel PC."
+
+msgid "It can run its own code in the game."
+msgstr "Può eseguire il proprio codice nel gioco."

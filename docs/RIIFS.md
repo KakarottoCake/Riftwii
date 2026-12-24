@@ -25,7 +25,16 @@ and break games that reset the network themselves. So:
    server and copies its `/riivolution/*.xml` into
    `sd:/riftwii/riifs/<address>_<port>/riivolution/`. Those packs show
    beside the card's ones, named `mod.xml @ 192.168.1.20:1137`.
-3. **A launch.** Before the compile, RiftWii plans each network pack with
+3. **The player's yes.** The protocol does not say who answers, so a
+   network pack plays only with the XML the player said yes to: by turning
+   it on on the Mods page, or in the question Start asks. RiftWii keeps the
+   XML's SHA-256 with the game's choices (`*accepted*` in
+   `sd:/riftwii/choices/<ID>.txt`) and asks again at Start when the XML has
+   changed since. The launch checks it once more before it copies or
+   compiles anything, so a launch file or a Reset stops with an error for a
+   pack that is waiting for an answer. Only the XML counts: a file the pack
+   names may change on the PC without a question.
+4. **A launch.** Before the compile, RiftWii plans each network pack with
    the chosen options and copies the files and folders the plan names
    into the cache, laid out as on the server. The plan's paths are then
    rebased onto the cache (`RebasePlan`) and everything after (file

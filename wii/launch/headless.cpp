@@ -321,6 +321,15 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
                     return false;
                 }
             }
+            if (is_network_pack(p.xml_sd_path)) {
+                // The player's yes to it, from the game's page.
+                std::string saved;
+                ReadReplacedFile(std::string(kChoicesDir) + "/" + gc.id + ".txt", saved);
+                for (const PackFile& pack : available) {
+                    if (strcasecmp(pack.path.c_str(), p.xml_sd_path.c_str()) == 0)
+                        p.accepted_hash = accepted_pack_hash(saved, pack.file);
+                }
+            }
             packs.push_back(p);
         }
         // A switch to another program keeps the packs the game started

@@ -6731,3 +6731,15 @@ msgstr "Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UP
 
 msgid "I've forwarded it"
 msgstr "Ya lo he redirigido"
+
+msgid "This mod comes from a PC"
+msgstr "Este mod viene de un PC"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} se copia de un PC de tu red. Juega con él solo si confías en ese PC."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} ha cambiado en el PC desde la última vez que lo permitiste. Juega con él solo si confías en ese PC."
+
+msgid "It can run its own code in the game."
+msgstr "Puede ejecutar su propio código en el juego."

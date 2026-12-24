@@ -4653,6 +4653,28 @@ static bool TurnOffEmptyPacks(FrontendState& state)
 	return true;
 }
 
+// Mods copied from a PC play only with the player's yes to their XML as it
+// is now: asked for one that was never allowed (choices saved before this
+// was asked, a launch file), or that changed on the PC since. False: stay
+// here. The yes is saved with the game's choices.
+static bool ConfirmNetworkPacks(FrontendState& state)
+{
+	for (const std::size_t i : state.model.network_packs_to_confirm()) {
+		const riftwii::LaunchPackage& p = state.model.packages[i];
+		const bool changed = !p.accepted_hash.empty();
+		const std::string name = FlatCapped(PackLabel(p), 80);
+		std::string text = changed ? tr("{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.", {name})
+					   : tr("{1} is copied from a PC on your network. Play with it only if you trust that PC.", {name});
+		if (riftwii::pack_can_carry_code(p.package)) text += std::string(" ") + tr("It can run its own code in the game.");
+		const bool play = ShowPopupSafeFirst(tr("This mod comes from a PC"), text, tr("Not now"), tr("Play")) == 1;
+		logf("Start: %s %s: the player %s\n", p.file.c_str(), changed ? "changed on its PC" : "comes from a PC and was not allowed yet",
+			play ? "allowed it" : "did not allow it");
+		if (!play) return false;
+		state.model.accept_network_pack(i);
+	}
+	return true;
+}
+
 // A game's small cover at (x, y), `w` x `h`: its cover when one is kept,
 // else its colour with a disc on it. Drawn in a popup, over the page.
 class SmallCover : public GuiElement {
@@ -18285,6 +18307,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				if (!p.valid) say("This XML cannot be read; fix it on the card and come back.");
 				else if (lockedOut) say(CtgprModsNote());
 				else changed = state.model.set_enabled(ref.pkg, !p.enabled);
+				if (changed && p.enabled) state.model.accept_network_pack(ref.pkg);
 				if (!changed && p.valid && !lockedOut) say("This pack cannot be turned on.");
 				// The game gets one SD card: a code build turned on turns off
 				// the ones on another card (another .raw image, or the SD card).
@@ -20833,6 +20856,8 @@ static int MenuHome(FrontendState& state)
 				}
 			} else if (!TurnOffEmptyPacks(state)) {
 				// stays on the page, the pack as it was
+			} else if (!ConfirmNetworkPacks(state)) {
+				// Not now: stays on the page, the pack as it was
 			} else if (state.use_usb && state.usb_catalog.cios == riftwii::CiosReadiness::Missing) {
 				// No cIOS in any candidate slot: refuse while the remedy is
 				// still readable on screen. Every USB game needs it, a

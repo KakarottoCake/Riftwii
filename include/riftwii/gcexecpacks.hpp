@@ -25,6 +25,8 @@ namespace riftwii {
 //   xml=sd:/riivolution/mod.xml
 //   choice=Section/Option<TAB>Choice
 //
+// and, after a network pack's xml= line, accepted=<hash>
+// (PackageChoices::accepted_hash).
 constexpr const char* kGcExecPacksFile = "sd:/riftwii/gc/exec-packs.txt";
 
 // The file's text for `packages` of the game `game` at `path`. False when a
