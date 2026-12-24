@@ -5523,6 +5523,9 @@ msgstr "Se il gioco si blocca o resta nero, disattiva ciò che non ti serve e ri
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Avvia come dal menu Wii, senza trucchi né altre funzioni di RiftWii."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Non è stato possibile riattivare la protezione dei file della Wii, quindi il gioco non è stato avviato. Spegni e riaccendi la Wii, poi riprova."
+
 msgid "This game can't be played online."
 msgstr "Questo gioco non si può giocare online."
 
