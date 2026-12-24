@@ -5529,6 +5529,9 @@ msgstr "Si le jeu plante ou reste sur un écran noir, coupez les options inutile
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Lancez le jeu comme depuis le menu Wii, sans codes de triche ni autres fonctions de RiftWii."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "La protection des fichiers de la Wii n'a pas pu être réactivée, le jeu n'a donc pas été lancé. Éteignez puis rallumez la Wii et réessayez."
+
 msgid "This game can't be played online."
 msgstr "Ce jeu ne se joue pas en ligne."
 

@@ -37,8 +37,9 @@ OLD_TITLE_ID = 0x0001000152465457  # 00010001-RFTW
 # docs/CHANNEL.md, "Raising the version". Version 17 changes the line under the logo. Version 15 keeps the banner
 # and icon's shapes on 16:9 and centres the art above the Menu's buttons; its
 # start animation no longer tears (two framebuffers). Version 16 reads RiftWii
-# while its start animation plays.
-TITLE_VERSION = 17
+# while its start animation plays. Version 18 puts boot.dol.old back when an
+# update cut short left no boot.dol.
+TITLE_VERSION = 18
 # The TMD's access rights (0x1D8): bit 0 asks ES for hardware access (AHBPROT
 # off), as the Homebrew Channel's own title does. Without it RiftWii started
 # from the channel could not open IOS's NAND permission check (the Wii Menu's

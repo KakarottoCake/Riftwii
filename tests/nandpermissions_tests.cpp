@@ -28,6 +28,7 @@ constexpr u32 kCode = 0xD3400000;
 constexpr u32 kWord = kCode + 0x100;
 constexpr u32 kBefore = 0x428BD001;
 u32 current = kBefore;
+u32 after_word = 0x25660000;  // the check's last halfword, in the next word
 u16 protection = 1;
 int ios = 58;
 int revision = 6176;
@@ -134,8 +135,9 @@ u16 read16(u32) {
 }
 u32 read32(u32 address) {
     if (address == 0x0D800064) return hardware ? 0xFFFFFFFF : 0;
-    if (address != kWord) return 0;
-    return (protection & 1) == 0 ? current : 0x9ABCDEF0u;
+    if (address != kWord && address != kWord + 4) return 0;
+    if ((protection & 1) != 0) return 0x9ABCDEF0u;
+    return address == kWord ? current : after_word;
 }
 void write16(u32, u16 value) {
     if (stuck_protection && value == 2) return;
@@ -290,8 +292,40 @@ int main() {
     close_nand_permissions("test");
     damage_any = false;
     check(current == 0xDEADD001u && nand_permission_note_valid(*saved) && saved->before == 0x1234D001u);
-    RecoverNandPermissions();
+    CloseAllNandPermissions("retry");
     check(current == 0x1234D001u && saved->magic == 0);
+    // A note from before this start is acted on only where the check is.
+    // Not when its word was never the check's:
+    current = kBefore;
+    check(open_nand_permissions("test"));
+    saved->before = 0x1234D001u;
+    saved->after = 0x1234E001u;
+    current = saved->left = saved->after;
+    saved->checksum = nand_permission_checksum(*saved);
+    check(nand_permission_note_valid(*saved));
+    const unsigned before_elsewhere = writes;
+    RecoverNandPermissions();
+    check(writes == before_elsewhere && current == 0x1234E001u && saved->magic == 0 && protection == 1);
+    // nor when the code after that word is not the check's,
+    current = kBefore;
+    check(open_nand_permissions("test"));
+    after_word = 0x25670000;
+    const unsigned before_other_code = writes;
+    RecoverNandPermissions();
+    check(writes == before_other_code && current == 0x428BE001u && saved->magic == 0 && protection == 1);
+    after_word = 0x25660000;
+    // also when the start could not look, and a later opening does.
+    current = kBefore;
+    check(open_nand_permissions("test"));
+    hardware = false;
+    RecoverNandPermissions();
+    check(nand_permission_note_valid(*saved));
+    hardware = true;
+    after_word = 0x25670000;
+    const unsigned before_later = writes;
+    check(!open_nand_permissions("test"));
+    check(writes == before_later && current == 0x428BE001u && saved->magic == 0);
+    after_word = 0x25660000;
     current = kBefore;
     // A close whose store damages the patched halfword itself: the note
     // stays, remembering the word as that store left it, and the next start
@@ -534,16 +568,19 @@ int main() {
     fail_restore = true;
     close_nand_permissions("failed final close");
     check(nand_permission_note_valid(*saved));
-    CloseAllNandPermissions("handoff still blocked");
+    check(!CloseAllNandPermissions("handoff still blocked"));
     check(nand_permission_note_valid(*saved) && current == 0x428BE001u);
     fail_restore = false;
-    CloseAllNandPermissions("handoff retry");
+    check(CloseAllNandPermissions("handoff retry"));
     check(current == kBefore && saved->magic == 0);
     check(g_last_log.find("failed final close:") == 0);
+
+    check(CloseAllNandPermissions("nothing open"));
 
     check(open_nand_permissions("unreachable final close"));
     stuck_protection = true;
     close_nand_permissions("unreachable final close");
+    check(!CloseAllNandPermissions("handoff still unreachable"));
     stuck_protection = false;
     CloseAllNandPermissions("handoff retry");
     check(current == kBefore && saved->magic == 0 && protection == 1);
@@ -561,12 +598,12 @@ int main() {
     fail_restore = false;
     hardware = false;
     const unsigned writes_before_handoff = writes;
-    CloseAllNandPermissions("no hardware access");
+    check(CloseAllNandPermissions("no hardware access"));
     check(writes == writes_before_handoff && nand_permission_note_valid(*saved));
     hardware = true;
     ++revision;
     current = 0x1234E001u;
-    CloseAllNandPermissions("new revision");
+    check(CloseAllNandPermissions("new revision"));
     check(writes == writes_before_handoff && saved->magic == 0 && current == 0x1234E001u);
     current = kBefore;
     // Repopulate the cache invalidated at handoff for the cache tests below.

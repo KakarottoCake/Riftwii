@@ -291,6 +291,7 @@ Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. T
 
 | Version | What changed | Offered | Required |
 | --- | --- | --- | --- |
+| 18 | Puts `boot.dol.old` back when an update cut short left no `boot.dol` | No (`kChannelVersion` stays 17) | No |
 | 17 | The line under the banner's logo | Wii and Wii U | No |
 | 16 | Reads RiftWii during the start animation: about 0.9 s sooner on a vWii | With 17 | No |
 | 15 | The banner and icon keep their shape on 16:9 | With 17 | No |

@@ -21,6 +21,7 @@
 #include "nandpermissions.hpp"
 #include "otpkey.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/nandspace.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/zipread.hpp"
 
@@ -62,6 +63,13 @@ constexpr long kMaxStagedReadBytes = 4 * 1024 * 1024;
 // so a file with this one is RiftWii's copy: the cleanup removes no other,
 // whatever the list on the card names.
 constexpr u8 kStagedAttribute = 0x52;
+// Each copy is written here first, under its own name, and moved to the
+// title's folder once it is whole (IOS moves a file only under the name it
+// has). A start cut short then leaves nothing half written in the title.
+constexpr const char* kUnfinishedFolder = "/tmp/riftwii";
+std::string unfinished_path(const std::string& path) {
+    return kUnfinishedFolder + path.substr(path.find_last_of('/'));
+}
 
 using AlignedBuffer = std::unique_ptr<u8, decltype(&std::free)>;
 AlignedBuffer aligned(std::size_t bytes) {
@@ -149,6 +157,34 @@ bool nand_file_matches(const std::string& path, const TmdContent& content, bool 
     }
     ISFS_Close(fd);
     return read && hash.finish() == content.sha1;
+}
+
+// Moves a file inside the NAND. Both names in memory of their own, as
+// isfs_path has one buffer.
+s32 nand_move(const std::string& from, const std::string& to) {
+    static char target[64] ATTRIBUTE_ALIGN(32);
+    std::snprintf(target, sizeof target, "%s", to.c_str());
+    return ISFS_Rename(isfs_path(from), target);
+}
+
+// Whether the Wii's memory has room for `contents`, once `reclaimed` (what
+// earlier copies in their place take) is free. When the free space can't be
+// read, copying is tried: a copy that fails is undone.
+bool room_for(const std::vector<TmdContent>& contents, const NandSpace& reclaimed) {
+    static u32 words[7] ATTRIBUTE_ALIGN(32);
+    NandSpace free;
+    if (ISFS_GetStats(words) < 0 || !nand_space(words, free)) {
+        logf("Wii channels: the free space in the Wii's memory could not be read; copying is tried anyway\n");
+        return true;
+    }
+    free.clusters += reclaimed.clusters;
+    free.entries += reclaimed.entries;
+    NandSpaceNeed need;
+    need.folder();  // kUnfinishedFolder
+    for (const TmdContent& c : contents) need.file(c.size);
+    logf("Wii channels: the copy needs %d clusters of the Wii's memory; %u are free\n", static_cast<int>(need.clusters()),
+         static_cast<unsigned>(free.clusters));
+    return need.fits(free, 0, 0);
 }
 
 // Whether the NAND file is a copy staging made (kStagedAttribute). 1 when
@@ -682,6 +718,7 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
     // content's; otherwise it is copied again. A file that cannot be checked
     // stops the start: it may be ES's, which staging must not replace.
     std::vector<TmdContent> missing;
+    NandSpace reclaimed;
     std::uint64_t total = 0;
     for (const TmdContent& c : moved.tmd().contents) {
         if (!moved.has(c.id)) continue;
@@ -701,6 +738,11 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
             return false;
         }
         if (!absent && nand_file_matches(to, c, permissions.IsOpen())) continue;
+        if (!absent) {
+            const s64 size = nand_file_size(to, permissions.IsOpen());
+            if (size > 0) reclaimed.clusters += nand_clusters(static_cast<std::uint64_t>(size));
+            ++reclaimed.entries;
+        }
         missing.push_back(c);
         total += c.size;
     }
@@ -708,6 +750,16 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
     logf("Wii channels: %s was moved to the SD card; copying %u content(s), %llu bytes, to the Wii for this game, "
          "as the Wii Menu does\n",
          code.c_str(), static_cast<unsigned>(missing.size()), static_cast<unsigned long long>(total));
+
+    if (!room_for(missing, reclaimed)) {
+        error = "the Wii's memory has too little free space for " + code + "'s contents";
+        return false;
+    }
+    const s32 folder = ISFS_CreateDir(isfs_path(kUnfinishedFolder), 0, ISFS_OPEN_RW, ISFS_OPEN_RW, ISFS_OPEN_RW);
+    if (folder < 0 && folder != -105) {  // -105: there already
+        error = std::string(kUnfinishedFolder) + " could not be created on the Wii (" + std::to_string(folder) + ")";
+        return false;
+    }
 
     std::vector<std::string> written;
     const auto undo = [&]() {
@@ -728,11 +780,13 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
             ok = false;
             break;
         }
+        const std::string unfinished = unfinished_path(to);
         ISFS_Delete(isfs_path(to));
-        s32 result = ISFS_CreateFile(isfs_path(to), kStagedAttribute, ISFS_OPEN_RW, ISFS_OPEN_RW, ISFS_OPEN_READ);
+        ISFS_Delete(isfs_path(unfinished));
+        s32 result = ISFS_CreateFile(isfs_path(unfinished), kStagedAttribute, ISFS_OPEN_RW, ISFS_OPEN_RW, ISFS_OPEN_READ);
         // Undone from here on, even when it cannot be opened.
-        if (result >= 0) written.push_back(to);
-        const s32 fd = result < 0 ? result : ISFS_Open(isfs_path(to), ISFS_OPEN_WRITE);
+        if (result >= 0) written.push_back(unfinished);
+        const s32 fd = result < 0 ? result : ISFS_Open(isfs_path(unfinished), ISFS_OPEN_WRITE);
         log_nand_refusal(to, fd, permissions.IsOpen());
         if (fd < 0) {
             error = to + " could not be created on the Wii (" + std::to_string(fd) + ")";
@@ -752,7 +806,13 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
             if (progress && total) progress(static_cast<double>(done) / static_cast<double>(total));
             return true;
         }, error, &raw_crc32);
-        ISFS_Close(fd);
+        result = ISFS_Close(fd);
+        if (ok && result >= 0) result = nand_move(unfinished, to);
+        if (ok && result < 0) {
+            error = to + " could not be finished on the Wii (" + std::to_string(result) + ")";
+            ok = false;
+        }
+        if (ok) written.back() = to;
         // The card's copy just passed its hash check: a note of its bytes
         // lets the next start confirm it without decrypting it again.
         StagedCardCheck check;
@@ -816,6 +876,12 @@ void UnstageMovedChannels() {
         // the card's list cannot authorize removing a NAND file.
         if (!parse_staged_content_path(path, title_id, content_id)) {
             ++kept;
+            continue;
+        }
+        // A copy a start cut short left unfinished: no use to anyone.
+        const s32 unfinished = ISFS_Delete(isfs_path(unfinished_path(path)));
+        if (unfinished < 0 && unfinished != -106) {
+            left.push_back(path);
             continue;
         }
         // Only RiftWii's own copies: not a file ES installed, which the list

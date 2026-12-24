@@ -5529,6 +5529,9 @@ msgstr "Se o jogo travar ou ficar em tela preta, desligue o que não precisa e t
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Inicie como no Menu Wii, sem trapaças nem outros recursos do RiftWii."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Não foi possível reativar a proteção de arquivos do Wii, por isso o jogo não foi iniciado. Desligue e ligue o Wii e tente de novo."
+
 msgid "This game can't be played online."
 msgstr "Este jogo não tem modo online."
 

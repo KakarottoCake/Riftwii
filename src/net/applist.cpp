@@ -624,13 +624,22 @@ bool app_install_path(const AppListing& app, const std::string& raw_entry, std::
             if (zip_entry != from) continue;
             card_path = to;
         }
-        // Riivolution keeps the saves it redirects in riivolution/save: the
-        // player's, whatever a mod's archive brings, by a folder rule or a
-        // single-file one.
-        if (app.mod && is_riivolution_save(card_path)) return false;
-        return card_path.size() <= kMaxCardPath;
+        return app_card_path_ok(app.id, card_path);
     }
     return false;
+}
+
+bool app_card_path_ok(const std::string& id, const std::string& card_path) {
+    if (card_path.size() > kMaxCardPath || !relative_path_ok(card_path, false)) return false;
+    const std::size_t slash = card_path.find('/');
+    if (slash == std::string::npos) return false;  // a file at the card's root
+    const std::string own = "apps/" + id + "/";
+    if (card_path.compare(0, own.size(), own) == 0) return app_id_ok(id);
+    // Riivolution keeps the saves it redirects in riivolution/save: the
+    // player's, whatever a mod's archive brings, by a folder rule or a
+    // single-file one.
+    if (card_path.compare(0, slash, "riivolution") == 0) return !is_riivolution_save(card_path);
+    return app_data_folder_ok(card_path.substr(0, slash));
 }
 
 bool app_mod_for_game(const AppListing& app, const char* game_id) {

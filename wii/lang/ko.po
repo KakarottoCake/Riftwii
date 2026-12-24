@@ -5529,6 +5529,9 @@ msgstr "게임이 멈추거나 화면이 검게 나오면 필요 없는 기능�
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Wii 메뉴처럼 치트와 다른 RiftWii 기능 없이 시작해요."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Wii의 파일 보호를 다시 켤 수 없어 게임을 시작하지 않았어요. Wii를 껐다 켠 뒤 다시 시도해 보세요."
+
 msgid "This game can't be played online."
 msgstr "이 게임은 온라인으로 플레이할 수 없어요."
 

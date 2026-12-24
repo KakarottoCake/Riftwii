@@ -4,6 +4,8 @@
 // info, and the forwarder found inside the channel installer.
 #include "riftwii/priiloaderboot.hpp"
 
+#include "channelbuild.hpp"
+
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -14,62 +16,9 @@ static int g_failures = 0;
 #define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << (a) << " != " << (b) << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
 using namespace riftwii;
+using namespace channeltest;
 
 namespace {
-
-constexpr char kForwarderLine[] = "apps/riftwii/boot.dol is not on the SD card or the USB drive.";
-
-void put32(std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t value) {
-    v[at] = std::uint8_t(value >> 24);
-    v[at + 1] = std::uint8_t(value >> 16);
-    v[at + 2] = std::uint8_t(value >> 8);
-    v[at + 3] = std::uint8_t(value);
-}
-
-// A DOL with one text section at 0x80100000 holding the forwarder's line
-// (or not).
-std::vector<std::uint8_t> small_dol(bool with_line) {
-    std::vector<std::uint8_t> dol(0x100 + 0x80, 0);
-    put32(dol, 0x00, 0x100);       // text 0: file offset
-    put32(dol, 0x48, 0x80100000);  // text 0: address
-    put32(dol, 0x90, 0x80);        // text 0: size
-    put32(dol, 0xD8, 0x80200000);  // BSS address
-    put32(dol, 0xDC, 0x20);        // BSS size
-    put32(dol, 0xE0, 0x80100000);  // entry
-    if (with_line) std::memcpy(dol.data() + 0x110, kForwarderLine, sizeof kForwarderLine - 1);
-    return dol;
-}
-
-// A channel package as tools/make_channel.py writes one, its parts filled
-// with their index except the last, which is `last`.
-std::vector<std::uint8_t> package(std::uint32_t parts, const std::vector<std::uint8_t>& last) {
-    std::vector<std::uint8_t> out(0x20 + 8 * parts, 0);
-    out.resize((out.size() + 31) & ~std::size_t(31));
-    std::memcpy(out.data(), "RWCH", 4);
-    put32(out, 4, 1);
-    put32(out, 0x10, 12);
-    put32(out, 0x14, parts);
-    for (std::uint32_t i = 0; i < parts; ++i) {
-        const std::vector<std::uint8_t> part = i + 1 == parts ? last : std::vector<std::uint8_t>(0x40, std::uint8_t(i));
-        put32(out, 0x18 + 8 * i, static_cast<std::uint32_t>(out.size()));
-        put32(out, 0x1C + 8 * i, static_cast<std::uint32_t>(part.size()));
-        out.insert(out.end(), part.begin(), part.end());
-        out.resize((out.size() + 31) & ~std::size_t(31));
-    }
-    return out;
-}
-
-// An installer: some program, a stray "RWCH", the vWii package, the Wii one.
-std::vector<std::uint8_t> installer(const std::vector<std::uint8_t>& forwarder) {
-    std::vector<std::uint8_t> file(0x300, 0x60);
-    const char stray[] = "RWCH....";
-    std::memcpy(file.data() + 0x40, stray, sizeof stray - 1);
-    const std::vector<std::uint8_t> vwii = package(5, forwarder);
-    const std::vector<std::uint8_t> wii = package(4, forwarder);
-    file.insert(file.end(), vwii.begin(), vwii.end());
-    file.insert(file.end(), wii.begin(), wii.end());
-    return file;
-}
 
 void settings_byte() {
     std::vector<std::uint8_t> settings(kPriiloaderSettingsBytes, 0);
@@ -130,6 +79,14 @@ void forwarder_refused() {
     std::vector<std::uint8_t> cut = installer(small_dol(true));
     cut.resize(0x300 + 0x100);
     EXPECT_TRUE(!find_channel_forwarder(cut.data(), cut.size(), offset, length, error));
+
+    // One byte changed, in a program that is otherwise whole.
+    std::vector<std::uint8_t> changed = installer(small_dol(true));
+    EXPECT_TRUE(find_channel_forwarder(changed.data(), changed.size(), offset, length, error));
+    changed[offset + length - 1] ^= 1;
+    EXPECT_TRUE(!find_channel_forwarder(changed.data(), changed.size(), offset, length, error));
+    EXPECT_TRUE(error.find("does not match its hash") != std::string::npos);
+    EXPECT_EQ(length, std::size_t(0));
 
     // A part that is not a DOL.
     const std::vector<std::uint8_t> junk = installer(std::vector<std::uint8_t>(0x200, 0xFF));

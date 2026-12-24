@@ -98,7 +98,8 @@ bool RemoveTree(const std::string& folder, int depth = 0) {
     return Host().remove_path(folder.c_str()) == 0;
 }
 
-std::string RecordPath(const AppListing& app) { return std::string(kStoreFolder) + "/" + app.id + ".txt"; }
+std::string RecordPath(const std::string& id) { return std::string(kStoreFolder) + "/" + id + ".txt"; }
+std::string RecordPath(const AppListing& app) { return RecordPath(std::string(app.id)); }
 
 // The store's note of `app`, read whole. Unreadable is kept apart from
 // Absent: a note that is there but cannot be read (a short read, no
@@ -233,6 +234,161 @@ std::string FreeBackupName(const std::string& id, std::size_t& next) {
     }
 }
 
+// The move under way, written to the backup folder before anything moves
+// ("<app id>.moving"): one line per file, "<target>\t<backup>\t<staged>",
+// the backup empty when the target was not there, then "end". A power cut
+// leaves it on the card, and the next visit puts the old files back from it
+// (UndoCutMoves). Once every file is in place it becomes "<app id>.done":
+// from then on the new version is whole, and only its backups are to go.
+constexpr const char* kMovingSuffix = ".moving";
+constexpr const char* kDoneSuffix = ".done";
+constexpr const char* kMoveListEnd = "end\n";
+
+bool WriteMoveList(const std::string& path, const std::vector<Move>& moves, const std::vector<std::string>& backups) {
+    FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file) return false;
+    bool written = true;
+    for (std::size_t i = 0; written && i < moves.size(); ++i) {
+        const std::string line = moves[i].target + "\t" + backups[i] + "\t" + moves[i].staged + "\n";
+        written = std::fwrite(line.data(), 1, line.size(), file) == line.size();
+    }
+    const std::size_t end_bytes = std::strlen(kMoveListEnd);
+    written = written && std::fwrite(kMoveListEnd, 1, end_bytes, file) == end_bytes;
+    return std::fclose(file) == 0 && written;
+}
+
+bool StartsWith(const std::string& text, const std::string& start) { return text.compare(0, start.size(), start) == 0; }
+bool EndsWith(const std::string& text, const std::string& end) {
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+// Whether `path` is `before`, a number and `after`, and nothing else.
+bool IsNumbered(const std::string& path, const std::string& before, const std::string& after) {
+    if (path.size() <= before.size() + after.size() || !StartsWith(path, before) || !EndsWith(path, after)) return false;
+    for (std::size_t i = before.size(); i < path.size() - after.size(); ++i) {
+        if (path[i] < '0' || path[i] > '9') return false;
+    }
+    return true;
+}
+
+// One line of the app `id`'s move list. False for a line the store never
+// writes: the target is a place an install may write (app_card_path_ok) or
+// the app's note, and the other two are names the store gives its own files.
+bool ReadMoveLine(const std::string& id, const std::string& line, Move& move, std::string& backup) {
+    const std::size_t first = line.find('\t');
+    const std::size_t second = first == std::string::npos ? first : line.find('\t', first + 1);
+    if (second == std::string::npos) return false;
+    move.target = line.substr(0, first);
+    backup = line.substr(first + 1, second - first - 1);
+    move.staged = line.substr(second + 1);
+    const std::string root = "sd:/", staging = std::string(kStoreFolder) + "/staging/";
+    if (!app_id_ok(id) || !StartsWith(move.target, root)) return false;
+    return (move.target == RecordPath(id) || app_card_path_ok(id, move.target.substr(root.size()))) &&
+           (backup.empty() || IsNumbered(backup, std::string(kBackupFolder) + "/" + id + "-", ".bak")) &&
+           (move.staged == kDownloadFile || move.staged == staging + "note.part" || IsNumbered(move.staged, staging, ".part"));
+}
+
+// One file of a move that was cut short, as it was before the move.
+bool UndoMove(const Move& move, const std::string& backup) {
+    const bool put_in = !Exists(move.staged);  // the new file had left the staging folder
+    if (backup.empty()) {
+        if (Exists(move.target)) {
+            if (!put_in) return true;  // not the store's
+            if (Host().remove_path(move.target.c_str()) != 0) return false;
+        }
+        // The folders made for it, if they are empty: never a folder at the
+        // card's root, sd:/apps among them.
+        const std::string card_path = move.target.substr(std::strlen("sd:/"));
+        const std::size_t slash = card_path.find('/');
+        if (slash == std::string::npos) return true;
+        const std::string root = card_path.substr(0, slash);
+        PruneEmpty(card_path, root + "/");
+        return true;
+    }
+    if (!Exists(backup)) return true;  // the old file never moved, or is back already
+    if (Exists(move.target)) {
+        if (!put_in) {
+            // Neither version's: the app made it again while its old file
+            // was away. It stays, and the old file stays in the backups.
+            Host().log("%s was made again since; its old file stays %s", move.target.c_str(), backup.c_str());
+            return true;
+        }
+        if (Host().remove_path(move.target.c_str()) != 0) return false;
+    }
+    return Host().rename_path(backup.c_str(), move.target.c_str()) == 0;
+}
+
+// What `each` says of every line of the app `id`'s move list at `path`,
+// read a piece at a time (an app can have thousands of files). False when the list could
+// not be read or `each` said so for any line; the other lines are still
+// done, as each is about a file of its own.
+template <typename Each>
+bool ForEachMove(const std::string& id, const std::string& path, std::uint64_t size, Each each) {
+    constexpr std::size_t kLongestLine = 2048;
+    bool all = true;
+    std::string line;
+    char chunk[1024];
+    for (std::uint64_t at = 0; at < size;) {
+        const std::int32_t got = Host().file_read(path.c_str(), static_cast<std::uint32_t>(at), chunk, sizeof(chunk));
+        if (got <= 0) return false;
+        for (std::int32_t i = 0; i < got; ++i) {
+            if (chunk[i] != '\n') {
+                if (line.size() >= kLongestLine) return false;
+                line += chunk[i];
+                continue;
+            }
+            Move move;
+            std::string backup;
+            if (line + "\n" != kMoveListEnd) all = ReadMoveLine(id, line, move, backup) && each(move, backup) && all;
+            line.clear();
+        }
+        at += static_cast<std::uint32_t>(got);
+    }
+    return all;
+}
+
+// Installs whose last step a power cut stopped: the app goes back to the
+// version before, or, when every new file was in, keeps the new one and
+// loses the backups. Runs before anything clears the staging folder, which
+// says which files had moved. "" when nothing is left to undo, else the list
+// that could not be followed: it stays for the next try.
+std::string UndoCutMoves() {
+    Listing listing;
+    if (!IsFolder(kBackupFolder) || Host().list_directory(kBackupFolder, Collect, &listing) < 0) return "";
+    std::string stuck;
+    for (const auto& entry : listing.entries) {
+        const bool moving = EndsWith(entry.first, kMovingSuffix);
+        if (entry.second || (!moving && !EndsWith(entry.first, kDoneSuffix))) continue;
+        const std::string path = std::string(kBackupFolder) + "/" + entry.first;
+        const std::string id = entry.first.substr(0, entry.first.size() - std::strlen(moving ? kMovingSuffix : kDoneSuffix));
+        // Without its last line the list was cut short itself, before the
+        // first file moved. One that can't be read says neither: it stays.
+        rwp_path_info info;
+        char end[8] = "";
+        const std::uint32_t end_bytes = static_cast<std::uint32_t>(std::strlen(kMoveListEnd));
+        const bool sized = Host().path_info(path.c_str(), &info) == 0 && info.size <= UINT32_MAX;
+        const bool long_enough = sized && info.size >= end_bytes;
+        const bool read = sized && (!long_enough ||
+                                    Host().file_read(path.c_str(), static_cast<std::uint32_t>(info.size) - end_bytes, end,
+                                                     end_bytes) == static_cast<std::int32_t>(end_bytes));
+        const bool whole = long_enough && read && std::memcmp(end, kMoveListEnd, end_bytes) == 0;
+        const bool followed = read && (!whole || ForEachMove(id, path, info.size, [&](const Move& move, const std::string& backup) {
+            if (moving) return UndoMove(move, backup);
+            return backup.empty() || !Exists(backup) || Host().remove_path(backup.c_str()) == 0;
+        }));
+        if (!followed || Host().remove_path(path.c_str()) != 0) {
+            // Old files that will not go keep no one from the store.
+            if (moving) stuck = path;
+            Host().log("an install that was cut short could not be tidied up in full; its list stays in %s", path.c_str());
+        } else if (whole) {
+            Host().log(moving ? "an install was cut short (%s): the version before it was put back"
+                              : "an install was cut short after its last file (%s): its old files were removed",
+                       entry.first.c_str());
+        }
+    }
+    return stuck;
+}
+
 // The staged files put in place. Each old file waits in the backup folder
 // until every new one is in, and goes back if one cannot be moved, so the
 // app is the old version or the new one, never a mix. A fresh install that
@@ -240,18 +396,28 @@ std::string FreeBackupName(const std::string& id, std::size_t& next) {
 // file could not be put back, the reason says where it is.
 std::string Commit(const std::vector<Move>& moves, const std::string& own, const std::string& id) {
     const bool fresh = !IsFolder(own);
+    const std::string list = std::string(kBackupFolder) + "/" + id;
+    const std::string moving = list + kMovingSuffix, done = list + kDoneSuffix;
+    // Where each old file goes, chosen and written down before the first
+    // one moves; `moved` counts the files that have.
     std::vector<std::string> backups;
     std::size_t next = 0;
     bool ok = MakeParents(std::string(kBackupFolder) + "/");
+    for (std::size_t i = 0; ok && i < moves.size(); ++i)
+        backups.push_back(Exists(moves[i].target) ? FreeBackupName(id, next) : std::string());
+    if (ok && !WriteMoveList(moving, moves, backups)) {
+        Host().remove_path(moving.c_str());
+        ok = false;
+    }
+    std::size_t moved = 0;
     for (std::size_t i = 0; ok && i < moves.size(); ++i) {
         const Move& move = moves[i];
-        std::string backup;
+        const std::string& backup = backups[i];
         if (!MakeParents(move.target)) {
             ok = false;
             break;
         }
-        if (Exists(move.target)) {
-            backup = FreeBackupName(id, next);
+        if (!backup.empty()) {
             if (Host().rename_path(move.target.c_str(), backup.c_str()) != 0) {
                 ok = false;
                 break;
@@ -259,17 +425,27 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
         }
         if (Host().rename_path(move.staged.c_str(), move.target.c_str()) != 0) {
             // This one's old file is put back with the others below.
-            backups.push_back(backup);
+            moved = i + 1;
             Host().remove_path(move.target.c_str());
             ok = false;
             break;
         }
-        backups.push_back(backup);
+        moved = i + 1;
     }
     if (ok) {
-        for (const std::string& backup : backups) {
-            if (!backup.empty()) Host().remove_path(backup.c_str());
+        // From this rename on the new version stays. If it fails, the list
+        // goes before the first backup does: without one of them it could
+        // only put part of the old version back.
+        const bool listed = Host().rename_path(moving.c_str(), done.c_str()) == 0;
+        if (!listed && Host().remove_path(moving.c_str()) != 0) {
+            Host().log("%s: the list of its old files could not be removed, so they stay", id.c_str());
+            return "";
         }
+        bool removed = true;
+        for (const std::string& backup : backups) {
+            if (!backup.empty() && Host().remove_path(backup.c_str()) != 0) removed = false;
+        }
+        if (listed && removed) Host().remove_path(done.c_str());
         return "";
     }
     // Back as it was, last first. Two things can stay wrong, and the player
@@ -277,7 +453,7 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
     // an old file that could not go back (it stays in the backup folder).
     std::string new_left;
     bool old_left = false;
-    for (std::size_t i = backups.size(); i-- > 0;) {
+    for (std::size_t i = moved; i-- > 0;) {
         if (Exists(moves[i].target) && Host().remove_path(moves[i].target.c_str()) != 0) {
             Host().log("%s: the new %s could not be removed", id.c_str(), moves[i].target.c_str());
             if (new_left.empty()) new_left = moves[i].target;
@@ -294,6 +470,8 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
         }
     }
     if (fresh && new_left.empty() && !old_left && IsFolder(own)) RemoveTree(own);
+    // Kept when a file is not back as it was, so the next visit tries again.
+    if (new_left.empty() && !old_left) Host().remove_path(moving.c_str());
     std::string why = "the app's files could not be put in place";
     if (new_left.empty() && !old_left) return why + "; the old ones were put back";
     if (!new_left.empty()) why += "; some new files could not be removed, such as " + new_left;
@@ -611,10 +789,12 @@ void Store::Shutdown() {
 // ---- The jobs, on the network's thread ----
 
 void Store::RunList() {
-    // What a power cut in the middle of an install left: its download and
-    // its staged files. Backups are kept: they may be someone's only copy.
-    Host().remove_path(kDownloadFile);
-    if (IsFolder(kStagingFolder)) {
+    // What a power cut in the middle of an install left: files half moved,
+    // its download and its staged files. Backups no list names are kept:
+    // they may be someone's only copy.
+    const bool undone = UndoCutMoves().empty();
+    if (undone) Host().remove_path(kDownloadFile);
+    if (undone && IsFolder(kStagingFolder)) {
         RemoveTree(kStagingFolder);
         Host().log("removed the staged files of an install that did not finish");
     }
@@ -687,6 +867,14 @@ void Store::RunInstall() {
     const std::string own = std::string("sd:/apps/") + app.id;
     const std::string staging = kStagingFolder;
     const auto fail = [&](const std::string& why, const char* logged = nullptr) { FailInstall(app, why, logged); };
+    if (const std::string stuck = UndoCutMoves(); !stuck.empty()) {
+        // Not through fail(), whose clean-up would take the staged files
+        // the list still needs.
+        job_error_ = "an earlier install was cut short and could not be undone (its list is " + stuck + ")";
+        progress.SetStage(InstallStage::Failed);
+        Host().log("%s was not installed: %s", app.id, job_error_.c_str());
+        return;
+    }
     if (!Host().net_ready(error, sizeof(error))) return fail(error);
     CleanUpInstall();
     if (!MakeParents(staging + "/")) return fail("the SD card's riftwii folder could not be written");
@@ -873,6 +1061,10 @@ void Store::RunRemove() {
     // The files the store put on the card and nobody changed since; what
     // the app wrote (its saves, its settings) stays, and the player is
     // asked about it after (job_leftovers_).
+    if (const std::string stuck = UndoCutMoves(); !stuck.empty()) {
+        job_error_ = "an earlier install was cut short and could not be undone (its list is " + stuck + ")";
+        return;
+    }
     AppRecord record;
     const Note note = ReadRecord(app, record);
     if (note == Note::Unreadable) {

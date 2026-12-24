@@ -4308,8 +4308,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             card = sdio::Card{};
         }
     }
-    // Never left open for the game (it may keep this IOS).
-    CloseAllNandPermissions("Launch");
+    // Never left open for the game (it may keep this IOS): tried twice, and
+    // the game is not started with it open.
+    if (!CloseAllNandPermissions("Launch") && !CloseAllNandPermissions("Launch, again")) {
+        error = "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.";
+        return false;
+    }
     // Decided and said here, while boot.log is open; done at the very end.
     const GameHardwareAccess hardware_access =
         game_hardware_access(read32(kHardwareAccessRegister), options.ctgpr != nullptr);
@@ -5699,6 +5703,10 @@ bool keep_hardware_access(const char* who) {
     logf("%s: IOS%d's ES %s\n", who, IOS_GetVersion(),
          patched > 0 ? "keeps hardware access on for the next IOS" : "check for hardware access not found");
     return patched > 0;
+}
+
+void undo_keep_hardware_access(const char* who) {
+    if (keepaccess_undo() > 0) logf("%s: IOS%d stays, and its ES is as it was\n", who, IOS_GetVersion());
 }
 
 // The Wii Menu's play log, so the Message Board shows the game and how

@@ -5529,6 +5529,9 @@ msgstr "ゲームが止まったり画面が黒いままなら、使わない機
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。"
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Wiiのファイル保護を元に戻せなかったため、ゲームを起動しませんでした。Wiiの電源を入れ直してから、もう一度試してください。"
+
 msgid "This game can't be played online."
 msgstr "このゲームはオンラインで遊べません。"
 

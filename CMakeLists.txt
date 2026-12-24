@@ -311,6 +311,15 @@ if(BUILD_TESTING)
     find_package(Threads REQUIRED)
     target_link_libraries(nandpermissions_tests PRIVATE riftwii Threads::Threads)
     add_test(NAME nandpermissions COMMAND nandpermissions_tests)
+    # Hardware access kept over an IOS reload, and put back when it fails.
+    add_executable(keepaccess_tests tests/keepaccess_tests.cpp)
+    target_include_directories(keepaccess_tests PRIVATE tests/installer_mock channel/common)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        # The channel deliberately casts between Wii pointers and 32-bit addresses.
+        target_compile_options(keepaccess_tests PRIVATE -Wall -Wextra -Werror -Wno-int-to-pointer-cast)
+    endif()
+    add_test(NAME keepaccess COMMAND keepaccess_tests)
+    set_tests_properties(keepaccess PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(nandpermissions PROPERTIES SKIP_RETURN_CODE 77)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(startupnote_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -332,6 +341,17 @@ if(BUILD_TESTING)
     add_test(NAME movedchannels COMMAND movedchannels_tests)
     set_tests_properties(movedchannels PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/movedchannels-test")
+    # Start at power-on, with a stand-in for the Wii's memory that can fail.
+    add_executable(poweronboot_tests tests/poweronboot_tests.cpp wii/storage/poweronboot.cpp)
+    target_include_directories(poweronboot_tests PRIVATE
+        tests/movedchannels_mock tests/wii_mock wii/storage wii/core wii/online wii/launch)
+    target_link_libraries(poweronboot_tests PRIVATE riftwii)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(poweronboot_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
+    add_test(NAME poweronboot COMMAND poweronboot_tests)
+    set_tests_properties(poweronboot PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Refuse each optional artwork buffer after a download, in turn.
         # MSYS replaces malloc through its C++ runtime too, which makes
@@ -376,6 +396,17 @@ if(BUILD_TESTING)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
     add_test(NAME appstore COMMAND appstore_tests)
     set_tests_properties(appstore PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
+    # The Rift Store's installs, stopped at every step in turn, on a card
+    # that is a folder.
+    add_executable(storemoves_tests tests/storemoves_tests.cpp plugins/appstore/storedata.cpp)
+    target_include_directories(storemoves_tests PRIVATE plugins/appstore plugins/common)
+    target_link_libraries(storemoves_tests PRIVATE riftwii ZLIB::ZLIB)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(storemoves_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storemoves-test")
+    add_test(NAME storemoves COMMAND storemoves_tests)
+    set_tests_properties(storemoves PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storemoves-test")
     # Exercise game deletion against an isolated card and mocked USB writes.
     add_executable(gamefiles_tests tests/gamefiles_tests.cpp wii/storage/gamefiles.cpp)
     target_include_directories(gamefiles_tests PRIVATE wii/storage wii/core wii/launch runtime)
