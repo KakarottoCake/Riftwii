@@ -52,6 +52,8 @@ public:
     bool ended_for(uint32_t now, uint32_t milliseconds) const { return ended_ && now - ended_at_ >= milliseconds; }
     // A friend could not be reached directly in the last 20 seconds.
     bool missed_friend(uint32_t now) const { return missed_ && now - missed_at_ < 20000; }
+    // Since this room opened, however long ago.
+    bool missed_any_friend() const { return missed_; }
 
     void send(const meet::Addr& to, const meet::Datagram& datagram) override;
 

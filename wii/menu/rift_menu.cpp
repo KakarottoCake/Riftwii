@@ -20625,7 +20625,7 @@ static int MenuHome(FrontendState& state)
 					break;
 				case GameTile::Netplay: {
 					const NetplayElsewhereGame* elsewhere = NetplayElsewhere(state);
-					say(elsewhere ? tr(elsewhere->hint) : tr("Play a game with other Wiis on your network."));
+					say(elsewhere ? tr(elsewhere->hint) : tr("Play with friends on other Wiis, at home or online."));
 					break;
 				}
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;

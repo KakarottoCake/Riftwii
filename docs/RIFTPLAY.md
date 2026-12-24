@@ -10,8 +10,8 @@ Up to four consoles can play in a room, and others can watch.
 ## What everyone needs
 
 - A Wii, or a Wii U in Wii mode, connected to the internet.
-- **The same RiftWii version** on every console (Settings > Check for a new
-  version).
+- **The same RiftWii version** on every console (Settings > Online >
+  Check for updates).
 - **Their own copy of the same game**: same region, same disc version, same
   mods and options. The room checks this and says what differs.
 
@@ -82,8 +82,8 @@ another server; for Smash use Brawl Online or Melee Unlocked.
   **Mario Party 9** after a while on a board in an older test build. If you
   see either, reports help.
 - **A room that won't connect** by code: the players' routers may not allow a
-  direct connection. **Set up internet play** in the room shows the port to
-  forward.
+  direct connection. The host's room then shows **Set up internet play**, with
+  the port to forward.
 
 How it works inside: [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md),
 [NETPLAY.md](NETPLAY.md) (GameCube) and [WIINETPLAY.md](WIINETPLAY.md) (Wii).

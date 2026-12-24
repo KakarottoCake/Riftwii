@@ -6474,8 +6474,8 @@ msgstr "RiftPlay non supporta Brawl."
 msgid "Type here"
 msgstr "Scrivi qui"
 
-msgid "Play a game with other Wiis on your network."
-msgstr "Gioca con altre Wii sulla tua rete."
+msgid "Play with friends on other Wiis, at home or online."
+msgstr "Gioca con gli amici su altre Wii, in casa oppure online."
 
 msgid "Host"
 msgstr "Host"

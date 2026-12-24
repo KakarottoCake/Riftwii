@@ -926,8 +926,9 @@ changes at once.
   names, covers, cheats, game details, themes and updates. Files already
   on the card still work when it is off. **Settings > Online > Get the
   latest game names** downloads the names again.
-- **RiftPlay rooms** whose router won't open the port by itself show
-  **Set up internet play**, with the port to forward. After **I've
+- **RiftPlay rooms** without a room code, or where a friend couldn't
+  connect with it, show **Set up internet play** when the router won't
+  open the port by itself, with the port to forward. After **I've
   forwarded it**, a room whose router didn't give its internet address
   asks api4.ipify.org (or ipv4.icanhazip.com) for it, once. Those sites
   only see the address the question comes from.

@@ -126,7 +126,7 @@ void Screen::hub() {
         const int wide = width - column - 16;
         draw(RWP_DRAW_CARD, start, 135, wide, 254);
         text(start + 14, 159, wide - 28, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
-        text(start + 20, 209, wide - 40, tr("Play a game with other Wiis on your network."), 18, RWP_COLOR_INK, 3);
+        text(start + 20, 209, wide - 40, tr("Play with friends on other Wiis, at home or online."), 18, RWP_COLOR_INK, 3);
         text(start + 20, 293, wide - 40, tr("Use the same game and revision as the host."), 17, RWP_COLOR_INK_SOFT, 4);
     }
 }
@@ -182,10 +182,15 @@ void Screen::room(uint32_t now) {
     const int right = left + column + 10;
     const int side = width - column - 10;
     draw(RWP_DRAW_CARD, left, 82, column, 78);
+    // A room code needs no open port, so the router's guide is only offered
+    // once a friend couldn't connect with it. It used to be the first thing
+    // the host's cursor stood on, and A told them to forward a port.
+    bool code_is_enough = false;
     if (session.hosting) {
         bool is_code;
         const std::string code_text = session.code_text(is_code);
         if (is_code) {
+            code_is_enough = !session.codes.missed_any_friend();
             text(left + 8, 87, column - 16, title, 17);
             text(left + 8, 111, column - 16, std::string(tr("Room code")) + ": " + code_text, 20, RWP_COLOR_ACCENT);
             text(left + 8, 139, column - 16, session.codes.missed_friend(now)
@@ -214,7 +219,7 @@ void Screen::room(uint32_t now) {
         text(right + 5, 137, side - 10, tr("Checking the router..."), 14, RWP_COLOR_INK_SOFT);
     } else if (session.hosting && internet && !opened) {
         text(right + 5, 137, side - 10, tr("If the port is forwarded"), 14, RWP_COLOR_INK_SOFT);
-    } else if (session.hosting && !internet) {
+    } else if (session.hosting && !internet && !code_is_enough) {
         // A small button, not a line of text: it opens the guide.
         button(edit_room ? Guide : None, right + 4, 134, side - 8, 22, tr("Set up internet play"));
     }

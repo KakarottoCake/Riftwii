@@ -161,7 +161,8 @@ A friend outside the home network can also join by the host's public
 address; the host's router is asked to open the port (UPnP).
 
 When the router doesn't open it (UPnP off, as on many Xfinity gateways),
-the address card shows **Set up internet play**. Its guide shows the UDP
+the address card shows **Set up internet play**: in a room with a code only
+once a friend couldn't connect with it. Its guide shows the UDP
 port and this Wii's local address to forward in the router's settings,
 then offers **Check again** (asks the router once more, say after UPnP was
 turned on) and **I've forwarded it** (for routers that never answer). After

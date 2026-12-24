@@ -6474,8 +6474,8 @@ msgstr "O RiftPlay não é compatível com Brawl."
 msgid "Type here"
 msgstr "Digite aqui"
 
-msgid "Play a game with other Wiis on your network."
-msgstr "Jogue com outros Wiis na sua rede."
+msgid "Play with friends on other Wiis, at home or online."
+msgstr "Jogue com amigos em outros Wiis, em casa ou online."
 
 msgid "Host"
 msgstr "Anfitrião"
