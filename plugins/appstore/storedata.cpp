@@ -19,6 +19,8 @@ namespace {
 
 // Where the store keeps its notes and its download while it unpacks it.
 constexpr const char* kStoreFolder = "sd:/riftwii/apps";
+// An install's unpacked files, until they are put in place.
+constexpr const char* kStagingFolder = "sd:/riftwii/apps/staging";
 constexpr const char* kDownloadFile = "sd:/riftwii/apps/download.tmp";
 // The list's answer: the list and its HTTP headers.
 constexpr std::size_t kListBufferBytes = kAppListMaxBytes + (64u << 10);
@@ -213,10 +215,7 @@ bool HasEntries(const std::string& folder) {
     return Host().list_directory(folder.c_str(), Collect, &listing) >= 0 && !listing.entries.empty();
 }
 
-// A staged file and where it goes.
-struct Move {
-    std::string staged, target;
-};
+using Move = StagedMove;
 
 // Where the old files wait while the new ones go in: the store's own
 // folder, under names no app uses, never next to the player's files.
@@ -390,8 +389,8 @@ void Store::Pump(std::uint32_t frame) {
     if (job_ != Job::None || shutting_down_) return;
     if (queued_install_ != kNone) {
         const std::size_t index = queued_install_;
-        Start(Job::Install, index);
-        if (job_ == Job::Install) queued_install_ = kNone;  // else the network thread is busy: next frame
+        Start(queued_job_, index);
+        if (job_ == queued_job_) queued_install_ = kNone;  // else the network thread is busy: next frame
         return;
     }
     if (want_list_) {
@@ -473,14 +472,17 @@ void Store::Finish() {
             break;
         }
         case Job::Install:
+        case Job::Place:
         case Job::Remove:
         case Job::RemoveData:
             Refresh(index);
             finished_index = index;
             finished_ok = job_ok_;
-            finished_remove = job != Job::Install;
+            finished_remove = job == Job::Remove || job == Job::RemoveData;
             finished_leftovers = job == Job::Remove ? job_leftovers_ : std::vector<std::string>{};
             job_leftovers_.clear();
+            finished_replaces.swap(job_replaces_);
+            job_replaces_.clear();
             finished_error = job_error_;
             finished_pending_ = true;
             if (job_ok_) changed = true;
@@ -532,16 +534,33 @@ std::size_t Store::UpdateCount() const {
     return count;
 }
 
-bool Store::StartInstall(std::size_t index) {
+bool Store::StartInstall(std::size_t index, bool may_replace) {
     if (index >= apps.size() || !app_installable(*apps[index].listing)) return false;
     // Another install or a removal runs: one at a time, the player waits.
-    if (job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData || queued_install_ != kNone) return false;
+    if (job_ == Job::Install || job_ == Job::Place || job_ == Job::Remove || job_ == Job::RemoveData ||
+        queued_install_ != kNone)
+        return false;
     progress.Set(InstallStage::Download, 0, apps[index].listing->size);
     // An icon or the list may still be downloading (or RiftWii's own
     // network work): the install waits for it and starts next (Pump).
+    may_replace_ = may_replace;
+    discard_ = false;
+    queued_job_ = Job::Install;
     queued_install_ = index;
     Pump(0);
     return true;
+}
+
+void Store::AnswerReplace(bool replace) {
+    if (finished_replaces.empty()) return;
+    finished_replaces.clear();
+    may_replace_ = replace;
+    discard_ = !replace;
+    progress.Set(replace ? InstallStage::Check : InstallStage::Cancelled, 0, 0);
+    // An icon's download may have started meanwhile: this comes next (Pump).
+    queued_job_ = Job::Place;
+    queued_install_ = finished_index;
+    Pump(0);
 }
 
 bool Store::StartRemove(std::size_t index) {
@@ -558,6 +577,12 @@ bool Store::StartRemoveData(std::size_t index) {
 }
 
 void Store::CancelInstall() {
+    if (queued_install_ != kNone && queued_job_ == Job::Place) {
+        // Its files are unpacked already: the job only throws them away.
+        discard_ = true;
+        progress.SetStage(InstallStage::Cancelled);
+        return;
+    }
     if (queued_install_ != kNone) {
         // Not begun: nothing to stop but the wait.
         finished_index = queued_install_;
@@ -569,7 +594,7 @@ void Store::CancelInstall() {
         queued_install_ = kNone;
         return;
     }
-    if (job_ != Job::Install) return;
+    if (job_ != Job::Install && job_ != Job::Place) return;
     // Only while the job has not begun moving files in: then it stops and
     // nothing of the app changes. Once moving, it finishes.
     int expected = Running;
@@ -589,9 +614,8 @@ void Store::RunList() {
     // What a power cut in the middle of an install left: its download and
     // its staged files. Backups are kept: they may be someone's only copy.
     Host().remove_path(kDownloadFile);
-    const std::string staging = std::string(kStoreFolder) + "/staging";
-    if (IsFolder(staging)) {
-        RemoveTree(staging);
+    if (IsFolder(kStagingFolder)) {
+        RemoveTree(kStagingFolder);
         Host().log("removed the staged files of an install that did not finish");
     }
     char error[200] = "";
@@ -638,27 +662,33 @@ void Store::RunIcon() {
     job_ok_ = true;
 }
 
+// The download and the staged files, gone from the card.
+void Store::CleanUpInstall() {
+    Host().remove_path(kDownloadFile);
+    if (IsFolder(kStagingFolder)) RemoveTree(kStagingFolder);
+    std::vector<Move>().swap(staged_);
+    std::vector<AppRecordFile>().swap(staged_files_);
+}
+
+// `why` is shown to the player; `logged`, when given, goes to the log in
+// English instead of a translated `why`.
+void Store::FailInstall(const AppListing& app, const std::string& why, const char* logged) {
+    job_error_ = why;
+    // Stopped only when Stop won before anything moved: a failure while
+    // moving is reported as one, whatever was pressed.
+    progress.SetStage(Stopped() || discard_ ? InstallStage::Cancelled : InstallStage::Failed);
+    CleanUpInstall();
+    Host().log("%s was not installed: %s", app.id, logged ? logged : why.c_str());
+}
+
 void Store::RunInstall() {
     const AppListing& app = *apps[job_index_].listing;
     char error[200] = "";
     const std::string own = std::string("sd:/apps/") + app.id;
-    const std::string staging = std::string(kStoreFolder) + "/staging";
-    const auto clean_up = [&] {
-        Host().remove_path(kDownloadFile);
-        if (IsFolder(staging)) RemoveTree(staging);
-    };
-    // `why` is shown to the player; `logged`, when given, goes to the log
-    // in English instead of a translated `why`.
-    const auto fail = [&](const std::string& why, const char* logged = nullptr) {
-        job_error_ = why;
-        // Stopped only when Stop won before anything moved: a failure while
-        // moving is reported as one, whatever was pressed.
-        progress.SetStage(Stopped() ? InstallStage::Cancelled : InstallStage::Failed);
-        clean_up();
-        Host().log("%s was not installed: %s", app.id, logged ? logged : why.c_str());
-    };
+    const std::string staging = kStagingFolder;
+    const auto fail = [&](const std::string& why, const char* logged = nullptr) { FailInstall(app, why, logged); };
     if (!Host().net_ready(error, sizeof(error))) return fail(error);
-    clean_up();
+    CleanUpInstall();
     if (!MakeParents(staging + "/")) return fail("the SD card's riftwii folder could not be written");
 
     // Room for the download and its unpacked files side by side (an
@@ -689,8 +719,8 @@ void Store::RunInstall() {
     // Everything is first written into the staging folder, where a failure,
     // a Stop or a full card changes nothing of the app. Only then are the
     // files put in place (Commit, below).
-    std::vector<Move> moves;
-    std::vector<AppRecordFile> new_files;  // what each move puts on the card
+    std::vector<Move>& moves = staged_;
+    std::vector<AppRecordFile>& new_files = staged_files_;  // what each move puts on the card
     if (app.format == AppFormat::Dol) {
         progress.Set(InstallStage::Unpack, 0, 1);
         std::uint32_t crc = 0;
@@ -743,7 +773,23 @@ void Store::RunInstall() {
         }
         std::fclose(zip);
     }
+    PlaceStaged(app);
+}
 
+// The rest of an install the player was asked about.
+void Store::RunPlace() {
+    const AppListing& app = *apps[job_index_].listing;
+    if (discard_) return FailInstall(app, "stopped", "the player kept the files on the SD card");
+    PlaceStaged(app);
+}
+
+// The staged files put on the card, and the note of them.
+void Store::PlaceStaged(const AppListing& app) {
+    const std::string own = std::string("sd:/apps/") + app.id;
+    const std::string staging = kStagingFolder;
+    const auto fail = [&](const std::string& why, const char* logged = nullptr) { FailInstall(app, why, logged); };
+    std::vector<Move>& moves = staged_;
+    std::vector<AppRecordFile>& new_files = staged_files_;
     // What is on the card now decides what goes in: a file the app or the
     // player changed since the store put it there (settings, saves), or one
     // in a data folder the store never put there, is kept
@@ -756,10 +802,17 @@ void Store::RunInstall() {
     const bool has_old = old_note == Note::Read;
     std::vector<Move> placed;
     std::vector<AppRecordFile> listed;
+    std::size_t asks = 0;
     for (std::size_t i = 0; i < moves.size(); ++i) {
         const std::string& path = new_files[i].path;
         const AppRecordFile* before = has_old ? app_record_find(old_record, path) : nullptr;
         const AppFileOnCard on_card = OnCard(path, before);
+        if (!may_replace_ && app_install_asks(app, path, on_card, has_old ? &old_record : nullptr)) {
+            ++asks;
+            const std::string folder = "sd:/" + path.substr(0, path.find('/'));
+            if (std::find(job_replaces_.begin(), job_replaces_.end(), folder) == job_replaces_.end())
+                job_replaces_.push_back(folder);
+        }
         if (!app_install_replaces(app, path, on_card, has_old ? &old_record : nullptr)) {
             Host().log("%s: kept sd:/%s (%s)", app.id, path.c_str(),
                        on_card == AppFileOnCard::Changed ? "changed since it was installed" : "not put there by the store");
@@ -768,6 +821,16 @@ void Store::RunInstall() {
         }
         placed.push_back(moves[i]);
         listed.push_back(new_files[i]);
+    }
+    if (asks > 0) {
+        if (Stopped()) {
+            job_replaces_.clear();
+            return fail("stopped");
+        }
+        // Nothing has changed yet. The staged files wait for AnswerReplace.
+        Host().log("%s: asking first, as %u of its files are on the SD card already and were not put there by the store",
+                   app.id, static_cast<unsigned>(asks));
+        return;
     }
     // The old install's files the new one does not have are still the store's.
     if (has_old) {
@@ -798,9 +861,10 @@ void Store::RunInstall() {
     progress.SetStage(InstallStage::Finish);
     const std::string not_placed = Commit(moves, own, app.id);
     if (!not_placed.empty()) return fail(not_placed);
-    clean_up();
+    const unsigned placed_files = static_cast<unsigned>(moves.size() - 1);
+    CleanUpInstall();
     progress.SetStage(InstallStage::Done);
-    Host().log("%s %s installed (%u files placed)", app.id, app.version, static_cast<unsigned>(moves.size() - 1));
+    Host().log("%s %s installed (%u files placed)", app.id, app.version, placed_files);
     job_ok_ = true;
 }
 
@@ -890,6 +954,7 @@ void Store::RunCurrent() {
         case Job::List: RunList(); break;
         case Job::Icon: RunIcon(); break;
         case Job::Install: RunInstall(); break;
+        case Job::Place: RunPlace(); break;
         case Job::Remove: RunRemove(); break;
         case Job::RemoveData: RunRemoveData(); break;
         case Job::None: break;

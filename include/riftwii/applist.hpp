@@ -128,13 +128,15 @@ bool app_mod_for_game(const AppListing& app, const char* game_id);
 
 // Whether `id` may be an app's id, and so its folder under sd:/apps: one
 // plain name (no '/', '\', leading dot or space, control character, "." or
-// ".."), letters, digits and "-_ .+()!" only, at most 47 bytes.
+// ".."), letters, digits and "-_ .+()!" only, at most 47 bytes; and not
+// RiftWii's own folder, "riftwii" or the one it was started from
+// (reservedfolders.hpp's set_running_folders).
 bool app_id_ok(const std::string& id);
 // Whether `key` is a category key: 1 to 15 lower-case letters.
 bool app_category_ok(const std::string& key);
 // Whether `name` may be one of an app's data folders on the card: an id-like
-// plain name, and none of the folders the Wii, RiftWii or other homebrew
-// own (apps, riftwii, private, title, shared1, wbfs, games, ...).
+// plain name, and none of the folders the Wii, RiftWii, CTGP-R or other
+// homebrew own (reservedfolders.hpp's reserved_root_folder).
 bool app_data_folder_ok(const std::string& name);
 // Whether `url` is an address RiftWii may download an app from: https://
 // or http://, a host name (no user info, port or IP address), a path of

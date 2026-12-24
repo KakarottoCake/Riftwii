@@ -22460,6 +22460,8 @@ static bool MenuAppStore(bool& checkUpdate, const std::string& gameId, const std
 	request.console = riftwii::wii::is_wii_u() ? RWP_CONSOLE_VWII : RWP_CONSOLE_WII;
 	std::snprintf(request.game_id, sizeof(request.game_id), "%s", gameId.c_str());
 	std::snprintf(request.game_name, sizeof(request.game_name), "%s", gameName.c_str());
+	std::snprintf(request.running_dol, sizeof(request.running_dol), "%s", riftwii::wii::SelfDolPath().c_str());
+	std::snprintf(request.plugins_folder, sizeof(request.plugins_folder), "%s", riftwii::wii::plugin::Directory().c_str());
 	std::string message;
 	const int32_t result = riftwii::wii::plugin::Launch("appstore", &request, sizeof(request), message);
 	// Its code and memory go back as soon as it is closed.

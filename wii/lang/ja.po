@@ -4362,6 +4362,12 @@ msgstr "GameBananaにはこのゲームのRiivolution MODがまだありませ�
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "このMODはここから入れたものではなく、すでにSDカードにあります。バージョン{1}がXMLとフォルダ内のファイルを置き換えます。"
 
+msgid "Replace files for {1}?"
+msgstr "{1}のためにファイルを置き換えますか?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "一部のファイルはすでにSDカードの{1}にあり、ここから入れたものではありません。「置き換える」でこのMODのファイルに置き換わります。「キャンセル」では何も入れません。"
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "入りました。このゲームのMODページにあります。"
 

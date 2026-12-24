@@ -491,6 +491,7 @@ reader helpers stay beside their source.
 | `homebrewmatch` | A homebrew app's GameTDB entry found by its name, for its cover |
 | `modcover` | A mod's own GameTDB cover, found by its name, strictly (one match or none) |
 | `loaderfiles` | Covers and cheats in other loaders' folders (USB Loader GX, WiiFlow), by disc ID only |
+| `reservedfolders` | The folders at the card's root no store entry and no pack's save folder may use, and the one RiftWii was started from |
 | `wiiflowplugin` | WiiFlow's emulator plugin files (`sd:/wiiflow/plugins/*.ini`) read as RiftWii's emulator files |
 | `logtext` | One log message as printable text on one line (`wii/core/log.cpp`), and the same rule for names quoted in warnings and errors |
 | `streamformat` | `FILE` output through `snprintf`'s formatter (`wii/core/streamprint.cpp`) |
