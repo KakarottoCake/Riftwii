@@ -88,6 +88,7 @@
 #include "riftwii/netsavekeep.hpp"
 #include "rtwnet.h"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/hardwareaccess.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/playhistory.hpp"
@@ -4309,6 +4310,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     // Never left open for the game (it may keep this IOS).
     CloseAllNandPermissions("Launch");
+    // Decided and said here, while boot.log is open; done at the very end.
+    const GameHardwareAccess hardware_access =
+        game_hardware_access(read32(kHardwareAccessRegister), options.ctgpr != nullptr);
+    logf("Hardware access: %s\n", hardware_access == GameHardwareAccess::Kept        ? "kept for the game: CTGP-R uses it"
+                                  : hardware_access == GameHardwareAccess::TurnedOff ? "turned off as the game starts"
+                                                                                     : "already off for the game");
     logf("Handing over\n");
 
     // Low-memory globals the SDK expects from the System Menu (wiibrew
@@ -4822,6 +4829,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     place_vsd_hook(vsd);  // to the bottom of the MEM2 arena, as the runtime's data above
     dolboot_system_call_vector();  // what the system software leaves for a game (channel/common/dolboot.h)
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
+    // The last write to the hardware: from here on only memory is written, and
+    // the codes and the game run as a game from the System Menu does.
+    if (hardware_access == GameHardwareAccess::TurnedOff) write32(0xC0000000 | kHardwareAccessRegister, 0);
     if (codes_first && !debug_off("prerun")) {
         note_pad_before_codes(pad_keep);
         note_translator_before_codes(translator_keep);
