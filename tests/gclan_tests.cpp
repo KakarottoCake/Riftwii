@@ -133,13 +133,29 @@ void TestRoomCodes() {
     // Logs never show a code, nor a mistyped one.
     EXPECT_EQ(riftwii::gc_lan_target_for_log("kart-42qx"), std::string("a room code"));
     EXPECT_EQ(riftwii::gc_lan_target_for_log("KART-42Q!"), std::string("an entry that isn't a room code or an address"));
-    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.1.42:53780"));
+    // Nor enough of an address to reach the host.
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("192.168.1.42:53780"), std::string("192.168.x.x:53780"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("203.0.113.7"), std::string("203.0.x.x"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("friend.example.net:5000"), std::string("a host name"));
+    EXPECT_EQ(riftwii::gc_lan_target_for_log("203.0.113.777"), std::string("an entry that isn't a room code or an address"));
+}
+
+// The adapter's address is its maker's prefix and the random bytes given.
+static void TestAdapterAddress() {
+    using Address = std::array<std::uint8_t, 6>;
+    EXPECT_TRUE((riftwii::gc_lan_adapter_address({0x12, 0x34, 0x56}) == Address{0x00, 0x09, 0xBF, 0x12, 0x34, 0x56}));
+    EXPECT_TRUE((riftwii::gc_lan_adapter_address({0x12, 0x34, 0x57}) != riftwii::gc_lan_adapter_address({0x12, 0x34, 0x56})));
+    // The loader's stand-in and the two that aren't a device's are not used.
+    EXPECT_TRUE((riftwii::gc_lan_adapter_address({0x52, 0x57, 0x01}) == Address{0x00, 0x09, 0xBF, 0x52, 0x57, 0x5B}));
+    EXPECT_TRUE((riftwii::gc_lan_adapter_address({0x00, 0x00, 0x00}) == Address{0x00, 0x09, 0xBF, 0x00, 0x00, 0x5A}));
+    EXPECT_TRUE((riftwii::gc_lan_adapter_address({0xFF, 0xFF, 0xFF}) == Address{0x00, 0x09, 0xBF, 0xFF, 0xFF, 0xA5}));
 }
 
 int main() {
     TestValidAddresses();
     TestRoomCodes();
     TestRefusedAddresses();
+    TestAdapterAddress();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

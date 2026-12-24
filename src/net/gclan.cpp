@@ -122,10 +122,20 @@ std::string format_gc_lan_host(const GcLanTarget& target) {
 std::string gc_lan_target_for_log(const std::string& text) {
     GcLanTarget target;
     std::string error;
-    if (parse_gc_lan_host(text, target, error)) return target.is_room_code ? "a room code" : format_gc_lan_host(target);
-    if (text.find('.') == std::string::npos && text.find(':') == std::string::npos)
-        return "an entry that isn't a room code or an address";
-    return text;
+    if (!parse_gc_lan_host(text, target, error)) return "an entry that isn't a room code or an address";
+    if (target.is_room_code) return "a room code";
+    if (!target.is_ipv4) return "a host name";
+    const std::string port = target.has_port ? ":" + std::to_string(target.port) : std::string();
+    return meet::log_ip(target.ipv4) + port;
+}
+
+std::array<std::uint8_t, 6> gc_lan_adapter_address(const std::array<std::uint8_t, 3>& random) {
+    using Tail = std::array<std::uint8_t, 3>;
+    Tail tail = random;
+    for (const Tail& reserved : {Tail{0x00, 0x00, 0x00}, Tail{0xFF, 0xFF, 0xFF}, Tail{0x52, 0x57, 0x01}}) {
+        if (random == reserved) tail[2] ^= 0x5Au;
+    }
+    return {0x00, 0x09, 0xBF, tail[0], tail[1], tail[2]};
 }
 
 }  // namespace riftwii

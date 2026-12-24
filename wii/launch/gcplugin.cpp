@@ -21,6 +21,7 @@
 #include <ogc/lwp_watchdog.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -30,6 +31,7 @@
 #include "boot.hpp"
 #include "channel.hpp"
 #include "codehandleronly_bin.h"
+#include "entropy.hpp"
 #include "gc_bbanet.h"
 #include "gc_netplay.h"
 #include "gc_crash.h"
@@ -760,6 +762,15 @@ void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t loc
     ProgressNote(message.c_str(), english.c_str());
 }
 
+// The Broadband Adapter's address for this launch. Every console in the
+// room sees it, so it is made at random and says nothing about this one.
+void make_adapter_address(rwp_gc_launch& request) {
+    std::array<std::uint8_t, 3> random{};
+    EntropyTake(random.data(), random.size());
+    const std::array<std::uint8_t, 6> address = gc_lan_adapter_address(random);
+    std::copy(address.begin(), address.end(), request.bba_mac);
+}
+
 // Netplay (sd:/riftwii/netplay.txt): brings the Wii's network back up after
 // NetStopForLaunch, opens a nonblocking UDP socket on the file's port and an
 // IOS /dev/net/ip/top handle for the in-game worker, and asks the router to
@@ -780,22 +791,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return session;
     };
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
+    make_adapter_address(request);
     if (test_settings.mac_set) {
         std::memcpy(request.bba_mac, test_settings.mac, sizeof(request.bba_mac));
         logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
@@ -1014,22 +1010,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         }
     }
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
+    make_adapter_address(request);
     if (custom_mac) {
         std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
         logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
@@ -1078,8 +1059,8 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
             NetServer resolved;
             std::string resolve_error;
             if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
-                logf("GameCube: LAN play could not find host \"%s\" (%s).\n", join_target.host.c_str(),
-                     resolve_error.c_str());
+                // The reason names the host, which stays out of the log.
+                logf("GameCube: LAN play could not find the address of the host's name.\n");
                 NetStop();
                 net_started = false;
                 error = tr("Could not find \"{1}\". Check the host address and your internet connection.",

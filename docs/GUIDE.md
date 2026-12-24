@@ -924,7 +924,10 @@ changes at once.
   it: turn it off for those.
 - **Downloads** (Settings > Online > Downloads) allows downloads of game
   names, covers, cheats, game details, themes and updates. Files already
-  on the card still work when it is off. **Settings > Online > Get the
+  on the card still work when it is off. While it is on, starting
+  CTGP-R from a game on the USB drive also asks CTGP-R's own servers for an update, as
+  CTGP-R's channel does. That sends them the Wii's network (MAC) address
+  and the CTGP-R versions installed. **Settings > Online > Get the
   latest game names** downloads the names again.
 - **RiftPlay rooms** without a room code, or where a friend couldn't
   connect with it, show **Set up internet play** when the router won't
@@ -2434,6 +2437,15 @@ shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
+
+RiftWii leaves out what could name you, your Wii or your network: your
+RiiTag key and Discord ID, the parental PIN's hash, passwords, room codes,
+the user and PC names of network shares, the LAN play host you typed in
+and your console's ID. IP addresses keep only their first two numbers,
+and the addresses of network cards and controllers only their last part.
+File and folder names, the packs' XMLs and the names of shared folders
+stay as they are. The log files on the SD card are not changed, so send
+the report's link or `report.txt` rather than those.
 
 The last launch's card log also counts the game's requests for a pack's
 DLC that RiftWii answered (counts, not a list of songs). Those include
