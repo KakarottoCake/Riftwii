@@ -145,9 +145,12 @@ It keeps to these rules:
   1,024 bytes per source/destination path and 1 MiB of copied paths. Checked
   allocations refuse malformed lists through the existing files-damaged error.
   The channel button's launch path points at RiftWii's `boot.dol`.
-* **Replacement ghost key.** The card's signing key (on `jelly.bin`) and the
-  console's MAC are not read. CTGP gets a key RiftWii made to prevent accepted
-  signatures (`include/riftwii/ctgpsign.hpp`). A fixed sample made offline
+* **Replacement ghost key.** The launch does not read the card's signing key
+  (on `jelly.bin`) or the console's MAC. (The update check before it does
+  read the MAC, and sends it with the installed package names and versions
+  to CTGP-R's update servers, unencrypted, as CTGP-R's own channel does:
+  `wii/launch/ctgpupdatenet.cpp`.) CTGP gets a key RiftWii made to prevent
+  accepted signatures (`include/riftwii/ctgpsign.hpp`). A fixed sample made offline
   with that key's signing numbers fails RiftWii's DSA verifier under both the
   supplied public value and CTGP's real list-signing public key. This tests
   neither CTGP's in-game signer nor the ghost server's public key, and proves

@@ -924,7 +924,10 @@ changes at once.
   it: turn it off for those.
 - **Downloads** (Settings > Online > Downloads) allows downloads of game
   names, covers, cheats, game details, themes and updates. Files already
-  on the card still work when it is off. **Settings > Online > Get the
+  on the card still work when it is off. While it is on, starting
+  CTGP-R from a game on the USB drive also asks CTGP-R's own servers for an update, as
+  CTGP-R's channel does. That sends them the Wii's network (MAC) address
+  and the CTGP-R versions installed. **Settings > Online > Get the
   latest game names** downloads the names again.
 - **RiftPlay rooms** without a room code, or where a friend couldn't
   connect with it, show **Set up internet play** when the router won't
