@@ -382,7 +382,7 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
             // (same port, other nonce, maybe the other public flag) or a
             // version 1 server's (no nonce) is dropped, and this one waits.
             const std::uint8_t want_flags = request_.is_public ? kCreatePublic : 0;
-            if (state_ != State::asking || asked_kind_ != kCreate || m.member_id != 0) return;
+            if (!answered() || asked_kind_ != kCreate || m.member_id != 0) return;
             if (m.has_nonce && m.nonce == nonce_ && m.created_flags == want_flags) {
                 enter_room(m, now_ms);
             } else if (dropped_created_ != 0xFF) {
@@ -391,7 +391,7 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
             return;
         }
         case kJoined:
-            if (state_ == State::asking && asked_kind_ == kJoin && m.member_id != 0 && m.code == code_)
+            if (answered() && asked_kind_ == kJoin && m.member_id != 0 && m.code == code_)
                 enter_room(m, now_ms);
             return;
         case kError:
@@ -400,24 +400,38 @@ void Client::receive(const std::uint8_t* data, std::size_t size, const Addr& fro
             // before this attempt's Challenge is an earlier attempt's, late
             // on the same port: dropped. Error names no attempt, so one that
             // comes later still counts (PROTOCOL.md's known limit).
-            if (state_ == State::asking && m.for_kind == asked_kind_ && cookie_ != decltype(cookie_){})
+            if (answered() && m.for_kind == asked_kind_)
                 fail(Failure::refused, m.reason);
             return;
         case kPeer:
             if (state_ == State::in_room && m.code == code_) on_peer(m, now_ms);
             return;
         case kRoom:
-            if (state_ == State::in_room && m.code == code_) on_room(m, now_ms);
+            if (state_ != State::in_room || m.code != code_) return;
+            closing_ = false;  // the room is there after all
+            on_room(m, now_ms);
             return;
         case kClosed:
-            if (state_ == State::in_room && m.code == code_) {
-                state_ = State::closed;
-                closed_reason_ = m.reason;
-            }
+            // The message says nothing only the server knows, so the server is
+            // asked whether the room is still there: it answers a Keepalive
+            // for a live room with the room's list, and one for a closed room
+            // with Closed again. tick() ends the room if no list comes.
+            if (state_ != State::in_room || m.code != code_ || closing_) return;
+            closing_ = true;
+            closed_reason_ = m.reason;
+            closing_ms_ = now_ms;
+            if (now_ms - last_keepalive_ms_ >= kCloseAskEveryMs) send_keepalive(now_ms, sink);
             return;
         default:
             return;
     }
+}
+
+void Client::send_keepalive(std::uint32_t now_ms, Sink& sink) {
+    Datagram d;
+    encode_member(kKeepalive, code_, token_, member_id_, d);
+    sink.send(server_, d);
+    last_keepalive_ms_ = now_ms;
 }
 
 void Client::enter_room(const Message& m, std::uint32_t now_ms) {
@@ -441,6 +455,9 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     member_count_ = 0;
     gone_.reset();
     opened_.reset();
+    punched_once_.reset();
+    punched_twice_.reset();
+    closing_ = false;
     snap_gen_ = m.kind == kJoined ? m.gen : 0;
     max_gen_ = snap_gen_;
     for (std::uint8_t i = 0; i < m.peer_count; ++i) apply_entry(m.peers[i], now_ms);
@@ -478,8 +495,26 @@ void Client::remove_member(std::uint8_t id) {
     }
 }
 
+// Whether this id may be punched for another kPunchForMs: kPunchWindows
+// times in all, however often lists leave it out and name it again.
+bool Client::take_punch_window(std::uint8_t id) {
+    if (punched_twice_.test(id)) {
+        if (punched_once_.test(id)) return false;
+        punched_once_.set(id);
+    } else if (punched_once_.test(id)) {
+        punched_once_.reset(id);
+        punched_twice_.set(id);
+    } else {
+        punched_once_.set(id);
+    }
+    static_assert(kPunchWindows == 3, "two bits per id count to three");
+    return true;
+}
+
 void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     if (in.id == member_id_) return;
+    // A joiner's host doesn't leave the room: the room closes with it.
+    if (in.id == 0 && (in.flags & kPeerGone) != 0) return;
     if ((in.flags & kPeerGone) != 0) {
         // Final: ids are never reused in a room.
         gone_.set(in.id);
@@ -502,22 +537,17 @@ void Client::apply_entry(const PeerEntry& in, std::uint32_t now_ms) {
     if ((entry.flags & kPeerSameNat) == 0 || !is_private_ipv4(entry.local.ip) || entry.local.port == 0 ||
         entry.local == request_.local)
         entry.local = Addr{};
-    if (Member* known = find_mutable(entry.id)) {
-        const bool moved = known->entry.pub != entry.pub || known->entry.local != entry.local;
-        known->entry = entry;
-        if (moved && !known->open) {
-            known->gave_up = false;
-            known->punch_start_ms = now_ms;
-            known->last_punch_ms = now_ms - kPunchEveryMs;
-        }
-        return;
-    }
+    // An id's addresses and pair secret are the same for the room's whole
+    // life (a console that comes back from another address gets a new id),
+    // so the entry already here stays as it is.
+    if (find(entry.id) != nullptr) return;
     if (member_count_ == kMaxPeers) return;
     Member& added = members_[member_count_++];
     added = Member{};
     added.entry = entry;
     added.punch_start_ms = now_ms;
     added.last_punch_ms = now_ms - kPunchEveryMs;  // the first Punch goes at the next tick
+    added.gave_up = !take_punch_window(entry.id);
 }
 
 void Client::on_room(const Message& m, std::uint32_t now_ms) {
@@ -526,7 +556,7 @@ void Client::on_room(const Message& m, std::uint32_t now_ms) {
     // go first, so a full table has room for the list's new members.
     if (!newer_gen(max_gen_, m.gen)) {
         for (std::size_t i = member_count_; i-- > 0;) {
-            bool listed = false;
+            bool listed = members_[i].entry.id == 0;  // a joiner's host is there as long as the room
             for (std::uint8_t k = 0; k < m.peer_count; ++k) listed = listed || m.peers[k].id == members_[i].entry.id;
             if (!listed) remove_member(members_[i].entry.id);
         }
@@ -635,12 +665,11 @@ void Client::tick(std::uint32_t now_ms, Sink& sink) {
         return;
     }
     if (state_ != State::in_room) return;
-    if (now_ms - last_keepalive_ms_ >= keepalive_ms_) {
-        Datagram d;
-        encode_member(kKeepalive, code_, token_, member_id_, d);
-        sink.send(server_, d);
-        last_keepalive_ms_ = now_ms;
+    if (closing_ && now_ms - closing_ms_ >= kCloseConfirmMs) {
+        state_ = State::closed;
+        return;
     }
+    if (now_ms - last_keepalive_ms_ >= (closing_ ? kCloseAskEveryMs : keepalive_ms_)) send_keepalive(now_ms, sink);
     punch_members(now_ms, sink);
 }
 

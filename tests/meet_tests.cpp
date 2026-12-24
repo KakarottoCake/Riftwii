@@ -388,6 +388,16 @@ void TestEncodeReference() {
     EXPECT_EQ(d.bytes[8 + 16 + 1 + 6 + 1 + 1 + 4 + 5], 0);
 }
 
+// The request and its cookie round trip, up to where the server would answer.
+void ask_to_create(Client& c, Sink& sink) {
+    c.create(0, sink);
+    feed(c, bytes_of(vec::kChallenge), kServer, 5, sink);
+}
+void ask_to_join(Client& c, const Code& code, Sink& sink) {
+    c.join(code, 0, sink);
+    feed(c, bytes_of(vec::kChallenge), kServer, 5, sink);
+}
+
 // A joiner: the cookie round trip, the room list, the Punch to the host and
 // a same-NAT peer, and the keepalive and Leave.
 void TestJoinFlow() {
@@ -401,8 +411,11 @@ void TestJoinFlow() {
     EXPECT_EQ(sink.sent[0].d.bytes[5], kJoin);
     EXPECT_EQ(sink.sent[0].d.bytes[8], 0);  // zero cookie first
 
-    // A Joined from anyone but the server is ignored.
+    // A Joined from anyone but the server is ignored, and so is one before
+    // the server's Challenge: no request carried its cookie yet.
     feed(c, bytes_of(vec::kJoined), kHostPublic, 1010, sink);
+    EXPECT_TRUE(c.state() == Client::State::asking);
+    feed(c, bytes_of(vec::kJoined), kServer, 1015, sink);
     EXPECT_TRUE(c.state() == Client::State::asking);
 
     feed(c, bytes_of(vec::kChallenge), kServer, 1020, sink);
@@ -509,7 +522,7 @@ void TestRefusedAndSilent() {
 void TestHostRoster() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
-    c.create(0, sink);
+    ask_to_create(c, sink);
     feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
     EXPECT_EQ(format_room_code(c.code()), std::string("KART-42QX"));
@@ -577,6 +590,9 @@ void TestHostRoster() {
     feed(c, other, kServer, 5300, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
     feed(c, bytes_of(vec::kClosed), kServer, 5310, sink);
+    for (std::uint32_t t = 5320; t <= 6800; t += 20) c.tick(t, sink);
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+    c.tick(5310 + kCloseConfirmMs, sink);
     EXPECT_TRUE(c.state() == Client::State::closed);
     EXPECT_EQ(c.closed_reason(), 1);
 }
@@ -589,7 +605,7 @@ void TestPunchThenClosed() {
     Client c(kServer, lan_request(), test_nonce());
     Code code{};
     EXPECT_TRUE(parse_room_code("KART42QX", code));
-    c.join(code, 0, sink);
+    ask_to_join(c, code, sink);
     feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
     EXPECT_TRUE(c.find(0) != nullptr);
     EXPECT_FALSE(c.opened_path_of(0).has_value());
@@ -597,6 +613,7 @@ void TestPunchThenClosed() {
     encode_punch(code, 0, false, c.find(0)->entry.pair, std::array<std::uint8_t, 8>{4, 4, 4, 4, 4, 4, 4, 4}, punch);
     c.receive(punch.bytes.data(), punch.size, kHostPublic, 20, sink);
     feed(c, bytes_of(vec::kClosed), kServer, 21, sink);
+    c.tick(21 + kCloseConfirmMs, sink);
     EXPECT_TRUE(c.state() == Client::State::closed);
     EXPECT_TRUE(c.opened_path_of(0) == kHostPublic);
 }
@@ -608,22 +625,23 @@ void TestReplyAfterClosed() {
     Client c(kServer, lan_request(), test_nonce());
     Code code{};
     EXPECT_TRUE(parse_room_code("KART42QX", code));
-    c.join(code, 0, sink);
+    ask_to_join(c, code, sink);
     feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
     for (std::uint32_t t = 20; t <= 1100; t += 50) c.tick(t, sink);  // punching the host
     feed(c, bytes_of(vec::kClosed), kServer, 1120, sink);
+    c.tick(1120 + kCloseConfirmMs, sink);
     EXPECT_TRUE(c.state() == Client::State::closed);
     // Member 2's Punch after Closed is not taken.
     Datagram from2;
     encode_punch(code, 2, false, c.find(2)->entry.pair, std::array<std::uint8_t, 8>{}, from2);
-    c.receive(from2.bytes.data(), from2.size, kPeer2Public, 1130, sink);
+    c.receive(from2.bytes.data(), from2.size, kPeer2Public, 2630, sink);
     EXPECT_FALSE(c.find(2)->open);
     // A reply with the wrong secret neither.
     Bytes wrong = bytes_of(vec::kPunchReply);
     wrong[18] ^= 0xFF;
-    feed(c, wrong, kHostPublic, 1140, sink);
+    feed(c, wrong, kHostPublic, 2640, sink);
     EXPECT_FALSE(c.opened_path_of(0).has_value());
-    feed(c, bytes_of(vec::kPunchReply), kHostPublic, 1150, sink);
+    feed(c, bytes_of(vec::kPunchReply), kHostPublic, 2650, sink);
     EXPECT_TRUE(c.opened_path_of(0) == kHostPublic);
     EXPECT_TRUE(c.state() == Client::State::closed);
 }
@@ -658,6 +676,66 @@ void punch_from(Client& c, std::uint8_t id, std::uint32_t now, Sink& sink) {
     c.receive(d.bytes.data(), d.size, Addr{ip4(198, 51, 100, id), static_cast<std::uint16_t>(40000 + id)}, now, sink);
 }
 
+// A Closed is checked with the server: while it still lists the room, the
+// room stays open.
+void TestClosedIsConfirmed() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    Code code{};
+    EXPECT_TRUE(parse_room_code("KART42QX", code));
+    ask_to_join(c, code, sink);
+    feed(c, bytes_of(vec::kJoined), kServer, 10, sink);
+    const std::uint32_t start = 6000;
+    c.tick(start, sink);
+    for (std::uint32_t t = start; t < start + 60000; t += 10) {
+        const std::size_t before = sink.count_to(kServer, kKeepalive);
+        feed(c, bytes_of(vec::kClosed), kServer, t, sink);
+        c.tick(t, sink);
+        // The server answers every second Keepalive (the others are lost).
+        const std::size_t asked = sink.count_to(kServer, kKeepalive);
+        if (asked != before && asked % 2 == 0) {
+            Bytes list = bytes_of(vec::kRoom);
+            feed(c, list, kServer, t + 5, sink);
+        }
+    }
+    EXPECT_TRUE(c.state() == Client::State::in_room);
+    // At most two questions a second.
+    EXPECT_TRUE(sink.count_to(kServer, kKeepalive) <= 121u);
+    // The host is there as long as the room, whatever a list leaves out.
+    EXPECT_TRUE(c.find(0) != nullptr);
+}
+
+// A member's entry stays as it was first given, and one id is punched for
+// three times five seconds at most, however often the lists change.
+void TestMembersStayAsGiven() {
+    ListSink sink;
+    Client c(kServer, lan_request(), test_nonce());
+    ask_to_create(c, sink);
+    feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
+    feed(c, room_list(c.code(), 1, 1, 1), kServer, 20, sink);
+    const Addr first = c.find(1)->entry.pub;
+    Bytes other = room_list(c.code(), 2, 1, 1);
+    other[24] = 77;  // the public address's last number
+    other[33] ^= 0xFF;  // the pair secret
+    feed(c, other, kServer, 30, sink);
+    EXPECT_TRUE(c.find(1)->entry.pub == first);
+    EXPECT_EQ(c.find(1)->entry.pair[0], 1);
+    std::uint16_t gen = 3;
+    std::uint32_t t = 40;
+    for (int round = 0; round < 20; ++round) {
+        for (std::uint32_t end = t + 6000; t < end; t += 50) c.tick(t, sink);
+        feed(c, room_list(c.code(), gen++, 2, 2), kServer, t, sink);  // 1 left out
+        EXPECT_TRUE(c.find(1) == nullptr);
+        feed(c, room_list(c.code(), gen++, 1, 2), kServer, t, sink);  // and back
+        EXPECT_TRUE(c.find(1) != nullptr);
+    }
+    EXPECT_TRUE(sink.count_to(first, kPunch) >= 3u * 45u);
+    EXPECT_TRUE(sink.count_to(first, kPunch) <= 3u * 51u);
+    // Its own Punch still opens the path.
+    punch_from(c, 1, t, sink);
+    EXPECT_TRUE(c.find(1)->open);
+}
+
 std::optional<Addr> joiner_path(std::uint8_t id) {
     return Addr{ip4(198, 51, 100, id), static_cast<std::uint16_t>(40000 + id)};
 }
@@ -667,7 +745,7 @@ void TestRosterTurnsOver() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
     c.attach_path_table(table.data());
-    c.create(0, sink);
+    ask_to_create(c, sink);
     feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_TRUE(c.state() == Client::State::in_room);
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
@@ -709,7 +787,7 @@ void TestRosterTurnsOver() {
     // A fresh room run to its last id, 255: every joiner's path is there.
     Client full(kServer, lan_request(), test_nonce());
     full.attach_path_table(table.data());
-    full.create(0, sink);
+    ask_to_create(full, sink);
     feed(full, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_EQ(full.opened_path_count(), 0u);  // the table is cleared for the new room
     feed(full, room_list(full.code(), 1, 1, 7), kServer, 20, sink);
@@ -732,7 +810,7 @@ void TestRosterTurnsOver() {
 void TestPathsWithoutTable() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
-    c.create(0, sink);
+    ask_to_create(c, sink);
     feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
     EXPECT_FALSE(c.has_path_table());
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
@@ -750,7 +828,7 @@ void TestHostileLocal() {
     Client c(kServer, lan_request(), test_nonce());
     Code code{};
     EXPECT_TRUE(parse_room_code("KART42QX", code));
-    c.join(code, 0, sink);
+    ask_to_join(c, code, sink);
     Bytes joined = bytes_of(vec::kJoined);
     joined[76] = 8;
     joined[77] = 8;
@@ -787,7 +865,7 @@ void TestHostilePublic() {
     for (const auto& addr : bad) {
         ListSink sink;
         Client c(kServer, lan_request(), test_nonce());
-        c.join(code, 0, sink);
+        ask_to_join(c, code, sink);
         Bytes joined = bytes_of(vec::kJoined);
         std::memcpy(joined.data() + 70, addr, 6);  // member 2's public address
         feed(c, joined, kServer, 10, sink);
@@ -798,7 +876,7 @@ void TestHostilePublic() {
     // A same-NAT local hint that is this Wii's own LAN address is dropped.
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
-    c.join(code, 0, sink);
+    ask_to_join(c, code, sink);
     Bytes joined = bytes_of(vec::kJoined);
     const std::uint8_t own_lan[6] = {192, 168, 1, 30, 53780 >> 8, 53780 & 255};
     std::memcpy(joined.data() + 76, own_lan, 6);
@@ -807,7 +885,7 @@ void TestHostilePublic() {
     // The same address with another port is another Dolphin on the same
     // computer: kept, as the router may not loop its public address back.
     Client second(kServer, lan_request(), test_nonce());
-    second.join(code, 0, sink);
+    ask_to_join(second, code, sink);
     joined[81] ^= 1;
     feed(second, joined, kServer, 10, sink);
     const Addr neighbour{ip4(192, 168, 1, 30), 53780 ^ 1};
@@ -835,7 +913,7 @@ void TestCreatedForThisAttempt() {
     // The Create sent carries this attempt's nonce.
     {
         Client c(kServer, lan_request(), test_nonce());
-        c.create(0, sink);
+        ask_to_create(c, sink);
         EXPECT_EQ(sink.sent.back().d.size, 52u);
         EXPECT_TRUE(std::memcmp(sink.sent.back().d.bytes.data() + 44, test_nonce().data(), 8) == 0);
     }
@@ -845,7 +923,7 @@ void TestCreatedForThisAttempt() {
     // arrives first and is ignored; the right one is taken.
     {
         Client c(kServer, lan_request(), test_nonce());
-        c.create(0, sink);
+        ask_to_create(c, sink);
         Bytes stale = bytes_of(vec::kCreatedPublic);
         const auto old = other_nonce();
         std::memcpy(stale.data() + 44, old.data(), old.size());
@@ -862,7 +940,7 @@ void TestCreatedForThisAttempt() {
         RoomRequest pub = lan_request();
         pub.is_public = true;
         Client c(kServer, pub, test_nonce());
-        c.create(0, sink);
+        ask_to_create(c, sink);
         Bytes stale = bytes_of(vec::kCreatedUnlisted);
         const auto old = other_nonce();
         std::memcpy(stale.data() + 44, old.data(), old.size());
@@ -878,7 +956,7 @@ void TestCreatedForThisAttempt() {
     // Right nonce, wrong flag the other way round.
     {
         Client c(kServer, lan_request(), test_nonce());
-        c.create(0, sink);
+        ask_to_create(c, sink);
         feed(c, bytes_of(vec::kCreatedPublic), kServer, 10, sink);
         EXPECT_TRUE(c.state() == Client::State::asking);
     }
@@ -888,7 +966,7 @@ void TestCreatedForThisAttempt() {
     {
         ListSink quiet;
         Client c(kServer, lan_request(), test_nonce());
-        c.create(0, quiet);
+        ask_to_create(c, quiet);
         feed(c, bytes_of(vec::kCreated), kServer, 10, quiet);
         EXPECT_TRUE(c.state() == Client::State::asking);
         EXPECT_EQ(c.dropped_created(), 1);
@@ -916,7 +994,7 @@ void TestCreatedForThisAttempt() {
     // A Created after the room is up changes nothing.
     {
         Client c(kServer, lan_request(), test_nonce());
-        c.create(0, sink);
+        ask_to_create(c, sink);
         feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
         Bytes again = bytes_of(vec::kCreatedUnlisted);
         again[8] = '9';  // another code
@@ -955,6 +1033,8 @@ int main() {
     TestPathsWithoutTable();
     TestPunchThenClosed();
     TestReplyAfterClosed();
+    TestClosedIsConfirmed();
+    TestMembersStayAsGiven();
     TestHostileLocal();
     TestHostilePublic();
     TestCreatedForThisAttempt();

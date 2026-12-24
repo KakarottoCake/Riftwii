@@ -511,6 +511,14 @@ hardware before adding a TCP/UDP gateway behind the exact same
     also sends its small Punch reply to that address. A Punch without the
     matching secret is dropped with no reply. A later server idea: a separate leave token, so the
     keepalive token alone can't close a room.
+  - **What the console checks (`meet::Client`):** Created, Joined and Error
+    count only after this attempt's Challenge. A member's addresses and pair
+    secret stay as first given (the server never changes them for an id), a
+    joiner's host stays in the list as long as the room, and one id is
+    punched three times 5 s at most. A Closed is asked about: the console
+    sends a Keepalive every 500 ms and ends the room when no list of it
+    came for 1.5 s. A host whose room was closed before Start still sends
+    to the friends who had connected.
   - **Older builds:** the code is kept in the same setting as an address
     (`gc_lan_host`). A build older than this one reads a saved code such
     as `M3GB-3AUC` as a host name. If a DNS server answers for it, that

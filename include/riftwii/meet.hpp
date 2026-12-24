@@ -189,6 +189,11 @@ inline constexpr std::uint32_t kRequestRetryMs = 1000;   // a lost request or re
 inline constexpr std::uint32_t kRequestGiveUpMs = 6000;  // the server is down or unreachable
 inline constexpr std::uint32_t kPunchEveryMs = 100;
 inline constexpr std::uint32_t kPunchForMs = 5000;
+inline constexpr unsigned kPunchWindows = 3;  // times one member id is punched for kPunchForMs
+// After a Closed: the server is asked again this often, and the room is
+// closed when no list of it came for this long.
+inline constexpr std::uint32_t kCloseAskEveryMs = 500;
+inline constexpr std::uint32_t kCloseConfirmMs = 1500;
 
 // A path that opened, kept after its member leaves the room (a joiner
 // leaves as its game starts): the host's launch sends to it once more.
@@ -283,6 +288,11 @@ public:
 
 private:
     void send_request(std::uint32_t now_ms, Sink& sink);
+    void send_keepalive(std::uint32_t now_ms, Sink& sink);
+    // The server sent this attempt's Challenge, without which it answers no
+    // request: any other reply before that is not to this attempt.
+    bool answered() const { return state_ == State::asking && cookie_ != decltype(cookie_){}; }
+    bool take_punch_window(std::uint8_t id);
     void enter_room(const Message& m, std::uint32_t now_ms);
     void apply_entry(const PeerEntry& entry, std::uint32_t now_ms);
     void remove_member(std::uint8_t id);
@@ -318,6 +328,11 @@ private:
     std::uint16_t max_gen_ = 0;
     std::bitset<256> gone_;    // ids are never reused in a room
     std::bitset<256> opened_;  // ids whose path opened
+    // How often each id was punched, a two-bit count (take_punch_window).
+    std::bitset<256> punched_once_;
+    std::bitset<256> punched_twice_;
+    bool closing_ = false;  // a Closed came: being checked (kCloseConfirmMs)
+    std::uint32_t closing_ms_ = 0;
     std::array<Member, kMaxPeers> members_{};
     std::size_t member_count_ = 0;
     std::uint8_t max_players_ = 0;
