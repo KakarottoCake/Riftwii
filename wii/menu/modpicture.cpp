@@ -92,6 +92,10 @@ bool load_fitted(const std::string& path, int bw, int bh, u8* out, const char* w
     std::vector<std::uint8_t>().swap(png);
     const std::vector<std::uint8_t> box = fit_art(rgba.data(), w, h, bw, bh);
     std::vector<std::uint8_t>().swap(rgba);
+    if (box.empty()) {
+        logf("%s: %s: not enough memory to fit it\n", what, path.c_str());
+        return false;
+    }
     if (!to_gx_rgba8(box.data(), bw, bh, out)) return false;
     DCFlushRange(out, static_cast<std::size_t>(bw) * bh * 4);
     logf("%s: picture %s (%dx%d)\n", what, path.c_str(), w, h);

@@ -499,12 +499,13 @@ void Client::disconnect() {
         state.descriptor = -1;
     }
     if (state.smb) {
-        std::memset(state.smb, 0, sizeof(*state.smb));
+        rift_wipe(state.smb, sizeof(*state.smb));
         std::free(state.smb);
         state.smb = nullptr;
     }
     std::free(state.nfs);
     state.nfs = nullptr;
+    if (!state.address.password.empty()) rift_wipe(&state.address.password[0], state.address.password.size());
     state.address = {};
     std::vector<std::uint8_t>().swap(state.exchange.frame);
     state.exchange.position = 0;
@@ -672,7 +673,10 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
         state.exchange.begin();
         const auto got = state.smb ? usmb2_pread(state.smb, handle, destination, count, offset) :
                                      unfs4_pread(state.nfs, handle, destination, count, offset);
-        if (got <= 0 || got > count || state.exchange.failed) {
+        // usmb2 returns a refused read's status in place of the byte count,
+        // and a small status looks like one: only status 0 carries file data.
+        const bool refused = state.smb && state.exchange.last_status != 0;
+        if (got <= 0 || got > count || refused || state.exchange.failed) {
             ok = false;
             break;
         }
@@ -771,6 +775,11 @@ extern "C" int rift_share_write(int fd, const void* buffer, unsigned length) {
     // SMB observes send failures through the synthetic error reply. Letting
     // upstream replace fd with -1 here would bypass that protected reader.
     return static_cast<int>(length);
+}
+
+extern "C" void rift_share_random(int fd, void* buffer, unsigned length) {
+    auto* exchange = riftwii::netshare::exchange_of(fd);
+    if (exchange) exchange->transport.random(buffer, length);
 }
 
 extern "C" int rift_share_close(int fd) {

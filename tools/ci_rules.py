@@ -12,8 +12,9 @@ Run by the "Project rules" job in .github/workflows/ci.yml, and by hand:
 Every failure prints a GitHub "::error" annotation and the exit status is 1.
 The checks that look at changes (SPDX lines, NOTICE.md, secrets, console
 files) only see the files the change adds or modifies, so old files are never
-held to a rule they were written before. The build-output and base-name
-checks always look at the whole tree, because one bad file breaks everyone.
+held to a rule they were written before. The build-output, base-name and
+workflow checks always look at the whole tree, because one bad file breaks
+everyone.
 """
 
 import argparse
@@ -179,6 +180,34 @@ def check_base_names(files):
                   "every source into one flat folder, so base names must be unique.", paths[-1])
 
 
+def unpinned_workflow_steps(text):
+    """(line number, what is wrong) for each step of a workflow that fetches
+    something by a name that can later mean something else."""
+    found = []
+    for number, line in enumerate(text.split("\n"), 1):
+        code = re.sub(r"(^|\s)#.*", "", line)
+        match = re.match(r"\s*(?:-\s+)?uses:\s*(\S+)", code)
+        if match:
+            action = match.group(1).strip("'\"")
+            pinned = (action.startswith("./") or re.search(r"@[0-9a-f]{40}$", action)
+                      or re.search(r"^docker://.*@sha256:[0-9a-f]{64}$", action))
+            if not pinned:
+                found.append((number, f"{action} is not pinned to a full commit"))
+        if re.search(r"\bpip3?\s+install\b", code) and "--require-hashes" not in code:
+            found.append((number, "pip installs without --require-hashes"))
+    return found
+
+
+def check_workflow_pins(files):
+    for path in files:
+        if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+            continue
+        with open(path, encoding="utf-8") as handle:
+            for number, what in unpinned_workflow_steps(handle.read()):
+                error(f"{what}. CI fetches exact versions only: a 40-digit commit for an "
+                      "action, a hash for a Python package.", path, number)
+
+
 def check_vendor_notice(changed):
     vendor = [p for p in changed if p.startswith("vendor-")]
     if vendor and "NOTICE.md" not in changed:
@@ -249,6 +278,7 @@ def main():
     files = tracked_files()
     check_build_output(files)
     check_base_names(files)
+    check_workflow_pins(files)
 
     diff_range = None
     if args.base:

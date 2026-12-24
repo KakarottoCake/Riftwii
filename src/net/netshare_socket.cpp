@@ -8,6 +8,7 @@
 #include <chrono>
 #include <climits>
 #include <new>
+#include <random>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -126,6 +127,12 @@ public:
     void close() override {
         if (socket_ != kInvalidSocket) close_socket(socket_);
         socket_ = kInvalidSocket;
+    }
+
+    void random(void* data, std::size_t length) override {
+        std::random_device source;
+        auto* bytes = static_cast<std::uint8_t*>(data);
+        for (std::size_t i = 0; i < length; ++i) bytes[i] = static_cast<std::uint8_t>(source());
     }
 
 private:

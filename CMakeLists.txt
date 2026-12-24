@@ -293,10 +293,12 @@ if(BUILD_TESTING)
     target_link_libraries(startupnote_tests PRIVATE riftwii)
     add_test(NAME startupnote COMMAND startupnote_tests)
     # The mods list builder's offline tests (tools/mod_list.py), when a
-    # Python 3 is around; they never reach GameBanana.
+    # Python 3 is around; they never reach GameBanana. With them, the
+    # project rules' own (tools/ci_rules.py).
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mod_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mod_list_tests.py)
+        add_test(NAME ci_rules COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ci_rules_tests.py)
         add_test(NAME ingame_mem1 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ingame_mem1_tests.py)
     endif()
     add_executable(nandpermissions_tests tests/nandpermissions_tests.cpp wii/launch/nandpermissions.cpp)
@@ -395,6 +397,18 @@ if(BUILD_TESTING)
         target_compile_options(meetsession_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME meetsession COMMAND meetsession_tests)
+    # The random pool against a made-up console and card: bytes taken before
+    # the start's own call, and a seed file that cannot be read.
+    add_executable(entropy_tests tests/entropy_tests.cpp wii/online/entropy.cpp
+        vendor-bearssl/src/hash/sha2small.c vendor-bearssl/src/codec/dec32be.c vendor-bearssl/src/codec/enc32be.c)
+    target_include_directories(entropy_tests BEFORE PRIVATE tests/entropy_mock)
+    target_include_directories(entropy_tests PRIVATE include wii/online vendor-bearssl/inc vendor-bearssl/src)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(entropy_tests PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -Werror>)
+    endif()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/entropy-test")
+    add_test(NAME entropy COMMAND entropy_tests)
+    set_tests_properties(entropy PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/entropy-test")
     # The in-memory HTTP client's body limits, against a fragmented response.
     add_executable(httpmem_tests tests/httpmem_tests.cpp wii/online/httpmem.cpp)
     target_include_directories(httpmem_tests PRIVATE tests/netsock_mock wii/online)

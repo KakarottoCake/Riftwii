@@ -569,10 +569,12 @@ bool enabled_code_moved(const CheatBlocks& before, const CheatBlocks& after, con
 }  // namespace
 
 std::string merge_cheat_text(const std::string& fresh, const std::string& old, std::size_t& kept,
-                             const std::set<std::string>& enabled, std::size_t* held, bool* kept_old) {
+                             const std::set<std::string>& enabled, std::size_t* held, bool* kept_old,
+                             bool* too_big) {
     kept = 0;
     if (held) *held = 0;
     if (kept_old) *kept_old = false;
+    if (too_big) *too_big = false;
     CheatBlocks merged = split_blocks(fresh);
     const CheatBlocks before = split_blocks(old);
     std::vector<std::size_t> added;  // indexes into before.blocks
@@ -630,7 +632,15 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
         if (kept_old) *kept_old = true;
         return old;
     }
-    return join_blocks(merged);
+    std::string text = join_blocks(merged);
+    if (text.size() > kMaxCheatText) {
+        kept = 0;
+        if (held) *held = 0;
+        if (kept_old) *kept_old = true;
+        if (too_big) *too_big = true;
+        return old;
+    }
+    return text;
 }
 
 bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error,

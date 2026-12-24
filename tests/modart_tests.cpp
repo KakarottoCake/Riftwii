@@ -52,6 +52,10 @@ static void test_fit() {
     EXPECT_EQ(static_cast<int>(box[(0 * 4 + 1) * 4 + 3]), 255);
     EXPECT_EQ(static_cast<int>(box[(3 * 4 + 1) * 4 + 3]), 255);
     EXPECT_EQ(static_cast<int>(box[(3 * 4 + 2) * 4 + 3]), 0);
+    // A box there is no memory for: no picture, rather than a broken one.
+    EXPECT_TRUE(fit_art(wide.data(), 4, 2, 16384, 16384).empty());
+    // No picture at all: an empty (transparent) box.
+    EXPECT_EQ(fit_art(nullptr, 0, 0, 4, 4).size(), std::size_t(4 * 4 * 4));
 }
 
 static void test_fit_inside() {

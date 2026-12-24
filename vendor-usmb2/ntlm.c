@@ -174,15 +174,29 @@ int ntlm_generate_auth(struct usmb2_context *usmb2,
         memset(&resp[16], 0, 28);
         /* resp type and hi resp type */
         *(uint16_t *)&resp[16] = 0x0101;
+#ifdef USMB2_CLIENT_CHALLENGE
+        /* RiftWii: the time from the server's TargetInfo (MsvAvTimestamp),
+         * when it sent one, and a new client challenge for every login. */
+        for (i = 0; i < target_info_len; i += 4 + le16toh(*(uint16_t *)&resp[16 + 28 + i + 2])) {
+                if (le16toh(*(uint16_t *)&resp[16 + 28 + i]) == 7 &&
+                    le16toh(*(uint16_t *)&resp[16 + 28 + i + 2]) == 8) {
+                        memcpy(&resp[24], &resp[16 + 28 + i + 4], 8);
+                }
+        }
+        USMB2_CLIENT_CHALLENGE(usmb2, &resp[32]);
+#else
         /* client challenge QQQQ */
         memset(&resp[32], 1, 8);
+#endif
 
         hmac_md5((struct MD5Context *)&buf[0],
                  NULL,
                  &resp[8], ntlm_response_len - 8,
                  NULL, 0,
                  (unsigned char *)NTOWFv2, 16, resp);
-
+#ifdef USMB2_WIPE
+        USMB2_WIPE(NTOWFv2, sizeof(NTOWFv2));
+#endif
 
         /* Fill in the first 20 bytes of the NTLMSSP buffer */
         memset(&out[8], 0, 12);

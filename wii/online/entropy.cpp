@@ -8,6 +8,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,8 +40,16 @@ std::uint64_t g_count = 0;
 // made, and the newest is the one left on the card.
 mutex_t g_file_lock = LWP_MUTEX_NULL;
 
-// Both made on the main thread at start (EntropyStart), before any other
-// thread takes them.
+// Whether the start's inputs are in the pool (StartLocked), and whether the
+// card's seed file is: read into the pool, or known not to exist. Until
+// then the file is left as it is, so a pool that never had what it holds
+// cannot replace it. Both under g_file_lock.
+bool g_started = false;
+bool g_seed_file_settled = false;
+
+// Both made by the first call here (EntropyStart, or the first EntropyTake
+// of a start without the menu), on the main thread before any other thread
+// takes them.
 struct Locked {
     explicit Locked(mutex_t& lock = g_lock) : lock_(lock) {
         if (lock_ == LWP_MUTEX_NULL) LWP_MutexInit(&lock_, false);
@@ -85,8 +94,9 @@ void Derive(const char* label, unsigned char out[kPoolBytes]) {
 // hold a frame back), with g_file_lock held by the caller, and under a
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
+// Leaves a file the pool has not read as it is (g_seed_file_settled).
 void WriteSeedFile(unsigned char next[kPoolBytes]) {
-    {
+    if (g_seed_file_settled) {
         CardWriteHold hold;
         if (FILE* f = std::fopen(kSeedFile, "wb")) {
             const bool ok = std::fwrite(next, 1, kPoolBytes, f) == kPoolBytes;
@@ -154,26 +164,39 @@ unsigned StirConsoleSettings() {
     return found;
 }
 
-// The clock, the console's ID and settings and the card's seed file into
-// the pool; `next` gets the seed file that replaces it, `settings` how
-// many of the console's settings went in. Whether there was a seed file.
-bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
+// The clock and the console's ID and settings into the pool. Returns how
+// many of the settings went in.
+unsigned StirConsole() {
     Locked lock;
     const std::time_t now = std::time(nullptr);
     Stir("start", &now, sizeof(now));
     u32 console = 0;
     if (ES_GetDeviceID(&console) >= 0) Stir("console", &console, sizeof(console));
-    settings = StirConsoleSettings();
-    unsigned char saved[kPoolBytes];
-    bool had = false;
-    if (FILE* f = std::fopen(kSeedFile, "rb")) {
-        had = std::fread(saved, 1, sizeof(saved), f) == sizeof(saved);
-        std::fclose(f);
+    return StirConsoleSettings();
+}
+
+// The card's seed file into the pool, when it can be read. Whether there
+// was a whole one. With g_file_lock held; the card is read outside g_lock.
+bool StirSeedFile() {
+    errno = 0;
+    FILE* f = std::fopen(kSeedFile, "rb");
+    if (f == nullptr) {
+        // Not there yet: the first one can be made. Any other failure (no
+        // card mounted, a card that does not answer) says nothing about it.
+        g_seed_file_settled = errno == ENOENT || errno == ENOTDIR;
+        return false;
     }
-    if (had) Stir("seed file", saved, sizeof(saved));
+    unsigned char saved[kPoolBytes];
+    const std::size_t got = std::fread(saved, 1, sizeof(saved), f);
+    // A file cut short still counts, for what it holds, and is replaced.
+    g_seed_file_settled = got == sizeof(saved) || std::ferror(f) == 0;
+    std::fclose(f);
+    if (got != 0) {
+        Locked lock;
+        Stir("seed file", saved, got);
+    }
     std::memset(saved, 0, sizeof(saved));
-    Derive("seed file", next);
-    return had;
+    return got == sizeof(saved);
 }
 
 // `size` bytes of seeding into `to`, each block from a pool that has moved
@@ -193,21 +216,33 @@ void TakeLocked(unsigned char* to, std::size_t size, unsigned char next[kPoolByt
     Derive("seed file", next);
 }
 
-}  // namespace
-
-void EntropyStart() {
-    if (g_file_lock == LWP_MUTEX_NULL) LWP_MutexInit(&g_file_lock, false);
-    Locked file_lock(g_file_lock);
+// The start's stirring, with g_file_lock held.
+void StartLocked() {
+    const unsigned settings = StirConsole();
+    const bool had = StirSeedFile();
+    g_started = true;
     unsigned char next[kPoolBytes];
-    unsigned settings = 0;
-    const bool had = StirStart(next, settings);
+    {
+        Locked lock;
+        Derive("seed file", next);
+    }
     // Replaced at once: a start that stops before its first connection
     // must not leave the next start the same file.
     WriteSeedFile(next);
-    logf("TLS: random seed %s (%u of the console's settings)\n",
-         had ? "from the card's seed file, the console, its settings and the clock"
-             : "from the console, its settings and the clock (no seed file yet; one is made now)",
-         settings);
+    const char* sources = "from the console, its settings and the clock (the card's seed file can't be read)";
+    if (had) {
+        sources = "from the card's seed file, the console, its settings and the clock";
+    } else if (g_seed_file_settled) {
+        sources = "from the console, its settings and the clock (no seed file yet; one is made now)";
+    }
+    logf("TLS: random seed %s (%u of the console's settings)\n", sources, settings);
+}
+
+}  // namespace
+
+void EntropyStart() {
+    Locked file_lock(g_file_lock);
+    StartLocked();
 }
 
 void EntropyAdd(const void* data, std::size_t size) {
@@ -217,6 +252,13 @@ void EntropyAdd(const void* data, std::size_t size) {
 
 void EntropyTake(void* out, std::size_t size) {
     Locked file_lock(g_file_lock);
+    if (!g_started) {
+        // A start without the menu (docs/HEADLESS.md) or the test driver.
+        StartLocked();
+    } else if (!g_seed_file_settled) {
+        // The card may have been mounted since the start.
+        StirSeedFile();
+    }
     unsigned char next[kPoolBytes];
     TakeLocked(static_cast<unsigned char*>(out), size, next);
     WriteSeedFile(next);
