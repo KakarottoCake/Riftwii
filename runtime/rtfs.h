@@ -187,10 +187,10 @@ struct rtfs_context {
 #define RTFS_ACTION_R_OPEN_CREATE 15u   /* the open's file was missing and O_CREAT asked for it */
 #define RTFS_ACTION_R_CREATEFILE 16u
 #define RTFS_ACTION_R_CREATEDIR 17u
-#define RTFS_ACTION_R_OPENDIR 18u
+#define RTFS_ACTION_R_DELETE 18u        /* 16 to 18: requests that change the card (riivo_read_only) */
 #define RTFS_ACTION_R_NEXTDIR 19u
 #define RTFS_ACTION_R_STAT 20u
-#define RTFS_ACTION_R_DELETE 21u
+#define RTFS_ACTION_R_OPENDIR 21u
 #define RTFS_ACTION_R_DELETE_CHECK 22u  /* the name looked up first: an open file is not deleted */
 /* An open file is neither deleted nor replaced by a rename: the name is
  * looked up first. (A renamed open file's descriptors follow its entry.) */
