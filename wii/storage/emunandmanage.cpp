@@ -659,6 +659,8 @@ std::string title_name(const Location& root, std::uint64_t title) {
     return code;
 }
 
+bool read_mii_db(const Location& file, std::vector<std::uint8_t>& db, bool& missing, std::string& error);
+
 bool perform(const std::string& root, EmuNandAction action, std::uint64_t title, std::string& error) {
     EmuNandTitlePaths paths;
     const bool title_action = action == EmuNandAction::DeleteTitle || action == EmuNandAction::DeleteSave ||
@@ -808,6 +810,13 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
         if (inspect(source, size) != Kind::File || size == 0 || size > 1024 * 1024) {
             error = "the source Mii database is empty, too large or could not be read";
             return false;
+        }
+        if (into_wii) {
+            // The Wii only takes a whole database: one whose own check does
+            // not match would cost it every Mii.
+            std::vector<std::uint8_t> db;
+            bool missing = false;
+            if (!read_mii_db(source, db, missing, error)) return false;
         }
         std::uint64_t old_size = 0;
         const Kind existing = inspect(destination, old_size);

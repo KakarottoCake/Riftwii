@@ -15,6 +15,7 @@
 #include "riftwii/titles.hpp"
 #include "sharednandfind.hpp"
 #include "riftwii/emunand.hpp"
+#include "riftwii/miidb.hpp"
 #include "riftwii/sha1.hpp"
 
 namespace fs = std::filesystem;
@@ -290,22 +291,46 @@ void deletion_and_system_files() {
     CHECK(writes == 0);
 }
 
+// A Mii database with no Miis and a matching check; `mark` goes in the part
+// after the Miis, to tell one from another.
+std::string mii_database(char mark) {
+    std::vector<std::uint8_t> db(kMiiDbMinSize, 0);
+    std::memcpy(db.data(), "RNOD", 4);
+    db[0x1D10] = static_cast<std::uint8_t>(mark);
+    const std::uint16_t crc = mii_db_crc(db.data(), kMiiCrcAt);
+    db[kMiiCrcAt] = static_cast<std::uint8_t>(crc >> 8);
+    db[kMiiCrcAt + 1] = static_cast<std::uint8_t>(crc);
+    return std::string(db.begin(), db.end());
+}
+
 void mii_transfers() {
     reset();
-    card_file(kEmuNandMiis, "new Miis");
-    always_whole[kEmuNandMiis] = {"old Miis", "new Miis"};
+    const std::string old_miis = mii_database('o'), new_miis = mii_database('n');
+    nand_files[kEmuNandMiis].bytes = old_miis;
+    card_file(kEmuNandMiis, new_miis);
+    always_whole[kEmuNandMiis] = {old_miis, new_miis};
     std::string error;
     CHECK(emunand_manager_action(kRoot, EmuNandAction::MiisToWii, 0, error));
-    CHECK(nand_files[kEmuNandMiis].bytes == "new Miis");
-    CHECK(card_read(std::string(kEmuNandMiis) + ".wii.bak0") == "old Miis");
+    CHECK(nand_files[kEmuNandMiis].bytes == new_miis);
+    CHECK(card_read(std::string(kEmuNandMiis) + ".wii.bak0") == old_miis);
     CHECK(!escaped);
     CHECK(emunand_manager_action(kRoot, EmuNandAction::MiisToEmulated, 0, error));
-    CHECK(card_read(std::string(kEmuNandMiis) + ".bak0") == "new Miis");
+    CHECK(card_read(std::string(kEmuNandMiis) + ".bak0") == new_miis);
     CHECK(emunand_manager_action(kRoot, EmuNandAction::MiisToEmulated, 0, error));
-    CHECK(card_read(std::string(kEmuNandMiis) + ".bak1") == "new Miis");
+    CHECK(card_read(std::string(kEmuNandMiis) + ".bak1") == new_miis);
+    // Not a whole database: the Wii's stays, and no backup is made.
+    std::string damaged = new_miis;
+    damaged[0x100] ^= 1;
+    for (const std::string& bad : {damaged, std::string(new_miis.size(), '\0'), new_miis.substr(0, 1000)}) {
+        card_file(kEmuNandMiis, bad);
+        const unsigned before = writes;
+        CHECK(!emunand_manager_action(kRoot, EmuNandAction::MiisToWii, 0, error));
+        CHECK(writes == before && nand_files[kEmuNandMiis].bytes == new_miis);
+        CHECK(!fs::exists(kRoot + std::string(kEmuNandMiis) + ".wii.bak1"));
+    }
     card_file(kEmuNandMiis, "truncated");
     CHECK(!emunand_manager_action(kRoot, EmuNandAction::MiisToWii, 0, error));
-    CHECK(nand_files[kEmuNandMiis].bytes == "new Miis");
+    CHECK(nand_files[kEmuNandMiis].bytes == new_miis);
 }
 
 void protected_deletes() {
