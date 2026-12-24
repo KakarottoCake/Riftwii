@@ -708,7 +708,10 @@ void TestLocalArpAndOwnMac() {
     gc_bbanet_arp_table arp{};
     gc_bbanet_arp_reset(&arp);
 
-    // Learn peer IP -> MAC from an incoming IPv4 packet.
+    // Learn peer IP -> MAC from an incoming ARP packet; an IPv4 packet with
+    // the same pair keeps it fresh.
+    const auto peer_arp = make_arp_frame(bcast, peer_mac, 1u, peer_mac, peer_ip, zero_mac, own_ip);
+    gc_bbanet_arp_learn_frame(&arp, peer_arp.data(), static_cast<std::uint32_t>(peer_arp.size()), kOwnMac, 500u);
     const auto peer_udp = make_ipv4_frame(bcast, peer_mac, peer_ip, own_ip);
     gc_bbanet_arp_learn_frame(&arp, peer_udp.data(), static_cast<std::uint32_t>(peer_udp.size()), kOwnMac, 1000u);
 
@@ -742,6 +745,10 @@ void TestLocalArpAndOwnMac() {
               0);
 
     // Expired entry (>= 10 s) is NOT answered locally.
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 10999u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              1);
     EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 11000u,
                                    GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
                                    static_cast<std::uint32_t>(reply.size()), &reply_len),
@@ -762,6 +769,75 @@ void TestLocalArpAndOwnMac() {
                                    GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
                                    static_cast<std::uint32_t>(reply.size()), &reply_len),
               1);
+}
+
+// The local ARP answer names a console only when nothing speaks against it:
+// an IPv4 packet names nobody, and an address two consoles claim is left to
+// the network until one has had it to itself for the peer timeout.
+void TestArpAddressWithTwoClaims() {
+    const std::uint8_t mac_a[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0x01};
+    const std::uint8_t mac_b[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0x02};
+    const std::uint8_t ip_a[4] = {169u, 254u, 10u, 20u};
+    const std::uint8_t ip_a2[4] = {169u, 254u, 10u, 21u};
+    const std::uint8_t own_ip[4] = {169u, 254u, 10u, 10u};
+    const std::uint8_t zero_mac[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+    const std::uint8_t bcast[6] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+    gc_bbanet_arp_table arp{};
+    gc_bbanet_arp_reset(&arp);
+    // Who the local answer names for `ip`: 1 = A, 2 = B, 0 = nobody.
+    const auto answer = [&](const std::uint8_t* ip, std::uint32_t now) {
+        const auto ask = make_arp_frame(bcast, kOwnMac, 1u, kOwnMac, own_ip, zero_mac, ip);
+        std::array<std::uint8_t, GC_BBA_ARP_REPLY_BYTES> reply{};
+        std::uint32_t len = 0u;
+        if (!gc_bbanet_arp_answer(&arp, ask.data(), static_cast<std::uint32_t>(ask.size()), kOwnMac, now,
+                                  GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                  static_cast<std::uint32_t>(reply.size()), &len))
+            return 0;
+        return std::memcmp(reply.data() + 6u, mac_a, 6u) == 0 ? 1 : 2;
+    };
+    const auto claim = [&](const std::uint8_t* mac, const std::uint8_t* ip, std::uint32_t now) {
+        const auto frame = make_arp_frame(bcast, mac, 1u, mac, ip, zero_mac, own_ip);
+        gc_bbanet_arp_learn_frame(&arp, frame.data(), static_cast<std::uint32_t>(frame.size()), kOwnMac, now);
+    };
+    const auto packet = [&](const std::uint8_t* mac, const std::uint8_t* ip, std::uint32_t now) {
+        const auto frame = make_ipv4_frame(bcast, mac, ip, own_ip);
+        gc_bbanet_arp_learn_frame(&arp, frame.data(), static_cast<std::uint32_t>(frame.size()), kOwnMac, now);
+    };
+
+    packet(mac_a, ip_a, 100u);
+    EXPECT_EQ(answer(ip_a, 200u), 0);
+    claim(mac_a, ip_a, 300u);
+    EXPECT_EQ(answer(ip_a, 400u), 1);
+    // B sends packets from A's address: A is still the one named.
+    packet(mac_b, ip_a, 500u);
+    EXPECT_EQ(answer(ip_a, 600u), 1);
+    // B claims it by ARP: nobody is named, whoever speaks last or how often.
+    claim(mac_b, ip_a, 700u);
+    EXPECT_EQ(answer(ip_a, 800u), 0);
+    claim(mac_b, ip_a, 900u);
+    EXPECT_EQ(answer(ip_a, 1000u), 0);
+    claim(mac_a, ip_a, 1100u);
+    packet(mac_a, ip_a, 1200u);
+    EXPECT_EQ(answer(ip_a, 1300u), 0);
+    // Only A for the whole timeout: A is named again.
+    claim(mac_a, ip_a, 5000u);
+    EXPECT_EQ(answer(ip_a, 5100u), 0);
+    claim(mac_a, ip_a, 1100u + GC_BBA_NET_PEER_TIMEOUT_MS);
+    EXPECT_EQ(answer(ip_a, 11200u), 1);
+    // A console that takes another address is not named for its old one.
+    claim(mac_a, ip_a2, 11300u);
+    EXPECT_EQ(answer(ip_a2, 11400u), 1);
+    EXPECT_EQ(answer(ip_a, 11400u), 0);
+    // A ninth console takes the entry unused for the longest.
+    std::uint8_t mac_n[6] = {0x00, 0x09, 0xBF, 0xAA, 0xCC, 0x00};
+    std::uint8_t ip_n[4] = {169u, 254u, 20u, 1u};
+    for (std::uint8_t n = 1; n <= GC_BBA_NET_PEERS; ++n) {
+        mac_n[5] = n;
+        ip_n[3] = n;
+        claim(mac_n, ip_n, 11500u + n);
+        EXPECT_EQ(answer(ip_n, 11600u), 2);
+    }
+    EXPECT_EQ(answer(ip_a2, 11600u), 0);
 }
 
 void TestAdaptivePollBackoffAndHubSlots() {
@@ -835,6 +911,7 @@ int main() {
     TestSeatStaysWithItsAddress();
     TestSeatsPerAddress();
     TestLocalArpAndOwnMac();
+    TestArpAddressWithTwoClaims();
     TestAdaptivePollBackoffAndHubSlots();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;

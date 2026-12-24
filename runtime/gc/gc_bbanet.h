@@ -104,7 +104,7 @@ struct gc_bbanet_arp_entry {
     uint8_t mac[6];
     uint8_t ip[4];
     uint8_t valid;
-    uint8_t pad;
+    uint8_t contested; /* two consoles claimed the address: never answered here */
     uint32_t last_seen_ms;
 };
 
@@ -347,8 +347,9 @@ int gc_bbanet_is_own_frame(const uint8_t* frame, uint32_t frame_len, const uint8
 int gc_bbanet_is_to_own_mac(const uint8_t* frame, uint32_t frame_len, const uint8_t own_mac[6]);
 
 /* Local ARP table & responder (pure C). Learns peer (MAC, IPv4) from accepted
- * incoming ARP and IPv4 frames and answers outgoing ARP requests for known
- * active peers locally so broadcasts stay off Wi-Fi. */
+ * incoming ARP packets (IPv4 frames only keep a known pair fresh) and answers
+ * outgoing ARP requests for known active peers locally so broadcasts stay off
+ * Wi-Fi. An address two consoles claim is left to the network to answer. */
 void gc_bbanet_arp_reset(struct gc_bbanet_arp_table* table);
 void gc_bbanet_arp_learn_frame(struct gc_bbanet_arp_table* table, const uint8_t* frame, uint32_t frame_len,
                                const uint8_t own_mac[6], uint32_t now_ms);

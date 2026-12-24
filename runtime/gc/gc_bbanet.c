@@ -691,58 +691,84 @@ void gc_bbanet_arp_reset(struct gc_bbanet_arp_table* table) {
     }
 }
 
-static void bbanet_arp_upsert(struct gc_bbanet_arp_table* table, const uint8_t mac[6], const uint8_t ip[4],
-                              uint32_t now_ms) {
+/* `contested` entries: two consoles say they have this address, so neither
+ * is named by a local answer; the game's question goes to the network. */
+#define BBANET_ARP_CONTESTED 1u
+
+/* A console said in an ARP packet that `ip` is its address. */
+static void bbanet_arp_claim(struct gc_bbanet_arp_table* table, const uint8_t mac[6], const uint8_t ip[4],
+                             uint32_t now_ms) {
     uint32_t i;
     uint32_t slot = 0u;
     uint32_t oldest_age = 0u;
     int empty_slot = -1;
+    int own_slot = -1;
     for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
-        const struct gc_bbanet_arp_entry* e = &table->entries[i];
+        struct gc_bbanet_arp_entry* e = &table->entries[i];
+        const uint32_t age = (uint32_t)(now_ms - e->last_seen_ms);
         if (e->valid == 0u) {
             if (empty_slot < 0) empty_slot = (int)i;
             continue;
         }
-        if (bbanet_bytes_eq(e->mac, mac, 6u) || bbanet_bytes_eq(e->ip, ip, 4u)) {
-            /* This console's entry, or the one that had its address. Any
-             * other entry matching the other key is out of date now: drop
-             * it, so a question about its address goes to the network
-             * instead of getting the wrong console (CodeRabbit on #797). */
-            uint32_t j;
-            for (j = i + 1u; j < GC_BBA_NET_PEERS; ++j) {
-                struct gc_bbanet_arp_entry* other = &table->entries[j];
-                if (other->valid != 0u &&
-                    (bbanet_bytes_eq(other->mac, mac, 6u) || bbanet_bytes_eq(other->ip, ip, 4u))) {
-                    other->valid = 0u;
+        if (bbanet_bytes_eq(e->ip, ip, 4u)) {
+            const int same_mac = bbanet_bytes_eq(e->mac, mac, 6u);
+            if (age < GC_BBA_NET_PEER_TIMEOUT_MS && (!same_mac || e->contested != 0u)) {
+                if (!same_mac) {
+                    /* Another console had it until just now. Contested until
+                     * only one has claimed it for the whole timeout. */
+                    bbanet_copy(e->mac, mac, 6u);
+                    e->contested = BBANET_ARP_CONTESTED;
+                    e->last_seen_ms = now_ms;
                 }
+                return;
             }
-            slot = i;
-            goto write_slot;
+            /* Its owner again, or an entry nobody has used for a while. */
+            own_slot = (int)i;
+            continue;
         }
-        {
-            const uint32_t age = (uint32_t)(now_ms - e->last_seen_ms);
-            if (age >= oldest_age) {
-                oldest_age = age;
-                slot = i;
-            }
+        if (bbanet_bytes_eq(e->mac, mac, 6u)) {
+            /* This console's earlier address: out of date now (CodeRabbit
+             * on #797). */
+            e->valid = 0u;
+            if (empty_slot < 0) empty_slot = (int)i;
+            continue;
+        }
+        if (age >= oldest_age) {
+            oldest_age = age;
+            slot = i;
         }
     }
-    if (empty_slot >= 0) {
+    if (own_slot >= 0) {
+        slot = (uint32_t)own_slot;
+    } else if (empty_slot >= 0) {
         slot = (uint32_t)empty_slot;
     }
-write_slot:
     bbanet_copy(table->entries[slot].mac, mac, 6u);
     bbanet_copy(table->entries[slot].ip, ip, 4u);
     table->entries[slot].valid = 1u;
-    table->entries[slot].pad = 0u;
+    table->entries[slot].contested = 0u;
     table->entries[slot].last_seen_ms = now_ms;
+}
+
+/* An ordinary IPv4 packet: it keeps a known (MAC, IPv4) pair fresh, but
+ * doesn't make one, as on a real network only ARP says who has an address. */
+static void bbanet_arp_refresh(struct gc_bbanet_arp_table* table, const uint8_t mac[6], const uint8_t ip[4],
+                               uint32_t now_ms) {
+    uint32_t i;
+    for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
+        struct gc_bbanet_arp_entry* e = &table->entries[i];
+        if (e->valid != 0u && e->contested == 0u && bbanet_bytes_eq(e->mac, mac, 6u) &&
+            bbanet_bytes_eq(e->ip, ip, 4u)) {
+            e->last_seen_ms = now_ms;
+            return;
+        }
+    }
 }
 
 void gc_bbanet_arp_learn_frame(struct gc_bbanet_arp_table* table, const uint8_t* frame, uint32_t frame_len,
                                const uint8_t own_mac[6], uint32_t now_ms) {
     uint16_t eth_type;
     const uint8_t* src_mac;
-    const uint8_t* ip_ptr = 0;
     if (table == 0 || frame == 0 || own_mac == 0 || frame_len < GC_BBA_NET_MIN_FRAME) {
         return;
     }
@@ -755,17 +781,15 @@ void gc_bbanet_arp_learn_frame(struct gc_bbanet_arp_table* table, const uint8_t*
         const uint8_t* arp = frame + 14u;
         const uint16_t oper = bbanet_be16(arp + 6u);
         /* Only learn when ARP sender MAC matches Ethernet source MAC. */
-        if (bbanet_is_arp_v4(arp) && (oper == 1u || oper == 2u) && bbanet_bytes_eq(arp + 8u, src_mac, 6u)) {
-            ip_ptr = arp + 14u;
+        if (bbanet_is_arp_v4(arp) && (oper == 1u || oper == 2u) && bbanet_bytes_eq(arp + 8u, src_mac, 6u) &&
+            bbanet_ip_is_unicast(arp + 14u)) {
+            bbanet_arp_claim(table, src_mac, arp + 14u, now_ms);
         }
     } else if (eth_type == 0x0800u && frame_len >= 34u) {
         const uint8_t* ip = frame + 14u;
         if ((ip[0] >> 4) == 4u && (ip[0] & 0x0Fu) >= 5u) {
-            ip_ptr = ip + 12u;
+            bbanet_arp_refresh(table, src_mac, ip + 12u, now_ms);
         }
-    }
-    if (ip_ptr != 0 && bbanet_ip_is_unicast(ip_ptr)) {
-        bbanet_arp_upsert(table, src_mac, ip_ptr, now_ms);
     }
 }
 
@@ -806,7 +830,7 @@ int gc_bbanet_arp_answer(const struct gc_bbanet_arp_table* table, const uint8_t*
     }
     for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
         const struct gc_bbanet_arp_entry* entry = &table->entries[i];
-        if (entry->valid != 0u && bbanet_bytes_eq(entry->ip, tpa, 4u) &&
+        if (entry->valid != 0u && entry->contested == 0u && bbanet_bytes_eq(entry->ip, tpa, 4u) &&
             !bbanet_bytes_eq(entry->mac, own_mac, 6u) &&
             (max_age_ms == 0u || (uint32_t)(now_ms - entry->last_seen_ms) < max_age_ms)) {
             peer_mac = entry->mac;

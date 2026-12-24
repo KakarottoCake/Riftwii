@@ -454,9 +454,11 @@ hardware before adding a TCP/UDP gateway behind the exact same
     that Joiner anything for `>= 1 s` (`gc_bbanet_host_needs_hello_reply`).
   - **Local answers and own-MAC skip:**
     - *Local ARP responder (`gc_bbanet_arp_*`):* Learns each peer's virtual
-      `(IPv4 -> MAC)` from accepted incoming ARP packets and IPv4 frames
-      (8-entry table in `gc_bbanet_state`, ignoring `0.0.0.0`, broadcast,
-      multicast, loopback, and own MAC). Normal outgoing ARP requests whose
+      `(IPv4 -> MAC)` from accepted incoming ARP packets (IPv4 frames only
+      keep a known pair fresh, and an address two consoles claim is left to
+      the network until one has had it alone for 10 seconds; 8-entry table
+      in `gc_bbanet_state`, ignoring `0.0.0.0`, broadcast, multicast,
+      loopback, and own MAC). Normal outgoing ARP requests whose
       target IP is known and active (`< 10 s` old) are answered locally with
       a 60-byte ARP reply instead of broadcasting across Wi-Fi/internet.
       RFC 3927 Duplicate Address Detection probes (`spa == 0.0.0.0`) and
