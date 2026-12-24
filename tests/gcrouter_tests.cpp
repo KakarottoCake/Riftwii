@@ -260,6 +260,15 @@ int main() {
     CHECK(read.size() == 2);
     drop_open_port(read, true, 53780);
     CHECK(read.size() == 1 && read[0].port == 53790);
+    // Both kinds noted for one port: each closed one goes, and nothing is left.
+    std::vector<OpenPort> both;
+    add_open_port(both, {true, 53780, now});
+    add_open_port(both, {false, 53780, now});
+    CHECK(both.size() == 2);
+    drop_open_port(both, true, 53780);
+    CHECK(both.size() == 1 && !both[0].upnp);
+    drop_open_port(both, false, 53780);
+    CHECK(both.empty() && format_open_ports(both).empty());
     // The router has closed it by itself, or the clock went back.
     CHECK(parse_open_ports(format_open_ports(open), now + lease).empty());
     CHECK(parse_open_ports(format_open_ports(open), now - 1).empty());

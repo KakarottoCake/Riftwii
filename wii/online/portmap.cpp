@@ -440,7 +440,8 @@ void PortMap::close() {
     const bool pmp_closed = pmp_rule && pmp(true, ignored);
     if (upnp_closed || pmp_closed) {
         auto ports = read_open_ports();
-        gcrouter::drop_open_port(ports, upnp_closed, port_);
+        if (upnp_closed) gcrouter::drop_open_port(ports, true, port_);
+        if (pmp_closed) gcrouter::drop_open_port(ports, false, port_);
         save_open_ports(ports);
     }
     upnp_ownership_ = gcrouter::MappingOwnership::None;
