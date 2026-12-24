@@ -47,7 +47,13 @@ Open a game, pick **RiftPlay**, host a room and give your friends its code. That
 - **Everyone plays on the host's save.** Your own save isn't touched, and afterwards you can keep the host's save or delete it. The host's Miis, language and TV shape are shared too.
 - **Works with mods**, as long as everyone has the same ones. The room checks that, and says what differs.
 
-![A RiftPlay room]({{SCREENSHOTS}}riftplay-room.png)
+| | |
+| --- | --- |
+| ![Pick RiftPlay on a game's page]({{SCREENSHOTS}}riftplay-game-page.png)<br>Pick RiftPlay on a game's page | ![Host, join or watch]({{SCREENSHOTS}}riftplay-start.png)<br>Host, join or watch |
+| ![Your room and its code]({{SCREENSHOTS}}riftplay-host.png)<br>Your room and its code | ![A friend types the code]({{SCREENSHOTS}}riftplay-type-code.png)<br>A friend types the code |
+| ![Rooms at home show up by themselves]({{SCREENSHOTS}}riftplay-join.png)<br>Rooms at home show up by themselves | ![Four players on two Wiis]({{SCREENSHOTS}}riftplay-room.png)<br>Four players on two Wiis |
+| ![Others can watch]({{SCREENSHOTS}}riftplay-watch.png)<br>Others can watch | ![Everyone sees which controller is theirs]({{SCREENSHOTS}}riftplay-ready.png)<br>Everyone sees which controller is theirs |
+| ![Keep or delete the host's save]({{SCREENSHOTS}}riftplay-keep-save.png)<br>Afterwards, keep the host's save or delete it |  |
 
 **Games that stayed in step in our tests** (★ = also played on real consoles; the others were tried in emulators only):
 

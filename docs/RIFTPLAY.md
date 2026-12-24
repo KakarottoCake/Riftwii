@@ -27,6 +27,29 @@ Up to four consoles can play in a room, and others can watch.
 Nobody has to open a port on their router for a room code. Each player uses
 the first controllers on their own console; the room shows who is which player.
 
+<table>
+  <tr>
+    <td width="50%"><img src="screenshots/riftplay-game-page.png" alt="Pick RiftPlay on a game's page"><br><p align="center">Pick RiftPlay on a game's page</p></td>
+    <td width="50%"><img src="screenshots/riftplay-start.png" alt="Host, join or watch"><br><p align="center">Host, join or watch</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/riftplay-host.png" alt="Your room and its code"><br><p align="center">Your room and its code</p></td>
+    <td width="50%"><img src="screenshots/riftplay-type-code.png" alt="A friend types the code"><br><p align="center">A friend types the code</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/riftplay-join.png" alt="Rooms at home show up by themselves"><br><p align="center">Rooms at home show up by themselves</p></td>
+    <td width="50%"><img src="screenshots/riftplay-room.png" alt="Four players on two Wiis"><br><p align="center">Four players on two Wiis</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/riftplay-watch.png" alt="Others can watch"><br><p align="center">Others can watch</p></td>
+    <td width="50%"><img src="screenshots/riftplay-ready.png" alt="Everyone sees which controller is theirs"><br><p align="center">Everyone sees which controller is theirs</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="screenshots/riftplay-keep-save.png" alt="Keep or delete the host's save"><br><p align="center">Afterwards, keep the host's save or delete it</p></td>
+    <td></td>
+  </tr>
+</table>
+
 **Saves:** everyone plays on the host's save. Your own save isn't touched, and
 after the game a guest can keep the host's save or delete it. A Wii room's
 host can also pick a fresh start.

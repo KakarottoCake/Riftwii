@@ -32,4 +32,12 @@ Everyone in a room needs this version. Known issue: going back to the Wii Menu d
 How to play: <https://github.com/KakarottoCake/Riftwii/blob/main/docs/RIFTPLAY.md>
 
 ![RiftPlay](docs/screenshots/riftplay-side-by-side.png)
-![A RiftPlay room](docs/screenshots/riftplay-room.png)
+![The RiftPlay button](docs/screenshots/riftplay-game-page.png)
+![Host, join or watch](docs/screenshots/riftplay-start.png)
+![A room and its code](docs/screenshots/riftplay-host.png)
+![Typing a code](docs/screenshots/riftplay-type-code.png)
+![Joining a room](docs/screenshots/riftplay-join.png)
+![Four players](docs/screenshots/riftplay-room.png)
+![A watcher](docs/screenshots/riftplay-watch.png)
+![Everyone is ready](docs/screenshots/riftplay-ready.png)
+![Keep the save?](docs/screenshots/riftplay-keep-save.png)
