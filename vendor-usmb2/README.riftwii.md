@@ -19,14 +19,22 @@ redirected to a bounded transport. It supplies an initializer for an
 already connected transport, corrects the tree ID's byte order on Wii,
 and obtains directory pages for a separate bounded UTF-16 decoder.
 `src/net/netshare_ntlm.c` checks the challenge and output sizes before
-calling the unchanged authentication code. `src/net/compat/endian.h`
+calling the authentication code. `src/net/compat/endian.h`
 provides newlib/Windows byte-order macros.
 
-The sole vendor change adds `#ifndef USMB2_SIZE` around its default in
-`usmb2.h`. RiftWii sets 4096 instead of 512 before including that header:
+Two vendor files have changes. The first adds `#ifndef USMB2_SIZE` around
+its default in `usmb2.h`. RiftWii sets 4096 instead of 512 before including that header:
 normal Windows authentication challenges and 255-byte UTF-16 filenames
-can exceed the original buffer. Every other file is unchanged. This is
-recorded in `NOTICE.md`; bounds checks remain on both input and output.
+can exceed the original buffer. Bounds checks remain on both input and
+output.
+
+The second is in `ntlm.c`: with `USMB2_CLIENT_CHALLENGE` defined
+(`src/net/netshare_ntlm.c`), the login answer has a random client challenge
+instead of upstream's constant one, and the time the server gave in its
+challenge (MsvAvTimestamp) instead of zero, as [MS-NLMP] describes NTLMv2;
+with `USMB2_WIPE` defined, the key made from the password is cleared from
+the stack. Without them the file builds as upstream's. Every other file is
+unchanged. Both changes are recorded in `NOTICE.md`.
 
 The unused native initializer and directory decoder are retained in the
 whole source file. Applications use `riftwii::netshare::Client`, which

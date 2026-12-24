@@ -30,6 +30,8 @@ public:
     virtual bool receive(void* data, std::size_t length, int timeout_ms) = 0;
     virtual void close() = 0;
     virtual std::uint64_t now_ms() const = 0;  // Monotonic, not wall-clock time.
+    // Fills `data` with random bytes, new ones for every login.
+    virtual void random(void* data, std::size_t length) = 0;
     // Gives the connected socket up: close() no longer closes it, and its
     // number is returned (-1 when this transport has no socket to give).
     virtual std::int32_t release_socket() { return -1; }

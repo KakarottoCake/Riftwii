@@ -463,6 +463,9 @@ public:
     std::uint16_t refused_command = 0xffff;
     std::uint32_t refused_status = 0;
     std::uint32_t nfs_status = 0;
+    std::vector<std::uint8_t> server_time;  // MsvAvTimestamp in the challenge, when given
+    std::vector<std::uint8_t> answer;       // the login's NTLMv2 response
+    std::uint8_t next_random = 1;
     ConnectFailure connection_failure = ConnectFailure::None;
     std::vector<std::uint8_t> reply;
     std::size_t position = 0;
@@ -491,6 +494,7 @@ public:
         if (!released) connected = false;
     }
     std::uint64_t now_ms() const override { return clock; }
+    void random(void* data, std::size_t length) override { std::memset(data, next_random++, length); }
     std::int32_t release_socket() override {
         const auto given = socket;
         released = given >= 0;
@@ -530,7 +534,8 @@ public:
         if (command == 6) body_size = 60;
         if (command == 8) body_size = 20;
         if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
-        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56);
+        const std::size_t challenge_bytes = long_challenge ? 700 : server_time.empty() ? 56 : 64;
+        if (command == 1 && challenge && !saw_auth) body_size = 8 + challenge_bytes;
         reply.assign(68 + body_size, 0);
         big32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
         std::memcpy(reply.data() + 4, "\xfeSMB", 4);
@@ -542,16 +547,32 @@ public:
         little(reply, 44, 0x123456789abcdef0ull, 8);
         const auto body = std::size_t(68);
         if (command == 1 && challenge) {
+            if (saw_auth) {
+                // The AUTHENTICATE message (after 4 + 64 + 24 bytes): its NT
+                // response's length and offset.
+                const auto* auth = request + 92;
+                const auto count = get_little(auth + 20) & 0xffff;
+                const auto offset = get_little(auth + 24);
+                EXPECT(length >= 92 + offset + count);
+                answer.assign(auth + offset, auth + offset + count);
+            }
             if (!saw_auth) {
                 saw_auth = true;
                 little(reply, 12, 0xc0000016);
                 little(reply, body + 4, 72, 2);
-                little(reply, body + 6, long_challenge ? 700 : 56, 2);
+                little(reply, body + 6, challenge_bytes, 2);
                 std::memcpy(reply.data() + body + 8, "NTLMSSP\0", 8);
                 little(reply, body + 16, 2);
                 little(reply, body + 24, 48);
                 little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? 600 : 4), 2);
                 little(reply, body + 52, 48);
+                if (!server_time.empty()) {
+                    // One pair, the time, and the end of the list.
+                    little(reply, body + 48, 16, 2);
+                    little(reply, body + 8 + 48, 7, 2);
+                    little(reply, body + 8 + 50, 8, 2);
+                    std::copy(server_time.begin(), server_time.end(), reply.begin() + body + 8 + 52);
+                }
                 if (long_challenge) {
                     little(reply, body + 8 + 48, 2, 2);
                     little(reply, body + 8 + 50, 592, 2);
@@ -740,6 +761,35 @@ void smb_max_read() {
     tiny.socket = 9;
     EXPECT(refused.hand_off("game.iso", handle, error));
     EXPECT(handle.max_read == 0x10000);
+}
+
+// Each login has its own client challenge, and the server's time when the
+// server gave one: the same server challenge gets a different answer.
+void smb_login_answers() {
+    const auto login = [](std::uint8_t random, const std::vector<std::uint8_t>& server_time) {
+        Server server;
+        server.challenge = true;
+        server.next_random = random;
+        server.server_time = server_time;
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(parsed("smb://u:p@host/Games"), error));
+        EXPECT(server.answer.size() >= 44);
+        server.answer.resize(std::max<std::size_t>(server.answer.size(), 44));
+        return server.answer;
+    };
+    const auto bytes = [](const std::vector<std::uint8_t>& answer, std::size_t at, std::size_t count) {
+        return std::vector<std::uint8_t>(answer.begin() + at, answer.begin() + at + count);
+    };
+    const auto first = login(0x21, {});
+    const auto second = login(0x22, {});
+    EXPECT(bytes(first, 32, 8) == std::vector<std::uint8_t>(8, 0x21));
+    EXPECT(bytes(second, 32, 8) == std::vector<std::uint8_t>(8, 0x22));
+    EXPECT(bytes(first, 0, 16) != bytes(second, 0, 16));  // the proof covers it
+    EXPECT(first == login(0x21, {}));
+    EXPECT(bytes(first, 24, 8) == std::vector<std::uint8_t>(8, 0));  // the server gave no time
+    const std::vector<std::uint8_t> time = {1, 2, 3, 4, 5, 6, 7, 8};
+    EXPECT(bytes(login(0x21, time), 24, 8) == time);
 }
 
 // A read the server answers with a status that is not an error, and no file
@@ -936,6 +986,7 @@ int main() {
     discovery();
     rvz_discovery();
     connection_errors();
+    smb_login_answers();
     smb_read_status();
     clients();
     if (failures) std::cerr << failures << " netshare checks failed\n";
