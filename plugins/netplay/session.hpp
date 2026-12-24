@@ -120,6 +120,7 @@ struct Session {
     // the router gave none; `rechecked` after "Check again".
     bool forwarded = false, rechecked = false, looked_up = false;
     uint32_t last_send = 0, last_host = 0, started = 0, attempt = 0;
+    uint32_t not_starting = 0;  // when a pump last began anywhere but in the wait for the start
     // A guest's request for another number of controllers: how many (0: no
     // request open) and when it was made. Repeated with each roster that
     // doesn't show it yet, in case the packet was lost.
@@ -140,6 +141,14 @@ struct Session {
     std::string code_text(bool& is_code) const;
     void pump(uint32_t now);
     void start(uint32_t now);
+    // A guest whose host never gives the word may leave the wait. A host does
+    // so, or calls the start off, within timeout_ms: a guest that has waited
+    // well past that agrees to no further attempt, and leaves only when its
+    // last one is as old, so it can't go while the others start with it.
+    bool waited_long(uint32_t now) const { return now - not_starting >= timeout_ms + 3000; }
+    bool stuck(uint32_t now) const {
+        return page == Page::Starting && !hosting && waited_long(now) && now - started >= timeout_ms + 3000;
+    }
     // This console plays with one more controller, back to 1 after the most
     // that fit.
     void next_seats(uint32_t now);

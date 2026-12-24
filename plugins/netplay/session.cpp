@@ -687,7 +687,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         const uint32_t start_attempt = packet.echo.get();
         // A newer attempt while waiting on Go: the host called the last one
         // off, and the roster that said so was lost.
-        if ((page == Page::Room || page == Page::Starting) && start_attempt > attempt) {
+        if ((page == Page::Room || page == Page::Starting) && start_attempt > attempt && !waited_long(now)) {
             if (page == Page::Starting) {
                 host().remove_path(path);
                 page = Page::Room;
@@ -705,6 +705,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
 }
 
 void Session::pump(uint32_t now) {
+    if (page != Page::Starting) not_starting = now;
     if (socket < 0) return;
     const bool browse = page == Page::Join;
     const int source = browse ? discovery : socket;
