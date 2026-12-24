@@ -146,7 +146,7 @@ static void test_held_writes() {
     EXPECT_EQ(mem.word(0x900001FC), 0u);
     EXPECT_EQ(mem.str(0x90000200, 6), std::string("BEYOND"));
     EXPECT_TRUE(held.release());
-    EXPECT_EQ(held.waiting(), std::size_t(0));
+    EXPECT_EQ(held.waiting(), std::size_t(4));  // kept: release() frees nothing
     EXPECT_EQ(mem.str(0x800004FC, 12), std::string("keepHANDLER2"));
     EXPECT_EQ(mem.str(0x800000FC, 9), std::string("pastSTART"));
     EXPECT_EQ(mem.str(0x900001FC, 10), std::string("wallBEYOND"));

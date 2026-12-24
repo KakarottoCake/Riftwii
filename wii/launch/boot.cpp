@@ -4815,6 +4815,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     starter_leftovers.game_takes_over();
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    // Frees nothing: from here to the game's start the heap is left alone.
+    // WiiMemory's writes are plain stores, which never fail.
     patch_memory.release();
     if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
     store32(0x800000F4, bi2);

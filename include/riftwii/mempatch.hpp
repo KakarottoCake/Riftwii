@@ -50,8 +50,10 @@ public:
     // False too when there is no memory to keep the bytes in.
     bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override;
     std::size_t waiting() const { return waiting_.size(); }
-    // Writes what waits, in order.
-    bool release();
+    // Writes what waits, in order, stopping at a write `memory` refuses. It
+    // frees nothing: the launch calls it when libogc has shut down and the
+    // heap is no longer to be used.
+    bool release() const;
 
 private:
     struct Waiting {

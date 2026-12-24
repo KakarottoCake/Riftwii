@@ -326,11 +326,10 @@ bool HeldWrites::write(std::uint32_t address, const std::uint8_t* bytes, std::si
     return true;
 }
 
-bool HeldWrites::release() {
+bool HeldWrites::release() const {
     for (const Waiting& w : waiting_) {
         if (!memory_.write(w.address, w.bytes.data(), w.bytes.size())) return false;
     }
-    waiting_.clear();
     return true;
 }
 
