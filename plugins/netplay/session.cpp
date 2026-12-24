@@ -842,7 +842,8 @@ void Session::leave(bool launch) {
                 const auto& guest = message.members[index];
                 send(message, Type::Leave, {guest.ip.get(), static_cast<uint16_t>(guest.port.get())});
             }
-        } else if (page == Page::Room) {
+        } else if (page == Page::Room || page == Page::Starting) {
+            // While the game is starting too: the host then calls it off.
             send(room.roster, Type::Leave, server);
         }
         host().remove_path(path);

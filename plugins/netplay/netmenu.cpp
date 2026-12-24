@@ -386,7 +386,7 @@ void Screen::frame(uint32_t now) {
     const char* heading = in_room ? tr("Netplay room") : tr("Netplay");
     if (page == Page::Join) heading = session.identity.members[0].seats ? tr("Join a room") : tr("Watch");
     text(left, 27, width, heading, 28, RWP_COLOR_ON_BAND);
-    if (page != Page::Ready && page != Page::Starting) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
+    if (page != Page::Ready && (page != Page::Starting || !session.hosting)) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
     if (page == Page::Hub) hub();
     else if (page == Page::Join) join(now);
     else if (page == Page::Connecting) text(left, 214, width, tr("Connecting..."), 24);
@@ -532,7 +532,17 @@ bool Screen::loop() {
         frame(now);
         rwp_input keys{};
         if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
-        if (session.page == Page::Ready || session.page == Page::Starting) continue;
+        if (session.page == Page::Ready) continue;
+        if (session.page == Page::Starting) {
+            // Only the host's own wait for the others ends by itself: a
+            // guest whose host never gives the word can leave.
+            if (!session.hosting && (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME))) {
+                session.leave(false);
+                guide = false;
+                focus = 0;
+            }
+            continue;
+        }
         if (note && (keys.pressed & RWP_KEY_B)) {
             note = nullptr;
             focus = 0;
