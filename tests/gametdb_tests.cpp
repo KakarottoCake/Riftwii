@@ -202,6 +202,21 @@ static void test_scanner_completion() {
     EXPECT_EQ(scanner.games().size(), 1u);
 }
 
+// A block whose first <id> is a wanted game's, inside another element, but
+// whose own ID is another game's is not kept.
+static void test_scanner_other_id() {
+    WiitdbScanner scanner({"RMCE01"}, "EN");
+    for (int i = 0; i < 50; ++i) {
+        const std::string block = "<game name=\"x\"><note><id>RMCE01</id></note><id>RAA" + std::to_string(100 + i) +
+                                  "</id><type/></game>\n";
+        scanner.feed(block.data(), block.size());
+    }
+    EXPECT_EQ(scanner.games().size(), 0u);
+    EXPECT_EQ(scanner.skipped(), 50u);
+    scanner.feed(kKart, std::string(kKart).size());
+    EXPECT_EQ(scanner.games().size(), 1u);
+}
+
 static void test_scanner_oversized() {
     WiitdbScanner scanner({"RMCE01", "RBIG01"}, "EN");
     std::string big = "<game name=\"big\"><id>RBIG01</id><synopsis>";
@@ -332,6 +347,7 @@ int main() {
     test_bad_blocks();
     test_scanner_pieces();
     test_scanner_completion();
+    test_scanner_other_id();
     test_scanner_oversized();
     test_cache_round_trip();
     test_locale();
