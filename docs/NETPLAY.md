@@ -262,6 +262,10 @@ to open the port using UPnP, then NAT-PMP if needed. A router can change the
 guest's source port: a `peer` line needs the port the host sees, which the
 room fills in by itself.
 
+A room also writes `peer_seats 1 0 2` on a GameCube host: the controllers
+each guest had in the room, in the order of the `peer` lines. The start stops
+if a guest asks for another number.
+
 ## How other games synchronize
 
 The loader prefers the three tested layouts: Mario Party 4's update and

@@ -85,8 +85,10 @@ int main() {
     assert(room.ready());
     host.type = Type::Start;
     assert(config(host, 53830, 0, 0).peers[0] == "192.168.1.2:53831");
+    assert(config(host, 53830, 0, 0).other_lines == std::vector<std::string>{"peer_seats 3"});
     host.recipient = 1;
     assert(config(host, 53831, remote, 53830).seats == 3);
+    assert(config(host, 53831, remote, 53830).other_lines.empty());
     host.recipient = 0;
     hello.members[0].seats = 0;
     host.watchers = 0;

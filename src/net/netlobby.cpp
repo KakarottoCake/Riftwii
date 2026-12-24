@@ -222,11 +222,17 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
         result.peers.push_back(address(host_ip, host_port));
     } else {
         result.role = NetplayConfig::Role::Host;
+        unsigned seats[max_members]{};
         for (unsigned index = 1; index < packet.count; ++index) {
             const Member& member = packet.members[index];
-            if (!packet.cube && !member.seats) result.other_lines.push_back("watcher " + address(member.ip.get()));
-            else result.peers.push_back(address(member.ip.get(), member.port.get()));
+            if (!packet.cube && !member.seats) {
+                result.other_lines.push_back("watcher " + address(member.ip.get()));
+                continue;
+            }
+            seats[result.peers.size()] = member.seats;
+            result.peers.push_back(address(member.ip.get(), member.port.get()));
         }
+        if (packet.cube) result.other_lines.push_back(FormatPeerSeats(seats, result.peers.size()));
     }
     return result;
 }
