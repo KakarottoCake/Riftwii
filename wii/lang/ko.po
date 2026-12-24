@@ -6767,3 +6767,9 @@ msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다
 
 msgid "It can run its own code in the game."
 msgstr "게임에서 자체 코드를 실행할 수 있습니다."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니다. RiftWii의 게임 페이지에서 게임을 시작하면 물어봅니다."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다."

@@ -6767,3 +6767,9 @@ msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autoris
 
 msgid "It can run its own code in the game."
 msgstr "Il peut exécuter son propre code dans le jeu."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1} vient d'un PC et vous ne l'avez pas encore autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous pose la question."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous repose la question."

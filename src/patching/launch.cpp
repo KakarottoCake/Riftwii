@@ -292,11 +292,9 @@ bool pack_can_carry_code(const Package& package) {
     return false;
 }
 
-std::string network_pack_refusal(const PackageChoices& pack, const std::string& xml) {
-    if (!is_network_pack(pack.xml_sd_path) || pack.accepted_hash == pack_xml_hash(xml)) return "";
-    return pack.xml_sd_path + ": this mod comes from a PC and " +
-           (pack.accepted_hash.empty() ? "was not allowed yet" : "has changed since it was allowed") +
-           "; start the game from its page in RiftWii to be asked";
+NetworkPackAnswer network_pack_answer(const PackageChoices& pack, const std::string& xml) {
+    if (!is_network_pack(pack.xml_sd_path) || pack.accepted_hash == pack_xml_hash(xml)) return NetworkPackAnswer::Allowed;
+    return pack.accepted_hash.empty() ? NetworkPackAnswer::NotAsked : NetworkPackAnswer::HasChanged;
 }
 
 std::string accepted_pack_hash(const std::string& choices_text, const std::string& file) {

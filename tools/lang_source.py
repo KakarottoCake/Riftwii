@@ -8281,7 +8281,7 @@ def check(repo):
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp", "wii/menu/pluginscreen.cpp",
-               "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/meetsession.cpp",
+               "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/netpacks.cpp", "wii/online/meetsession.cpp",
                "plugins/netplay/netmenu.cpp", "plugins/netplay/session.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
@@ -14273,6 +14273,20 @@ FR.update({
     "{1} is copied from a PC on your network. Play with it only if you trust that PC.": "{1} est copié depuis un PC de votre réseau. N'y jouez que si vous faites confiance à ce PC.",
     "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. N'y jouez que si vous faites confiance à ce PC.",
     "It can run its own code in the game.": "Il peut exécuter son propre code dans le jeu.",
+})
+
+# The launch's error for a mod from a PC the player has not said yes to.
+T.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": ("{1} viene de un PC y aún no lo has permitido. Inicia el juego desde su página en RiftWii para que te pregunte.", "{1}はPCから来たMODで、まだ許可されていません。RiftWiiのゲームのページから起動すると確認できます。", "{1} vem de um PC e você ainda não o permitiu. Inicie o jogo pela página dele no RiftWii para que ele pergunte.", "{1} viene da un PC e non l'hai ancora consentita. Avvia il gioco dalla sua pagina in RiftWii per ricevere la domanda."),
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": ("{1} ha cambiado en el PC desde la última vez que lo permitiste. Inicia el juego desde su página en RiftWii para que te pregunte de nuevo.", "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。", "{1} mudou no PC desde a última vez que você o permitiu. Inicie o jogo pela página dele no RiftWii para que ele pergunte de novo.", "{1} è cambiata sul PC da quando l'hai consentita l'ultima volta. Avvia il gioco dalla sua pagina in RiftWii per ricevere di nuovo la domanda."),
+})
+KO.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니다. RiftWii의 게임 페이지에서 게임을 시작하면 물어봅니다.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다.",
+})
+FR.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": "{1} vient d'un PC et vous ne l'avez pas encore autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous pose la question.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous repose la question.",
 })
 
 

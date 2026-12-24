@@ -1309,8 +1309,8 @@ static void test_network_pack_yes() {
     EXPECT_EQ(model.packages[0].accepted_hash, std::string());
     std::vector<riftwii::PackageChoices> sel = model.selections();
     EXPECT_EQ(sel.size(), std::size_t(2));
-    EXPECT_FALSE(riftwii::network_pack_refusal(sel[0], plain).empty());
-    EXPECT_EQ(riftwii::network_pack_refusal(sel[1], with_code), std::string());
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], plain) == riftwii::NetworkPackAnswer::NotAsked);
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[1], with_code) == riftwii::NetworkPackAnswer::Allowed);
 
     // Said yes: launches, and still does after a save and a restart.
     model.accept_network_pack(0);
@@ -1325,11 +1325,11 @@ static void test_network_pack_yes() {
     EXPECT_TRUE(model.network_packs_to_confirm().empty());
     sel = model.selections();
     EXPECT_EQ(sel.size(), std::size_t(2));
-    EXPECT_EQ(riftwii::network_pack_refusal(sel[0], plain), std::string());
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], plain) == riftwii::NetworkPackAnswer::Allowed);
 
     // Changed on the PC: still on, asked again, and the launch would not
     // take the new XML in place of the one it was started with.
-    EXPECT_FALSE(riftwii::network_pack_refusal(sel[0], with_code).empty());
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], with_code) == riftwii::NetworkPackAnswer::HasChanged);
     model = scan(with_code, saved);
     EXPECT_TRUE(model.packages[0].enabled);
     EXPECT_EQ(model.network_packs_to_confirm().size(), std::size_t(1));

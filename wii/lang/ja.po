@@ -6767,3 +6767,9 @@ msgstr "{1}は、前に許可したあとPCで変更されました。そのPC�
 
 msgid "It can run its own code in the game."
 msgstr "ゲーム内で独自のコードを実行できます。"
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1}はPCから来たMODで、まだ許可されていません。RiftWiiのゲームのページから起動すると確認できます。"
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。"

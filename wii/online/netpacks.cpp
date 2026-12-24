@@ -20,6 +20,7 @@
 
 #include "d2xsd.hpp"
 #include "frontend.hpp"
+#include "i18n.hpp"
 #include "log.hpp"
 #include "loadersettings.hpp"
 #include "netsock.hpp"
@@ -584,6 +585,19 @@ bool copy_network_controls(riifs::Client& client, riifs::LocalStore& card, const
 }
 }  // namespace
 
+bool RefuseNetworkPack(const PackageChoices& pack, const std::string& xml, std::string& error) {
+    error.clear();
+    const NetworkPackAnswer answer = network_pack_answer(pack, xml);
+    if (answer == NetworkPackAnswer::Allowed) return false;
+    const bool changed = answer == NetworkPackAnswer::HasChanged;
+    logf("Mods: %s: this mod comes from a PC and %s; start the game from its page in RiftWii to be asked\n",
+         pack.xml_sd_path.c_str(), changed ? "has changed since it was allowed" : "was not allowed yet");
+    const std::string name = pack.xml_sd_path.substr(pack.xml_sd_path.find_last_of('/') + 1);
+    error = changed ? tr("{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.", {name})
+                    : tr("{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.", {name});
+    return true;
+}
+
 bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const DiscProbe& probe,
                          std::vector<std::string>& warnings, std::string& error) {
     // What each server must provide: the chosen options' files, as the
@@ -606,10 +620,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         const std::string text = read_text(selection.xml_sd_path);
         // Before anything is copied for it. (One that can't be read is
         // reported as that, below.)
-        if (!text.empty()) {
-            error = network_pack_refusal(selection, text);
-            if (!error.empty()) return false;
-        }
+        if (!text.empty() && RefuseNetworkPack(selection, text, error)) return false;
         bool read = parse_package(text, package, why, PackFolderOf(selection.xml_sd_path));
         for (const auto& c : selection.choices) {
             if (read && !select_choice(package, c.first, c.second, why)) read = false;

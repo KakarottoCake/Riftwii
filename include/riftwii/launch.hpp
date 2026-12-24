@@ -39,9 +39,15 @@ std::string pack_xml_hash(const std::string& xml);
 // Whether a pack can put code of its own in the game: a <memory> patch, or
 // the game's program replaced by name or by a folder's file.
 bool pack_can_carry_code(const Package& package);
-// Why the launch may not use this pack as `xml` reads now, "" when it may: a
-// network pack plays only with the XML the player said yes to.
-std::string network_pack_refusal(const PackageChoices& pack, const std::string& xml);
+// Whether the launch may use this pack as `xml` reads now: a network pack
+// plays only with the XML the player said yes to. The words for the player
+// are the app's (RefuseNetworkPack in wii/online/netpacks.hpp).
+enum class NetworkPackAnswer {
+    Allowed,     // or not a network pack
+    NotAsked,    // the player never said yes to it
+    HasChanged,  // since the player's yes
+};
+NetworkPackAnswer network_pack_answer(const PackageChoices& pack, const std::string& xml);
 // The XML of the pack `file` a game's choices file says yes to, "" for none.
 std::string accepted_pack_hash(const std::string& choices_text, const std::string& file);
 
