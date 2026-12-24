@@ -263,10 +263,9 @@ hardware before adding a TCP/UDP gateway behind the exact same
     LAN port `53780` (above 49152), computes
     the subnet broadcast address from the Wii's IP and netmask (falling
     back to `255.255.255.255` with a log line if the netmask cannot be
-    read), opens an in-game `/dev/net/ip/top` handle, and derives the
-    adapter MAC as `00:09:BF` plus the low 3 bytes of `ES_GetDeviceID()`
-    (falling back to `00:09:BF:52:57:01` with a log line if the device ID
-    cannot be read). It doesn't ask for `SO_BROADCAST`: a real Wii has no
+    read), opens an in-game `/dev/net/ip/top` handle, and makes the
+    adapter MAC from `00:09:BF` and 3 random bytes, new at each launch, as
+    every console in the room sees it. It doesn't ask for `SO_BROADCAST`: a real Wii has no
     such option and refuses it (Dolphin accepts it), and its UDP sockets
     reach broadcast addresses anyway. If any network step fails, the loader logs one plain
     line and falls back to stage 2's drop-only mode so the game still

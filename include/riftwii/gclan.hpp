@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -43,5 +44,11 @@ std::string format_gc_lan_host(const GcLanTarget& target);
 // of an IP address and its port ("203.0.x.x:53780"), and "an entry that
 // isn't a room code or an address" for anything else.
 std::string gc_lan_target_for_log(const std::string& text);
+
+// The Broadband Adapter's Ethernet address for one launch: Nintendo's
+// 00:09:BF, as a game may look at it, and the three random bytes. Never the
+// loader's stand-in 00:09:BF:52:57:01, nor one whose last three bytes are
+// all 0 or all FF.
+std::array<std::uint8_t, 6> gc_lan_adapter_address(const std::array<std::uint8_t, 3>& random);
 
 }  // namespace riftwii

@@ -129,4 +129,13 @@ std::string gc_lan_target_for_log(const std::string& text) {
     return meet::log_ip(target.ipv4) + port;
 }
 
+std::array<std::uint8_t, 6> gc_lan_adapter_address(const std::array<std::uint8_t, 3>& random) {
+    using Tail = std::array<std::uint8_t, 3>;
+    Tail tail = random;
+    for (const Tail& reserved : {Tail{0x00, 0x00, 0x00}, Tail{0xFF, 0xFF, 0xFF}, Tail{0x52, 0x57, 0x01}}) {
+        if (random == reserved) tail[2] ^= 0x5Au;
+    }
+    return {0x00, 0x09, 0xBF, tail[0], tail[1], tail[2]};
+}
+
 }  // namespace riftwii
