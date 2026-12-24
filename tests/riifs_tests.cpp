@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/riifs.hpp"
+#include "riftwii/riifs_plan.hpp"
 #include "riftwii/riifs_sync.hpp"
 
 #include <algorithm>
@@ -1238,8 +1239,52 @@ static void TestRememberedSaves() {
     EXPECT_TRUE(remember_saves(card, root, {}, error));
 }
 
+// What a pack's launch asks the PC for: never a path with this Wii's own
+// number in it.
+static void TestPackCopy() {
+    const char* const xml =
+        "<wiidisc version=\"1\" root=\"/mod\"><id game=\"RFT\"/>"
+        "<options><section name=\"S\"><option name=\"O\" default=\"1\"><choice name=\"On\"><patch id=\"p\"/>"
+        "</choice></option></section></options>"
+        "<patch id=\"p\">"
+        "<file disc=\"/a.arc\" external=\"a{$__gameid}.arc\"/>"
+        "<file disc=\"/b.arc\" external=\"/x/{$__ngid}.bin\"/>"
+        "<folder disc=\"/c\" external=\"c\" recursive=\"false\"/>"
+        "<folder disc=\"/d\" external=\"{$__ngid}/d\"/>"
+        "<memory offset=\"0x80001800\" valuefile=\"v.bin\"/>"
+        "<memory offset=\"0x80001900\" valuefile=\"{$__ngid}.v\"/>"
+        "<savegame external=\"save\"/>"
+        "<savegame external=\"/saves/{$__ngid}\"/>"
+        "</patch></wiidisc>";
+    riftwii::Package package;
+    std::string error;
+    EXPECT_TRUE(riftwii::parse_package(xml, package, error));
+    riftwii::DiscIdentity disc{"RFTE01", 0, 0};
+    for (const std::uint32_t number : {0x12345678u, 0u}) {  // 0: not known
+        disc.console_id = number;
+        riftwii::riifs::PackCopy copy;
+        EXPECT_TRUE(riftwii::riifs::plan_pack_copy(package, disc, copy, error));
+        std::string asked;
+        for (const riftwii::riifs::SyncItem& item : copy.items) {
+            asked += item.path + (item.folder ? item.recursive ? "/**" : "/*" : "") + " ";
+        }
+        if (number != 0) {
+            EXPECT_EQ(asked, "/mod/aRFT.arc /mod/c/* /mod/v.bin /mod/save/** ");
+            EXPECT_EQ(copy.with_console_id, 4u);
+            // The card's own save folder keeps its name, and its protection.
+            EXPECT_EQ(copy.saves.size(), 2u);
+            EXPECT_EQ(copy.saves.back(), "/saves/12345678");
+        } else {
+            EXPECT_EQ(copy.items.size(), 8u);
+            EXPECT_EQ(copy.with_console_id, 0u);
+        }
+    }
+    EXPECT_TRUE(error.empty());
+}
+
 int main() {
     TestClient();
+    TestPackCopy();
     TestRememberedSaves();
     TestMissingSaveParent();
     TestSync();

@@ -1497,7 +1497,8 @@ servers on your
 network. A server's packs show with `@ address` after their name.
 RiftWii copies what a launch needs into `sd:/riftwii/riifs/` first (only
 files whose size changed), then boots from the card. Saves stay on the
-card. More in [RIIFS.md](RIIFS.md).
+card. Files whose path holds `{$__ngid}` (this Wii's own number) are not
+fetched from the PC. More in [RIIFS.md](RIIFS.md).
 
 ### Online play
 

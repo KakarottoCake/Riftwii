@@ -26,6 +26,7 @@
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
 #include "riftwii/patch.hpp"
+#include "riftwii/riifs_plan.hpp"
 #include "riftwii/riifs_sync.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -621,41 +622,16 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         if (root.empty()) continue;
         signature += "\n" + selection.xml_sd_path;
         for (const auto& c : selection.choices) signature += "\t" + c.first + "=" + c.second;
-        PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_folders = true;
-        allowed.allow_memory = true;
-        allowed.allow_savegames = true;
-        Plan plan;
-        if (!plan_package(package, disc, allowed, plan, error)) return false;
+        riifs::PackCopy copy;
+        if (!riifs::plan_pack_copy(package, disc, copy, error)) return false;
         std::vector<riifs::SyncItem>& list = items[root];
-        for (const FilePatch& f : plan.files) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            list.push_back(item);
-        }
-        for (const FolderPatch& f : plan.folders) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            item.folder = true;
-            item.recursive = f.recursive;
-            list.push_back(item);
-        }
-        for (const MemoryPatch& m : plan.memory) {
-            if (m.valuefile.empty()) continue;
-            riifs::SyncItem item;
-            item.path = m.valuefile;
-            list.push_back(item);
-        }
-        for (const SavegamePatch& s : plan.savegames) {
-            // Copied from the PC once, when the card has no save yet.
-            keep[root].push_back(s.external);
-            riifs::SyncItem item;
-            item.path = s.external;
-            item.folder = true;
-            list.push_back(item);
+        list.insert(list.end(), copy.items.begin(), copy.items.end());
+        // Copied from the PC once, when the card has no save yet.
+        std::vector<std::string>& saves = keep[root];
+        saves.insert(saves.end(), copy.saves.begin(), copy.saves.end());
+        if (copy.with_console_id != 0) {
+            logf("RiiFS: %s: %u path(s) with this Wii's own number ({$__ngid}) are not asked of the PC; the card's are used\n",
+                 selection.xml_sd_path.c_str(), static_cast<unsigned>(copy.with_console_id));
         }
     }
     if (!controls.root.empty()) signature += "\ncontrols\t" + controls.root + controls.layout;

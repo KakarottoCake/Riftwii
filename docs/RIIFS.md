@@ -50,6 +50,11 @@ another pack copies the folder around it. If a pack's author moves the
 saves elsewhere and the old folder should be copied like any other again,
 delete its line.
 
+A path with `{$__ngid}` in it holds this Wii's own number, so the PC is
+never asked for it: the launch uses the file or folder of that name on the
+card (in the PC's folder under `sd:/riftwii/riifs/`), if there is one. A
+`<savegame>` folder named that way works, and starts without the PC's copy.
+
 Limits: anything on the network can answer as a server, so nothing it
 sends may reach outside the cache. A name in a listing must be one name
 the card can store under exactly that name: no `/`, `\`, `:`, `*`, `?`,
