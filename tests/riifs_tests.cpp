@@ -846,7 +846,7 @@ static void TestHostileServer() {
     stage[0].path = "/riivolution/Pack/Stage";
     stage[0].folder = true;
     for (const std::string& bad : std::vector<std::string>{"../../../apps/riftwii/boot.dol", "a/b.arc", "a\\b.arc", "sd:boot.dol",
-                                  std::string(256, 'x')}) {
+                                  "a\x1b" "b.arc", "a\nb.arc", "a\x7f.arc", std::string(256, 'x')}) {
         FakeServer server;
         server.files["/riivolution/Pack/Stage/A.arc"] = bytes("AAAA");
         server.rogue_names["/riivolution/Pack/Stage"].push_back(bad);
@@ -860,6 +860,10 @@ static void TestHostileServer() {
         EXPECT_TRUE(error.find("cannot take") != std::string::npos);
     }
     EXPECT_TRUE(riftwii::riifs::name_ok(std::string(255, 'x')));
+    // A name is printable text, in any alphabet.
+    for (int byte = 0; byte < 0x20; ++byte) EXPECT_FALSE(riftwii::riifs::name_ok(std::string("a") + static_cast<char>(byte) + "b"));
+    EXPECT_FALSE(riftwii::riifs::name_ok("a\x7f"));
+    EXPECT_TRUE(riftwii::riifs::name_ok("caf\xC3\xA9 \xE3\x82\xBC.arc"));
     EXPECT_TRUE(riftwii::riifs::name_ok("..hidden"));
     EXPECT_FALSE(riftwii::riifs::name_ok(""));
     EXPECT_FALSE(riftwii::riifs::name_ok(std::string("a\0b", 3)));

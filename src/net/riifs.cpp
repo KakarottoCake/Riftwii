@@ -3,6 +3,7 @@
 #include "riftwii/riifs.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/logtext.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -281,7 +282,7 @@ void Client::goodbye() {
 bool name_ok(const std::string& name) {
     if (name.empty() || name.size() > kMaxNameBytes || name == "." || name == "..") return false;
     for (char c : name) {
-        if (c == '/' || c == '\\' || c == ':' || c == '\0') return false;
+        if (c == '/' || c == '\\' || c == ':' || is_control_byte(c)) return false;
     }
     return true;
 }
