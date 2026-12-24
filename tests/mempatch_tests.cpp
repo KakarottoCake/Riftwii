@@ -125,6 +125,43 @@ static void test_subtract_regions() {
     EXPECT_EQ(mem.str(0x80002010u, 4), std::string("safe"));
 }
 
+// A write to memory the loader still uses waits for release(), the bytes
+// beside it do not, and a later patch sees what waits.
+static void test_held_writes() {
+    using riftwii::MemoryRegion;
+    FakeMemory mem;
+    mem.put(0x800004FC, "keepVECTORS.");
+    riftwii::HeldWrites held(mem, {{0x80000100u, 0xF00}, {0x90000100u, 0x100}});
+    std::vector<std::string> notes;
+    std::string err;
+    EXPECT_TRUE(riftwii::apply_memory_patches(
+        {Plain(0x80000500, "handler1"), Plain(0x80000500, "HANDLER2", "handler1"), Plain(0x80001800, "right away"),
+         Plain(0x800000FC, "pastSTART"), Plain(0x900001FC, "wallBEYOND"), Plain(0x80000504, "skipped", "nothing")},
+        {}, kWritable, held, notes, err));
+    EXPECT_EQ(held.waiting(), std::size_t(4));
+    EXPECT_EQ(mem.str(0x800004FC, 12), std::string("keepVECTORS."));
+    EXPECT_EQ(mem.str(0x80001800, 10), std::string("right away"));
+    EXPECT_EQ(mem.str(0x800000FC, 4), std::string("past"));
+    EXPECT_EQ(mem.word(0x80000100), 0u);
+    EXPECT_EQ(mem.word(0x900001FC), 0u);
+    EXPECT_EQ(mem.str(0x90000200, 6), std::string("BEYOND"));
+    EXPECT_TRUE(held.release());
+    EXPECT_EQ(held.waiting(), std::size_t(0));
+    EXPECT_EQ(mem.str(0x800004FC, 12), std::string("keepHANDLER2"));
+    EXPECT_EQ(mem.str(0x800000FC, 9), std::string("pastSTART"));
+    EXPECT_EQ(mem.str(0x900001FC, 10), std::string("wallBEYOND"));
+}
+
+static void test_overlapped_region() {
+    const std::vector<riftwii::MemoryRegion> pieces = {{0x80A00000u, 0x600000}, {0x90900000u, 0x1000}, {0xFFFFFFF0u, 0x10}};
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0x80004000u, 0x9FC000) == nullptr);
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0x80004000u, 0x9FC001) == &pieces[0]);
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0x90000000u, 0x900000) == nullptr);
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0x90900FFFu, 0x20) == &pieces[1]);
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0x90901000u, 0x20) == nullptr);
+    EXPECT_TRUE(riftwii::overlapped_region(pieces, 0xFFFFFF00u, 0x100) == &pieces[2]);
+}
+
 static void test_plain() {
     FakeMemory mem;
     mem.put(0x80001000, "Kernel built");
@@ -478,6 +515,8 @@ void test_search_overrun() {
 int main() {
     test_subtract_regions();
     test_target();
+    test_held_writes();
+    test_overlapped_region();
     test_plain();
     test_plain_original_outside_writable();
     test_search();

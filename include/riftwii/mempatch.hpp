@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "riftwii/patch.hpp"
@@ -24,6 +25,10 @@ struct MemoryRegion {
 std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,
                                                    const std::vector<MemoryRegion>& exclusions);
 
+// The first of `regions` that [start, start + length) overlaps, nullptr when
+// it is clear of them all.
+const MemoryRegion* overlapped_region(const std::vector<MemoryRegion>& regions, std::uint32_t start, std::uint32_t length);
+
 // The memory the patches read and write, so the same code runs against a
 // host buffer in the tests and against the console's RAM (where a write
 // also flushes the caches).
@@ -32,6 +37,30 @@ public:
     virtual ~MemoryAccess() = default;
     virtual bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) = 0;
     virtual bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) = 0;
+};
+
+// Writes into `held` wait until release(): places the loader itself still
+// uses until the game starts (its exception vectors, its pictures). A read
+// sees the waiting bytes, so patches that build on one another work as if
+// they were written. Everything else goes straight to `memory`.
+class HeldWrites final : public MemoryAccess {
+public:
+    HeldWrites(MemoryAccess& memory, std::vector<MemoryRegion> held) : memory_(memory), held_(std::move(held)) {}
+    bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override;
+    // False too when there is no memory to keep the bytes in.
+    bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override;
+    std::size_t waiting() const { return waiting_.size(); }
+    // Writes what waits, in order.
+    bool release();
+
+private:
+    struct Waiting {
+        std::uint32_t address;
+        std::vector<std::uint8_t> bytes;
+    };
+    MemoryAccess& memory_;
+    std::vector<MemoryRegion> held_;
+    std::vector<Waiting> waiting_;
 };
 
 // Applies a plan's <memory> patches once the apploader has loaded the
