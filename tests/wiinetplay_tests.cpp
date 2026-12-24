@@ -364,6 +364,43 @@ void test_find_controller_start_wait() {
     assert(riftwii::find_controller_start_wait(text) == 0u);
 }
 
+// Wii Party's look at a stopped tune, as in its US release, and what it becomes.
+void test_find_tune_gone() {
+    const uint32_t words[] = {0x880D8939u, 0x888D8938u, 0x7C000034u, 0x80AD8930u, 0x5400D97Eu, 0x7C800039u, 0x41820014u,
+                              0x80850E40u, 0x5460103Au, 0x7C64002Eu, 0x48000008u, 0x38600000u, 0x2C030000u, 0x41820060u,
+                              0x80030000u, 0x2C000000u, 0x4082000Cu, 0x38600000u, 0x48000040u, 0x8803002Cu, 0x2C000000u,
+                              0x4182000Cu, 0x38600001u, 0x4800002Cu, 0x80030020u, 0x2C000000u, 0x4182000Cu, 0x38600002u,
+                              0x48000018u, 0x8803002Du, 0x38600003u, 0x2C000000u, 0x41820008u, 0x38600004u, 0x7C600034u,
+                              0x5403D97Eu, 0x4E800020u, 0x38600000u, 0x4E800020u};
+    std::vector<uint8_t> code(0x400, 0);
+    const auto put_word = [&](uint32_t at, uint32_t word) {
+        for (int i = 0; i < 4; ++i) code[at + static_cast<uint32_t>(i)] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const auto put = [&](uint32_t at) {
+        for (uint32_t word : words) {
+            put_word(at, word);
+            at += 4;
+        }
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_tune_gone(text).address == 0u);
+    put(0x200);
+    assert(riftwii::find_tune_gone(text).address == 0u); /* nothing to stop a tune with */
+    put_word(0x13C, 0x38800001u); /* li r4, 1 */
+    put_word(0x140, 0x48000101u); /* bl 0x80100240, in reach of the change */
+    const riftwii::TuneGone found = riftwii::find_tune_gone(text);
+    assert(found.address == 0x80100240u);
+    /* Its branches: to "gone" (li r3, 1) and to the old "li r3, 0; blr". */
+    assert(found.words[0] == 0x41820034u && found.words[0x34u / 4u] == 0x38600001u);
+    const uint32_t says_no = found.address + 3u * 4u + (found.words[3] & 0xFFFCu);
+    assert(says_no == 0x80100200u + 37u * 4u && words[37] == 0x38600000u);
+    assert(found.words[9] == (0x48000001u | ((0x80100240u - (found.address + 36u)) & 0x03FFFFFCu)));
+    /* It ends before the part of the function that stays. */
+    assert(found.address + 4u * riftwii::TuneGone::kWords <= says_no);
+    put(0x300);
+    assert(riftwii::find_tune_gone(text).address == 0u);
+}
+
 // Finding what the loops that wait for a file ask.
 void test_find_read_status() {
     std::vector<uint8_t> code(0x400, 0);
@@ -1920,6 +1957,62 @@ void test_finder_patterns() {
         assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
     }
 
+    /* Wii Party's own generator (Schrage's multiply by 16807), the
+     * instructions of its US release. Its state comes first in the check, the
+     * library's rand() second. */
+    {
+        std::vector<uint8_t> code(0x1000, 0);
+        auto put = [&](size_t off, uint32_t w) {
+            code[off + 0] = static_cast<uint8_t>(w >> 24);
+            code[off + 1] = static_cast<uint8_t>(w >> 16);
+            code[off + 2] = static_cast<uint8_t>(w >> 8);
+            code[off + 3] = static_cast<uint8_t>(w);
+        };
+        auto put_draw = [&](size_t off, uint32_t offset) {
+            const uint32_t words[] = {
+                0x80AD0000u | offset, /* lwz r5, state(r13) */
+                0x2C050000u,          /* cmpwi r5, 0 */
+                0x40820010u,          /* bne +16 */
+                0x60000000u,          /* (the clock, for the first state) */
+                0x6C65D826u, 0x68A5BC89u,
+                0x3C80069Cu,          /* lis r4, 1692 */
+                0x3C600002u,          /* lis r3, 2 */
+                0x380416BDu,          /* addi r0, r4, 5821 */
+                0x7C802816u,          /* mulhwu r4, r0, r5 */
+                0x3803F31Du,          /* addi r0, r3, -3299 */
+                0x7C642850u,          /* subf r3, r4, r5 */
+                0x5463F87Eu,          /* srwi r3, r3, 1 */
+                0x7C632214u,          /* add r3, r3, r4 */
+                0x5463843Eu,          /* srwi r3, r3, 16 */
+                0x7C0301D6u,          /* mullw r0, r3, r0 */
+                0x7C002850u,          /* subf r0, r0, r5 */
+                0x1C630B14u,          /* mulli r3, r3, 2836 */
+                0x1C0041A7u,          /* mulli r0, r0, 16807 */
+                0x7C601850u,          /* subf r3, r0, r3 */
+                0x906D0000u | offset, /* stw r3, state(r13) */
+            };
+            for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); ++i) put(off + 4 * i, words[i]);
+        };
+        put(0x000, 0x3DA08030u); /* lis r13, 0x8030 */
+        put(0x004, 0x39AD0000u); /* addi r13, r13, 0 */
+        put_draw(0x300, 0x8A38u);
+        put_draw(0x400, 0x8A38u);
+        const uint32_t library_rand[] = {0x3C6041C6u, 0x808DFF00u, 0x38034E6Du, 0x7C6401D6u,
+                                         0x38033039u, 0x900DFF00u, 0x5403847Eu, 0x4E800020u};
+        for (size_t i = 0; i < 8; ++i) put(0x500 + 4 * i, library_rand[i]);
+        const std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
+        auto found = riftwii::find_wiinet_game_symbols(text, text, base);
+        assert(found.rng_seed == 0x802F8A38u);
+        assert(found.rng_other == 0x802FFF00u);
+        put_draw(0x400, 0x8A3Cu); /* two states: neither is the game's one seed */
+        found = riftwii::find_wiinet_game_symbols(text, text, base);
+        assert(found.rng_seed == 0x802FFF00u);
+        assert(found.rng_other == 0u);
+        put_draw(0x400, 0x8A38u);
+        put(0x300, 0x80AD8A3Cu); /* loaded from elsewhere than it is stored: only the other draw counts */
+        assert(riftwii::find_schrage_rng_seed(text, 0x80300000u) == 0x802F8A38u);
+    }
+
     /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
      * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */
     std::string why;
@@ -2846,6 +2939,7 @@ int main() {
     test_find_acc_gravity_unit();
     test_find_force_load_loop();
     test_find_controller_start_wait();
+    test_find_tune_gone();
     test_find_read_status();
     test_find_movie_player();
     test_at_rest();

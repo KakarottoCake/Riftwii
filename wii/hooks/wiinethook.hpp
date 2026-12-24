@@ -124,6 +124,7 @@ struct WiinetHook {
     std::uint32_t start_wait = 0;  // find_controller_start_wait
     std::uint32_t first_waiting = 0;  // find_first_waiting_read, with start_wait
     MoviePlayer movies;            // with start_wait
+    TuneGone tune_gone;
     std::uint32_t replaced_words = 0;  // what those changes replace, as found (install_wiinet_hook checks it)
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;

@@ -860,6 +860,45 @@ std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint
     return (seed & 3u) == 0 ? seed : 0;
 }
 
+// A generator of the game's own: state = 2836 * (state / 127773)
+// - 16807 * (state % 127773), Schrage's way to multiply by 16807 with the sign
+// turned, its state a word in small data. Wii Party (SUPE01) picks its
+// opponents and shuffles its minigames with it, and uses rand() above only
+// in some minigames.
+std::uint32_t find_schrage_rng_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base) {
+    if (r13_base == 0) return 0;
+    constexpr std::size_t kLookBack = 32;  // to the load of the state
+    std::uint32_t seed = 0;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + 4 * 4 <= r.size; off += 4) {
+            std::uint32_t quotient = 0, rest = 0, difference = 0, store = 0;
+            if (!read_u32(r, off, quotient) || !read_u32(r, off + 4, rest) || !read_u32(r, off + 8, difference) ||
+                !read_u32(r, off + 12, store))
+                continue;
+            // mulli x, q, 2836; mulli y, m, 16807; subf z, y, x; stw z, state(r13)
+            if ((quotient & 0xFC00FFFFu) != 0x1C000B14u || (rest & 0xFC00FFFFu) != 0x1C0041A7u) continue;
+            const unsigned x = (quotient >> 21) & 31u, y = (rest >> 21) & 31u;
+            if ((difference & 0xFC0007FFu) != 0x7C000050u || ((difference >> 16) & 31u) != y ||
+                ((difference >> 11) & 31u) != x)
+                continue;
+            const unsigned z = (difference >> 21) & 31u;
+            if ((store & 0xFFFF0000u) != (0x900D0000u | (z << 21))) continue;
+            bool loaded = false;
+            for (std::size_t back = 1; !loaded && back <= kLookBack && back * 4 <= off; ++back) {
+                std::uint32_t before = 0;
+                if (!read_u32(r, off - back * 4, before)) break;
+                loaded = (before & 0xFC1FFFFFu) == (0x800D0000u | (store & 0xFFFFu));
+            }
+            if (!loaded) continue;
+            const std::uint32_t here = r13_base + static_cast<std::uint32_t>(
+                                                      static_cast<std::int32_t>(static_cast<std::int16_t>(store & 0xFFFFu)));
+            if (seed != 0 && seed != here) return 0;  // more than one state: not the game's one seed
+            seed = here;
+        }
+    }
+    return (seed & 3u) == 0 ? seed : 0;
+}
+
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
                                            const std::vector<CodeRange>& all,
                                            std::uint32_t dol_entry) {
@@ -878,6 +917,10 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
     if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, r13);
     if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, r13);
+    if (const std::uint32_t own = find_schrage_rng_seed(text, r13)) {
+        out.rng_other = out.rng_seed;
+        out.rng_seed = own;
+    }
     out.sc_find_byte_array = find_sc_find_byte_array(text);
     return out;
 }
@@ -913,6 +956,91 @@ std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text) {
         {0x48000001u, kCallOnly},       // bl VISetPostRetraceCallback
     };
     return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x880D0000u, kKeepRegisters},  // lbz r0, the sound is off(r13)
+        {0x888D0000u, kKeepRegisters},  // lbz r4, the sound has begun(r13)
+        {0x7C000034u, kExact},          // cntlzw r0, r0
+        {0x80AD0000u, kKeepRegisters},  // lwz r5, the sound(r13)
+        {0x5400D97Eu, kExact},          // srwi r0, r0, 5
+        {0x7C800039u, kExact},          // and. r0, r4, r0
+        {0x41820014u, kExact},          // beq no tune
+        {0x80850000u, kKeepRegisters},  // lwz r4, its tunes(r5)
+        {0x5460103Au, kExact},          // slwi r0, r3, 2
+        {0x7C64002Eu, kExact},          // lwzx r3, r4, r0
+        {0x48000008u, kExact},          // b +8
+        {0x38600000u, kExact},          // no tune: li r3, 0
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x41820060u, kExact},          // beq says no
+        {0x80030000u, kExact},          // lwz r0, its sound(r3)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x4082000Cu, kExact},          // bne +12
+        {0x38600000u, kExact},          // li r3, 0: gone
+        {0x48000040u, kExact},          // b the answer
+        {0x8803002Cu, kExact},          // lbz r0, begins later(r3)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x4182000Cu, kExact},          // beq +12
+        {0x38600001u, kExact},          // li r3, 1
+        {0x4800002Cu, kExact},          // b the answer
+        {0x80030020u, kExact},          // lwz r0, paused(r3)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x4182000Cu, kExact},          // beq +12
+        {0x38600002u, kExact},          // li r3, 2
+        {0x48000018u, kExact},          // b the answer
+        {0x8803002Du, kExact},          // lbz r0, told to stop(r3)
+        {0x38600003u, kExact},          // li r3, 3: plays
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x41820008u, kExact},          // beq the answer
+        {0x38600004u, kExact},          // li r3, 4: stops
+        {0x7C600034u, kExact},          // the answer: cntlzw r0, r3
+        {0x5403D97Eu, kExact},          // srwi r3, r0, 5
+        {0x4E800020u, kExact},          // blr
+        {0x38600000u, kExact},          // says no: li r3, 0
+        {0x4E800020u, kExact},          // blr
+    };
+    constexpr std::uint32_t kChangeFrom = 16 * 4;  // after the look at its sound
+    TuneGone out;
+    const std::uint32_t function = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (function == 0) return out;
+    // The library's stop(sound, frames to fade): the function that stops a
+    // tune, two before this one, ends with a call of it for one frame.
+    constexpr std::uint32_t kLookBack = 0x180;
+    std::uint32_t stop = 0;
+    for (const CodeRange& r : text) {
+        if (function < r.address || function - r.address >= r.size) continue;
+        for (std::uint32_t back = 8; stop == 0 && back <= kLookBack && back <= function - r.address; back += 4) {
+            std::uint32_t frames = 0, call = 0;
+            const std::uint32_t at = function - back;
+            if (read_u32(r, at - r.address, frames) && frames == 0x38800001u &&  // li r4, 1
+                read_u32(r, at + 4 - r.address, call))
+                (void)decode_bl(call, at + 4, stop);
+        }
+    }
+    if (stop == 0) return out;
+    out.address = function + kChangeFrom;
+    const std::uint32_t call_at = out.address + 9 * 4;
+    const std::uint32_t words[TuneGone::kWords] = {
+        0x41820034u,                                     // beq gone
+        0x8803002Du,                                     // lbz r0, told to stop(r3)
+        0x2C000000u,                                     // cmpwi r0, 0
+        0x41820048u,                                     // beq says no: it plays
+        0x80630000u,                                     // lwz r3, its sound(r3)
+        0x9421FFF0u,                                     // stwu r1, -16(r1)
+        0x7C0802A6u,                                     // mflr r0
+        0x90010014u,                                     // stw r0, 20(r1)
+        0x38800000u,                                     // li r4, 0: without a fade
+        0x48000001u | ((stop - call_at) & 0x03FFFFFCu),  // bl stop
+        0x80010014u,                                     // lwz r0, 20(r1)
+        0x7C0803A6u,                                     // mtlr r0
+        0x38210010u,                                     // addi r1, r1, 16
+        0x38600001u,                                     // gone: li r3, 1
+        0x4E800020u,                                     // blr
+        0x60000000u, 0x60000000u,
+    };
+    std::memcpy(out.words, words, sizeof(words));
+    return out;
 }
 
 std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
