@@ -347,6 +347,110 @@ void test_find_force_load_loop() {
     assert(riftwii::find_force_load_loop(text) == 0u);
 }
 
+// Finding the wait before the first controller is read.
+void test_find_controller_start_wait() {
+    const uint32_t words[] = {0x38000078u, 0x900D8C18u, 0x38000000u, 0x900D8C1Cu, 0x38000000u, 0x900D8C20u,
+                              0x480B6091u, 0x7C7E1B78u, 0x3C608001u, 0x3863A94Cu, 0x480C5DADu};
+    std::vector<uint8_t> code(0x200, 0);
+    const auto put = [&](uint32_t at) {
+        for (uint32_t word : words)
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_controller_start_wait(text) == 0u);
+    put(0x40);
+    assert(riftwii::find_controller_start_wait(text) == 0x80100040u);
+    put(0x100);
+    assert(riftwii::find_controller_start_wait(text) == 0u);
+}
+
+// Finding what the loops that wait for a file ask.
+void test_find_read_status() {
+    std::vector<uint8_t> code(0x400, 0);
+    // A loop at `at` whose call goes to `target` (offsets from the start).
+    const auto put = [&](uint32_t at, uint32_t target) {
+        const uint32_t call = 0x48000001u | ((target - (at + 20)) & 0x03FFFFFCu);
+        for (uint32_t word : {0x800D8D48u, 0x2C000000u, 0x41820008u, 0x480047B5u, 0x38610088u, call, 0x2C030000u,
+                              0x4082FFE4u})
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_read_status(text) == 0u);
+    put(0x40, 0x300);
+    assert(riftwii::find_read_status(text) == 0u);  // not the start of such a function
+    uint32_t at = 0x300;
+    for (uint32_t word : {0x9421FFE0u, 0x7C0802A6u, 0x90010024u})
+        for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    assert(riftwii::find_read_status(text) == 0x8010030Cu);
+    put(0x100, 0x300);
+    assert(riftwii::find_read_status(text) == 0x8010030Cu);
+    put(0x200, 0x320);
+    assert(riftwii::find_read_status(text) == 0u);
+}
+
+// A movie by the picture: five pictures in twelve retraces.
+void test_find_movie_pace() {
+    std::vector<uint8_t> code(0x400, 0);
+    const auto put = [&](uint32_t at, std::initializer_list<uint32_t> words) {
+        for (uint32_t word : words)
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    put(0x40, {0x3C608023u, 0x386377E0u, 0x3C608023u, 0x386377E0u, 0x80030190u, 0x1C00000Cu, 0x7C630214u, 0x80030174u,
+               0x2C000000u, 0x40820158u, 0x3BE00000u});
+    assert(riftwii::find_movie_pace(text).address == 0u);
+    put(0x300, {0x38C02000u, 0x4805A5A1u, 0x906D9170u, 0x38000000u, 0x900D9178u, 0x38000001u, 0xB00D9164u});
+    const auto pace = riftwii::find_movie_pace(text);
+    assert(pace.address == 0x80100040u);
+    assert(pace.words[0] == 0x808D9178u && pace.words[4] == 0x908D9178u);
+    // "Not yet" goes where it went: 0x24 + 0x158 from the start of the check.
+    assert((pace.words[5] >> 16) == 0x4080u && 0x14u + (pace.words[5] & 0xFFFCu) == 0x24u + 0x158u);
+    int32_t word = 0;
+    unsigned pictures = 0, wait = 0, longest = 0;
+    for (unsigned retrace = 0; retrace < 1200; ++retrace) {
+        word += static_cast<int16_t>(pace.words[1] & 0xFFFFu);
+        const bool picture = word < 0;
+        if (picture) word += static_cast<int16_t>(pace.words[3] & 0xFFFFu);
+        assert(retrace != 0 || picture);
+        wait = picture ? 0 : wait + 1;
+        longest = std::max(longest, wait);
+        pictures += picture;
+    }
+    assert(pictures == 500 && longest == 2);
+    put(0x380, {0x806D9178u});  // the word has another use
+    assert(riftwii::find_movie_pace(text).address == 0u);
+}
+
+// Whether a retrace finds the game at rest.
+void test_at_rest() {
+    constexpr uint32_t kThread = 0x80500000u;
+    rt_wnet_di_slot slots[RT_WNET_DI_SLOTS] = {};
+    uint32_t waits = 0;
+    const auto at_rest = [&](uint32_t running, uint32_t waiting) {
+        return wnet_at_rest(slots, running, waiting, &waits) != 0;
+    };
+    assert(at_rest(0u, kThread));         // it waits for this retrace
+    assert(!at_rest(0u, 0u));             // for the graphics chip
+    assert(!at_rest(kThread, 0u));        // it works
+    assert(!at_rest(kThread, kThread));   // another thread does
+    for (uint8_t state : {uint8_t(1), uint8_t(2)}) {
+        slots[RT_WNET_DI_SLOTS - 1].state = state;  // a read that comes back at an update
+        // The game may go on drawing for a while.
+        assert(!at_rest(0u, 0u) && !at_rest(0u, 0u) && !at_rest(0u, 0u));
+        assert(at_rest(0u, 0u) && at_rest(0u, 0u));
+        assert(at_rest(0u, kThread) && !at_rest(0u, 0u) && !at_rest(0u, 0u));
+        slots[RT_WNET_DI_SLOTS - 1].state = 0;  // it came back, and the next one starts over
+        assert(!at_rest(0u, 0u));
+        slots[RT_WNET_DI_SLOTS - 1].state = state;
+        for (int i = 0; i < 9; ++i) assert(!at_rest(kThread, 0u));  // it unpacks what came before
+        assert(at_rest(0u, kThread));
+    }
+    for (uint8_t state : {uint8_t(WNET_DI_EARLY), uint8_t(WNET_DI_COMMAND)}) {
+        slots[1].state = state;
+        assert(!at_rest(0u, kThread) && !at_rest(0u, 0u));
+    }
+}
+
 // Finding WPADGetAccGravityUnit: three halves stored twice behind one
 // register, a channel and two calls.
 void test_find_acc_gravity_unit() {
@@ -2174,6 +2278,8 @@ void test_stream_spans() {
     assert(spans[2].start_word == 0x9000 / 4 && spans[2].bytes == 0x20);
     assert(spans[3].start_word == 0xC000 / 4 && spans[3].bytes == 0x40);
     assert(riftwii::find_wiinet_streams(fst, 2, full).size() == 2 && full);
+    const auto songs = riftwii::find_wiinet_streams(fst, 2, full, {}, false);
+    assert(!full && songs.size() == 1 && songs[0].start_word == 0x1000 / 4 && songs[0].bytes == 0x3000);
 
     std::uint32_t index = 0;
     assert(fst.create_file("/song.er", 0xD000, 64, index, error));
@@ -2706,6 +2812,10 @@ int main() {
     test_find_ipc_send();
     test_find_acc_gravity_unit();
     test_find_force_load_loop();
+    test_find_controller_start_wait();
+    test_find_read_status();
+    test_find_movie_pace();
+    test_at_rest();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

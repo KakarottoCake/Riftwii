@@ -898,6 +898,128 @@ std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text) {
     return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
 }
 
+std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x38000078u, kExact},          // li r0, 120
+        {0x900D0000u, kKeepRegisters},  // stw r0, the retraces left(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, waited(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, reading(r13)
+        {0x48000001u, kCallOnly},       // bl OSDisableInterrupts
+        {0x7C7E1B78u, kExact},          // mr r30, r3
+        {0x3C600000u, kKeepRegisters},  // lis r3, the retrace callback
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, the retrace callback
+        {0x48000001u, kCallOnly},       // bl VISetPostRetraceCallback
+    };
+    return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x800D0000u, kKeepRegisters},  // again: lwz r0, let the game go on meanwhile(r13)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x41820008u, kExact},          // beq the look
+        {0x48000001u, kCallOnly},       // bl the wait for the next frame
+        {0x38610000u, kKeepRegisters},  // the look: addi r3, r1, the read
+        {0x48000001u, kCallOnly},       // bl DVDGetCommandBlockStatus
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x4082FFE4u, kExact},          // bne again
+    };
+    constexpr std::size_t kCall = 5;
+    std::uint32_t found = 0;
+    for (const CodeRange& r : text) {
+        std::uint32_t word = 0;
+        for (std::uint32_t at = 0; read_u32(r, at, word); at += 4) {
+            std::uint32_t call = 0, target = 0;
+            std::size_t n = 0;
+            for (; n < sizeof(shape) / sizeof(shape[0]); ++n) {
+                const std::uint32_t offset = at + static_cast<std::uint32_t>(n * 4);
+                if (!read_u32(r, offset, word) || (word & shape[n].mask) != (shape[n].value & shape[n].mask)) break;
+                if (n == kCall) call = word;
+            }
+            if (n != sizeof(shape) / sizeof(shape[0])) continue;
+            if (!decode_bl(call, r.address + at + static_cast<std::uint32_t>(kCall * 4), target)) return 0;
+            if (found != 0 && found != target) return 0;
+            found = target;
+        }
+    }
+    // It saves its return address first, and the hook goes right after that.
+    constexpr ShapeWord start[] = {
+        {0x94210000u, 0xFFFF0000u},  // stwu r1, -frame(r1)
+        {0x7C0802A6u, kExact},       // mflr r0
+        {0x90010000u, 0xFFFF0000u},  // stw r0, frame + 4(r1)
+    };
+    if (found == 0) return 0;
+    for (const CodeRange& r : text) {
+        if (found < r.address || found - r.address >= r.size) continue;
+        for (std::uint32_t n = 0; n < 3; ++n) {
+            std::uint32_t word = 0;
+            if (!read_u32(r, found - r.address + n * 4, word) || (word & start[n].mask) != start[n].value) return 0;
+        }
+        return found + 12;
+    }
+    return 0;
+}
+
+MoviePace find_movie_pace(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord check[] = {
+        {0x3C600000u, kKeepRegisters},  // lis r3, the player
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, the player
+        {0x3C600000u, kKeepRegisters},  // the same again
+        {0x38630000u, kKeepRegisters},
+        {0x80030190u, kExact},          // lwz r0, the sound buffer to fill(r3)
+        {0x1C00000Cu, kExact},          // mulli r0, r0, 12
+        {0x7C630214u, kExact},          // add r3, r3, r0
+        {0x80030174u, kExact},          // lwz r0, its samples left(r3)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x40820000u, 0xFFFF8003u},     // bne not yet (forward)
+        {0x3BE00000u, kExact},          // li r31, 0
+    };
+    static_assert(sizeof(check) / sizeof(check[0]) == MoviePace::kWords + 1, "the words replaced, and the one after");
+    // The start of a movie. It clears a word nothing reads.
+    constexpr ShapeWord start[] = {
+        {0x38C02000u, kExact},          // li r6, the stack of the thread that decodes
+        {0x48000001u, kCallOnly},       // bl the start of that thread
+        {0x906D0000u, kKeepRegisters},  // stw r3, the thread(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, the word(r13)
+        {0x38000001u, kExact},          // li r0, 1
+        {0xB00D0000u, kKeepRegisters},  // sth r0, playing(r13)
+    };
+    MoviePace out;
+    const std::uint32_t at = find_one_shape(text, check, sizeof(check) / sizeof(check[0]));
+    const std::uint32_t clear = find_one_shape(text, start, sizeof(start) / sizeof(start[0]));
+    if (at == 0 || clear == 0) return out;
+    std::uint32_t not_yet = 0, store = 0;
+    unsigned uses = 0;
+    for (const CodeRange& r : text) {
+        if (at >= r.address && at - r.address < r.size) read_u32(r, at - r.address + 36, not_yet);
+        if (clear >= r.address && clear - r.address < r.size) read_u32(r, clear - r.address + 16, store);
+    }
+    const std::uint32_t offset = store & 0xFFFFu;
+    for (const CodeRange& r : text) {
+        std::uint32_t word = 0;
+        for (std::uint32_t i = 0; read_u32(r, i, word); i += 4) uses += (word & 0x001FFFFFu) == (0x000D0000u | offset);
+    }
+    if (uses != 1) return out;
+    // All 121 movies of Mario Party 8 have 24.976 pictures a second: 5 in 12
+    // retraces of a 60 Hz picture. The word counts down from picture to
+    // picture, and the first comes at once.
+    const std::uint32_t words[MoviePace::kWords] = {
+        0x808D0000u | offset,                      // lwz r4, the word(r13)
+        0x3484FFFBu,                               // addic. r4, r4, -5
+        0x40800008u,                               // bge store
+        0x3884000Cu,                               // addi r4, r4, 12
+        0x908D0000u | offset,                      // store: stw r4, the word(r13)
+        0x40800000u | ((not_yet & 0x7FFCu) + 16),  // bge not yet
+        0x60000000u, 0x60000000u, 0x60000000u, 0x60000000u,
+    };
+    std::copy(words, words + MoviePace::kWords, out.words);
+    out.address = at;
+    return out;
+}
+
 std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kReturn = 0x4E800020u;        // blr
     constexpr std::uint32_t kChannelOffset = 0x5460103Au; // slwi r0, r3, 2
@@ -962,13 +1084,17 @@ std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t io
 
 namespace {
 
+bool ends_in(const std::string& name, const char* suffix) {
+    const std::size_t length = std::strlen(suffix);
+    return name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0;
+}
+
+bool is_wiinet_movie_file(const std::string& name) {
+    return ends_in(name, ".mo") || ends_in(name, ".thp") || ends_in(name, ".bik");
+}
+
 bool is_wiinet_stream_file(const std::string& name) {
-    static const char* const kSuffixes[] = {".brstm", ".mo", ".thp", ".bik"};
-    for (const char* suffix : kSuffixes) {
-        const std::size_t length = std::strlen(suffix);
-        if (name.size() > length && strcasecmp(name.c_str() + name.size() - length, suffix) == 0) return true;
-    }
-    return false;
+    return ends_in(name, ".brstm") || is_wiinet_movie_file(name);
 }
 
 std::uint64_t span_end(const WiinetStreamSpan& span) { return span.start_word * std::uint64_t{4} + span.bytes; }
@@ -986,7 +1112,7 @@ bool join_spans(WiinetStreamSpan& span, const WiinetStreamSpan& next) {
 }  // namespace
 
 std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
-                                                 const std::vector<WiinetPackFile>& pack_files) {
+                                                 const std::vector<WiinetPackFile>& pack_files, bool movies) {
     std::vector<WiinetStreamSpan> spans;
     full = !try_reserve(spans, limit);
     if (full) return spans;
@@ -1001,6 +1127,7 @@ std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t li
                                            });
         const bool patched = pack != pack_files.end() && pack->start_word == span.start_word;
         if (!(patched ? pack->stream : is_wiinet_stream_file(file.name))) continue;
+        if (!movies && is_wiinet_movie_file(file.name)) continue;
         span.bytes = (file.size + 31u) & ~31u;
         auto after = std::upper_bound(spans.begin(), spans.end(), span,
                                       [](const WiinetStreamSpan& a, const WiinetStreamSpan& b) {

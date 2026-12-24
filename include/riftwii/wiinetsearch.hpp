@@ -124,6 +124,30 @@ std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t io
 // instruction, 0 when it isn't found once.
 std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text);
 
+// Mario Party 8's wait before it reads its first controller: 120 retraces
+// from the start, whatever it has loaded by then. The address of the
+// instruction with the 120, 0 when it isn't found once. The function then
+// sets the retrace callback that reads the controllers, whose address the
+// two instructions kRetraceWorkAddress bytes further make.
+constexpr std::uint32_t kRetraceWorkAddress = 32;
+
+// The SDK's DVDGetCommandBlockStatus: whether a read is done. The same game
+// waits for its files in loops that ask it. Found as what those loops call,
+// just after it has saved its return address; 0 when there is none or they
+// differ.
+std::uint32_t find_read_status(const std::vector<CodeRange>& text);
+
+// Where the same game's movie player asks, at every retrace, whether the sound
+// has used up a buffer, and only then shows the next picture. `address` is 0
+// when it isn't found once.
+struct MoviePace {
+    static constexpr std::size_t kWords = 10;
+    std::uint32_t address = 0;
+    std::uint32_t words[kWords] = {};  // what to put there instead
+};
+MoviePace find_movie_pace(const std::vector<CodeRange>& text);
+std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
+
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
 // controller's own calibration, how many counts of its raw samples are one g.
 // Told by its shape: it stores three halves twice, for the Wii Remote and
@@ -134,7 +158,8 @@ std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text);
 // span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
 // `full` says whether a file was left out.
 // Pack files are sorted by final disc address, so shifts follow their source's contents.
+// Without `movies`, only the music.
 std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
-                                                 const std::vector<WiinetPackFile>& pack_files = {});
+                                                 const std::vector<WiinetPackFile>& pack_files = {}, bool movies = true);
 
 }  // namespace riftwii

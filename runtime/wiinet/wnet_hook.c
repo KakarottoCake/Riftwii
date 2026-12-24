@@ -67,6 +67,7 @@ uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t na
 uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_leave(struct rt_wnet_context* context);
+void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c);
 static void wnet_wait_early_reads(struct rt_wnet_context* c, struct rt_wnet_state* st);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
 
@@ -101,7 +102,7 @@ static uint32_t wnet_msr(void) {
 
 /* Whether this call is inside an interrupt handler or its callback
  * (wnet_interrupt_context; runtime/rtleave.h has the context side). */
-static int wnet_in_interrupt_context(void) {
+static __attribute__((noinline)) int wnet_in_interrupt_context(void) {
     const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     return wnet_interrupt_context(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr());
 }
@@ -925,16 +926,23 @@ static int wnet_on_game_thread(const struct rt_wnet_state* st) {
  * without an update or a look at the clock (find_force_load_loop): each time
  * round, what it has begun is finished first. Left to wnet_release_stale_di,
  * every piece took two seconds, and after ten the game's own watchdog
- * started it again. */
-void wnet_on_force_load(struct rt_wnet_context* c) {
+ * started it again. Mario Party 8's look at whether a read is done
+ * (find_read_status) too: it waits for files in loops that ask, and no update
+ * may fall in its work, which takes each console its own time. Its other
+ * threads and its interrupts ask too, for nothing in step. Returns r3 for
+ * the game. */
+uint32_t wnet_on_force_load(struct rt_wnet_context* c, uint32_t r3) {
     struct rt_wnet_state* st = wnet_st(c);
-    if ((c->flags & RT_WNET_FLAG_DI_HOLD) == 0u) return;
+    if ((c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || wnet_in_interrupt_context()) return r3;
+    /* The game thread is only known from the first update on. */
+    if (st->main_thread != 0u && *(const volatile uint32_t*)(uintptr_t)0x800000E4u != st->main_thread) return r3;
     /* Before the first update there is no network to keep up meanwhile. */
     st->wnet_thread = st->main_thread;
     st->in_wnet = st->gate_started;
     wnet_wait_states(c, st, (1u << 1) | (1u << WNET_DI_EARLY) | (1u << WNET_DI_COMMAND), 0u);
     st->in_wnet = 0u;
     wnet_release_di_reads(st, 0xFFFFFFFFu);
+    return r3;
 }
 
 /* In a long load of game_loads_in_small_reads, the reads the game has begun
@@ -964,7 +972,10 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
     const uint32_t start = wnet_tb();
     uint32_t last_tx = start;
     uint32_t took = 0u;
-    if (st->poll_ioctlv == 0u) return; /* the wait could not let them run */
+    /* The wait could not let them run. Mario Party 8 reads the controllers,
+     * and so updates, in the retrace interrupt: no thread runs until that
+     * returns, and to sleep there, with no thread running, was a crash. */
+    if (st->poll_ioctlv == 0u || wnet_in_interrupt_context()) return;
     while (!st->stopped && wnet_threads_have_work(st, 0)) {
         const uint32_t now = wnet_tb();
         if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
@@ -977,7 +988,7 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
         }
         /* A short job ends within a few polls. For a longer one the poll
          * itself would take most of the time: sleep to the next retrace. */
-        if ((uint32_t)(now - start) > WNET_TICKS_PER_SEC / 500u && c->retrace_queue != 0u && c->os_sleep_thread != 0u) {
+        if ((uint32_t)(now - start) >= (1u << 17) && c->os_sleep_thread != 0u) { /* 2.2 ms */
             ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
             ++st->stats.settle_refreshes;
         }
@@ -1200,7 +1211,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     st->stats.own_time += (wnet_tb() - idle_tb) / 16u;
 }
 
-static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
+static __attribute__((noinline)) uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
     if (c->retrace_count_ptr != 0u && wnet_in_ram(c->retrace_count_ptr)) {
         return *(const volatile uint32_t*)(uintptr_t)c->retrace_count_ptr;
     }
@@ -1208,11 +1219,12 @@ static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
 }
 
 /* Wait until the next retrace after the last update (or a frame's time when
- * the game has no retrace counter). */
+ * the game has no retrace counter). Not with interrupts off: the retrace count
+ * would never move. */
 
 static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
-    if (c->retrace_count_ptr != 0u && c->retrace_queue != 0u && c->os_sleep_thread != 0u &&
-        !wnet_in_interrupt_context()) {
+    if ((wnet_msr() & RT_WNET_MSR_EE) == 0u) return;
+    if (c->os_sleep_thread != 0u) {
         /* Sleep on the queue the retrace interrupt wakes, as the game's
          * own VIWaitForRetrace does (interrupts off around the check, so
          * the wakeup can't fall between it and the sleep). A busy wait at
@@ -1225,13 +1237,34 @@ static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_w
             ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
         }
         wnet_irq_restore(msr);
-    } else if (c->retrace_count_ptr != 0u) {
-        while (!st->stopped && wnet_read_vi_retrace(c) == st->gate_vi) {
-        }
     } else {
         while ((uint32_t)(wnet_tb() - st->last_gate_tb) < c->ticks_per_frame / 2u) {
         }
     }
+}
+
+/* Mario Party 8's own work in the retrace interrupt, the
+ * controllers with it. It comes at another point of the game's work on every
+ * console (a load, a full frame). The consoles are only alike when that work
+ * is done (wnet_at_rest). A retrace before that never happened: no work for
+ * it, and the count goes back, so VIWaitForRetrace waits on. Nine seconds of
+ * it is a game that never rests, or netplay ended. */
+void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
+    struct rt_wnet_state* st = (struct rt_wnet_state*)(uintptr_t)c->state;
+    const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
+    /* The queue the game thread sleeps on; before the first update it isn't
+     * known, and the first in the retrace queue will do. */
+    const uint32_t waiting = st->main_thread != 0u
+                                 ? *(const volatile uint32_t*)(uintptr_t)(st->main_thread + 0x2DCu) == c->retrace_queue
+                                 : *(const volatile uint32_t*)(uintptr_t)c->retrace_queue;
+    /* Not in the middle of an update either, made by a read of the clock. */
+    if (!st->in_wnet &&
+        (wnet_at_rest(st->di_slots, os[0xE4u / 4u], waiting, &st->retrace_waits) ||
+         (int32_t)(wnet_tb() - st->last_gate_tb) >= (1 << 29))) { /* 8.8 seconds */
+        ((void (*)(uint32_t))(uintptr_t)st->retrace_work)(count);
+        return;
+    }
+    --*(volatile uint32_t*)(uintptr_t)c->retrace_count_ptr;
 }
 
 int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count, int32_t* err,
@@ -1275,7 +1308,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
                 /* The retrace only moves in an interrupt, so a main loop
                  * that keeps interrupts off (Mario Party 8) counts the
                  * sweep without waiting, as before. */
-                if (wnet_msr() & RT_WNET_MSR_EE) wnet_wait_retrace(c, st);
+                wnet_wait_retrace(c, st);
                 vi_changed = 1;
             }
             if (vi_changed) {
@@ -1289,7 +1322,10 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
 
         if (advance) {
             st->sweep_caller = chan == 0 ? caller_lr : 0u;
-            st->main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+            /* In the retrace interrupt it's the one that waits for that; later
+             * a movie's decoder may be the first in that queue. */
+            if (st->wnet_thread != 0u) st->main_thread = st->wnet_thread;
+            else if (st->main_thread == 0u) st->main_thread = *(const volatile uint32_t*)(uintptr_t)c->retrace_queue;
             wnet_advance_frame(c, st);
             st->clock_reads = 0u;
             st->gate_vi = wnet_read_vi_retrace(c);
@@ -1330,13 +1366,7 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
     /* WPAD's interrupt handlers configure the physical remote, not the
      * network seat that the game sees on this channel. A main loop that keeps
      * interrupts off still runs in its own context, not an interrupt's. */
-    if (!st->gate_started) {
-        if (wnet_in_interrupt_context()) return wnet_replay_probe(chan, type);
-        return wnet_probe_seat(&st->cur_slot, c->total_players, chan, type);
-    }
-    if ((wnet_msr() & 0x8000u) == 0u && wnet_in_interrupt_context()) {
-        return wnet_replay_probe(chan, type);
-    }
+    if (wnet_in_interrupt_context()) return wnet_replay_probe(chan, type);
     return wnet_probe_seat(&st->cur_slot, c->total_players, chan, type);
 }
 
@@ -1608,7 +1638,7 @@ static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
  * keeps them off), so it's an update without the wait, as a repeat
  * controller sweep is there. */
 static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st) {
-    if (wnet_msr() & RT_WNET_MSR_EE) wnet_wait_retrace(c, st);
+    wnet_wait_retrace(c, st);
     st->wnet_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->in_wnet = 1u;
     ++st->cur_frame;

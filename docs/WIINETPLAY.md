@@ -240,6 +240,8 @@ upper half of the watched word; the lower half was zero in Dolphin.
   - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
   - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
 
+- **Controllers read in the retrace interrupt** (`find_controller_start_wait`, `wnet_on_retrace_work`): Mario Party 8 reads them, and counts its own time, in its retrace callback. That comes at another point of the game's work on every console. So a retrace only counts once that work is done (`wnet_at_rest`): no thread runs and one waits for the retrace (not for the graphics chip: `GXDrawDone` sleeps too), or all threads have slept for three retraces with a held disc read out. The files the game waits for in loops come back when it asks whether they are there (`find_read_status`), without an update, as in Donkey Kong Country Returns. Any other retrace is left out whole (the callback isn't called and the SDK's count goes back). The game's wait of 120 retraces before its first read is cut to none, as it loads files meanwhile, and nothing sleeps in an interrupt (that was a crash at the wrist strap screen). After nine seconds without rest every retrace counts again.
+
 ### 4. Wire format and bandwidth optimization
 
 Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
