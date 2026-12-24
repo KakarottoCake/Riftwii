@@ -514,8 +514,12 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
          * and some then stop calling KPADRead until it becomes ready; that
          * would freeze this console's gate before the remote ever is. Agree
          * the same connected rest pose the startup frames already use and
-         * let the real status take over once the remote is ready. */
-        if (out[phys].wpad_err == -2) {
+         * let the real status take over once the remote is ready. A game
+         * that reads only connected Remotes (connected_sweep) stops for good
+         * when all are gone, as they are for a moment after a launch from the
+         * menu, and no update could bring them back: there the pose stands
+         * for a missing one too, and its player stands still until it's back. */
+        if (out[phys].wpad_err == -2 || (out[phys].wpad_err != 0 && st->connected_sweep)) {
             uint32_t j;
             for (j = 0u; j < sizeof(out[phys]); ++j) ((uint8_t*)&out[phys])[j] = 0u;
             out[phys].dev_type = WNET_DEV_CORE;
