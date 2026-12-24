@@ -486,6 +486,8 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             error = "cannot open " + xml;
             return false;
         }
+        error = network_pack_refusal(pack, text);
+        if (!error.empty()) return false;
         net_pack_add(netplay_packs, pack, net_pack_hash(text));
         Package package;
         if (!parse_package(text, package, error, PackFolderOf(xml))) {

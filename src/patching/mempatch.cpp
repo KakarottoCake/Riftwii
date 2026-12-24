@@ -291,6 +291,48 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
 
 }  // namespace
 
+const MemoryRegion* overlapped_region(const std::vector<MemoryRegion>& regions, std::uint32_t start, std::uint32_t length) {
+    const std::uint64_t end = std::uint64_t{start} + length;
+    for (const MemoryRegion& r : regions) {
+        if (start < std::uint64_t{r.address} + r.length && end > r.address) return &r;
+    }
+    return nullptr;
+}
+
+bool HeldWrites::read(std::uint32_t address, std::uint8_t* out, std::size_t length) {
+    if (!memory_.read(address, out, length)) return false;
+    const std::uint64_t end = std::uint64_t{address} + length;
+    for (const Waiting& w : waiting_) {
+        const std::uint64_t from = std::max(w.address, address);
+        const std::uint64_t to = std::min(std::uint64_t{w.address} + w.bytes.size(), end);
+        if (from < to) std::memcpy(out + (from - address), w.bytes.data() + (from - w.address), static_cast<std::size_t>(to - from));
+    }
+    return true;
+}
+
+bool HeldWrites::write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) {
+    const std::uint32_t size = static_cast<std::uint32_t>(length);
+    if (overlapped_region(held_, address, size) == nullptr) return memory_.write(address, bytes, length);
+    const std::vector<MemoryRegion> now = subtract_memory_regions({{address, size}}, held_);
+    for (const MemoryRegion& part : now) {
+        if (!memory_.write(part.address, bytes + (part.address - address), part.length)) return false;
+    }
+    for (const MemoryRegion& part : subtract_memory_regions({{address, size}}, now)) {
+        Waiting w{part.address, {}};
+        if (!try_resize(w.bytes, part.length)) return false;
+        std::memcpy(w.bytes.data(), bytes + (part.address - address), part.length);
+        waiting_.push_back(std::move(w));
+    }
+    return true;
+}
+
+bool HeldWrites::release() const {
+    for (const Waiting& w : waiting_) {
+        if (!memory_.write(w.address, w.bytes.data(), w.bytes.size())) return false;
+    }
+    return true;
+}
+
 std::uint32_t memory_patch_target(const MemoryPatch& p) {
     std::uint32_t address = static_cast<std::uint32_t>(p.offset);
     if ((address & 0xE0000000u) == 0xC0000000u) address -= 0x40000000u;

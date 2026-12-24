@@ -25,6 +25,8 @@ bool gc_exec_packs_text(const std::string& game, const std::string& path, const 
     for (const PackageChoices& pack : packages) {
         if (!one_line(pack.xml_sd_path)) return false;
         text += "xml=" + pack.xml_sd_path + "\n";
+        if (!one_line(pack.accepted_hash)) return false;
+        if (!pack.accepted_hash.empty()) text += "accepted=" + pack.accepted_hash + "\n";
         for (const auto& choice : pack.choices) {
             if (!one_line(choice.first) || !one_line(choice.second)) return false;
             text += "choice=" + choice.first + "\t" + choice.second + "\n";
@@ -57,6 +59,9 @@ bool gc_exec_packs_parse(const std::string& text, const std::string& game, const
         } else if (take(line, "xml=", value)) {
             whole = !value.empty() && packages.size() < kMaxGcExecPacks;
             if (whole) packages.push_back(PackageChoices{value, {}});
+        } else if (take(line, "accepted=", value)) {
+            whole = !packages.empty();
+            if (whole) packages.back().accepted_hash = value;
         } else if (take(line, "choice=", value)) {
             const std::size_t tab = value.find('\t');
             whole = !packages.empty() && tab != std::string::npos && ++choice_count <= kMaxGcExecChoices;

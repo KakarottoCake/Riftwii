@@ -88,6 +88,7 @@
 #include "riftwii/netsavekeep.hpp"
 #include "rtwnet.h"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/hardwareaccess.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/playhistory.hpp"
@@ -1005,13 +1006,58 @@ bool in_ram(std::uint32_t start, std::uint32_t length) {
     return (start >= kMem1Start && end <= kMem1End) || (start >= kMem2Start && end <= kMem2End);
 }
 
-// This loader's code, data, stack and heap all sit between the link
-// address and the top of arena 1; a game whose DOL reaches up there would
-// overwrite us while the apploader is still running.
-bool overlaps_loader(std::uint32_t start, std::uint32_t length) {
-    const std::uint64_t end = std::uint64_t(start) + length;
-    const std::uint32_t loader_end = reinterpret_cast<std::uint32_t>(SYS_GetArena1Hi());
-    return start < loader_end && end > kLoaderStart;
+// The memory a launch still needs while it runs: this loader's code, data,
+// stack and first heap piece, between the link address and the top of arena
+// 1, and in MEM2 the heap's other pieces, the restart snapshot, the start-up
+// stash's copy and the running plugin (memlimits.hpp).
+std::vector<MemoryRegion> loader_memory() {
+    std::vector<MemoryRegion> out;
+    out.push_back(MemoryRegion{kLoaderStart, reinterpret_cast<std::uint32_t>(SYS_GetArena1Hi()) - kLoaderStart});
+    out.push_back(MemoryRegion{mem::kRestartArea, mem::kRestartBytes});
+    // A restart after a failed launch reads the menu's font from the stash.
+    out.push_back(MemoryRegion{mem::kStashArea, stash::ReservedEnd() - mem::kStashArea});
+    for (const auto& piece : mem::HeapPieces()) {
+        if (piece.second > piece.first) out.push_back(MemoryRegion{piece.first, piece.second - piece.first});
+    }
+    if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
+        out.push_back(MemoryRegion{plugin_lo, plugin_hi - plugin_lo});
+    }
+    return out;
+}
+
+// A game whose program reaches into that would overwrite us while its
+// apploader is still running. `where`, when given, gets the part it reaches.
+bool overlaps_loader(std::uint32_t start, std::uint32_t length, MemoryRegion* where = nullptr) {
+    const std::vector<MemoryRegion> ours = loader_memory();
+    const MemoryRegion* hit = overlapped_region(ours, start, length);
+    if (hit != nullptr && where != nullptr) *where = *hit;
+    return hit != nullptr;
+}
+
+// The console's own memory for the packs' <memory> patches.
+struct WiiMemory final : MemoryAccess {
+    bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override {
+        std::memcpy(out, reinterpret_cast<const void*>(address), length);
+        return true;
+    }
+    bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override {
+        std::memcpy(reinterpret_cast<void*>(address), bytes, length);
+        const std::uint32_t start = address & ~31u;
+        const std::uint32_t end = (address + static_cast<std::uint32_t>(length) + 31) & ~31u;
+        DCFlushRange(reinterpret_cast<void*>(start), end - start);
+        ICInvalidateRange(reinterpret_cast<void*>(start), end - start);
+        return true;
+    }
+};
+
+// Where those patches wait until libogc has shut down: the exception vectors
+// this loader runs on (0x80001000 up are ones its CPU never takes), and the
+// MEM2 the menu took for its pictures and buffers.
+std::vector<MemoryRegion> patches_wait_in() {
+    constexpr std::uint32_t kVectorsStart = 0x80000100, kVectorsEnd = 0x80001000;
+    const std::uint32_t menu_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo());
+    return {MemoryRegion{kVectorsStart, kVectorsEnd - kVectorsStart},
+            MemoryRegion{mem::kMem2Floor, menu_end > mem::kMem2Floor ? menu_end - mem::kMem2Floor : 0}};
 }
 
 bool make_directories(const std::string& sd_path) {
@@ -3382,10 +3428,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         const std::uint32_t len = static_cast<std::uint32_t>(length);
         const std::uint32_t woff = static_cast<std::uint32_t>(word_offset);
-        if (overlaps_loader(dest, len)) {
+        if (MemoryRegion ours; overlaps_loader(dest, len, &ours)) {
             char where[96];
             std::snprintf(where, sizeof(where), "0x%08x-0x%08x overlaps the loader at 0x%08x-0x%08x", dest,
-                          dest + len, kLoaderStart, reinterpret_cast<std::uint32_t>(SYS_GetArena1Hi()));
+                          dest + len, ours.address, ours.address + ours.length);
             error = std::string("the game's DOL section ") + where + "; relocating the loader is not implemented";
             return false;
         }
@@ -3478,6 +3524,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         if (start_dol.bss_size != 0 && !in_ram(start_dol.bss_address, start_dol.bss_size)) {
             error = "the start file's BSS is not in RAM";
+            return false;
+        }
+        // Over the loader's part of MEM1 it is zeroed at the end (below).
+        if (start_dol.bss_size != 0 && start_dol.bss_address >= kMem2Start &&
+            overlaps_loader(start_dol.bss_address, start_dol.bss_size)) {
+            error = "the start file's BSS is in memory RiftWii still uses while it starts a game";
             return false;
         }
         // Its BSS first (data sections inside it keep their bytes); the
@@ -4258,6 +4310,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     // Never left open for the game (it may keep this IOS).
     CloseAllNandPermissions("Launch");
+    // Decided and said here, while boot.log is open; done at the very end.
+    const GameHardwareAccess hardware_access =
+        game_hardware_access(read32(kHardwareAccessRegister), options.ctgpr != nullptr);
+    logf("Hardware access: %s\n", hardware_access == GameHardwareAccess::Kept        ? "kept for the game: CTGP-R uses it"
+                                  : hardware_access == GameHardwareAccess::TurnedOff ? "turned off as the game starts"
+                                                                                     : "already off for the game");
     logf("Handing over\n");
 
     // Low-memory globals the SDK expects from the System Menu (wiibrew
@@ -4386,21 +4444,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // land anywhere in MEM1 except this loader, the runtime's code and its
     // hook stub, and in MEM2 outside the runtime's data and its staging
     // area (the staged bytes are copied down after these patches).
+    // Those into memory this loader still runs on are written after libogc's
+    // shutdown.
+    WiiMemory wii_memory;
+    HeldWrites patch_memory(wii_memory, patches_wait_in());
     if (!options.memory_patches.empty()) {
-        struct WiiMemory final : MemoryAccess {
-            bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override {
-                std::memcpy(out, reinterpret_cast<const void*>(address), length);
-                return true;
-            }
-            bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override {
-                std::memcpy(reinterpret_cast<void*>(address), bytes, length);
-                const std::uint32_t start = address & ~31u;
-                const std::uint32_t end = (address + static_cast<std::uint32_t>(length) + 31) & ~31u;
-                DCFlushRange(reinterpret_cast<void*>(start), end - start);
-                ICInvalidateRange(reinterpret_cast<void*>(start), end - start);
-                return true;
-            }
-        } wii_memory;
         const std::uint32_t loader_end = reinterpret_cast<std::uint32_t>(SYS_GetArena1Hi());
         std::vector<MemoryRegion> writable;
         writable.push_back(MemoryRegion{kMem1Start, kLoaderStart - kMem1Start});
@@ -4426,18 +4474,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         if (return_stub != 0) exclusions.push_back(MemoryRegion{return_stub, 32});
         // The loader keeps running after the patches (and restores its
-        // restart snapshot when the launch fails): its heap's pieces and the
-        // snapshot are not the game's to patch, wherever in MEM2 they are.
-        exclusions.push_back(MemoryRegion{mem::kRestartArea, mem::kRestartBytes});
-        // The start-up stash's copy: a restart after a failed launch reads the menu's font from it.
-        exclusions.push_back(MemoryRegion{mem::kStashArea, stash::ReservedEnd() - mem::kStashArea});
-        for (const auto& piece : mem::HeapPieces()) {
-            if (piece.second > piece.first) exclusions.push_back(MemoryRegion{piece.first, piece.second - piece.first});
-        }
-        // Keep pack memory patches out of an active launch plugin (wiinet).
-        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
-            exclusions.push_back(MemoryRegion{plugin_lo, plugin_hi - plugin_lo});
-        }
+        // restart snapshot when the launch fails): its memory is not the
+        // game's to patch, wherever in MEM2 it is.
+        for (const MemoryRegion& ours : loader_memory()) exclusions.push_back(ours);
         if (vsd.active) {
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
@@ -4455,8 +4494,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         writable = subtract_memory_regions(writable, exclusions);
         std::vector<std::string> notes;
-        if (!apply_memory_patches(options.memory_patches, loaded, writable, wii_memory, notes, error)) return false;
+        if (!apply_memory_patches(options.memory_patches, loaded, writable, patch_memory, notes, error)) return false;
         for (const std::string& n : notes) logf("  %s\n", n.c_str());
+        if (patch_memory.waiting() != 0) {
+            logf("  %u of these writes wait until RiftWii has shut down: it still uses that memory\n",
+                 static_cast<unsigned>(patch_memory.waiting()));
+        }
     }
     // USB Loader GX's fixes for particular games (riftwii/gxpatches.hpp),
     // over the game as loaded and patched, before the menu's extras.
@@ -4772,6 +4815,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     starter_leftovers.game_takes_over();
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    // Frees nothing: from here to the game's start the heap is left alone.
+    // WiiMemory's writes are plain stores, which never fail.
+    patch_memory.release();
     if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
     store32(0x800000F4, bi2);
     if (options.install_resident && resident.data_bytes != 0 && resident.data_base != resident.stage_base) {
@@ -4785,6 +4831,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     place_vsd_hook(vsd);  // to the bottom of the MEM2 arena, as the runtime's data above
     dolboot_system_call_vector();  // what the system software leaves for a game (channel/common/dolboot.h)
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
+    // The last write to the hardware: from here on only memory is written, and
+    // the codes and the game run as a game from the System Menu does.
+    if (hardware_access == GameHardwareAccess::TurnedOff) write32(0xC0000000 | kHardwareAccessRegister, 0);
     if (codes_first && !debug_off("prerun")) {
         note_pad_before_codes(pad_keep);
         note_translator_before_codes(translator_keep);
@@ -6462,6 +6511,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         std::string why;
         if (savegame.enabled || resolve_sd_directory("sd:/", savegame.volume, why)) {
             savegame.file_device = true;
+            savegame.own_folders[0] = sd_folder_cluster("sd:/apps/riftwii");
+            savegame.own_folders[1] = sd_folder_cluster("sd:/riftwii");
         } else {
             logf("Riivolution's \"file\" device is off: %s\n", why.c_str());
             file_device_off = FileDeviceOffReason::CardRoot;

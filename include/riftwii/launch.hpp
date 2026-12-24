@@ -27,7 +27,23 @@ constexpr const char* kNetworkControlsCache = "sd:/riftwii/riifs-controls";
 struct PackageChoices {
     std::string xml_sd_path;
     std::vector<std::pair<std::string, std::string>> choices;
+    // A network pack's XML the player said yes to (LaunchPackage); empty for
+    // a pack on the card or a USB drive.
+    std::string accepted_hash = {};
 };
+
+// Whether the pack whose XML is at `path` was copied from a PC.
+bool is_network_pack(const std::string& path);
+// What names one version of a pack's XML: its text's SHA-256, lower-case hex.
+std::string pack_xml_hash(const std::string& xml);
+// Whether a pack can put code of its own in the game: a <memory> patch, or
+// the game's program replaced by name or by a folder's file.
+bool pack_can_carry_code(const Package& package);
+// Why the launch may not use this pack as `xml` reads now, "" when it may: a
+// network pack plays only with the XML the player said yes to.
+std::string network_pack_refusal(const PackageChoices& pack, const std::string& xml);
+// The XML of the pack `file` a game's choices file says yes to, "" for none.
+std::string accepted_pack_hash(const std::string& choices_text, const std::string& file);
 
 // One package as the frontend shows it.
 struct LaunchPackage {
@@ -43,6 +59,10 @@ struct LaunchPackage {
     // code file; `path` is its folder. No options, never compiled.
     std::string gct_path;
     bool code_build() const { return !gct_path.empty(); }
+    // A network pack only (empty for the others): its XML as read now, and
+    // the one the player said yes to by turning it on or at Start.
+    std::string xml_hash;
+    std::string accepted_hash;
 };
 
 // Visibility on the mods screen: only packs made for the selected game.
@@ -351,6 +371,13 @@ public:
     // An exclusive pack becoming active takes precedence over other packs
     // and cheats. Called after both pack switches and option changes.
     bool keep_only_package(std::size_t package);
+    // The player says yes to a network pack as it is now. Turning a pack on
+    // in the menu does it too; set_enabled alone doesn't, as launch files
+    // and scans use it. Nothing for a pack on the card or a USB drive.
+    void accept_network_pack(std::size_t package);
+    // The network packs that are on without a yes to their XML as it is now:
+    // never asked, or changed on the PC since.
+    std::vector<std::size_t> network_packs_to_confirm() const;
     // Moves an option to its next (direction > 0) or previous choice,
     // wrapping through "off". Returns false for a bad index.
     //
@@ -425,6 +452,9 @@ public:
     //   *riftwii*\tserver\t<off|wiimmfi|wiilink|altwfc|custom|riftwii|nossl>
     //   <file>\t<on|off>
     //   <file>\t<Section/Option>\t<choice name or empty>
+    //   <file>\t*accepted*\t<hash>       (a network pack's accepted_hash)
+    // A file without that last line asks the player once more; an older
+    // RiftWii passes over it as an option it doesn't know.
     // Restoring ignores files, options and choices it no longer finds, and
     // any save mode it does not know.  A saved enabled package with exactly
     // one option and one choice is normalized to that choice, including old

@@ -6746,3 +6746,15 @@ msgstr "たいてい「ポート転送」「ファイアウォール」「詳細
 
 msgid "I've forwarded it"
 msgstr "転送しました"
+
+msgid "This mod comes from a PC"
+msgstr "このMODはPCから来ています"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1}はネットワーク上のPCからコピーされます。そのPCを信頼できる場合だけ使ってください。"
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1}は、前に許可したあとPCで変更されました。そのPCを信頼できる場合だけ使ってください。"
+
+msgid "It can run its own code in the game."
+msgstr "ゲーム内で独自のコードを実行できます。"

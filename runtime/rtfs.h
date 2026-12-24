@@ -61,6 +61,8 @@ extern "C" {
  * POSIX flags) opens a file for read, write and seek. Served when the
  * loader turns it on (rtfs_enable_file_device), from the card's root
  * cluster, nested folders included.
+ * RiftWii's own folders (rtfs_context.own_folders) are read only here: an
+ * open for writing, a create or a delete inside one fails.
  */
 #define RTFS_RIIVO_FD ((int32_t)RTFS_FD_BASE)  /* the device itself: generation 0 names no file */
 #define RTFS_RIIVO_PATH_BYTES 256u
@@ -147,6 +149,11 @@ struct rtfs_file {
 
 struct rtfs_context {
     struct rtfat_volume volume;
+#define RTFS_OWN_FOLDERS 2u
+    /* First clusters of the folders only RiftWii changes: /apps/riftwii (the
+     * program and its plugins) and /riftwii (its settings, each game's
+     * choices, what it downloads). The loader finds them; 0 = not there. */
+    uint32_t own_folders[RTFS_OWN_FOLDERS];
     int32_t fs_fd;              /* the game's /dev/fs fd; negative = not known yet, and any
                                  * real fd may then carry an ISFS request (the path in its
                                  * buffers is what identifies it) */
@@ -180,10 +187,10 @@ struct rtfs_context {
 #define RTFS_ACTION_R_OPEN_CREATE 15u   /* the open's file was missing and O_CREAT asked for it */
 #define RTFS_ACTION_R_CREATEFILE 16u
 #define RTFS_ACTION_R_CREATEDIR 17u
-#define RTFS_ACTION_R_OPENDIR 18u
+#define RTFS_ACTION_R_DELETE 18u        /* 16 to 18: requests that change the card (riivo_read_only) */
 #define RTFS_ACTION_R_NEXTDIR 19u
 #define RTFS_ACTION_R_STAT 20u
-#define RTFS_ACTION_R_DELETE 21u
+#define RTFS_ACTION_R_OPENDIR 21u
 #define RTFS_ACTION_R_DELETE_CHECK 22u  /* the name looked up first: an open file is not deleted */
 /* An open file is neither deleted nor replaced by a rename: the name is
  * looked up first. (A renamed open file's descriptors follow its entry.) */
@@ -217,7 +224,7 @@ struct rtfs_request {
     uint32_t path_at;
     uint32_t walk_dir;
     uint32_t final_action;
-    uint32_t flags;              /* the open's flags */
+    uint32_t flags;              /* the open's flags; 0 in any other request (rtfs_begin clears them all) */
     struct rtfat_op fat;
 };
 

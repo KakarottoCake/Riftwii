@@ -6746,3 +6746,15 @@ msgstr "보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다.
 
 msgid "I've forwarded it"
 msgstr "포워딩했습니다"
+
+msgid "This mod comes from a PC"
+msgstr "이 모드는 PC에서 왔습니다"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1}은(는) 네트워크의 PC에서 복사됩니다. 그 PC를 신뢰할 때만 사용하세요."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. 그 PC를 신뢰할 때만 사용하세요."
+
+msgid "It can run its own code in the game."
+msgstr "게임에서 자체 코드를 실행할 수 있습니다."

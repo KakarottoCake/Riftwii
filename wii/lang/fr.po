@@ -6746,3 +6746,15 @@ msgstr "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez
 
 msgid "I've forwarded it"
 msgstr "C'est fait"
+
+msgid "This mod comes from a PC"
+msgstr "Ce mod vient d'un PC"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} est copié depuis un PC de votre réseau. N'y jouez que si vous faites confiance à ce PC."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. N'y jouez que si vous faites confiance à ce PC."
+
+msgid "It can run its own code in the game."
+msgstr "Il peut exécuter son propre code dans le jeu."

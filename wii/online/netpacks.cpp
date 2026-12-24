@@ -595,7 +595,14 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         if (root.empty() && layout_found) continue;
         Package package;
         std::string why;
-        bool read = parse_package(read_text(selection.xml_sd_path), package, why, PackFolderOf(selection.xml_sd_path));
+        const std::string text = read_text(selection.xml_sd_path);
+        // Before anything is copied for it. (One that can't be read is
+        // reported as that, below.)
+        if (!text.empty()) {
+            error = network_pack_refusal(selection, text);
+            if (!error.empty()) return false;
+        }
+        bool read = parse_package(text, package, why, PackFolderOf(selection.xml_sd_path));
         for (const auto& c : selection.choices) {
             if (read && !select_choice(package, c.first, c.second, why)) read = false;
         }

@@ -14234,6 +14234,24 @@ FR.update({
     "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez l'UPnP, qui laisse les jeux ouvrir le port eux-mêmes.",
     "I've forwarded it": "C'est fait",
 })
+T.update({
+    "This mod comes from a PC": ("Este mod viene de un PC", "このMODはPCから来ています", "Este mod vem de um PC", "Questa mod viene da un PC"),
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": ("{1} se copia de un PC de tu red. Juega con él solo si confías en ese PC.", "{1}はネットワーク上のPCからコピーされます。そのPCを信頼できる場合だけ使ってください。", "{1} é copiado de um PC da sua rede. Jogue com ele só se confiar nesse PC.", "{1} viene copiata da un PC della tua rete. Giocaci solo se ti fidi di quel PC."),
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": ("{1} ha cambiado en el PC desde la última vez que lo permitiste. Juega con él solo si confías en ese PC.", "{1}は、前に許可したあとPCで変更されました。そのPCを信頼できる場合だけ使ってください。", "{1} mudou no PC desde a última vez que você o permitiu. Jogue com ele só se confiar nesse PC.", "{1} è cambiata sul PC da quando l'hai consentita l'ultima volta. Giocaci solo se ti fidi di quel PC."),
+    "It can run its own code in the game.": ("Puede ejecutar su propio código en el juego.", "ゲーム内で独自のコードを実行できます。", "Ele pode executar o próprio código no jogo.", "Può eseguire il proprio codice nel gioco."),
+})
+KO.update({
+    "This mod comes from a PC": "이 모드는 PC에서 왔습니다",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": "{1}은(는) 네트워크의 PC에서 복사됩니다. 그 PC를 신뢰할 때만 사용하세요.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. 그 PC를 신뢰할 때만 사용하세요.",
+    "It can run its own code in the game.": "게임에서 자체 코드를 실행할 수 있습니다.",
+})
+FR.update({
+    "This mod comes from a PC": "Ce mod vient d'un PC",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": "{1} est copié depuis un PC de votre réseau. N'y jouez que si vous faites confiance à ce PC.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. N'y jouez que si vous faites confiance à ce PC.",
+    "It can run its own code in the game.": "Il peut exécuter son propre code dans le jeu.",
+})
 
 
 if __name__ == "__main__":
