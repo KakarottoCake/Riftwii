@@ -623,7 +623,8 @@ bool NetSaveGuestRun::status_due(std::uint32_t now) {
 }
 
 NetSaveGuestRun::State NetSaveGuestRun::check(std::uint32_t now, std::string& why) {
-    if (clock_.seconds(now, tps_) >= kNetSaveLimitSeconds + 60u && !receiver_.done() && !moved_on_) {
+    const bool may_go_on = receiver_.complete() && (receiver_.done() || moved_on_);
+    if (clock_.seconds(now, tps_) >= kNetSaveLimitSeconds + 60u && !may_go_on) {
         why = "sending the host's save took too long.";
         return State::Failed;
     }

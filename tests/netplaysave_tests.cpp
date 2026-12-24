@@ -827,8 +827,8 @@ void test_transfer_ends_whatever_arrives() {
         }
         assert(halves == 2 * kNetSaveLimitSeconds);
     }
-    // A host that offers another save every second, and one that never says
-    // that everybody has it.
+    // A host that offers another save every second (and says at once that it
+    // is done with it), and one that never says that everybody has it.
     const std::vector<std::uint8_t> bundle = big_save(3000, 7);
     for (const bool complete : {false, true}) {
         NetSaveGuestRun run(0, kSec);
@@ -841,7 +841,12 @@ void test_transfer_ends_whatever_arrives() {
         while (run.check(t, why) == NetSaveGuestRun::State::Waiting) {
             t += kSec;
             offer.print = complete ? net_save_print(bundle) : t;
+            offer.kind = NetSaveMsg::Offer;
             run.take(wire(offer, buffer), t, why);
+            if (!complete) {
+                offer.kind = NetSaveMsg::Done;
+                run.take(wire(offer, buffer), t, why);
+            }
             if (complete && t == kSec) {
                 for (std::uint32_t at = 0; at < offer.size; at += kNetSaveChunkBytes)
                     run.take(wire(net_save_chunk(bundle, offer.print, at), buffer), t, why);
