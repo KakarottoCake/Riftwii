@@ -1539,6 +1539,53 @@ void test_extension_change() {
     assert(slot && slot->seats[0].cl_hold == 0 && slot->seats[0].rstick_y == 0);
 }
 
+// An update names only devices and errors WPAD can report, as the game's own
+// code gets them.
+void test_known_devices() {
+    // decode_seat_delta reads both sticks and the triggers in one go.
+    static_assert(offsetof(wnet_seat_input, dev_type) - offsetof(wnet_seat_input, stick_x) == 6);
+    const auto arrives = [](uint8_t device, int8_t error) {
+        wnet_seat_map host_map{}, guest_map{};
+        assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+        assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+        wnet_sync host{}, guest{};
+        wnet_sync_init(&host, &host_map, 1, 1, 0);
+        wnet_sync_init(&guest, &guest_map, 1, 1, 0);
+        wnet_seat_input seats[WNET_MAX_SEATS]{};
+        seats[0].dev_type = device;
+        seats[0].wpad_err = error;
+        seats[0].hold = 1;
+        seats[0].stick_x = 1;
+        seats[0].stick_y = -2;
+        if (device == WNET_DEV_CLASSIC) {
+            seats[0].rstick_x = 3;
+            seats[0].rstick_y = -4;
+            seats[0].l_trig = 200;
+            seats[0].r_trig = 201;
+        }
+        assert(wnet_sync_record_local(&host, 1, seats, 0));
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        const size_t length = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+        wnet_rx_info info{};
+        const auto before = guest;
+        if (!wnet_decode_packet(&guest, packet, length, &info)) {
+            assert(std::memcmp(&guest, &before, sizeof(guest)) == 0);
+            return false;
+        }
+        const auto& seat = wnet_sync_get_slot(&guest, 1)->seats[0];
+        assert(seat.dev_type == device && seat.wpad_err == error);
+        const bool sticks = device == WNET_DEV_CLASSIC || device == WNET_DEV_FREESTYLE;
+        assert(seat.stick_x == (sticks ? 1 : 0) && seat.stick_y == (sticks ? -2 : 0));
+        if (device == WNET_DEV_CLASSIC)
+            assert(seat.rstick_x == 3 && seat.rstick_y == -4 && seat.l_trig == 200 && seat.r_trig == 201);
+        return true;
+    };
+    for (unsigned device = 0; device < 256; ++device)
+        assert(arrives(static_cast<uint8_t>(device), 0) == (device < 32 || device >= 251));
+    for (int error = -128; error < 128; ++error)
+        assert(arrives(WNET_DEV_NONE, static_cast<int8_t>(error)) == (error >= -7 && error <= 0));
+}
+
 // A Remote's motion between two updates: a throw's quick peak reaches every
 // console's game, a still Remote costs nothing, and a press shows once.
 void test_motion_readings() {
@@ -2858,6 +2905,7 @@ int main() {
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_extension_change();
+    test_known_devices();
     test_pointer_tilt();
     test_early_inputs();
     test_checkpoint_order();
