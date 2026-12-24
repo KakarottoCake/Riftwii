@@ -3381,8 +3381,8 @@ msgstr "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'
 msgid "The RVZ note comes before RVZ games again."
 msgstr "L'avviso RVZ torna a comparire prima dei giochi RVZ."
 
-msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
-msgstr "questo server SMB usava la firma quando il gioco è stato aperto ma ora non più, quindi il gioco non è stato avviato"
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "questo server SMB prima richiedeva la firma ma ora non la usa, quindi il gioco non è stato avviato"
 
 msgid "Channel background"
 msgstr "Sfondo dei canali"

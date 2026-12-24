@@ -180,6 +180,9 @@ struct Exchange {
     // A login of this connection signed. Unlike `signing`, kept through
     // disconnect, whatever ended the connection.
     bool signed_session = false;
+    // The connection was refused only because the server encrypts, and it
+    // had not asked for signing. Kept through disconnect too.
+    bool encryption_only = false;
     // A guest or anonymous login to a server that requires signing: there
     // is no key to sign with. Samba lets such a session on unsigned, so it
     // goes on; a refusal later in the connection is put down to signing.
@@ -478,6 +481,7 @@ struct Exchange {
             if ((session_flags & kSessionEncryptData) != 0) {
                 // Everything after this would be encrypted ([MS-SMB2] 3.2.5.3.1).
                 signing_failure = SigningFailure::Encryption;
+                encryption_only = !server_requires_signing;
                 return false;
             }
             const bool guest = (session_flags & (kSessionGuest | kSessionNull)) != 0;
@@ -625,6 +629,7 @@ bool Client::connect(const Address& address, std::string& error) {
     // it before anything here can fail, settings included.
     state_->exchange.signing_failure = SigningFailure::None;
     state_->exchange.signed_session = false;
+    state_->exchange.encryption_only = false;
     // Address is public for the launch side. Validate even callers that did
     // not obtain it from parse_address; do not round-trip through a log URL.
     // The host must come back from the parser unchanged ("server/extra"
@@ -768,6 +773,10 @@ bool Client::signed_session() const {
 
 bool Client::signing_failed() const {
     return state_ && state_->exchange.signing_failure != SigningFailure::None;
+}
+
+bool Client::next_must_sign() const {
+    return signed_session() || (signing_failed() && !state_->exchange.encryption_only);
 }
 
 void Client::disconnect() {

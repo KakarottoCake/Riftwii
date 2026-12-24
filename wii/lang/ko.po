@@ -3381,8 +3381,8 @@ msgstr "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내�
 msgid "The RVZ note comes before RVZ games again."
 msgstr "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다."
 
-msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
-msgstr "이 SMB 서버는 게임을 열 때는 서명을 사용했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
 
 msgid "Channel background"
 msgstr "채널 배경"

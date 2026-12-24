@@ -237,6 +237,9 @@ The settings file is not added to problem reports.
   of a Play has signed, an unsigned one is refused for the rest of that
   Play, before anything of the image is read over it, whichever cIOS
   slot is tried next.
+  The same goes for one that a signing check stopped (a wrong or missing
+  signature, say), but not for a refusal over encryption alone or for a
+  guest login the server refused.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS

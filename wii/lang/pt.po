@@ -3381,8 +3381,8 @@ msgstr "Você desativou o aviso \"RVZ é experimental\" que aparece antes de ini
 msgid "The RVZ note comes before RVZ games again."
 msgstr "O aviso de RVZ volta a aparecer antes dos jogos RVZ."
 
-msgid "this SMB server signed when the game was opened but does not now, so the game was not started"
-msgstr "este servidor SMB usava assinatura quando o jogo foi aberto, mas não usa mais, então o jogo não foi iniciado"
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"

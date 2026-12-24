@@ -1374,12 +1374,38 @@ void smb_signing() {
         EXPECT(client.connect_failure() == ConnectFailure::ShareAccessDenied);
         EXPECT(server.tree_connects == 1);
         EXPECT(!client.signing_active() && !client.signing_failed() && client.signed_session());
+        EXPECT(client.next_must_sign());
         server.refused_command = 0xffff;
         server.require_signing = false;
         server.saw_auth = false;
         server.have_key = false;
         EXPECT(client.connect(address, error));
         EXPECT(!client.signing_active() && !client.signed_session());
+    }
+    // What a Play's next connection must do (Client::next_must_sign): a
+    // server that only wants encryption doesn't make it sign; one that
+    // requires signing does, with encryption or without, and so does a
+    // reply signed wrongly. Forgotten by the next connect.
+    {
+        const auto after = [&](bool require, bool encrypt, bool corrupt) {
+            Server server;
+            server.challenge = true;
+            server.require_signing = require;
+            server.key_exchange = require;
+            server.encrypt_data = encrypt;
+            server.corrupt_final = corrupt;
+            Client client(server);
+            EXPECT(!client.next_must_sign());
+            EXPECT(!client.connect(address, error) && client.signing_failed());
+            const bool must = client.next_must_sign();
+            Address bad = address;
+            bad.share = "a/b";
+            EXPECT(!client.connect(bad, error) && !client.next_must_sign());
+            return must;
+        };
+        EXPECT(!after(false, true, false));
+        EXPECT(after(true, true, false));
+        EXPECT(after(true, false, true));
     }
     // And the unsigned final reply too.
     {
