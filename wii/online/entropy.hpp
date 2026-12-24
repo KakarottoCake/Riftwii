@@ -11,8 +11,8 @@
 // - a secret seed file on the SD card (sd:/riftwii/seed.bin), read at start
 //   and replaced at once, and again after every seeding, so no two starts
 //   or connections share it;
-// - the console's own ID, which RiftWii sends to nobody but the PC of a
-//   network pack that asks for it by name ({$__ngid});
+// - the console's own ID, which RiftWii sends to nobody (a network pack's
+//   paths with {$__ngid} in them are not asked of the PC, docs/RIIFS.md);
 // - the time base at events with real jitter: every frame's Wii Remote
 //   data (sensor noise, IR, the moment it came), and each seeding.
 // A fresh install's very first start has only the clock, the console ID
