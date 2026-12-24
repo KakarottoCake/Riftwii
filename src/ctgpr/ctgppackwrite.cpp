@@ -470,6 +470,12 @@ struct CtgpPackWriter::Impl {
                 error = "a package path has an empty part";
                 return false;
             }
+            // Every folder has these two entries, and ".." would lead into
+            // another package.
+            if (part == "." || part == "..") {
+                error = "a package path has a \"" + part + "\" part";
+                return false;
+            }
             if (directory < 2 || directory >= max_cluster) {
                 error = "the package disk's folder for " + path + " lies outside it";
                 return false;

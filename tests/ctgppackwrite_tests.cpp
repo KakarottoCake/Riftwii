@@ -155,6 +155,51 @@ int main() {
         EXPECT_TRUE(back == data);
     }
 
+    // Two folders, each with the "." and ".." entries every FAT folder has:
+    // a path names files under its own folder only, never the next one's.
+    {
+        auto plain = make_plain(kEnd);
+        const auto entry = [&plain](std::uint32_t folder, int index, const char* name, std::uint32_t cluster,
+                                    bool directory) {
+            std::uint8_t* e = plain.data() + cluster_at(folder) + index * 32;
+            std::memset(e, 0, 32);
+            std::memcpy(e, name, 11);
+            e[0x0B] = directory ? 0x10 : 0x20;
+            put16(e + 0x14, cluster >> 16);
+            put16(e + 0x1A, cluster & 0xFFFF);
+            put32(e + 0x1C, directory ? 0 : kTestCluster);
+        };
+        entry(2, 1, "PACK       ", 10, true);
+        entry(10, 0, ".          ", 10, true);
+        entry(10, 1, "..         ", 0, true);
+        entry(10, 2, "ONE        ", 11, true);
+        entry(10, 3, "TWO        ", 12, true);
+        entry(11, 0, ".          ", 11, true);
+        entry(11, 1, "..         ", 10, true);
+        entry(12, 0, ".          ", 12, true);
+        entry(12, 1, "..         ", 10, true);
+        entry(12, 2, "X       BIN", 13, false);
+        for (const std::uint32_t cluster : {10u, 11u, 12u, 13u}) set_fat(plain, cluster, kEnd);
+        auto image = encrypt(plain);
+        const auto before = image;
+        int writes = 0;
+        CtgpPackWriter w;
+        EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
+        std::vector<std::uint8_t> back;
+        EXPECT_TRUE(w.read_file("/PACK/TWO/X.BIN", back, err));
+        const auto data = pattern(kTestCluster);
+        for (const char* path : {"/PACK/ONE/../TWO/X.BIN", "/PACK/TWO/./X.BIN"}) {
+            bool present = false;
+            std::uint32_t size = 0;
+            EXPECT_TRUE(!w.read_file(path, back, err));
+            EXPECT_TRUE(!w.stat_file(path, present, size, err));
+            EXPECT_TRUE(!w.replace_file(path, data.data(), data.size(), err));
+        }
+        w.close();
+        EXPECT_TRUE(writes == 0);
+        EXPECT_TRUE(image == before);
+    }
+
     // blob.bin with a partial last sector: the writer takes whole sectors
     // only, so the install opens it at the size rounded down to 512, as the
     // inspect step reads it, and the file works; the unrounded size is refused.
