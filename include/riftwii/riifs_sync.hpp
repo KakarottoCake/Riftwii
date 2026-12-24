@@ -81,6 +81,10 @@ struct SyncOptions {
     std::uint32_t max_files = 0;
     // After every file; `current` is its server path. Return false to stop.
     std::function<bool(const SyncStats&, const std::string& current)> progress;
+    // After the listing of a folder (a server path) that has names the card
+    // can't take (name_ok), with how many. Those files and folders are left
+    // on the PC, as if it didn't have them; the copy goes on.
+    std::function<void(const std::string& folder, std::size_t names)> left_out;
 };
 
 // The list of the folders under `local_root` that packs keep saves in, one

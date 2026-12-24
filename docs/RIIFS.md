@@ -65,21 +65,24 @@ card (in the PC's folder under `sd:/riftwii/riifs/`), if there is one. A
 `<savegame>` folder named that way works, and starts without the PC's copy.
 
 Limits: anything on the network can answer as a server, so nothing it
-sends may reach outside the cache. A name in a listing must be one name
-the card can store under exactly that name: no `/`, `\`, `:`, `*`, `?`,
-`"`, `<`, `>`, `|` or control byte, not `.` or `..`, at most 255 bytes,
-no dot or space at the end, and not in the form of the short names FAT
-makes up (`SAVEGA~1.BIN`: at most eight characters ending in `~` and
-hexadecimal digits, then at most three after a dot). The last two are
-other names for a file the card may already have. A pack's own paths lose
-the dots and spaces at a name's end, as on the card, have their `.` and
-`..` worked out and may not climb above the server's root; anything else
-stops the copy with an error. Folders are followed at most 32 deep and 16384 in all,
-one listing holds at most 65536 entries (FAT's own limit), and the
-listings open at once take at most 6 MiB of the menu's memory (each entry
-its name and 64 bytes), so a
-folder that links back to itself on the PC stops with an error instead
-of copying for ever.
+sends may reach outside the cache. A name in a listing is used only when
+it is one name the card can store under exactly that name: no `/`, `\`,
+`:`, `*`, `?`, `"`, `<`, `>`, `|` or control byte, not `.` or `..`, at
+most 255 bytes, no dot or space at the end, and not in the form of the
+short names FAT makes up (`SAVEGA~1.BIN`: at most eight characters
+ending in `~` and hexadecimal digits, then at most three after a dot).
+The last two are other names for a file the card may already have. A
+file or folder with any other name (`notes?.txt` or `Old Stuff.` on a
+Mac or Linux PC) is left on the PC as if it weren't there, and the rest
+of its folder is used; the log says how many were left out of each
+folder. A pack's own paths lose the dots and spaces at a name's end, as
+on the card, have their `.` and `..` worked out and may not climb above
+the server's root; anything else stops the copy with an error. Folders
+are followed at most 32 deep and 16384 in all, one listing holds at most
+65536 entries (FAT's own limit; the ones left out count too), and the
+listings open at once take at most 6 MiB of the menu's memory (each
+entry its name and 64 bytes), so a folder that links back to itself on
+the PC stops with an error instead of copying for ever.
 
 The pack list, read at every look at the drives, has limits of its own:
 from one server the first 256 XMLs, none bigger than the 1 MiB a pack's

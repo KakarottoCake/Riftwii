@@ -229,9 +229,10 @@ public:
         }
         std::vector<DirEntry> remote;
         bool missing = false;
+        std::size_t left_out = 0;
         // A folder's listing is held while its subfolders are copied, so the
         // listings open at once share one allowance.
-        if (!client_.list(path, remote, missing, error_, kMaxListingBytes - open_listings_)) {
+        if (!client_.list(path, remote, missing, error_, kMaxListingBytes - open_listings_, &left_out)) {
             if (!missing) return false;
             if (seeding_) return true;  // no save on the PC: the game starts one
             ++stats_.missing;
@@ -242,6 +243,7 @@ public:
             if (recursive && suffix.empty()) return drop(path);
             return prune(path, std::set<std::string>(), recursive, suffix);
         }
+        if (left_out != 0 && options_.left_out) options_.left_out(path, left_out);
         const std::size_t held_bytes = listing_bytes(remote);
         open_listings_ += held_bytes;
         for (DirEntry& e : remote) {

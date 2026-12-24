@@ -877,9 +877,17 @@ static void TestHostileServer() {
         EXPECT_TRUE(client.handshake(error));
         FakeCard card;
         riftwii::riifs::SyncStats stats;
-        EXPECT_FALSE(riftwii::riifs::sync(client, card, root, stage, {}, stats, error));
+        riftwii::riifs::SyncOptions options;
+        std::string reported;
+        options.left_out = [&](const std::string& folder, std::size_t names) {
+            reported += folder + " " + std::to_string(names) + "\n";
+        };
+        // Left out, and the rest of the folder is copied.
+        EXPECT_TRUE(riftwii::riifs::sync(client, card, root, stage, options, stats, error));
         EXPECT_FALSE(outside(card));
-        EXPECT_TRUE(error.find("cannot take") != std::string::npos);
+        EXPECT_EQ(card.files.size(), 1u);
+        EXPECT_EQ(card.text(root + "/riivolution/Pack/Stage/A.arc"), "AAAA");
+        EXPECT_EQ(reported, "/riivolution/Pack/Stage 1\n");
     }
     EXPECT_TRUE(riftwii::riifs::name_ok(std::string(255, 'x')));
     // A name is printable text, in any alphabet.
@@ -923,8 +931,8 @@ static void TestHostileServer() {
         EXPECT_FALSE(outside(card));
     }
 
-    // A listed name that is another name for a kept save folder stops the
-    // copy, and a pack's own path spelled that way keeps the save too.
+    // A listed name that is another name for a kept save folder is left out,
+    // and a pack's own path spelled that way keeps the save too.
     for (const std::string& other_name : std::vector<std::string>{"savedata.", "savedata ", "SAVEDA~1"}) {
         FakeServer server;
         server.files["/mod/" + other_name + "/slot.bin"] = bytes("from the PC");
@@ -942,7 +950,7 @@ static void TestHostileServer() {
         std::vector<SyncItem> items(1);
         items[0].path = "/mod";
         items[0].folder = true;
-        EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, options, stats, error));
+        EXPECT_TRUE(riftwii::riifs::sync(client, card, root, items, options, stats, error));
         EXPECT_EQ(card.files.size(), 1u);
         EXPECT_EQ(card.text(root + "/mod/savedata/slot.bin"), "played");
         items[0].path = "/mod/" + other_name;
@@ -1000,12 +1008,59 @@ static void TestHostileServer() {
         EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
     }
 
-    // A listing stops at its first bad name, not at its end, and the
-    // connection stays usable.
+    // Bad names among good ones: the good ones, and how many were not. Only
+    // bad names: an empty folder, not an error.
+    {
+        FakeServer server;
+        server.files["/Pack/A.arc"] = bytes("AAAA");
+        server.files["/Pack/Old Stuff./in.arc"] = bytes("old");
+        server.files["/Pack/Sub/B.arc"] = bytes("BBBB");
+        server.rogue_names["/Pack"] = {"Icon\r", "notes?.txt", "SAVEGA~1.BIN", "C.arc"};
+        server.extra_dirs.insert("/Bad");
+        server.rogue_names["/Bad"] = {"Icon\r", "a*b"};
+        Client client(server);
+        std::string error;
+        EXPECT_TRUE(client.handshake(error));
+        std::vector<riftwii::riifs::DirEntry> list;
+        bool missing = false;
+        std::size_t left_out = 9;
+        EXPECT_TRUE(client.list("/Pack", list, missing, error, riftwii::riifs::kMaxListingBytes, &left_out));
+        std::set<std::string> names;
+        for (const auto& e : list) names.insert(e.name);
+        EXPECT_TRUE(names == (std::set<std::string>{"A.arc", "C.arc", "Sub"}));
+        EXPECT_EQ(left_out, 4u);
+        EXPECT_TRUE(client.list("/Pack/Sub", list, missing, error, riftwii::riifs::kMaxListingBytes, &left_out));
+        EXPECT_EQ(left_out, 0u);
+        EXPECT_TRUE(client.list("/Bad", list, missing, error, riftwii::riifs::kMaxListingBytes, &left_out));
+        EXPECT_FALSE(missing);
+        EXPECT_TRUE(list.empty());
+        EXPECT_EQ(left_out, 2u);
+        EXPECT_FALSE(client.list("/none", list, missing, error, riftwii::riifs::kMaxListingBytes, &left_out));
+        EXPECT_EQ(left_out, 0u);
+
+        // A pack that names one of them gets nothing in its place: the file
+        // counts as missing, or, with a name no card file can have, the copy
+        // stops.
+        FakeCard card;
+        riftwii::riifs::SyncStats stats;
+        std::vector<SyncItem> items(1);
+        items[0].path = "/Pack/Old Stuff./in.arc";
+        EXPECT_TRUE(riftwii::riifs::sync(client, card, root, items, {}, stats, error));
+        EXPECT_EQ(stats.missing, 1u);
+        for (const char* named : {"/Pack/notes?.txt", "/Pack/SAVEGA~1.BIN"}) {
+            items[0].path = named;
+            EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, {}, stats, error));
+            EXPECT_TRUE(error.find("cannot take") != std::string::npos);
+        }
+        EXPECT_TRUE(card.files.empty());
+    }
+
+    // Names left out count against a listing's limits as the others do, and
+    // the connection stays usable.
     {
         FakeServer server;
         server.files["/x.bin"] = bytes("x");
-        server.rogue_names["/long"] = std::vector<std::string>(5000, std::string(1023, 'n'));
+        server.rogue_names["/long"] = std::vector<std::string>(10000, std::string(1023, 'n'));
         server.extra_dirs.insert("/long");
         Client client(server);
         std::string error;
@@ -1016,9 +1071,17 @@ static void TestHostileServer() {
         EXPECT_FALSE(client.list("/long", list, missing, error));
         EXPECT_FALSE(missing);
         EXPECT_TRUE(list.empty());
-        EXPECT_TRUE(error.find("cannot take") != std::string::npos);
-        EXPECT_EQ(std::count(server.commands.begin(), server.commands.end(), 0x23u), 3);  // ".", ".." and the name
+        EXPECT_TRUE(error.find("more files than there is room for") != std::string::npos);
+        const std::size_t long_fits = riftwii::riifs::kMaxListingBytes / (riftwii::riifs::kListingEntryBytes + 1023);
+        // ".", "..", the names there is room for and the one there isn't.
+        EXPECT_EQ(static_cast<std::size_t>(std::count(server.commands.begin(), server.commands.end(), 0x23u)), long_fits + 3);
         riftwii::riifs::Stat st;
+        EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
+        // Short ones end at the count of entries.
+        server.rogue_names["/short"] = std::vector<std::string>(70000, "?");
+        server.extra_dirs.insert("/short");
+        EXPECT_FALSE(client.list("/short", list, missing, error));
+        EXPECT_TRUE(error.find("more than") != std::string::npos);
         EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
 
         // Good names, more of them than a listing may take.

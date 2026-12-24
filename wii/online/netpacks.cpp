@@ -231,6 +231,13 @@ std::string megabytes(std::uint64_t bytes) {
     return buf;
 }
 
+// One line for each folder with files or folders whose names the card can't
+// take (riifs::name_ok). How many, not which: the names are the PC's.
+void log_left_out(const std::string& folder, std::size_t names) {
+    logf("RiiFS: %u file(s) or folder(s) in %s on the PC left out: the SD card can't take their names\n",
+         static_cast<unsigned>(names), folder.c_str());
+}
+
 // Libfat writes back lazily; the compile reads the card raw. Unmounting
 // flushes everything, as prepare_savegame does for its folder.
 bool remount_card() {
@@ -483,6 +490,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         options.force = true;  // small, and a pack list must never be stale
         options.max_file_bytes = kMaxPackageXml;  // a bigger one isn't read as a pack
         options.max_files = kMaxServerPacks;
+        options.left_out = log_left_out;
         riifs::SyncStats stats;
         const std::string root = std::string(kNetCacheDir) + "/" + server.folder();
         if (!riifs::sync(client, card, root, lists, options, stats, error)) {
@@ -693,6 +701,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         riifs::SyncOptions options;
         options.force = force;
         options.keep = keep[root];
+        options.left_out = log_left_out;
         u64 last = gettime();
         options.progress = [&](const riifs::SyncStats& s, const std::string&) {
             const u64 now = gettime();

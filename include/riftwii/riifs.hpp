@@ -57,10 +57,13 @@ public:
     // `missing` is set (and the call fails) when the path does not exist.
     bool stat(const std::string& path, Stat& out, bool& missing, std::string& error);
     // The entries of a directory, without "." and "..". Every name in it
-    // passes name_ok; the first that doesn't fails the call, and so does a
-    // listing past `max_bytes` (listing_bytes) or the memory there is.
+    // passes name_ok; an entry whose name doesn't is left out, and
+    // `left_out` says how many were. They count like the others against
+    // what ends a listing: more entries than a FAT folder holds, or more
+    // than `max_bytes` (listing_bytes), fails the call, and so does running
+    // out of memory.
     bool list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error,
-              std::size_t max_bytes = kMaxListingBytes);
+              std::size_t max_bytes = kMaxListingBytes, std::size_t* left_out = nullptr);
     // Reads a whole file into `sink`, in pieces of at most `chunk` bytes.
     // The server's size is `expected` (from stat); a shorter or longer file
     // fails the call.

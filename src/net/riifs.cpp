@@ -157,8 +157,9 @@ std::size_t listing_bytes(const std::vector<DirEntry>& entries) {
 }
 
 bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error,
-                  std::size_t max_bytes) {
+                  std::size_t max_bytes, std::size_t* left_out) {
     missing = false;
+    if (left_out) *left_out = 0;
     std::int32_t dir = -1;
     if (!set_option(kOptPath, path.data(), path.size()) || !command(kCmdOpenDir) || !result(dir)) {
         error = "RiiFS: connection lost at listing " + path;
@@ -171,7 +172,10 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
     }
     std::vector<DirEntry> entries;
     std::vector<char> name(kNameBytes + 1, 0);
-    std::size_t bytes = 0;  // listing_bytes(entries)
+    // listing_bytes(entries), and the same for the names left out: a listing
+    // of those alone ends where one of good names would.
+    std::size_t bytes = 0;
+    std::size_t unusable = 0;  // names left out
     // Why the listing stops early; the folder is closed first, so the
     // connection stays usable.
     std::string refused;
@@ -207,13 +211,7 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
         const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(length), std::strlen(name.data()));
         e.name.assign(name.data(), n);
         if (e.name.empty() || e.name == "." || e.name == "..") continue;
-        // Checked before it is kept: a name is one name ("../x" or "a/b"
-        // would land outside this folder, or outside the cache).
-        if (!name_ok(e.name)) {
-            refused = "the PC listed a name the card cannot take in " + path;
-            break;
-        }
-        if (entries.size() >= kMaxListing) {
+        if (entries.size() + unusable >= kMaxListing) {
             refused = path + " lists more than " + std::to_string(kMaxListing) + " entries";
             break;
         }
@@ -223,6 +221,14 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
             break;
         }
         bytes += entry_bytes;
+        // Checked before it is kept: a name is one name ("../x" or "a/b"
+        // would land outside this folder, or outside the cache). A Mac or
+        // Linux PC has names the card can't take ("notes?.txt"): such a
+        // file is no reason to do without the rest of the folder.
+        if (!name_ok(e.name)) {
+            ++unusable;
+            continue;
+        }
         if (!try_push_back(entries, std::move(e))) {
             refused = "no memory to list " + path;
             break;
@@ -238,6 +244,7 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
         return false;
     }
     out = std::move(entries);
+    if (left_out) *left_out = unusable;
     return true;
 }
 
