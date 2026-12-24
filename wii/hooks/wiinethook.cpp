@@ -1649,12 +1649,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game reads the controllers at once, without its two-second wait "
                                  "(0x%08x); files it waits for come back at once (0x%08x).\n",
                                  out.start_wait, out.force_load);
-        out.movie_pace = find_movie_pace(text);
-        wiinet_services->logf_fn(out.movie_pace.address != 0
+        out.movies = find_movie_player(text);
+        wiinet_services->logf_fn(out.movies.pace != 0
                                      ? "Wii netplay: movies run by the picture instead of the sound (0x%08x).\n"
-                                     : "Wii netplay: the movie player's wait for the sound was not found (0x%08x), so "
-                                       "movies can end at different times.\n",
-                                 out.movie_pace.address);
+                                     : "Wii netplay: the game's movie player was not found (0x%08x), so movies can end "
+                                       "at different times.\n",
+                                 out.movies.pace);
     }
 
     out.code_bytes = align_up(h.size);
@@ -1664,12 +1664,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // every two seconds while the guest's player never started. In Mario
     // Party 9 a menu song that waited kept the disc busy, and the game's
     // own files got a turn only every four seconds or so.
-    // Mario Party 8's movies do count: its scene goes on when the movie's
-    // reads are done, and the demos after its opening began four updates
-    // apart. It gets every read back at its next look, so they don't wait.
     bool streams_full = false;
-    auto streams =
-        find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full, session.pack_files, out.start_wait == 0);
+    auto streams = find_wiinet_streams(fst, RT_WNET_MUSIC_SPANS, streams_full, session.pack_files);
     // Donkey Kong Country Returns reads its movies on its only thread, one
     // piece after the other like a level (game_loads_in_small_reads). Left
     // out, its opening movie ended at an update of each console's own, and
@@ -2050,11 +2046,21 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
                                        0x38630000u | (ours & 0xFFFFu)};         // addi r3, r3
         store_words(at, load, 2);
         sync_code(at, 8);
-        // Its sound empties the movie's buffers at each console's own time,
-        // and the scene after the movie began at different updates.
-        if (hook.movie_pace.address != 0) {
-            store_words(hook.movie_pace.address, hook.movie_pace.words, MoviePace::kWords);
-            sync_code(hook.movie_pace.address, MoviePace::kWords * 4);
+        // Its sound empties a movie's buffers and the drive fills them at each
+        // console's own time, and what follows the movie began at different
+        // updates. Now it shows a picture at set retraces, and a read ends in
+        // the update it began in: no retrace counts while a thread is busy.
+        const MoviePlayer& movies = hook.movies;
+        if (movies.pace != 0) {
+            const std::uint32_t nothing = 0x60000000u;
+            store_words(movies.pace, movies.pace_words, MoviePlayer::kPaceWords);
+            store_words(movies.loop, movies.loop_words, MoviePlayer::kLoopWords);
+            sync_code(movies.pace, MoviePlayer::kPaceWords * 4);
+            sync_code(movies.loop, MoviePlayer::kLoopWords * 4);
+            for (const std::uint32_t yield : movies.yields) {
+                store_words(yield, &nothing, 1);
+                sync_code(yield, 4);
+            }
         }
     }
     unsigned veneers = 0;

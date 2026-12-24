@@ -988,7 +988,7 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
         }
         /* A short job ends within a few polls. For a longer one the poll
          * itself would take most of the time: sleep to the next retrace. */
-        if ((uint32_t)(now - start) >= (1u << 17) && c->os_sleep_thread != 0u) { /* 2.2 ms */
+        if ((uint32_t)(now - start) >> 17 != 0u && c->os_sleep_thread != 0u) { /* 2.2 ms */
             ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
             ++st->stats.settle_refreshes;
         }
@@ -1260,8 +1260,10 @@ void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
     /* Not in the middle of an update either, made by a read of the clock. */
     if (!st->in_wnet &&
         (wnet_at_rest(st->di_slots, os[0xE4u / 4u], waiting, &st->retrace_waits) ||
-         (int32_t)(wnet_tb() - st->last_gate_tb) >= (1 << 29))) { /* 8.8 seconds */
+         (int32_t)(wnet_tb() - st->last_gate_tb) >> 29 > 0)) { /* 8.8 seconds */
+        st->retrace_busy = 1u;
         ((void (*)(uint32_t))(uintptr_t)st->retrace_work)(count);
+        st->retrace_busy = 0u;
         return;
     }
     --*(volatile uint32_t*)(uintptr_t)c->retrace_count_ptr;
@@ -1365,8 +1367,10 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
     }
     /* WPAD's interrupt handlers configure the physical remote, not the
      * network seat that the game sees on this channel. A main loop that keeps
-     * interrupts off still runs in its own context, not an interrupt's. */
-    if (wnet_in_interrupt_context()) return wnet_replay_probe(chan, type);
+     * interrupts off still runs in its own context, not an interrupt's, and
+     * retrace_work is the game too, but for the wait on the network in it
+     * (both flags are 0 or 1). */
+    if (wnet_in_interrupt_context() && st->retrace_busy <= st->in_wnet) return wnet_replay_probe(chan, type);
     return wnet_probe_seat(&st->cur_slot, c->total_players, chan, type);
 }
 

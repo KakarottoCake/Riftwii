@@ -137,15 +137,23 @@ constexpr std::uint32_t kRetraceWorkAddress = 32;
 // differ.
 std::uint32_t find_read_status(const std::vector<CodeRange>& text);
 
-// Where the same game's movie player asks, at every retrace, whether the sound
-// has used up a buffer, and only then shows the next picture. `address` is 0
-// when it isn't found once.
-struct MoviePace {
-    static constexpr std::size_t kWords = 10;
-    std::uint32_t address = 0;
-    std::uint32_t words[kWords] = {};  // what to put there instead
+// What to change in the same game's movie player so that a movie takes the same
+// number of retraces on every console. All found, or `pace` is 0.
+struct MoviePlayer {
+    // Where it asks, at every retrace, whether the sound has used up a buffer,
+    // and only then shows the next picture.
+    static constexpr std::size_t kPaceWords = 10;
+    std::uint32_t pace = 0;
+    std::uint32_t pace_words[kPaceWords] = {};
+    // In the loop of the thread that decodes, between two pictures: the read it
+    // began ends first.
+    static constexpr std::size_t kLoopWords = 6;
+    std::uint32_t loop = 0;
+    std::uint32_t loop_words[kLoopWords] = {};
+    // The calls that let a frame pass while the first reads run.
+    std::uint32_t yields[2] = {};
 };
-MoviePace find_movie_pace(const std::vector<CodeRange>& text);
+MoviePlayer find_movie_player(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
@@ -158,8 +166,7 @@ std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text);
 // span: Mario Party 9 has 709 of them in nine places. `limit` spans at most;
 // `full` says whether a file was left out.
 // Pack files are sorted by final disc address, so shifts follow their source's contents.
-// Without `movies`, only the music.
 std::vector<WiinetStreamSpan> find_wiinet_streams(const Fst& fst, std::size_t limit, bool& full,
-                                                 const std::vector<WiinetPackFile>& pack_files = {}, bool movies = true);
+                                                 const std::vector<WiinetPackFile>& pack_files = {});
 
 }  // namespace riftwii

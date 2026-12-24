@@ -389,7 +389,7 @@ void test_find_read_status() {
 }
 
 // A movie by the picture: five pictures in twelve retraces.
-void test_find_movie_pace() {
+void test_find_movie_player() {
     std::vector<uint8_t> code(0x400, 0);
     const auto put = [&](uint32_t at, std::initializer_list<uint32_t> words) {
         for (uint32_t word : words)
@@ -398,19 +398,27 @@ void test_find_movie_pace() {
     const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
     put(0x40, {0x3C608023u, 0x386377E0u, 0x3C608023u, 0x386377E0u, 0x80030190u, 0x1C00000Cu, 0x7C630214u, 0x80030174u,
                0x2C000000u, 0x40820158u, 0x3BE00000u});
-    assert(riftwii::find_movie_pace(text).address == 0u);
+    assert(riftwii::find_movie_player(text).pace == 0u);
+    put(0x280, {0xA80D916Cu, 0x2C000002u, 0x4182002Cu, 0x38600000u, 0x4BFFDC7Du, 0x2C030001u, 0x40820014u, 0x3C60801Du,
+                0x386329D4u, 0x4CC63182u, 0x480523FDu, 0x48065C2Du, 0x4BFFFFD0u});
+    put(0x100, {0x3860FFFFu, 0x48000018u, 0x4BFAC12Du, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x806D9148u});
+    put(0x140, {0x3BA0FFFFu, 0x48000018u, 0x4BFAB8EDu, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x83AD9148u});
     put(0x300, {0x38C02000u, 0x4805A5A1u, 0x906D9170u, 0x38000000u, 0x900D9178u, 0x38000001u, 0xB00D9164u});
-    const auto pace = riftwii::find_movie_pace(text);
-    assert(pace.address == 0x80100040u);
-    assert(pace.words[0] == 0x808D9178u && pace.words[4] == 0x908D9178u);
+    const auto pace = riftwii::find_movie_player(text);
+    assert(pace.pace == 0x80100040u);
+    assert(pace.pace_words[0] == 0x808D9178u && pace.pace_words[4] == 0x908D9178u);
+    assert(pace.yields[0] == 0x80100108u && pace.yields[1] == 0x80100148u);
+    // The player is at 0x802377E0; the loop waits while it reads and nothing failed.
+    assert(pace.loop == 0x80100294u && pace.loop_words[0] == 0x3C608023u);
+    assert(pace.loop_words[1] == 0x80037890u && pace.loop_words[2] == 0x8083788Cu);
     // "Not yet" goes where it went: 0x24 + 0x158 from the start of the check.
-    assert((pace.words[5] >> 16) == 0x4080u && 0x14u + (pace.words[5] & 0xFFFCu) == 0x24u + 0x158u);
+    assert((pace.pace_words[5] >> 16) == 0x4080u && 0x14u + (pace.pace_words[5] & 0xFFFCu) == 0x24u + 0x158u);
     int32_t word = 0;
     unsigned pictures = 0, wait = 0, longest = 0;
     for (unsigned retrace = 0; retrace < 1200; ++retrace) {
-        word += static_cast<int16_t>(pace.words[1] & 0xFFFFu);
+        word += static_cast<int16_t>(pace.pace_words[1] & 0xFFFFu);
         const bool picture = word < 0;
-        if (picture) word += static_cast<int16_t>(pace.words[3] & 0xFFFFu);
+        if (picture) word += static_cast<int16_t>(pace.pace_words[3] & 0xFFFFu);
         assert(retrace != 0 || picture);
         wait = picture ? 0 : wait + 1;
         longest = std::max(longest, wait);
@@ -418,7 +426,7 @@ void test_find_movie_pace() {
     }
     assert(pictures == 500 && longest == 2);
     put(0x380, {0x806D9178u});  // the word has another use
-    assert(riftwii::find_movie_pace(text).address == 0u);
+    assert(riftwii::find_movie_player(text).pace == 0u);
 }
 
 // Whether a retrace finds the game at rest.
@@ -2278,8 +2286,6 @@ void test_stream_spans() {
     assert(spans[2].start_word == 0x9000 / 4 && spans[2].bytes == 0x20);
     assert(spans[3].start_word == 0xC000 / 4 && spans[3].bytes == 0x40);
     assert(riftwii::find_wiinet_streams(fst, 2, full).size() == 2 && full);
-    const auto songs = riftwii::find_wiinet_streams(fst, 2, full, {}, false);
-    assert(!full && songs.size() == 1 && songs[0].start_word == 0x1000 / 4 && songs[0].bytes == 0x3000);
 
     std::uint32_t index = 0;
     assert(fst.create_file("/song.er", 0xD000, 64, index, error));
@@ -2814,7 +2820,7 @@ int main() {
     test_find_force_load_loop();
     test_find_controller_start_wait();
     test_find_read_status();
-    test_find_movie_pace();
+    test_find_movie_player();
     test_at_rest();
     test_clock_spin_and_frame_time();
     test_setup_config();

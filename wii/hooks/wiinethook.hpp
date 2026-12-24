@@ -122,7 +122,7 @@ struct WiinetHook {
     bool motion_needed = false;     // no launch without both: game_loads_in_small_reads
     std::uint32_t force_load = 0;  // find_force_load_loop, for game_loads_in_small_reads
     std::uint32_t start_wait = 0;  // find_controller_start_wait
-    MoviePace movie_pace;          // with start_wait
+    MoviePlayer movies;            // with start_wait
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;
     std::uint32_t beat_store = 0;

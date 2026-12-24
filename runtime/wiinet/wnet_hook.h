@@ -495,6 +495,7 @@ struct rt_wnet_state {
     uint32_t last_channel;    /* the channel read last, for the same */
     uint32_t retrace_work;   /* the game's own retrace callback, behind wnet_hook_retrace */
     uint32_t retrace_waits;  /* wnet_at_rest */
+    uint32_t retrace_busy;   /* in retrace_work: an interrupt, but the game's own code */
     uint32_t announce_early; /* game_loads_until_remote_connects */
     uint32_t small_reads;    /* game_loads_in_small_reads */
     uint32_t loading;        /* wnet_long_load */
