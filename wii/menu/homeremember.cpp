@@ -19,6 +19,17 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kListPath = "sd:/riftwii/homelist.txt";
+constexpr const char* kLookDuePath = "sd:/riftwii/homelist-due.txt";
+
+bool OnCard(const char* path) {
+    struct stat info;
+    return stat(path, &info) == 0;
+}
+
+// The list on the card is the last look's: none is due any more.
+void EndLookDue() {
+    if (OnCard(kLookDuePath)) std::remove(kLookDuePath);
+}
 
 // The name the game's tile shows: the title list's, else the disc's own,
 // else its ID (as Home names it).
@@ -52,6 +63,7 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
 ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
                               std::vector<NandChannel>& channels) {
     ShownList shown;
+    shown.look_due = OnCard(kLookDuePath);
     std::string text;
     if (!ReadTextFile(kListPath, text, kHomeListMaxBytes)) return shown;
     RememberedHome home;
@@ -137,10 +149,21 @@ RememberedUsb UsbAfterLook(bool read, bool extras) {
     return remembered_usb_after_look(off, read, read && usb_is_raw_disc(), extras, known ? &before : nullptr);
 }
 
+void MarkLookDue() {
+    if (OnCard(kLookDuePath)) return;
+    static const char kText[] = "RiftWii was asked to look for games and has not finished. Safe to delete.\n";
+    mkdir("sd:/riftwii", 0777);
+    if (!WriteWholeFile(kLookDuePath, kText, sizeof(kText) - 1))
+        logf("Home: %s could not be written, so a look that doesn't finish is not made up for at the next start\n",
+             kLookDuePath);
+}
+
 void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
                    const std::vector<NandChannel>& channels, RememberedUsb usb_drive) {
     RememberedHome home;
-    home.usb = usb_drive;
+    // Not looked for now: the list says nothing of the drive, so it is
+    // looked at once games on a USB drive are turned on again.
+    home.usb = Settings().usb_games == "off" ? RememberedUsb::Unread : usb_drive;
     if (!AddRemembered(sd, packs, home.games) || !AddRemembered(usb, packs, home.games)) {
         logf("Home: there is not enough memory to remember the games for the next start\n");
         return;
@@ -161,8 +184,8 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         // No games on either drive (a disc-only setup): no list to keep,
         // and an old one must not bring games back at the next start. With
         // the look at the start off, the empty list is what skips it.
-        struct stat info;
-        if (stat(kListPath, &info) == 0) std::remove(kListPath);
+        if (OnCard(kListPath)) std::remove(kListPath);
+        EndLookDue();
         return;
     }
     const std::string text = serialize_home_list(home);
@@ -170,12 +193,16 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
     // the same ones. The file is read again rather than kept from the
     // start, as the card may be another one by now.
     std::string on_card;
-    if (ReadTextFile(kListPath, on_card, kHomeListMaxBytes) && on_card == text) return;
+    if (ReadTextFile(kListPath, on_card, kHomeListMaxBytes) && on_card == text) {
+        EndLookDue();
+        return;
+    }
     mkdir("sd:/riftwii", 0777);
     if (!WriteWholeFile(kListPath, text.data(), text.size())) {
         logf("Home: %s could not be written, so the next start shows the games as the drives are read\n", kListPath);
         return;
     }
+    EndLookDue();
     logf("Home: saved the game and SD WAD list to %s for the next start.\n", kListPath);
 }
 

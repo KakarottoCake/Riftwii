@@ -16,6 +16,9 @@ namespace riftwii::wii {
 struct ShownList {
     bool whole = false;  // a whole list was read, with games or not
     bool games = false;  // and it had some, which Home shows now
+    // A full look was asked for and did not end (MarkLookDue), so the list
+    // is older than what the player changed.
+    bool look_due = false;
     // What the last look found of the USB drive (Unread without a list).
     RememberedUsb usb = RememberedUsb::Unread;
 };
@@ -33,8 +36,16 @@ ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& pa
 // it has WADs or emulator games.
 RememberedUsb UsbAfterLook(bool read, bool extras);
 
+// A full look at the drives is due (Look for games again, another game
+// folder, a drive turned on): noted on the card until RememberGames has its
+// result. With Look for games at start off, leaving RiftWii or starting a
+// game before it ends would otherwise bring the old list back at every
+// start. Menu thread.
+void MarkLookDue();
+
 // The games Home lists now, written to the card when they differ from the
-// list it holds. Menu thread, once the scan has let go of the drives.
+// list it holds. Ends what MarkLookDue noted. Menu thread, once the scan has
+// let go of the drives.
 void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
                    const std::vector<NandChannel>& channels, RememberedUsb usb_drive);
 

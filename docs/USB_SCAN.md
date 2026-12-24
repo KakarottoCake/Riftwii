@@ -83,6 +83,9 @@ as Home opens, as with *Don't look*. A drive with WADs or emulator games,
 which the list does not hold, and one with the menu's music are opened at
 the start (`DriveLook::SavedListAndUsb`). A drive that could not be read is
 looked for again at the next start, so one bad start does not lose its games.
+A full look that was asked for (Look for games again, another game folder, a
+drive turned on) is noted in `homelist-due.txt` until it ends, so leaving
+RiftWii or starting a game before then makes the next start look.
 Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,
 instead of being retried and relabeled as a drive failure.
