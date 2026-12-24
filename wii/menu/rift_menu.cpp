@@ -16137,8 +16137,10 @@ public:
 				(t->pad.btns_h & PAD_BUTTON_UP) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_UP);
 		const bool down = wii(WPAD_BUTTON_DOWN, WPAD_BUTTON_LEFT, WPAD_CLASSIC_BUTTON_DOWN) ||
 				  (t->pad.btns_h & PAD_BUTTON_DOWN) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_DOWN);
-		const int stickX = std::abs(t->pad.stickX) > std::abs(t->WPAD_StickX(0)) ? t->pad.stickX : t->WPAD_StickX(0);
-		const int stickY = std::abs(t->pad.stickY) > std::abs(t->WPAD_StickY(0)) ? t->pad.stickY : t->WPAD_StickY(0);
+		// The GamePad's stick reads smaller (WIIDRCCAL where a GameCube
+		// stick's line is PADCAL): put on the same scale first.
+		const int stickX = Larger(Larger(t->pad.stickX, t->WPAD_StickX(0)), t->wiidrcdata.stickX * PADCAL / WIIDRCCAL);
+		const int stickY = Larger(Larger(t->pad.stickY, t->WPAD_StickY(0)), t->wiidrcdata.stickY * PADCAL / WIIDRCCAL);
 		heldSpin[c] = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f) + StickShare(stickX);
 		heldTip[c] = (up ? 1.0f : 0.0f) - (down ? 1.0f : 0.0f) + StickShare(stickY);
 
@@ -16188,8 +16190,10 @@ public:
 			if (ticks_to_millisecs(now - dragTime) > 80) glide = 0.0f;
 			glide = std::max(-kMaxGlide, std::min(kMaxGlide, glide));
 		}
-		// An A press that did not grab it (no pointer): it turns over.
-		if (pressedA && !(dragging && c == dragChan)) turnOver = true;
+		// An A press that did not grab it (no pointer): it turns over. With
+		// the pointer, a press while it is still opening is neither: held on,
+		// it becomes a drag once open, and only a tap after that turns it.
+		if (pressedA && !(dragging && c == dragChan) && !(pointing && open <= 0.9f)) turnOver = true;
 	}
 
 private:
@@ -16198,6 +16202,8 @@ private:
 		flag = false;
 		return was;
 	}
+	// The one of two stick readings pushed further.
+	static int Larger(int a, int b) { return std::abs(a) >= std::abs(b) ? a : b; }
 	// A stick's push past its slack, as a share of full (signed).
 	static float StickShare(int value) {
 		constexpr int kSlack = 24, kFull = 70;

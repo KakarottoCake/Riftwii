@@ -1767,6 +1767,11 @@ constexpr float kDiscRadius = kBoxH * 60.0f / 190.0f;
 // in disc radii: most of it out, its last part still in the case.
 constexpr float kDiscOutReach = 0.82f;
 
+// Where the disc's middle is along the case (z), `out` of the way out:
+// from a radius inside the open edge (its rim just touching it, none of it
+// out) to kDiscOutReach radii past it.
+float DiscMiddle(float out) { return -kBoxW / 2 + kDiscRadius - out * (1.0f + kDiscOutReach) * kDiscRadius; }
+
 // A point of the inspected box from the box's own frame: x across its
 // thickness (+x the front cover), y down, z from the open edge (-z) to
 // the spine (+z), all in the shelf's box units around the box's middle.
@@ -1803,7 +1808,7 @@ constexpr int kDiscPoints = 40;
 int DiscOutside(const InspectFrame& frame, float out, float turn, V3 (&points)[kDiscPoints + 2],
                 float (&u)[kDiscPoints + 2], float (&v)[kDiscPoints + 2]) {
     const float r = kDiscRadius;
-    const float middle = -kBoxW / 2 - out * kDiscOutReach * r;  // along z
+    const float middle = DiscMiddle(out);
     const float edge = -kBoxW / 2;                               // the open edge
     if (middle - r >= edge - 0.5f) return 0;
     // The outline in the disc's own frame (along z, along y), then cut by
@@ -1890,10 +1895,10 @@ void DrawInspectDisc(const BoxInspectPose& pose, const InspectFrame& frame, int 
 }  // namespace
 
 float BoxInspectDiscShift(float yaw, float height, float discOut) {
-    // The disc reaches past the open edge by its middle's reach plus its
-    // radius; half of that is the room each side.
-    const float pastEdge = (kDiscOutReach * discOut + 1.0f) * kDiscRadius * height / kBoxH;
-    return discOut <= 0.0f ? 0.0f : std::cos(yaw) * pastEdge * std::min(1.0f, discOut * 4.0f) / 2.0f;
+    // How far the disc reaches past the open edge (its rim, DiscMiddle's
+    // radius further out); half of that is the room each side.
+    const float pastEdge = std::max(0.0f, -kBoxW / 2 - (DiscMiddle(discOut) - kDiscRadius)) * height / kBoxH;
+    return std::cos(yaw) * pastEdge / 2.0f;
 }
 
 void DrawBoxInspect(const BoxInspectPose& pose, int alpha) {
