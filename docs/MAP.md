@@ -491,6 +491,7 @@ reader helpers stay beside their source.
 | `modcover` | A mod's own GameTDB cover, found by its name, strictly (one match or none) |
 | `loaderfiles` | Covers and cheats in other loaders' folders (USB Loader GX, WiiFlow), by disc ID only |
 | `wiiflowplugin` | WiiFlow's emulator plugin files (`sd:/wiiflow/plugins/*.ini`) read as RiftWii's emulator files |
+| `logtext` | One log message as printable text on one line (`wii/core/log.cpp`), and the same rule for names quoted in warnings and errors |
 | `streamformat` | `FILE` output through `snprintf`'s formatter (`wii/core/streamprint.cpp`) |
 
 Header-only helpers in `include/riftwii/`: `checkedalloc.hpp` checks
