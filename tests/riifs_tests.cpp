@@ -866,6 +866,17 @@ static void TestHostileServer() {
     EXPECT_TRUE(riftwii::riifs::name_ok("caf\xC3\xA9 \xE3\x82\xBC.arc"));
     EXPECT_TRUE(riftwii::riifs::name_ok("..hidden"));
     EXPECT_FALSE(riftwii::riifs::name_ok(""));
+    // Only names FAT stores as they are...
+    for (const char* bad : {"a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "SaveGame.", "SaveGame ", "SaveGame. .", "...",
+                            "SAVEGA~1", "savega~2.bin", "SA3F2A~1.TXT", "SAV~BEEF.BI", "A~1."}) {
+        EXPECT_FALSE(riftwii::riifs::name_ok(bad));
+    }
+    // ...and the ones packs use, close to those forms as they may be.
+    for (const char* good : {"Course.arc", "a.b.c.szs", ".DS_Store", "._Pack.xml", "~$notes.doc", "backup~", "Stage~", "map~old.arc",
+                             "TrackName~1.szs", "a~1.json", "v1~2 final.brstm", "My Track (v1.2) [HD]!.szs", "R&B, 100%+1=#1;@'`^{}.bin",
+                             " leading"}) {
+        EXPECT_TRUE(riftwii::riifs::name_ok(good));
+    }
     EXPECT_FALSE(riftwii::riifs::name_ok(std::string("a\0b", 3)));
 
     // A pack's own path: ".." is worked out inside the server's root, and
@@ -888,6 +899,35 @@ static void TestHostileServer() {
         items[0].path = "/riivolution/a:b.bin";
         EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, {}, stats, error));
         EXPECT_FALSE(outside(card));
+    }
+
+    // A listed name that is another name for a kept save folder stops the
+    // copy, and a pack's own path spelled that way keeps the save too.
+    for (const std::string& other_name : std::vector<std::string>{"savedata.", "savedata ", "SAVEDA~1"}) {
+        FakeServer server;
+        server.files["/mod/" + other_name + "/slot.bin"] = bytes("from the PC");
+        Client client(server);
+        std::string error;
+        EXPECT_TRUE(client.handshake(error));
+        FakeCard card;
+        card.make_dirs(root + "/mod/savedata");
+        card.begin_file(root + "/mod/savedata/slot.bin");
+        card.write(reinterpret_cast<const std::uint8_t*>("played"), 6);
+        card.end_file(true);
+        riftwii::riifs::SyncOptions options;
+        options.keep.push_back("/mod/savedata");
+        riftwii::riifs::SyncStats stats;
+        std::vector<SyncItem> items(1);
+        items[0].path = "/mod";
+        items[0].folder = true;
+        EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, options, stats, error));
+        EXPECT_EQ(card.files.size(), 1u);
+        EXPECT_EQ(card.text(root + "/mod/savedata/slot.bin"), "played");
+        items[0].path = "/mod/" + other_name;
+        const bool copied = riftwii::riifs::sync(client, card, root, items, options, stats, error);
+        EXPECT_EQ(copied, other_name != "SAVEDA~1");  // the dot or space goes, and the folder is kept
+        EXPECT_EQ(card.files.size(), 1u);
+        EXPECT_EQ(card.text(root + "/mod/savedata/slot.bin"), "played");
     }
 
     // A folder that contains itself stops at the depth limit, cleanly.

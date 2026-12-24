@@ -57,6 +57,27 @@ std::uint64_t get64(const std::uint8_t* p) {
     return (static_cast<std::uint64_t>(get32(p)) << 32) | get32(p + 4);
 }
 
+bool is_hex_digit(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+// The form of the short names FAT makes up: at most eight characters that
+// end in '~' and a number, then at most three after a dot. The card library
+// counts in hexadecimal, and uses up to four such digits once a folder has
+// several names that begin alike.
+bool is_short_alias(const std::string& name) {
+    const std::size_t dot = name.find('.');
+    const std::string base = name.substr(0, dot);
+    if (base.size() > 8) return false;
+    if (dot != std::string::npos) {
+        const std::string extension = name.substr(dot + 1);
+        if (extension.size() > 3 || extension.find('.') != std::string::npos) return false;
+    }
+    const std::size_t tilde = base.rfind('~');
+    if (tilde == std::string::npos || tilde + 1 == base.size()) return false;
+    return std::all_of(base.begin() + static_cast<std::ptrdiff_t>(tilde) + 1, base.end(), is_hex_digit);
+}
+
 }  // namespace
 
 bool Client::set_option(std::uint32_t option, const void* data, std::size_t length) {
@@ -282,9 +303,10 @@ void Client::goodbye() {
 bool name_ok(const std::string& name) {
     if (name.empty() || name.size() > kMaxNameBytes || name == "." || name == "..") return false;
     for (char c : name) {
-        if (c == '/' || c == '\\' || c == ':' || is_control_byte(c)) return false;
+        if (is_control_byte(c) || std::strchr("/\\:*?\"<>|", c) != nullptr) return false;
     }
-    return true;
+    if (name.back() == '.' || name.back() == ' ') return false;
+    return !is_short_alias(name);
 }
 
 std::string join_path(const std::string& directory, const std::string& name) {

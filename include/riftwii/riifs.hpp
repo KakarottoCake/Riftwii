@@ -73,8 +73,13 @@ private:
 };
 
 // A name from a listing that can be stored as one file or folder on the
-// card: not empty, at most kMaxNameBytes, not "." or "..", and no '/', '\\',
-// ':' or NUL (which would reach outside its folder).
+// card under exactly that name: not empty, at most kMaxNameBytes, not "." or
+// "..", and no '/', '\\' or ':' (which would reach outside its folder),
+// control byte or other character FAT has no room for (* ? " < > |). FAT
+// also opens one file by several names: it drops dots and spaces at a
+// name's end, and gives a long name a short one ("SAVEGA~1.BIN" for
+// "SaveGame.bin"). Both forms are refused, so two names that differ here
+// are two files on the card.
 constexpr std::size_t kMaxNameBytes = 255;
 bool name_ok(const std::string& name);
 

@@ -46,10 +46,15 @@ back to the PC.
 
 Limits: anything on the network can answer as a server, so nothing it
 sends may reach outside the cache. A name in a listing must be one name
-the card can store (no `/`, `\`, `:` or NUL, not `.` or `..`, at most
-255 bytes), and a pack's own paths have their `.` and `..` worked out
-and may not climb above the server's root; anything else stops the copy
-with an error. Folders are followed at most 32 deep and 16384 in all,
+the card can store under exactly that name: no `/`, `\`, `:`, `*`, `?`,
+`"`, `<`, `>`, `|` or control byte, not `.` or `..`, at most 255 bytes,
+no dot or space at the end, and not in the form of the short names FAT
+makes up (`SAVEGA~1.BIN`: at most eight characters ending in `~` and
+hexadecimal digits, then at most three after a dot). The last two are
+other names for a file the card may already have. A pack's own paths lose
+the dots and spaces at a name's end, as on the card, have their `.` and
+`..` worked out and may not climb above the server's root; anything else
+stops the copy with an error. Folders are followed at most 32 deep and 16384 in all,
 and one listing holds at most 65536 entries (FAT's own limit), so a
 folder that links back to itself on the PC stops with an error instead
 of copying for ever.

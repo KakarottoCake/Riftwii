@@ -38,8 +38,10 @@ std::string normal(const std::string& path) {
 }
 
 // A pack's path as the server's: "." and ".." worked out, so the copy
-// cannot land outside the cache. False for a path that climbs above the
-// server's root or holds a name the card cannot take.
+// cannot land outside the cache. Dots and spaces at a name's end go, as the
+// card (and a Windows PC) drops them: the path is then spelled as the file
+// is. False for a path that climbs above the server's root or holds a name
+// the card cannot take.
 bool clean_path(const std::string& path, std::string& out) {
     std::vector<std::string> parts;
     std::string part;
@@ -53,6 +55,7 @@ bool clean_path(const std::string& path, std::string& out) {
             if (parts.empty()) return false;
             parts.pop_back();
         } else if (!part.empty() && part != ".") {
+            while (!part.empty() && (part.back() == '.' || part.back() == ' ')) part.pop_back();
             if (!name_ok(part)) return false;
             parts.push_back(part);
         }
@@ -82,7 +85,11 @@ public:
     Syncer(Client& client, LocalStore& local, const std::string& root, const SyncOptions& options,
            SyncStats& stats, std::string& error)
         : client_(client), local_(local), root_(root), options_(options), stats_(stats), error_(error) {
-        for (const std::string& k : options.keep) keep_.push_back(folded(normal(k)));
+        for (const std::string& k : options.keep) {
+            // Spelled as the paths copied are, so the two compare.
+            std::string clean;
+            keep_.push_back(folded(clean_path(k, clean) ? clean : normal(k)));
+        }
     }
 
     bool file(const std::string& path, const Stat* known) {
@@ -395,7 +402,8 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     std::string layout, gestures;
     if (!clean_path(request.layout, layout) || !clean_path(request.gestures, gestures) || layout == "/" ||
         gestures == "/") {
-        error = "RiiFS: a pack names a layout outside the PC's shared folder: " + request.layout.substr(0, 80);
+        error = "RiiFS: a pack names a layout outside the PC's shared folder, or with a name the card cannot take: " +
+                request.layout.substr(0, 80);
         return false;
     }
     std::string text;
@@ -497,7 +505,8 @@ bool sync(Client& client, LocalStore& local, const std::string& local_root, cons
     for (const SyncItem& item : items) {
         std::string path;
         if (!clean_path(item.path, path)) {
-            error = "RiiFS: a pack names a path outside the PC's shared folder: " + item.path.substr(0, 80);
+            error = "RiiFS: a pack names a path outside the PC's shared folder, or with a name the card cannot take: " +
+                    item.path.substr(0, 80);
             return false;
         }
         const bool ok = item.folder ? syncer.folder(path, item.recursive, item.suffix)
