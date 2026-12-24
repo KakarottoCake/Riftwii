@@ -18610,7 +18610,9 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 // netplay doesn't keep its matches in step (it reads the controllers
 // from a timer of its own). Mario Kart Wii (RMC*, all regions): its own
 // online play is through RiftWFC, and two consoles with different saves
-// and settings go different ways in its menus.
+// and settings go different ways in its menus. Super Smash Bros. Brawl
+// (RSB*, mods too): its players have Brawl Online, and its save, with a
+// 14 MB photo album in it, doesn't fit in memory to be shared.
 struct NetplayElsewhereGame {
 	const char* id_prefix;
 	bool cube;
@@ -18621,6 +18623,7 @@ struct NetplayElsewhereGame {
 static const NetplayElsewhereGame kNetplayElsewhere[] = {
 	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftPlay doesn't support Melee."},
 	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftPlay doesn't support Mario Kart Wii."},
+	{"RSB", false, "To play Brawl online, use Brawl Online.", "RiftPlay doesn't support Brawl."},
 };
 
 static const NetplayElsewhereGame* NetplayElsewhere(const FrontendState& state)

@@ -113,8 +113,9 @@ struct SetupPacket {
 // count toward an update, 8 for files that aren't on the disc, 9 for music
 // and movies a pack renamed (their places are compared in the setup check's
 // echo word, which nothing else uses there), 10 for what a guest's report says
-// about the delay (WNET_PKT_VOTE).
-constexpr std::uint8_t kSetupVersion = 10;
+// about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
+// loads and movies.
+constexpr std::uint8_t kSetupVersion = 11;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1480,6 +1481,26 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
+// The instructions the changes at the controllers' start and in the movie
+// player replace, as one number (FNV-1a). They are found before a pack's
+// memory patches go in and replaced after, so a patch in between shows.
+static std::uint32_t words_to_replace(const WiinetHook& hook) {
+    std::uint32_t sum = 2166136261u;
+    const auto add = [&sum](std::uint32_t address, std::size_t words) {
+        for (std::size_t i = 0; i < words; ++i)
+            sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
+    };
+    if (hook.start_wait == 0) return sum;
+    add(hook.start_wait, 1);
+    add(hook.start_wait + kRetraceWorkAddress, 2);
+    if (hook.movies.pace == 0) return sum;
+    add(hook.movies.pace, MoviePlayer::kPaceWords);
+    add(hook.movies.loop, MoviePlayer::kLoopWords);
+    for (const std::uint32_t yield : hook.movies.yields) add(yield, 1);
+    for (const MoviePlayer::Word& change : hook.movies.preview) add(change.address, 1);
+    return sum;
+}
+
 bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                       std::uint32_t arena2_lo, const WiinetSession& session, std::uint32_t known_ioctl_async,
                       std::uint32_t known_ioctlv_async, const WiinetIos& original,
@@ -1639,6 +1660,29 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game's load-finished step is at 0x%08x, so loads finish at the same update on "
              "every console.\n", out.load_done);
 
+    // Mario Party 8 loads its first files during a wait of two seconds, and
+    // how far it got when the updates began was each console's own. Without
+    // the wait they begin at the same place in the game.
+    const std::uint32_t read_status = find_read_status(text);
+    out.start_wait = out.retrace_count_addr != 0 && read_status != 0 ? find_controller_start_wait(text) : 0;
+    if (out.start_wait != 0) {
+        out.force_load = read_status;
+        wiinet_services->logf_fn("Wii netplay: the game reads the controllers at once, without its two-second wait "
+                                 "(0x%08x); files it waits for come back at once (0x%08x).\n",
+                                 out.start_wait, out.force_load);
+        out.first_waiting = find_first_waiting_read(text, read_status);
+        if (out.first_waiting == 0)
+            wiinet_services->logf_fn("Wii netplay: the drive's queue was not found, so files read behind music can come "
+                                     "back at different times.\n");
+        out.movies = find_movie_player(text);
+        wiinet_services->logf_fn(out.movies.pace != 0
+                                     ? "Wii netplay: movies run by the picture instead of the sound (0x%08x).\n"
+                                     : "Wii netplay: the game's movie player was not found (0x%08x), so movies can end "
+                                       "at different times.\n",
+                                 out.movies.pace);
+        out.replaced_words = words_to_replace(out);
+    }
+
     out.code_bytes = align_up(h.size);
     // Music and movie reads are left out of the shared read count, so each
     // console reads them as its own playback needs. Kirby's Return to Dream
@@ -1745,6 +1789,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
     // MEM2 can still hold RiftWii's start-up bytes (Excite Truck, #799).
     std::memset(reinterpret_cast<void*>(out.state_base), 0, out.state_bytes);
+    // How long the first update may wait for the game to come to rest
+    // (wnet_on_retrace_work): 19 seconds from here, nine past this time.
+    reinterpret_cast<rt_wnet_state*>(out.state_base)->last_gate_tb = read_tb32() + 10u * kTicksPerSec;
     if (game_shares_music_beat(game_id)) {
         MusicBeatSite beat = find_music_beat(text);
         if (!beat.store) beat = find_music_position(text);
@@ -1906,6 +1953,11 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         hook.active = false;
         return false;
     }
+    if (hook.start_wait != 0 && words_to_replace(hook) != hook.replaced_words) {
+        why = "a memory patch changed the game's controller start or its movie player, which RiftPlay changes too";
+        hook.active = false;
+        return false;
+    }
     const rt_wnet_header& h = header_of(packed);
     struct Site {
         std::uint32_t function, hook, replay, resume;
@@ -2011,6 +2063,52 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     }
 
     sync_code(hook.code_base, hook.code_bytes);
+    if (hook.start_wait != 0) {
+        const std::uint32_t no_wait = 0x38000000u;  // li r0, 0
+        store_words(hook.start_wait, &no_wait, 1);
+        sync_code(hook.start_wait, 4);
+        reinterpret_cast<rt_wnet_state*>(hook.state_base)->first_waiting = hook.first_waiting;
+        // Its retrace callback goes through netplay (wnet_on_retrace_work).
+        const std::uint32_t at = hook.start_wait + kRetraceWorkAddress;
+        const auto* const words = reinterpret_cast<const std::uint32_t*>(at);
+        const std::uint32_t low = static_cast<std::uint32_t>(static_cast<std::int16_t>(words[1] & 0xFFFFu));
+        reinterpret_cast<rt_wnet_state*>(hook.state_base)->retrace_work = (words[0] << 16) + low;
+        const std::uint32_t ours = hook.code_base + h.hook_retrace;
+        const std::uint32_t load[2] = {0x3C600000u | ((ours + 0x8000u) >> 16),  // lis r3
+                                       0x38630000u | (ours & 0xFFFFu)};         // addi r3, r3
+        store_words(at, load, 2);
+        sync_code(at, 8);
+        // Its sound empties a movie's buffers and the drive fills them at each
+        // console's own time, and what follows the movie began at different
+        // updates. Now it shows a picture at set retraces, and a read ends in
+        // the update it began in: no retrace counts while a thread is busy.
+        const MoviePlayer& movies = hook.movies;
+        if (movies.pace != 0) {
+            const std::uint32_t nothing = 0x60000000u;
+            store_words(movies.pace, movies.pace_words, MoviePlayer::kPaceWords);
+            reinterpret_cast<rt_wnet_state*>(hook.state_base)->movie_reading = movies.reading;
+            const std::uint32_t call = hook.code_base + h.movie_picture;
+            const std::uint32_t loop[MoviePlayer::kLoopWords] = {
+                0x3C600000u | ((call + 0x8000u) >> 16),             // lis r3
+                0x38630000u | (call & 0xFFFFu),                     // addi r3, r3
+                0x7C6903A6u,                                        // mtctr r3
+                0x3C600000u | ((hook.state_base + 0x8000u) >> 16),  // lis r3
+                0x38630000u | (hook.state_base & 0xFFFFu),          // addi r3, r3
+                0x4E800421u,                                        // bctrl
+            };
+            store_words(movies.loop, loop, MoviePlayer::kLoopWords);
+            sync_code(movies.pace, MoviePlayer::kPaceWords * 4);
+            sync_code(movies.loop, MoviePlayer::kLoopWords * 4);
+            for (const std::uint32_t yield : movies.yields) {
+                store_words(yield, &nothing, 1);
+                sync_code(yield, 4);
+            }
+            for (const MoviePlayer::Word& change : movies.preview) {
+                store_words(change.address, &change.word, 1);
+                sync_code(change.address, 4);
+            }
+        }
+    }
     unsigned veneers = 0;
     const unsigned initial_hooks = ledger.hook_count;
     unsigned clock_hooks = 0, ioctl_hooks = 0, speaker_hooks = 0;

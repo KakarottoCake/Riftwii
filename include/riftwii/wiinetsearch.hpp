@@ -124,6 +124,52 @@ std::uint32_t find_ipc_send(const std::vector<CodeRange>& text, std::uint32_t io
 // instruction, 0 when it isn't found once.
 std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text);
 
+// Mario Party 8's wait before it reads its first controller: 120 retraces
+// from the start, whatever it has loaded by then. The address of the
+// instruction with the 120, 0 when it isn't found once. The function then
+// sets the retrace callback that reads the controllers, whose address the
+// two instructions kRetraceWorkAddress bytes further make.
+constexpr std::uint32_t kRetraceWorkAddress = 32;
+
+// The SDK's DVDGetCommandBlockStatus: whether a read is done. The same game
+// waits for its files in loops that ask it. Found as what those loops call,
+// just after it has saved its return address; 0 when there is none or they
+// differ.
+std::uint32_t find_read_status(const std::vector<CodeRange>& text);
+
+// What that function calls for the first read that waits in the drive's queue
+// (0 for none): its only call whose answer it compares with 0. `status` is
+// find_read_status; 0 when it isn't found once.
+std::uint32_t find_first_waiting_read(const std::vector<CodeRange>& text, std::uint32_t status);
+
+// What to change in the same game's movie player so that a movie takes the same
+// number of retraces on every console. All found, or `pace` is 0.
+struct MoviePlayer {
+    // Where it asks, at every retrace, whether the sound has used up a buffer,
+    // and only then shows the next picture.
+    static constexpr std::size_t kPaceWords = 10;
+    std::uint32_t pace = 0;
+    std::uint32_t pace_words[kPaceWords] = {};
+    // In the loop of the thread that decodes, between two pictures: room for a
+    // call that waits for the read it began, and the word that says one is on
+    // its way (after the one that says it failed).
+    static constexpr std::size_t kLoopWords = 6;
+    std::uint32_t loop = 0;
+    std::uint32_t reading = 0;
+    // The calls that let a frame pass while the first reads run.
+    std::uint32_t yields[2] = {};
+    // Its other player, for the short previews on a minigame's screen, reads a
+    // file bit by bit while a thread shows it, and counts retraces in a loop
+    // without a pause: single words to change.
+    struct Word {
+        std::uint32_t address, word;
+    };
+    static constexpr std::size_t kPreviewWords = 11;
+    Word preview[kPreviewWords] = {};
+};
+MoviePlayer find_movie_player(const std::vector<CodeRange>& text);
+std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
+
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
 // controller's own calibration, how many counts of its raw samples are one g.
 // Told by its shape: it stores three halves twice, for the Wii Remote and

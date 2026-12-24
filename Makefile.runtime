@@ -291,6 +291,10 @@ SHOTOBJS := $(SHOTOUT)/shot_entry.o $(SHOTOUT)/shot_hook.o $(SHOTOUT)/rtshot.o
 WNETSRC  := runtime/wiinet
 WNETOUT  := $(OUT)/wiinet
 WNETBLOB := $(OUT)/riftwii_wnet.bin
+# This blob is close to its size limit (tools/check_ingame_mem1.py), and
+# constants kept in registers across loops and copies of small functions cost
+# it more than they save. Private: netcrypt.o is shared with the GameCube blobs.
+$(WNETOUT)/%: private CFLAGS += -fno-move-loop-invariants -fno-inline-small-functions
 WNETOBJS := $(WNETOUT)/wnet_entry.o $(WNETOUT)/wnet_hook.o $(WNETOUT)/rtwnet.o
 WNETOBJS += $(OUT)/netcrypt.o
 GCNETOBJS += $(OUT)/netcrypt.o

@@ -62,6 +62,8 @@ struct rt_wnet_header {
     uint32_t hook_ipc, replay_ipc, continue_ipc;
     uint32_t hook_gravity, replay_gravity, continue_gravity;
     uint32_t hook_force, replay_force, continue_force;
+    uint32_t hook_retrace;
+    uint32_t movie_picture; /* wnet_on_movie_picture, called by the game itself */
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -101,7 +103,7 @@ struct rt_wnet_context {
     uint32_t watcher_ports[WNET_MAX_WATCHERS];
     uint32_t unified_bytes;
     uint32_t retrace_queue;   /* OSThreadQueue VIWaitForRetrace sleeps on, 0 if unknown */
-    uint32_t os_sleep_thread; /* the game's OSSleepThread, set with retrace_queue */
+    uint32_t os_sleep_thread; /* the game's OSSleepThread, set only with the two above */
     uint32_t gx_reset_start;  /* the SDK's graphics reset code (wnet_clock_reset_read), */
     uint32_t gx_reset_bytes;  /* 0 if it wasn't found */
     uint32_t ipc_log_read;    /* where the IOS call log's clock read returns to (wnet_clock_ipc_read), 0: no log */
@@ -156,6 +158,31 @@ static inline int wnet_long_load(uint32_t* loading, uint32_t reads_out) {
     const int is = count != 0u && (was || count >= WNET_LOAD_STARTS);
     *loading = count | (is ? 0x100u : 0u);
     return is && reads_out != 0u;
+}
+
+/* In the retrace interrupt: whether the game has done what it can for now. No
+ * thread is `running`, and its own is `waiting` for the retrace (not for the
+ * graphics chip, which ends at any time; the thread that decodes a movie waits
+ * for retraces too, and doesn't count), or all sleep until a read comes back
+ * at an update. That shows after three retraces with it out and no rest
+ * (`waits` counts them): a read can be out in the background while the game
+ * draws, which never takes that long. A read that ends by itself
+ * (WNET_DI_EARLY, WNET_DI_COMMAND) goes on. */
+static inline int wnet_at_rest(const struct rt_wnet_di_slot* slots, uint32_t running, uint32_t waiting,
+                               uint32_t* waits) {
+    uint32_t i, held = 0u;
+    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
+        const uint8_t state = ((const volatile struct rt_wnet_di_slot*)slots)[i].state;
+        if (state >= WNET_DI_EARLY) return 0;
+        held |= state;
+    }
+    if (running != 0u) return 0;
+    if (waiting != 0u) {
+        *waits = 0u;
+        return 1;
+    }
+    *waits = held != 0u ? *waits + 1u : 0u;
+    return *waits > 3u;
 }
 
 static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
@@ -467,6 +494,12 @@ struct rt_wnet_state {
     uint32_t single_remote_sweep;
     uint32_t connected_sweep; /* game_polls_connected_remotes */
     uint32_t last_channel;    /* the channel read last, for the same */
+    uint32_t retrace_work;   /* the game's own retrace callback, behind wnet_hook_retrace */
+    uint32_t retrace_waits;  /* wnet_at_rest */
+    uint32_t retrace_busy;   /* in retrace_work: an interrupt, but the game's own code */
+    uint32_t first_waiting;  /* the SDK's look at the drive's queue (find_first_waiting_read), or 0 */
+    uint32_t movie_reading;  /* where the movie player notes that a read is on its way, a word after
+                              * the one for a read that failed (find_movie_player) */
     uint32_t announce_early; /* game_loads_until_remote_connects */
     uint32_t small_reads;    /* game_loads_in_small_reads */
     uint32_t loading;        /* wnet_long_load */

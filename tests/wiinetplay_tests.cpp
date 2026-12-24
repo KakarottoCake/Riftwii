@@ -347,6 +347,145 @@ void test_find_force_load_loop() {
     assert(riftwii::find_force_load_loop(text) == 0u);
 }
 
+// Finding the wait before the first controller is read.
+void test_find_controller_start_wait() {
+    const uint32_t words[] = {0x38000078u, 0x900D8C18u, 0x38000000u, 0x900D8C1Cu, 0x38000000u, 0x900D8C20u,
+                              0x480B6091u, 0x7C7E1B78u, 0x3C608001u, 0x3863A94Cu, 0x480C5DADu};
+    std::vector<uint8_t> code(0x200, 0);
+    const auto put = [&](uint32_t at) {
+        for (uint32_t word : words)
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_controller_start_wait(text) == 0u);
+    put(0x40);
+    assert(riftwii::find_controller_start_wait(text) == 0x80100040u);
+    put(0x100);
+    assert(riftwii::find_controller_start_wait(text) == 0u);
+}
+
+// Finding what the loops that wait for a file ask.
+void test_find_read_status() {
+    std::vector<uint8_t> code(0x400, 0);
+    // A loop at `at` whose call goes to `target` (offsets from the start).
+    const auto put = [&](uint32_t at, uint32_t target) {
+        const uint32_t call = 0x48000001u | ((target - (at + 20)) & 0x03FFFFFCu);
+        for (uint32_t word : {0x800D8D48u, 0x2C000000u, 0x41820008u, 0x480047B5u, 0x38610088u, call, 0x2C030000u,
+                              0x4082FFE4u})
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_read_status(text) == 0u);
+    put(0x40, 0x300);
+    assert(riftwii::find_read_status(text) == 0u);  // not the start of such a function
+    uint32_t at = 0x300;
+    for (uint32_t word : {0x9421FFE0u, 0x7C0802A6u, 0x90010024u})
+        for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    assert(riftwii::find_read_status(text) == 0x8010030Cu);
+    put(0x100, 0x300);
+    assert(riftwii::find_read_status(text) == 0x8010030Cu);
+    // In that function, two calls; only the second one's answer is compared with 0.
+    at = 0x30C;
+    for (uint32_t word : {0x480000F5u, 0x800D9510u, 0x480000EDu, 0x2C030000u, 0x4E800020u, 0x480000E1u, 0x2C030000u})
+        for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    assert(riftwii::find_first_waiting_read(text, 0x8010030Cu) == 0x80100400u);
+    assert(riftwii::find_first_waiting_read(text, 0u) == 0u);
+    put(0x200, 0x320);
+    assert(riftwii::find_read_status(text) == 0u);
+}
+
+// A movie by the picture: five pictures in twelve retraces.
+void test_find_movie_player() {
+    std::vector<uint8_t> code(0x800, 0);
+    const auto put = [&](uint32_t at, std::initializer_list<uint32_t> words) {
+        for (uint32_t word : words)
+            for (int i = 0; i < 4; ++i) code[at++] = static_cast<uint8_t>(word >> (24 - 8 * i));
+    };
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    put(0x40, {0x3C608023u, 0x386377E0u, 0x3C608023u, 0x386377E0u, 0x80030190u, 0x1C00000Cu, 0x7C630214u, 0x80030174u,
+               0x2C000000u, 0x40820158u, 0x3BE00000u});
+    assert(riftwii::find_movie_player(text).pace == 0u);
+    put(0x280, {0xA80D916Cu, 0x2C000002u, 0x4182002Cu, 0x38600000u, 0x4BFFDC7Du, 0x2C030001u, 0x40820014u, 0x3C60801Du,
+                0x386329D4u, 0x4CC63182u, 0x480523FDu, 0x48065C2Du, 0x4BFFFFD0u});
+    put(0x100, {0x3860FFFFu, 0x48000018u, 0x4BFAC12Du, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x806D9148u});
+    put(0x140, {0x3BA0FFFFu, 0x48000018u, 0x4BFAB8EDu, 0x800D914Cu, 0x2C000000u, 0x4182FFF4u, 0x83AD9148u});
+    put(0x300, {0x38C02000u, 0x4805A5A1u, 0x906D9170u, 0x38000000u, 0x900D9178u, 0x38000001u, 0xB00D9164u});
+    assert(riftwii::find_movie_player(text).pace == 0u);  // no previews yet
+    // The previews, laid out as in Mario Party 8 (0x8006B0C8 to 0x8006B15C, and 0x8006BE18).
+    put(0x4C8, {0x4181FFE4u}), put(0x500, {0x4181FFD0u});
+    put(0x540, {0x7C1D0040u, 0x41800008u, 0x3BA00000u, 0x4BFA0B91u, 0x80010008u, 0x7C030040u, 0x4080FF04u, 0x4BFFFFF0u});
+    put(0x600, {0x3B600000u, 0x4800000Cu, 0x3B7B0001u, 0x4BFA7299u, 0x806D9180u, 0x3863005Cu, 0x4805FFD1u, 0x2C030000u,
+                0x4082FFE8u});
+    const auto pace = riftwii::find_movie_player(text);
+    assert(pace.pace == 0x80100040u);
+    assert(pace.pace_words[0] == 0x808D9178u && pace.pace_words[4] == 0x908D9178u);
+    assert(pace.yields[0] == 0x80100108u && pace.yields[1] == 0x80100148u);
+    // The player is at 0x802377E0.
+    assert(pace.loop == 0x80100294u && pace.reading == 0x80237890u);
+    const auto goes_to = [&](std::size_t n) {
+        const auto& change = pace.preview[n];
+        const bool conditional = (change.word >> 26) == 16u;
+        const uint32_t sign = conditional ? 0x8000u : 0x02000000u, bits = conditional ? 0xFFFCu : 0x03FFFFFCu;
+        return change.address + (((change.word & bits) ^ sign) - sign);
+    };
+    const uint32_t retrace_wait = 0x80100280u + 44u + 0x65C2Cu;
+    assert(pace.preview[0].address == 0x8010054Cu && goes_to(0) == retrace_wait && goes_to(1) == retrace_wait);
+    assert(goes_to(2) == 0x80100554u + 4u - 0xFCu);  // where its bge went: 0x80100558 - 0xFC
+    assert(pace.preview[3].address == 0x80100558u && goes_to(3) == retrace_wait);
+    assert(goes_to(4) == 0x801004ACu);  // the first look: 0x801004C8 - 0x1C
+    assert(pace.preview[5].address == 0x801004C8u && goes_to(5) == 0x80100558u);
+    assert(pace.preview[6].address == 0x80100500u && goes_to(6) == 0x80100558u);
+    assert(pace.preview[7].address == 0x80100600u && goes_to(7) == 0x8010060Cu + 0xFFFA7298u);
+    for (std::size_t n = 8; n < 11; ++n)
+        assert(pace.preview[n].address == 0x80100600u + 4 * (n - 7) && pace.preview[n].word == 0x60000000u);
+    // "Not yet" goes where it went: 0x24 + 0x158 from the start of the check.
+    assert((pace.pace_words[5] >> 16) == 0x4080u && 0x14u + (pace.pace_words[5] & 0xFFFCu) == 0x24u + 0x158u);
+    int32_t word = 0;
+    unsigned pictures = 0, wait = 0, longest = 0;
+    for (unsigned retrace = 0; retrace < 1200; ++retrace) {
+        word += static_cast<int16_t>(pace.pace_words[1] & 0xFFFFu);
+        const bool picture = word < 0;
+        if (picture) word += static_cast<int16_t>(pace.pace_words[3] & 0xFFFFu);
+        assert(retrace != 0 || picture);
+        wait = picture ? 0 : wait + 1;
+        longest = std::max(longest, wait);
+        pictures += picture;
+    }
+    assert(pictures == 500 && longest == 2);
+    put(0x380, {0x806D9178u});  // the word has another use
+    assert(riftwii::find_movie_player(text).pace == 0u);
+}
+
+// Whether a retrace finds the game at rest.
+void test_at_rest() {
+    constexpr uint32_t kThread = 0x80500000u;
+    rt_wnet_di_slot slots[RT_WNET_DI_SLOTS] = {};
+    uint32_t waits = 0;
+    const auto at_rest = [&](uint32_t running, uint32_t waiting) {
+        return wnet_at_rest(slots, running, waiting, &waits) != 0;
+    };
+    assert(at_rest(0u, kThread));         // it waits for this retrace
+    assert(!at_rest(0u, 0u));             // for the graphics chip
+    assert(!at_rest(kThread, 0u));        // it works
+    assert(!at_rest(kThread, kThread));   // another thread does
+    for (uint8_t state : {uint8_t(1), uint8_t(2)}) {
+        slots[RT_WNET_DI_SLOTS - 1].state = state;  // a read that comes back at an update
+        // The game may go on drawing for a while.
+        assert(!at_rest(0u, 0u) && !at_rest(0u, 0u) && !at_rest(0u, 0u));
+        assert(at_rest(0u, 0u) && at_rest(0u, 0u));
+        assert(at_rest(0u, kThread) && !at_rest(0u, 0u) && !at_rest(0u, 0u));
+        slots[RT_WNET_DI_SLOTS - 1].state = 0;  // it came back, and the next one starts over
+        assert(!at_rest(0u, 0u));
+        slots[RT_WNET_DI_SLOTS - 1].state = state;
+        for (int i = 0; i < 9; ++i) assert(!at_rest(kThread, 0u));  // it unpacks what came before
+        assert(at_rest(0u, kThread));
+    }
+    for (uint8_t state : {uint8_t(WNET_DI_EARLY), uint8_t(WNET_DI_COMMAND)}) {
+        slots[1].state = state;
+        assert(!at_rest(0u, kThread) && !at_rest(0u, 0u));
+    }
+}
+
 // Finding WPADGetAccGravityUnit: three halves stored twice behind one
 // register, a channel and two calls.
 void test_find_acc_gravity_unit() {
@@ -2706,6 +2845,10 @@ int main() {
     test_find_ipc_send();
     test_find_acc_gravity_unit();
     test_find_force_load_loop();
+    test_find_controller_start_wait();
+    test_find_read_status();
+    test_find_movie_player();
+    test_at_rest();
     test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();

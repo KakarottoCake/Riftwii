@@ -32,6 +32,8 @@ wnet_context_data:
     .long wnet_hook_ipc - _wnet_blob_start, wnet_replay_ipc - _wnet_blob_start, wnet_continue_ipc - _wnet_blob_start
     .long wnet_hook_gravity - _wnet_blob_start, wnet_replay_gravity - _wnet_blob_start, wnet_continue_gravity - _wnet_blob_start
     .long wnet_hook_force - _wnet_blob_start, wnet_replay_force - _wnet_blob_start, wnet_continue_force - _wnet_blob_start
+    .long wnet_hook_retrace - _wnet_blob_start
+    .long wnet_on_movie_picture - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
@@ -278,15 +280,26 @@ wnet_hook_scene:
     addi 1, 1, 0x10
     b wnet_replay_scene
 
-/* The top of the loop that loads one file at once, just before its call:
- * the game keeps nothing in the registers a call may change. */
+/* In place of the retrace callback of a game that does its own work in it
+ * (r3: the retrace count): the C code goes on to that, or back to the SDK. */
+wnet_hook_retrace:
+    mflr 0
+    bl 1f
+1:  mflr 4
+    mtlr 0
+    addi 4, 4, wnet_context_data - 1b
+    b wnet_on_retrace_work
+
+/* The top of the loop that loads one file at once, just before its call (the
+ * game keeps nothing in the registers a call may change), or
+ * DVDGetCommandBlockStatus once it has saved its return address: only r3
+ * still matters, and the C code gives it back. Both have a stack frame. */
 wnet_hook_force:
-    stwu 1, -0x10(1)
+    mr 4, 3
     bl 1f
 1:  mflr 3
     addi 3, 3, wnet_context_data - 1b
     bl wnet_on_force_load
-    addi 1, 1, 0x10
     b wnet_replay_force
 
 /* The loader thread marking a load finished (r3 the command):
@@ -319,24 +332,14 @@ wnet_finish_load:
 /* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
     .globl wnet_complete_net
 wnet_complete_net:
-    mr 5, 4
-    mr 4, 3
     mflr 0
-    bl 10f
-10: mflr 3
-    addi 3, 3, wnet_context_data - 10b
-    mtlr 0
+    bl wnet_forward
     b wnet_on_net_done
 
     .globl wnet_complete_di
 wnet_complete_di:
-    mr 5, 4
-    mr 4, 3
     mflr 0
-    bl 11f
-11: mflr 3
-    addi 3, 3, wnet_context_data - 11b
-    mtlr 0
+    bl wnet_forward
     b wnet_on_di_done
 
     .macro WNET_REPLAY name
