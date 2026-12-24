@@ -184,6 +184,16 @@ bool read_gc_head(const std::string& path, GcHead& out) {
     return be32(out.bytes + 0x1C) == 0xC2339F3Du;
 }
 
+// The image's format, and for an RVZ whether RiftWii plays it.
+void take_rvz_verdict(const GcHead& head, ImageGame& game) {
+    game.format = head.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
+    if (!head.rvz) return;
+    game.rvz_support = head.verdict.support;
+    game.rvz_reasons = head.verdict.reasons;
+    game.rvz_disc_bytes = head.disc_bytes;
+    game.rvz_chunk_bytes = head.chunk_bytes;
+}
+
 // The first 0x20 bytes say what the image is: its ID and the GameCube magic.
 bool read_gc_id(const std::string& path, std::string& id) {
     GcHead head;
@@ -706,13 +716,7 @@ void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vect
     ImageGame g;
     g.device = GcImageOnUsb(full) ? ImageDevice::Usb : ImageDevice::Sd;
     g.path = full;
-    g.format = found.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
-    if (found.rvz) {
-        g.rvz_support = found.verdict.support;
-        g.rvz_reasons = found.verdict.reasons;
-        g.rvz_disc_bytes = found.disc_bytes;
-        g.rvz_chunk_bytes = found.chunk_bytes;
-    }
+    take_rvz_verdict(found, g);
     g.id.assign(reinterpret_cast<const char*>(head), 6);
     if (!valid_gc_image_id(g.id)) {
         skipped.note(full, "its game ID cannot safely name a folder, so it is not listed");
@@ -991,6 +995,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     game.revision = head.bytes[7];
     game.title.assign(reinterpret_cast<const char*>(head.bytes + 0x20),
                       strnlen(reinterpret_cast<const char*>(head.bytes + 0x20), 0x40));
+    take_rvz_verdict(head, game);
     return true;
 }
 
