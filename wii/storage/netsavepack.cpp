@@ -101,7 +101,7 @@ public:
             const std::size_t got = std::fread(chunk, 1, sizeof(chunk), f);
             if (got == 0) break;
             if (bytes.size() + got > kNetSaveMaxBytes) {
-                why = file + " is larger than netplay can send";
+                why = file + " is larger than RiftPlay can send";
                 ok = false;
                 break;
             }
@@ -323,7 +323,7 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     if (!net_save_check(bundle, size, why)) return false;
     if (folder.compare(0, 25, "sd:/riftwii/netplay/save/") != 0 || folder.size() <= 25 ||
         data_dir.compare(0, folder.size() + 1, folder + "/") != 0) {
-        why = "the netplay save folder " + folder + " isn't one netplay may empty";
+        why = "the RiftPlay save folder " + folder + " isn't one RiftPlay may empty";
         return false;
     }
     // Written beside the folder first (a game ID is letters and digits, so
@@ -341,7 +341,7 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     bool has_old = false;
     if (!look_for(folder, has_folder, why) || !look_for(old, has_old, why)) return false;
     if (!has_folder && has_old && rename(old.c_str(), folder.c_str()) != 0) {
-        why = "last session's netplay save in " + old + " could not be moved back to " + folder;
+        why = "last session's RiftPlay save in " + old + " could not be moved back to " + folder;
         return false;
     }
     bool had_old = has_folder || has_old;
@@ -352,13 +352,13 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
              "is written, so the old copy goes first\n",
              megabytes(free_bytes).c_str());
         if (!remove_save_tree(folder)) {
-            why = "last session's netplay save in " + folder + " could not be removed";
+            why = "last session's RiftPlay save in " + folder + " could not be removed";
             return false;
         }
         had_old = false;
     }
     if (!remove_save_tree(fresh) || !remove_save_tree(old) || !make_dirs(fresh_data)) {
-        why = "the netplay save folder " + fresh_data + " could not be made";
+        why = "the RiftPlay save folder " + fresh_data + " could not be made";
         return false;
     }
     unsigned files = 0;
@@ -368,13 +368,13 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
     }
     if (had_old && rename(folder.c_str(), old.c_str()) != 0) {
         remove_save_tree(fresh);
-        why = "last session's netplay save in " + folder + " could not be moved aside";
+        why = "last session's RiftPlay save in " + folder + " could not be moved aside";
         return false;
     }
     if (rename(fresh.c_str(), folder.c_str()) != 0) {
         if (had_old) rename(old.c_str(), folder.c_str());
         remove_save_tree(fresh);
-        why = "the new netplay save in " + fresh + " could not be moved to " + folder;
+        why = "the new RiftPlay save in " + fresh + " could not be moved to " + folder;
         return false;
     }
     if (had_old) remove_save_tree(old);

@@ -416,7 +416,7 @@ static void refusals() {
         {meet::kErrGameMismatch, "That room is for another game or another version of this game."},
         {meet::kErrRevisionMismatch, "That room is for another game or another version of this game."},
         {meet::kErrPackMismatch, "Your mods or cheats differ from the host's."},
-        {meet::kErrModeMismatch, "That code is for a LAN play room, not a netplay room."},
+        {meet::kErrModeMismatch, "That code is for a LAN play room, not a RiftPlay room."},
         {meet::kErrServerBusy, "The meeting server is busy. Wait a moment and try again."},
         {meet::kErrBadRequest, "The meeting server could not put this Wii in that room (error 1)."},
         {meet::kErrHostWithGuests, "The meeting server could not put this Wii in that room (error 12)."},

@@ -309,7 +309,7 @@ bool Session::ensure_probe(std::string& error) {
             // A guest's or watcher's own save, and a Fresh host's, isn't
             // used; a host sharing its save must be able to read it.
             if (netplay.reads_own() && own_saves_on_usb) {
-                error = "Saves: netplay can't share a save kept on the USB drive. Pick another Saves choice for the "
+                error = "Saves: RiftPlay can't share a save kept on the USB drive. Pick another Saves choice for the "
                         "game.";
                 return false;
             }

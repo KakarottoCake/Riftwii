@@ -57,7 +57,7 @@ std::string code_refusal(uint8_t reason) {
         case meet::kErrAddressSeats: return tr("That room is full.");
         case meet::kErrGameMismatch:
         case meet::kErrRevisionMismatch: return tr("That room is for another game or another version of this game.");
-        case meet::kErrModeMismatch: return tr("That code is for a LAN play room, not a netplay room.");
+        case meet::kErrModeMismatch: return tr("That code is for a LAN play room, not a RiftPlay room.");
         case meet::kErrPackMismatch: return refusal(Reason::Mods);
         case meet::kErrRateLimited:
         case meet::kErrServerBusy: return tr("The meeting server is busy. Wait a moment and try again.");
@@ -310,7 +310,7 @@ bool Session::open(bool create, bool watch) {
 #endif
     if (host().background_start(network, this) == 0) wait();
     if (downloads_off) {
-        error = tr("Netplay needs the network. Turn on Settings > Online > Downloads.");
+        error = tr("RiftPlay needs the network. Turn on Settings > Online > Downloads.");
         return false;
     }
     if (!online || !host().net_local_ip()) {
@@ -345,7 +345,7 @@ bool Session::open(bool create, bool watch) {
     }
     if (socket < 0) {
         host().log("No UDP port from 53790 to 53798 could be opened, so no room can open.");
-        error = tr("Every netplay port (53790 to 53798) is in use. Close the other room and try again.");
+        error = tr("Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.");
         return false;
     }
     Member& self = identity.members[0];
