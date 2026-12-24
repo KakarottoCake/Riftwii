@@ -275,7 +275,13 @@ def other_names_and_xml(data, ext):
         text = listing.decode("utf-8", "replace")
         names = [line[7:].replace("\\", "/") for line in text.splitlines() if line.startswith("Path = ")]
         wanted = [name for name in names if RIIVOLUTION_XML.search(name)]
-        xmls = read_pack_xmls(wanted, lambda name: run_capped([tool, "e", "-so", path, name], MAX_XML))
+        # 7z reads "@name" as a file holding a list of names; "--" stops
+        # that only in newer versions.
+        if any(name.startswith("@") for name in wanted):
+            raise Skip("an XML in a folder whose name starts with @")
+        # -spd: * and ? are part of a name. After "--" a name starting with
+        # "-" is a name too, not an option.
+        xmls = read_pack_xmls(wanted, lambda name: run_capped([tool, "e", "-so", "-spd", "--", path, name], MAX_XML))
         return names, xmls
 
 

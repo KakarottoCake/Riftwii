@@ -8,6 +8,7 @@ import os
 import sys
 import time
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -117,6 +118,34 @@ class CappedTests(unittest.TestCase):
 
     def test_a_failing_command(self):
         self.assertIsNone(mod_list.run_capped([sys.executable, "-c", "raise SystemExit(3)"], 100))
+
+
+class SevenZipTests(unittest.TestCase):
+    def read(self, name):
+        """What other_names_and_xml gives for an archive holding `name`, and
+        the commands it ran (7z itself is not needed)."""
+        commands = []
+
+        def run(args, limit):
+            commands.append(args)
+            return f"Path = {name}\n".encode() if args[1] == "l" else b'<id game="RMG"/>'
+        with mock.patch.object(mod_list, "seven_zip", lambda: "7z"), \
+                mock.patch.object(mod_list, "run_capped", run):
+            return mod_list.other_names_and_xml(b"archive", "7z"), commands
+
+    def test_an_entry_name_is_only_a_name(self):
+        name = "-pack*/riivolution/a.xml"
+        (names, xmls), commands = self.read(name)
+        self.assertEqual(names, [name])
+        self.assertEqual(list(xmls), [name])
+        extract = commands[1]
+        self.assertEqual(extract[-1], name)
+        self.assertEqual(extract[-3], "--")  # then the archive, then the name
+        self.assertIn("-spd", extract[:-3])
+
+    def test_a_name_7z_would_read_as_a_list_is_left_out(self):
+        with self.assertRaises(mod_list.Skip):
+            self.read("@pack/riivolution/a.xml")
 
 
 class XmlTests(unittest.TestCase):
