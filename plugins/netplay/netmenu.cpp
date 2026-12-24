@@ -49,7 +49,15 @@ private:
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
     const char* note = nullptr;  // a message over the room, which goes on behind it
+    uint32_t not_starting = 0;   // when a frame last showed anything but the wait for the start
     char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
+
+    // A host gives the word or calls the start off within timeout_ms. A guest
+    // still waiting well after that may leave: any sooner, and the host could
+    // be starting the game with it at that moment.
+    bool stuck(uint32_t now) const {
+        return session.page == Page::Starting && !session.hosting && now - not_starting >= timeout_ms + 3000;
+    }
 
     rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
         commands.emplace_back();
@@ -386,7 +394,7 @@ void Screen::frame(uint32_t now) {
     const char* heading = in_room ? tr("Netplay room") : tr("Netplay");
     if (page == Page::Join) heading = session.identity.members[0].seats ? tr("Join a room") : tr("Watch");
     text(left, 27, width, heading, 28, RWP_COLOR_ON_BAND);
-    if (page != Page::Ready && (page != Page::Starting || !session.hosting)) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
+    if (page != Page::Ready && (page != Page::Starting || stuck(now))) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
     if (page == Page::Hub) hub();
     else if (page == Page::Join) join(now);
     else if (page == Page::Connecting) text(left, 214, width, tr("Connecting..."), 24);
@@ -525,6 +533,7 @@ bool Screen::loop() {
             guide = false;
         }
         if (session.page != Page::Room) note = nullptr;
+        if (session.page != Page::Starting) not_starting = now;
         if (session.page == Page::Ready && now - session.started >= 3000) {
             launch = true;
             break;
@@ -534,9 +543,7 @@ bool Screen::loop() {
         if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
         if (session.page == Page::Ready) continue;
         if (session.page == Page::Starting) {
-            // Only the host's own wait for the others ends by itself: a
-            // guest whose host never gives the word can leave.
-            if (!session.hosting && (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME))) {
+            if (stuck(now) && (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME))) {
                 session.leave(false);
                 guide = false;
                 focus = 0;
