@@ -54,7 +54,7 @@ unsigned watching(const Packet& packet) {
 bool valid(const Packet& packet, unsigned bytes) {
     static_assert(sizeof(Packet) < 1000 && alignof(Packet) == 1);
     if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Seats ||
-        packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
+        packet.reason > Reason::Removed || packet.count < 1 || packet.count > max_members ||
         packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.fresh > (packet.cube ? 0 : 1) ||
         packet.free > 4 ||
         (packet.slack != 2 && packet.slack != 4 && packet.slack != 8) || !printable(packet.game) ||
@@ -109,6 +109,9 @@ Reason Room::join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now)
         // its old entry timed out): the new one takes its place.
         remove(previous);
     }
+    for (const uint32_t address : removed) {
+        if (address == ip) return Reason::Removed;
+    }
     if (!guest.seats && !roster.watchers) return Reason::WatchersOff;
     const unsigned observers = watching(roster);
     // The same limits playable() starts with: GameCube links four consoles
@@ -139,6 +142,12 @@ void Room::remove(unsigned index) {
     }
     roster.members[index] = Member{};
     acknowledged[index] = false;
+}
+
+void Room::remove_for_good(unsigned index) {
+    if (!index || index >= roster.count) return;
+    removed[removals++ % max_removed] = roster.members[index].ip.get();
+    remove(index);
 }
 
 bool Room::reseat(unsigned index, unsigned seats) {
@@ -222,11 +231,17 @@ NetplayConfig config(const Packet& packet, uint16_t local_port, uint32_t host_ip
         result.peers.push_back(address(host_ip, host_port));
     } else {
         result.role = NetplayConfig::Role::Host;
+        unsigned seats[max_members]{};
         for (unsigned index = 1; index < packet.count; ++index) {
             const Member& member = packet.members[index];
-            if (!packet.cube && !member.seats) result.other_lines.push_back("watcher " + address(member.ip.get()));
-            else result.peers.push_back(address(member.ip.get(), member.port.get()));
+            if (!packet.cube && !member.seats) {
+                result.other_lines.push_back("watcher " + address(member.ip.get()));
+                continue;
+            }
+            seats[result.peers.size()] = member.seats;
+            result.peers.push_back(address(member.ip.get(), member.port.get()));
         }
+        if (packet.cube) result.other_lines.push_back(FormatPeerSeats(seats, result.peers.size()));
     }
     return result;
 }

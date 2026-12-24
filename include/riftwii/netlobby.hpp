@@ -21,7 +21,7 @@ constexpr unsigned max_room_links = max_players_wii - 1 + max_watchers_wii;
 // asking the host for another number of controllers; the answer is the next
 // Roster.
 enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go, Seats };
-enum class Reason : uint8_t { Ok, Build, Game, Mods, Full, WatchersOff };
+enum class Reason : uint8_t { Ok, Build, Game, Mods, Full, WatchersOff, Removed };
 
 // Byte-only wire fields keep the layout identical on PowerPC and the host.
 struct Word {
@@ -71,9 +71,19 @@ struct Room {
     Packet roster;
     uint32_t seen[max_members]{};
     bool acknowledged[max_members]{};
+    // The addresses of players the host took out. They stay out until the
+    // room closes, whatever port they come back on. After the last place is
+    // used the oldest makes room.
+    static constexpr unsigned max_removed = 8;
+    uint32_t removed[max_removed]{};
+    unsigned removals = 0;
     int find(uint32_t ip, unsigned port) const;
     Reason join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now);
     void remove(unsigned index);
+    // The host takes a player out for good: remove(), and join() refuses
+    // that address from then on. Others already in the room stay, also from
+    // the same address (two Wiis behind one router).
+    void remove_for_good(unsigned index);
     // A guest's request for `seats` controllers. False, and no change, when
     // they don't fit or the guest is a watcher.
     bool reseat(unsigned index, unsigned seats);

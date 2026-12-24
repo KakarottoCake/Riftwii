@@ -50,6 +50,7 @@
 #include "riftwii/gccard.hpp"
 #include "riftwii/gclan.hpp"
 #include "riftwii/gcrequest.hpp"
+#include "riftwii/netplayconfig.hpp"
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/returnto.hpp"
 #include "umsdev.hpp"
@@ -223,6 +224,7 @@ struct BbaTestSettings {
     struct Endpoint {
         unsigned ip, port;
     } peers[3]{};
+    PeerSeats peer_seats;  // what the room gave each of them
     unsigned port = GC_BBA_NET_PORT;
     u32 peer_ip = 0;
     unsigned peer_port = 0;
@@ -243,6 +245,7 @@ BbaTestSettings read_bba_test_settings(const char* path) {
         else if (std::strncmp(line, "role guest", 10) == 0) settings.role = GC_NET_GUEST;
         else if (std::sscanf(line, "players %u", &settings.players) == 1) continue;
         else if (std::sscanf(line, "seats %u", &settings.seats) == 1) continue;
+        else if (ParsePeerSeats(line, settings.peer_seats)) continue;
         else if (std::sscanf(line, "delay %u", &settings.delay) == 1) continue;
         else if (std::sscanf(line, "slack %u", &settings.slack) == 1) continue;
 #ifdef RIFTWII_TEST_BUILD
@@ -327,6 +330,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     struct Partner {
         sockaddr_in address{};
         uint32_t session = 0, first = 0, seats = 0, travel = 0;
+        unsigned place = 0;  // which peer line of netplay.txt it is
         uint32_t acknowledged = 0;
         bool ready = false;
         bool accepted = false;
@@ -338,6 +342,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     unsigned joined = 0, ready = 0, total = settings.seats;
     unsigned travel = 0;
     for (unsigned index = 0; index < settings.links; ++index) {
+        partners[index].place = index;
         auto& address = partners[index].address;
         address.sin_family = AF_INET;
         address.sin_len = kIosAddressSize;
@@ -540,6 +545,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         if (host && index >= joined) {
             if (!is_probe_offset(incoming.offset) || incoming.delay || got != header) continue;
+            if (!settings.peer_seats.allows(partners[index].place, incoming.seats)) {
+                logf("GameCube: a guest asked for %u controllers, which isn't the number it had in the room.\n",
+                     static_cast<unsigned>(incoming.seats));
+                return 0;
+            }
             if (total + incoming.seats > 4) {
                 logf("GameCube: The requested seats exceed four players.\n");
                 return 0;
@@ -1112,10 +1122,13 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
 
-    // Hosting over the internet: ask the router to open the port too, so a
-    // friend given the host's IP address can reach the game as well as one
-    // brought in by the meeting server. Its result is logged.
-    if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
+    // Hosting over the internet: ask the router to open the port for friends
+    // given the host's IP address. Its result is logged. When the meeting
+    // server brought everyone in, no open port is needed: the room said
+    // nobody can join after Start.
+    if (mode == RWP_GC_LAN_HOST && !MeetHostNeedsPort()) {
+        logf("GameCube: every friend came in with the room code, so the router isn't asked to open a port.\n");
+    } else if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
         open_gc_port_map(mapping, ntohl(gateway.s_addr), host_ip, static_cast<std::uint16_t>(bind_port));
     }
 

@@ -189,6 +189,7 @@
 #include "netsock.hpp"
 #include "riftwii/gclan.hpp"
 #include "netshares.hpp"
+#include "portmap.hpp"
 #include "netlaunch.hpp"
 #include "sharednandfind.hpp"
 #include "emunandmanage.hpp"
@@ -9230,6 +9231,14 @@ static int MenuSource(FrontendState& state)
 		RestartIfOutOfMemory();
 		riftwii::wii::StartDriveScan();
 		PollMenuDiscCover();
+		// Once a start: a game that hosted can't close its port on the
+		// router, so RiftWii does when it is back. Before the share scan,
+		// which waits for the network's worker.
+		static bool portsClosed = false;
+		if (!portsClosed && !g_scanning && !g_sdGone && !g_sdRemovalPending && !riftwii::wii::NetBackgroundBusy()) {
+			portsClosed = true;
+			riftwii::wii::CloseLeftOpenPorts();
+		}
 		// Drive discovery owns the card and network first. Start before the
 		// optional art downloads so those cannot keep the share scan waiting.
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&

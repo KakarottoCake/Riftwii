@@ -3,6 +3,7 @@
 #include "portmap.hpp"
 
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
@@ -10,8 +11,10 @@
 
 #include "log.hpp"
 #include "netsock.hpp"
+#include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/http.hpp"
+#include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -63,7 +66,7 @@ public:
         const auto start = gettime();
         bool found = false;
         char reply[2049];
-        while (diff_msec(start, gettime()) < window_ms) {
+        while (diff_msec(start, gettime()) < window_ms && !NetCancelRequested()) {
             sockaddr_in from{};
             socklen_t length = kIosAddressSize;
             const int got = net_recvfrom(socket_, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &length);
@@ -86,7 +89,55 @@ private:
     int socket_ = -1;
 };
 
+constexpr char kOpenPortsPath[] = "sd:/riftwii/open-ports.txt";
+
+std::uint32_t clock_now() { return static_cast<std::uint32_t>(std::time(nullptr)); }
+
+std::vector<gcrouter::OpenPort> read_open_ports() {
+    std::string text;
+    if (!ReadTextFile(kOpenPortsPath, text, 1024)) return {};
+    return gcrouter::parse_open_ports(text, clock_now());
+}
+
+void save_open_ports(const std::vector<gcrouter::OpenPort>& ports) {
+    const CardWriteHold hold;
+    if (ports.empty()) {
+        unlink(kOpenPortsPath);
+        return;
+    }
+    const std::string text = gcrouter::format_open_ports(ports);
+    if (!WriteWholeFile(kOpenPortsPath, text.data(), text.size()))
+        logf("Router: open-ports.txt could not be written, so the port stays open until the router's time is up.\n");
+}
+
+// The job of CloseLeftOpenPorts, on the network's thread.
+void close_left_open_ports() {
+    const auto ports = read_open_ports();
+    std::string error;
+    in_addr local{}, mask{}, gateway{};
+    if (!NetStart(error) || if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr || !local.s_addr) {
+        logf("Router: a port from the last game is still open; no network to close it now.\n");
+        return;
+    }
+    auto left = ports;
+    for (const auto& entry : ports) {
+        if (NetCancelRequested()) break;
+        PortMap mapping;
+        const bool done = mapping.close_left_open(ntohl(gateway.s_addr), ntohl(local.s_addr), entry);
+        logf(done ? "Router: UDP port %u from the last game is closed.\n"
+                  : "Router: UDP port %u from the last game is still open, as the router didn't answer.\n",
+             entry.port);
+        if (done) gcrouter::drop_open_port(left, entry.upnp, entry.port);
+    }
+    if (left.size() != ports.size()) save_open_ports(left);
+}
+
 }  // namespace
+
+void CloseLeftOpenPorts() {
+    if (read_open_ports().empty()) return;
+    (void)NetRunInBackground(close_left_open_ports, true, false);
+}
 
 void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t port) {
     if (result.offered_port != 0) {
@@ -352,25 +403,47 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
     const bool pmp_ok = !upnp && pmp(false, result);
     result.mapped = upnp || pmp_ok;
     result.used_upnp = upnp;
+    if (gcrouter::should_delete_on_close(upnp ? upnp_ownership_ : pmp_ownership_)) {
+        auto ports = read_open_ports();
+        gcrouter::add_open_port(ports, {upnp, port, clock_now()});
+        save_open_ports(ports);
+    }
     return result;
 }
 
-void PortMap::close() {
+bool PortMap::remove_upnp() {
+    // A rule we created may have been replaced at the same outside port
+    // by the router's owner, so only remove it while the lookup still
+    // shows RiftWii's own mapping to this console and port.
     std::string response;
     int status = 0;
+    if (!http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), response, status)) return false;
+    if (!gcrouter::mapping_still_ours(status, response, local_, port_)) return true;
+    return http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status) &&
+           status == 200;
+}
+
+bool PortMap::close_left_open(std::uint32_t gateway, std::uint32_t local, const gcrouter::OpenPort& left) {
+    gateway_ = gateway;
+    local_ = local;
+    port_ = left.port;
     PortMapResult ignored;
-    if (gcrouter::should_delete_on_close(upnp_ownership_)) {
-        // A rule we created may have been replaced at the same outside port
-        // by the router's owner, so only remove it while the lookup still
-        // shows RiftWii's own mapping to this console and port.
-        std::string current;
-        int current_status = 0;
-        if (http(gcrouter::request(endpoint_, gcrouter::Action::Lookup, local_, port_), current, current_status) &&
-            gcrouter::mapping_still_ours(current_status, current, local_, port_)) {
-            http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response, status);
-        }
+    if (!left.upnp) return pmp(true, ignored);
+    return discover() && remove_upnp();
+}
+
+void PortMap::close() {
+    PortMapResult ignored;
+    const bool upnp = gcrouter::should_delete_on_close(upnp_ownership_);
+    const bool pmp_rule = gcrouter::should_delete_on_close(pmp_ownership_);
+    const bool upnp_closed = upnp && remove_upnp();
+    const bool pmp_closed = pmp_rule && pmp(true, ignored);
+    if (upnp_closed || pmp_closed) {
+        auto ports = read_open_ports();
+        if (upnp_closed) gcrouter::drop_open_port(ports, true, port_);
+        if (pmp_closed) gcrouter::drop_open_port(ports, false, port_);
+        save_open_ports(ports);
     }
-    if (gcrouter::should_delete_on_close(pmp_ownership_)) pmp(true, ignored);
     upnp_ownership_ = gcrouter::MappingOwnership::None;
     pmp_ownership_ = gcrouter::MappingOwnership::None;
 }

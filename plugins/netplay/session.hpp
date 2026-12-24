@@ -85,6 +85,10 @@ struct Session {
 #endif
     rwp_net_crypto crypto{};
     uint8_t secret[32]{};
+    // A host's half of the next guest's key, whose other half is `secret`.
+    // Made when the room opens and after each guest that got in, never for
+    // one that didn't: making a key writes the SD card's random seed.
+    uint8_t next_key[32]{};
     struct Channel {
         Endpoint endpoint;
         net_link link{};
@@ -155,6 +159,10 @@ struct Session {
     // that fit.
     void next_seats(uint32_t now);
     void ask_seats();
+    // The host takes a player out, who hears it and can't come back while
+    // this room is open. Named by its address: the list may have moved up
+    // since the host chose.
+    void remove_player(Endpoint guest, uint32_t now);
     void call_off(uint32_t now, const char* why);
     void leave(bool launch);
     bool save();

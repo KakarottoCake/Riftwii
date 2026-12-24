@@ -304,6 +304,10 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     return true;
 }
 
+bool wiinet_timing_ok(std::uint8_t delay, std::uint8_t batch) {
+    return delay >= 1 && delay <= WNET_MAX_DELAY && batch >= 1 && batch <= WNET_MAX_BATCH;
+}
+
 bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total) {
     const unsigned total = config.local_count + peer_count;
     return peer_count > 0 && total <= WNET_MAX_SEATS &&

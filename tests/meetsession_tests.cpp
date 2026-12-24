@@ -353,13 +353,44 @@ void TestLaunchSendFailure() {
     room.Pump();
     EXPECT_TRUE(has_log("1 friend(s) connected directly"));
     meetsession_test_time += 3000;
+    EXPECT_TRUE(riftwii::wii::MeetHostNeedsPort());  // the room isn't finished
     room.Finish();
+    // Everyone came in by the code, until this launch is done with the room.
+    EXPECT_TRUE(!riftwii::wii::MeetHostNeedsPort());
     g_logs.clear();
     g_reject_sends = true;
     MeetHostReopenPaths(4);
     EXPECT_TRUE(has_log("failed (result -22)"));
     EXPECT_TRUE(has_log("tried to reopen paths to 1 friend(s)"));
+    EXPECT_TRUE(riftwii::wii::MeetHostNeedsPort());
     EXPECT_TRUE(!has_log("this router lets them in"));
+}
+
+// One friend came in by the code and another couldn't: the second may still
+// join by address, so the launch asks the router for the port.
+void TestMissedFriendNeedsPort() {
+    reset();
+    MeetHostRoom room;
+    EXPECT_TRUE(room.Open(MeetGcLanRequest("GM4E01", 1, 0xC0A8011Eu, 53780), "192.168.1.30"));
+    room.Pump();
+    enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+             0, 1, 1, 0, 198, 51, 100, 7, 0x9C, 0x41, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+    enqueue({'R', 'W', 'B', 'A', 1, 0x15, 0, 32, 'K', 'A', 'R', 'T', '4', '2', 'Q', 'X',
+             0, 2, 2, 0, 198, 51, 100, 8, 0x9C, 0x42, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8});
+    riftwii::meet::Code code{};
+    EXPECT_TRUE(riftwii::meet::parse_room_code("KART42QX", code));
+    riftwii::meet::Datagram punch;
+    riftwii::meet::encode_punch(code, 1, false, {1, 2, 3, 4, 5, 6, 7, 8}, {}, punch);
+    enqueue({punch.bytes.begin(), punch.bytes.begin() + punch.size});
+    g_inbox.back().from.sin_addr.s_addr = 0xC6336407u;
+    g_inbox.back().from.sin_port = 40001;
+    for (int step = 0; step < 8; ++step) {
+        room.Pump();
+        meetsession_test_time += 1000;
+    }
+    EXPECT_TRUE(has_log("1 friend(s) connected directly, 1 could not be reached"));
+    room.Finish();
+    EXPECT_TRUE(MeetHostNeedsPort());
 }
 
 void TestJoinOpenPathSurvivesGiveUpTimeout() {
@@ -457,6 +488,7 @@ int main() {
     TestReceiveFailureDuringJoin();
     TestHostRefusal();
     TestLaunchSendFailure();
+    TestMissedFriendNeedsPort();
     TestJoinOpenPathSurvivesGiveUpTimeout();
     TestJoinTimeoutInRoomReportsHostUnreachable();
     if (g_failures != 0) {

@@ -176,13 +176,14 @@ void give_back(meet::PathSlot*& table) {
 // more from the game's socket (MeetHostReopenPaths). Only the addresses:
 // the joiner's game drops what comes, so the datagram only has to leave
 // through the host's router. The room's MEM2 table moves here at Finish
-// (a room never opens without one). 20 bytes of .bss. The table is given back at the next room (or Cancel), never during
+// (a room never opens without one). 24 bytes of .bss. The table is given back at the next room (or Cancel), never during
 // a launch, whose MEM2 is the game's next.
 struct HostPaths {
     std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
     meet::PathSlot* table = nullptr;
     std::size_t count = 0;
+    bool missed = false;  // a friend had the code but no way in
 };
 HostPaths g_host_paths;
 
@@ -497,6 +498,7 @@ void MeetHostRoom::Finish() {
         g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
+        g_host_paths.missed = client_->unreachable_count() > 0;
         g_host_paths.table = table_;  // the launch's now
         table_ = nullptr;
     }
@@ -521,6 +523,10 @@ void MeetHostRoom::Leave() {
     }
     client_.reset();
     give_back(table_);  // still this room's (Finish hands it on)
+}
+
+bool MeetHostNeedsPort() {
+    return g_host_paths.attempt != g_host_attempt || g_host_paths.count == 0 || g_host_paths.missed;
 }
 
 void MeetHostReopenPaths(std::int32_t sock) {

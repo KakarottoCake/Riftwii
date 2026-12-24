@@ -218,9 +218,39 @@ void shared_file_readers() {
     EXPECT(wii.enabled && wii.role == WNET_ROLE_WATCH && wii.local_count == 0);
 }
 
+// A GameCube host holds each guest to the controllers it had in the room.
+void peer_seats() {
+    const unsigned given[] = {1, 0, 2};
+    PeerSeats read;
+    EXPECT(FormatPeerSeats(given, 3) == "peer_seats 1 0 2");
+    EXPECT(ParsePeerSeats("peer_seats 1 0 2\n", read));
+    for (std::size_t peer = 0; peer < 3; ++peer) {
+        for (unsigned asked = 0; asked < 256; ++asked) EXPECT(read.allows(peer, asked) == (asked == given[peer]));
+    }
+    EXPECT(!read.allows(3, 0));
+    for (const char* line : {"", "peer 1", "peer_seats", "peer_seats \n", "peer_seats 5", "peer_seats 11",
+                             "peer_seats 1 1 1 1", "peer_seats 1 x", "peer_seats 2 ", "seats 2"}) {
+        EXPECT(!ParsePeerSeats(line, read));
+        EXPECT(read.allows(0, 1) && !read.allows(0, 2));
+    }
+    // One guest, and a file without the line.
+    EXPECT(ParsePeerSeats("peer_seats 3\r\n", read));
+    EXPECT(read.allows(0, 3) && !read.allows(0, 2) && read.allows(1, 2));
+    EXPECT(PeerSeats{}.allows(0, 4));
+    // The room's file keeps the line, and reads back the same.
+    NetplayConfig host;
+    host.role = NetplayConfig::Role::Host;
+    host.peers = {"192.168.1.21:53791"};
+    host.other_lines = {FormatPeerSeats(given, 1)};
+    const std::string text = FormatNetplayConfig(host);
+    EXPECT(text.find("\npeer_seats 1\n") != std::string::npos);
+    EXPECT(FormatNetplayConfig(ParseNetplayConfig(text)) == text);
+}
+
 }  // namespace
 
 int main() {
+    peer_seats();
     round_trip();
     parsing_limits();
     peers();
