@@ -1272,7 +1272,8 @@ void wnet_on_retrace_work(uint32_t count, struct rt_wnet_context* c) {
     /* Not in the middle of an update either, made by a read of the clock. */
     if (!st->in_wnet &&
         (st->stopped || wnet_at_rest(st->di_slots, os[0xE4u / 4u], waiting, &st->retrace_waits) ||
-         (uint32_t)(wnet_tb() - st->last_gate_tb) >> 29 != 0u)) { /* 8.8 seconds */
+         /* 8.8 seconds. Signed: the loader puts the first one's time ahead. */
+         (int32_t)(wnet_tb() - st->last_gate_tb) >= (int32_t)(1u << 29))) {
         st->retrace_busy = 1u;
         ((void (*)(uint32_t))(uintptr_t)st->retrace_work)(count);
         st->retrace_busy = 0u;
@@ -1348,8 +1349,11 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         if (advance) {
             st->sweep_caller = chan == 0 ? caller_lr : 0u;
             /* In the retrace interrupt it's the one that waits for that; later
-             * a movie's decoder may be the first in that queue. */
-            if (st->wnet_thread != 0u) st->main_thread = st->wnet_thread;
+             * a movie's decoder may be the first in that queue. The thread the
+             * interrupt fell on says nothing: once it was Mario Party 8's
+             * sound thread, whose clock reads then made updates and waited for
+             * a retrace, with the sound's lock held that the game waited for. */
+            if (st->wnet_thread != 0u && st->retrace_busy == 0u) st->main_thread = st->wnet_thread;
             else if (st->main_thread == 0u) st->main_thread = *(const volatile uint32_t*)(uintptr_t)c->retrace_queue;
             wnet_advance_frame(c, st);
             st->clock_reads = 0u;
