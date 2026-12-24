@@ -249,6 +249,66 @@ void test_download_failures() {
     EXPECT_TRUE(!ctgp_check_exchange(cut.io(), {'C'}, reply, error));
 }
 
+// One connection against a made-up clock: how many bytes come in each
+// receive and how long each one takes.
+struct PacedServer {
+    std::size_t bytes_each;
+    std::uint64_t ms_each;
+    std::uint64_t now = 1000;
+    CtgpTransferWatch watch{};
+
+    CtgpCheckIo io(const CtgpTransferLimits& limits, std::vector<std::uint8_t> script = {}) {
+        watch = CtgpTransferWatch(limits, now);
+        CtgpCheckIo io;
+        io.send = [](const std::uint8_t*, std::size_t) { return true; };
+        std::size_t at = 0;
+        io.receive_some = [this, script, at](std::uint8_t* out, std::size_t max, std::size_t& got) mutable {
+            if (!watch.may_wait(now)) return false;
+            got = std::min(max, bytes_each);
+            for (std::size_t i = 0; i < got; ++i) out[i] = at + i < script.size() ? script[at + i] : 0;
+            at += got;
+            now += ms_each;
+            watch.received(got, now);
+            return true;
+        };
+        return io;
+    }
+};
+
+void test_time_limits() {
+    std::string error;
+    std::uint64_t taken = 0;
+    const auto count = [&](const std::uint8_t*, std::size_t n) {
+        taken += n;
+        return true;
+    };
+    // A byte every 14 seconds never leaves a wait of 15, but is no download.
+    PacedServer trickle{1, 14000};
+    EXPECT_TRUE(!ctgp_download(trickle.io(kCtgpDownloadLimits), 64u << 20, count, CtgpDownloadProgress(), error));
+    EXPECT_TRUE(taken < 10);
+    EXPECT_TRUE(trickle.now <= 1000 + 30000 + 14000);
+    // 1 KiB a second is slow, and gets there.
+    taken = 0;
+    PacedServer slow{1024, 1000};
+    EXPECT_TRUE(ctgp_download(slow.io(kCtgpDownloadLimits), 300000, count, CtgpDownloadProgress(), error));
+    EXPECT_EQ(taken, 300000u);
+    // A short update whose bytes all came does not need the pace.
+    PacedServer small{10, 100};
+    EXPECT_TRUE(ctgp_download(small.io(kCtgpDownloadLimits), 100, count, CtgpDownloadProgress(), error));
+
+    // The check: a reply that comes a byte at a time ends after 20 seconds.
+    CtgpCheckReply reply;
+    PacedServer check{1, 2000};
+    EXPECT_TRUE(!ctgp_check_exchange(check.io(kCtgpCheckLimits, make_reply(true, 10)), {'C'}, reply, error));
+    EXPECT_TRUE(check.now <= 1000 + 20000 + 2000);
+    PacedServer good{40, 3000};
+    EXPECT_TRUE(ctgp_check_exchange(good.io(kCtgpCheckLimits, make_reply(true, 10)), {'C'}, reply, error));
+
+    CtgpTransferWatch quiet(kCtgpDownloadLimits, 0);
+    EXPECT_TRUE(quiet.may_wait(14999));
+    EXPECT_TRUE(!quiet.may_wait(15000));
+}
+
 // The download the player agreed to (riftwii/ctgpfetch.hpp): a fresh check
 // first, the same offer, then the download; once more when the server sent
 // nothing; never on a connection left from before.
@@ -358,6 +418,7 @@ int main() {
     test_reply();
     test_exchange_and_download();
     test_download_failures();
+    test_time_limits();
     test_fetch();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;

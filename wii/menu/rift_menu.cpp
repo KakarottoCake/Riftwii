@@ -25788,16 +25788,20 @@ static bool CheckCtgpUpdateServer(riftwii::wii::CtgpUpdater& updater, riftwii::C
 // Downloads the update the check offered to sd:/ctgpr/update.dif. `heading`
 // is the box's first line ("Update 2: downloading..."). True when it is
 // there to install; on a failure `error` says why, and the player has been
-// told when the file was set aside, or (`say_failure`) of any failure. Called and returns with the GUI halted.
+// told when the file was set aside, or (`say_failure`) of any failure. The
+// player may cancel it (updater.stopped()), which is no failure and says
+// nothing. Called and returns with the GUI halted.
 static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii::CtgpCheckReply& reply,
 	const std::string& heading, bool say_failure, std::string& error)
 {
 	bool ok;
 	{
 		ProgressBar bar(56, 280, 528);
-		PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."));
+		PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."), "", tr("Cancel"));
+		box.CenterCancel();
 		box.AddProgress(&bar);
-		// The power button waits while the download is written to the card.
+		// The power button waits while the download is written to the card;
+		// it ends the download too, so the wait is short.
 		const riftwii::wii::CardWriteHold hold;
 		const CtgpUpdateScreenLit lit;
 		ResumeGui();
@@ -25820,11 +25824,26 @@ static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii
 				ResumeGui();
 				return true;
 			},
+			[&] {
+				HaltGui();
+				const bool stop = box.Pressed() || ExitRequested;
+				if (stop) box.SetBody(tr("Stopping..."));
+				ResumeGui();
+				return stop;
+			},
 			error);
 		HaltGui();
 		box.Close();
 	}
-	if (!ok && updater.offer_changed()) {
+	if (updater.stopped() && ExitRequested) {
+		// The GUI thread turns the Wii off, now that nothing is written.
+		logf("CTGP-R update: the download was stopped by the power button\n");
+		ResumeGui();
+		while (true) usleep(THREAD_SLEEP);
+	}
+	if (!ok && updater.stopped()) {
+		logf("CTGP-R update: the player stopped the download\n");
+	} else if (!ok && updater.offer_changed()) {
 		// Not a fault: the server's offer changed after the player agreed
 		// (none now, or another size). Nothing was downloaded.
 		logf("CTGP-R update: nothing downloaded: %s\n", error.c_str());
@@ -26282,6 +26301,8 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			const bool first = chain.steps().empty();
 			if (!DownloadCtgpUpdate(updater, reply, tr("Update {1}: downloading...", {number}), first, error)) {
 				if (!list_trouble.empty() && !updater.channel_installs()) list_reason = 3;
+				// As "Not now": CTGP-R starts on what is installed.
+				if (updater.stopped()) break;
 				if (updater.channel_installs()) {
 					channel_form = true;
 					channel_rest = true;

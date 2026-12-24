@@ -4,6 +4,7 @@
 
 #include <dirent.h>
 #include <network.h>
+#include <ogc/lwp_watchdog.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -35,6 +36,8 @@ constexpr const char* kPluginName = "ctgpupd";
 // The update servers the channel talks to, in the order it tries them.
 constexpr const char* kServers[] = {"2.ctgp.billy.wales", "ctgpr.chadsoft.co.uk"};
 constexpr int kConnectTimeoutMs = 8000;
+
+std::uint64_t clock_ms() { return ticks_to_millisecs(gettime()); }
 
 CtgpPackIo blob_io(std::FILE* blob) {
     CtgpPackIo io;
@@ -233,6 +236,11 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
     const char* host = nullptr;
     request.connect_next = [this, &host](std::string& why) {
         while (next_server_ < sizeof kServers / sizeof kServers[0]) {
+            // Cancel is for the update, not for one of its servers.
+            if (stop_asked()) {
+                why = "stopped";
+                return false;
+            }
             host = kServers[next_server_++];
             NetServer server;
             if (!ResolveServer(host, kCtgpCheckPort, server, why)) {
@@ -243,7 +251,8 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
                 logf("CTGP-R update: %s: %s\n", host, why.c_str());
                 continue;
             }
-            conn_.set_receive_timeout(15000);
+            conn_.set_receive_timeout(int(kCtgpCheckLimits.idle_ms));
+            watch_ = CtgpTransferWatch(kCtgpCheckLimits, clock_ms());
             connected_ = true;
             return true;
         }
@@ -255,7 +264,7 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
     };
     request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
     request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return conn_.receive_some(out, max, got);
+        return receive_some(out, max, got);
     };
     if (!run(request, error)) {
         if (connected_) {
@@ -279,10 +288,41 @@ void CtgpUpdater::close_connection() {
     connected_ = false;
 }
 
+// At most five times a second: the caller parks the screen's thread to look
+// at its button.
+bool CtgpUpdater::stop_asked() {
+    if (stopped_ || !stop_) return stopped_;
+    const std::uint64_t now = clock_ms();
+    if (now - stop_asked_at_ < 200) return false;
+    stop_asked_at_ = now;
+    stopped_ = stop_();
+    return stopped_;
+}
+
+// The wait is cut into short ones, so a server that sends little or nothing
+// can hold up neither the player's Cancel nor the limits (watch_).
+bool CtgpUpdater::receive_some(std::uint8_t* out, std::size_t max, std::size_t& got) {
+    got = 0;
+    do {
+        if (stop_asked()) return false;
+        if (!watch_.may_wait(clock_ms())) {
+            logf("CTGP-R update: %s; given up\n", watch_.why());
+            return false;
+        }
+    } while (!conn_.wait_for_answer(200));
+    if (!conn_.receive_some(out, max, got)) return false;
+    watch_.received(got, clock_ms());
+    return true;
+}
+
 // riftwii/ctgpfetch.hpp: a fresh check that must offer the same update, then
 // the download at once; once more if the server sends nothing.
-bool CtgpUpdater::download(std::uint32_t size, const CtgpDownloadProgress& progress, std::string& error) {
+bool CtgpUpdater::download(std::uint32_t size, const CtgpDownloadProgress& progress,
+                           const std::function<bool()>& stop, std::string& error) {
     offer_changed_ = false;
+    stopped_ = false;
+    stop_asked_at_ = 0;
+    stop_ = stop;
     CtgpFetchSteps steps;
     steps.check = [this](CtgpCheckReply& reply, std::string& why) { return check(reply, why, true); };
     steps.download = [&](bool& closed_at_start, std::string& why) {
@@ -293,6 +333,7 @@ bool CtgpUpdater::download(std::uint32_t size, const CtgpDownloadProgress& progr
     steps.close = [this] { close_connection(); };
     steps.log = [](const std::string& line) { logf("CTGP-R update: %s\n", line.c_str()); };
     const CtgpFetch result = ctgp_fetch_offer(size, steps, error);
+    stop_ = nullptr;
     offer_changed_ = result == CtgpFetch::OfferChanged;
     return result == CtgpFetch::Done;
 }
@@ -304,11 +345,12 @@ bool CtgpUpdater::download_now(std::uint32_t size, const CtgpDownloadProgress& p
     }
     CtgpUpdRequest request;
     request.op = CtgpUpdOp::Download;
+    watch_ = CtgpTransferWatch(kCtgpDownloadLimits, clock_ms());
     request.download_bytes = size;
     request.download_progress = progress;
     request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
     request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return conn_.receive_some(out, max, got);
+        return receive_some(out, max, got);
     };
     const bool ok = run(request, error);
     conn_.close();

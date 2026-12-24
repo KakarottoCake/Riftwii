@@ -951,6 +951,11 @@ bool SocketTransport::receive(void* data, std::size_t length) {
     return length == 0;
 }
 
+bool SocketTransport::wait_for_answer(int wait_ms) {
+    std::uint32_t revents = 0;
+    return socket_ < 0 || poll_for(socket_, POLLIN, wait_ms, revents) != 0;
+}
+
 bool SocketTransport::receive_some(void* data, std::size_t max, std::size_t& got) {
     got = 0;
     if (socket_ < 0) return false;

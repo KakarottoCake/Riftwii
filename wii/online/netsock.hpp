@@ -109,6 +109,10 @@ public:
     // Whatever has arrived, up to `max`: `got` is 0 when the server closed.
     // False when nothing came within the timeout or the socket failed.
     bool receive_some(void* data, std::size_t max, std::size_t& got);
+    // Waits up to `wait_ms` for receive_some to have something to say: data,
+    // the server's close or a failure. For a caller that looks at other
+    // things (a Cancel button, its own time limit) between two waits.
+    bool wait_for_answer(int wait_ms);
     // Sends what the socket takes now, up to `max`, after one wait of the
     // timeout for room: `sent` is how much. False when no room came or the
     // socket failed.
