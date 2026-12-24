@@ -213,11 +213,15 @@ An install, on RiftWii's network thread:
 6. The store's note (`sd:/riftwii/apps/<id>.txt`: the version, the
    SHA-256 and every file the store put on the card, with its size and
    CRC-32) is staged with the files, its write checked.
-7. Then the files are put in place, each old one kept as `<file>.bak`
-   until all are in. If one cannot be moved, the ones already moved are
-   put back, so the app is the old version or the new one, never a mix
-   (a power cut in the middle leaves the `.bak` files, nothing lost). A
-   fresh install that fails leaves no folder. Files of the old version
+7. Then the files are put in place, each old one kept as
+   `sd:/riftwii/apps/backup/<id>-<number>.bak` until all are in. If one
+   cannot be moved, the ones already moved are put back, so the app is
+   the old version or the new one, never a mix. What goes where is
+   written to `backup/<id>.moving` before the first file moves: after a
+   power cut in the middle, the next visit to the store puts the old
+   version back from it. Once every file is in, that list is renamed
+   `<id>.done`, and after a cut from then on the next visit only removes
+   the old files. A fresh install that fails leaves no folder. Files of the old version
    the new one does not have (its settings) stay.
 
 An app whose note differs from the list has an update. An app whose
