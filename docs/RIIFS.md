@@ -55,7 +55,9 @@ other names for a file the card may already have. A pack's own paths lose
 the dots and spaces at a name's end, as on the card, have their `.` and
 `..` worked out and may not climb above the server's root; anything else
 stops the copy with an error. Folders are followed at most 32 deep and 16384 in all,
-and one listing holds at most 65536 entries (FAT's own limit), so a
+one listing holds at most 65536 entries (FAT's own limit), and the
+listings open at once take at most 6 MiB of the menu's memory (each entry
+its name and 64 bytes), so a
 folder that links back to itself on the PC stops with an error instead
 of copying for ever.
 

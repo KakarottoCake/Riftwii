@@ -150,7 +150,14 @@ bool Client::stat(const std::string& path, Stat& out, bool& missing, std::string
     return true;
 }
 
-bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error) {
+std::size_t listing_bytes(const std::vector<DirEntry>& entries) {
+    std::size_t bytes = 0;
+    for (const DirEntry& e : entries) bytes += kListingEntryBytes + e.name.size();
+    return bytes;
+}
+
+bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error,
+                  std::size_t max_bytes) {
     missing = false;
     std::int32_t dir = -1;
     if (!set_option(kOptPath, path.data(), path.size()) || !command(kCmdOpenDir) || !result(dir)) {
@@ -164,8 +171,10 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
     }
     std::vector<DirEntry> entries;
     std::vector<char> name(kNameBytes + 1, 0);
-    bool too_many = false;
-    bool stat_failed = false;
+    std::size_t bytes = 0;  // listing_bytes(entries)
+    // Why the listing stops early; the folder is closed first, so the
+    // connection stays usable.
+    std::string refused;
     // Every entry the PC sends counts, "." and ".." too (two of each kind
     // at most): skipped ones were not, and a server answering "." for ever
     // held the listing for good (BUG-11).
@@ -179,7 +188,7 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
         }
         if (length < 0) break;  // no more entries
         if (++received > kMaxListing + 2) {
-            too_many = true;
+            refused = path + " lists more than " + std::to_string(kMaxListing) + " entries";
             break;
         }
         DirEntry e;
@@ -189,32 +198,43 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
             return false;
         }
         if (rc < 0) {
-            stat_failed = true;
+            // No partial listing: dummy stats could replace cached files, and
+            // entries not reached could be mistaken for stale copies.
+            refused = "the server could not stat an entry while listing " + path;
             break;
         }
         name[kNameBytes] = 0;
         const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(length), std::strlen(name.data()));
         e.name.assign(name.data(), n);
         if (e.name.empty() || e.name == "." || e.name == "..") continue;
-        if (entries.size() >= kMaxListing) {
-            too_many = true;
+        // Checked before it is kept: a name is one name ("../x" or "a/b"
+        // would land outside this folder, or outside the cache).
+        if (!name_ok(e.name)) {
+            refused = "the PC listed a name the card cannot take in " + path;
             break;
         }
-        entries.push_back(std::move(e));
+        if (entries.size() >= kMaxListing) {
+            refused = path + " lists more than " + std::to_string(kMaxListing) + " entries";
+            break;
+        }
+        const std::size_t entry_bytes = kListingEntryBytes + e.name.size();
+        if (entry_bytes > max_bytes - bytes) {
+            refused = "the PC lists more files than there is room for, at " + path;
+            break;
+        }
+        bytes += entry_bytes;
+        if (!try_push_back(entries, std::move(e))) {
+            refused = "no memory to list " + path;
+            break;
+        }
     }
     std::int32_t ignored = 0;
     if (!set_word(kOptFile, static_cast<std::uint32_t>(dir)) || !command(kCmdCloseDir) || !result(ignored)) {
         error = "RiiFS: connection lost while listing " + path;
         return false;
     }
-    if (too_many) {
-        error = "RiiFS: " + path + " lists more than " + std::to_string(kMaxListing) + " entries";
-        return false;
-    }
-    if (stat_failed) {
-        // No partial listing: dummy stats could replace cached files, and
-        // entries not reached could be mistaken for stale copies.
-        error = "RiiFS: the server could not stat an entry while listing " + path;
+    if (!refused.empty()) {
+        error = "RiiFS: " + refused;
         return false;
     }
     out = std::move(entries);

@@ -3,6 +3,7 @@
 #include "riftwii/riifs.hpp"
 #include "riftwii/riifs_sync.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <iostream>
@@ -976,6 +977,74 @@ static void TestHostileServer() {
         EXPECT_FALSE(client.list("/dots", list, missing, error));
         EXPECT_TRUE(error.find("more than") != std::string::npos);
         EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
+    }
+
+    // A listing stops at its first bad name, not at its end, and the
+    // connection stays usable.
+    {
+        FakeServer server;
+        server.files["/x.bin"] = bytes("x");
+        server.rogue_names["/long"] = std::vector<std::string>(5000, std::string(1023, 'n'));
+        server.extra_dirs.insert("/long");
+        Client client(server);
+        std::string error;
+        EXPECT_TRUE(client.handshake(error));
+        std::vector<riftwii::riifs::DirEntry> list;
+        bool missing = false;
+        server.commands.clear();
+        EXPECT_FALSE(client.list("/long", list, missing, error));
+        EXPECT_FALSE(missing);
+        EXPECT_TRUE(list.empty());
+        EXPECT_TRUE(error.find("cannot take") != std::string::npos);
+        EXPECT_EQ(std::count(server.commands.begin(), server.commands.end(), 0x23u), 3);  // ".", ".." and the name
+        riftwii::riifs::Stat st;
+        EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
+
+        // Good names, more of them than a listing may take.
+        std::vector<std::string>& many = server.rogue_names["/many"];
+        server.extra_dirs.insert("/many");
+        const std::size_t fits = riftwii::riifs::kMaxListingBytes / (riftwii::riifs::kListingEntryBytes + 250);
+        const auto name = [](std::size_t i) {
+            const std::string number = std::to_string(i);
+            return std::string(250 - number.size(), 'n') + number;
+        };
+        for (std::size_t i = 0; i < fits; ++i) many.push_back(name(i));
+        EXPECT_TRUE(client.list("/many", list, missing, error));
+        EXPECT_EQ(list.size(), fits);
+        EXPECT_TRUE(riftwii::riifs::listing_bytes(list) <= riftwii::riifs::kMaxListingBytes);
+        many.push_back(name(fits));
+        EXPECT_FALSE(client.list("/many", list, missing, error));
+        EXPECT_TRUE(error.find("more files than there is room for") != std::string::npos);
+        EXPECT_TRUE(client.stat("/x.bin", st, missing, error));
+    }
+
+    // Folders inside each other share that allowance: each listing here is
+    // over half of it. Side by side, each has it to itself.
+    for (const bool nested : {true, false}) {
+        FakeServer server;
+        server.extra_dirs.insert("/Pack");
+        const std::string second = nested ? "/Pack/a/b" : "/Pack/b";
+        const std::size_t half = riftwii::riifs::kMaxListingBytes / (riftwii::riifs::kListingEntryBytes + 200) / 2 + 50;
+        for (const std::string& folder : {std::string("/Pack/a"), second}) {
+            server.extra_dirs.insert(folder);
+            std::vector<std::string>& names = server.rogue_names[folder];
+            for (std::size_t i = 0; i < half; ++i) {
+                const std::string number = std::to_string(i);
+                names.push_back(std::string(200 - number.size(), 'n') + number);
+            }
+        }
+        Client client(server);
+        std::string error;
+        EXPECT_TRUE(client.handshake(error));
+        FakeCard card;
+        riftwii::riifs::SyncStats stats;
+        std::vector<SyncItem> items(1);
+        items[0].path = "/Pack";
+        items[0].folder = true;
+        items[0].suffix = ".none";  // the listings only
+        EXPECT_EQ(riftwii::riifs::sync(client, card, root, items, {}, stats, error), !nested);
+        EXPECT_EQ(stats.missing, 0u);
+        if (nested) EXPECT_TRUE(error.find("more files than there is room for") != std::string::npos);
     }
 
     // A file bigger than the card has room for is refused before anything

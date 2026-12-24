@@ -184,7 +184,9 @@ public:
         }
         std::vector<DirEntry> remote;
         bool missing = false;
-        if (!client_.list(path, remote, missing, error_)) {
+        // A folder's listing is held while its subfolders are copied, so the
+        // listings open at once share one allowance.
+        if (!client_.list(path, remote, missing, error_, kMaxListingBytes - open_listings_)) {
             if (!missing) return false;
             if (seeding_) return true;  // no save on the PC: the game starts one
             ++stats_.missing;
@@ -195,15 +197,9 @@ public:
             if (recursive && suffix.empty()) return drop(path);
             return prune(path, std::set<std::string>(), recursive, suffix);
         }
-        std::set<std::string> present;
+        const std::size_t held_bytes = listing_bytes(remote);
+        open_listings_ += held_bytes;
         for (const DirEntry& e : remote) {
-            // A name is one name: "../x" or "a/b" would land outside this
-            // folder, or outside the cache.
-            if (!name_ok(e.name)) {
-                error_ = "RiiFS: the PC listed a name the card cannot take in " + path;
-                return false;
-            }
-            present.insert(folded(e.name));
             const std::string child = join_path(path == "/" ? std::string() : path, e.name);
             if (e.stat.is_directory()) {
                 if (recursive) {
@@ -216,6 +212,9 @@ public:
                 if (!file(child, &e.stat)) return false;
             }
         }
+        open_listings_ -= held_bytes;
+        std::set<std::string> present;
+        for (const DirEntry& e : remote) present.insert(folded(e.name));
         return prune(path, present, recursive, suffix);
     }
 
@@ -327,6 +326,7 @@ private:
     bool seeding_ = false;
     unsigned depth_ = 0;
     unsigned folders_ = 0;
+    std::size_t open_listings_ = 0;  // listing_bytes of the folders being copied
 };
 
 }  // namespace
