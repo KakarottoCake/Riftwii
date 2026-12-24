@@ -6603,6 +6603,15 @@ msgstr "길게"
 msgid "Start game"
 msgstr "게임 시작"
 
+msgid "Remove a player"
+msgstr "플레이어 내보내기"
+
+msgid "They can't join this room again."
+msgstr "이 방에 다시 참가할 수 없게 됩니다."
+
+msgid "The host removed you from this room."
+msgstr "호스트가 이 방에서 내보냈습니다."
+
 msgid "The host turned off watching."
 msgstr "호스트가 관전을 껐습니다."
 

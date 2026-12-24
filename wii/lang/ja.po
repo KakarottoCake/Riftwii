@@ -6603,6 +6603,15 @@ msgstr "長い"
 msgid "Start game"
 msgstr "ゲーム開始"
 
+msgid "Remove a player"
+msgstr "プレイヤーを外す"
+
+msgid "They can't join this room again."
+msgstr "この部屋にはもう参加できなくなります。"
+
+msgid "The host removed you from this room."
+msgstr "ホストがあなたをこの部屋から外しました。"
+
 msgid "The host turned off watching."
 msgstr "ホストが観戦をオフにしました。"
 

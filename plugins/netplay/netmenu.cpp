@@ -12,7 +12,7 @@ namespace {
 
 enum Action { None, Host, Join, Watch, Code, Address, EditCode, EditIp, EditPort, Seats, Connect,
               Controls, Allow, Start, NearbyOne, NearbyTwo, NearbyThree, Fresh, Guide, Recheck, Forwarded,
-              CloseGuide, CloseNote };
+              CloseGuide, CloseNote, OpenRemove, CloseRemove, RemoveFirst };
 
 struct Target {
     Action action;
@@ -48,6 +48,10 @@ private:
     bool use_code = true;
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
+    // The list to take a player out of the room, and who each of its buttons
+    // was in the last frame: a press is about what the host saw.
+    bool removing = false;
+    Endpoint picks[max_room_links]{};
     const char* note = nullptr;  // a message over the room, which goes on behind it
     char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
 
@@ -101,10 +105,16 @@ private:
         command.text = label;
     }
 
+    void close_remove() {
+        if (removing) focus = 0;
+        removing = false;
+    }
+
     void hub();
     void join(uint32_t now);
     void room(uint32_t now);
     void port_guide();
+    void remove_card();
     void note_card();
     void frame(uint32_t now);
     void act(Action action, uint32_t now);
@@ -177,7 +187,7 @@ void Screen::join(uint32_t now) {
 void Screen::room(uint32_t now) {
     const Packet& roster = session.room.roster;
     const unsigned room_focus = focus;
-    if (guide) focus = ~0u;
+    if (guide || removing) focus = ~0u;
     const int column = width * 56 / 100;
     const int right = left + column + 10;
     const int side = width - column - 10;
@@ -316,6 +326,10 @@ void Screen::room(uint32_t now) {
     } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
     focus = room_focus;
     if (guide && session.page == Page::Room && session.hosting) port_guide();
+    if (session.page != Page::Room || !session.hosting || roster.count < 2) close_remove();
+    if (removing) remove_card();
+    else if (session.page == Page::Room && session.hosting && roster.count > 1 && !guide && !note)
+        prompt(RWP_KEY_MINUS, tr("Remove a player"));
     if (note) note_card();
     if (session.page != Page::Ready) return;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
@@ -344,6 +358,41 @@ void Screen::note_card() {
     text(95, 156, 450, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
     text(95, 194, 450, note, 17, RWP_COLOR_INK, 4);
     button(CloseNote, 245, 288, 150, 40, tr("OK"), true);
+}
+
+// Over the room, for its host: everyone else in it, one button each.
+void Screen::remove_card() {
+    targets.clear();
+    const Packet& roster = session.room.roster;
+    const unsigned others = roster.count - 1;
+    // Someone came or went: the buttons moved, so the choice goes back to
+    // Close, where it also starts.
+    bool moved = false;
+    for (unsigned index = 0; index < max_room_links; ++index) {
+        Endpoint guest;
+        if (index < others) {
+            const Member& member = roster.members[index + 1];
+            guest = {member.ip.get(), static_cast<uint16_t>(member.port.get())};
+        }
+        moved = moved || guest.ip != picks[index].ip || guest.port != picks[index].port;
+        picks[index] = guest;
+    }
+    if (moved || focus > others) focus = others;
+    draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
+    const int wide = std::min(width, 540);
+    const int x = left + (width - wide) / 2;
+    draw(RWP_DRAW_CARD, x, 84, wide, 318);
+    text(x + 16, 96, wide - 32, tr("Remove a player"), 24, RWP_COLOR_ACCENT);
+    text(x + 18, 132, wide - 36, tr("They can't join this room again."), 16);
+    unsigned seat = roster.members[0].seats;
+    for (unsigned index = 0; index < others; ++index) {
+        const Member& member = roster.members[index + 1];
+        const std::string place = member.seats ? "P" + std::to_string(seat + 1) : std::string(tr("Watch only"));
+        seat += member.seats;
+        button(static_cast<Action>(RemoveFirst + index), x + 18, 164 + static_cast<int>(index) * 36, wide - 36, 32,
+               place + "  -  " + member.name);
+    }
+    button(CloseRemove, x + (wide - 150) / 2, 352, 150, 40, tr("Close"));
 }
 
 // Over the room, for a host whose router didn't open the port by itself:
@@ -400,7 +449,9 @@ void Screen::frame(uint32_t now) {
 }
 
 Action Screen::input(const rwp_input& keys) {
-    if ((keys.pressed & RWP_KEY_PLUS) && !guide && !note) {
+    if ((keys.pressed & RWP_KEY_MINUS) && session.page == Page::Room && session.hosting &&
+        session.room.roster.count > 1 && !guide && !note && !removing) return OpenRemove;
+    if ((keys.pressed & RWP_KEY_PLUS) && !guide && !note && !removing) {
         if (session.page == Page::Join) return Connect;
         if (session.page == Page::Room && session.hosting && playable(session.room.roster)) return Start;
     }
@@ -504,8 +555,18 @@ void Screen::act(Action action, uint32_t now) {
             guide = false;
             focus = 0;
             break;
+        case OpenRemove:
+            removing = true;
+            // No button yet is anyone's, so remove_card() starts on Close.
+            for (auto& pick : picks) pick = {};
+            break;
+        case CloseRemove: close_remove(); break;
         case NearbyOne: case NearbyTwo: case NearbyThree: session.connect(session.nearby[action - NearbyOne].endpoint, now); break;
         case None: break;
+        default:
+            session.remove_player(picks[action - RemoveFirst], now);
+            close_remove();
+            break;
     }
 }
 
@@ -528,6 +589,7 @@ bool Screen::loop() {
             note = session.notice;
             session.notice = nullptr;
             guide = false;
+            removing = false;
         }
         if (session.page != Page::Room) note = nullptr;
         if (session.page == Page::Ready && now - session.started >= 3000) {
@@ -549,6 +611,8 @@ bool Screen::loop() {
         if (note && (keys.pressed & RWP_KEY_B)) {
             note = nullptr;
             focus = 0;
+        } else if (removing && (keys.pressed & RWP_KEY_B)) {
+            close_remove();
         } else if (guide && (keys.pressed & RWP_KEY_B)) {
             guide = false;
             focus = 0;

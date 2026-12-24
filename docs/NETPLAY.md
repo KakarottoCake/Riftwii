@@ -120,6 +120,12 @@ shows which controller to use for three seconds and starts the game.
 
 Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one, unless the game's Saves is *SD, fresh start*), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`, and their own saves aren't touched. After the game, a guest is asked once whether to keep that copy as the game's SD save or delete it. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack. Every console's Wii game also gets the host's language and TV shape. A console that can't be given them stops the launch ([WIINETPLAY.md](WIINETPLAY.md#7-settings-the-hosts-language-tv-shape-and-miis)).
 
+The host can take anyone out of the room: **Remove a player** (-) lists the
+others in it. The one picked is told so, and the room refuses its address
+until it closes. Two Wiis in one home share an internet address: the others
+already in the room stay, but one that leaves can't come back to it. A new
+room starts afresh.
+
 ## Room codes
 
 A room asks the meeting server, `meet.riftwii.com` (UDP 53781), for a code
@@ -176,6 +182,11 @@ once: `https://api4.ipify.org/`, then `https://ipv4.icanhazip.com/` if the
 first fails. Those sites only learn the address the request comes from,
 and the answer is kept only if it is one dotted public address
 (`public_ipv4`), and the log shows its first two numbers.
+
+RiftWii can't check the public address the card shows. It is what the
+router (or the look-up site) said, and a router behind another one names an
+address nobody outside can reach. If friends can't join by it, compare it
+with what a "what is my IP" page shows on the same network.
 
 A `netplay.txt` only steers a launch that came from a room. One left on
 the card by an earlier session is ignored, with a line in `boot.log`, so a

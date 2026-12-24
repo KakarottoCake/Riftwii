@@ -196,6 +196,45 @@ static void random_tokens() {
     }
 }
 
+// The host takes a guest out: the guest hears why, at once, and the host
+// answers the same when it tries again.
+static void host_removes_a_guest() {
+    using namespace riftwii::lobby;
+    Session consoles[3];
+    prepare_room(consoles, 3);
+    auto& server = consoles[0];
+    for (unsigned index = 1; index < 3; ++index) {
+        consoles[index].connect({0x0a000001, server.port}, 1000);
+        consoles[index].pump(1000);
+        server.pump(1000);
+        consoles[index].pump(1000);
+        assert(consoles[index].page == Page::Room);
+    }
+    assert(server.room.roster.count == 3);
+    const Endpoint gone{0x0a000002, consoles[1].port};
+    server.remove_player({0x0a000001, server.port}, 1100);  // itself
+    server.remove_player({0x0a000002, 1}, 1100);            // nobody
+    consoles[2].remove_player(gone, 1100);                  // not the host
+    assert(server.room.roster.count == 3 && consoles[2].room.roster.count == 3);
+    server.remove_player(gone, 1100);
+    assert(server.room.roster.count == 2 && server.room.find(gone.ip, gone.port) < 0);
+    assert(!server.channels[0].endpoint.ip && server.channels[1].endpoint.ip);
+    consoles[1].pump(1100);
+    assert(consoles[1].error && !std::strcmp(consoles[1].error, "The host removed you from this room."));
+    server.pump(1100);
+    consoles[2].pump(1100);
+    assert(!consoles[2].error && consoles[2].page == Page::Room && consoles[2].room.roster.count == 2);
+    consoles[1].error = nullptr;
+    inbox[1].clear();
+    consoles[1].connect({0x0a000001, server.port}, 1200);
+    keys_made = 0;
+    consoles[1].pump(1200);
+    server.pump(1200);
+    consoles[1].pump(1200);
+    assert(consoles[1].error && !std::strcmp(consoles[1].error, "The host removed you from this room."));
+    assert(server.room.roster.count == 2 && !keys_made);
+}
+
 static void full_wii_room() {
     using namespace riftwii::lobby;
     Session consoles[6];
@@ -914,6 +953,7 @@ int main() {
     paired_room();
     only_guests_leave_a_trace();
     random_tokens();
+    host_removes_a_guest();
     full_wii_room();
     internet::room_by_code(false);
     internet::room_by_code(true);

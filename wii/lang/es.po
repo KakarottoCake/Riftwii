@@ -6603,6 +6603,15 @@ msgstr "Largo"
 msgid "Start game"
 msgstr "Iniciar juego"
 
+msgid "Remove a player"
+msgstr "Quitar a un jugador"
+
+msgid "They can't join this room again."
+msgstr "No podrá volver a unirse a esta sala."
+
+msgid "The host removed you from this room."
+msgstr "El anfitrión te ha quitado de esta sala."
+
 msgid "The host turned off watching."
 msgstr "El anfitrión no admite espectadores."
 

@@ -159,6 +159,10 @@ struct Session {
     // that fit.
     void next_seats(uint32_t now);
     void ask_seats();
+    // The host takes a player out, who hears it and can't come back while
+    // this room is open. Named by its address: the list may have moved up
+    // since the host chose.
+    void remove_player(Endpoint guest, uint32_t now);
     void call_off(uint32_t now, const char* why);
     void leave(bool launch);
     bool save();
