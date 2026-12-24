@@ -1141,10 +1141,13 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
 
-    // Hosting over the internet: ask the router to open the port too, so a
-    // friend given the host's IP address can reach the game as well as one
-    // brought in by the meeting server. Its result is logged.
-    if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
+    // Hosting over the internet: ask the router to open the port for friends
+    // given the host's IP address. Its result is logged. When the meeting
+    // server brought everyone in, no open port is needed: the room said
+    // nobody can join after Start.
+    if (mode == RWP_GC_LAN_HOST && !MeetHostNeedsPort()) {
+        logf("GameCube: every friend came in with the room code, so the router isn't asked to open a port.\n");
+    } else if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
         open_gc_port_map(mapping, ntohl(gateway.s_addr), host_ip, static_cast<std::uint16_t>(bind_port));
     }
 

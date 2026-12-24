@@ -37,6 +37,11 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 // these (RWBA kind 0x1B) without a reply. Nothing unless the last room was finished for this launch.
 void MeetHostReopenPaths(std::int32_t sock);
 
+// Whether the host's launch still needs a port on the router: not when the
+// room just finished brought every friend in by its code. Ask before
+// MeetHostReopenPaths, which is done with the room.
+bool MeetHostNeedsPort();
+
 // Before a launch that joins by room code, from the menu (with a box up):
 // starts the network and looks up the meeting server, which MeetJoinRoom
 // then uses (for ten minutes). False when it can't be found: the launch

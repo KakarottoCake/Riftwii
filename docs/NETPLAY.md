@@ -168,7 +168,10 @@ below. The server never carries them. Codes are not listed anywhere.
 ## Joining by address
 
 A friend outside the home network can also join by the host's public
-address, and the host's router is asked to open the port (UPnP).
+address, and the host's router is asked to open the port (UPnP or NAT-PMP).
+Closing the room closes it. A game can't, so the port is noted in
+`sd:/riftwii/open-ports.txt` and RiftWii closes it the next time it starts,
+or the router does after 8 hours.
 
 When the router doesn't open it (UPnP off, as on many Xfinity gateways),
 the address card shows **Set up internet play**: in a room with a code only

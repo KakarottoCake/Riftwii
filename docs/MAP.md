@@ -303,6 +303,7 @@ The build compiles every folder into one, so no two files share a name.
 | `netshares.cpp` | Background game discovery on SMB2 and NFSv4.0 shares |
 | `online.cpp` | Downloads (names, covers, cheats, the update check) |
 | `netsock.cpp` | Network sockets |
+| `portmap.cpp` | The port a host asks its router to open (UPnP, NAT-PMP), and closing one the last game left open (`open-ports.txt`) |
 | `tls.cpp`, `tlsroots.c` | https with BearSSL, and the certificates it trusts |
 | `httpmem.cpp` | One https GET read straight into a caller's block of memory (the theme browser's, MEM2) |
 | `ghfallback.cpp` | Cheats from GameHacking.org when rc24 has none: the newest Wii zip fetched at most once in 30 days, kept in `sd:/riftwii/cheats/gamehacking/`, read from the card after that; its memory is MEM2 |

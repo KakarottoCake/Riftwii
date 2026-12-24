@@ -35,6 +35,10 @@ public:
     PortMapResult open(std::uint32_t gateway, std::uint32_t local, std::uint16_t port);
     void close();
     void detach();
+    // Closes a port an earlier start of RiftWii had the router open. True
+    // when it is closed or no longer RiftWii's; false when the router didn't
+    // answer.
+    bool close_left_open(std::uint32_t gateway, std::uint32_t local, const gcrouter::OpenPort& left);
 
 private:
     bool http(const std::string& action, std::string& response, int& status);
@@ -42,6 +46,9 @@ private:
     bool try_upnp(PortMapResult& result);
     bool renew_upnp();
     unsigned upnp_seconds_left();
+    // Removes the UPnP rule only while it is RiftWii's, for this console and
+    // port. False when the router didn't answer.
+    bool remove_upnp();
     bool pmp(bool remove, PortMapResult& result);
     gcrouter::Endpoint endpoint_;
     std::uint32_t gateway_ = 0, local_ = 0;
@@ -51,5 +58,11 @@ private:
     gcrouter::MappingOwnership upnp_ownership_ = gcrouter::MappingOwnership::None;
     gcrouter::MappingOwnership pmp_ownership_ = gcrouter::MappingOwnership::None;
 };
+
+// Once after RiftWii starts, with the network's worker free: when the last
+// session left a port open on the router, closes it, on the network's own
+// thread. Reads one small file, and brings the network up only when there is
+// a port to close.
+void CloseLeftOpenPorts();
 
 }  // namespace riftwii::wii

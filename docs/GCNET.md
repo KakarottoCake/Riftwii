@@ -346,7 +346,11 @@ hardware before adding a TCP/UDP gateway behind the exact same
     room screen with a room code from the meeting server and how many
     friends are ready, and the port `53780` forwarding instructions with this
     Wii's home IP are the fallback, shown when there is no room or a friend
-    can't connect directly. Asking for a room means the meeting server sees
+    can't connect directly. The launch asks the router to open the port
+    (`wii/online/portmap.cpp`), except when the room brought every friend in
+    (`MeetHostNeedsPort`). RiftWii can't close it from inside the game, so it
+    notes it in `sd:/riftwii/open-ports.txt` and closes it at its next start
+    (`CloseLeftOpenPorts`); otherwise the router does after 8 hours. Asking for a room means the meeting server sees
     the host's public address (RiftWii itself still never looks it up). Both
     Wi-Fi and USB Ethernet go through the same IOS `/dev/net/ip/top`
     driver. In `TEST=1` builds, `sd:/riftwii/gc/test/bba` still
