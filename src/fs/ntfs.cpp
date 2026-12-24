@@ -10,6 +10,7 @@
 
 #include "riftwii/redirect.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
 
 namespace riftwii {
 namespace {
@@ -216,7 +217,10 @@ bool ntfs_decode_runs(const std::uint8_t* pairs, std::size_t size, std::uint64_t
             return false;
         }
         vcn += length;
-        out.push_back(run);
+        if (!try_push_back(out, run)) {
+            error = "not enough memory for the list of an NTFS file's pieces";
+            return false;
+        }
     }
     return true;  // ran to the end of the attribute without a terminator
 }
@@ -676,7 +680,10 @@ bool NtfsVolume::walk_directory(std::uint64_t record_number, std::vector<DirEntr
                         error = "NTFS directory has too many entries";
                         return false;
                     }
-                    out.push_back(std::move(d));
+                    if (!try_push_back(out, std::move(d))) {
+                        error = "not enough memory for an NTFS folder's listing";
+                        return false;
+                    }
                 }
             }
             off += elen;

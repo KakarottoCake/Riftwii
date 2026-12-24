@@ -359,7 +359,15 @@ bool Fat32Volume::chain(std::uint32_t first_cluster, std::vector<Fragment>& out,
             Fragment f;
             f.sector = lba;
             f.sector_count = blocks_per_cluster;
-            frags.push_back(f);
+            if (frags.size() >= limits_.max_file_pieces) {
+                error = "the file is in more than " + std::to_string(limits_.max_file_pieces) +
+                        " pieces; copy it to the drive again";
+                return false;
+            }
+            if (!try_push_back(frags, f)) {
+                error = "not enough memory for the list of the file's pieces";
+                return false;
+            }
         }
         std::uint32_t next = 0;
         if (!next_cluster(cluster, next, error)) return false;

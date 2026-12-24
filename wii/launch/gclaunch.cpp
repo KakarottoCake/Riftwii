@@ -1073,8 +1073,12 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
         logf("GameCube: %s\n", error.c_str());
         return false;
     }
-    std::vector<std::uint8_t> fst_bytes(fst_size);
-    if (fst_bytes.empty() || !iso.read(be32(&boot[0x424]), fst_bytes.data(), fst_bytes.size())) {
+    std::vector<std::uint8_t> fst_bytes;
+    if (!try_resize(fst_bytes, fst_size)) {
+        error = "not enough memory for the game's FST";
+        return false;
+    }
+    if (!iso.read(be32(&boot[0x424]), fst_bytes.data(), fst_bytes.size())) {
         error = "cannot read the game's FST";
         return false;
     }
