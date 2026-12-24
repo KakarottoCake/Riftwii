@@ -10,6 +10,9 @@ namespace riftwii {
 // What the Wii's memory has free, as IOS counts it: 16 KiB clusters, and
 // entries for files and folders. ISFS_GetStats gives seven words.
 constexpr std::uint32_t kNandClusterBytes = 16 * 1024;
+constexpr std::uint32_t nand_clusters(std::uint64_t bytes) {
+    return static_cast<std::uint32_t>((bytes + kNandClusterBytes - 1) / kNandClusterBytes);
+}
 struct NandSpace {
     std::uint32_t clusters = 0;
     std::uint32_t entries = 0;
@@ -38,16 +41,13 @@ public:
     std::int64_t entries() const { return peak_entries_; }
 
 private:
-    static std::int64_t clusters_of(std::uint64_t bytes) {
-        return static_cast<std::int64_t>((bytes + kNandClusterBytes - 1) / kNandClusterBytes);
-    }
     void add(std::uint64_t bytes, bool over, std::uint64_t old_bytes) {
-        clusters_ += clusters_of(bytes);
+        clusters_ += nand_clusters(bytes);
         ++entries_;
         peak_clusters_ = std::max(peak_clusters_, clusters_);
         peak_entries_ = std::max(peak_entries_, entries_);
         if (!over) return;
-        clusters_ -= clusters_of(old_bytes);
+        clusters_ -= nand_clusters(old_bytes);
         --entries_;
     }
     std::int64_t clusters_ = 0, peak_clusters_ = 0, entries_ = 0, peak_entries_ = 0;
