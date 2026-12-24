@@ -18,6 +18,12 @@ namespace riftwii::netshare {
 namespace {
 
 constexpr int kTimeoutMs = 10000;
+// The whole of a list() or read(), however steadily small answers come. A
+// read gets more time by its size: 256 KiB every ten seconds is a twentieth
+// of what the slowest Wi-Fi a game could start over gives.
+constexpr std::uint64_t kListLimitMs = 60000;
+constexpr std::uint64_t kReadLimitMs = 20000;
+constexpr std::uint64_t kReadBytesPerMs = 26;
 constexpr std::size_t kReadBytes = 32768;
 // The runtime's biggest READ (runtime/rtnet.h's RTNET_MAX_READ).
 constexpr std::uint32_t kStreamReadBytes = 0x10000;
@@ -104,14 +110,24 @@ struct Exchange {
     std::uint32_t last_status = 0;
     std::uint16_t last_command = 0;
 
+    // The call these exchanges belong to (CallLimit); no limit when 0.
+    std::uint64_t call_started = 0;
+    std::uint64_t call_limit_ms = 0;
+
     void begin() {
         started = transport.now_ms();
         replies = 0;
     }
 
     int remaining() const {
-        const auto elapsed = transport.now_ms() - started;
-        return elapsed >= kTimeoutMs ? 0 : kTimeoutMs - static_cast<int>(elapsed);
+        const auto now = transport.now_ms();
+        const auto elapsed = now - started;
+        if (elapsed >= kTimeoutMs) return 0;
+        const int left = kTimeoutMs - static_cast<int>(elapsed);
+        if (call_limit_ms == 0) return left;
+        const auto spent = now - call_started;
+        if (spent >= call_limit_ms) return 0;
+        return static_cast<int>(std::min<std::uint64_t>(static_cast<unsigned>(left), call_limit_ms - spent));
     }
 
     void close() {
@@ -310,6 +326,18 @@ struct Exchange {
         position += length;
         return static_cast<int>(length);
     }
+};
+
+// One limit over all the exchanges of a call, for as long as it lasts.
+struct CallLimit {
+    CallLimit(Exchange& e, std::uint64_t limit_ms) : exchange(e) {
+        exchange.call_started = exchange.transport.now_ms();
+        exchange.call_limit_ms = limit_ms;
+    }
+    ~CallLimit() { exchange.call_limit_ms = 0; }
+    CallLimit(const CallLimit&) = delete;
+    CallLimit& operator=(const CallLimit&) = delete;
+    Exchange& exchange;
 };
 
 std::array<std::atomic<Exchange*>, 4> exchanges{};
@@ -515,6 +543,7 @@ bool Client::list(const std::string& folder, std::vector<Entry>& out, std::strin
     std::string path;
     if (!state_ || !state_->path(folder, path, error)) return false;
     auto& state = *state_;
+    const CallLimit limit(state.exchange, kListLimitMs);
     state.exchange.begin();
     bool ok = true;
     if (state.smb) {
@@ -659,6 +688,7 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
         return true;
     }
     auto& state = *state_;
+    const CallLimit limit(state.exchange, kReadLimitMs + length / kReadBytesPerMs);
     state.exchange.begin();
     auto* handle = state.smb ? usmb2_open(state.smb, path.c_str(), 0) : unfs4_open(state.nfs, path.c_str(), 0);
     if (!handle) {
