@@ -457,7 +457,11 @@ static void closed_while_joining() {
         put(closed, "KART42QX", 8);
         closed.push_back(reason);
         deliver(server, homes[1].outside, message(meet::kClosed, closed));
-        run(consoles, 1500);
+        // The client asks an older server for kCloseConfirmMs whether the room
+        // is really gone; then the session waits a second for a late Punch.
+        run(consoles, meet::kCloseConfirmMs);
+        assert(!consoles[1].error);
+        run(consoles, 1200);
         assert(consoles[1].error && !std::strcmp(consoles[1].error, reason == 1
             ? "The room is closed: its host left or started the game. Ask the host for a new room."
             : "The meeting server closed the room."));
