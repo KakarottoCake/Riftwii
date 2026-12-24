@@ -50,7 +50,7 @@ CONSOLE_FILE_PATTERNS = (
 )
 
 SECRET_PATTERNS = (
-    ("a Discord webhook URL", re.compile(r"discord(app)?\.com/api/webhooks/")),
+    ("a Discord webhook URL", re.compile(r"discord(app)?\.com/api/(v\d+/)?webhooks/")),
     ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}")),
     ("a GitHub token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}")),
     ("an AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -73,12 +73,14 @@ def error(message, path=None, line=None):
 
 
 def git(*args):
-    result = subprocess.run(["git", *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace")
+    # Decoded here and not with text=True, which would also turn a carriage
+    # return inside a line into a line break.
+    result = subprocess.run(["git", *args], capture_output=True)
     if result.returncode != 0:
-        print(f"git {' '.join(args)} failed: {result.stderr.strip()}", file=sys.stderr)
+        message = result.stderr.decode("utf-8", "replace").strip()
+        print(f"git {' '.join(args)} failed: {message}", file=sys.stderr)
         sys.exit(2)
-    return result.stdout
+    return result.stdout.decode("utf-8", "replace")
 
 
 def tracked_files():
@@ -200,14 +202,28 @@ def check_console_files(changed):
 
 
 def added_lines(diff_range):
-    """(path, line number, text) for each line the range adds, no context."""
-    out = git("diff", "-U0", "--no-color", "--diff-filter=AM", diff_range)
+    """(path, line number, text) for each line the range adds, no context.
+    A renamed file counts as new, so all its lines are given."""
+    out = git("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames",
+              "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=AM", diff_range)
     path = None
     number = 0
+    in_header = False  # between a file's "diff --git" line and its first "@@"
     for raw in out.split("\n"):
-        if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else None
+        if raw.startswith("diff --git "):
+            path = None
+            in_header = True
+        elif in_header and raw.startswith("+++ "):
+            if raw.startswith("+++ b/"):
+                # Git ends a name that has a space in it with a tab.
+                path = raw[6:].removesuffix("\t")
+            else:
+                # Still quoted: a name with a quote, a backslash or a
+                # control character in it.
+                error(f"The added lines of {raw[4:]} can't be checked, because of the characters "
+                      "in its name. Rename the file.")
         elif raw.startswith("@@"):
+            in_header = False
             match = re.search(r"\+(\d+)", raw)
             number = int(match.group(1)) if match else 0
         elif raw.startswith("+") and path:
