@@ -123,8 +123,9 @@ Every console starts from the host's save. For Wii games the host plays on the g
 The host can take anyone out of the room: **Remove a player** (-) lists the
 others in it. The one picked is told so, and the room refuses its address
 until it closes. Two Wiis in one home share an internet address: the others
-already in the room stay, but one that leaves can't come back to it. A new
-room starts afresh.
+already in the room stay, but one that leaves can't come back to it. The room
+remembers the last eight addresses, and a ninth lets the first one back in. A
+new room starts afresh.
 
 ## Room codes
 

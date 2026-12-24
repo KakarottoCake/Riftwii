@@ -233,6 +233,11 @@ static void host_removes_a_guest() {
     consoles[1].pump(1200);
     assert(consoles[1].error && !std::strcmp(consoles[1].error, "The host removed you from this room."));
     assert(server.room.roster.count == 2 && !keys_made);
+    // Closing the room is no removal: the one still in it gets the usual line.
+    inbox[2].clear();
+    server.leave(false);
+    consoles[2].pump(1300);
+    assert(consoles[2].error && !std::strcmp(consoles[2].error, "Could not reach the host."));
 }
 
 static void full_wii_room() {
@@ -251,6 +256,15 @@ static void full_wii_room() {
     for (unsigned index = 1; index < 6; ++index) {
         consoles[index].pump(1000);
         assert(consoles[index].page == Page::Room);
+        // Let in one after another, each has a key of its own that the host
+        // has too.
+        const auto& own = consoles[index].channels[0].link;
+        assert(!std::memcmp(own.key, server.channels[index - 1].link.key, sizeof(own.key)));
+        for (unsigned other = 0; other < index - 1; ++other) {
+            assert(std::memcmp(own.key, server.channels[other].link.key, sizeof(own.key)));
+            assert(std::memcmp(server.channels[index - 1].welcome.public_key,
+                               server.channels[other].welcome.public_key, 32));
+        }
     }
     server.pump(1100);
     server.start(1500);
