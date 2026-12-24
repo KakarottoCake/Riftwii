@@ -75,6 +75,14 @@ struct NandCheckStore {
     unsigned shift = 0;
 };
 NandCheckStore nand_check_store(std::uint32_t match_address);
+// A note left by an earlier start names a word of IOS's code. It is acted
+// on only when that word is where kNandCheck is: `before` (the word as the
+// note saved it) and the halfword of kNandCheck outside that word, which
+// RiftWii never writes, must both be the check's. nand_check_neighbour is
+// the address of the word holding that halfword (0 when it would lie
+// outside IOS's code); `neighbour` is what it reads.
+std::uint32_t nand_check_neighbour(std::uint32_t word, unsigned shift);
+bool nand_check_at(std::uint32_t before, std::uint32_t neighbour, unsigned shift);
 // The word with the beq (0xD001) made "b +2" (0xE001).
 std::uint32_t nand_check_opened(std::uint32_t word, unsigned shift);
 // The halfword the store puts there, as read back.

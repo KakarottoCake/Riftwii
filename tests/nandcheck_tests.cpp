@@ -55,6 +55,28 @@ int main() {
         before[at + 3] = 0x01;
         EXPECT_TRUE(mem == before);
     }
+    // Where the check is, by the word with the branch and its neighbour.
+    {
+        const std::uint32_t code = 0xD3400000, end = 0xD4000000;
+        EXPECT_EQ(nand_check_neighbour(code + 0x100, 0), code + 0x104);
+        EXPECT_EQ(nand_check_neighbour(code + 0x100, 16), code + 0xFC);
+        EXPECT_EQ(nand_check_neighbour(code, 0), code + 4);
+        EXPECT_EQ(nand_check_neighbour(code, 16), 0u);
+        EXPECT_EQ(nand_check_neighbour(end - 4, 0), 0u);
+        EXPECT_EQ(nand_check_neighbour(end - 4, 16), end - 8);
+        EXPECT_EQ(nand_check_neighbour(code - 4, 0), 0u);
+        for (std::size_t at : {std::size_t(0x100), std::size_t(0x102)}) {
+            std::vector<std::uint8_t> mem(0x400, 0x5A);
+            std::memcpy(mem.data() + at, kNandCheck, sizeof kNandCheck);
+            const NandCheckStore s = nand_check_store(code + static_cast<std::uint32_t>(at));
+            const std::uint32_t word = be32(mem.data() + (s.word - code));
+            const std::uint32_t beside = be32(mem.data() + (nand_check_neighbour(s.word, s.shift) - code));
+            EXPECT_TRUE(nand_check_at(word, beside, s.shift));
+            EXPECT_TRUE(!nand_check_at(word, beside, s.shift ^ 16));
+            EXPECT_TRUE(!nand_check_at(word ^ (1u << (s.shift ^ 16)), beside, s.shift));
+            EXPECT_TRUE(!nand_check_at(word, beside ^ (s.shift == 0 ? 0x10000u : 1u), s.shift));
+        }
+    }
     // Two copies (one in a heap, say): only the first is written.
     {
         std::vector<std::uint8_t> mem(0x400, 0);

@@ -67,6 +67,9 @@ struct CheckAddress {
     bool no_effect = false;
 };
 CheckAddress g_check;
+// Whether the note was made since this start. One from before is checked
+// against IOS's code (nand_check_at) before anything is written.
+bool g_note_is_new = false;
 const char* g_recovery = nullptr;
 u32 g_recovery_word = 0;
 
@@ -216,6 +219,15 @@ CloseResult Restore(u32& found) {
     found = 0;
     if (!UnprotectIosCode(protection)) return CloseResult::unreachable;
     found = read32(saved.word);
+    if (!g_note_is_new) {
+        const u32 neighbour = nand_check_neighbour(saved.word, saved.shift);
+        if (neighbour == 0 || !nand_check_at(saved.before, read32(neighbour), saved.shift)) {
+            write16(kMemProt, protection);
+            note()->magic = 0;
+            FlushNote();
+            return CloseResult::left;
+        }
+    }
     const unsigned other = saved.shift ^ 16;
     const u16 patched = nand_check_half(found, saved.shift);
     u32 target = saved.before;
@@ -258,6 +270,7 @@ void RecoverNandPermissions() {
     // Startup only, before the mutex or any reader threads exist.
     g_users = 0;
     g_check = {};
+    g_note_is_new = false;
     g_open_ios = IOS_GetVersion();
     g_open_revision = IOS_GetRevision();
     std::snprintf(g_open_who, sizeof(g_open_who), "%s", "Start-up recovery");
@@ -382,6 +395,7 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     g_open_revision = revision;
     std::snprintf(g_open_who, sizeof(g_open_who), "%s", who);
     *note() = saved;
+    g_note_is_new = true;
     FlushNote();
     // One aligned 32-bit store: smaller uncached stores have hung consoles.
     write32(store.word, after);
