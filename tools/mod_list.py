@@ -31,6 +31,7 @@ import hashlib
 import html
 import io
 import json
+import lzma
 import os
 import re
 import shutil
@@ -87,6 +88,14 @@ SEED_GAMES = [
 RIIVOLUTION_XML = re.compile(r"(?:^|/)riivolution/[^/]+\.xml$", re.IGNORECASE)
 GAME_ID = re.compile(r"^[A-Z0-9]{3,6}$")
 SKIP_TOP = {"__macosx", ".ds_store"}
+
+
+# What a download that can't be fetched or read raises. zipfile adds its own
+# errors to the web's: NotImplementedError (a RuntimeError) for a zip that
+# asks for a newer unzipper, and the decompressors' errors for damaged data.
+# One such file is left out and the rest of the list is still built.
+UNREADABLE = (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError,
+              RuntimeError, zlib.error, lzma.LZMAError, EOFError)
 
 
 class Skip(Exception):
@@ -300,7 +309,9 @@ def game_ids(xml_texts):
     """The game IDs the packs' XMLs name (<id game="SMN">), at most MAX_GAMES."""
     found = []
     for text in xml_texts:
-        for match in re.finditer(rb"<id\b[^>]*\bgame\s*=\s*[\"']([^\"']+)[\"']", text):
+        # An attribute list ends at 512 bytes here, so the time grows with
+        # the text's length and not with its square.
+        for match in re.finditer(rb"<id\b[^<>]{0,512}\bgame\s*=\s*[\"']([^\"']+)[\"']", text):
             gid = match.group(1).decode("ascii", "ignore").strip().upper()
             if GAME_ID.match(gid) and gid not in found:
                 found.append(gid)
@@ -319,7 +330,7 @@ def pack_layout(names):
     # Every XML must be in the same riivolution/ folder.
     xmls = [x for x in xmls if x.startswith(root)]
     riiv = xmls[0][len(root):len(root) + len("riivolution/")]
-    folders = []
+    folders = {}  # a dict keeps the archive's order and finds a folder at once
     for name in names:
         if not name.startswith(root):
             continue
@@ -329,8 +340,8 @@ def pack_layout(names):
         top = rest.split("/", 1)[0]
         if top.lower() == "riivolution" or top.lower() in SKIP_TOP or top in folders:
             continue
-        folders.append(top)
-    return root, riiv, xmls, folders
+        folders[top] = True
+    return root, riiv, xmls, list(folders)
 
 
 def unpacked(names_sizes, root, tops):
@@ -408,7 +419,7 @@ def zip_layout(data):
             return None
         try:
             return z.read(name)
-        except (NotImplementedError, RuntimeError, zipfile.BadZipFile, zlib.error, EOFError):
+        except (RuntimeError, zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError):
             return None  # an unsupported method, encrypted, damaged: the archive is refused
 
     xml_texts = list(read_pack_xmls(xml_names, read_xml).values())
@@ -595,8 +606,8 @@ class Builder:
             verdict = self.look_inside(f)
         except Skip as why:
             verdict = {"skip": str(why)}
-        except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
-            return {"skip": f"not reachable now: {e}"}  # not cached: tried again next time
+        except UNREADABLE as e:
+            return {"skip": f"not reachable or readable now: {e}"}  # not cached: tried again next time
         self.state["files"][key] = verdict
         return verdict
 
@@ -651,8 +662,8 @@ class Builder:
                     verdict.update({"v": VERDICT_VERSION})
                 except Skip as why:
                     verdict = {"skip": str(why)}
-                except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
-                    self.log(f"  {item['name']}: not reachable now ({e})")
+                except UNREADABLE as e:
+                    self.log(f"  {item['name']}: not reachable or readable now ({e})")
                     continue
                 cache[item["url"]] = verdict
             if "skip" in verdict:

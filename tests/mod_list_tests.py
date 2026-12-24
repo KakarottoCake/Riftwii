@@ -6,6 +6,7 @@ import importlib.util
 import io
 import os
 import sys
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -69,6 +70,14 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(riiv, "Riivolution/")
         self.assertEqual(folders, ["NewerRes"])
 
+    def test_many_top_folders_are_quick(self):
+        names = ["riivolution/a.xml"] + [f"Folder{i}/a.bin" for i in range(100000)]
+        started = time.monotonic()
+        folders = mod_list.pack_layout(names)[3]
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(len(folders), 100000)
+        self.assertEqual(folders[:2], ["Folder0", "Folder1"])  # the archive's order
+
     def test_no_xml_is_no_pack(self):
         with self.assertRaises(mod_list.Skip):
             mod_list.pack_layout(["Pack/a.arc", "riivolution/readme.txt"])
@@ -92,6 +101,12 @@ class TextTests(unittest.TestCase):
     def test_game_ids(self):
         xml = b'<wiidisc version="1"><id game="RMG"><region type="E"/></id></wiidisc>'
         self.assertEqual(mod_list.game_ids([xml, b"<id game='smn'/>", b'<id game="!!"/>']), ["RMG", "SMN"])
+
+    def test_game_ids_in_a_long_text_are_quick(self):
+        text = b'<id game="RMG"/>' + b"<id " * (mod_list.MAX_XML // 4 - 4)
+        started = time.monotonic()
+        self.assertEqual(mod_list.game_ids([text]), ["RMG"])
+        self.assertLess(time.monotonic() - started, 10)
 
 
 class CappedTests(unittest.TestCase):
@@ -168,6 +183,40 @@ class ReviewLimitTests(unittest.TestCase):
             while at >= 0:
                 data[at + off:at + off + 2] = (99).to_bytes(2, "little")
                 at = data.find(sig, at + 4)
+        with self.assertRaises(mod_list.Skip):
+            mod_list.zip_layout(bytes(data))
+
+    def test_a_zip_for_a_newer_unzipper_is_only_left_out(self):
+        data = bytearray(make_zip(["riivolution/a.xml", "Pack/a.arc"]))
+        at = data.find(b"PK\x01\x02")
+        data[at + 6:at + 8] = (99).to_bytes(2, "little")  # needs version 9.9 to unpack
+        data = bytes(data)
+        lines = []
+
+        class LocalWeb:
+            def tail(self, url, size, count=65536):
+                return data[-count:]
+
+            def download(self, url, limit):
+                return data
+        builder = mod_list.Builder.__new__(mod_list.Builder)
+        builder.web, builder.log = LocalWeb(), lines.append
+        builder.state = {"mods": {}, "files": {}}
+        record = {"_idRow": 7, "_sFile": "a.zip", "_nFilesize": len(data), "_sDownloadUrl": "https://example.org/a.zip"}
+        self.assertIn("skip", builder.file_verdict(record))
+        hosted = {"id": "rw-a", "name": "A", "url": "https://example.org/a.zip"}
+        self.assertEqual(builder.hosted_entries([hosted]), [])
+        self.assertEqual(len(lines), 1)
+
+    def test_a_damaged_lzma_xml_rejects_the_archive(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_LZMA) as z:
+            z.writestr("riivolution/a.xml", b'<id game="RMG"/>' * 20)
+            z.writestr("Pack/a.arc", b"x" * 10)
+        data = bytearray(out.getvalue())
+        # The entry's data starts with a 4-byte header, then the filter's 5 bytes.
+        at = data.find(b"riivolution/a.xml") + len("riivolution/a.xml")
+        data[at + 4] = 0xFF
         with self.assertRaises(mod_list.Skip):
             mod_list.zip_layout(bytes(data))
 
