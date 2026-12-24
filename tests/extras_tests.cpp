@@ -929,6 +929,23 @@ void TestCheats() {
     }
     EXPECT_TRUE(cheat_fields(old_text, "infinite health [wiiztec]").empty());
 
+    // Together over what RiftWii reads back: the player's file stays.
+    {
+        std::string big = "SB4E01\nSuper Mario Galaxy 2\n\nBig\n04000000 00000001\n";
+        while (big.size() < kMaxCheatText - 200) big += "* a note to fill the file up with some text\n";
+        std::string mine = "SB4E01\nSuper Mario Galaxy 2\n";
+        for (int i = 0; i < 20; ++i) mine += "\nMine " + std::to_string(i) + "\n04000000 00000002\n";
+        bool kept_old = false, too_big = false;
+        EXPECT_TRUE(big.size() <= kMaxCheatText);
+        EXPECT_EQ(merge_cheat_text(big, mine, kept, {}, nullptr, &kept_old, &too_big), mine);
+        EXPECT_TRUE(kept_old && too_big);
+        EXPECT_EQ(kept, 0u);
+        // One that fits is merged as before.
+        const std::string small = merge_cheat_text(fresh_text, mine, kept, {}, nullptr, &kept_old, &too_big);
+        EXPECT_TRUE(!kept_old && !too_big && small != mine);
+        EXPECT_EQ(kept, 20u);
+    }
+
     // Nothing before: the download as it came.
     EXPECT_TRUE(parse_cheat_text(merge_cheat_text(fresh_text, "", kept), file, error));
     EXPECT_EQ(kept, 0u);

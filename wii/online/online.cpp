@@ -1659,15 +1659,18 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     std::size_t kept = 0;
     std::size_t held = 0;
     bool kept_old = false;
+    bool too_big = false;
     if (!old.empty()) {
         const std::string merged =
-            merge_cheat_text(std::string(body.begin(), body.end()), old, kept, enabled, &held, &kept_old);
+            merge_cheat_text(std::string(body.begin(), body.end()), old, kept, enabled, &held, &kept_old,
+                             &too_big);
         body.assign(merged.begin(), merged.end());
     }
     if (kept_old) {
         // The player's file stays as it was; the menu shows why (in 90
         // characters) and the log says it whole.
-        error = "a new cheat would take the name of one you turned on; turn it off first";
+        error = too_big ? "the download and your own cheats together are over 1 MiB; your file was kept"
+                        : "a new cheat would take the name of one you turned on; turn it off first";
         return false;
     }
     if (held != 0)
