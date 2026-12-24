@@ -2154,7 +2154,8 @@ works here:
 - A `{$name}` no param sets becomes empty. An option's params win over
   its choice's, and over a macro's; params inside a choice's
   `<patch id>` win over all of them, for that patch only.
-- A memory patch with both `value` and `valuefile` uses the file. A
+- A memory patch with both `value` and `valuefile` uses the file, which
+  may be up to 4 MiB. A
   `search` may write more or fewer bytes than its `original`. An
   uncached address (`0xC…`, `0xD…`) patches the same RAM as its `0x8…`,
   `0x9…` twin; an offset above 32 bits is dropped with a warning.
