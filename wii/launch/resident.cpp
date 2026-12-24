@@ -587,7 +587,10 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             error = "savegame redirection: rtfs_init refused the prefix '" + options.savegame.prefix + "'";
             return false;
         }
-        if (file_device) rtfs_enable_file_device(&st->fs);
+        if (file_device) {
+            for (unsigned i = 0; i < RTFS_OWN_FOLDERS; ++i) st->fs.own_folders[i] = options.savegame.own_folders[i];
+            rtfs_enable_file_device(&st->fs);
+        }
         // The card's DLC titles: copied into the block the runtime reads.
         if (options.dlc.enabled) {
             const std::size_t title_bytes = options.dlc.titles.size() * sizeof(rtdlc_title);
@@ -798,8 +801,10 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         logf("Resident: USB fd %d (d2x's /dev/usb2), bounce buffers at 0x%08x\n", options.usb_fd, bounce_address);
     }
     if (file_device) {
-        logf("Resident: Riivolution's \"file\" device served from the card's root (cluster %u)%s\n",
-             options.savegame.volume.root_cluster, open_at_second ? ", IOS_Open hooked at +4" : "");
+        logf("Resident: Riivolution's \"file\" device served from the card's root (cluster %u), RiftWii's own folders "
+             "read only (clusters %u and %u)%s\n",
+             options.savegame.volume.root_cluster, options.savegame.own_folders[0], options.savegame.own_folders[1],
+             open_at_second ? ", IOS_Open hooked at +4" : "");
     }
     if (rvz) {
         const std::string where = options.rvz.on_net        ? std::string("network share")

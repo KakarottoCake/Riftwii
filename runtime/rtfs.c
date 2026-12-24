@@ -684,6 +684,15 @@ static void open_found(struct rtfs_context* ctx, struct rtfs_request* r, int32_t
     finish(ctx, r, make_fd(f, r->slot));
 }
 
+/* Whether a path request may not go into this folder: it would change what
+ * is in one of RiftWii's own. Reading there is served as anywhere else. */
+static int riivo_read_only(const struct rtfs_context* ctx, const struct rtfs_request* r, uint32_t folder) {
+    if (folder != ctx->own_folders[0] && folder != ctx->own_folders[1]) return 0;
+    return (r->flags & (RTFS_RIIVO_ACCMODE | RTFS_RIIVO_CREAT | RTFS_RIIVO_TRUNC)) != 0 ||
+           r->final_action == RTFS_ACTION_R_CREATEFILE || r->final_action == RTFS_ACTION_R_CREATEDIR ||
+           r->final_action == RTFS_ACTION_R_DELETE;
+}
+
 /* A file device operation ended: 1 when it started another. */
 static int riivo_after(struct rtfs_context* ctx, struct rtfs_request* r) {
     const int32_t res = r->fat.result;
@@ -692,7 +701,7 @@ static int riivo_after(struct rtfs_context* ctx, struct rtfs_request* r) {
     const uint32_t folder = found->first_cluster != 0 ? found->first_cluster : ctx->volume.root_cluster;
     switch (r->action) {
         case RTFS_ACTION_WALK:
-            if (res != RTFAT_OK || !is_dir) break;
+            if (res != RTFAT_OK || !is_dir || riivo_read_only(ctx, r, folder)) break;
             r->walk_dir = folder;
             riivo_walk(ctx, r);
             return (int)r->active;

@@ -95,7 +95,9 @@ disc at another offset. Failed SD and disc reads are retried three times.
 With `<savegame>` it also answers the game's NAND file calls from a
 folder on the card (`runtime/rtfs.c` on the FAT32 engine
 `runtime/rtfat.c`), and it serves Riivolution's `file` device for
-Pulsar packs. On the raw `/dev/sdio/slot0` path the card gets one
+Pulsar packs. A pack writes anywhere on the card through that device
+except in RiftWii's own folders (`/apps/riftwii` and `/riftwii`), which it
+can only read. On the raw `/dev/sdio/slot0` path the card gets one
 command at a time: savegame transfers and mod file reads wait for each
 other, and a failed transfer is tried again after a pause (2, 8, 32 ms).
 What still fails is written to a one-sector card log

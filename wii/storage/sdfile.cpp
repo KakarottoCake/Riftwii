@@ -64,6 +64,16 @@ bool read_sd_boot_sector(std::uint64_t& volume_lba, std::vector<std::uint8_t>& s
     return true;
 }
 
+std::uint32_t sd_folder_cluster(const std::string& sd_path) {
+    std::string error;
+    Fat32File folder;
+    if (sd_path.compare(0, 4, "sd:/") != 0 || !ensure_mounted(error) ||
+        !g_volume.lookup(sd_path.substr(3), folder, error) || !folder.entry.is_directory) {
+        return 0;
+    }
+    return folder.entry.first_cluster;
+}
+
 bool resolve_sd_directory(const std::string& sd_path, rtfat_volume& out, std::string& error) {
     if (sd_path.compare(0, 4, "sd:/") != 0) {
         error = "'" + sd_path + "' is not an sd:/ folder path";

@@ -6462,6 +6462,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         std::string why;
         if (savegame.enabled || resolve_sd_directory("sd:/", savegame.volume, why)) {
             savegame.file_device = true;
+            savegame.own_folders[0] = sd_folder_cluster("sd:/apps/riftwii");
+            savegame.own_folders[1] = sd_folder_cluster("sd:/riftwii");
         } else {
             logf("Riivolution's \"file\" device is off: %s\n", why.c_str());
             file_device_off = FileDeviceOffReason::CardRoot;
