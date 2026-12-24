@@ -7,17 +7,29 @@ by the release workflow after the GitHub release is up. Discord's own
 markdown: at most 2000 characters once filled in (the workflow counts).
 
 -->
-{{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
+# Merry Christmas! RiftPlay is here
+Merry Christmas, everyone! This is my gift to you: **RiftWii {{VERSION}} with RiftPlay.**
+**Play Wii and GameCube games online with friends, each on your own Wii.** Open a game, pick **RiftPlay**, host a room, share the code. No port forwarding, no PC. Up to 4 consoles, even in games that never had online.
 
-* **The menu no longer runs out of memory** in long sessions with a big library: freed memory is used again, and screens give theirs back when you leave them.
-* **Wii Menu sounds or music turned on when memory is short** wait for the next start, with a note saying so.
-* **On Default, USB controllers play as Classic Controllers**; the adapter's stay GameCube controllers.
-* **Screenshots work from GameCube, USB and Classic Controllers** playing as Wii controllers.
-* **Wii U Pro Controller** no longer keeps disconnecting in Pro Evolution Soccer 2013.
-* **Bookshelf boxes stay put** with USB Loader GX or WiiFlow covers on the card.
+**Games we know work:** New Super Mario Bros. Wii (and Newer), Wii Sports, Wii Sports Resort, Wii Play, Wii Play: Motion, Wii Party, Mario Party 4, 6, 7, 8 and 9, Donkey Kong Country Returns, Mario Kart: Double Dash!!, Mario Super Sluggers, Kirby's Epic Yarn, Fortune Street, Budokai Tenkaichi 3, Soulcalibur II
 
-Please test: leave RiftWii open a while with a big library (scroll, switch views, open the theme browser, turn the Wii Menu sounds on and off) and check it doesn't restart; the memory work was only tried in emulators. Then try a USB controller on Default in Mario Kart Wii, alone and beside an adapter controller, and a screenshot from a GameCube or USB controller (hold L and R, press Down).
+**Every other game is untested, so try yours!** Tell us if it works. If it doesn't, send a report from every Wii in the room so we can support it: Settings > Help > Send a problem report, then post the QR code's link here (no need to take out your SD card).
 
-Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
+**Got a YouTube channel?** If you've been waiting to show off RiftWii, now's the time. Ask here if you need a second player.
 
-![What's new](docs/screenshots/2612-629-whats-new.png)
+**Also new**
+* GameCube LAN games over the internet with a room code
+* Cheats work together with mods like Newer
+* Wii U Pro Controller in Project+, REX and Project M
+* Controls packs: a button layout of its own for a game
+* Faster start, and USB drives that need a moment no longer fail
+* More memory for GameCube games
+* RiftWii channel 17
+
+Everyone in a room needs this version. Known issue: going back to the Wii Menu during a RiftPlay game can end on a black screen on some consoles.
+
+{{RELEASE_URL}}
+How to play: <https://github.com/KakarottoCake/Riftwii/blob/main/docs/RIFTPLAY.md>
+
+![RiftPlay](docs/screenshots/riftplay-side-by-side.png)
+![A RiftPlay room](docs/screenshots/riftplay-room.png)

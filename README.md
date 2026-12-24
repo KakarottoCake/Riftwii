@@ -26,6 +26,8 @@
 
 **Plays your whole library.** Wii and GameCube games from a USB drive or the SD card, and Wii games from the disc, with your WiiWare and Virtual Console channels right next to them.
 
+**Plays online with friends.** [RiftPlay](docs/RIFTPLAY.md) lets up to four consoles play the same Wii or GameCube game together, even games that never had online play. Host a room, share its code, and play.
+
 **Loads mods without patching.** Riivolution-format mods go into the game as it starts, and your game files are never changed. You can find and install mods from the menu.
 
 **Takes care of the rest.** Cheats are downloaded for you, saves from modded games can stay apart from your own, and homebrew apps come from the built-in Rift Store.
@@ -66,7 +68,19 @@
 </table>
 </details>
 
+<p align="center">
+  <img src="docs/images/riftplay.png" alt="RiftPlay: the same game on two consoles" width="640"><br>
+  RiftPlay: two consoles, one game
+</p>
+
 ## Features
+
+### RiftPlay
+
+- **Wii and GameCube games online,** each player on their own console, with up to four consoles in a room and watchers.
+- **Room codes** for friends anywhere, without port forwarding, and rooms on your home network found by themselves.
+- **Motion, pointer and MotionPlus** included, everyone on the host's save, and mods as long as everyone has the same ones.
+- **[Which games work, and how to play](docs/RIFTPLAY.md).** Other games are untested: try yours and tell us.
 
 ### Games
 
@@ -86,7 +100,7 @@
 
 - **Cheats,** downloaded for you, or your own.
 - **Settings for each game:** picture width, deflicker, borders, video mode (480p, PAL 60), language and cIOS, with your play time.
-- **Online play** on Wiimmfi, WiiLink WFC, AltWFC, RiftWFC (RiftWii's own server) or your own, or NoSSL (the game's own server without https).
+- **Online play** in games with their own online modes, on Wiimmfi, WiiLink WFC, AltWFC, RiftWFC (RiftWii's own server) or your own, or NoSSL (the game's own server without https).
 
 ### The menu
 

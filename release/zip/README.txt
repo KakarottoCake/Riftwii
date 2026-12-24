@@ -3,10 +3,11 @@ RiftWii {{VERSION}}
 
 RiftWii is an all-in-one gaming platform for your Wii. It plays Wii and
 GameCube games from a USB drive or the SD card, Wii games from the disc,
-and WiiWare and Virtual Console channels, with Riivolution-format mods,
-cheats, themes and the Rift Store for homebrew. It can keep modded saves
-on the SD card, apart from your Wii saves. It was written from scratch and contains no
-Riivolution code. Thank you for trying it.
+and WiiWare and Virtual Console channels. RiftPlay lets you play them
+online with friends. There are Riivolution-format mods, cheats, themes
+and the Rift Store for homebrew, and modded saves can stay on the SD
+card, apart from your Wii saves. It was written from scratch and
+contains no Riivolution code. Thank you for trying it.
 
 START HERE
 ----------
@@ -64,6 +65,17 @@ WHERE GAMES GO
 - Images on NTFS must not be compressed (Windows file compression) or
   sparse.
 - Plug in only one USB drive: d2x can use only one.
+
+RIFTPLAY: ONLINE WITH FRIENDS
+-----------------------------
+Play Wii and GameCube games together, each on your own Wii. Everyone
+needs this RiftWii version and their own copy of the same game.
+1. Open the game's page and pick RiftPlay.
+2. One player picks Host a room and gives the others its code.
+3. The others pick Join a room, then Room code.
+4. The host presses Start game.
+The games that work, and help:
+https://github.com/KakarottoCake/Riftwii/blob/main/docs/RIFTPLAY.md
 
 GAMECUBE GAMES
 --------------
