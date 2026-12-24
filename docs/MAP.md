@@ -572,7 +572,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comments and attached pictures; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change; `riifs_server_tests.py` checks the test server's length limits (`tools/dolphin/riifs_server.py`). `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -606,7 +606,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
 | `dolphin/` | Dolphin test harness: `run.sh`, the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
-| `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
+| `bannerdump.cpp`, `bannercanvas.hpp` | Inspecting banner layouts, animation and textures; the size of the picture it draws |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
 | `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
 | `make_dashboard_theme.py`, `make_wave_theme.py`, `make_plaza_theme.py`, `themepaint.py` | Generating the Dashboard, Wave and Plaza community themes (RiftWii/themes) from arithmetic alone: pictures, looping backdrops, sounds and music; `themepaint.py` holds Wave's and Plaza's shared painting and sound helpers |

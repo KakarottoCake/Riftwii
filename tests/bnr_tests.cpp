@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,6 +16,8 @@
 #include "riftwii/source.hpp"
 #include "riftwii/tpl.hpp"
 #include "riftwii/wiicrypt.hpp"
+
+#include "../tools/bannercanvas.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -339,7 +342,7 @@ static void test_layout_name_lists() {
 
 // A layout: a root pane, under it a 20x10 picture centred at (10, 0) and
 // two language groups.
-static Bytes make_layout(unsigned tev_stages = 0) {
+static Bytes make_layout(unsigned tev_stages = 0, float width = 608, float height = 456) {
     Bytes b(0x10, 0);
     puts_(b, 0, "RLYT");
     put16(b, 4, 0xFEFF);
@@ -353,8 +356,8 @@ static Bytes make_layout(unsigned tev_stages = 0) {
     };
     Bytes lyt(12, 0);
     lyt[0] = 1;
-    putf(lyt, 4, 608);
-    putf(lyt, 8, 456);
+    putf(lyt, 4, width);
+    putf(lyt, 8, height);
     section("lyt1", lyt);
     Bytes txl(4, 0);
     put16(txl, 0, 1);
@@ -794,6 +797,34 @@ static void test_hostile() {
     }
 }
 
+// The size bannerdump draws a parsed layout at, or a refusal.
+static bool layout_canvas(float width, float height, float wide_x, int& w, int& h) {
+    const Bytes b = make_layout(0, width, height);
+    Layout lyt;
+    std::string error;
+    EXPECT_TRUE(parse_brlyt(b.data(), b.size(), lyt, error));
+    return banner_canvas_size(lyt.width, lyt.height, wide_x, w, h);
+}
+
+static void test_canvas_size() {
+    int w = 0, h = 0;
+    EXPECT_TRUE(layout_canvas(608, 456, 1.0f, w, h));
+    EXPECT_EQ(w, 608);
+    EXPECT_EQ(h, 456);
+    EXPECT_TRUE(layout_canvas(608, 456, 0.75f, w, h));
+    EXPECT_EQ(w, 811);
+    EXPECT_TRUE(layout_canvas(4096, 4096, 1.0f, w, h));
+    EXPECT_EQ(w, 4096);
+    EXPECT_EQ(h, 4096);
+    const float infinite = std::numeric_limits<float>::infinity();
+    const float not_a_number = std::numeric_limits<float>::quiet_NaN();
+    for (const float side : {-2.0f, -1.0f, 0.0f, 4097.0f, 1e30f, infinite, -infinite, not_a_number}) {
+        EXPECT_TRUE(!layout_canvas(side, 456, 1.0f, w, h));
+        EXPECT_TRUE(!layout_canvas(608, side, 1.0f, w, h));
+    }
+    EXPECT_TRUE(!layout_canvas(4096, 456, 0.75f, w, h));  // too wide once stretched
+}
+
 int main() {
     test_aes();
     test_partition();
@@ -802,6 +833,7 @@ int main() {
     test_layout_name_lists();
     test_tpl();
     test_layout();
+    test_canvas_size();
     test_animation_texture_names();
     test_hostile();
     if (g_failures == 0) {

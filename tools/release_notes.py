@@ -63,6 +63,15 @@ def tracked(path):
     return result.returncode == 0
 
 
+def check_attachment(image):
+    """A screenshot the Discord post attaches: a committed picture that is
+    itself in docs/screenshots, and not a link to a file somewhere else."""
+    if not tracked(image):
+        fail("release/discord.md attaches %s, which is not committed" % image)
+    if (ROOT / image).resolve() != ROOT.resolve() / image:
+        fail("release/discord.md attaches %s, which is a link: commit the picture itself" % image)
+
+
 def without_comments(template):
     # An unclosed comment would go out as text (2611-162's Discord post did),
     # or swallow the text up to the next comment's end.
@@ -149,8 +158,7 @@ def render(args):
         fail("the Discord message has %d images; Discord takes %d" % (len(images), DISCORD_FILES_LIMIT))
     image_bytes = 0
     for image in images:
-        if not tracked(image):
-            fail("release/discord.md attaches %s, which is not committed" % image)
+        check_attachment(image)
         image_bytes += (ROOT / image).stat().st_size
     if image_bytes > DISCORD_BYTES_LIMIT:
         fail("the Discord images are %d bytes together; Discord takes %d" % (image_bytes, DISCORD_BYTES_LIMIT))

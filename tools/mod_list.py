@@ -27,10 +27,12 @@ follow src/net/applist.cpp (the Wii's parser, which reads mods.json too);
 --check-tool runs that parser over the list, as app_list.py does.
 """
 import argparse
+import functools
 import hashlib
 import html
 import io
 import json
+import lzma
 import os
 import re
 import shutil
@@ -87,6 +89,14 @@ SEED_GAMES = [
 RIIVOLUTION_XML = re.compile(r"(?:^|/)riivolution/[^/]+\.xml$", re.IGNORECASE)
 GAME_ID = re.compile(r"^[A-Z0-9]{3,6}$")
 SKIP_TOP = {"__macosx", ".ds_store"}
+
+
+# What a download that can't be fetched or read raises. zipfile adds its own
+# errors to the web's: NotImplementedError (a RuntimeError) for a zip that
+# asks for a newer unzipper, and the decompressors' errors for damaged data.
+# One such file is left out and the rest of the list is still built.
+UNREADABLE = (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError,
+              RuntimeError, zlib.error, lzma.LZMAError, EOFError)
 
 
 class Skip(Exception):
@@ -222,6 +232,42 @@ def run_capped(args, limit):
     return bytes(out) if child.returncode == 0 else None
 
 
+@functools.lru_cache(maxsize=None)
+def takes_exact_names(tool):
+    """Whether this 7z has -spd, which makes * and ? plain characters of a
+    name. Asked once a run, from the help 7z prints when run alone. An older
+    7z would refuse the unknown option, and with it every archive."""
+    try:
+        usage = run_capped([tool], MAX_LISTING)
+    except OSError:
+        return False
+    return usage is not None and re.search(rb"(?<!\S)-spd\b", usage) is not None
+
+
+def seven_zip_note():
+    """The log's line on how this run reads 7z and rar files."""
+    tool = seven_zip()
+    if not tool:
+        return "no 7z command: 7z and rar files are left out"
+    if takes_exact_names(tool):
+        return f"7z and rar files are read with {tool}, by exact names (-spd)"
+    return f"7z and rar files are read with {tool}, which has no -spd: XML names with * or ?, or starting with -, are left out"
+
+
+def extract_command(tool, path, name):
+    """The command that writes one entry of an archive to its output. Raises
+    Skip for a name this 7z could take for something other than a name."""
+    # "@name" is a file holding a list of names; "--" stops that only in
+    # newer versions.
+    if name.startswith("@"):
+        raise Skip(f"its XML {name} is in a folder whose name starts with @")
+    if takes_exact_names(tool):
+        return [tool, "e", "-so", "-spd", "--", path, name]
+    if name.startswith("-") or "*" in name or "?" in name:
+        raise Skip(f"its XML {name} has a name this 7z can't be given exactly (it has no -spd)")
+    return [tool, "e", "-so", "--", path, name]
+
+
 def checked_program(name_in_riivolution):
     """The pack's XML as the list names it ("riivolution/<name>"), refused
     when it is longer than the Wii's field holds (it would skip the mod)."""
@@ -266,7 +312,7 @@ def other_names_and_xml(data, ext):
         text = listing.decode("utf-8", "replace")
         names = [line[7:].replace("\\", "/") for line in text.splitlines() if line.startswith("Path = ")]
         wanted = [name for name in names if RIIVOLUTION_XML.search(name)]
-        xmls = read_pack_xmls(wanted, lambda name: run_capped([tool, "e", "-so", path, name], MAX_XML))
+        xmls = read_pack_xmls(wanted, lambda name: run_capped(extract_command(tool, path, name), MAX_XML))
         return names, xmls
 
 
@@ -300,7 +346,9 @@ def game_ids(xml_texts):
     """The game IDs the packs' XMLs name (<id game="SMN">), at most MAX_GAMES."""
     found = []
     for text in xml_texts:
-        for match in re.finditer(rb"<id\b[^>]*\bgame\s*=\s*[\"']([^\"']+)[\"']", text):
+        # An attribute list ends at 512 bytes here, so the time grows with
+        # the text's length and not with its square.
+        for match in re.finditer(rb"<id\b[^<>]{0,512}\bgame\s*=\s*[\"']([^\"']+)[\"']", text):
             gid = match.group(1).decode("ascii", "ignore").strip().upper()
             if GAME_ID.match(gid) and gid not in found:
                 found.append(gid)
@@ -319,7 +367,7 @@ def pack_layout(names):
     # Every XML must be in the same riivolution/ folder.
     xmls = [x for x in xmls if x.startswith(root)]
     riiv = xmls[0][len(root):len(root) + len("riivolution/")]
-    folders = []
+    folders = {}  # a dict keeps the archive's order and finds a folder at once
     for name in names:
         if not name.startswith(root):
             continue
@@ -329,8 +377,8 @@ def pack_layout(names):
         top = rest.split("/", 1)[0]
         if top.lower() == "riivolution" or top.lower() in SKIP_TOP or top in folders:
             continue
-        folders.append(top)
-    return root, riiv, xmls, folders
+        folders[top] = True
+    return root, riiv, xmls, list(folders)
 
 
 def unpacked(names_sizes, root, tops):
@@ -408,7 +456,7 @@ def zip_layout(data):
             return None
         try:
             return z.read(name)
-        except (NotImplementedError, RuntimeError, zipfile.BadZipFile, zlib.error, EOFError):
+        except (RuntimeError, zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError):
             return None  # an unsupported method, encrypted, damaged: the archive is refused
 
     xml_texts = list(read_pack_xmls(xml_names, read_xml).values())
@@ -595,8 +643,8 @@ class Builder:
             verdict = self.look_inside(f)
         except Skip as why:
             verdict = {"skip": str(why)}
-        except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
-            return {"skip": f"not reachable now: {e}"}  # not cached: tried again next time
+        except UNREADABLE as e:
+            return {"skip": f"not reachable or readable now: {e}"}  # not cached: tried again next time
         self.state["files"][key] = verdict
         return verdict
 
@@ -651,8 +699,8 @@ class Builder:
                     verdict.update({"v": VERDICT_VERSION})
                 except Skip as why:
                     verdict = {"skip": str(why)}
-                except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
-                    self.log(f"  {item['name']}: not reachable now ({e})")
+                except UNREADABLE as e:
+                    self.log(f"  {item['name']}: not reachable or readable now ({e})")
                     continue
                 cache[item["url"]] = verdict
             if "skip" in verdict:
@@ -776,6 +824,7 @@ def build(args):
         log_lines.append(line)
         print(line, flush=True)
 
+    log(seven_zip_note())
     web = Web(args.cache)
     builder = Builder(web, args.cache, log)
     games, searched = builder.riivolution_search()

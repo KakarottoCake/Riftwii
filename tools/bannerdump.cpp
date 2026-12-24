@@ -26,6 +26,8 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/tpl.hpp"
 
+#include "bannercanvas.hpp"
+
 using namespace riftwii;
 
 namespace {
@@ -308,8 +310,11 @@ bool dump_archive(const std::vector<std::uint8_t>& arc, const std::string& kind,
     // BANNER_WIDE=1 shows the Menu's 16:9 stretch and flag-4 correction.
     const char* wide_setting = std::getenv("BANNER_WIDE");
     const float wide_x = wide_setting && std::string(wide_setting) == "1" ? 0.75f : 1.0f;
-    const int W = static_cast<int>((icon ? 128.0f : lyt.width) / wide_x + 0.5f);
-    const int H = icon ? 96 : static_cast<int>(lyt.height);
+    int W = 0, H = 0;
+    if (!banner_canvas_size(icon ? 128.0f : lyt.width, icon ? 96.0f : lyt.height, wide_x, W, H)) {
+        std::cerr << kind << ": can't draw a layout of " << lyt.width << "x" << lyt.height << "\n";
+        return false;
+    }
     for (const int frame : frames) {
         Layout at = lyt;
         if (has_start) apply_animation(start, static_cast<float>(std::min(frame, start_frames)), at);
@@ -353,7 +358,11 @@ bool dump_gc_banner(const std::vector<std::uint8_t>& bnr, const std::string& out
     for (const View view : {View{true, 1.0f, "icon_gc"}, View{true, 0.75f, "icon_gc_wide"}, View{false, 1.0f, "banner_gc"}}) {
         Layout layout = gc_picture_layout(view.icon, colours);
         gc_picture_fit(layout, view.wide_x);
-        const int W = static_cast<int>(layout.width / view.wide_x + 0.5f), H = static_cast<int>(layout.height);
+        int W = 0, H = 0;
+        if (!banner_canvas_size(layout.width, layout.height, view.wide_x, W, H)) {
+            std::cerr << view.name << ": can't draw a layout of " << layout.width << "x" << layout.height << "\n";
+            return false;
+        }
         std::vector<std::uint8_t> px, png;
         rasterise(layout, {&picture}, W, H, px, view.wide_x);
         encode_png_rgba(px.data(), W, H, png);
