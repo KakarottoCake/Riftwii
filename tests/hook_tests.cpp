@@ -28,6 +28,9 @@ static bool g_skipped = false;
 
 using Bytes = std::vector<std::uint8_t>;
 
+// The pad hook reads the resident's `wrote` and refuses to leave on this value.
+static_assert(RT_FS_WRITE_WITH_IOS == RTLEAVE_RESIDENT_WITH_IOS, "the way back must know a write that is with IOS");
+
 // The runtime addresses memory with 32-bit fields (it is a 32-bit target),
 // so driving it on a 64-bit host needs buffers below 4 GiB.
 #if defined(_WIN32) || defined(__CYGWIN__)
@@ -41,9 +44,6 @@ static std::uint8_t* LowBuffer(std::size_t bytes) {
 }
 #elif defined(__linux__)
 #include <sys/mman.h>
-
-// The pad hook reads the resident's `wrote` and refuses to leave on this value.
-static_assert(RT_FS_WRITE_WITH_IOS == RTLEAVE_RESIDENT_WITH_IOS, "the way back must know a write that is with IOS");
 
 static std::uint8_t* LowBuffer(std::size_t bytes) {
     void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);

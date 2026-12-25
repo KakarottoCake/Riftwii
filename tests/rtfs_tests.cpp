@@ -891,9 +891,10 @@ void TestFileDeviceRead(Low& low) {
     EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
     EXPECT_EQ(RunR(fx, low, closedir), RTFS_RIIVO_ERROR);  // stale
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);
-    // The same folder by Riivolution's mount name; the root itself.
-    EXPECT_TRUE(static_cast<std::uint32_t>(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/"))) >= RTFS_DIR_BASE);
-    EXPECT_TRUE(static_cast<std::uint32_t>(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/"))) >= RTFS_DIR_BASE);
+    // The same folder by Riivolution's mount name; the root itself. A handle is
+    // positive: compared unsigned, an error passed for one.
+    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/")) >= static_cast<int>(RTFS_DIR_BASE));
+    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/")) >= static_cast<int>(RTFS_DIR_BASE));
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/nothing")), RTFS_RIIVO_NOT_OPENED);
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/settings.pul")), RTFS_RIIVO_NOT_OPENED);
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/../pulsar")), RTFS_RIIVO_NOT_OPENED);

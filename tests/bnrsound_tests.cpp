@@ -131,10 +131,13 @@ void test_bns() {
     EXPECT_TRUE(decode_banner_sound(bns.data(), bns.size(), s, error, 5));
     EXPECT_EQ(s.frames(), 5u);
     EXPECT_TRUE(!s.loop);
-    // Broken: refused, never read past the end.
-    for (std::size_t cut = 0; cut < bns.size(); cut += 7) {
+    // DATA ends at EOF with no padding. Even one missing byte leaves
+    // the right channel without its only complete eight-byte frame.
+    for (std::size_t cut = 0; cut < bns.size(); ++cut) {
+        const Bytes truncated(bns.begin(), bns.begin() + cut);
         BannerSound t;
-        decode_banner_sound(bns.data(), cut, t, error);
+        EXPECT_TRUE(!decode_banner_sound(truncated.data(), truncated.size(), t, error));
+        EXPECT_TRUE(t.pcm.empty());
     }
     Bytes bad = bns;
     bad[0x20 + 8 + 2] = 5;  // five channels

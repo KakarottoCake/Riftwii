@@ -193,6 +193,7 @@ static void test_search() {
     EXPECT_EQ(mem.str(0x80008004, 12), std::string("Firmware RW "));
     EXPECT_EQ(mem.str(0x80008104, 12), std::string("Firmware RW "));
     EXPECT_EQ(mem.str(0x80003001, 12), std::string("Firmware    "));
+    EXPECT_TRUE(!notes.empty());
     if (!notes.empty()) EXPECT_EQ(notes.back(), std::string("memory search: 12 bytes written at 0x80008004, 0x80008104"));
     // Stride 1 finds the unaligned one.
     p.align = 1;
@@ -223,8 +224,10 @@ static void test_search() {
         q.original = Bytes("patt");
         q.value = Bytes("PATT");
         q.align = 4;
+        notes.clear();
         EXPECT_TRUE(riftwii::apply_memory_patches({q}, {{0x80000000u, 48}}, kWritable, m3, notes, err));
         EXPECT_EQ(m3.str(0x80000028u, 4), std::string("PATT"));
+        EXPECT_TRUE(!notes.empty());
         if (!notes.empty())
             EXPECT_EQ(notes.back(), std::string("memory search: 4 bytes written at 0x80000000, 0x80000008, "
                                                 "0x80000010, 0x80000018 and 2 more"));
@@ -353,6 +356,7 @@ static void test_ocarina() {
     // b 0x80005000 from 0x8000400C: displacement 0xFF4.
     EXPECT_EQ(mem.word(0x8000400C), std::uint32_t(0x48000FF4));
     EXPECT_EQ(mem.word(0x80004010), std::uint32_t(0x4E800020));
+    EXPECT_TRUE(!notes.empty());
     if (!notes.empty()) EXPECT_EQ(notes.back(), std::string("ocarina: match at 0x80004000, blr at 0x8000400c -> b 0x80005000"));
 
     // A pattern that ends in the blr names that blr (the scan starts at
@@ -426,6 +430,7 @@ static void test_plain_original_outside_writable() {
     std::string err;
     EXPECT_TRUE(riftwii::apply_memory_patches({Plain(0x80002000, "patch", "expect")}, {}, writable, mem, notes, err));
     EXPECT_EQ(mem.str(0x80002000, 6), std::string("actual"));
+    EXPECT_TRUE(!notes.empty());
     if (!notes.empty()) EXPECT_EQ(notes.back(), std::string("memory 0x80002000: skipped, original differs"));
     EXPECT_FALSE(riftwii::apply_memory_patches({Plain(0x80002000, "patch", "actual")}, {}, writable, mem, notes, err));
     EXPECT_EQ(mem.str(0x80002000, 5), std::string("actua"));

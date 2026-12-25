@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@ static void test_paths() {
     EXPECT_EQ(p.size(), std::size_t(1));
     if (!p.empty()) EXPECT_EQ(p[0], std::string("sd:/riivolution/Newer.png"));
     p = mod_art_paths("usb:/riivolution/SMG 63.v1.3.xml", "", "");
+    EXPECT_EQ(p.size(), std::size_t(1));
     if (!p.empty()) EXPECT_EQ(p[0], std::string("usb:/riivolution/SMG 63.v1.3.png"));
     // A build in an image: the image's picture, whatever the code file's path.
     p = mod_art_paths("vsd:/codes", "vsd:/codes/RSBE01.gct", "sd:/riftwii/pm.raw");
@@ -60,7 +62,9 @@ static void test_fit_inside() {
     EXPECT_TRUE(r.x >= 10.0f - 0.001f && r.x + r.w <= 110.0f + 0.001f);
     EXPECT_TRUE(r.y >= 20.0f - 0.001f && r.y + r.h <= 110.0f + 0.001f);
     EXPECT_TRUE(r.w / r.h > 2.66f && r.w / r.h < 2.67f);
-    EXPECT_TRUE(r.y - 20.0f > 0.0f && r.y - 20.0f - (110.0f - r.y - r.h) < 0.001f);
+    const float top = r.y - 20.0f;
+    const float bottom = 110.0f - r.y - r.h;
+    EXPECT_TRUE(top > 0.0f && std::abs(top - bottom) < 0.001f);
     // A tall icon is fitted by height; a zero area gives nothing.
     r = fit_inside(48, 128, 0, 0, 100, 90);
     EXPECT_TRUE(r.h <= 90.001f && r.w <= 100.0f);

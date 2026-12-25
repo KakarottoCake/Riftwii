@@ -231,6 +231,7 @@ static void test_by_name() {
         EXPECT_EQ(Describe(out[2]), std::string("/Boot/x.bin<-/mod/loose/nested/x.bin"));
         EXPECT_EQ(Describe(out[3]), std::string("/sys.bin<-/mod/loose/SYS.BIN"));
     }
+    EXPECT_TRUE(!notes.empty());
     if (!notes.empty()) EXPECT_EQ(notes[0], std::string("<folder /mod/loose -> by name>: 4 replaced, 0 created, 1 skipped"));
 
     // Not recursive: nested/ is left alone.
