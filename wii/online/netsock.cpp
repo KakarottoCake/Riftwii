@@ -329,9 +329,18 @@ std::uint16_t next_dns_id() {
     return next_id;
 }
 
+// An address no server on the internet hands out for a public name: a
+// captive portal or a router taking over port 53 answers with one of its
+// own, which must not be kept for ten minutes.
+bool private_address(std::uint32_t ip) {
+    const std::uint32_t a = ip >> 24, b = (ip >> 16) & 0xFF;
+    return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
+           (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127) || a >= 224;  // 224+: multicast, reserved
+}
+
 // One question to one or more DNS servers at once, over UDP: the first
-// address wins, and a server that answers without one leaves the others
-// their time. Datagrams that are not the answer to this question, or that
+// address wins, and a server that answers without one, or with one on a
+// private network, leaves the others their time. Datagrams that are not the answer to this question, or that
 // come from another address, are ignored until the wait ends.
 DnsReply ask_dns_servers(const std::vector<std::uint32_t>& servers, const std::string& host, std::uint16_t id,
                          std::uint32_t& ip, int wait_ms, int tries) {
@@ -368,11 +377,13 @@ DnsReply ask_dns_servers(const std::vector<std::uint32_t>& servers, const std::s
             const bool wrong_port = from.sin_port != 0 && ntohs(from.sin_port) != kDnsPort;
             const auto sender = std::find(waiting.begin(), waiting.end(), ntohl(from.sin_addr.s_addr));
             if (got <= 0 || sender == waiting.end() || wrong_port) continue;
-            const DnsReply parsed = parse_dns_reply(reply, static_cast<std::size_t>(got), host, id, ip);
+            std::uint32_t address = 0;
+            const DnsReply parsed = parse_dns_reply(reply, static_cast<std::size_t>(got), host, id, address);
             if (parsed == DnsReply::NotAnswer) continue;
-            result = parsed;
-            if (parsed == DnsReply::Address) break;
             waiting.erase(sender);
+            if (parsed == DnsReply::Address && (result != DnsReply::Address || !private_address(address))) ip = address;
+            if (result != DnsReply::Address) result = parsed;
+            if (parsed == DnsReply::Address && !private_address(address)) break;
         }
     }
     net_close(s);
@@ -425,15 +436,6 @@ enum class PublicLookup {
     NoAnswer,   // none answered, or all are skipped for now
     NotAsked,   // not a name a DNS question can carry (a port, a link, a space): no server was asked
 };
-
-// An address no server on the internet hands out for a public name: a
-// captive portal or a router taking over port 53 answers with one of its
-// own, which must not be kept for ten minutes.
-bool private_address(std::uint32_t ip) {
-    const std::uint32_t a = ip >> 24, b = (ip >> 16) & 0xFF;
-    return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
-           (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127) || a >= 224;  // 224+: multicast, reserved
-}
 
 bool public_dns_skipped(std::size_t i) {
     const u64 failed_at = g_public_dns_failed_at[i];
@@ -826,8 +828,9 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // typed-in servers get their full waits: its caller waits a few seconds
     // only, and their silence would use them up each time, so a lost
     // connection would never be found out. One quick question to all of
-    // them first: one that finds the name shows that only the public
-    // servers went silent.
+    // them first: one that answers, even without an address, shows that
+    // the connection works and only the public servers went silent.
+    bool others_answered = false;
     if (maybe_lost && can_stop && !cancelled()) {
         std::vector<std::uint8_t> config;
         std::string why;
@@ -835,10 +838,11 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         if (ReadSavedNetConfig(config, why)) others = saved_dns_servers(config.data(), config.size());
         const std::uint32_t router = router_address();
         if (router != 0 && std::find(others.begin(), others.end(), router) == others.end()) others.push_back(router);
-        resolved = !others.empty() &&
-                   ask_dns_servers(others, address, next_dns_id(), found, kQuickOthersMs, 1) == DnsReply::Address;
+        const DnsReply reply = ask_dns_servers(others, address, next_dns_id(), found, kQuickOthersMs, 1);
+        resolved = reply == DnsReply::Address;
+        others_answered = reply != DnsReply::NotAnswer;
     }
-    if (maybe_lost && can_stop && !resolved) {
+    if (maybe_lost && can_stop && !others_answered) {
         check_connection(asked_since);
         if (!g_up) {
             error = "cannot find the address of " + address;

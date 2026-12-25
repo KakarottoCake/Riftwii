@@ -699,6 +699,33 @@ void test_working_network_stays_open() {
         failing.clear();
     }
 
+    // One that answers without an address finds nothing, but shows that the
+    // connection works.
+    answering = {kCloudflare};
+    fresh_network();
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    answering = failing = {mock_gateway};
+    cleanup_calls.clear();
+    expect(!ResolveServer("list.example", 443, found, error, true), "A failed answer gave an address");
+    expect(cleanup_calls.empty() && !NetDown(), "A network whose router answers was closed");
+    failing.clear();
+
+    // An address on a private network does not keep a later, usable one out,
+    // and is still taken when it is the only one.
+    for (const bool router_too : {true, false}) {
+        answering = {kCloudflare};
+        fresh_network();
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        nand_config = typed_dns_config();
+        answering = private_answer = {kSavedDnsServer};
+        if (router_too) answering.push_back(mock_gateway);
+        expect(ResolveServer("list.example", 443, found, error, true) &&
+                   found.ip == (router_too ? kAnsweredAddress : 0xC0A80101u),
+               "The wrong one of two addresses was taken");
+        nand_config.clear();
+        private_answer.clear();
+    }
+
     // Where the public servers never answered nothing is checked, so the
     // router gets its full wait straight away.
     answering.clear();

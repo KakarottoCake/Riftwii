@@ -239,7 +239,7 @@ std::time_t CertificateTime(bool can_stop) {
                      "that date is not used\n", DateText(wii_now).c_str(), host, DateText(date).c_str());
                 continue;
             }
-            g_server_offset = date - wii_now;
+            g_server_offset = date - std::time(nullptr);  // now: the answer took a while
             g_server_date_known = true;
             logf("TLS: the Wii's clock says %s, before this RiftWii came out, so certificates are checked against "
                  "%s's date, %s (set the clock in Wii Settings to stop this)\n",
@@ -251,7 +251,7 @@ std::time_t CertificateTime(bool can_stop) {
                  "this RiftWii came out; a newer certificate will fail until %sthe clock is set in Wii Settings\n",
                  can_stop ? "a download gets the date or " : "");
     }
-    const std::time_t checked = g_server_date_known ? wii_now + g_server_offset : released;
+    const std::time_t checked = g_server_date_known ? std::time(nullptr) + g_server_offset : released;
     LWP_MutexUnlock(g_clock_lock);
     return checked;
 }
