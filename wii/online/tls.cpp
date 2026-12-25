@@ -100,12 +100,18 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // leaves the host to be asked again, until such tries took kDateStopSeconds
 // in all (its name's look-up counts too): a page that gives up after a few
 // seconds would otherwise never get past a network that drops plain HTTP.
+// Such a job's tries leave the other downloads' own untouched: it does
+// without IOS's look-up, which may be the only one that finds the host.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
 constexpr unsigned kDateStopSeconds = 6;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
-std::size_t g_date_hosts_asked = 0;  // of kDateHosts, in order
-u64 g_date_stopped_ticks = 0;        // spent on the next one, in tries that were stopped
+struct DateTries {
+    std::size_t hosts_asked = 0;  // of kDateHosts, in order
+    u64 stopped_ticks = 0;        // spent on the next one, in tries that were stopped
+};
+DateTries g_date_tries;            // the downloads'
+DateTries g_stoppable_date_tries;  // those of jobs that can be stopped
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
@@ -183,9 +189,12 @@ std::time_t CertificateTime(bool can_stop) {
     // release's first day is the safe answer, with no shared state read.
     if (g_clock_lock == LWP_MUTEX_NULL || LWP_MutexLock(g_clock_lock) != 0) return released;
     constexpr std::size_t kHosts = sizeof(kDateHosts) / sizeof(kDateHosts[0]);
-    if (!g_server_date_known && g_date_hosts_asked < kHosts) {
-        while (g_date_hosts_asked < kHosts) {
-            const char* host = kDateHosts[g_date_hosts_asked];
+    DateTries& tries = can_stop ? g_stoppable_date_tries : g_date_tries;
+    // A host that gave the other downloads no date gives this one none.
+    if (can_stop && tries.hosts_asked < g_date_tries.hosts_asked) tries = {g_date_tries.hosts_asked, 0};
+    if (!g_server_date_known && tries.hosts_asked < kHosts) {
+        while (tries.hosts_asked < kHosts) {
+            const char* host = kDateHosts[tries.hosts_asked];
             std::time_t date = 0;
             std::string error;
             const u64 asked_at = gettime();
@@ -197,18 +206,18 @@ std::time_t CertificateTime(bool can_stop) {
                 break;
             }
             if (!answered && NetCancelRequested()) {
-                g_date_stopped_ticks += gettime() - asked_at;
-                const bool passed_over = g_date_stopped_ticks >= secs_to_ticks(kDateStopSeconds);
+                tries.stopped_ticks += gettime() - asked_at;
+                const bool passed_over = tries.stopped_ticks >= secs_to_ticks(kDateStopSeconds);
                 if (passed_over) {
-                    ++g_date_hosts_asked;
-                    g_date_stopped_ticks = 0;
+                    ++tries.hosts_asked;
+                    tries.stopped_ticks = 0;
                 }
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
                      passed_over ? "that took too long, so it is not asked again" : "it is asked again next time");
                 break;
             }
-            ++g_date_hosts_asked;
-            g_date_stopped_ticks = 0;
+            ++tries.hosts_asked;
+            tries.stopped_ticks = 0;
             if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());
@@ -226,7 +235,7 @@ std::time_t CertificateTime(bool can_stop) {
                  DateText(wii_now).c_str(), host, DateText(date).c_str());
             break;
         }
-        if (!g_server_date_known && g_date_hosts_asked == kHosts)
+        if (!g_server_date_known && tries.hosts_asked == kHosts)
             logf("TLS: no server gave the date, so certificates are checked against the first day of the month "
                  "this RiftWii came out; a newer certificate will fail until the clock is set in Wii Settings\n");
     }
