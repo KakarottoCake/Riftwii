@@ -101,6 +101,46 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
     }
 }
 
+#ifndef RT_PAD_FORM_GAMECUBE
+void rtgcwii_share_ports(struct rtgcwii* w, uint8_t* status) {
+    /* Entry 0 is an empty port, entry N port N, as shared_port has them. */
+    uint8_t ports[(1u + RTGCWII_CHANNELS) * RTGCWII_PAD_BYTES];
+    uint32_t c, k, port;
+    uint32_t waiting = 0; /* ports whose controller has no number yet, one bit each */
+#ifndef GCAD_ADAPTER_ONLY /* the adapter's controllers have no extra buttons */
+    uint8_t extra[1u + RTGCWII_CHANNELS];
+    extra[0] = 0;
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) extra[1u + c] = w->extra[c];
+#endif
+    for (k = 0; k < sizeof(ports); ++k) ports[k] = k < RTGCWII_PAD_BYTES ? 0u : status[k - RTGCWII_PAD_BYTES];
+    ports[RTSRC_PAD_ERR] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
+    for (port = 1; port <= RTGCWII_CHANNELS; ++port)
+        if (ports[port * RTGCWII_PAD_BYTES + RTSRC_PAD_ERR] == 0) waiting |= 1u << port;
+    /* Who keeps a number: a controller still plugged in, or gone for less
+     * than the grace period, unless a real one has taken the number. */
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        port = w->shared_port[c];
+        if (((w->slot.real >> c) & 1u) || !(((waiting >> port) | (w->slot.present >> c)) & 1u))
+            w->shared_port[c] = 0;
+        else
+            waiting &= ~(1u << port);
+    }
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        port = w->shared_port[c];
+        if (port == 0 && waiting != 0 && !((w->slot.real >> c) & 1u)) {
+            while (!((waiting >> port) & 1u)) ++port;
+            w->shared_port[c] = (uint8_t)port;
+            waiting &= ~(1u << port);
+        }
+#ifndef GCAD_ADAPTER_ONLY
+        w->extra[c] = extra[port];
+#endif
+        for (k = 0; k < RTGCWII_PAD_BYTES; ++k)
+            status[c * RTGCWII_PAD_BYTES + k] = ports[port * RTGCWII_PAD_BYTES + k];
+    }
+}
+#endif
+
 #if RTGCWII_USB_ONLY
 uint32_t rtgcwii_usb_port(const struct rtgcwii* w, uint32_t channel) {
     uint32_t p;
@@ -440,7 +480,9 @@ uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classi
         return ((w->src.present >> slot) & 1u) && port < RTGCWII_CHANNELS ? RTGCWII_MOTOR_PORT(port) : RTGCWII_MOTOR_NONE;
     }
 #endif
-    return ((w->src.present >> slot) & 1u) ? RTGCWII_MOTOR_PORT(slot) : RTGCWII_MOTOR_NONE;
+    if (!((w->src.present >> slot) & 1u)) return RTGCWII_MOTOR_NONE;
+    /* RiftPlay: the port that plays this number (none any more: no motor). */
+    return w->shared ? RTGCWII_MOTOR_PORT(0u) + w->shared_port[slot] - 1u : RTGCWII_MOTOR_PORT(slot);
 }
 
 struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint32_t command, int allowed,

@@ -955,6 +955,31 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
     return result;
 }
 
+// One slot's shutdown, then its name off the list; its place in the arena is
+// the caller's to give back.
+static void ShutDownSlot(Slot& slot, const char* why) {
+    if (slot.shutdown != 0) {
+        Slot* const before = g_current;
+        g_current = &slot;
+        reinterpret_cast<void (*)()>(slot.shutdown)();
+        g_current = before;
+    }
+    slot.loaded = false;
+    slot.used = false;
+    logf("Plugins: %s shut down (%s)\n", slot.name, why);
+}
+
+void Shutdown(const char* name, const char* why) {
+    if (!Loaded(name)) return;
+    Slot* const slot = Find(name);
+    for (const Slot& other : g_slots) {
+        if (&other == slot || !other.loaded) continue;
+        ShutDownSlot(*slot, why);
+        return;  // the arena stays for `other`
+    }
+    ShutdownAll(why);
+}
+
 void ShutdownAll(const char* why) {
     // If MP3 menu music is playing when another plugin finishes (e.g. Rift
     // Store or CTGP-R updater), stop its thread before unloading the arena
@@ -965,15 +990,7 @@ void ShutdownAll(const char* why) {
     for (Slot& slot : g_slots) {
         if (!slot.loaded) continue;
         any = true;
-        if (slot.shutdown != 0) {
-            Slot* const before = g_current;
-            g_current = &slot;
-            reinterpret_cast<void (*)()>(slot.shutdown)();
-            g_current = before;
-        }
-        slot.loaded = false;
-        slot.used = false;
-        logf("Plugins: %s shut down (%s)\n", slot.name, why);
+        ShutDownSlot(slot, why);
     }
     if (any) {
         g_arena_next = g_arena_lo;

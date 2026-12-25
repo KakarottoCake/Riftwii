@@ -3285,7 +3285,10 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
  * user of those ports takes them from here (pad_gcwii_hide_ports,
  * pad_shot_combo, pad_on_si_probe). */
 static uint32_t pad_gcwii_hidden_ports(const struct rtgcwii* w) {
-    uint32_t hidden = rtslot_pad_hidden(&w->slot);
+    uint32_t hidden;
+    /* RiftPlay: the other consoles' games know nothing of these ports. */
+    if (w->shared) return 0xFu;
+    hidden = rtslot_pad_hidden(&w->slot);
 #if RTGCWII_USB_ONLY
     if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
 #endif
@@ -3465,6 +3468,12 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #endif
 #if RTGCWII_USB_ONLY
         for (i = 0; i < RTGCWII_CHANNELS; ++i) w->port_link[i] = link[i];
+#endif
+#if RTGCWII_USB_ONLY
+        /* (Default's USB pads have numbers of their own: rtgcwii_usb_place.) */
+        if (w->shared && !w->usb_only) rtgcwii_share_ports(w, status);
+#elif !defined(RT_PAD_FORM_GAMECUBE)
+        if (w->shared) rtgcwii_share_ports(w, status);
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* The game's camera switch as it is now, before these samples move

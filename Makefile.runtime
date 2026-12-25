@@ -418,6 +418,14 @@ PADNAMES := pad pada padp padn padan padpn padc padac padw padaw padsw padasw pa
 PAD_LTO_OBJS := $(foreach b,$(PADNAMES),$(addprefix $(OUT)/$(b)/,pad_hook.o rtgcad.o rthid.o rtleave.o rthome.o \
                 rtrestart.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o))
 PAD_LTO_LINKS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/riftwii_$(b).lto.o)
+# The stand-in builds for Wii controllers are close to their size limits
+# (tools/check_ingame_mem1.py): constants kept in registers across loops,
+# copies of small functions and split function starts cost them 288 to 640
+# bytes more than they save (as in the netplay blob).
+PAD_SMALL_NAMES := padc padac padw padaw padsw padasw padpt padapt
+PAD_SMALL := $(foreach b,$(PAD_SMALL_NAMES),$(OUT)/$(b)/riftwii_$(b).lto.o $(addprefix $(OUT)/$(b)/,pad_hook.o rtgcad.o \
+             rthid.o rtleave.o rthome.o rtrestart.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o))
+$(PAD_SMALL): private CFLAGS += -fno-move-loop-invariants -fno-inline-small-functions -fno-tree-loop-im -fno-shrink-wrap
 PAD_NATIVE_OBJS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/rtnative.o)
 $(PAD_LTO_OBJS) $(PAD_LTO_LINKS): private CFLAGS += -flto=auto -fstack-usage -fconserve-stack
 $(PAD_NATIVE_OBJS): private CFLAGS += -fstack-usage -fno-function-sections

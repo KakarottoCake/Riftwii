@@ -651,6 +651,92 @@ void TestDroppedReportAndHomeKeep() {
     EXPECT_EQ(reason, -1);
 }
 
+// RiftPlay (rtgcwii.shared): a controller in any port plays the lowest free
+// Wii Remote number, keeps it while it plays, and leaves a real Wii Remote's
+// number alone.
+void TestSharedPorts() {
+    rtgcwii w = fresh();
+    w.shared = 1;
+    Pads pads;
+    std::uint32_t now = 1000;
+    const auto read = [&](int only_press) {
+        // Each read brings the ports as they are plugged in, as PADRead does.
+        Pads now_read = pads;
+        if (only_press >= 0) now_read.s[only_press * 12] = 0x01;  // A
+        rtgcwii_share_ports(&w, now_read.s);
+        rtgcwii_pads(&w, now_read.s, now);
+        now += 16;
+        return now_read;
+    };
+
+    // One controller in port 2, as the tester's: Wii Remote 1, with its
+    // buttons, its rumble back to port 2 and nothing on number 2.
+    pads.plug(1);
+    w.extra[1] = 5;
+    read(1);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_hold(&w, 0) != 0u, true);
+    EXPECT_EQ(static_cast<unsigned>(w.extra[0]), 5u);
+    EXPECT_EQ(static_cast<unsigned>(w.extra[1]), 0u);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 0), RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_source(&w, 1, 0), RTGCWII_MOTOR_NONE);
+
+    // A second one in port 1 comes later: number 2, the first keeps its own.
+    pads.plug(0);
+    read(0);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);
+    EXPECT_EQ(rtgcwii_hold(&w, 1) != 0u, true);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 1, 0), RTGCWII_MOTOR_PORT(0));
+
+    // A dropped report keeps the number; a controller gone for longer than
+    // the grace period frees it, and the other one still keeps its own.
+    pads.unplug(1);
+    read(0);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(rtgcwii_hold(&w, 1) != 0u, true);
+    now += kGrace;
+    read(-1);
+    read(0);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_hold(&w, 1) != 0u, true);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 0), RTGCWII_MOTOR_NONE);
+    // One in port 4 takes the freed number.
+    pads.plug(3);
+    read(3);
+    EXPECT_EQ(rtgcwii_hold(&w, 0) != 0u, true);
+    EXPECT_EQ(rtgcwii_hold(&w, 1), 0u);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 0), RTGCWII_MOTOR_PORT(3));
+
+    // A real Wii Remote 1 wins its number: that controller moves to the next
+    // free one, and the statuses never show a controller twice.
+    rtgcwii_probed(&w, 0, 0);
+    const Pads moved = read(3);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_hold(&w, 2) != 0u, true);
+    EXPECT_EQ(static_cast<unsigned>(moved.s[0 * 12 + 10]), 0xFFu);
+    EXPECT_EQ(static_cast<unsigned>(moved.s[1 * 12 + 10]), 0u);
+    EXPECT_EQ(static_cast<unsigned>(moved.s[2 * 12 + 10]), 0u);
+    EXPECT_EQ(static_cast<unsigned>(moved.s[3 * 12 + 10]), 0xFFu);
+
+    // Four controllers and a real Wii Remote 1: one has no number, and is dropped.
+    pads.plug(1);
+    pads.plug(2);
+    const Pads full = read(-1);
+    EXPECT_EQ(static_cast<unsigned>(full.s[0 * 12 + 10]), 0xFFu);
+    EXPECT_EQ(static_cast<unsigned>(full.s[3 * 12 + 10]), 0u);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 3, 0), RTGCWII_MOTOR_PORT(1));
+
+    // Not in RiftPlay: port N is Wii Remote N, as always.
+    rtgcwii plain = fresh();
+    Pads second;
+    second.plug(1);
+    rtgcwii_pads(&plain, second.s, 1000);
+    EXPECT_EQ(rtgcwii_on(&plain, 0), 0);
+    EXPECT_EQ(rtgcwii_motor_source(&plain, 1, 0), RTGCWII_MOTOR_PORT(1));
+}
+
 }  // namespace
 
 // A real controller's channels are checked with the game's WPADProbe every
@@ -1003,6 +1089,7 @@ int main() {
     TestConnectedOnly();
     TestUsbOnlyOnDefault();
     TestUsbLowestFreeNumber();
+    TestSharedPorts();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
