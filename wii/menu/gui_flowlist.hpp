@@ -29,6 +29,9 @@ struct FlowRow {
     bool on = false;       // accent colour; a Toggle's state
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
     bool heading = false;  // larger label (a pack)
+    // An Info row between two controls (a list's "none" line): the D-pad
+    // passes over it. Without it the focus stops there, so text scrolls.
+    bool passed = false;
     bool indent = false;   // under a heading (a pack's options)
     bool accent = false;   // the label in the accent's ink (a credit's name on the credits page)
     // An Action with no value that opens another screen, a choice or the

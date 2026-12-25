@@ -772,10 +772,12 @@ void GuiFlowList::Update(GuiTrigger* t) {
     int target = focus;
     if (t->Down()) target = focus + 1;
     else if (t->Up()) target = focus - 1;
-    // A group's name is passed over; past the first, the list shows its top.
+    // A group's name, and a row marked for it, is passed over; past the first, the list shows its top.
     const int dir = target - focus;
-    const auto isHeading = [&](int i) { return (*rows)[i].kind == FlowRow::Kind::Info && (*rows)[i].heading; };
-    while (dir != 0 && target >= 0 && target < Count() && isHeading(target)) target += dir;
+    const auto isPassed = [&](int i) {
+        return (*rows)[i].kind == FlowRow::Kind::Info && ((*rows)[i].heading || (*rows)[i].passed);
+    };
+    while (dir != 0 && target >= 0 && target < Count() && isPassed(target)) target += dir;
     if (dir != 0 && (target < 0 || target >= Count())) {
         if (dir < 0) ScrollTo(0);
         target = focus;
