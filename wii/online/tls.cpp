@@ -86,19 +86,20 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // last about three months and GitHub's are renewed every few weeks, so no
 // fixed date can stand in for it: the date is asked of a server instead
 // (example.com, which the network test asks too, else GameTDB; github.com
-// sends no date over plain HTTP), once a session, and kept as the
-// difference from the Wii's clock. The answer comes over plain HTTP, so
-// someone on the network could give a wrong one; accepted only when it is
-// after this release came out, it can at most let a certificate count that
-// expired after that, while the chain itself is still checked in full.
+// sends no date over plain HTTP), until one gives it or each had its turn,
+// and kept as the difference from the Wii's clock. The answer comes over
+// plain HTTP, so someone on the network could give a wrong one; accepted
+// only when it is after this release came out, it can at most let a
+// certificate count that expired after that, while the chain itself is
+// still checked in full.
 // With no answer, certificates are checked against the release's first
 // day: a forged answer could set that date too, so it adds no new risk,
 // and it still passes the certificates current when this release came out.
 // Each host gets kDateSeconds in all, so a slow one can't hold the lock
-// the other downloads wait on. A job told to stop meanwhile (its page was
-// left) leaves the host to be asked again, unless the host had been silent
-// for half its time: a page that gives up after a few seconds would
-// otherwise never get past a network that drops plain HTTP.
+// the other downloads wait on. A job told to stop meanwhile leaves the host
+// to be asked again, unless it had not answered for half its time (its
+// name's look-up not counted): a page that gives up after a few seconds
+// would otherwise never get past a network that drops plain HTTP.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
@@ -114,13 +115,16 @@ std::string DateText(std::time_t when) {
     return text;
 }
 
-// The Date header of a HEAD request to `host` over plain HTTP.
-bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop) {
+// The Date header of a HEAD request to `host` over plain HTTP. `asked_at`
+// is when the host itself was first asked (gettime() ticks), 0 before that.
+bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop, u64& asked_at) {
+    asked_at = 0;
     HttpUrl url;
     if (!parse_http_url(std::string("http://") + host + "/", url, error)) return false;
     NetServer server;
     if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
-    const u64 give_up = gettime() + secs_to_ticks(kDateSeconds);
+    asked_at = gettime();
+    const u64 give_up = asked_at + secs_to_ticks(kDateSeconds);
     SocketTransport socket;
     if (!socket.connect(server, kDateSeconds * 1000, error)) return false;
     // Each wait is cut to what is left of the host's time, so a read that
@@ -185,13 +189,13 @@ std::time_t CertificateTime(bool can_stop) {
             const char* host = kDateHosts[g_date_hosts_asked];
             std::time_t date = 0;
             std::string error;
-            const u64 asked_at = gettime();
-            const bool answered = AskServerDate(host, date, error, can_stop);
+            u64 asked_at = 0;
+            const bool answered = AskServerDate(host, date, error, can_stop, asked_at);
             if (!answered && NetCancelRequested()) {
-                const bool silent = gettime() - asked_at >= secs_to_ticks(kDateSeconds) / 2;
+                const bool silent = asked_at != 0 && gettime() - asked_at >= secs_to_ticks(kDateSeconds) / 2;
                 if (silent) ++g_date_hosts_asked;
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
-                     silent ? "it was silent, so it is not asked again" : "it is asked again next time");
+                     silent ? "it had not answered in time, so it is not asked again" : "it is asked again next time");
                 break;
             }
             ++g_date_hosts_asked;
