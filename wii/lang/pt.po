@@ -6273,8 +6273,8 @@ msgstr "Ou encaminhe a porta UDP 53780 no roteador para {1} e passe aos amigos s
 msgid "Type a code or address"
 msgstr "Digitar código ou endereço"
 
-msgid "No public rooms are open right now."
-msgstr "Não há salas públicas abertas agora."
+msgid "No public rooms to join for this game right now."
+msgstr "Não há salas deste jogo para entrar agora."
 
 msgid "The room list could not be loaded."
 msgstr "Não foi possível carregar a lista de salas."

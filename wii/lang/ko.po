@@ -6273,8 +6273,8 @@ msgstr "또는 공유기에서 UDP 포트 53780을 {1}(으)로 포워딩하고 �
 msgid "Type a code or address"
 msgstr "코드 또는 주소 입력"
 
-msgid "No public rooms are open right now."
-msgstr "지금 열린 공개 방이 없습니다."
+msgid "No public rooms to join for this game right now."
+msgstr "지금 이 게임에 참가할 수 있는 방이 없습니다."
 
 msgid "The room list could not be loaded."
 msgstr "방 목록을 불러오지 못했습니다."

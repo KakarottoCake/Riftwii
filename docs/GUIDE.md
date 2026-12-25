@@ -1414,7 +1414,9 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
   optional `:port` if different from `53780`). Or pick one of the public
   rooms listed under it, each with its players, for example 2 of 4; only
   rooms for your game and disc revision with a free place are shown.
-  **Refresh** asks for the list again. The list needs **Settings > Online >
+  **Refresh** asks for the list again. The two consoles connect directly,
+  so joining a public room also lets its host, who may be a stranger, see
+  your internet address. The list needs **Settings > Online >
   Downloads** turned on; typing a code works without it. RiftWii remembers
   the last code or address per game.
 

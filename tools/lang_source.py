@@ -13422,13 +13422,13 @@ _GC_LAN = {
         "코드 또는 주소 입력",
         "Saisir un code ou une adresse",
     ),
-    "No public rooms are open right now.": (
-        "Ahora no hay salas públicas abiertas.",
-        "今は公開ルームがありません。",
-        "Não há salas públicas abertas agora.",
-        "Ora non ci sono stanze pubbliche aperte.",
-        "지금 열린 공개 방이 없습니다.",
-        "Aucune salle publique ouverte pour le moment.",
+    "No public rooms to join for this game right now.": (
+        "Ahora no hay salas para unirse a este juego.",
+        "今、このゲームで参加できるルームはありません。",
+        "Não há salas deste jogo para entrar agora.",
+        "Ora nessuna stanza libera per questo gioco.",
+        "지금 이 게임에 참가할 수 있는 방이 없습니다.",
+        "Aucune salle à rejoindre pour ce jeu.",
     ),
     "The room list could not be loaded.": (
         "No se pudo cargar la lista de salas.",

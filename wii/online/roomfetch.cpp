@@ -43,8 +43,10 @@ bool g_timed_out = false;
 std::size_t g_count = 0;
 bool g_success = false;
 std::atomic<bool> g_finished{false};
-// When the job began talking to the server, in ms (0: not yet).
+// When the job began talking to the server: the time in ms, stored before
+// the flag that says it is there (both sequentially consistent).
 std::atomic<std::uint32_t> g_asked_at_ms{0};
+std::atomic<bool> g_asked{false};
 
 std::uint32_t NowMs() { return static_cast<std::uint32_t>(ticks_to_millisecs(gettime())); }
 
@@ -72,13 +74,15 @@ bool Fetch(std::string& error) {
         // The player is waiting on this one: it does not sit out the pause
         // that follows an earlier failure.
         if (!NetStart(error, true)) return false;
-        g_asked_at_ms.store(NowMs() | 1u);
+        g_asked_at_ms.store(NowMs());
+        g_asked.store(true);
         MemoryGet get;
         get.buffer = g_block.answer;
         get.capacity = kAnswerBytes;
         get.max_body = kRoomListMaxBytes;
         get.tls_block = g_block.tls;
         get.tls_bytes = g_block.tls_bytes;
+        get.can_stop = true;  // leaving the page waits for this job
         if (!HttpGetInMemory(room_list_url(g_game_id), get, error, static_cast<int>(kRequestLimitMs), nullptr,
                              HttpRedirects::SameHost))
             return false;
@@ -154,18 +158,21 @@ State Poll() {
         if (!NetBackgroundBusy()) {
             g_wanted = false;
             g_finished.store(false);
-            g_asked_at_ms.store(0);
+            g_asked.store(false);
             g_success = false;
             g_running = NetRunInBackground(Job, true, false);
             if (!g_running) g_state = State::Failed;
         }
     } else if (g_running) {
-        const std::uint32_t asked_at = g_asked_at_ms.load();
         if (g_finished.load()) {
             NetWaitForBackground();
             g_running = false;
             g_state = g_success ? State::Ready : State::Failed;
-        } else if (!g_timed_out && asked_at != 0 && NowMs() - asked_at > kRequestLimitMs) {
+        } else if (!g_timed_out && g_asked.load() &&
+                   // Signed: a start time ahead of now counts as no time
+                   // passed, and the clock's wrap still comes out right.
+                   static_cast<std::int32_t>(NowMs() - g_asked_at_ms.load()) >
+                       static_cast<std::int32_t>(kRequestLimitMs)) {
             g_timed_out = true;
             logf("Public rooms: no answer in %u s; given up\n", kRequestLimitMs / 1000);
             NetCancelBackground();

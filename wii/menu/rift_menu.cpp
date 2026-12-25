@@ -15343,7 +15343,7 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 	struct stat liveSt;
 	online = online || stat("sd:/riftwii/test_rooms_live", &liveSt) == 0;
 #endif
-	const bool open = online && rooms::Open();
+	bool open = online && rooms::Open();
 	struct CloseRoomsOnExit {
 		~CloseRoomsOnExit() { rooms::Close(); }
 	} closeRooms;
@@ -15381,7 +15381,7 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 		if (count == 0) {
 			FlowRow status;  // Info: words only, never focused
 			status.label = now == rooms::State::Loading ? tr("Looking for rooms...")
-				: now == rooms::State::Ready ? tr("No public rooms are open right now.")
+				: now == rooms::State::Ready ? tr("No public rooms to join for this game right now.")
 				: now == rooms::State::Failed ? tr("The room list could not be loaded.")
 				: tr("Downloads are off in Settings.");
 			rows.push_back(status);
@@ -15390,7 +15390,8 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 		FlowRow refresh;
 		refresh.kind = FlowRow::Kind::Action;
 		refresh.label = tr("Refresh");
-		refresh.dim = !open || now == rooms::State::Loading;
+		// With no MEM2 for the list the row stays: it tries for it again.
+		refresh.dim = !online || now == rooms::State::Loading;
 		rows.push_back(refresh);
 		codes.emplace_back();
 	};
@@ -15417,8 +15418,9 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 			// Saved just as the same code typed on the keyboard is.
 			host = riftwii::format_gc_lan_host(target);
 			picked = true;
-		} else if (open && shown != rooms::State::Loading) {
-			rooms::Request(game->id, game->revision);
+		} else if (online && shown != rooms::State::Loading) {
+			if (!open) open = rooms::Open();
+			if (open) rooms::Request(game->id, game->revision);
 		}
 		return picked;
 	};

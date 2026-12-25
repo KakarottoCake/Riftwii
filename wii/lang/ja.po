@@ -6273,8 +6273,8 @@ msgstr "または、ルーターのUDPポート53780を {1} に転送し、友�
 msgid "Type a code or address"
 msgstr "コードかアドレスを入力"
 
-msgid "No public rooms are open right now."
-msgstr "今は公開ルームがありません。"
+msgid "No public rooms to join for this game right now."
+msgstr "今、このゲームで参加できるルームはありません。"
 
 msgid "The room list could not be loaded."
 msgstr "ルームの一覧を読み込めませんでした。"

@@ -192,7 +192,7 @@ bool Dechunk(std::uint8_t* buffer, std::size_t from, std::size_t used, std::size
 bool Exchange(const HttpUrl& url, MemoryGet& get, Headers& headers, std::string& error, int timeout_ms,
               const HttpProgress& progress) {
     NetServer server;
-    if (!ResolveServer(url.host, url.port, server, error)) return false;
+    if (!ResolveServer(url.host, url.port, server, error, get.can_stop)) return false;
     if (http_local_ipv4(server.ip)) {
         error = url.host + " (" + server.label() + ") is an address on this network, not the internet; not used";
         return false;
