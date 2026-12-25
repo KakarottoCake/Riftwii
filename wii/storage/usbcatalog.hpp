@@ -95,6 +95,7 @@ struct LaunchSource {
     enum class Kind { Disc, Usb, Sd } kind = Kind::Disc;
     ImageGame game;
     int cios_slot = 0;  // 0 selects 249, then 250, then 251
+    std::string cios_note{};  // where cios_slot comes from, for the launch's log (cios_choice_note)
 };
 
 using UsbGame = ImageGame;

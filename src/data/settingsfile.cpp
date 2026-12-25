@@ -567,6 +567,33 @@ int effective_game_cios(const GameSettings& game, const LoaderSettings& global) 
     return slot;
 }
 
+bool automatic_cios_overrides(const GameSettings& game, const LoaderSettings& global) {
+    int settings_slot = 0;
+    return game.cios == "auto" && parse_cios_choice(global.game_cios, settings_slot) && settings_slot != 0;
+}
+
+std::string cios_choice_note(const std::string& game_id, const GameSettings& game, const LoaderSettings& global,
+                             int menu_slot) {
+    int own_slot = 0;
+    const bool has_own_choice = game.cios != "global" && parse_cios_choice(game.cios, own_slot);
+    const int slot = effective_game_cios(game, global);
+    if (has_own_choice && slot != 0) {
+        return "IOS" + std::to_string(slot) + " is " + game_id + "'s own choice (cIOS in the game's Options)";
+    }
+    if (slot != 0) return "IOS" + std::to_string(slot) + " is the choice in Settings (Game cIOS)";
+
+    std::string note;
+    if (automatic_cios_overrides(game, global)) {
+        note = game_id + "'s own cIOS option is Automatic, so the IOS" + global.game_cios +
+               " chosen in Settings (Game cIOS) is not used for it";
+    }
+    if (menu_slot != 0) {
+        if (!note.empty()) note += "; ";
+        note += "IOS" + std::to_string(menu_slot) + " is the cIOS the menu runs under";
+    }
+    return note;
+}
+
 WfcServer effective_wfc_server(const GameSettings& game, const LoaderSettings& global) {
     WfcServer server = WfcServer::Off;
     if (game.server == "global" || !parse_wfc_server(game.server, server)) {

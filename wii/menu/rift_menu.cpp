@@ -11999,7 +11999,8 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		cios.kind = FlowRow::Kind::Option;
 		cios.label = state.use_channel ? tr("Game IOS") : "cIOS";
 		cios.value = state.use_channel ? ChannelIosName(game.cios) : GameValue(game.cios, global.game_cios, CiosName);
-		cios.on = state.use_channel ? ChannelIosChoice(game.cios) != 0 : (game.cios != "global" && game.cios != "auto");
+		cios.on = state.use_channel ? ChannelIosChoice(game.cios) != 0
+			: (game.cios != "global" && (game.cios != "auto" || riftwii::automatic_cios_overrides(game, global)));
 		add(cios, {RowRef::What::Cios});
 		if (state.use_channel) {
 			FlowRow nand;
@@ -19059,7 +19060,13 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	const std::string modsOn = enabled == 0 ? std::string() : tr("Mods on: {1}", {std::to_string(enabled)});
 	const riftwii::GameSettings& game = state.model.game;
 	const std::set<std::string>& cheatsPicked = AppliedCheatNames(state);
-	const int changed = ChangedGameSettings(game, state.game_id);
+	int changed = ChangedGameSettings(game, state.game_id);
+	// Automatic counts where it keeps the game from taking Settings' slot
+	// (a tester's page said "Default" while Newer ignored the setting).
+	// Discs and GameCube games have no cIOS row.
+	const bool hasCiosRow = (state.use_usb || state.use_sd) && !SelectedGcGame(state);
+	if (hasCiosRow && riftwii::automatic_cios_overrides(game, riftwii::wii::Settings()))
+		++changed;
 	const bool favorite = riftwii::wii::Settings().favorites.count(riftwii::wii::TileKey(state)) != 0;
 	const riftwii::wii::ImageGame* gamecube = SelectedGcGame(state);
 	const riftwii::wii::ImageGame* toBuild = SelectedGcPatch(state);
@@ -19180,7 +19187,8 @@ static void DecorateGameSettingRows(const FrontendState& state, std::vector<Flow
 		if (GameRowAdvanced(ref.what)) {
 			anyAdvanced = true;
 			// Changed from Settings' choice. The cIOS row's "on" leaves out
-			// Automatic, but a game set to Automatic overrides Settings' slot.
+			// Automatic while Settings says the same, but the game still has
+			// a choice of its own: shown, so it can be put back to Default.
 			const bool changed = row.on || (ref.what == W::Cios && state.model.game.cios != "global");
 			if (!showAdvanced && !changed) continue;
 		}

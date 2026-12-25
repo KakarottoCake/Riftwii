@@ -360,6 +360,9 @@ bool Session::ensure_probe(std::string& error) {
         std::string first_error;
         std::vector<D2xSlotFailure> usb_failures;
         int used_slot = 0;
+        // A tester's Newer took IOS249 with IOS251 chosen in Settings, and
+        // nothing in the log said why.
+        if (!source.cios_note.empty()) logf("cIOS: %s\n", source.cios_note.c_str());
         // CTGP-R started natively takes none of RiftWii's adapter code, so
         // the adapter doesn't pick its cIOS (#716).
         const std::vector<int> cios_order =
@@ -509,6 +512,7 @@ static GcImage gc_image_of(const LaunchSource& source) {
     image.id = source.game.id;
     image.patch_source = source.game.gc_patch_source;
     image.cios_slot = source.cios_slot;
+    image.cios_note = source.cios_note;
     return image;
 }
 
