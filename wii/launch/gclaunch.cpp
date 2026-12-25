@@ -1202,6 +1202,7 @@ bool ready_usb(GcImage& image, const UsbCheck& pack_check, std::string& error) {
     // Wii game.
     std::string first_error;
     std::vector<D2xSlotFailure> usb_failures;
+    if (!image.cios_note.empty()) logf("cIOS: %s\n", image.cios_note.c_str());
     const std::vector<int> cios_order = image_cios_order(game, image.cios_slot, true);
     std::string slots;
     for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);

@@ -53,6 +53,7 @@ struct GcImage {
     // choice), and, once the launch has found them, the file's pieces in
     // the drive's sectors with its size (the request's usb_fragments).
     int cios_slot = 0;
+    std::string cios_note{};  // where cios_slot comes from, for the log (cios_choice_note)
     std::vector<Fragment> usb_fragments{};
     std::uint64_t usb_bytes = 0;
     // The launch reloaded into d2x and opened its USB device: for an image

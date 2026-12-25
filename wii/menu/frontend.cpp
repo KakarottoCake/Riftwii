@@ -388,6 +388,7 @@ LaunchSource SelectedSource(const FrontendState& state) {
     // under, so its modules (fakemote) stay with the game.
     const int picked = effective_game_cios(state.model.game, Settings());
     source.cios_slot = picked != 0 ? picked : MenuCiosSlot();
+    source.cios_note = cios_choice_note(source.game.id, state.model.game, Settings(), MenuCiosSlot());
     return source;
 }
 

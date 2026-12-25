@@ -1606,8 +1606,27 @@ void TestSettings() {
     EXPECT_TRUE(effective_video(pick, global).mode == VideoMode::Progressive);
     EXPECT_EQ(effective_game_language(pick, global), -1);
     EXPECT_EQ(effective_game_cios(pick, global), 0);
+    // The game's own Automatic keeps Settings' slot from being used: said on
+    // the game's page and in the log.
+    EXPECT_TRUE(automatic_cios_overrides(pick, global));
+    EXPECT_FALSE(automatic_cios_overrides(pick, LoaderSettings{}));
+    EXPECT_FALSE(automatic_cios_overrides(GameSettings{}, global));
+    const std::string not_used =
+        "SMNE01's own cIOS option is Automatic, so the IOS252 chosen in Settings (Game cIOS) is not used for it";
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 0), not_used);
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 249),
+              not_used + "; IOS249 is the cIOS the menu runs under");
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, global, 249),
+              std::string("IOS252 is the choice in Settings (Game cIOS)"));
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, LoaderSettings{}, 249),
+              std::string("IOS249 is the cIOS the menu runs under"));
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, LoaderSettings{}, 0), std::string());
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, LoaderSettings{}, 0), std::string());
     pick.cios = "248";
     EXPECT_EQ(effective_game_cios(pick, global), 248);
+    EXPECT_FALSE(automatic_cios_overrides(pick, global));
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 249),
+              std::string("IOS248 is SMNE01's own choice (cIOS in the game's Options)"));
     int slot = 0;
     EXPECT_FALSE(parse_cios_choice("25a", slot));
     EXPECT_FALSE(parse_cios_choice("253", slot));
