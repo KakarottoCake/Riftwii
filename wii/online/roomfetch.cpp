@@ -11,6 +11,7 @@
 #include "httpmem.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
+#include "online.hpp"
 #include "skin.hpp"
 #include "tls.hpp"
 
@@ -153,8 +154,10 @@ void Request(const std::string& game_id, std::uint8_t revision) {
 State Poll() {
     if (g_wanted) {
         // The menu's other network work makes way: its retry and the
-        // downloads that can be stopped end within a tenth of a second.
-        NetCancelBackground();
+        // downloads that can be stopped end within a tenth of a second. Not
+        // the update pack's, which is only tried again at the next start:
+        // the list waits for it, and a code can be typed meanwhile.
+        if (!UpdatePacksBusy()) NetCancelBackground();
         if (!NetBackgroundBusy()) {
             g_wanted = false;
             g_finished.store(false);

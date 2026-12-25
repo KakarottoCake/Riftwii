@@ -308,7 +308,7 @@ The build compiles every folder into one, so no two files share a name.
 | `ghfallback.cpp` | Cheats from GameHacking.org when rc24 has none: the newest Wii zip fetched at most once in 30 days, kept in `sd:/riftwii/cheats/gamehacking/`, read from the card after that; its memory is MEM2 |
 | `zipinflate.cpp` | zlib's raw inflate for the zip reader, working in MEM2 blocks the caller lends (theme browser, GameHacking.org cheats) |
 | `entropy.cpp` | the random seed for https: the card's seed file, the console's ID, the Remotes' jitter |
-| `roomfetch.cpp` | The public GameCube LAN room list, downloaded on the network thread into one MEM2 block |
+| `roomfetch.cpp` | The public GameCube LAN room list, downloaded on the network thread into one MEM2 block (`tests/roomfetch_tests.cpp`) |
 | `reportsend.cpp` | Gathering and sending problem reports; log rotation; importing a game's crash |
 | `gameinfo.cpp` | Game details for the About page: GameTDB's database on the card, its download, the cache |
 | `riitagsend.cpp` | Sending the game being launched to the player's RiiTag servers |

@@ -394,6 +394,16 @@ if(BUILD_TESTING)
         target_compile_options(meetsession_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME meetsession COMMAND meetsession_tests)
+    # The public room list's turn on the network's thread: it waits for the
+    # update pack and stops the jobs that can be stopped.
+    add_executable(roomfetch_tests tests/roomfetch_tests.cpp wii/online/roomfetch.cpp)
+    target_include_directories(roomfetch_tests BEFORE PRIVATE tests/meetsession_mock)
+    target_include_directories(roomfetch_tests PRIVATE include wii/online)
+    target_link_libraries(roomfetch_tests PRIVATE riftwii)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(roomfetch_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME roomfetch COMMAND roomfetch_tests)
     # The in-memory HTTP client's body limits, against a fragmented response.
     add_executable(httpmem_tests tests/httpmem_tests.cpp wii/online/httpmem.cpp)
     target_include_directories(httpmem_tests PRIVATE tests/netsock_mock wii/online)
