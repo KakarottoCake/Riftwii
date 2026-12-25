@@ -829,7 +829,8 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // only, and their silence would use them up each time, so a lost
     // connection would never be found out. One quick question to all of
     // them first: one that answers, even without an address, shows that
-    // the connection works and only the public servers went silent.
+    // the Wii is still on its network, so closing it would not help. One
+    // slower than that costs a reconnect; the next try has its full wait.
     bool others_answered = false;
     if (maybe_lost && can_stop && !cancelled()) {
         std::vector<std::uint8_t> config;
