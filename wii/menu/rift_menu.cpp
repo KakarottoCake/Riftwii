@@ -13322,6 +13322,9 @@ static void RunRowPage(const std::string& title, const std::string& subtitle, st
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+		// No row here steps back: - (Y) would stay a waiting press and hold
+		// `tick` off until the next A.
+		list.GetClickedBack();
 		// Not under a press: that was made on the rows as they are.
 		if (tick && !list.HasPress()) {
 			const int focus = tick(list.Selected());

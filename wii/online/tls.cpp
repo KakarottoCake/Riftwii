@@ -95,11 +95,14 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // day: a forged answer could set that date too, so it adds no new risk,
 // and it still passes the certificates current when this release came out.
 // Each host gets kDateSeconds in all, so a slow one can't hold the lock
-// the other downloads wait on.
+// the other downloads wait on. A job told to stop meanwhile (its page was
+// left) leaves the host to be asked again, unless the host had been silent
+// for half its time: a page that gives up after a few seconds would
+// otherwise never get past a network that drops plain HTTP.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
-bool g_server_date_asked = false;
+std::size_t g_date_hosts_asked = 0;  // of kDateHosts, in order
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
@@ -112,11 +115,11 @@ std::string DateText(std::time_t when) {
 }
 
 // The Date header of a HEAD request to `host` over plain HTTP.
-bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
+bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop) {
     HttpUrl url;
     if (!parse_http_url(std::string("http://") + host + "/", url, error)) return false;
     NetServer server;
-    if (!ResolveServer(url.host, url.port, server, error)) return false;
+    if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
     const u64 give_up = gettime() + secs_to_ticks(kDateSeconds);
     SocketTransport socket;
     if (!socket.connect(server, kDateSeconds * 1000, error)) return false;
@@ -161,7 +164,7 @@ bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
 }
 
 // The time certificates are checked against (see kDateHosts above).
-std::time_t CertificateTime() {
+std::time_t CertificateTime(bool can_stop) {
     const std::time_t wii_now = std::time(nullptr);
     const std::time_t released = release_month_start(RIFTWII_VERSION);
     if (released == 0 || wii_now >= released) return wii_now;
@@ -176,12 +179,23 @@ std::time_t CertificateTime() {
     // Without the lock, another download may be asking right now: the
     // release's first day is the safe answer, with no shared state read.
     if (g_clock_lock == LWP_MUTEX_NULL || LWP_MutexLock(g_clock_lock) != 0) return released;
-    if (!g_server_date_asked) {
-        g_server_date_asked = true;
-        for (const char* host : kDateHosts) {
+    constexpr std::size_t kHosts = sizeof(kDateHosts) / sizeof(kDateHosts[0]);
+    if (!g_server_date_known && g_date_hosts_asked < kHosts) {
+        while (g_date_hosts_asked < kHosts) {
+            const char* host = kDateHosts[g_date_hosts_asked];
             std::time_t date = 0;
             std::string error;
-            if (!AskServerDate(host, date, error)) {
+            const u64 asked_at = gettime();
+            const bool answered = AskServerDate(host, date, error, can_stop);
+            if (!answered && NetCancelRequested()) {
+                const bool silent = gettime() - asked_at >= secs_to_ticks(kDateSeconds) / 2;
+                if (silent) ++g_date_hosts_asked;
+                logf("TLS: stopped while asking %s for the date; %s\n", host,
+                     silent ? "it was silent, so it is not asked again" : "it is asked again next time");
+                break;
+            }
+            ++g_date_hosts_asked;
+            if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());
                 continue;
@@ -198,7 +212,7 @@ std::time_t CertificateTime() {
                  DateText(wii_now).c_str(), host, DateText(date).c_str());
             break;
         }
-        if (!g_server_date_known)
+        if (!g_server_date_known && g_date_hosts_asked == kHosts)
             logf("TLS: no server gave the date, so certificates are checked against the first day of the month "
                  "this RiftWii came out; a newer certificate will fail until the clock is set in Wii Settings\n");
     }
@@ -386,7 +400,7 @@ bool TlsStream::open(SocketTransport& socket, const std::string& host, std::stri
     // text still shows the Wii's own clock, the one the player can fix.
     const std::time_t now = std::time(nullptr);
     const u64 asking_from = gettime();
-    const std::time_t checked = CertificateTime();
+    const std::time_t checked = CertificateTime(can_stop_);
     // Asking a server for the date isn't part of the handshake's time.
     if (s.deadline != 0) s.deadline += gettime() - asking_from;
     br_x509_minimal_set_time(&s.x509, static_cast<std::uint32_t>(checked / 86400 + 719528),

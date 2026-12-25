@@ -176,6 +176,16 @@ void broken_answers() {
     fails("{\"rooms\":[],\"rooms\":[]}");
     fails(list(room()) + "x");
     fails(list(room() + ",") );
+    // Not JSON's way to write a number, in a field that is read or not.
+    for (const char* bad : {"00", "01", "-", "-01", "1.", ".5", "1.e5", "1e", "1e+", "1.2.3", "1x", "+1"}) {
+        fails(list(room("\"ABCD-2345\"", "\"GTEE01\"", bad)));
+        fails("{\"rooms\":[" + room() + "],\"later\":" + bad + "}");
+    }
+    // Any number JSON has, in a field that is not read.
+    for (const char* good : {"0", "-0", "10", "-1.5", "0.25", "1e9", "1E+9", "2.5e-3", "99999999999999999999"}) {
+        const Parsed p = parse("{\"rooms\":[" + room() + "],\"later\":" + good + "}");
+        CHECK(p.ok && p.count == 1);
+    }
     // Cut anywhere, a list with a room in it is refused whole.
     const std::string whole = list(room());
     for (std::size_t length = 0; length < whole.size(); ++length) fails(whole.substr(0, length));
