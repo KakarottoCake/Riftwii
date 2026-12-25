@@ -68,6 +68,7 @@
 #include "wfsdrive.hpp"
 #include "appicon.hpp"
 #include "meetsession.hpp"
+#include "roomfetch.hpp"
 #include "riftwii/ctgpchain.hpp"
 #include "riftwii/ctgppending.hpp"
 #include "riftwii/timeleft.hpp"
@@ -11571,7 +11572,7 @@ static std::string GcLanChoiceHelp(const char* choice)
 {
 	if (std::strcmp(choice, "lan") == 0) return tr("Find and play with other Wiis on the same home network.");
 	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet. RiftWii gets a room code for them when it can.");
-	if (std::strcmp(choice, "join") == 0) return tr("Join a friend's room with its code, or connect with their IP address or host name.");
+	if (std::strcmp(choice, "join") == 0) return tr("Pick a public room, or type a friend's code, IP address or host name.");
 	return tr("Play by yourself or split-screen without the Broadband Adapter.");
 }
 static const char* const kGcLanguageChoices[] = {"global", "game", "english", "german", "french", "spanish", "italian",
@@ -13252,10 +13253,13 @@ using PageAside = std::function<void(const std::function<void()>&)>;
 // (with the GUI halted); it returns true to leave.
 // `rowHeight`, when given, makes the rows that tall, for rows with a
 // second line (FlowRow::detail).
+// `tick`, when given, is called each turn of the page with the focused row
+// (and the GUI halted), for rows that change while the page is open: it
+// returns the row to focus after changing them, or -1 when it did not.
 static void RunRowPage(const std::string& title, const std::string& subtitle, std::vector<FlowRow>& rows,
 		       const std::function<std::string(int)>& note, const std::function<bool(int, const PageAside&)>& act,
 		       const std::function<std::string()>& status = nullptr, int rowHeight = 0, int initial = 0,
-		       const skin::Tex* icon = &skin::iconSaves)
+		       const skin::Tex* icon = &skin::iconSaves, const std::function<int(int)>& tick = nullptr)
 {
 	GuiText titleTxt(title.c_str(), 30, skin::kInk);
 	Place(titleTxt, 78, 28);
@@ -13318,6 +13322,15 @@ static void RunRowPage(const std::string& title, const std::string& subtitle, st
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+		// Not under a press: that was made on the rows as they are.
+		if (tick && !list.HasPress()) {
+			const int focus = tick(list.Selected());
+			if (focus >= 0) {
+				list.Refresh();
+				list.Select(focus);
+				shownRow = -1;
+			}
+		}
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < rows.size()) {
 			shownRow = row;
@@ -15314,6 +15327,117 @@ static bool ReadyGcStart(FrontendState& state)
 	if (!ShowGcControlsOnce(state)) return false;
 	MakeGcCrashCard(*game);
 	return true;
+}
+
+// Join over the internet: type a code or an address, or pick one of the
+// public rooms for this game. False, with `host` as it was, on Back.
+static bool PickGcLanRoom(const FrontendState& state, std::string& host)
+{
+	namespace rooms = riftwii::wii::rooms;
+	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
+	if (!game) return EditGcLanHost(host);
+	bool online = riftwii::wii::Settings().online;
+#ifdef RIFTWII_TEST_BUILD
+	// Dolphin tests keep Downloads off (a scripted press can send a problem
+	// report with it on): this file asks for the list all the same.
+	struct stat liveSt;
+	online = online || stat("sd:/riftwii/test_rooms_live", &liveSt) == 0;
+#endif
+	const bool open = online && rooms::Open();
+	struct CloseRoomsOnExit {
+		~CloseRoomsOnExit() { rooms::Close(); }
+	} closeRooms;
+	if (open) rooms::Request(game->id, game->revision);
+
+	// What the rows show: Idle is Downloads off (nothing is asked for).
+	const auto listState = [&]() {
+		if (!online) return rooms::State::Idle;
+		return open ? rooms::Poll() : rooms::State::Failed;
+	};
+	std::vector<FlowRow> rows;
+	std::vector<std::string> codes;  // the room on each row, empty on the others
+	rooms::State shown = rooms::State::Idle;
+	const auto build = [&](rooms::State now) {
+		shown = now;
+		rows.clear();
+		codes.clear();
+		FlowRow type;
+		type.kind = FlowRow::Kind::Action;
+		type.label = tr("Type a code or address");
+		type.value = FlatCapped(host, 24);
+		type.opens = true;
+		rows.push_back(type);
+		codes.emplace_back();
+		std::size_t count = 0;
+		const riftwii::RoomListing* listing = now == rooms::State::Ready ? rooms::Listing(count) : nullptr;
+		for (std::size_t i = 0; i < count; ++i) {
+			FlowRow row;
+			row.kind = FlowRow::Kind::Action;
+			row.label = listing[i].code;
+			row.value = tr("{1} of {2}", {std::to_string(listing[i].players), std::to_string(listing[i].max)});
+			rows.push_back(row);
+			codes.emplace_back(listing[i].code);
+		}
+		if (count == 0) {
+			FlowRow status;  // Info: words only, never focused
+			status.label = now == rooms::State::Loading ? tr("Looking for rooms...")
+				: now == rooms::State::Ready ? tr("No public rooms are open right now.")
+				: now == rooms::State::Failed ? tr("The room list could not be loaded.")
+				: tr("Downloads are off in Settings.");
+			rows.push_back(status);
+			codes.emplace_back();
+		}
+		FlowRow refresh;
+		refresh.kind = FlowRow::Kind::Action;
+		refresh.label = tr("Refresh");
+		refresh.dim = !open || now == rooms::State::Loading;
+		rows.push_back(refresh);
+		codes.emplace_back();
+	};
+	build(listState());
+
+	const auto note = [&](int row) -> std::string {
+		if (row == 0) return tr("Type a room code, or a friend's IP address or host name.");
+		if (!codes[static_cast<std::size_t>(row)].empty())
+			return tr("Public room. Press A to join it when the game starts.");
+		if (!online) return tr("Downloads are off. Turn on Settings > Online > Downloads first.");
+		return tr("Get the list of public rooms again.");
+	};
+	bool picked = false;
+	const auto act = [&](int row, const PageAside&) {
+		if (row == 0) {
+			std::string typed = host;
+			if (!EditGcLanHost(typed)) return false;
+			host = typed;
+			picked = true;
+		} else if (!codes[static_cast<std::size_t>(row)].empty()) {
+			riftwii::GcLanTarget target;
+			std::string error;
+			if (!riftwii::parse_gc_lan_host(codes[static_cast<std::size_t>(row)], target, error)) return false;
+			// Saved just as the same code typed on the keyboard is.
+			host = riftwii::format_gc_lan_host(target);
+			picked = true;
+		} else if (open && shown != rooms::State::Loading) {
+			rooms::Request(game->id, game->revision);
+		}
+		return picked;
+	};
+	const auto tick = [&](int focused) -> int {
+		const rooms::State now = listState();
+		if (now == shown) return -1;
+		// The focus stays on what it was on: Refresh, a room still listed,
+		// else the first row.
+		const bool onRefresh = focused == static_cast<int>(rows.size()) - 1;
+		const std::string code = focused > 0 && focused < static_cast<int>(codes.size())
+			? codes[static_cast<std::size_t>(focused)] : std::string();
+		build(now);
+		if (onRefresh) return static_cast<int>(rows.size()) - 1;
+		for (std::size_t i = 0; !code.empty() && i < codes.size(); ++i)
+			if (codes[i] == code) return static_cast<int>(i);
+		return 0;
+	};
+	RunRowPage(tr("Join over the internet"), GameTitle(state), rows, note, act, nullptr, 0, 0, &skin::iconGear, tick);
+	return picked;
 }
 
 // LAN play's last step before a launch, after every other question (so a
@@ -19608,7 +19732,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
 			else if (ref.what == RowRef::What::GcLanPublic)
-				say(tr("Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."));
+				say(tr("Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."));
 			else if (ref.what == RowRef::What::GcSharp)
 				say(tr("Turns off the soft blur some games add."));
 			else if (ref.what == RowRef::What::GcWidth)
@@ -19729,8 +19853,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					// even when it is the one in use (to change cards).
 					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
 						state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty();
-					// Join over the internet opens the host keyboard again so
-					// the player can edit the saved address.
+					// Join over the internet opens its page again so the player
+					// can pick another room or edit the saved address.
 					const bool reopenJoin = ref.what == RowRef::What::GcLan && picked == set &&
 						state.model.game.gc_lan == "join";
 					// A card that is no longer listed shows Default as in use;
@@ -19867,7 +19991,16 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					: StepValue(kGcLanChoices, game.gc_lan, direction);
 				if (next == "join") {
 					std::string host = game.gc_lan_host;
-					if (EditGcLanHost(host)) {
+					// The code or a public room: a page of its own over this one.
+					transition::Hold(transition::Kind::SlideForward);
+					mainWindow->Remove(&w);
+					const bool chosen = PickGcLanRoom(state, host);
+					transition::Hold(transition::Kind::SlideBack);
+					mainWindow->Append(&w);
+					list.GetClicked();
+					list.GetClickedBack();
+					backBtn.button.ResetState();
+					if (chosen) {
 						game.gc_lan = "join";
 						game.gc_lan_host = host;
 						game.gc_lan_public = "off";  // an old Public choice must not come back with Host

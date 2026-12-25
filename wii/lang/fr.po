@@ -6234,8 +6234,8 @@ msgstr "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
 msgid "Checking your network..."
 msgstr "Vérification du réseau..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "Rejoignez la salle d'un ami avec son code, ou connectez-vous avec son adresse IP ou son nom d'hôte."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "Choisissez une salle publique, ou saisissez le code, l'adresse IP ou le nom d'hôte d'un ami."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez."
@@ -6269,6 +6269,27 @@ msgstr "Trouvez et jouez avec d'autres Wii sur le même réseau local."
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "Ou redirigez le port UDP 53780 de votre routeur vers {1} et donnez votre IP publique à vos amis."
+
+msgid "Type a code or address"
+msgstr "Saisir un code ou une adresse"
+
+msgid "No public rooms are open right now."
+msgstr "Aucune salle publique ouverte pour le moment."
+
+msgid "The room list could not be loaded."
+msgstr "Impossible de charger la liste des salles."
+
+msgid "Downloads are off in Settings."
+msgstr "Téléchargements désactivés dans les Paramètres."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "Saisissez un code de salle, ou l'adresse IP ou le nom d'hôte d'un ami."
+
+msgid "Public room. Press A to join it when the game starts."
+msgstr "Salle publique. Appuyez sur A pour la rejoindre au lancement du jeu."
+
+msgid "Get the list of public rooms again."
+msgstr "Récupère à nouveau la liste des salles publiques."
 
 msgid "Room code or host address"
 msgstr "Code de salle ou adresse de l'hôte"
@@ -6324,8 +6345,8 @@ msgstr "Non listée"
 msgid "Public"
 msgstr "Publique"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "Publique met votre salle sur riftwii.com/rooms : tout le monde peut entrer. Non listée la réserve aux amis qui ont le code."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "Publique liste votre salle : tous peuvent entrer et voir votre adresse internet. Non listée : amis ayant le code."
 
 msgid "Friends join with this code."
 msgstr "Vos amis rejoignent avec ce code."

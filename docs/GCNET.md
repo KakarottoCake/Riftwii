@@ -520,8 +520,24 @@ hardware before adding a TCP/UDP gateway behind the exact same
     has no message to change it later, so it is a setting rather than a
     choice on the room screen. The screen's first line says "Public room
     code" or "Unlisted room code", and a public room says that anyone can
-    join. A friend types the code with any case, with or without the dash,
+    join. Whoever joins is told the host's public address, which the Room
+    row's help says. A friend types the code with any case, with or without the dash,
     and with spaces or tabs around or inside it.
+  - **Joining from the list:** "Join over the internet" opens a page with
+    "Type a code or address" first, then the public rooms for this game ID
+    and disc revision, and "Refresh". Picking a room saves its code in
+    `gc_lan_host` as typing it would, so the launch is the same as for a
+    typed code. The list is `GET
+    https://rooms.riftwii.com/v1/rooms?game=<ID6>`, asked for when the page
+    opens and on Refresh only, on the network's background thread
+    (`wii/online/roomfetch.cpp`), and not at all with Downloads off. It is
+    untrusted (`src/net/roomlist.cpp`, `tests/roomlist_tests.cpp`): a body
+    up to 64 KiB and its first 200 entries are read, broken JSON lists
+    nothing, and an entry is shown only with mode `lan`, the same game and
+    revision (whatever the server filtered), a well-formed code, `max` 2 to
+    8 and a free seat. Codes are never logged. In `TEST=1` builds,
+    `sd:/riftwii/test_rooms_live` asks for the list with Downloads off, and
+    `sd:/riftwii/test_rooms.json` then stands in for the server's answer.
 - **Stage 6: Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.

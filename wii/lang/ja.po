@@ -6234,8 +6234,8 @@ msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから�
 msgid "Checking your network..."
 msgstr "ネットワークを確認中..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "ルームコードで友だちのルームに参加するか、IPアドレスまたはホスト名で接続します。"
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "公開ルームを選ぶか、友だちのコード、IPアドレス、ホスト名を入力します。"
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
@@ -6269,6 +6269,27 @@ msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "または、ルーターのUDPポート53780を {1} に転送し、友だちにグローバルIPアドレスを伝えてください。"
+
+msgid "Type a code or address"
+msgstr "コードかアドレスを入力"
+
+msgid "No public rooms are open right now."
+msgstr "今は公開ルームがありません。"
+
+msgid "The room list could not be loaded."
+msgstr "ルームの一覧を読み込めませんでした。"
+
+msgid "Downloads are off in Settings."
+msgstr "設定でダウンロードがオフになっています。"
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "ルームコード、または友だちのIPアドレスかホスト名を入力します。"
+
+msgid "Public room. Press A to join it when the game starts."
+msgstr "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。"
+
+msgid "Get the list of public rooms again."
+msgstr "公開ルームの一覧をもう一度取得します。"
 
 msgid "Room code or host address"
 msgstr "ルームコードまたはホストのアドレス"
@@ -6324,8 +6345,8 @@ msgstr "非公開"
 msgid "Public"
 msgstr "公開"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。"
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "「公開」はルームが一覧に載り、誰でも参加できてあなたのIPアドレスが見えます。「非公開」はコードを知る友だち向けです。"
 
 msgid "Friends join with this code."
 msgstr "友だちはこのコードで参加できます。"

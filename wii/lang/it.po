@@ -6234,8 +6234,8 @@ msgstr "La musica del menu Wii partirà al prossimo avvio di RiftWii."
 msgid "Checking your network..."
 msgstr "Controllo della rete..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "Entra nella stanza di un amico con il suo codice, o collegati con il suo indirizzo IP o nome host."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "Scegli una stanza pubblica, o scrivi il codice, l'indirizzo IP o il nome host di un amico."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Impossibile connettersi alla rete domestica. Controlla le impostazioni internet di Wii e riprova."
@@ -6269,6 +6269,27 @@ msgstr "Trova e gioca con altre Wii sulla stessa rete domestica."
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "Oppure inoltra la porta UDP 53780 sul router verso {1} e dai agli amici il tuo IP pubblico."
+
+msgid "Type a code or address"
+msgstr "Scrivi codice o indirizzo"
+
+msgid "No public rooms are open right now."
+msgstr "Ora non ci sono stanze pubbliche aperte."
+
+msgid "The room list could not be loaded."
+msgstr "Impossibile caricare l'elenco delle stanze."
+
+msgid "Downloads are off in Settings."
+msgstr "I download sono disattivati nelle impostazioni."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "Scrivi un codice stanza, o l'indirizzo IP o nome host di un amico."
+
+msgid "Public room. Press A to join it when the game starts."
+msgstr "Stanza pubblica. Premi A per entrarci all'avvio del gioco."
+
+msgid "Get the list of public rooms again."
+msgstr "Scarica di nuovo l'elenco delle stanze pubbliche."
 
 msgid "Room code or host address"
 msgstr "Codice stanza o indirizzo host"
@@ -6324,8 +6345,8 @@ msgstr "Non in elenco"
 msgid "Public"
 msgstr "Pubblica"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "Pubblica mette la tua stanza su riftwii.com/rooms e chiunque può entrare. Non in elenco la riserva agli amici che hanno il codice."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "Pubblica elenca la stanza: chiunque può entrare e vedere il tuo indirizzo internet. Non in elenco è per amici col codice."
 
 msgid "Friends join with this code."
 msgstr "Gli amici entrano con questo codice."
