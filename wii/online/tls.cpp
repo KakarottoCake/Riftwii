@@ -213,7 +213,7 @@ std::time_t CertificateTime(bool can_stop) {
                     tries.stopped_ticks = 0;
                 }
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
-                     passed_over ? "that took too long, so it is not asked again" : "it is asked again next time");
+                     passed_over ? "that took too long, so the next such try passes it over" : "it is asked again next time");
                 break;
             }
             ++tries.hosts_asked;
@@ -237,7 +237,8 @@ std::time_t CertificateTime(bool can_stop) {
         }
         if (!g_server_date_known && tries.hosts_asked == kHosts)
             logf("TLS: no server gave the date, so certificates are checked against the first day of the month "
-                 "this RiftWii came out; a newer certificate will fail until the clock is set in Wii Settings\n");
+                 "this RiftWii came out; a newer certificate will fail until %sthe clock is set in Wii Settings\n",
+                 can_stop ? "a download gets the date or " : "");
     }
     const std::time_t checked = g_server_date_known ? wii_now + g_server_offset : released;
     LWP_MutexUnlock(g_clock_lock);
