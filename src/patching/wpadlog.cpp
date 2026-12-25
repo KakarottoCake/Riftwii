@@ -500,7 +500,8 @@ std::vector<Hide> hci_hidden(bool command, const std::uint8_t* data, std::size_t
         } else if (code == 0x0C11) {
             pairs();
         } else if (code == 0x0405 || code == 0x0409 || code == 0x040A || code == 0x040C || code == 0x040E ||
-                   code == 0x0419 || code == 0x0C0D || code == 0x0C12) {
+                   code == 0x0408 || code == 0x0419 || code == 0x041A || code == 0x080B || code == 0x0C0D ||
+                   code == 0x0C12) {
             hide_address(hide, p);
         }
         return hide;
@@ -514,9 +515,17 @@ std::vector<Hide> hci_hidden(bool command, const std::uint8_t* data, std::size_t
         hide_address(hide, p + 3);
     } else if (code == 0x07 || code == 0x12) {
         hide_address(hide, p + 1);
-    } else if (code == 0x04 || code == 0x16 || code == 0x17) {
+    } else if (code == 0x04 || code == 0x16 || code == 0x17 || code == 0x20) {
         hide_address(hide, p);
-    } else if (code == 0x02) {
+    } else if (code == 0x0E && n >= p + 3) {
+        // Command Complete: a packet count, the command, its status, then
+        // for these the address the command was about (0x1009: the Wii's).
+        const unsigned command_code = le16(data + p + 1);
+        if (command_code == 0x1009 || command_code == 0x0408 || command_code == 0x040B || command_code == 0x040C ||
+            command_code == 0x040D || command_code == 0x040E || command_code == 0x041A) {
+            hide_address(hide, p + 4);
+        }
+    } else if (code == 0x02 || code == 0x22) {
         hide_secret(hide, p);  // inquiry results: addresses of anything nearby
     }
     return hide;

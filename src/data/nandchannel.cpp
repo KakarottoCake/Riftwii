@@ -79,6 +79,12 @@ bool lz77_nand(const std::uint8_t* data, std::size_t size, std::vector<std::uint
     if (prefix_bytes != 0) want = std::min(want, prefix_bytes);
     const std::uint8_t type = data[0];
     std::vector<std::uint8_t> unpacked;
+    // The file says how big it gets: all of it is asked for at once, so too
+    // little memory is an error here and nothing below has to grow it.
+    if (!try_reserve(unpacked, want)) {
+        error = "there is not enough memory to unpack it (" + std::to_string(want) + " bytes)";
+        return false;
+    }
     while (unpacked.size() < want) {
         if (at >= size) {
             error = "the compressed data ends early";

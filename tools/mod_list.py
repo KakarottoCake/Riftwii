@@ -93,6 +93,12 @@ class Skip(Exception):
     """This file or mod is not listed (the reason goes to the log)."""
 
 
+class NotNow(OSError):
+    """The file could not be judged this time (a download cut short, no 7z
+    here): like a page that can't be reached, it is never remembered, and
+    the next run tries again."""
+
+
 # ------------------------------------------------------------------ web ---
 
 class Web:
@@ -152,8 +158,12 @@ class Web:
     def download(self, url, limit):
         with self.open(url) as r:
             data = r.read(limit + 1)
+            whole = r.headers.get("Content-Length", "")
         if len(data) > limit:
             raise Skip(f"bigger than {limit} bytes")
+        # read() with a limit doesn't say when the connection ended early.
+        if whole.isdigit() and len(data) < int(whole):
+            raise NotNow(f"the download stopped after {len(data)} of {whole} bytes")
         return data
 
 
@@ -255,7 +265,7 @@ def other_names_and_xml(data, ext):
     XMLs, through the 7z command."""
     tool = seven_zip()
     if not tool:
-        raise Skip(f"no 7z command to read a .{ext}")
+        raise NotNow(f"no 7z command to read a .{ext}")
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "mod." + ext)
         with open(path, "wb") as f:
@@ -378,10 +388,16 @@ def make_icon(image_bytes):
 # A "skip" stays: a file that wasn't a pack still isn't.
 VERDICT_VERSION = 3
 
+# Skips that were remembered before a download cut short was told from a bad
+# file (they carry no "v"): each is looked at once more.
+DOUBTFUL_SKIPS = ("the download's size is not", "the download's MD5 is not", "7z could not read", "no 7z command")
+
 
 def cached_verdict_ok(verdict):
     """Whether a cached verdict can be used as it is."""
-    return "skip" in verdict or verdict.get("v", 0) >= VERDICT_VERSION
+    if "skip" in verdict:
+        return "v" in verdict or not verdict["skip"].startswith(DOUBTFUL_SKIPS)
+    return verdict.get("v", 0) >= VERDICT_VERSION
 
 
 def zip_layout(data):
@@ -594,7 +610,7 @@ class Builder:
         try:
             verdict = self.look_inside(f)
         except Skip as why:
-            verdict = {"skip": str(why)}
+            verdict = {"skip": str(why), "v": VERDICT_VERSION}
         except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
             return {"skip": f"not reachable now: {e}"}  # not cached: tried again next time
         self.state["files"][key] = verdict
