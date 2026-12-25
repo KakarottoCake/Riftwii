@@ -193,8 +193,8 @@ sent and the other never had were lost on the way. A send with no answer (-1)
 means that console's own network stopped. If only one direction is dead, the
 console that stops first can still tell the other, whose report then says
 "another console stopped"; both saying "didn't answer" means nothing passed
-either way. Losing every packet for up to 12 seconds, one way or both, does no
-harm (two Dolphins, Mario Super Sluggers).
+either way. Losing every packet for 12 seconds one way, or 6 seconds both ways,
+does no harm (two Dolphins, Mario Super Sluggers).
 
 **Comparing two reports.** Find “compare updates through” with the same
 check number in both logs. Match the decimal numbers after `@`, ignoring
