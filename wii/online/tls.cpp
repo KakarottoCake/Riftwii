@@ -97,14 +97,15 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // and it still passes the certificates current when this release came out.
 // Each host gets kDateSeconds once its name is found, so a slow one can't
 // hold the lock the other downloads wait on. A job told to stop meanwhile
-// leaves the host to be asked again, until it has not answered for half its
-// time over all such tries: a page that gives up after a few seconds would
-// otherwise never get past a network that drops plain HTTP.
+// leaves the host to be asked again, until such tries took kDateStopSeconds
+// in all (its name's look-up counts too): a page that gives up after a few
+// seconds would otherwise never get past a network that drops plain HTTP.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
+constexpr unsigned kDateStopSeconds = 6;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
 std::size_t g_date_hosts_asked = 0;  // of kDateHosts, in order
-u64 g_date_host_silent = 0;          // the next one's unanswered ticks, over the tries that were stopped
+u64 g_date_stopped_ticks = 0;        // spent on the next one, in tries that were stopped
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
@@ -116,16 +117,13 @@ std::string DateText(std::time_t when) {
     return text;
 }
 
-// The Date header of a HEAD request to `host` over plain HTTP. `asked_at`
-// is when the host itself was first asked (gettime() ticks), 0 before that.
-bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop, u64& asked_at) {
-    asked_at = 0;
+// The Date header of a HEAD request to `host` over plain HTTP.
+bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop) {
     HttpUrl url;
     if (!parse_http_url(std::string("http://") + host + "/", url, error)) return false;
     NetServer server;
     if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
-    asked_at = gettime();
-    const u64 give_up = asked_at + secs_to_ticks(kDateSeconds);
+    const u64 give_up = gettime() + secs_to_ticks(kDateSeconds);
     SocketTransport socket;
     if (!socket.connect(server, kDateSeconds * 1000, error)) return false;
     // Each wait is cut to what is left of the host's time, so a read that
@@ -190,21 +188,21 @@ std::time_t CertificateTime(bool can_stop) {
             const char* host = kDateHosts[g_date_hosts_asked];
             std::time_t date = 0;
             std::string error;
-            u64 asked_at = 0;
-            const bool answered = AskServerDate(host, date, error, can_stop, asked_at);
+            const u64 asked_at = gettime();
+            const bool answered = AskServerDate(host, date, error, can_stop);
             if (!answered && NetCancelRequested()) {
-                if (asked_at != 0) g_date_host_silent += gettime() - asked_at;
-                const bool silent = g_date_host_silent >= secs_to_ticks(kDateSeconds) / 2;
-                if (silent) {
+                g_date_stopped_ticks += gettime() - asked_at;
+                const bool passed_over = g_date_stopped_ticks >= secs_to_ticks(kDateStopSeconds);
+                if (passed_over) {
                     ++g_date_hosts_asked;
-                    g_date_host_silent = 0;
+                    g_date_stopped_ticks = 0;
                 }
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
-                     silent ? "it had not answered in time, so it is not asked again" : "it is asked again next time");
+                     passed_over ? "it had not answered in time, so it is not asked again" : "it is asked again next time");
                 break;
             }
             ++g_date_hosts_asked;
-            g_date_host_silent = 0;
+            g_date_stopped_ticks = 0;
             if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());

@@ -197,7 +197,7 @@ namespace riftwii::wii {
 
 bool NetStart(std::string&, bool) { return true; }
 
-bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool can_stop) {
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool can_stop, bool) {
     dns_can_stop = can_stop;
     server.ip = 0x08080808;
     server.port = port;

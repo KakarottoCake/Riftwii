@@ -696,8 +696,17 @@ void test_lost_connection_reconnects() {
     // server) never closes them: the home network can still be up.
     answering.clear();
     cleanup_calls.clear();
-    expect(!ResolveServer("room.example", 0, found, error, true), "A name was found with no server answering");
+    expect(!ResolveServer("room.example", 0, found, error, true, true), "A name was found with no server answering");
     expect(cleanup_calls.empty() && !NetFailed(), "A room's failed look-up closed the network under the room");
+
+    // One that only has to stop when told (the public room list's) finds a
+    // lost connection out, and before it waits for the router.
+    asked.clear();
+    mock_gateway = 0xC0A80101u;
+    expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+    expect(cleanup_calls == "handle;service;" && NetFailed(), "A stoppable look-up missed the lost connection");
+    expect(std::find(asked.begin(), asked.end(), mock_gateway) == asked.end(), "The router was asked on a lost connection");
+    mock_gateway = 0;
 
     // A network that never let the public servers answer is not judged by
     // them: a failed lookup there leaves the network up.

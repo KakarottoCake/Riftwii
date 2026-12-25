@@ -749,7 +749,8 @@ bool ParseServerFolder(const std::string& name, NetServer& out) {
     return true;
 }
 
-bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool can_stop) {
+bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool can_stop,
+                   bool keep_network) {
     const char* text = address.c_str();
     std::uint32_t dotted = 0;
     if (read_ipv4(text, dotted) && *text == '\0') {
@@ -772,6 +773,22 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
                                            ? PublicLookup::NotAsked
                                            : resolve_through_public_dns(address, found, public_all_silent);
     bool resolved = public_lookup == PublicLookup::Found;
+    // None of the public servers answered (or they were skipped): if they
+    // did earlier on this connection, the connection may be gone. They are
+    // asked once more unless every one of them was just asked. Not under a
+    // plugin's room (`keep_network`): it has sockets open, and the home
+    // network they use can be up without the internet.
+    const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && !keep_network;
+    // A look-up that can be stopped checks before the router is asked: its
+    // caller waits a few seconds only, and the router's silence would use
+    // them up each time, so a lost connection would never be found out.
+    if (maybe_lost && can_stop) {
+        check_connection(public_all_silent);
+        if (!g_up) {
+            error = "cannot find the address of " + address;
+            return false;
+        }
+    }
     if (!resolved && !cancelled() && can_stop) {
         in_addr local{}, mask{}, router{};
         if (if_configex(&local, &mask, &router, true, 1) >= 0 && router.s_addr != 0)
@@ -796,13 +813,7 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         return true;
     }
     error = "cannot find the address of " + address;
-    // None of the public servers answered (or they were skipped): if they
-    // did earlier on this connection, the connection may be gone. They are
-    // asked once more unless every one of them was just asked. Not for a
-    // look-up that must stop when told (`can_stop`): a plugin's room has
-    // sockets open, and the home network they use can be up without the
-    // internet; the menu's public room list must not hold up its page.
-    if (public_lookup == PublicLookup::NoAnswer && !can_stop) check_connection(public_all_silent);
+    if (maybe_lost && !can_stop) check_connection(public_all_silent);
     return false;
 }
 
