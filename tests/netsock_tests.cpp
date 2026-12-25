@@ -678,19 +678,21 @@ void test_working_network_stays_open() {
     expect(ResolveServer("list.example", 443, found, error, true), "The router's answer was not taken");
     expect(cleanup_calls.empty() && !NetDown(), "A network whose router finds names was closed");
 
-    // The same for a server typed into the Wii's settings, also beside a
-    // router that answers without an address.
-    for (const bool router_fails : {false, true}) {
+    // The same for a server typed into the Wii's settings, and for the
+    // router after that server answered without an address.
+    for (const bool typed_in_fails : {false, true}) {
         answering = {kCloudflare};
         fresh_network();
         expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
         nand_config = typed_dns_config();
         answering = {kSavedDnsServer};
-        if (router_fails) answering.push_back(mock_gateway);
-        failing = {mock_gateway};
+        if (typed_in_fails) {
+            answering.push_back(mock_gateway);
+            failing = {kSavedDnsServer};
+        }
         cleanup_calls.clear();
         const u64 started = netsock_test_time;
-        expect(ResolveServer("list.example", 443, found, error, true), "The typed-in server's answer was not taken");
+        expect(ResolveServer("list.example", 443, found, error, true), "The answer of a typed-in server or the router was not taken");
         expect(cleanup_calls.empty() && !NetDown(), "A network whose typed-in server finds names was closed");
         expect(netsock_test_time - started <= 7000, "The typed-in server was asked too late");
         nand_config.clear();
@@ -699,16 +701,17 @@ void test_working_network_stays_open() {
 
     // Where the public servers never answered nothing is checked, so the
     // router gets its full wait straight away.
-    answering = {mock_gateway};
+    answering.clear();
     fresh_network();
-    asked.clear();
-    expect(ResolveServer("list.example", 443, found, error, true) && asked.size() == 5, "The router was asked twice");
+    expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+    expect(std::count(asked.begin(), asked.end(), mock_gateway) == 2, "The router was not asked its usual two times");
     mock_gateway = 0;
 
     // A look-up with no short wait asks every public server once more, not
     // only the one that answered last, unless all were just asked.
     answering = {kGoogle};
-    fresh_network();  // marks Cloudflare's two
+    fresh_network();
+    // Leaves Cloudflare's two out from here on.
     expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
     answering = {kGoogleBackup};
     lost_questions = 2;  // to Google's two

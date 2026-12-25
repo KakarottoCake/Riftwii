@@ -560,7 +560,7 @@ void shut_down_stack() {
 // failed, so the next start (after the first pause) connects again from
 // scratch. IOS does not do that by itself, and every download until then
 // would fail. The servers that a look-up begun at `asked_since` found
-// silent (0: there was none) are not asked again: a caller that waits a
+// silent (0: ask every one) are not asked again: a caller that waits a
 // few seconds only would otherwise leave before the answer is known. Only
 // the one that answered last gets a second chance: where the others are
 // blocked, one packet lost in that look-up must not close a network that
