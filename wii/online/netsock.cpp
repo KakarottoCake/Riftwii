@@ -300,6 +300,9 @@ u64 g_public_dns_failed_at[kPublicDnsCount] = {};
 // of them answering means the connection itself was lost (a network that
 // blocks public DNS never sets this, and keeps the old behaviour).
 bool g_public_dns_answered = false;
+std::size_t g_public_dns_last = 0;  // the one that answered last
+// The wait for its second chance (see check_connection).
+constexpr int kSecondChanceMs = 1000;
 
 // Names found, kept for ten minutes: covers ask GameTDB's two names
 // hundreds of times a session, and each lookup is a round trip.
@@ -437,6 +440,7 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
         }
         if (!g_public_dns_answered) logf("DNS: names are looked up through %s\n", kPublicDns[i].name);
         g_public_dns_answered = true;
+        g_public_dns_last = i;
         g_public_dns_failed_at[i] = 0;
         if (reply == DnsReply::Address && !private_address(ip)) return PublicLookup::Found;
         if (reply == DnsReply::NoAddress) return PublicLookup::NoAddress;
@@ -536,17 +540,27 @@ void shut_down_stack() {
 // scratch. IOS does not do that by itself, and every download until then
 // would fail. The servers that a look-up begun at `asked_since` found
 // silent (0: there was none) are not asked again: a caller that waits a
-// few seconds only would otherwise leave before the answer is known.
+// few seconds only would otherwise leave before the answer is known. Only
+// the one that answered last gets a second chance: where the others are
+// blocked, one lost packet must not close a network that works.
 void check_connection(u64 asked_since) {
     if (!g_up || !g_public_dns_answered || cancelled()) return;
     // Any name will do: an answer of any kind shows the link works.
+    const auto just_silent = [&](std::size_t i) { return asked_since != 0 && g_public_dns_failed_at[i] >= asked_since; };
+    if (just_silent(g_public_dns_last)) {
+        std::uint32_t ip = 0;
+        if (ask_dns_server(kPublicDns[g_public_dns_last].ip, "gametdb.com", next_dns_id(), ip, kSecondChanceMs, 1) !=
+            DnsReply::NotAnswer)
+            return;
+        if (cancelled()) return;
+    }
     // The servers not left out are asked first (a network that blocks
     // Cloudflare's should not cost their waits on every failed
     // connection), then the others. The skip marks are left alone.
     for (const bool skipped : {false, true}) {
         for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
             if (public_dns_skipped(i) != skipped) continue;
-            if (skipped && asked_since != 0 && g_public_dns_failed_at[i] >= asked_since) continue;
+            if (just_silent(i)) continue;
             std::uint32_t ip = 0;
             if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
                 DnsReply::NotAnswer)

@@ -39,6 +39,8 @@ std::uint32_t last_destination = 0;
 std::vector<std::uint32_t> asked;  // every DNS server asked, in order
 // The DNS servers that answer (Reply::Dns); the others stay quiet.
 std::vector<std::uint32_t> answering;
+unsigned lost_questions = 0;  // the next ones to get lost on the way
+bool question_lost = false;
 // Of those, the ones that answer "server failure", and the ones that
 // answer with an address on a private network (a captive portal).
 std::vector<std::uint32_t> failing;
@@ -193,7 +195,7 @@ s32 net_close(s32) {
 s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     // Stop the hostile stream eventually so the old code fails assertions
     // rather than hanging the test runner. A real sender need never stop.
-    const bool silent_dns = reply == Reply::Dns && !answers(last_destination);
+    const bool silent_dns = reply == Reply::Dns && (question_lost || !answers(last_destination));
     if (reply != Reply::Quiet && !silent_dns && received < 10000) {
         ++netsock_test_time;
         sockets[0].revents = POLLIN;
@@ -206,6 +208,8 @@ s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
 
 s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* to, socklen_t) {
     ++sent;
+    question_lost = lost_questions > 0;
+    if (question_lost) --lost_questions;
     const auto* bytes = static_cast<const std::uint8_t*>(data);
     last_sent.assign(bytes, bytes + size);
     last_destination = ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr);
@@ -621,7 +625,8 @@ void test_stopped_connect_forgets_address() {
 }
 
 // However many public servers were left out already, a look-up that can be
-// stopped asks each once and knows within the room list's eight seconds.
+// stopped asks each once, and the one that last answered once more, and
+// knows within the room list's eight seconds.
 void test_lost_connection_found_in_time() {
     using namespace riftwii::wii;
     const std::vector<std::uint32_t> order = {kCloudflare, kCloudflareBackup, kGoogle, kGoogleBackup};
@@ -638,10 +643,33 @@ void test_lost_connection_found_in_time() {
         const u64 started = netsock_test_time;
         expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
         expect(cleanup_calls == "handle;service;" && NetDown(), "The lost connection was not found out");
-        expect(netsock_test_time - started <= 7000, "Finding the lost connection out took too long");
-        expect(asked.size() == order.size(), "A public server was asked twice, or not at all");
+        expect(netsock_test_time - started <= 7500, "Finding the lost connection out took too long");
+        expect(asked.size() == order.size() + 1, "A public server was asked too often, or not at all");
         netsock_test_time += 5000;
         expect(NetStart(error, true), "The network did not start again");
+    }
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// Where only one public server can be reached, a question lost on the way
+// to it does not close a network that works.
+void test_lost_question_keeps_network() {
+    using namespace riftwii::wii;
+    for (const std::uint32_t only : {kCloudflare, kGoogle}) {
+        for (const bool can_stop : {false, true}) {
+            reply = Reply::Dns;
+            answering = {only};
+            fresh_network();
+            NetServer found;
+            std::string error;
+            expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+            cleanup_calls.clear();
+            lost_questions = 1;
+            ResolveServer("list.example", 443, found, error, can_stop);
+            expect(lost_questions == 0, "No question was lost");
+            expect(cleanup_calls.empty() && !NetDown(), "One lost question closed a working network");
+        }
     }
     NetStop();
     reply = Reply::Quiet;
@@ -805,6 +833,7 @@ int main() {
     test_unreachable_address_forgotten();
     test_stopped_connect_forgets_address();
     test_lost_connection_found_in_time();
+    test_lost_question_keeps_network();
     test_failures_logged_once();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
