@@ -9,6 +9,7 @@
 // The Zstandard frames are written by hand from raw and RLE blocks: the
 // repository carries Zstandard's decoder only, and the frame format is
 // what the readers have to get right.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/source.hpp"
@@ -35,21 +36,14 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
-void put32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
-}
-
 void put64(Bytes& b, std::size_t at, std::uint64_t v) {
-    put32(b, at, static_cast<std::uint32_t>(v >> 32));
-    put32(b, at + 4, static_cast<std::uint32_t>(v));
+    riftwii::put_be32(&b[at], static_cast<std::uint32_t>(v >> 32));
+    riftwii::put_be32(&b[at + 4], static_cast<std::uint32_t>(v));
 }
 
 void append32(Bytes& b, std::uint32_t v) {
     b.resize(b.size() + 4);
-    put32(b, b.size() - 4, v);
+    riftwii::put_be32(&b[b.size() - 4], v);
 }
 
 // A Zstandard frame (RFC 8878) holding `data` in raw blocks, and RLE
@@ -186,20 +180,20 @@ Disc make_disc(std::uint32_t size, std::uint32_t chunk, bool zstd, const std::ve
         group_data.insert(group_data.end(), stored.begin(), stored.end());
         group_table.resize(group_table.size() + 12);
         // The offset is filled in below, once the tables' size is known.
-        put32(group_table, group_table.size() - 12, static_cast<std::uint32_t>(at));
-        put32(group_table, group_table.size() - 8, static_cast<std::uint32_t>(stored.size()) | flags);
-        put32(group_table, group_table.size() - 4, packed_size);
+        riftwii::put_be32(&group_table[group_table.size() - 12], static_cast<std::uint32_t>(at));
+        riftwii::put_be32(&group_table[group_table.size() - 8], static_cast<std::uint32_t>(stored.size()) | flags);
+        riftwii::put_be32(&group_table[group_table.size() - 4], packed_size);
     }
     // The disc's header: an ID, the GameCube magic and a title.
     std::memcpy(d.iso.data(), "GRVZ01", 6);
-    put32(d.iso, 0x1C, 0xC2339F3Du);
+    riftwii::put_be32(&d.iso[0x1C], 0xC2339F3Du);
     std::memcpy(d.iso.data() + 0x20, "RVZ test disc", 13);
 
     Bytes raw_table(24);
     put64(raw_table, 0, 0x80);
     put64(raw_table, 8, size - 0x80);
-    put32(raw_table, 16, 0);
-    put32(raw_table, 20, groups);
+    riftwii::put_be32(&raw_table[16], 0);
+    riftwii::put_be32(&raw_table[20], groups);
     const Bytes raw_stored = zstd ? zstd_frame(raw_table) : raw_table;
 
     constexpr std::size_t kHead = 0x48;
@@ -215,7 +209,7 @@ Disc make_disc(std::uint32_t size, std::uint32_t chunk, bool zstd, const std::ve
         const std::uint32_t local = (std::uint32_t(group_table[12 * g]) << 24) |
                                     (std::uint32_t(group_table[12 * g + 1]) << 16) |
                                     (std::uint32_t(group_table[12 * g + 2]) << 8) | group_table[12 * g + 3];
-        put32(group_table, 12 * g, static_cast<std::uint32_t>((data_at + local) / 4));
+        riftwii::put_be32(&group_table[12 * g], static_cast<std::uint32_t>((data_at + local) / 4));
     }
     const Bytes group_stored = zstd ? zstd_frame(group_table) : group_table;
     Bytes& f = d.rvz;
@@ -225,23 +219,23 @@ Disc make_disc(std::uint32_t size, std::uint32_t chunk, bool zstd, const std::ve
     std::copy(group_stored.begin(), group_stored.end(), f.begin() + group_table_at);
 
     Bytes disc(kDisc, 0);
-    put32(disc, 0, 1);  // GameCube
-    put32(disc, 4, zstd ? 5 : 0);
-    put32(disc, 8, zstd ? 19 : 0);
-    put32(disc, 0x0C, chunk);
+    riftwii::put_be32(&disc[0], 1);  // GameCube
+    riftwii::put_be32(&disc[4], zstd ? 5 : 0);
+    riftwii::put_be32(&disc[8], zstd ? 19 : 0);
+    riftwii::put_be32(&disc[0x0C], chunk);
     std::copy(d.iso.begin(), d.iso.begin() + 0x80, disc.begin() + 0x10);
-    put32(disc, 0xB4, 1);
+    riftwii::put_be32(&disc[0xB4], 1);
     put64(disc, 0xB8, raw_at);
-    put32(disc, 0xC0, static_cast<std::uint32_t>(raw_stored.size()));
-    put32(disc, 0xC4, groups);
+    riftwii::put_be32(&disc[0xC0], static_cast<std::uint32_t>(raw_stored.size()));
+    riftwii::put_be32(&disc[0xC4], groups);
     put64(disc, 0xC8, group_table_at);
-    put32(disc, 0xD0, static_cast<std::uint32_t>(group_stored.size()));
+    riftwii::put_be32(&disc[0xD0], static_cast<std::uint32_t>(group_stored.size()));
     std::copy(disc.begin(), disc.end(), f.begin() + kHead);
 
     std::memcpy(f.data(), "RVZ\x01", 4);
-    put32(f, 4, 0x01000000);
-    put32(f, 8, 0x00030000);
-    put32(f, 0x0C, kDisc);
+    riftwii::put_be32(&f[4], 0x01000000);
+    riftwii::put_be32(&f[8], 0x00030000);
+    riftwii::put_be32(&f[0x0C], kDisc);
     const Sha1Digest disc_hash = sha1(disc.data(), disc.size());
     std::copy(disc_hash.begin(), disc_hash.end(), f.begin() + 0x10);
     put64(f, 0x24, size);
@@ -544,8 +538,7 @@ void TestDiscs() {
     }
 }
 
-// A Wii disc is not a GameCube one: RvzDiscSource refuses it, and a
-// GameCube one has no partition table to describe.
+// A GameCube disc has no Wii partition table. A damaged disc header fails its checksum.
 void TestRefusals() {
     Disc d = make_disc(4 * 0x8000, 0x8000, true, kAllKinds);
     std::unique_ptr<RvzImage> image;

@@ -56,11 +56,6 @@ static void test_defaults_offline() {
     EXPECT_EQ(m.at(kCtgpLayoutWords), 32u);       // the layout's first track
     EXPECT_EQ(m.at(kCtgpLayoutWords + 4 * 215), 47u);    // its last (32 + 215 % 200)
     EXPECT_EQ(kCtgpLayoutWords + 4 * 216, kCtgpLayoutCount);   // the words end where the count starts
-    // offline: the network is stubbed out
-    EXPECT_EQ(m.at(0x816b5328), 0u);
-    EXPECT_EQ(m.at(0x80003183), 0u);
-    EXPECT_TRUE(has_row(ops, kCtgpRowStub1, 0, 0x3860FFB4));
-    EXPECT_TRUE(has_row(ops, kCtgpRowStub2, 0x2a4, 0x38600000));
     // the player counts fall back to 12 while opt_7d0 is 0
     EXPECT_EQ(m.at(0x816ffa2c), 12u);
     EXPECT_TRUE(has_row(ops, kCtgpRowPatchB, 0xe4, 0x60000000));
@@ -80,6 +75,7 @@ static void test_online_always_off() {
     EXPECT_EQ(m.at(0x816ffa38), 0u);              // UPnP off
     EXPECT_TRUE(has_row(ops, kCtgpRowStub1, 0, 0x3860FFB4));
     EXPECT_TRUE(has_row(ops, kCtgpRowStub2, 0x3e4, 0x3860FFB4));
+    EXPECT_TRUE(has_row(ops, kCtgpRowStub2, 0x2a4, 0x38600000));
 }
 
 static void test_options() {

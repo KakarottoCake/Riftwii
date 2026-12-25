@@ -3,7 +3,8 @@
 // .wad files: the layout, each content decrypted in pieces and checked
 // against the TMD's hash, and /shared1/content.map. The keys are made up
 // here: RiftWii carries no Nintendo key, and these tests need none.
-#include "riftwii/wadfile.hpp"
+#include "wadbuild.hpp"
+#include "riftwii/source.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -16,20 +17,6 @@ static int g_failures = 0;
 using namespace riftwii;
 
 namespace {
-
-void put16(std::uint8_t* p, std::uint16_t v) {
-    p[0] = std::uint8_t(v >> 8);
-    p[1] = std::uint8_t(v);
-}
-void put32(std::uint8_t* p, std::uint32_t v) {
-    put16(p, std::uint16_t(v >> 16));
-    put16(p + 2, std::uint16_t(v));
-}
-void put64(std::uint8_t* p, std::uint64_t v) {
-    put32(p, std::uint32_t(v >> 32));
-    put32(p + 4, std::uint32_t(v));
-}
-void pad_to_64(std::vector<std::uint8_t>& v) { v.resize((v.size() + 63) & ~std::size_t(63), 0); }
 
 const std::uint8_t kCommonKey[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 const std::uint8_t kTitleKey[16] = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
@@ -51,52 +38,8 @@ Built build_wad(std::uint16_t first_index = 0) {
     for (std::size_t i = 0; i < program.size(); ++i) program[i] = static_cast<std::uint8_t>(i * 7);
     b.plain.push_back(program);
 
-    std::vector<std::uint8_t> certs(0x100, 0xCE);
-    std::vector<std::uint8_t> ticket(kTicketBytes, 0);
-    put32(ticket.data(), 0x10001);
-    put64(ticket.data() + 0x1DC, kTitle);
-    std::uint8_t iv[16] = {};
-    std::memcpy(iv, ticket.data() + 0x1DC, 8);
-    Aes128(kCommonKey).cbc_encrypt(iv, kTitleKey, ticket.data() + 0x1BF, 16);
-
-    std::vector<std::uint8_t> tmd(0x1E4 + 2 * 36, 0);
-    put32(tmd.data(), 0x10001);
-    put64(tmd.data() + 0x18C, kTitle);
-    put16(tmd.data() + 0x1DE, 2);
-    put16(tmd.data() + 0x1E0, 1);
-    for (std::size_t i = 0; i < 2; ++i) {
-        std::uint8_t* r = tmd.data() + 0x1E4 + i * 36;
-        put32(r, static_cast<std::uint32_t>(i));
-        put16(r + 4, i == 0 ? first_index : static_cast<std::uint16_t>(i));
-        put16(r + 6, 1);
-        put64(r + 8, b.plain[i].size());
-        const Sha1Digest h = sha1(b.plain[i].data(), b.plain[i].size());
-        std::memcpy(r + 16, h.data(), 20);
-    }
-
-    std::vector<std::uint8_t> data;
-    for (std::size_t i = 0; i < 2; ++i) {
-        std::vector<std::uint8_t> c = b.plain[i];
-        c.resize((c.size() + 15) & ~std::size_t(15), 0);
-        std::uint8_t civ[16] = {};
-        put16(civ, i == 0 ? first_index : static_cast<std::uint16_t>(i));
-        Aes128(kTitleKey).cbc_encrypt(civ, c.data(), c.data(), c.size());
-        data.insert(data.end(), c.begin(), c.end());
-        pad_to_64(data);
-    }
-
-    std::vector<std::uint8_t> header(0x20, 0);
-    put32(header.data(), 0x20);
-    header[4] = 'I';
-    header[5] = 's';
-    put32(header.data() + 0x08, static_cast<std::uint32_t>(certs.size()));
-    put32(header.data() + 0x10, static_cast<std::uint32_t>(ticket.size()));
-    put32(header.data() + 0x14, static_cast<std::uint32_t>(tmd.size()));
-    put32(header.data() + 0x18, static_cast<std::uint32_t>(data.size()));
-    for (const auto* part : {&header, &certs, &ticket, &tmd, &data}) {
-        b.file.insert(b.file.end(), part->begin(), part->end());
-        pad_to_64(b.file);
-    }
+    b.file = make_wad_file(kTitle, kCommonKey, kTitleKey, 0, std::vector<std::uint8_t>(0x100, 0xCE),
+                           {{0, first_index, b.plain[0]}, {1, 1, b.plain[1]}});
     return b;
 }
 
@@ -208,57 +151,45 @@ void test_content_map() {
     EXPECT_EQ(parse_content_map(bytes.data(), bytes.size() - 1).size(), std::size_t(1));
 }
 
-class MemoryWad final : public ByteSource {
-public:
-    explicit MemoryWad(std::vector<std::uint8_t> bytes) : bytes(std::move(bytes)) {}
-    std::uint64_t size() const override { return bytes.size(); }
-    bool read(std::uint64_t offset, std::uint8_t* out, std::size_t length) const override {
-        if (offset > bytes.size() || length > bytes.size() - offset) return false;
-        std::memcpy(out, bytes.data() + offset, length);
-        return true;
-    }
-    std::vector<std::uint8_t> bytes;
-};
-
 void test_metadata_and_banner() {
-    MemoryWad source(build_wad().file);
+    auto bytes = build_wad().file;
     WadMetadata metadata;
     std::string error;
-    EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+    EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
     EXPECT_EQ(metadata.tmd.title_id, kTitle);
     std::vector<std::uint8_t> banner;
-    EXPECT_TRUE(read_wad_banner(source, metadata, kCommonKey, banner, error));
+    EXPECT_TRUE(read_wad_banner(MemorySource(bytes), metadata, kCommonKey, banner, error));
     EXPECT_TRUE(banner == build_wad().plain[0]);
     const Sha1Digest original_stamp = metadata.fingerprint;
     const std::size_t ticket = static_cast<std::size_t>(metadata.layout.ticket_offset);
     const std::size_t tmd = static_cast<std::size_t>(metadata.layout.tmd_offset);
-    source.bytes[ticket + 0x1DC] ^= 1;
-    EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
-    source.bytes = build_wad().file;
-    source.bytes[tmd] = 0xFF;
-    EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
-    source.bytes = build_wad().file;
-    put16(source.bytes.data() + tmd + 0x1E0, 7);
-    EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
-    source.bytes = build_wad().file;
-    put16(source.bytes.data() + tmd + 0x1E4 + 36 + 4, 0);
-    EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
-    source.bytes = build_wad().file;
-    put32(source.bytes.data() + tmd + 0x1E4 + 36, 0);
-    EXPECT_TRUE(!read_wad_metadata(source, metadata, error));
-    source.bytes = build_wad().file;
-    source.bytes[tmd + 0x1DC] = 1;  // a title-version change invalidates the cache
-    EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+    bytes[ticket + 0x1DC] ^= 1;
+    EXPECT_TRUE(!read_wad_metadata(MemorySource(bytes), metadata, error));
+    bytes = build_wad().file;
+    bytes[tmd] = 0xFF;
+    EXPECT_TRUE(!read_wad_metadata(MemorySource(bytes), metadata, error));
+    bytes = build_wad().file;
+    put16(bytes.data() + tmd + 0x1E0, 7);
+    EXPECT_TRUE(!read_wad_metadata(MemorySource(bytes), metadata, error));
+    bytes = build_wad().file;
+    put16(bytes.data() + tmd + 0x1E4 + 36 + 4, 0);
+    EXPECT_TRUE(!read_wad_metadata(MemorySource(bytes), metadata, error));
+    bytes = build_wad().file;
+    put32(bytes.data() + tmd + 0x1E4 + 36, 0);
+    EXPECT_TRUE(!read_wad_metadata(MemorySource(bytes), metadata, error));
+    bytes = build_wad().file;
+    bytes[tmd + 0x1DC] = 1;  // a title-version change invalidates the cache
+    EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
     EXPECT_TRUE(metadata.fingerprint != original_stamp);
-    source.bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
-    EXPECT_TRUE(!read_wad_banner(source, metadata, kCommonKey, banner, error));
+    bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
+    EXPECT_TRUE(!read_wad_banner(MemorySource(bytes), metadata, kCommonKey, banner, error));
 }
 
 void test_title_key_sources() {
-    MemoryWad source(build_wad().file);
+    auto bytes = build_wad().file;
     WadMetadata metadata;
     std::string error;
-    EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+    EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
 
     // -1 is unavailable (and may still dirty its output), 0 is a wrong
     // nonzero key, 1 is the invented title key used to encrypt this WAD.
@@ -283,7 +214,7 @@ void test_title_key_sources() {
         std::vector<std::uint8_t> banner = {0xCC};
         WadKeySource selected = WadKeySource::Otp;
         error = "an old error";
-        const bool found = select_wad_title_key(source, metadata,
+        const bool found = select_wad_title_key(MemorySource(bytes), metadata,
             [&](WadKeySource candidate, std::uint8_t* out) {
                 for (unsigned i = 0; i < 16; ++i) EXPECT_EQ(out[i], 0);
                 calls.push_back(candidate);
@@ -309,12 +240,12 @@ void test_title_key_sources() {
     }
 
     // Correct keys cannot turn damaged content into an accepted banner.
-    source.bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
+    bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
     unsigned calls = 0;
     std::uint8_t key[16] = {};
     std::vector<std::uint8_t> banner;
     WadKeySource selected = WadKeySource::Otp;
-    EXPECT_TRUE(!select_wad_title_key(source, metadata,
+    EXPECT_TRUE(!select_wad_title_key(MemorySource(bytes), metadata,
         [&](WadKeySource, std::uint8_t* out) {
             ++calls;
             std::memcpy(out, kTitleKey, 16);
@@ -328,10 +259,10 @@ void test_title_key_sources() {
 // Installing proves the key on a content, so a channel WAD without a
 // banner (no content at index 0) still finds its key, in the same order.
 void test_install_key_without_banner() {
-    MemoryWad source(build_wad(2).file);
+    auto bytes = build_wad(2).file;
     WadMetadata metadata;
     std::string error;
-    EXPECT_TRUE(read_wad_metadata(source, metadata, error));
+    EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
     const auto keys = [](int wrong_until) {
         return [wrong_until](WadKeySource candidate, std::uint8_t* out) {
             std::memset(out, 0x55, 16);
@@ -343,19 +274,19 @@ void test_install_key_without_banner() {
     std::vector<std::uint8_t> banner;
     WadKeySource selected = WadKeySource::Otp;
     // The banner route has nothing to check against.
-    EXPECT_TRUE(!select_wad_title_key(source, metadata, keys(0), key, selected, banner, error));
+    EXPECT_TRUE(!select_wad_title_key(MemorySource(bytes), metadata, keys(0), key, selected, banner, error));
     // The install route: OTP gives a wrong key, IOS the right one.
-    EXPECT_TRUE(select_wad_install_key(source, metadata, keys(1), key, selected, error));
+    EXPECT_TRUE(select_wad_install_key(MemorySource(bytes), metadata, keys(1), key, selected, error));
     EXPECT_EQ(static_cast<int>(selected), 1);
     EXPECT_TRUE(std::memcmp(key, kTitleKey, 16) == 0);
     clear_wad_key(key, sizeof key);
     // Every source wrong: refused, the key cleared.
-    EXPECT_TRUE(!select_wad_install_key(source, metadata, keys(3), key, selected, error));
+    EXPECT_TRUE(!select_wad_install_key(MemorySource(bytes), metadata, keys(3), key, selected, error));
     for (std::uint8_t byte : key) EXPECT_EQ(byte, 0);
     EXPECT_TRUE(!error.empty());
     // A damaged content is refused even with the right key.
-    source.bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
-    EXPECT_TRUE(!verify_wad_title_key(source, metadata, kTitleKey, error));
+    bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
+    EXPECT_TRUE(!verify_wad_title_key(MemorySource(bytes), metadata, kTitleKey, error));
 }
 
 void test_cache_and_preparation() {

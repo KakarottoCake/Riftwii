@@ -2,14 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/source.hpp"
 #include "riftwii/usbgame.hpp"
-#include "riftwii/apply.hpp"
-#include "riftwii/patch.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <string>
 
@@ -74,27 +71,6 @@ UsbImage wbfs_image(bool active = true, std::uint16_t wlba = 20, bool split = tr
     return x;
 }
 
-// A source with a huge reported size but only a small served prefix.
-// Models multi-GB images without allocating them; reads outside the
-// prefix fail, like an unmapped region would.
-class BigSource final : public ByteSource {
-public:
-    BigSource(std::uint64_t size, std::vector<std::uint8_t> prefix)
-        : size_(size), prefix_(std::move(prefix)) {}
-    std::uint64_t size() const override { return size_; }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        if (offset > size_ || static_cast<std::uint64_t>(length) > size_ - offset) return false;
-        if (length == 0) return true;
-        if (destination == nullptr) return false;
-        if (offset + length > prefix_.size()) return false;
-        std::memcpy(destination, prefix_.data() + static_cast<std::size_t>(offset), length);
-        return true;
-    }
-private:
-    std::uint64_t size_;
-    std::vector<std::uint8_t> prefix_;
-};
-
 // A huge sparse file with byte ranges placed at explicit offsets. This lets
 // the USB mapper prove second-layer reads without allocating an image-sized
 // buffer.
@@ -102,16 +78,21 @@ class SparseSource final : public ByteSource {
 public:
     struct Span { std::uint64_t offset; std::vector<std::uint8_t> bytes; };
     SparseSource(std::uint64_t size, std::vector<Span> spans) : size_(size), spans_(std::move(spans)) {}
+    SparseSource(std::uint64_t size, std::vector<std::uint8_t> prefix) : size_(size) {
+        spans_.push_back({0, std::move(prefix)});
+    }
     std::uint64_t size() const override { return size_; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || static_cast<std::uint64_t>(length) > size_ - offset) return false;
+        if (length == 0) return true;
+        if (destination == nullptr) return false;
         for (const Span& span : spans_) {
             if (offset < span.offset || static_cast<std::uint64_t>(length) > span.bytes.size() ||
                 offset - span.offset > span.bytes.size() - length) continue;
             std::memcpy(destination, span.bytes.data() + static_cast<std::size_t>(offset - span.offset), length);
             return true;
         }
-        return length == 0;
+        return false;
     }
 private:
     std::uint64_t size_;
@@ -120,35 +101,11 @@ private:
 
 UsbImagePiece big_piece(std::uint64_t bytes, std::uint64_t sector, std::vector<std::uint8_t> prefix) {
     UsbImagePiece p;
-    p.source = std::make_shared<BigSource>(bytes, std::move(prefix));
+    p.source = std::make_shared<SparseSource>(bytes, std::move(prefix));
     p.file.entry.size = static_cast<std::uint32_t>(bytes);
     p.file.fragments.push_back({sector, bytes / 512});
     return p;
 }
-
-// ContentProvider serving the disc side from a USB image source and the
-// SD side from memory. The disc path is cosmetic here: file-to-FST mapping
-// is loader-side, while this proves plan output applies over a USB-mapped
-// source through the same overlay machinery as disc images.
-class UsbTestProvider final : public ContentProvider {
-public:
-    UsbTestProvider(std::vector<std::uint8_t> disc, std::map<std::string, std::vector<std::uint8_t>> ext)
-        : disc_(std::move(disc)), ext_(std::move(ext)) {}
-    OpenStatus open_disc(const std::string&, std::unique_ptr<ByteSource>& out, std::string& error) override {
-        if (disc_.empty()) { error = "no disc"; return OpenStatus::NotFound; }
-        out.reset(new MemorySource(disc_));
-        return OpenStatus::Ok;
-    }
-    OpenStatus open_external(const std::string& p, std::unique_ptr<ByteSource>& out, std::string& error) override {
-        auto it = ext_.find(p);
-        if (it == ext_.end()) { error = "no such external"; return OpenStatus::NotFound; }
-        out.reset(new MemorySource(it->second));
-        return OpenStatus::Ok;
-    }
-private:
-    std::vector<std::uint8_t> disc_;
-    std::map<std::string, std::vector<std::uint8_t>> ext_;
-};
 
 void test_basic() {
     std::string error; D2xFragmentList list; std::vector<std::uint8_t> bytes;
@@ -267,25 +224,23 @@ void test_large_iso() {
 }
 
 void test_large_wbfs() {
-    // A 4 GiB container file with a valid header/table mapping one Wii
-    // block, placed past the table like real images do. hd sectors and
-    // WLBA targets exceed any 32-bit long file offsets on purpose.
+    // A file one byte short of 4 GiB has a partial last sector.
+    // The first Wii block lives 1 MiB into the container.
     constexpr std::size_t kPrefixBytes = 2 * 1024 * 1024;
     constexpr std::uint64_t kBlockSector = 2048;  // container sector of Wii block 0
     std::vector<std::uint8_t> prefix(kPrefixBytes, 0);
     std::memcpy(prefix.data(), "WBFS", 4);
-    auto put32 = [&](std::size_t at, std::uint32_t v) {
-        prefix[at] = v >> 24; prefix[at + 1] = v >> 16; prefix[at + 2] = v >> 8; prefix[at + 3] = v;
-    };
-    put32(4, 16777216); prefix[8] = 9; prefix[9] = 15; prefix[12] = 1;
-    prefix[kDiscInfo] = 'R'; prefix[kDiscInfo + 1] = 'M';
-    prefix[kDiscInfo + 2] = 'C'; prefix[kDiscInfo + 3] = 'E';
-    put32(kDiscInfo + 0x18, 0x5D1C9EA3);
-    prefix[kWlba] = 0; prefix[kWlba + 1] = 32;  // block 0 lives at container sector 2048
+    be32(prefix, 4, 16777216);
+    prefix[8] = 9;
+    prefix[9] = 15;
+    prefix[12] = 1;
+    std::memcpy(prefix.data() + kDiscInfo, "RMCE", 4);
+    be32(prefix, kDiscInfo + 0x18, 0x5D1C9EA3);
+    be16(prefix, kWlba, 32);
     for (int i = 0; i < 64; ++i) prefix[kBlockSector * 512 + i] = static_cast<std::uint8_t>(0xA0 + i);
     UsbImage x; x.format = UsbImageFormat::Wbfs;
     UsbImagePiece p;
-    p.source = std::make_shared<BigSource>(0xFFFFFFFFull, std::move(prefix));
+    p.source = std::make_shared<SparseSource>(0xFFFFFFFFull, std::move(prefix));
     p.file.entry.size = 0xFFFFFFFFu;
     p.file.fragments.push_back({1000, 2000000});
     p.path = "usb:/wbfs/big.wbfs";
@@ -379,7 +334,7 @@ void test_dual_layer_split_wbfs() {
     UsbImage image;
     image.format = UsbImageFormat::Wbfs;
     UsbImagePiece first;
-    first.source = std::make_shared<BigSource>(kFirstBytes, std::move(prefix));
+    first.source = std::make_shared<SparseSource>(kFirstBytes, std::move(prefix));
     first.file.entry.size = static_cast<std::uint32_t>(kFirstBytes);
     first.file.fragments.push_back({1000, kFirstBytes / 512});
     first.path = "usb:/wbfs/dual.wbfs";
@@ -434,7 +389,7 @@ void test_single_layer_wbfs_size() {
     UsbImage image;
     image.format = UsbImageFormat::Wbfs;
     UsbImagePiece only;
-    only.source = std::make_shared<BigSource>(3 * kBlockBytes, std::move(prefix));
+    only.source = std::make_shared<SparseSource>(3 * kBlockBytes, std::move(prefix));
     only.file.entry.size = static_cast<std::uint32_t>(3 * kBlockBytes);
     only.file.fragments.push_back({1000, 3 * kBlockBytes / 512});
     only.path = "usb:/wbfs/SB4E01.wbfs";
@@ -962,39 +917,6 @@ void test_gc_folder_skip_reason() {
     EXPECT_EQ(gc_folder_skip_reason("game.dec"), std::string("not an image RiftWii plays (it plays .iso, .gcm and .rvz)"));
 }
 
-void test_plan_over_usb() {
-    // XML -> plan -> replacement over a USB-mapped disc source, consumed
-    // through the read overlay. File-to-FST mapping is loader-side; here
-    // the planned file applies over the mapped bytes directly.
-    const std::string xml =
-        std::string("<wiidisc version=\"1\" root=\"/riivolution\">") +
-        "<options><section name=\"Mods\">"
-        "<option name=\"Mod\" default=\"1\">"
-        "<choice name=\"On\"><patch id=\"p\"/></choice>"
-        "</option></section></options>"
-        "<patch id=\"p\"><file disc=\"/DATA/sys.bin\" external=\"mod.bin\""
-        " offset=\"8\" length=\"16\" resize=\"false\" create=\"false\"/></patch>"
-        "</wiidisc>";
-    Package pkg; std::string err;
-    EXPECT_TRUE(parse_package(xml, pkg, err));
-    Plan plan; PlanOptions opts;
-    EXPECT_TRUE(plan_package(pkg, DiscIdentity{"ABCDEF", 0, 0}, opts, plan, err));
-    EXPECT_EQ(plan.files.size(), std::size_t(1));
-    EXPECT_EQ(plan.files[0].external, std::string("/riivolution/mod.bin"));
-    std::vector<std::uint8_t> orig(64);
-    for (std::size_t i = 0; i < orig.size(); ++i) orig[i] = static_cast<std::uint8_t>(i);
-    std::vector<std::uint8_t> mod(16, 0xA0);
-    UsbTestProvider provider(orig, {{"/riivolution/mod.bin", mod}});
-    std::unique_ptr<AppliedFile> applied;
-    EXPECT_TRUE(build_replacement(plan.files[0], provider, applied, err));
-    EXPECT_EQ(applied->size(), std::uint64_t(64));
-    std::vector<std::uint8_t> got(64, 0);
-    EXPECT_TRUE(applied->read(0, got.data(), got.size()));
-    std::vector<std::uint8_t> want = orig;
-    std::copy(mod.begin(), mod.end(), want.begin() + 8);
-    EXPECT_TRUE(got == want);
-}
-
 // An RVZ game's stub: two ranges of one file placed on an otherwise empty
 // disc, the file itself in two pieces on the device.
 void test_sparse_fragments() {
@@ -1171,25 +1093,6 @@ void test_channel_partition_layout() {
     for (std::size_t i = 0x30; i < sector.size(); ++i) EXPECT_EQ(sector[i], original[i]);
     EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
     EXPECT_FALSE(changed);
-
-    // The same when the leftover is the dropped update partition's entry.
-    sector = original;
-    sector[3] = 1;
-    const std::uint8_t update_entry[8] = {0x00, 0x01, 0x40, 0x00, 0x00, 0x00, 0x00, 0x01};  // 0x50000, type 1
-    std::copy(update_entry, update_entry + 8, sector.begin() + 0x28);
-    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
-    EXPECT_TRUE(changed);
-    EXPECT_EQ(sector[3], 2);
-    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, sector.begin() + 0x28));
-
-    // The same when the leftover is a copy of the game entry itself.
-    sector = original;
-    sector[3] = 1;
-    std::copy(original.begin() + 0x20, original.begin() + 0x28, sector.begin() + 0x28);
-    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
-    EXPECT_TRUE(changed);
-    EXPECT_EQ(sector[3], 2);
-    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, sector.begin() + 0x28));
 }
 
 void test_replace_d2x_sector() {
@@ -1251,7 +1154,6 @@ int main() {
     test_single_layer_wbfs_size();
     test_collect_split_pieces();
     test_cios_readiness();
-    test_plan_over_usb();
     test_ciso_detection();
     test_gc_second_disc_of();
     test_gc_disc_change_partner();

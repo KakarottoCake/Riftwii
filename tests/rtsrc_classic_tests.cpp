@@ -381,8 +381,6 @@ void TestGoneAndStale() {
     EXPECT_EQ(c.present, 8u);
 }
 
-// (Its data format moved to slot ownership: tests/rtslot_wpad_tests.cpp.)
-
 }  // namespace
 
 void TestNoCombo() {

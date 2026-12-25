@@ -17,12 +17,11 @@ mod_list = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod_list)
 
 
-def make_zip(names, comment=b""):
+def make_zip(names):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for name in names:
             z.writestr(name, b"x" * 10)
-        z.comment = comment
     return out.getvalue()
 
 
@@ -86,7 +85,6 @@ class TextTests(unittest.TestCase):
 
     def test_cut_keeps_utf8_whole(self):
         text = mod_list.cut("★" * 40, 20)
-        text.encode("utf-8")  # no broken character
         self.assertLessEqual(len(text.encode()), 20)
 
     def test_game_ids(self):

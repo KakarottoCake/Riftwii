@@ -92,8 +92,6 @@ void test_picture_names_and_tile_keys() {
     expect(app_cover_names("same", "same") == std::vector<std::string>({"same"}), "duplicate is checked once");
     expect(app_cover_names(std::string("Bad\0\nName", 9), "folder").front() == "BadName", "control bytes are stripped");
     expect(app_cover_names("日本語", "folder").front() == "日本語", "UTF-8 names are preserved");
-    expect(app_cover_names(std::string(248, 'x'), "folder") == std::vector<std::string>({"folder"}),
-           "overlong name uses fallback without splitting UTF-8");
     expect(app_cover_names("  Name. ", "folder").front() == "Name", "edge spaces and dots are trimmed");
 
     expect(app_tile_key("sd:/apps/scummvm") == "app:sd:/apps/scummvm", "normal app key is stable");

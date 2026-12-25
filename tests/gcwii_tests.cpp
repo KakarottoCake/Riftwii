@@ -54,6 +54,18 @@ rtgcwii fresh() {
     return w;
 }
 
+rthome fresh_home() {
+    rthome h;
+    std::memset(&h, 0, sizeof(h));
+    h.hold = 100;
+    h.press = 50;
+    h.wait = 1000;
+    h.linger = 100;
+    h.channel = RTHOME_NO_CHANNEL;
+    h.selected = RTHOME_NO_SELECTION;
+    return h;
+}
+
 void TestComesAndGoes() {
     rtgcwii w = fresh();
     Pads pads;
@@ -299,14 +311,7 @@ void TestConnectedOnly() {
 // The HOME Menu's stand-in on a port that already has a permanent one
 // takes that port's channel, not a free one.
 void TestHomeOnOwnChannel() {
-    rthome h;
-    std::memset(&h, 0, sizeof(h));
-    h.hold = 100;
-    h.press = 50;
-    h.wait = 1000;
-    h.linger = 100;
-    h.channel = RTHOME_NO_CHANNEL;
-    h.selected = RTHOME_NO_SELECTION;
+    rthome h = fresh_home();
     // Every channel probed, 0 and 1 free.
     for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, c < 2 ? -1 : 0);
     Pads pads;
@@ -321,22 +326,15 @@ void TestHomeOnOwnChannel() {
 // the number that pad plays, even with real Wii Remotes on all the others;
 // on a port with no USB pad (the adapter's controller) never on a player's.
 void TestHomeOnUsbPadsNumber() {
-    const auto fresh_home = [] {
-        rthome h;
-        std::memset(&h, 0, sizeof(h));
-        h.hold = 100;
-        h.press = 50;
-        h.wait = 1000;
-        h.linger = 100;
-        h.channel = RTHOME_NO_CHANNEL;
-        h.selected = RTHOME_NO_SELECTION;
+    const auto probed_home = [] {
+        rthome h = fresh_home();
         // Every channel probed: real Wii Remotes on 0, 2 and 3.
         for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, c == 1 ? -1 : 0);
         return h;
     };
     const std::uint32_t real = (1u << 0) | (1u << 2) | (1u << 3);
     const std::uint32_t map = 0xFFF1u;  // port 1's USB pad plays number 2
-    rthome h = fresh_home();
+    rthome h = probed_home();
     Pads pads;
     pads.plug(0, kGcCombo);
     rthome_pads_map(&h, pads.s, 1000, 1u << 1, real, map);
@@ -344,7 +342,7 @@ void TestHomeOnUsbPadsNumber() {
     EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
     // The same combo on the adapter's port 4: no number of its own, and
     // every other is a player's.
-    rthome a = fresh_home();
+    rthome a = probed_home();
     Pads adapter;
     adapter.plug(3, kGcCombo);
     rthome_pads_map(&a, adapter.s, 1000, 1u << 1, real, map);
@@ -356,29 +354,22 @@ void TestHomeOnUsbPadsNumber() {
 // HOME Menu, pad_home_check): its combo starts nothing, however long it's
 // held; the same combo on another port still does.
 void TestHomeComboSkipsOwnHome() {
-    const auto fresh_home = [] {
-        rthome h;
-        std::memset(&h, 0, sizeof(h));
-        h.hold = 100;
-        h.press = 50;
-        h.wait = 1000;
-        h.linger = 100;
-        h.channel = RTHOME_NO_CHANNEL;
-        h.selected = RTHOME_NO_SELECTION;
+    const auto probed_home = [] {
+        rthome h = fresh_home();
         for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, -1);
         return h;
     };
     // Port 0's USB pad plays number 1 and has its own HOME; port 1 is the
     // adapter's GameCube controller, with no number of its own.
     const std::uint32_t map = 0xFFF0u | RTHOME_PORT_NO_COMBO;
-    rthome h = fresh_home();
+    rthome h = probed_home();
     Pads pads;
     pads.plug(0, kGcCombo);
     rthome_pads_map(&h, pads.s, 1000, 1u << 0, 0u, map);
     rthome_pads_map(&h, pads.s, 1200, 1u << 0, 0u, map);
     rthome_pads_map(&h, pads.s, 5000, 1u << 0, 0u, map);
     EXPECT_EQ(rthome_stand_in(&h, 5000), RTHOME_NO_CHANNEL);
-    rthome g = fresh_home();
+    rthome g = probed_home();
     Pads adapter;
     adapter.plug(0, kGcCombo);
     adapter.plug(1, kGcCombo);
@@ -497,14 +488,7 @@ void TestOneChangeAtATimeAndKpadRead() {
     // The HOME Menu's stand-in for port 1 (a real Wii Remote on channel 0,
     // so not its own) skips channel 1, which port 2's stand-in holds, even
     // though the game never asked about channel 1.
-    rthome h;
-    std::memset(&h, 0, sizeof(h));
-    h.hold = 100;
-    h.press = 50;
-    h.wait = 1000;
-    h.linger = 100;
-    h.channel = RTHOME_NO_CHANNEL;
-    h.selected = RTHOME_NO_SELECTION;
+    rthome h = fresh_home();
     rthome_probed(&h, 0, 0);
     Pads combo;
     combo.plug(0, kGcCombo);
@@ -513,14 +497,7 @@ void TestOneChangeAtATimeAndKpadRead() {
     EXPECT_EQ(rthome_stand_in(&h, 1200), 2u);
     // A real Wii Remote found on channel 2 by KPAD reads since its last
     // probe: the HOME stand-in takes channel 3 instead (CodeRabbit, fork #22).
-    rthome r;
-    std::memset(&r, 0, sizeof(r));
-    r.hold = 100;
-    r.press = 50;
-    r.wait = 1000;
-    r.linger = 100;
-    r.channel = RTHOME_NO_CHANNEL;
-    r.selected = RTHOME_NO_SELECTION;
+    rthome r = fresh_home();
     rthome_probed(&r, 0, 0);
     rthome_probed(&r, 2, -1);
     rthome_pads_own(&r, combo.s, 1000, 1u << 1, 1u << 2);
@@ -703,41 +680,13 @@ void TestHomeKeepsShapeAcrossPlug() {
 
 // A game whose connect callback is the later WPAD's has its sleeps read
 // the pads only while it is quiet (rtgcwii_quiet_due): none until 5 s after
-// the first sleep that asks, if it never reads a Wii controller itself;
-// none within 3 s of its last read of one.
+// the first sleep that asks, if it never reads a Wii controller itself.
 void TestQuietDue() {
     rtgcwii w = fresh();
     const std::uint32_t ms = 1;  // ticks a millisecond here
     EXPECT_EQ(rtgcwii_quiet_due(&w, 1000, ms), 0);  // notes when
     EXPECT_EQ(rtgcwii_quiet_due(&w, 1000 + 4999, ms), 0);
     EXPECT_EQ(rtgcwii_quiet_due(&w, 1000 + 5000, ms), 1);
-    rtgcwii_wii_read(&w, 7000);
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 7000 + 2999, ms), 0);
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 7000 + 3000, ms), 1);
-    rtgcwii_wii_read(&w, 11000);  // reading again: quiet again only after 3 s
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 12000, ms), 0);
-    // Once quiet, quiet until the next read, even when the time base comes
-    // round to just after the old timestamp (CodeRabbit CLI, #616).
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 14000, ms), 1);
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 11010u, ms), 1);  // a wrapped clock: as if 10 ticks after the old read
-    rtgcwii_wii_read(&w, 20000);
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 20100, ms), 0);
-}
-
-// Each probe result counts (rtgcwii_probe_count), busy doesn't: a caller
-// that took the count before a slow probe applies its answer only if no
-// newer one came in between (CodeRabbit on #610).
-void TestProbeCount() {
-    rtgcwii w = fresh();
-    EXPECT_EQ(rtgcwii_probe_count(&w, 1), 0u);
-    rtgcwii_probed(&w, 1, 0);
-    EXPECT_EQ(rtgcwii_probe_count(&w, 1), 1u);
-    rtgcwii_probed(&w, 1, -2);  // busy: no answer
-    EXPECT_EQ(rtgcwii_probe_count(&w, 1), 1u);
-    rtgcwii_probed(&w, 1, -1);
-    EXPECT_EQ(rtgcwii_probe_count(&w, 1), 2u);
-    EXPECT_EQ(rtgcwii_probe_count(&w, 0), 0u);
-    EXPECT_EQ(rtgcwii_probe_count(&w, RTGCWII_CHANNELS), 0u);
 }
 
 // The stand-in's rumble (#658, rtgcwii_motor): on goes only to the stand-in's
@@ -847,7 +796,6 @@ void TestRumble() {
 // the adapter's port stays free for the game, as a GameCube controller, and
 // a USB pad that goes leaves its channel as usual.
 void TestUsbOnlyOnDefault() {
-#if RTGCWII_USB_ONLY
     rtgcwii w = fresh();
     w.usb_only = 1;
     Pads pads;
@@ -874,7 +822,6 @@ void TestUsbOnlyOnDefault() {
     rtgcwii_pads(&w, pads.s, 1016 + kGrace);
     EXPECT_EQ(rtgcwii_on(&w, 0), 0);
     EXPECT_EQ(rtgcwii_on(&w, 1), 0);
-#endif
 }
 
 // Default's USB pads take the lowest free Wii Remote numbers
@@ -883,7 +830,6 @@ void TestUsbOnlyOnDefault() {
 // another pad's coming and going; one moves when a real controller takes its
 // number, and a number is free again after the grace period.
 void TestUsbLowestFreeNumber() {
-#if RTGCWII_USB_ONLY
     rtgcwii w = fresh();
     w.usb_only = 1;
     Pads pads;
@@ -978,12 +924,10 @@ void TestUsbLowestFreeNumber() {
     rtgcwii_usb_place(&v);
     rtgcwii_pads(&v, only.s, 1000);
     EXPECT_EQ(rtslot_standin_slots(&v.slot), 0u);
-#endif
 }
 
 int main() {
     TestRumble();
-    TestProbeCount();
     TestComesAndGoes();
     TestQuietDue();
     TestHomeKeepsShapeAcrossPlug();

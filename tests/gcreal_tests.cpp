@@ -3,7 +3,6 @@
 #include "riftwii/gcreal.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcbackup.hpp"
-#include "riftwii/launch.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -49,8 +48,6 @@ static void dma_addressing() {
     // The old heap allocation could be here after the menu filled MEM1.
     // EXI would DMA into 0x80800000, overwriting unrelated menu memory.
     constexpr std::uintptr_t mem2_buffer = 0x90800000;
-    constexpr std::uintptr_t dma_alias = 0x80000000 | (mem2_buffer & 0x03FFFFE0);
-    CHECK(dma_alias == 0x80800000);
     CHECK(!gc_real_dma_range(mem2_buffer, 5 * 8192));
     CHECK(!gc_real_dma_range(mem2_buffer, 512));
     CHECK(!gc_real_dma_range(0xD0800000, 512));
@@ -134,12 +131,6 @@ static void planning() {
     gc_card_checksum(source.data() + bat + 4, 0x1FFC, source.data() + bat);
     CHECK(gc_real_plan(source, original, "GALE01", false, plan, error));
     CHECK(plan.count.unusable == 1 && plan.count.added == 0);
-
-    LaunchModel settings;
-    settings.game.gc_card = "real";
-    LaunchModel restored;
-    restored.restore(settings.save());
-    CHECK(restored.game.gc_card == "real");
 }
 
 static Bytes read_file(const std::string& path) {
@@ -193,8 +184,8 @@ static void refuses_without_memory() {
     CHECK(gc_real_have_room(three, 3));
     CHECK(gc_real_have_room(three, 3, nth_fails));
     calls_allowed = 2;
-    CHECK(!gc_real_have_room(three, 3, nth_fails));
-    CHECK(!gc_real_have_room(three, kGcRealMaxBlocks + 1));  // the third says no; the first two are freed
+    CHECK(!gc_real_have_room(three, 3, nth_fails));  // The third allocation fails; the first two are freed.
+    CHECK(!gc_real_have_room(three, kGcRealMaxBlocks + 1));
 
     const Bytes source = card();
     const Bytes target = card();

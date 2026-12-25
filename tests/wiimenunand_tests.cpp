@@ -93,17 +93,6 @@ bool ReadContentFromNand(const TmdContent& content, MenuContentBuffer& buffer, c
     return ok;
 }
 
-void TestPrivateContent() {
-    Reset();
-    files["/title/00000001/00000002/content/0000002a.app"] = Bytes(64, 0x11);
-    MenuContentBuffer buffer(nullptr, &std::free);
-    std::string why;
-    EXPECT(ReadContentFromNand(Content(0x2a, 1, 64, 0), buffer, "Menu font", why));
-    EXPECT(buffer.get()[63] == 0x11);
-    EXPECT(nand_users == 0);
-    EXPECT(open_fds == 0);
-}
-
 void TestSharedContent() {
     Reset();
     AddToContentMap("0000000b", 0x77);
@@ -122,15 +111,19 @@ void TestSharedContent() {
 }
 
 void TestRealContentSize() {
-    for (std::size_t length : {std::size_t(32), std::size_t(96), kMaxMenuContentSize}) {
+    for (std::size_t length : {std::size_t(32), std::size_t(64), std::size_t(96), kMaxMenuContentSize}) {
+        const int before = failures;
+        const bool font = length == 64;
+        const std::uint8_t fill = font ? 0x11 : 0x66;
         Reset();
-        files["/title/00000001/00000002/content/00000022.app"] = Bytes(length, 0x66);
+        files["/title/00000001/00000002/content/0000002a.app"] = Bytes(length, fill);
         MenuContentBuffer buffer(nullptr, &std::free);
         std::string why;
-        EXPECT(ReadContentFromNand(Content(0x22, 1, 64, 0), buffer, "Wii Menu sounds", why));
+        EXPECT(ReadContentFromNand(Content(0x2a, 1, 64, 0), buffer, font ? "Menu font" : "Wii Menu sounds", why));
         EXPECT(allocated_sizes == std::vector<std::size_t>{length});
-        EXPECT(buffer.get()[length - 1] == 0x66);
+        EXPECT(buffer.get()[length - 1] == fill);
         EXPECT(open_fds == 0 && nand_users == 0);
+        if (failures != before) std::cerr << "Private content length: " << length << '\n';
     }
 }
 
@@ -282,7 +275,6 @@ void riftwii::wii::logf(const char* format, ...) {
 }
 
 int main() {
-    TestPrivateContent();
     TestSharedContent();
     TestRealContentSize();
     TestSizeAndAllocationFailures();

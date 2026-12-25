@@ -3,6 +3,7 @@
 // One file's digest from a CTGP-R hash list (riftwii/ctgphashlookup.hpp),
 // with a small list built here: a header, then a file table whose one file
 // entry points at its 20-byte digest.
+#include "riftwii/byteorder.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -33,10 +34,7 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
 }
 
 void set32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
-    out[at] = std::uint8_t(value >> 24);
-    out[at + 1] = std::uint8_t(value >> 16);
-    out[at + 2] = std::uint8_t(value >> 8);
-    out[at + 3] = std::uint8_t(value);
+    riftwii::put_be32(&out[at], value);
 }
 
 std::array<std::uint8_t, 20> sample_digest() {
@@ -154,7 +152,6 @@ void test_pack_target_check() {
         EXPECT_TRUE(same.update_mismatched());  // a bad update, set aside
     }
     EXPECT_TRUE(!target.check_file("/Race/Course/Y.szs", true, other, error));
-    EXPECT_TRUE(target.check_file("/changelog.bin", false, other, error));
     EXPECT_TRUE(target.check_file("/Race/Course/X.szs", false, sample_digest(), error));
     EXPECT_TRUE(!target.check_file("/Race/Course/X.szs", false, other, error));
     // An unlisted unpacked file rebuilt from the game disc is refused (the

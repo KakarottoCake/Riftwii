@@ -6,6 +6,20 @@
 
 #define CHECK(condition) do { if (!(condition)) return std::printf("Failed at %d\n", __LINE__); } while (0)
 
+static std::string mapping_entry(const std::string& client, unsigned port, bool enabled,
+                                 const std::string& description, bool wrapped = true) {
+    std::string reply;
+    if (wrapped) reply = "<u:GetSpecificPortMappingEntryResponse>";
+    reply += "<NewInternalPort>" + std::to_string(port) + "</NewInternalPort>";
+    reply += "<NewInternalClient>" + client + "</NewInternalClient>";
+    reply += enabled ? "<NewEnabled>1</NewEnabled>" : "<NewEnabled>0</NewEnabled>";
+    if (!description.empty()) {
+        reply += "<NewPortMappingDescription>" + description + "</NewPortMappingDescription>";
+    }
+    if (wrapped) reply += "</u:GetSpecificPortMappingEntryResponse>";
+    return reply;
+}
+
 int main() {
     using namespace riftwii::gcrouter;
     constexpr auto gateway = 0xc0a80101u;
@@ -71,7 +85,7 @@ int main() {
     CHECK(public_ipv4(zero_address_reply, 12, parsed_ip) && parsed_ip == 0);
     CHECK(!public_ip(zero_address_reply, 12, ip));
 
-    // Item 1 & 7: 0.0.0.0 parsing, address classification, and first-two-octet masking.
+    // 0.0.0.0 parsing, address classification, and first-two-octet masking.
     CHECK(external_ip("<NewExternalIPAddress>0.0.0.0</NewExternalIPAddress>", parsed_ip) && parsed_ip == 0);
     CHECK(!external("<NewExternalIPAddress>0.0.0.0</NewExternalIPAddress>", ip));
     CHECK(classify_address(0u) == AddressClass::Zero);
@@ -106,7 +120,7 @@ int main() {
     CHECK(masked_address(ipv4(100, 64, 12, 34)) == "100.64.x.x");
     CHECK(masked_address(ipv4(192, 168, 1, 99)) == "192.168.x.x");
 
-    // Item 2: SOAP fault code parsing, lease-0 retry request, and 718/606/724/727 classification.
+    // SOAP fault code parsing, lease-0 retry request, and 718/606/724/727 classification.
     unsigned error_code = 999;
     CHECK(classify_add_reply(200, "<u:AddPortMappingResponse/>", error_code) == AddOutcome::Added &&
           error_code == 0);
@@ -130,18 +144,12 @@ int main() {
     CHECK(classify_add_reply(500, "Server error", error_code) == AddOutcome::Failed && error_code == 0);
     CHECK(classify_add_reply(200, "<s:Fault/>", error_code) == AddOutcome::Failed && error_code == 0);
 
-    // Item 2 & 3: GetSpecificPortMappingEntry lookup and close-deletion ownership.
+    // GetSpecificPortMappingEntry lookup and close-deletion ownership.
     const auto lookup_req = request(endpoint, Action::Lookup, gateway + 1, 53790);
     CHECK(lookup_req.find("#GetSpecificPortMappingEntry") != std::string::npos);
     CHECK(lookup_req.find("<NewExternalPort>53790</NewExternalPort>") != std::string::npos);
 
-    const std::string our_entry =
-        "<u:GetSpecificPortMappingEntryResponse>"
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>"
-        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-        "</u:GetSpecificPortMappingEntryResponse>";
+    const std::string our_entry = mapping_entry("192.168.1.2", 53790, true, "RiftWii");
     CHECK(ownership_after_lookup(200, our_entry, gateway + 1, 53790) == MappingOwnership::Reused);
     // The time left on a rule that is already there, when the router says.
     MappingEntry timed;
@@ -174,62 +182,30 @@ int main() {
     // Before removing a Created rule, only the same console, port, enabled
     // flag and RiftWii description still let close delete it.
     CHECK(mapping_still_ours(200, our_entry, gateway + 1, 53790));
-    const std::string replaced_entry =
-        "<u:GetSpecificPortMappingEntryResponse>"
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.50</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>"
-        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-        "</u:GetSpecificPortMappingEntryResponse>";
+    const std::string replaced_entry = mapping_entry("192.168.1.50", 53790, true, "RiftWii");
     CHECK(!mapping_still_ours(200, replaced_entry, gateway + 1, 53790));
-    const std::string other_description_entry =
-        "<u:GetSpecificPortMappingEntryResponse>"
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>"
-        "<NewPortMappingDescription>Other device</NewPortMappingDescription>"
-        "</u:GetSpecificPortMappingEntryResponse>";
+    const std::string other_description_entry = mapping_entry("192.168.1.2", 53790, true, "Other device");
     CHECK(!mapping_still_ours(200, other_description_entry, gateway + 1, 53790));
-    const std::string no_description_entry =
-        "<u:GetSpecificPortMappingEntryResponse>"
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>"
-        "</u:GetSpecificPortMappingEntryResponse>";
+    const std::string no_description_entry = mapping_entry("192.168.1.2", 53790, true, "");
     CHECK(!mapping_still_ours(200, no_description_entry, gateway + 1, 53790));
     CHECK(!mapping_still_ours(200, our_entry, gateway + 2, 53790));
     CHECK(!mapping_still_ours(200, our_entry, gateway + 1, 53791));
-    const std::string disabled_ours =
-        "<u:GetSpecificPortMappingEntryResponse>"
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>0</NewEnabled>"
-        "<NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-        "</u:GetSpecificPortMappingEntryResponse>";
+    const std::string disabled_ours = mapping_entry("192.168.1.2", 53790, false, "RiftWii");
     CHECK(!mapping_still_ours(200, disabled_ours, gateway + 1, 53790));
     CHECK(!mapping_still_ours(500, "<errorCode>714</errorCode>", gateway + 1, 53790));
     CHECK(!mapping_still_ours(500, our_entry, gateway + 1, 53790));
 
-    const std::string other_host_entry =
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.50</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>";
+    const std::string other_host_entry = mapping_entry("192.168.1.50", 53790, true, "", false);
     CHECK(ownership_after_lookup(200, other_host_entry, gateway + 1, 53790) == MappingOwnership::None);
 
-    const std::string other_port_entry =
-        "<NewInternalPort>53791</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>1</NewEnabled>";
+    const std::string other_port_entry = mapping_entry("192.168.1.2", 53791, true, "", false);
     CHECK(ownership_after_lookup(200, other_port_entry, gateway + 1, 53790) == MappingOwnership::None);
 
-    const std::string disabled_entry =
-        "<NewInternalPort>53790</NewInternalPort>"
-        "<NewInternalClient>192.168.1.2</NewInternalClient>"
-        "<NewEnabled>0</NewEnabled>";
+    const std::string disabled_entry = mapping_entry("192.168.1.2", 53790, false, "", false);
     CHECK(ownership_after_lookup(200, disabled_entry, gateway + 1, 53790) == MappingOwnership::None);
     CHECK(ownership_after_lookup(500, "<errorCode>714</errorCode>", gateway + 1, 53790) == MappingOwnership::None);
 
-    // Item 5: loose SSDP parsing (HTTP/1.0, any header case, LF-only lines) and gateway selection.
+    // loose SSDP parsing (HTTP/1.0, any header case, LF-only lines) and gateway selection.
     Endpoint ssdp_ep;
     CHECK(location("HTTP/1.0 200 OK\nLoCaTiOn:http://192.168.1.1:49000/igd.xml\n\n", gateway, ssdp_ep));
     CHECK(ssdp_ep.port == 49000 && ssdp_ep.path == "/igd.xml");

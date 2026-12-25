@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The report link's QR code: every version and mask against segno's
+// The report link's QR code: every version and mask against python-qrcode's
 // symbols (tests/qrcode_ref.inc), and the automatic choice.
 #include "riftwii/qrcode.hpp"
 
-#include <cstdio>
 #include <iostream>
 #include <string>
 
@@ -24,7 +23,7 @@ static std::string rows_of(const QrCode& q) {
     return s;
 }
 
-int main(int argc, char** argv) {
+int main() {
     for (const QrRef& ref : kQrRefs) {
         QrCode q;
         EXPECT_TRUE(make_qr(ref.text, q, ref.mask));
@@ -32,7 +31,7 @@ int main(int argc, char** argv) {
         EXPECT_EQ(q.mask, ref.mask);
         if (rows_of(q) != ref.rows) {
             std::cerr << "FAILED: \"" << ref.text << "\" version " << ref.version << " mask " << ref.mask
-                      << " differs from segno" << std::endl;
+                      << " differs from python-qrcode" << std::endl;
             g_failures++;
         }
     }
@@ -51,29 +50,6 @@ int main(int argc, char** argv) {
     EXPECT_EQ(big.version, 4);
     EXPECT_TRUE(!make_qr(std::string(79, 'a'), big));
 
-    // With a directory given, each version's automatic symbol as a PBM,
-    // for a decoder to read back (a check outside the suite).
-    if (argc > 2) {
-        for (const QrRef& ref : kQrRefs) {
-            if (ref.mask != 0) continue;
-            QrCode q;
-            make_qr(ref.text, q);
-            const std::string path = std::string(argv[2]) + "/qr_v" + std::to_string(q.version) + ".pbm";
-            if (FILE* f = std::fopen(path.c_str(), "w")) {
-                const int border = 4, scale = 8, n = (q.size + 2 * border) * scale;
-                std::fprintf(f, "P1\n%d %d\n", n, n);
-                for (int y = 0; y < n; ++y) {
-                    for (int x = 0; x < n; ++x) {
-                        const int mx = x / scale - border, my = y / scale - border;
-                        const bool on = mx >= 0 && my >= 0 && mx < q.size && my < q.size && q.at(mx, my);
-                        std::fputs(on ? "1 " : "0 ", f);
-                    }
-                    std::fputs("\n", f);
-                }
-                std::fclose(f);
-            }
-        }
-    }
     if (g_failures == 0) {
         std::cout << "ALL QR TESTS PASSED" << std::endl;
         return 0;

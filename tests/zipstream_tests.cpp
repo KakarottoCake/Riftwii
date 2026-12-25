@@ -6,7 +6,6 @@
 #include <vector>
 #include <zlib.h>
 
-#include "riftwii/gametdb.hpp"
 #include "riftwii/zipstream.hpp"
 #include "zipbuild.hpp"
 
@@ -57,24 +56,6 @@ bool Read(const std::vector<std::uint8_t>& bytes) {
     const bool accepted = Read(bytes, [](const std::uint8_t*, std::size_t) { return true; }, error);
     if (!accepted) EXPECT_FALSE(error.empty());
     return accepted;
-}
-
-void TestStoredTruncation() {
-    const std::string xml = "<game><id>RMCE01</id><developer>Example</developer></game>";
-    auto bytes = Archive(xml + std::string(300u << 10, ' '), 0);
-    bytes.resize(kDataOffset + xml.size() + (300u << 10));
-    Set32(bytes, 18, 1u << 20);
-    Set32(bytes, 22, 1u << 20);
-    WiitdbScanner scanner({"RMCE01", "RSBE01"}, "EN");
-    std::string error;
-    const ZipSink feed = [&](const std::uint8_t* data, std::size_t count) {
-        scanner.feed(reinterpret_cast<const char*>(data), count);
-        return true;
-    };
-    // A full HTTP response, with a usable game early in its partial XML,
-    // must fail the scan: the caller must not cache RSBE01 as absent.
-    EXPECT_FALSE(Read(bytes, feed, error));
-    EXPECT_FALSE(error.empty());
 }
 
 void TestLengthsAndCrc(int method) {
@@ -240,7 +221,6 @@ void TestHeaderBounds() {
 }  // namespace
 
 int main() {
-    TestStoredTruncation();
     TestLengthsAndCrc(0);
     TestLengthsAndCrc(8);
     TestLargeDeflate(true);

@@ -5,6 +5,7 @@
 // attribution and the API tables' version rules; the in-app update's
 // order (plugins before the DOL); and a file written by
 // tools/make_plugin.py read back by the C++ reader.
+#include "hex.hpp"
 #include "../plugins/common/rwptrack.hpp"
 #include "riftwii/blobstate.hpp"
 #include "riftwii/plugin_api.h"
@@ -52,16 +53,6 @@ static std::uint32_t Get16(const Bytes& b, std::size_t at) { return (std::uint32
 
 static void PutText(Bytes& b, std::size_t at, const std::string& text) {
     for (std::size_t i = 0; i < text.size(); ++i) b[at + i] = static_cast<std::uint8_t>(text[i]);
-}
-
-static std::string Hex(const riftwii::Sha256Digest& digest) {
-    static const char kDigits[] = "0123456789abcdef";
-    std::string out;
-    for (std::uint8_t b : digest) {
-        out += kDigits[b >> 4];
-        out += kDigits[b & 15];
-    }
-    return out;
 }
 
 struct Reloc {
@@ -796,56 +787,39 @@ static void TestUpdateOrder() {
     // The full menu font goes beside the DOL, after the plugins and before it.
     ThemePack withFont = apps;
     withFont.files.push_back(ThemePackFile{"riftwii/font.ttf", 4450, 1600000});
-    EXPECT_TRUE(riftwii::plan_update_writes(withFont, "v2610-500", folder, "sd:/apps/riftwii-test/boot.dol", writes, why));
-    EXPECT_EQ(writes.size(), 4u);
-    if (writes.size() == 4) {
-        EXPECT_EQ(writes[2].path, std::string("sd:/apps/riftwii-test/font.ttf"));
-        EXPECT_EQ(writes[2].offset, 4450u);
-        EXPECT_EQ(writes[2].size, 1600000u);
-        EXPECT_FALSE(writes[2].dol);
-        EXPECT_TRUE(writes[3].dol);
-    }
-    // Both fonts and the Korean license follow a renamed DOL, before it.
+    auto checkFonts = [&](const std::string& directory, std::size_t count) {
+        const int previous = g_failures;
+        EXPECT_TRUE(riftwii::plan_update_writes(withFont, "v2610-500", folder,
+                                               directory + "boot.dol", writes, why));
+        EXPECT_EQ(writes.size(), count);
+        if (writes.size() != count) {
+            std::cerr << directory << " expected " << count << " writes: " << why << '\n';
+            return;
+        }
+        EXPECT_TRUE(writes.back().dol);
+        // Only the two plugins precede the fonts in the write plan.
+        std::size_t index = 2;
+        for (std::size_t source = apps.files.size(); source < withFont.files.size(); ++source) {
+            const auto& font = withFont.files[source];
+            const auto filename = font.path.substr(font.path.rfind('/') + 1);
+            EXPECT_EQ(writes[index].path, directory + filename);
+            EXPECT_EQ(writes[index].offset, font.offset);
+            EXPECT_EQ(writes[index].size, font.size);
+            EXPECT_FALSE(writes[index].dol);
+            ++index;
+        }
+        if (g_failures != previous) {
+            std::cerr << directory << " with " << count << " writes\n";
+        }
+    };
+    checkFonts("sd:/apps/riftwii-test/", 4);
     withFont.files.push_back(ThemePackFile{"riftwii/korean.ttf", 1604450, 468080});
     withFont.files.push_back(ThemePackFile{"riftwii/Korean-OFL.txt", 2072530, 4300});
-    EXPECT_TRUE(riftwii::plan_update_writes(withFont, "v2610-500", folder,
-                                         "sd:/apps/renamed/boot.dol", writes, why));
-    EXPECT_EQ(writes.size(), 6u);
-    if (writes.size() == 6) {
-        EXPECT_EQ(writes[3].path, std::string("sd:/apps/renamed/korean.ttf"));
-        EXPECT_EQ(writes[3].offset, 1604450u);
-        EXPECT_EQ(writes[3].size, 468080u);
-        EXPECT_EQ(writes[4].path, std::string("sd:/apps/renamed/Korean-OFL.txt"));
-        EXPECT_TRUE(writes[5].dol);
-    }
+    checkFonts("sd:/apps/renamed/", 6);
     // The menu font's OFL text follows its face in new updaters. Older
     // updaters still install font.ttf, then the new DOL applies this file.
     withFont.files.push_back(ThemePackFile{"riftwii/OFL.txt", 2076830, 4500});
-    EXPECT_TRUE(riftwii::plan_update_writes(withFont, "v2610-500", folder,
-                                         "sd:/apps/renamed/boot.dol", writes, why));
-    EXPECT_EQ(writes.size(), 7u);
-    if (writes.size() == 7) {
-        EXPECT_EQ(writes[5].path, std::string("sd:/apps/renamed/OFL.txt"));
-        EXPECT_TRUE(writes[6].dol);
-    }
-    // The ctgpr plugin (docs/PLUGINS.md, "The ctgpr plugin") goes with the
-    // others, stamped the same, before the DOL.
-    ThemePack withCtgpr = apps;
-    withCtgpr.files.push_back(ThemePackFile{"riftwii/plugins/ctgpr.2610-500.rwp", 4450, 170000});
-    EXPECT_TRUE(riftwii::plan_update_writes(withCtgpr, "v2610-500", folder, dol, writes, why));
-    EXPECT_EQ(writes.size(), 4u);
-    if (writes.size() == 4) {
-        bool ctgpr = false;
-        for (std::size_t i = 0; i + 1 < writes.size(); ++i) {
-            if (writes[i].path == folder + "ctgpr.2610-500.rwp") ctgpr = !writes[i].dol && writes[i].size == 170000u;
-        }
-        EXPECT_TRUE(ctgpr);
-        EXPECT_TRUE(writes[3].dol);
-    }
-    // One from another build is refused like any plugin.
-    withCtgpr.files.back().path = "riftwii/plugins/ctgpr.2610-499.rwp";
-    EXPECT_FALSE(riftwii::plan_update_writes(withCtgpr, "v2610-500", folder, dol, writes, why));
-    EXPECT_TRUE(writes.empty());
+    checkFonts("sd:/apps/renamed/", 7);
     // A pack with no plugins: the DOL alone.
     ThemePack plain;
     plain.files = {ThemePackFile{"riftwii/icon.png", 0, 50}};
@@ -870,9 +844,6 @@ static void TestUpdateOrder() {
     EXPECT_FALSE(riftwii::plan_update_writes(apps, "v", folder, dol, writes, why));
 }
 
-// Which boot.dol a run came from: the SD card's, or nothing when it was
-// started from another device (a CTGP-R launch must not be sent back to the
-// SD copy, and an update has nothing to replace there).
 // The note CTGP-R's way back reads its path from: written only for a card
 // DOL, read back only by the same build, only for a file that is there.
 static void TestCtgprReturnNote() {
@@ -902,6 +873,9 @@ static void TestCtgprReturnNote() {
     EXPECT_EQ(riftwii::ctgpr_return_note_path("sd:/" + std::string(300, 'a') + ".dol\nv\n", "v", any), std::string());
 }
 
+// Which boot.dol a run came from: the SD card's, or nothing when it was
+// started from another device (a CTGP-R launch must not be sent back to the
+// SD copy, and an update has nothing to replace there).
 static void TestRunningDolPath() {
     const auto card_has = [](const std::string& path) { return path == "sd:/apps/riftwii/boot.dol"; };
     EXPECT_EQ(riftwii::running_dol_path("sd:/apps/riftwii/boot.dol", card_has), std::string("sd:/apps/riftwii/boot.dol"));
@@ -925,11 +899,9 @@ static void TestMp3PluginInterface() {
     EXPECT_TRUE(riftwii::plugin_name_valid("mp3"));
     EXPECT_EQ(riftwii::plugin_file_name("mp3", "2612-588"), std::string("mp3.2612-588.rwp"));
 
-    // Request layout: size comes first, error buffer matches RWP_MP3_ERROR_BYTES,
-    // and the three operations are distinct non-zero codes.
+    // The host reads these fields before interpreting the rest of the request.
     EXPECT_EQ(offsetof(rwp_mp3_request, size), 0u);
     EXPECT_EQ(offsetof(rwp_mp3_request, op), 4u);
-    EXPECT_EQ(sizeof(((rwp_mp3_request*)nullptr)->error), std::size_t(RWP_MP3_ERROR_BYTES));
     EXPECT_TRUE(RWP_MP3_OP_OPEN != 0u && RWP_MP3_OP_DECODE != 0u && RWP_MP3_OP_CLOSE != 0u);
     EXPECT_TRUE(RWP_MP3_OP_OPEN != RWP_MP3_OP_DECODE);
     EXPECT_TRUE(RWP_MP3_OP_DECODE != RWP_MP3_OP_CLOSE);

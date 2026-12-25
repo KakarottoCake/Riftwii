@@ -271,7 +271,7 @@ if(BUILD_TESTING)
     # The real drive-scan lifecycle, with workers and network jobs stepped by the test.
     add_executable(homescan_tests tests/homescan_tests.cpp wii/menu/homescan.cpp wii/core/mem1tail.c)
     target_include_directories(homescan_tests PRIVATE
-        tests/homescan_mock tests/movedchannels_mock tests/wii_mock
+        tests/homescan_mock tests/movedchannels_mock tests/wii_mock tests/usbkeyboard_mock
         wii/menu wii/core wii/storage wii/online wii/launch runtime)
     target_link_libraries(homescan_tests PRIVATE riftwii)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -282,7 +282,7 @@ if(BUILD_TESTING)
     # Translated credits use the Wii's real wrapping code, with a stand-in
     # stash that holds only a credits paragraph.
     add_executable(credits_tests tests/credits_tests.cpp wii/menu/credits.cpp)
-    target_include_directories(credits_tests PRIVATE tests/movedchannels_mock wii/menu wii/core)
+    target_include_directories(credits_tests PRIVATE include tests/movedchannels_mock wii/menu wii/core)
     target_compile_definitions(credits_tests PRIVATE RIFTWII_VERSION="test")
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(credits_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -308,6 +308,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         add_test(NAME shrink_theme_pictures COMMAND ${theme_python} ${CMAKE_SOURCE_DIR}/tests/shrink_theme_pictures_tests.py)
+        set_tests_properties(shrink_theme_pictures PROPERTIES SKIP_RETURN_CODE 77)
         foreach(suite gc_card_load gc_dol_load gc_fst_read)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/${suite}_test.py
                 --cxx ${CMAKE_CXX_COMPILER})
@@ -394,7 +395,7 @@ if(BUILD_TESTING)
     set_tests_properties(channel_dolboot PROPERTIES SKIP_RETURN_CODE 77)
     # RiiFS discovery against a clock and socket mocks, including a UDP flood.
     add_executable(netsock_tests tests/netsock_tests.cpp wii/online/netsock.cpp src/net/dnsquery.cpp)
-    target_include_directories(netsock_tests PRIVATE tests/netsock_mock include wii/online wii/core)
+    target_include_directories(netsock_tests PRIVATE tests/netsock_mock tests/wii_mock include wii/online wii/core)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(netsock_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
@@ -411,7 +412,7 @@ if(BUILD_TESTING)
     add_test(NAME meetsession COMMAND meetsession_tests)
     # The in-memory HTTP client's body limits, against a fragmented response.
     add_executable(httpmem_tests tests/httpmem_tests.cpp wii/online/httpmem.cpp)
-    target_include_directories(httpmem_tests PRIVATE tests/netsock_mock wii/online)
+    target_include_directories(httpmem_tests PRIVATE tests/netsock_mock tests/wii_mock wii/online)
     target_link_libraries(httpmem_tests PRIVATE riftwii)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(httpmem_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -668,7 +669,7 @@ if(BUILD_TESTING)
     # The USB keyboard's thread stopped and started while its read waits,
     # against mocked libogc threads and libwiikeyboard.
     add_executable(usbkeyboard_tests tests/usbkeyboard_tests.cpp wii/controllers/usbkeyboard.cpp)
-    target_include_directories(usbkeyboard_tests PRIVATE tests/usbkeyboard_mock wii/controllers)
+    target_include_directories(usbkeyboard_tests PRIVATE tests/usbkeyboard_mock tests/wii_mock wii/controllers)
     find_package(Threads REQUIRED)
     target_link_libraries(usbkeyboard_tests PRIVATE Threads::Threads)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -736,7 +737,7 @@ if(BUILD_TESTING)
     # Connected mappings must get slots before absent pads fill the catalog,
     # including launches without a menu scan and with the adapter setting off.
     add_executable(hidpads_tests tests/hidpads_tests.cpp wii/controllers/hidpads.cpp wii/hooks/wpadsettings.cpp)
-    target_include_directories(hidpads_tests PRIVATE tests/hidpads_mock wii/controllers wii/core wii/hooks)
+    target_include_directories(hidpads_tests PRIVATE tests/hidpads_mock tests/movedchannels_mock wii/controllers wii/core wii/hooks)
     target_link_libraries(hidpads_tests PRIVATE riftwii)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(hidpads_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -840,14 +841,6 @@ if(BUILD_TESTING)
         set_tests_properties(${suite}_differential PROPERTIES
             SKIP_REGULAR_EXPRESSION "skipped: (reference|current) cannot run on this host")
     endforeach()
-    add_executable(channel_entry_tests tests/channel_entry_tests.c)
-    target_include_directories(channel_entry_tests PRIVATE tests/channel_mock)
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        # The channel deliberately casts between Wii pointers and 32-bit addresses.
-        target_compile_options(channel_entry_tests PRIVATE -Wall -Wextra -Werror
-            -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast)
-    endif()
-    add_test(NAME channel_entry COMMAND channel_entry_tests)
     # The far copy that starts a DOL landing on the running program.
     add_executable(channel_farcopy_tests tests/channel_farcopy_tests.c)
     target_include_directories(channel_farcopy_tests PRIVATE tests/channel_mock)

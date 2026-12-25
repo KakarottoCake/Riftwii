@@ -4,6 +4,7 @@
 // The runtime's network READs (runtime/rtnet.c): the requests it sends to
 // an SMB2 or NFSv4.0 server, and its replies taken apart however the
 // socket splits them.
+#include "riftwii/byteorder.hpp"
 #include "rtnet.h"
 
 #include <algorithm>
@@ -40,23 +41,8 @@ void put_le64(Bytes& b, std::size_t at, std::uint64_t v) {
     put_le32(b, at + 4, static_cast<std::uint32_t>(v >> 32));
 }
 
-void put_be32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
-}
-
-std::uint32_t le32(const std::uint8_t* p) {
-    return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24;
-}
-
 std::uint64_t le64(const std::uint8_t* p) {
-    return le32(p) | static_cast<std::uint64_t>(le32(p + 4)) << 32;
-}
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return static_cast<std::uint32_t>(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
+    return riftwii::le32(p) | static_cast<std::uint64_t>(riftwii::le32(p + 4)) << 32;
 }
 
 Bytes pattern(std::size_t n, std::uint8_t seed) {
@@ -114,29 +100,29 @@ Bytes nfs_reply(std::uint32_t xid, std::uint32_t compound_status, const Bytes& r
     // body), then SUCCESS, the COMPOUND's status, an empty tag and the
     // result count.
     Bytes m(4 + 20 + verifier_len + 16, 0);
-    put_be32(m, 4, xid);
-    put_be32(m, 8, 1);
-    put_be32(m, 12, 0);
-    put_be32(m, 16, 0);
-    put_be32(m, 20, verifier_len);
+    riftwii::put_be32(&m[4], xid);
+    riftwii::put_be32(&m[8], 1);
+    riftwii::put_be32(&m[12], 0);
+    riftwii::put_be32(&m[16], 0);
+    riftwii::put_be32(&m[20], verifier_len);
     const std::size_t after = 20 + verifier_len;
-    put_be32(m, 4 + after, 0);
-    put_be32(m, 4 + after + 4, compound_status);
-    put_be32(m, 4 + after + 8, 0);
-    put_be32(m, 4 + after + 12, compound_status == 0 ? 2 : 1);
+    riftwii::put_be32(&m[4 + after], 0);
+    riftwii::put_be32(&m[4 + after + 4], compound_status);
+    riftwii::put_be32(&m[4 + after + 8], 0);
+    riftwii::put_be32(&m[4 + after + 12], compound_status == 0 ? 2 : 1);
     m.insert(m.end(), results.begin(), results.end());
-    put_be32(m, 0, 0x80000000u | static_cast<std::uint32_t>(m.size() - 4));
+    riftwii::put_be32(&m[0], 0x80000000u | static_cast<std::uint32_t>(m.size() - 4));
     return m;
 }
 
 Bytes nfs_read_results(const Bytes& data, bool eof) {
     Bytes r(24, 0);
-    put_be32(r, 0, 22);  // PUTFH
-    put_be32(r, 4, 0);
-    put_be32(r, 8, 25);  // READ
-    put_be32(r, 12, 0);
-    put_be32(r, 16, eof ? 1 : 0);
-    put_be32(r, 20, static_cast<std::uint32_t>(data.size()));
+    riftwii::put_be32(&r[0], 22);  // PUTFH
+    riftwii::put_be32(&r[4], 0);
+    riftwii::put_be32(&r[8], 25);  // READ
+    riftwii::put_be32(&r[12], 0);
+    riftwii::put_be32(&r[16], eof ? 1 : 0);
+    riftwii::put_be32(&r[20], static_cast<std::uint32_t>(data.size()));
     r.insert(r.end(), data.begin(), data.end());
     while (r.size() % 4 != 0) r.push_back(0);
     return r;
@@ -195,11 +181,11 @@ void test_smb2_request() {
     const std::uint8_t* h = out + 4;
     expect(h[4] == 64 && h[6] == 1 && h[12] == 8, "header size, credit charge 1, READ");
     expect(le64(h + 24) == 40, "message ID 40");
-    expect(le32(h + 36) == 0xA1B2C3D4u, "tree ID");
+    expect(riftwii::le32(h + 36) == 0xA1B2C3D4u, "tree ID");
     expect(le64(h + 40) == 0x1122334455667788ull, "session ID");
     const std::uint8_t* b = h + 64;
     expect(b[0] == 49 && b[2] == 0x50, "READ structure size 49, data asked at 0x50");
-    expect(le32(b + 4) == 0x8000, "length");
+    expect(riftwii::le32(b + 4) == 0x8000, "length");
     expect(le64(b + 8) == 0x123456789ull, "offset past 4 GiB");
     expect(b[16] == 0xF0 && b[31] == 0xFF, "file ID");
     expect(c.message_id == 41, "message ID advances");
@@ -333,20 +319,20 @@ void test_nfs_request() {
         const std::uint32_t fh_room = (fh_len + 3) & ~3u;
         const std::string label = "NFS request, handle of " + std::to_string(fh_len);
         expect(n == 116 + fh_room && n <= RTNET_REQUEST_BYTES, label + ": length");
-        expect(be32(out) == (0x80000000u | (n - 4)), label + ": one record, last fragment");
+        expect(riftwii::be32(out) == (0x80000000u | (n - 4)), label + ": one record, last fragment");
         const std::uint8_t* p = out + 4;
-        expect(be32(p) == 0x5000 && be32(p + 4) == 0 && be32(p + 8) == 2, label + ": XID, CALL, RPC 2");
-        expect(be32(p + 12) == 100003 && be32(p + 16) == 4 && be32(p + 20) == 1, label + ": NFS 4 COMPOUND");
-        expect(be32(p + 24) == 1 && be32(p + 28) == 20 && be32(p + 40) == 1000 && be32(p + 44) == 100,
+        expect(riftwii::be32(p) == 0x5000 && riftwii::be32(p + 4) == 0 && riftwii::be32(p + 8) == 2, label + ": XID, CALL, RPC 2");
+        expect(riftwii::be32(p + 12) == 100003 && riftwii::be32(p + 16) == 4 && riftwii::be32(p + 20) == 1, label + ": NFS 4 COMPOUND");
+        expect(riftwii::be32(p + 24) == 1 && riftwii::be32(p + 28) == 20 && riftwii::be32(p + 40) == 1000 && riftwii::be32(p + 44) == 100,
                label + ": AUTH_SYS with the uid and gid");
-        expect(be32(p + 68) == 2 && be32(p + 72) == 22 && be32(p + 76) == fh_len, label + ": PUTFH");
+        expect(riftwii::be32(p + 68) == 2 && riftwii::be32(p + 72) == 22 && riftwii::be32(p + 76) == fh_len, label + ": PUTFH");
         expect(p[80] == 1 && p[80 + fh_len - 1] == fh_len, label + ": the handle");
         const std::uint8_t* r = p + 80 + fh_room;
-        expect(be32(r) == 25, label + ": READ");
+        expect(riftwii::be32(r) == 25, label + ": READ");
         bool zero_stateid = true;
         for (int i = 4; i < 20; ++i) zero_stateid = zero_stateid && r[i] == 0;
         expect(zero_stateid, label + ": the anonymous stateid");
-        expect(be32(r + 20) == 1 && be32(r + 24) == 0x8000 && be32(r + 28) == 0x4000, label + ": offset and count");
+        expect(riftwii::be32(r + 20) == 1 && riftwii::be32(r + 24) == 0x8000 && riftwii::be32(r + 28) == 0x4000, label + ": offset and count");
         expect(c.xid == 0x5001, label + ": XID advances");
     }
     rtnet_conn none = nfs_conn(0);
@@ -385,8 +371,8 @@ void test_nfs_refusals() {
         rtnet_conn c = nfs_conn(32);
         start(c);
         Bytes results(8, 0);
-        put_be32(results, 0, 22);
-        put_be32(results, 4, 70);  // NFS4ERR_STALE
+        riftwii::put_be32(&results[0], 22);
+        riftwii::put_be32(&results[4], 70);  // NFS4ERR_STALE
         expect(drive(c, nfs_reply(0x5000, 70, results), 3) == RTNET_ERR_STATUS && c.status == 70,
                "NFS stale handle is the server's status");
     }
@@ -419,9 +405,9 @@ void test_nfs_refusals() {
         rtnet_conn c = nfs_conn(32);
         start(c);
         Bytes reply = nfs_reply(0x5000, 0, nfs_read_results(pattern(8, 0), false));
-        put_be32(reply, 12, 1);  // MSG_DENIED
+        riftwii::put_be32(&reply[12], 1);  // MSG_DENIED
         reply.resize(4 + 20);
-        put_be32(reply, 0, 0x80000000u | 20u);
+        riftwii::put_be32(&reply[0], 0x80000000u | 20u);
         expect(drive(c, reply, 64) == RTNET_ERR_STATUS && c.status == 0x80000001u, "NFS call denied");
     }
 }

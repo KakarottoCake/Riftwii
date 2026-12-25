@@ -525,7 +525,6 @@ void TestHostRoster() {
     room5.insert(room5.end(), head, head + 8);
     room5.insert(room5.end(), joined.begin() + 8, joined.begin() + 16);   // code
     room5.insert(room5.end(), joined.begin() + 43, joined.end());          // gen, count, entries
-    room5[6] = 0;
     room5[7] = static_cast<std::uint8_t>(room5.size() - 8);
     feed(c, room5, kServer, 20, sink);
     EXPECT_EQ(c.member_count(), 1u);

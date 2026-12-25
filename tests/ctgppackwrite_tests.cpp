@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "ctgp_test_pack.hpp"
+#include "fat32_image.hpp"
 #include "riftwii/ctgpefa.hpp"
 #include "riftwii/ctgppackwrite.hpp"
 #include "riftwii/wiicrypt.hpp"
@@ -24,65 +26,23 @@ namespace {
 
 constexpr std::uint32_t kSector = 512;
 constexpr std::uint32_t kChunk = kCtgpEfaChunkBytes;
-constexpr std::uint32_t kTotalSectors = 4096;  // 2 MiB
-constexpr std::uint32_t kReserved = 32;
-constexpr std::uint32_t kFats = 2;
-constexpr std::uint32_t kFatSectors = 8;
 constexpr std::uint32_t kSectorsPerCluster = 8;  // 4 KiB clusters
-constexpr std::uint32_t kDataStart = kReserved + kFats * kFatSectors;
 constexpr std::uint32_t kTestCluster = kSectorsPerCluster * kSector;
 constexpr std::uint32_t kEnd = 0x0FFFFFFFu;
 
 const std::array<std::uint8_t, 16> kKey = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 const CtgpChunkIv kIv = {0x11111111u, 0x22222222u, 0x33333333u};
 
-void put16(std::uint8_t* p, std::uint32_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
-void put32(std::uint8_t* p, std::uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
-
-std::uint64_t cluster_at(std::uint32_t cluster) {
-    return (std::uint64_t(kDataStart) + std::uint64_t(cluster - 2) * kSectorsPerCluster) * kSector;
-}
-
 // A plain volume: root folder in cluster 2 holding A.BIN, one cluster long
 // at cluster 3. `link3` is what the FAT says follows cluster 3.
-std::vector<std::uint8_t> make_plain(std::uint32_t link3) {
-    std::vector<std::uint8_t> v(std::size_t(kTotalSectors) * kSector, 0);
-    std::uint8_t* boot = v.data();
-    boot[0] = 0xEB; boot[1] = 0x58; boot[2] = 0x90;
-    put16(boot + 0x0B, kSector);
-    boot[0x0D] = std::uint8_t(kSectorsPerCluster);
-    put16(boot + 0x0E, kReserved);
-    boot[0x10] = std::uint8_t(kFats);
-    put32(boot + 0x20, kTotalSectors);
-    put32(boot + 0x24, kFatSectors);
-    put32(boot + 0x2C, 2);
-    put16(boot + 0x30, 1);
-    put16(boot + 0x1FE, 0xAA55);
-    for (std::uint32_t copy = 0; copy < kFats; ++copy) {
-        std::uint8_t* fat = v.data() + (std::size_t(kReserved) + copy * kFatSectors) * kSector;
-        put32(fat + 0, 0x0FFFFFF8u);
-        put32(fat + 4, kEnd);
-        put32(fat + 8, kEnd);       // root folder
-        put32(fat + 12, link3);     // A.BIN
-    }
-    std::uint8_t* root = v.data() + cluster_at(2);
-    std::memcpy(root, "A       BIN", 11);
-    root[11] = 0x20;
-    put16(root + 0x1A, 3);
-    put32(root + 0x1C, kTestCluster);
-    std::memset(v.data() + cluster_at(3), 0xA5, kTestCluster);
-    return v;
-}
-
-// The volume as the pack holds it: every 32 KiB chunk encrypted on its own.
-std::vector<std::uint8_t> encrypt(const std::vector<std::uint8_t>& plain) {
-    std::vector<std::uint8_t> out(plain.size());
-    const Aes128 aes(kKey.data());
-    for (std::size_t at = 0; at < plain.size(); at += kChunk) {
-        const auto iv = ctgp_efa_chunk_iv(kIv, std::uint32_t(at / kSector));
-        aes.cbc_encrypt(iv.data(), plain.data() + at, out.data() + at, kChunk);
-    }
-    return out;
+fatimg::Image make_plain(std::uint32_t link3) {
+    fatimg::Image volume(kSector, kSectorsPerCluster, 0, 506);
+    volume.write_dir({2}, fatimg::short_entry("A       BIN", 0x20, 3, kTestCluster));
+    volume.set_fat(3, link3);
+    std::memset(volume.cluster(3), 0xA5, kTestCluster);
+    // Encryption reads whole chunks, including padding after the volume.
+    volume.bytes.resize((volume.bytes.size() + kChunk - 1) / kChunk * kChunk, 0);
+    return volume;
 }
 
 std::vector<std::uint8_t> decrypt(const std::vector<std::uint8_t>& image) {
@@ -96,15 +56,8 @@ std::vector<std::uint8_t> decrypt(const std::vector<std::uint8_t>& image) {
 }
 
 // A.BIN's directory entry claims `size` bytes.
-void set_size(std::vector<std::uint8_t>& plain, std::uint32_t size) {
-    put32(plain.data() + cluster_at(2) + 0x1C, size);
-}
-
-// FAT entry `cluster` in both copies.
-void set_fat(std::vector<std::uint8_t>& plain, std::uint32_t cluster, std::uint32_t value) {
-    for (std::uint32_t copy = 0; copy < kFats; ++copy) {
-        put32(plain.data() + (std::size_t(kReserved) + copy * kFatSectors) * kSector + cluster * 4, value);
-    }
+void set_size(fatimg::Image& plain, std::uint32_t size) {
+    fatimg::put32(plain.cluster(2) + 0x1C, size);
 }
 
 std::uint32_t get32(const std::uint8_t* p) {
@@ -139,7 +92,7 @@ int main() {
     std::string err;
 
     {   // a healthy file grows from one cluster to three and reads back
-        auto image = encrypt(make_plain(kEnd));
+        auto image = encrypt_pack(make_plain(kEnd).bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
@@ -159,7 +112,7 @@ int main() {
     // only, so the install opens it at the size rounded down to 512, as the
     // inspect step reads it, and the file works; the unrounded size is refused.
     {
-        auto image = encrypt(make_plain(kEnd));
+        auto image = encrypt_pack(make_plain(kEnd).bytes, kKey, kIv);
         image.resize(image.size() + 100, 0x5A);
         int writes = 0;
         CtgpPackWriter refused;
@@ -179,7 +132,7 @@ int main() {
     // it could hand the same cluster out again and store two pieces of the
     // file in one place. It is refused, and nothing is written.
     for (const std::uint32_t link : {0u, 1u, 0x0FFFFFF7u}) {
-        auto image = encrypt(make_plain(link));
+        auto image = encrypt_pack(make_plain(link).bytes, kKey, kIv);
         const auto before = image;
         int writes = 0;
         CtgpPackWriter w;
@@ -196,7 +149,7 @@ int main() {
     // replace: a link off the image, or a chain shorter than the size, is
     // damage and gives no count; a clean chain counts every cluster.
     {
-        auto image = encrypt(make_plain(kEnd));
+        auto image = encrypt_pack(make_plain(kEnd).bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
@@ -208,7 +161,7 @@ int main() {
     for (const bool off_image : {true, false}) {
         auto plain = make_plain(off_image ? 0x00FFFFF0u : kEnd);
         if (!off_image) set_size(plain, 2 * kTestCluster);
-        auto image = encrypt(plain);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
@@ -229,7 +182,7 @@ int main() {
     for (const std::uint32_t link : {3u, kEnd}) {
         auto plain = make_plain(link);
         set_size(plain, 2 * kTestCluster);
-        auto image = encrypt(plain);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         const auto before = image;
         int writes = 0;
         CtgpPackWriter w;
@@ -254,12 +207,12 @@ int main() {
     for (const bool rho : {true, false}) {
         auto plain = make_plain(4);
         if (rho) {
-            set_fat(plain, 4, 5);
-            set_fat(plain, 5, 4);
+            plain.set_fat(4, 5);
+            plain.set_fat(5, 4);
         } else {
-            set_fat(plain, 4, 3);
+            plain.set_fat(4, 3);
         }
-        auto image = encrypt(plain);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         const auto before = image;
         int writes = 0;
         CtgpPackWriter w;
@@ -272,7 +225,7 @@ int main() {
         EXPECT_TRUE(image == before);
 
         set_size(plain, 5 * kTestCluster);
-        image = encrypt(plain);
+        image = encrypt_pack(plain.bytes, kKey, kIv);
         CtgpPackWriter r;
         EXPECT_TRUE(r.open(io_on(image, writes), image.size(), kKey, kIv, err));
         std::vector<std::uint8_t> back;
@@ -288,8 +241,8 @@ int main() {
     // shared, so nothing is written over or freed.
     {
         auto plain = make_plain(kEnd);
-        set_fat(plain, 6, 3);
-        auto image = encrypt(plain);
+        plain.set_fat(6, 3);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         const auto before = image;
         int writes = 0;
         CtgpPackWriter w;
@@ -307,12 +260,12 @@ int main() {
     // cluster 5 instead, so the other file's last cluster is not written over.
     {
         auto plain = make_plain(kEnd);
-        set_fat(plain, 6, 4);
-        auto image = encrypt(plain);
+        plain.set_fat(6, 4);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
-        const std::uint32_t last = 2 + (kTotalSectors - kDataStart) / kSectorsPerCluster - 1;
+        const std::uint32_t last = plain.clusters + 1;
         // Clusters 2..last, less the root (2), A.BIN (3), the other chain's
         // 6 and the linked-to 4.
         EXPECT_TRUE(w.free_clusters() == (last - 1) - 4);
@@ -320,7 +273,7 @@ int main() {
         EXPECT_TRUE(w.replace_file("/A.BIN", data.data(), data.size(), err));
         w.close();
         const auto after = decrypt(image);
-        const std::uint8_t* fat = after.data() + std::size_t(kReserved) * kSector;
+        const std::uint8_t* fat = after.data() + std::size_t(plain.reserved) * kSector;
         EXPECT_TRUE(get32(fat + 3 * 4) == 5);
         EXPECT_TRUE(get32(fat + 4 * 4) == 0);
         EXPECT_TRUE(get32(fat + 6 * 4) == 4);
@@ -336,9 +289,9 @@ int main() {
     // fits (which writes the FAT) still leaves that cluster free.
     {
         auto plain = make_plain(kEnd);
-        const std::uint32_t last = 2 + (kTotalSectors - kDataStart) / kSectorsPerCluster - 1;
-        for (std::uint32_t c = 5; c <= last; ++c) set_fat(plain, c, kEnd);
-        auto image = encrypt(plain);
+        const std::uint32_t last = plain.clusters + 1;
+        for (std::uint32_t c = 5; c <= last; ++c) plain.set_fat(c, kEnd);
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
@@ -359,9 +312,9 @@ int main() {
     // doesn't, in both copies.
     {
         auto plain = make_plain(kEnd);
-        set_fat(plain, 2, 0xF0000000u | kEnd);  // the root folder, untouched
-        set_fat(plain, 3, 0xA0000000u | kEnd);  // A.BIN, which grows
-        auto image = encrypt(plain);
+        plain.set_fat(2, 0xF0000000u | kEnd);  // the root folder, untouched
+        plain.set_fat(3, 0xA0000000u | kEnd);  // A.BIN, which grows
+        auto image = encrypt_pack(plain.bytes, kKey, kIv);
         int writes = 0;
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
@@ -369,8 +322,8 @@ int main() {
         EXPECT_TRUE(w.replace_file("/A.BIN", data.data(), data.size(), err));
         w.close();
         const auto after = decrypt(image);
-        for (std::uint32_t copy = 0; copy < kFats; ++copy) {
-            const std::uint8_t* fat = after.data() + (std::size_t(kReserved) + copy * kFatSectors) * kSector;
+        for (std::uint32_t copy = 0; copy < plain.fats; ++copy) {
+            const std::uint8_t* fat = after.data() + (std::size_t(plain.reserved) + copy * plain.fat_sectors) * kSector;
             EXPECT_TRUE(get32(fat + 8) == (0xF0000000u | kEnd));
             EXPECT_TRUE((get32(fat + 12) & 0xF0000000u) == 0xA0000000u);
             EXPECT_TRUE((get32(fat + 12) & 0x0FFFFFFFu) >= 2 && (get32(fat + 12) & 0x0FFFFFFFu) < 0x0FFFFFF8u);

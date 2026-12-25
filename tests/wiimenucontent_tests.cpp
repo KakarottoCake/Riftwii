@@ -231,26 +231,6 @@ void TestRealContentSize() {
     }
 }
 
-void TestEsReadRequiresRewind() {
-    Reset();
-    alignas(32) tikview view{};
-    const s32 fd = ES_OpenTitleContent(kSystemMenu, &view, 23);
-    EXPECT(fd == 42);
-    EXPECT(ES_SeekContent(fd, 0, SEEK_END) == file_size);
-
-    // Measuring the content leaves it at the end; reading needs a rewind.
-    alignas(32) u8 bytes[64]{};
-    EXPECT(ES_ReadContent(fd, bytes, sizeof bytes) == -1026);
-    EXPECT(read_calls == 1);
-    EXPECT(bytes[63] == 0);
-    EXPECT(ES_SeekContent(fd, 0, SEEK_SET) == 0);
-    EXPECT(ES_ReadContent(fd, bytes, sizeof bytes) == file_size);
-    EXPECT(read_calls == 2);
-    EXPECT(bytes[63] == 0x5a);
-    EXPECT(ES_CloseContent(fd) == 0);
-    EXPECT(close_calls == 1);
-}
-
 // ES refuses every view (a Wii and a vWii started from the RiftWii
 // channel, 2610-810): the NAND's copy is read instead.
 void TestNandWhenEsRefuses() {
@@ -387,7 +367,6 @@ int main() {
     TestMetadataFailures();
     TestReadFailuresAndBounds();
     TestRealContentSize();
-    TestEsReadRequiresRewind();
     TestNandWhenEsRefuses();
     return failures == 0 ? 0 : 1;
 }

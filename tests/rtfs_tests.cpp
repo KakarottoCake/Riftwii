@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "rtfs.h"
 
 #include <cstddef>
@@ -10,6 +11,7 @@
 #include <string>
 
 #include "fat32_image.hpp"
+#include "lowbuffer.hpp"
 #include "rtfat_test_buffers.hpp"
 #include "fs_trace.hpp"
 
@@ -25,25 +27,6 @@ static_assert(sizeof(rtfs_ipc) == 44, "active IOS request layout");
 static_assert(offsetof(rtfs_attr_block, filepath) == 6, "ISFS attr filepath layout");
 static_assert(offsetof(rtfs_attr_block, ownerperm) == 70, "ISFS attr permissions layout");
 static_assert(sizeof(rtfs_attr_block) == 76, "ISFS attr payload layout");
-
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-static std::uint8_t* LowBuffer(std::size_t bytes) {
-    for (std::uintptr_t h = 0x10000000; h < 0x70000000; h += 0x10000000) {
-        void* p = VirtualAlloc(reinterpret_cast<void*>(h), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (p) return static_cast<std::uint8_t*>(p);
-    }
-    return nullptr;
-}
-#elif defined(__linux__)
-#include <sys/mman.h>
-static std::uint8_t* LowBuffer(std::size_t bytes) {
-    void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
-    return p == MAP_FAILED ? nullptr : static_cast<std::uint8_t*>(p);
-}
-#else
-static std::uint8_t* LowBuffer(std::size_t) { return nullptr; }
-#endif
 
 namespace {
 std::uint32_t Addr(const void* p) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p)); }
@@ -132,6 +115,7 @@ struct Device {
 };
 
 struct Fixture {
+    static constexpr int kStepLimit = 10000;
     fatimg::Image image{512, 2, 0};
     Device dev{image};
     rtfat_volume volume{};
@@ -150,14 +134,7 @@ struct Fixture {
         fatimg::Bytes marker = fatimg::short_entry("RIFTWII CLN", 0x22, 0, 0);  // hidden: invisible to the game
         save.insert(save.end(), marker.begin(), marker.end());
         EXPECT_TRUE(image.write_dir({3}, save));
-        volume.sectors_per_cluster = image.spc;
-        volume.fat_lba = image.reserved;
-        volume.fat_count = image.fats;
-        volume.fat_sectors = image.fat_sectors;
-        volume.data_lba = static_cast<std::uint32_t>(image.data_start_sector());
-        volume.cluster_count = image.clusters;
-        volume.dir_cluster = 3;
-        volume.alloc_hint = 13;
+        volume = volume_of(image, 3, 13);
         EXPECT_EQ(rtfs_init(&fs, &volume, prefix.c_str(), 21), RTFAT_OK);
     }
 };
@@ -167,12 +144,13 @@ void CopyPath(std::uint8_t* out, const std::string& path) {
     std::memcpy(out, path.c_str(), path.size());
 }
 
-int Run(Fixture& fx, Low& low, const rtfs_ipc& ipc) {
+template <class Card>
+int Run(Card& fx, Low& low, const rtfs_ipc& ipc) {
     std::memset(low.request, 0, sizeof(*low.request));
     low.request->fat.bounce = Addr(low.bounce);
     low.request->fat.bounce_bytes = Low::kBounce;
     Begin(&fx.fs, low.request, &ipc);
-    for (int guard = 0; guard < 10000 && low.request->classification == RTFS_NEEDS_IO; ++guard) {
+    for (int guard = 0; guard < Card::kStepLimit && low.request->classification == RTFS_NEEDS_IO; ++guard) {
         const int r = rtfs_step(&fx.fs, low.request);
         if (r == RTFAT_IO) low.request->fat.io_status = fx.dev.transfer(low.request->fat);
     }
@@ -830,6 +808,7 @@ void TestSecondFileAndRenameOutside(Low& low) {
 // Riivolution's "file" device over the card's root: a folder with one
 // long-named file, as Pulsar keeps its settings.
 struct RiivoFixture {
+    static constexpr int kStepLimit = 100000;
     fatimg::Image image{512, 2, 0};
     Device dev{image};
     rtfat_volume volume{};
@@ -848,36 +827,12 @@ struct RiivoFixture {
             fatimg::lfn_entries(fatimg::ucs(u"Settings.pul"), "SETTIN~1PUL", 0x20, 21, static_cast<std::uint32_t>(content.size()));
         dir.insert(dir.end(), settings.begin(), settings.end());
         EXPECT_TRUE(image.write_dir({20}, dir));
-        volume.sectors_per_cluster = image.spc;
-        volume.fat_lba = image.reserved;
-        volume.fat_count = image.fats;
-        volume.fat_sectors = image.fat_sectors;
-        volume.data_lba = static_cast<std::uint32_t>(image.data_start_sector());
-        volume.cluster_count = image.clusters;
-        volume.dir_cluster = 2;
+        volume = volume_of(image, 2, 30);
         volume.root_cluster = 2;
-        volume.alloc_hint = 30;
         EXPECT_EQ(rtfs_init(&fs, &volume, "", -1), RTFAT_OK);
         if (enable) EXPECT_EQ(rtfs_enable_file_device(&fs), RTFAT_OK);
     }
 };
-
-int RunR(RiivoFixture& fx, Low& low, const rtfs_ipc& ipc) {
-    std::memset(low.request, 0, sizeof(*low.request));
-    low.request->fat.bounce = Addr(low.bounce);
-    low.request->fat.bounce_bytes = Low::kBounce;
-    Begin(&fx.fs, low.request, &ipc);
-    for (int guard = 0; guard < 100000 && low.request->classification == RTFS_NEEDS_IO; ++guard) {
-        const int r = rtfs_step(&fx.fs, low.request);
-        if (r == RTFAT_IO) low.request->fat.io_status = fx.dev.transfer(low.request->fat);
-    }
-    fs_trace::Value(ipc.command);
-    fs_trace::Value(low.request->classification);
-    fs_trace::Value(low.request->result);
-    TraceContext(fx.fs);
-    fs_trace::Image(fx.dev.image.bytes.data(), fx.dev.image.bytes.size());
-    return low.request->result;
-}
 
 // Buffers inside low.data: the path, a stats block, a name, a handle, file bytes.
 struct RiivoBufs {
@@ -905,19 +860,15 @@ rtfs_ipc DeviceIoctl(RiivoBufs& b, std::uint32_t code, const std::string& path) 
     return ipc;
 }
 
-std::uint32_t Be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
 int OpenR(RiivoFixture& fx, Low& low, RiivoBufs& b, const std::string& path, std::uint32_t flags) {
     std::memset(b.path, 0, 256);
     std::memcpy(b.path, path.c_str(), path.size());
-    return RunR(fx, low, Open(Addr(b.path), flags));
+    return Run(fx, low, Open(Addr(b.path), flags));
 }
 
 int CloseR(RiivoFixture& fx, Low& low, int fd) {
     rtfs_ipc close{}; close.command = RTFS_CMD_CLOSE; close.fd = fd;
-    return RunR(fx, low, close);
+    return Run(fx, low, close);
 }
 
 // NEXTDIR on `handle` into b.name / b.stats.
@@ -927,7 +878,7 @@ int NextDir(RiivoFixture& fx, Low& low, RiivoBufs& b) {
     low.vec[2] = {Addr(b.stats), RTFS_RIIVO_STATS_BYTES};
     rtfs_ipc next{}; next.command = RTFS_CMD_IOCTLV; next.fd = RTFS_RIIVO_FD; next.args.ioctlv.request = RTFS_RIIVO_NEXTDIR;
     next.args.ioctlv.in_count = 1; next.args.ioctlv.out_count = 2; next.args.ioctlv.vectors = Addr(low.vec);
-    return RunR(fx, low, next);
+    return Run(fx, low, next);
 }
 
 void TestFileDeviceRead(Low& low) {
@@ -941,47 +892,47 @@ void TestFileDeviceRead(Low& low) {
     EXPECT_EQ(low.request->result, RTFS_RIIVO_FD);
     EXPECT_EQ(CloseR(fx, low, RTFS_RIIVO_FD), RTFAT_OK);
     // A folder listed: the long name, its size, "." and ".." left out.
-    *b.handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar"));
+    *b.handle = Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar"));
     EXPECT_TRUE(static_cast<std::uint32_t>(*b.handle) >= RTFS_DIR_BASE);
     EXPECT_EQ(NextDir(fx, low, b), RTFAT_OK);
     EXPECT_EQ(std::string(reinterpret_cast<char*>(b.name)), std::string("Settings.pul"));
-    EXPECT_EQ(Be32(b.stats + 4), 21u);
-    EXPECT_EQ(Be32(b.stats + 12), 100u);
-    EXPECT_EQ(Be32(b.stats + 20), RTFS_RIIVO_MODE_FILE);
+    EXPECT_EQ(riftwii::be32(b.stats + 4), 21u);
+    EXPECT_EQ(riftwii::be32(b.stats + 12), 100u);
+    EXPECT_EQ(riftwii::be32(b.stats + 20), RTFS_RIIVO_MODE_FILE);
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);  // stays at the end
     rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
     closedir.args.ioctl.in = Addr(b.handle); closedir.args.ioctl.in_len = 4;
-    EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, closedir), RTFS_RIIVO_ERROR);  // stale
+    EXPECT_EQ(Run(fx, low, closedir), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, closedir), RTFS_RIIVO_ERROR);  // stale
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);
     // The same folder by Riivolution's mount name; the root itself. A handle is
     // positive: compared unsigned, an error passed for one.
-    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/")) >= static_cast<int>(RTFS_DIR_BASE));
-    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/")) >= static_cast<int>(RTFS_DIR_BASE));
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/nothing")), RTFS_RIIVO_NOT_OPENED);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/settings.pul")), RTFS_RIIVO_NOT_OPENED);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/../pulsar")), RTFS_RIIVO_NOT_OPENED);
+    EXPECT_TRUE(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/")) >= static_cast<int>(RTFS_DIR_BASE));
+    EXPECT_TRUE(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/")) >= static_cast<int>(RTFS_DIR_BASE));
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/nothing")), RTFS_RIIVO_NOT_OPENED);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/settings.pul")), RTFS_RIIVO_NOT_OPENED);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/../pulsar")), RTFS_RIIVO_NOT_OPENED);
     // Stat.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar")), RTFAT_OK);
-    EXPECT_EQ(Be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar//./settings.pul")), RTFAT_OK);
-    EXPECT_EQ(Be32(b.stats + 12), 100u);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/none")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar")), RTFAT_OK);
+    EXPECT_EQ(riftwii::be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar//./settings.pul")), RTFAT_OK);
+    EXPECT_EQ(riftwii::be32(b.stats + 12), 100u);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/none")), RTFS_RIIVO_ERROR);
     // A file read, sought, told.
     const int fd = OpenR(fx, low, b, "file/pulsar/SETTINGS.PUL", 0);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
     rtfs_ipc read{}; read.command = RTFS_CMD_READ; read.fd = fd; read.args.readwrite.data = Addr(b.bytes); read.args.readwrite.length = 4000;
-    EXPECT_EQ(RunR(fx, low, read), 100);
+    EXPECT_EQ(Run(fx, low, read), 100);
     EXPECT_EQ(std::memcmp(b.bytes, fx.content.data(), 100), 0);
     rtfs_ipc seek{}; seek.command = RTFS_CMD_SEEK; seek.fd = fd; seek.args.seek.where = 0; seek.args.seek.whence = RTFS_SEEK_END;
-    EXPECT_EQ(RunR(fx, low, seek), 100);
+    EXPECT_EQ(Run(fx, low, seek), 100);
     seek.args.seek.where = 7; seek.args.seek.whence = RTFS_SEEK_SET;
-    EXPECT_EQ(RunR(fx, low, seek), 7);
+    EXPECT_EQ(Run(fx, low, seek), 7);
     seek.args.seek.where = 0; seek.args.seek.whence = RTFS_RIIVO_TELL;
-    EXPECT_EQ(RunR(fx, low, seek), 7);
+    EXPECT_EQ(Run(fx, low, seek), 7);
     rtfs_ipc write{}; write.command = RTFS_CMD_WRITE; write.fd = fd; write.args.readwrite.data = Addr(b.bytes); write.args.readwrite.length = 1;
-    EXPECT_EQ(RunR(fx, low, write), RTFAT_EACCESS);  // opened for reading
+    EXPECT_EQ(Run(fx, low, write), RTFAT_EACCESS);  // opened for reading
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     EXPECT_EQ(OpenR(fx, low, b, "file/pulsar/missing.pul", 2), RTFS_RIIVO_NOT_OPENED);
     EXPECT_EQ(OpenR(fx, low, b, "file/pulsar", 0), RTFS_RIIVO_NOT_OPENED);  // a folder
@@ -995,21 +946,21 @@ void TestFileDeviceRead(Low& low) {
     EXPECT_TRUE(short_fd >= static_cast<int>(RTFS_FD_BASE));
     if (short_fd >= static_cast<int>(RTFS_FD_BASE)) EXPECT_EQ(CloseR(fx, low, short_fd), RTFAT_OK);
     // Unserved device calls fail rather than pass to IOS.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, 0x31, "")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, 0x31, "")), RTFS_RIIVO_ERROR);
     rtfs_ipc device_read = read; device_read.fd = RTFS_RIIVO_FD;
-    EXPECT_EQ(RunR(fx, low, device_read), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, device_read), RTFS_RIIVO_ERROR);
 }
 
 void TestFileDeviceWrite(Low& low) {
     RiivoFixture fx;
     RiivoBufs b(low);
     // A folder made: its "." and ".." on the card, then listed empty.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts")), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/ghosts")), RTFS_RIIVO_ERROR);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/Ghosts")), RTFAT_OK);
-    const std::uint32_t ghosts = Be32(b.stats + 4);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/ghosts")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/Ghosts")), RTFAT_OK);
+    const std::uint32_t ghosts = riftwii::be32(b.stats + 4);
     EXPECT_TRUE(ghosts >= 30u);
-    EXPECT_EQ(Be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
+    EXPECT_EQ(riftwii::be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
     const std::uint8_t* g = fx.image.cluster(ghosts);
     EXPECT_EQ(std::memcmp(g, ".          ", 11), 0);
     EXPECT_EQ(g[11], 0x10u);
@@ -1017,46 +968,46 @@ void TestFileDeviceWrite(Low& low) {
     EXPECT_EQ(std::memcmp(g + 32, "..         ", 11), 0);
     EXPECT_EQ(g[32 + 26] | (g[32 + 27] << 8), 20);
     EXPECT_EQ(g[64], 0u);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/top")), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/top")), RTFAT_OK);
-    const std::uint8_t* t = fx.image.cluster(Be32(b.stats + 4));
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/top")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/top")), RTFAT_OK);
+    const std::uint8_t* t = fx.image.cluster(riftwii::be32(b.stats + 4));
     EXPECT_EQ(t[32 + 26] | (t[32 + 27] << 8), 0);  // ".." of a folder in the root
-    *b.handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/Ghosts"));
+    *b.handle = Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/Ghosts"));
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/nowhere/sub")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/nowhere/sub")), RTFS_RIIVO_ERROR);
     // A file created, then written across clusters and read back.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
     int fd = OpenR(fx, low, b, "file/pulsar/Ghosts/1m23s456.rkg", 1);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
     for (int i = 0; i < 3000; ++i) b.bytes[i] = static_cast<std::uint8_t>(i * 13 + 7);
     rtfs_ipc write{}; write.command = RTFS_CMD_WRITE; write.fd = fd; write.args.readwrite.data = Addr(b.bytes); write.args.readwrite.length = 3000;
-    EXPECT_EQ(RunR(fx, low, write), 3000);
+    EXPECT_EQ(Run(fx, low, write), 3000);
     rtfs_ipc read{}; read.command = RTFS_CMD_READ; read.fd = fd; read.args.readwrite.data = Addr(b.bytes + 3072); read.args.readwrite.length = 8;
-    EXPECT_EQ(RunR(fx, low, read), RTFAT_EACCESS);  // opened for writing
+    EXPECT_EQ(Run(fx, low, read), RTFAT_EACCESS);  // opened for writing
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     // CREATEFILE leaves an existing file alone.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
     fd = OpenR(fx, low, b, "file/pulsar/Ghosts/1m23s456.rkg", 2);
     std::memset(b.bytes + 3072, 0, 1000);
     read.fd = fd; read.args.readwrite.length = 1000;
     rtfs_ipc seek{}; seek.command = RTFS_CMD_SEEK; seek.fd = fd; seek.args.seek.where = 2000; seek.args.seek.whence = RTFS_SEEK_SET;
-    EXPECT_EQ(RunR(fx, low, seek), 2000);
-    EXPECT_EQ(RunR(fx, low, read), 1000);
+    EXPECT_EQ(Run(fx, low, seek), 2000);
+    EXPECT_EQ(Run(fx, low, read), 1000);
     EXPECT_EQ(std::memcmp(b.bytes + 3072, b.bytes + 2000, 1000), 0);
     // Not deleted while open.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts/1m23s456.rkg")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts/1m23s456.rkg")), RTFS_RIIVO_ERROR);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     // O_CREAT makes a missing file; O_EXCL refuses an existing one; O_APPEND writes at the end.
     EXPECT_EQ(OpenR(fx, low, b, "file/pulsar/new.bin", 1), RTFS_RIIVO_NOT_OPENED);
     fd = OpenR(fx, low, b, "file/pulsar/new.bin", 1 | RTFS_RIIVO_CREAT | RTFS_RIIVO_APPEND);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
     write.fd = fd; write.args.readwrite.length = 10;
-    EXPECT_EQ(RunR(fx, low, write), 10);
+    EXPECT_EQ(Run(fx, low, write), 10);
     seek.fd = fd; seek.args.seek.where = 0; seek.args.seek.whence = RTFS_SEEK_SET;
-    EXPECT_EQ(RunR(fx, low, seek), 0);
-    EXPECT_EQ(RunR(fx, low, write), 10);
+    EXPECT_EQ(Run(fx, low, seek), 0);
+    EXPECT_EQ(Run(fx, low, write), 10);
     seek.args.seek.whence = RTFS_SEEK_END;
-    EXPECT_EQ(RunR(fx, low, seek), 20);
+    EXPECT_EQ(Run(fx, low, seek), 20);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     EXPECT_EQ(OpenR(fx, low, b, "file/pulsar/new.bin", 1 | RTFS_RIIVO_CREAT | RTFS_RIIVO_EXCL), RTFS_RIIVO_NOT_OPENED);
     // O_TRUNC empties a file with data (NewerSMBW's replay recorder: 0x602),
@@ -1070,33 +1021,33 @@ void TestFileDeviceWrite(Low& low) {
     fd = OpenR(fx, low, b, "file/pulsar/new.bin", 2 | RTFS_RIIVO_CREAT | RTFS_RIIVO_TRUNC);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
     seek.fd = fd; seek.args.seek.where = 0; seek.args.seek.whence = RTFS_SEEK_END;
-    EXPECT_EQ(RunR(fx, low, seek), 0);
+    EXPECT_EQ(Run(fx, low, seek), 0);
     write.fd = fd; write.args.readwrite.length = 7;
-    EXPECT_EQ(RunR(fx, low, write), 7);
+    EXPECT_EQ(Run(fx, low, write), 7);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     fd = OpenR(fx, low, b, "file/pulsar/new.bin", 0);
     seek.fd = fd;
-    EXPECT_EQ(RunR(fx, low, seek), 7);
+    EXPECT_EQ(Run(fx, low, seek), 7);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     // Delete.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/new.bin")), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/new.bin")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/new.bin")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/new.bin")), RTFS_RIIVO_ERROR);
     EXPECT_EQ(OpenR(fx, low, b, "file/pulsar/new.bin", 0), RTFS_RIIVO_NOT_OPENED);
     // A folder with a file in it stays (its file's clusters would be lost);
     // once empty it goes.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
     fd = OpenR(fx, low, b, "file/pulsar/Ghosts/1m23s456.rkg", 2);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
     if (fd >= static_cast<int>(RTFS_FD_BASE)) EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts/1m23s456.rkg")), RTFAT_OK);
     // Empty, but still listed by the handle opened above: it stays, or its
     // freed cluster would go on being read and written (BUG-16). Closed, it goes.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
     rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
     closedir.args.ioctl.in = Addr(b.handle); closedir.args.ioctl.in_len = 4;
-    EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, closedir), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/Ghosts")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
 }
 
 // A listing that runs over sectors and clusters (the folder grows as
@@ -1104,20 +1055,20 @@ void TestFileDeviceWrite(Low& low) {
 void TestFileDeviceLongListing(Low& low) {
     RiivoFixture fx;
     RiivoBufs b(low);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts")), RTFAT_OK);
     const int kFiles = 40;
     for (int i = 0; i < kFiles; ++i) {
         char name[64];
         std::snprintf(name, sizeof(name), "/pulsar/Ghosts/ghost_long_name_%02d.rkg", i);
-        EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, name)), RTFAT_OK);
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, name)), RTFAT_OK);
     }
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts/150cc")), RTFAT_OK);
-    *b.handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/Ghosts"));
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/Ghosts/150cc")), RTFAT_OK);
+    *b.handle = Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/Ghosts"));
     bool seen[kFiles] = {};
     int files = 0, dirs = 0;
     for (int guard = 0; guard < 100 && NextDir(fx, low, b) == RTFAT_OK; ++guard) {
         const std::string name(reinterpret_cast<char*>(b.name));
-        if (Be32(b.stats + 20) == RTFS_RIIVO_MODE_DIR) {
+        if (riftwii::be32(b.stats + 20) == RTFS_RIIVO_MODE_DIR) {
             EXPECT_EQ(name, std::string("150cc"));
             ++dirs;
             continue;
@@ -1144,10 +1095,10 @@ void TestFileDeviceSpaces(Low& low) {
     fs_trace::output = nullptr;
     RiivoFixture fx;
     RiivoBufs b(low);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/My Pack")), RTFAT_OK);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/my pack")), RTFAT_OK);
-    EXPECT_EQ(Be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/My Pack/Save File 1.bin")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/My Pack")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/my pack")), RTFAT_OK);
+    EXPECT_EQ(riftwii::be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/My Pack/Save File 1.bin")), RTFAT_OK);
     // Written, closed, opened again and read back.
     int fd = OpenR(fx, low, b, "file/pulsar/My Pack/Save File 1.bin", 2);
     EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
@@ -1157,7 +1108,7 @@ void TestFileDeviceSpaces(Low& low) {
     write.fd = fd;
     write.args.readwrite.data = Addr(b.bytes);
     write.args.readwrite.length = 40;
-    EXPECT_EQ(RunR(fx, low, write), 40);
+    EXPECT_EQ(Run(fx, low, write), 40);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     std::memset(b.bytes, 0, 40);
     fd = OpenR(fx, low, b, "file/pulsar/My Pack/Save File 1.bin", 0);
@@ -1165,15 +1116,15 @@ void TestFileDeviceSpaces(Low& low) {
     rtfs_ipc read = write;
     read.command = RTFS_CMD_READ;
     read.fd = fd;
-    EXPECT_EQ(RunR(fx, low, read), 40);
+    EXPECT_EQ(Run(fx, low, read), 40);
     EXPECT_EQ(b.bytes[39], 117);
     EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
     // The listing gives the name back as it was written.
-    *b.handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/My Pack"));
+    *b.handle = Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/My Pack"));
     EXPECT_EQ(NextDir(fx, low, b), RTFAT_OK);
     EXPECT_EQ(std::string(reinterpret_cast<char*>(b.name)), std::string("Save File 1.bin"));
     // A name that ends in a space is one a PC could not keep.
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/ends ")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/ends ")), RTFS_RIIVO_ERROR);
     fs_trace::output = transcript;
     fs_trace::transfers = transfers;
 }
@@ -1186,16 +1137,16 @@ void TestFileDeviceOpenFolders(Low& low) {
     RiivoBufs b(low);
     std::int32_t handles[RTFS_MAX_DIRS];
     for (std::int32_t& handle : handles) {
-        handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar"));
+        handle = Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar"));
         EXPECT_TRUE(handle >= static_cast<int>(RTFS_DIR_BASE));
     }
-    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")), RTFS_RIIVO_NOT_OPENED);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")), RTFS_RIIVO_NOT_OPENED);
     *b.handle = handles[0];
     rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
     closedir.args.ioctl.in = Addr(b.handle);
     closedir.args.ioctl.in_len = 4;
-    EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
-    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")) >= static_cast<int>(RTFS_DIR_BASE));
+    EXPECT_EQ(Run(fx, low, closedir), RTFAT_OK);
+    EXPECT_TRUE(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")) >= static_cast<int>(RTFS_DIR_BASE));
 }
 
 // Off unless the loader turns it on: "file" is then someone else's.

@@ -283,8 +283,6 @@ static void set_up(lobby::Session* consoles) {
     // As on a Wii, time passes within a frame: a stamp taken in pump() is
     // later than the time pump() was given.
     services.milliseconds = []() -> uint32_t { return clock_ms += 2; };
-    services.background_running = []() -> uint32_t { return 0; };
-    services.background_cancel = [] {};
     services.remove_path = [](const char*) -> int32_t { return 0; };
     services.background_start = [](void (*job)(void*), void* arg) -> int32_t {
         job(arg);

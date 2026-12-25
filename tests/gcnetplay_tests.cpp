@@ -10,6 +10,30 @@
 
 #define CHECK(condition) do { if (!(condition)) return std::printf("Failed at %d\n", __LINE__); } while (0)
 
+struct PowerPcCode {
+    uint32_t base;
+    std::vector<uint8_t> bytes{};
+
+    uint32_t emit(uint32_t word) {
+        const uint32_t address = base + static_cast<uint32_t>(bytes.size());
+        for (int shift = 24; shift >= 0; shift -= 8)
+            bytes.push_back(static_cast<uint8_t>(word >> shift));
+        return address;
+    }
+
+    static uint32_t branch(uint32_t from, uint32_t target, bool link) {
+        return 0x48000000u | ((target - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
+    }
+
+    uint32_t bl(uint32_t target) {
+        return emit(branch(base + static_cast<uint32_t>(bytes.size()), target, true));
+    }
+
+    std::vector<riftwii::CodeRange> ranges() const {
+        return {{base, bytes.data(), bytes.size()}};
+    }
+};
+
 // The state carries the read staging buffer (512 KiB), too big for the
 // stack, so each test state is a zeroed heap copy kept until the end.
 static gc_netplay& fresh() {
@@ -696,7 +720,6 @@ static int periodic_queue() {
                 gc_net_periodic_admit(console);
                 if (!combined && console->periodic_ok) console->periodic_pushed = 1;
             }
-            std::printf("Frame %u: drained %u, waiting %u\n", frame, drained.periodic_ok, waiting.periodic_ok);
             CHECK(drained.periodic_ok == 1 && waiting.periodic_ok == 1);
         }
         waiting.pending_read = 0;
@@ -710,54 +733,47 @@ static int periodic_queue() {
 // Soulcalibur II's main loop stirs rand() until a retrace callback moves a flag.
 static int random_stir() {
     constexpr uint32_t base = 0x80010000u;
-    std::vector<uint8_t> text;
-    auto put = [&](uint32_t word) {
-        const uint32_t address = base + static_cast<uint32_t>(text.size());
-        for (int shift = 24; shift >= 0; shift -= 8) text.push_back(static_cast<uint8_t>(word >> shift));
-        return address;
-    };
-    auto call = [](uint32_t from, uint32_t to) { return 0x48000001u | ((to - from) & 0x03FFFFFCu); };
-    auto find = [&]() { return riftwii::find_gc_random_stir({{base, text.data(), text.size()}}); };
+    PowerPcCode text{base};
+    auto find = [&]() { return riftwii::find_gc_random_stir(text.ranges()); };
     // rand(): lis r3,0x41c6; lwz r4,-0x7ab8(r13); addi r0,r3,0x4e6d; mullw r3,r4,r0;
     // addi r0,r3,0x3039; stw r0,-0x7ab8(r13); blr
-    const uint32_t rand_fn = put(0x3C6041C6);
-    for (uint32_t word : {0x808D8548u, 0x38034E6Du, 0x7C6401D6u, 0x38033039u, 0x900D8548u, 0x4E800020u}) put(word);
-    const uint32_t stir = put(0x7C0802A6);  // mflr r0
-    put(call(stir + 4, rand_fn));
-    put(0x4E800020);
-    const uint32_t other = put(0x4E800020);  // a function that draws nothing
+    const uint32_t rand_fn = text.emit(0x3C6041C6);
+    for (uint32_t word : {0x808D8548u, 0x38034E6Du, 0x7C6401D6u, 0x38033039u, 0x900D8548u, 0x4E800020u}) text.emit(word);
+    const uint32_t stir = text.emit(0x7C0802A6);  // mflr r0
+    text.bl(rand_fn);
+    text.emit(0x4E800020);
+    const uint32_t other = text.emit(0x4E800020);  // a function that draws nothing
     // A helper that returns at once, right before a function that does draw:
     // that call is the next function's, not the helper's.
-    const uint32_t helper = put(0x4E800020);
-    put(call(helper + 4, rand_fn));
-    put(0x4E800020);
+    const uint32_t helper = text.emit(0x4E800020);
+    text.bl(rand_fn);
+    text.emit(0x4E800020);
     // A helper whose draw an unconditional branch skips, and a stir that
     // reaches its draw through a conditional one, past an early return.
-    const uint32_t skips = put(0x48000008);  // b +8
-    put(call(skips + 4, rand_fn));
-    put(0x4E800020);
-    const uint32_t late = put(0x41820008);  // beq +8
-    put(0x4E800020);
-    put(call(late + 8, rand_fn));
-    put(0x4E800020);
+    const uint32_t skips = text.emit(0x48000008);  // b +8
+    text.bl(rand_fn);
+    text.emit(0x4E800020);
+    const uint32_t late = text.emit(0x41820008);  // beq +8
+    text.emit(0x4E800020);
+    text.bl(rand_fn);
+    text.emit(0x4E800020);
     // A draw behind a branch that only goes round: the scan must end.
-    const uint32_t round = put(0x48000000);  // b .
-    put(call(round + 4, rand_fn));
-    put(0x4E800020);
-    const std::size_t helpers_end = text.size();
+    const uint32_t round = text.emit(0x48000000);  // b .
+    text.bl(rand_fn);
+    text.emit(0x4E800020);
+    const std::size_t helpers_end = text.bytes.size();
     auto add_loop = [&](uint32_t callee) {
-        put(0x881D0711);  // lbz r0,0x711(r29)
-        put(0x7C190774);  // extsb r25,r0
-        const uint32_t site = base + static_cast<uint32_t>(text.size());
-        put(call(site, callee));
-        for (uint32_t word : {0x881D0711u, 0x98010008u, 0x88010008u, 0x7C000774u, 0x7C00C800u}) put(word);
-        put(0x4182FFE8);  // beq site
+        text.emit(0x881D0711);  // lbz r0,0x711(r29)
+        text.emit(0x7C190774);  // extsb r25,r0
+        const uint32_t site = text.bl(callee);
+        for (uint32_t word : {0x881D0711u, 0x98010008u, 0x88010008u, 0x7C000774u, 0x7C00C800u}) text.emit(word);
+        text.emit(0x4182FFE8);  // beq site
         return site;
     };
     const uint32_t late_site = add_loop(late);
     riftwii::GcRandomStir found = find();
     CHECK(found.branch == late_site + 24 && found.rand_word == 0xFFFF8548u);
-    text.resize(helpers_end);
+    text.bytes.resize(helpers_end);
     const uint32_t site = add_loop(stir);
     found = find();
     CHECK(found.branch == site + 24 && found.wait == site + 4 && found.rand_word == 0xFFFF8548u);
@@ -1108,85 +1124,71 @@ int main(int argc, char** argv) {
 
     // PowerPC finder tests on synthetic big-endian code sections.
     {
-        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
-            out.push_back(static_cast<uint8_t>(w >> 24));
-            out.push_back(static_cast<uint8_t>(w >> 16));
-            out.push_back(static_cast<uint8_t>(w >> 8));
-            out.push_back(static_cast<uint8_t>(w));
-        };
-        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
-            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
-        };
         constexpr uint32_t kBase = 0x80004000u;
-        std::vector<uint8_t> code;
-        auto emit = [&](uint32_t w) {
-            uint32_t addr = kBase + static_cast<uint32_t>(code.size());
-            push_be32(code, w);
-            return addr;
-        };
+        PowerPcCode code{kBase};
 
         // 0x80004000: OSDisableInterrupts, OSRestoreInterrupts, OSSleepThread, PADRead
-        const uint32_t fn_disable = emit(0x4E800020u);
-        const uint32_t fn_restore = emit(0x4E800020u);
-        const uint32_t fn_sleep = emit(0x4E800020u);
-        const uint32_t fn_pad_read = emit(0x4E800020u);
+        const uint32_t fn_disable = code.emit(0x4E800020u);
+        const uint32_t fn_restore = code.emit(0x4E800020u);
+        const uint32_t fn_sleep = code.emit(0x4E800020u);
+        const uint32_t fn_pad_read = code.emit(0x4E800020u);
 
         // VIWaitForRetrace: bl disable; bl sleep; bl restore; blr
-        const uint32_t fn_vi_wait = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sleep, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x4E800020u);
+        const uint32_t fn_vi_wait = code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.bl(fn_sleep);
+        code.bl(fn_restore);
+        code.emit(0x4E800020u);
 
         // DVDRead (Strikers SDK shape): cmplwi r3,10; cmplwi r3,3; addi r3,r13,-0x4a40; bl sleep; b loop; bl restore
-        const uint32_t loop_top = emit(0x2C03000Au);
-        emit(0x2C030003u);
-        emit(0x386DB5C0u);  // addi r3, r13, -0x4a40
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sleep, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), loop_top, false));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x4E800020u);
+        const uint32_t loop_top = code.emit(0x2C03000Au);
+        code.emit(0x2C030003u);
+        code.emit(0x386DB5C0u);  // addi r3, r13, -0x4a40
+        code.bl(fn_sleep);
+        code.emit(PowerPcCode::branch(kBase + static_cast<uint32_t>(code.bytes.size()), loop_top, false));
+        code.bl(fn_restore);
+        code.emit(0x4E800020u);
 
         // VISetPostRetraceCallback: mr r30,r3; lwz r31,-0x4820(r13); bl disable; stw r30,-0x4820(r13); bl restore; mr r3,r31; blr
-        const uint32_t fn_set_post = emit(0x7C7E1B78u);
-        emit(0x83EDB7E0u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x93CDB7E0u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x7FE3FB78u);
-        emit(0x4E800020u);
+        const uint32_t fn_set_post = code.emit(0x7C7E1B78u);
+        code.emit(0x83EDB7E0u);
+        code.bl(fn_disable);
+        code.emit(0x93CDB7E0u);
+        code.bl(fn_restore);
+        code.emit(0x7FE3FB78u);
+        code.emit(0x4E800020u);
 
         // Unrelated VI callback (does not call PADRead)
-        const uint32_t fn_other_cb = emit(0x4E800020u);
+        const uint32_t fn_other_cb = code.emit(0x4E800020u);
         // Helper called by pad callback
-        const uint32_t fn_pad_helper = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
-        emit(0x4E800020u);
+        const uint32_t fn_pad_helper = code.emit(0x7C0802A6u);
+        code.bl(fn_pad_read);
+        code.emit(0x4E800020u);
         // Retrace pad callback -> calls fn_pad_helper
-        const uint32_t fn_pad_cb = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
-        emit(0x4E800020u);
+        const uint32_t fn_pad_cb = code.emit(0x7C0802A6u);
+        code.bl(fn_pad_helper);
+        code.emit(0x4E800020u);
 
         // Caller registering both fn_other_cb and fn_pad_cb via VISetPostRetraceCallback
-        emit(0x3C600000u | ((fn_other_cb + 0x8000u) >> 16));
-        emit(0x38630000u | (fn_other_cb & 0xFFFFu));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_post, true));
-        emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
-        const uint32_t reg_site = emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_post, true));
-        emit(0x4E800020u);
+        code.emit(0x3C600000u | ((fn_other_cb + 0x8000u) >> 16));
+        code.emit(0x38630000u | (fn_other_cb & 0xFFFFu));
+        code.bl(fn_set_post);
+        code.emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
+        const uint32_t reg_site = code.emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
+        code.bl(fn_set_post);
+        code.emit(0x4E800020u);
 
         // Mersenne Twister init_genrand (1812433253 = 0x6C078965, mt[0] = 0x8032F700, mti = -0x5fe8(r13))
-        emit(0x3CA08033u);  // lis r5, 0x8033
-        emit(0x38800001u);  // li r4, 1
-        emit(0x38E5F700u);  // addi r7, r5, -0x900 -> 0x8032F700
-        emit(0x3CC06C08u);  // lis r6, 0x6c08
-        emit(0x90670000u);  // stw r3, 0(r7)
-        emit(0x38068965u);  // addi r0, r6, -0x769b -> 0x6c078965
-        emit(0x908DA018u);  // stw r4, -0x5fe8(r13)
-        emit(0x4E800020u);
+        code.emit(0x3CA08033u);  // lis r5, 0x8033
+        code.emit(0x38800001u);  // li r4, 1
+        code.emit(0x38E5F700u);  // addi r7, r5, -0x900 -> 0x8032F700
+        code.emit(0x3CC06C08u);  // lis r6, 0x6c08
+        code.emit(0x90670000u);  // stw r3, 0(r7)
+        code.emit(0x38068965u);  // addi r0, r6, -0x769b -> 0x6c078965
+        code.emit(0x908DA018u);  // stw r4, -0x5fe8(r13)
+        code.emit(0x4E800020u);
 
-        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const auto ranges = code.ranges();
         CHECK(riftwii::find_gc_os_restore_interrupts(ranges, fn_vi_wait) == fn_restore);
         CHECK(riftwii::find_gc_dvd_queue_fallback(ranges, fn_sleep, fn_restore) == static_cast<uint32_t>(-0x4a40));
         const riftwii::GcNetCallbackMatch cb_match =
@@ -1195,10 +1197,10 @@ int main(int argc, char** argv) {
         CHECK(cb_match.setter == fn_set_post);
         CHECK(cb_match.registrations.size() == 1 && cb_match.registrations[0] == reg_site);
         // Branch straight to the return, skipping the helper call.
-        code[fn_pad_cb - kBase] = 0x48;
-        code[fn_pad_cb - kBase + 1] = 0;
-        code[fn_pad_cb - kBase + 2] = 0;
-        code[fn_pad_cb - kBase + 3] = 8;
+        code.bytes[fn_pad_cb - kBase] = 0x48;
+        code.bytes[fn_pad_cb - kBase + 1] = 0;
+        code.bytes[fn_pad_cb - kBase + 2] = 0;
+        code.bytes[fn_pad_cb - kBase + 3] = 8;
         CHECK(!riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0).callback);
         const riftwii::GcMersenneTwister mt = riftwii::find_gc_mersenne_twister(ranges);
         CHECK(mt.mti == static_cast<uint32_t>(-0x5fe8));
@@ -1207,43 +1209,29 @@ int main(int argc, char** argv) {
     {
         // The callback load is consumed by the game's own store before the
         // setter call: rejecting the registration keeps that store's value.
-        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
-            out.push_back(static_cast<uint8_t>(w >> 24));
-            out.push_back(static_cast<uint8_t>(w >> 16));
-            out.push_back(static_cast<uint8_t>(w >> 8));
-            out.push_back(static_cast<uint8_t>(w));
-        };
-        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
-            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
-        };
         constexpr uint32_t kBase = 0x80018000u;
-        std::vector<uint8_t> code;
-        auto emit = [&](uint32_t w) {
-            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
-            push_be32(code, w);
-            return addr;
-        };
-        const uint32_t fn_disable = emit(0x4E800020u);
-        const uint32_t fn_restore = emit(0x4E800020u);
-        const uint32_t fn_pad_read = emit(0x4E800020u);
+        PowerPcCode code{kBase};
+        const uint32_t fn_disable = code.emit(0x4E800020u);
+        const uint32_t fn_restore = code.emit(0x4E800020u);
+        const uint32_t fn_pad_read = code.emit(0x4E800020u);
         // VISetPostRetraceCallback setter shape.
-        const uint32_t fn_set = emit(0x7C7E1B78u);  // mr r30,r3
-        emit(0x83EDB7E0u);                          // lwz r31,-0x4820(r13)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x93CDB7E0u);                          // stw r30,-0x4820(r13)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x7FE3FB78u);                          // mr r3,r31
-        emit(0x4E800020u);
-        const uint32_t fn_pad_cb = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
-        emit(0x4E800020u);
+        const uint32_t fn_set = code.emit(0x7C7E1B78u);  // mr r30,r3
+        code.emit(0x83EDB7E0u);                          // lwz r31,-0x4820(r13)
+        code.bl(fn_disable);
+        code.emit(0x93CDB7E0u);                          // stw r30,-0x4820(r13)
+        code.bl(fn_restore);
+        code.emit(0x7FE3FB78u);                          // mr r3,r31
+        code.emit(0x4E800020u);
+        const uint32_t fn_pad_cb = code.emit(0x7C0802A6u);
+        code.bl(fn_pad_read);
+        code.emit(0x4E800020u);
         // Load the callback into r3, save it through r13, then call the setter.
-        emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
-        emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
-        emit(0x906D1234u);  // stw r3, 0x1234(r13): another consumer of r3
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set, true));
-        emit(0x4E800020u);
-        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        code.emit(0x3C600000u | ((fn_pad_cb + 0x8000u) >> 16));
+        code.emit(0x38630000u | (fn_pad_cb & 0xFFFFu));
+        code.emit(0x906D1234u);  // stw r3, 0x1234(r13): another consumer of r3
+        code.bl(fn_set);
+        code.emit(0x4E800020u);
+        const auto ranges = code.ranges();
         const riftwii::GcNetCallbackMatch rejected =
             riftwii::find_gc_pad_callback(ranges, fn_pad_read, fn_disable, fn_restore, 0);
         CHECK(rejected.callback == 0);
@@ -1294,56 +1282,42 @@ int main(int argc, char** argv) {
 
     // PADSetSamplingCallback + genrand_int32 (0x9908B0DF) test.
     {
-        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
-            out.push_back(static_cast<uint8_t>(w >> 24));
-            out.push_back(static_cast<uint8_t>(w >> 16));
-            out.push_back(static_cast<uint8_t>(w >> 8));
-            out.push_back(static_cast<uint8_t>(w));
-        };
-        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
-            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
-        };
         constexpr uint32_t kBase = 0x80010000u;
-        std::vector<uint8_t> code;
-        auto emit = [&](uint32_t w) {
-            uint32_t addr = kBase + static_cast<uint32_t>(code.size());
-            push_be32(code, w);
-            return addr;
-        };
-        const uint32_t fn_unreg = emit(0x4E800020u);
-        const uint32_t fn_reg = emit(0x4E800020u);
-        const uint32_t fn_pad_read = emit(0x4E800020u);
-        const uint32_t fn_sampling = emit(0x4E800020u);
+        PowerPcCode code{kBase};
+        const uint32_t fn_unreg = code.emit(0x4E800020u);
+        const uint32_t fn_reg = code.emit(0x4E800020u);
+        const uint32_t fn_pad_read = code.emit(0x4E800020u);
+        const uint32_t fn_sampling = code.emit(0x4E800020u);
 
         // PADSetSamplingCallback(cb): lwz r31,-0x4860(r13); stw r3,-0x4860(r13); lis/addi SamplingHandler; bl unreg/reg; mr r3,r31; blr
-        const uint32_t fn_set_samp = emit(0x83EDB7A0u);
-        emit(0x906DB7A0u);
-        emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
-        emit(0x38630000u | (fn_sampling & 0xFFFFu));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_unreg, true));
-        emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
-        emit(0x38630000u | (fn_sampling & 0xFFFFu));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_reg, true));
-        emit(0x7FE3FB78u);
-        emit(0x4E800020u);
+        const uint32_t fn_set_samp = code.emit(0x83EDB7A0u);
+        code.emit(0x906DB7A0u);
+        code.emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
+        code.emit(0x38630000u | (fn_sampling & 0xFFFFu));
+        code.bl(fn_unreg);
+        code.emit(0x3C600000u | ((fn_sampling + 0x8000u) >> 16));
+        code.emit(0x38630000u | (fn_sampling & 0xFFFFu));
+        code.bl(fn_reg);
+        code.emit(0x7FE3FB78u);
+        code.emit(0x4E800020u);
 
-        const uint32_t fn_vblank_pad = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
-        emit(0x4E800020u);
+        const uint32_t fn_vblank_pad = code.emit(0x7C0802A6u);
+        code.bl(fn_pad_read);
+        code.emit(0x4E800020u);
 
-        emit(0x3C600000u | ((fn_vblank_pad + 0x8000u) >> 16));
-        const uint32_t samp_reg_site = emit(0x38630000u | (fn_vblank_pad & 0xFFFFu));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_set_samp, true));
-        emit(0x4E800020u);
+        code.emit(0x3C600000u | ((fn_vblank_pad + 0x8000u) >> 16));
+        const uint32_t samp_reg_site = code.emit(0x38630000u | (fn_vblank_pad & 0xFFFFu));
+        code.bl(fn_set_samp);
+        code.emit(0x4E800020u);
 
         // genrand_int32 with 0x9908B0DF, 624, mti at -0x5fe0(r13)
-        emit(0x800DA020u);  // lwz r0, -0x5fe0(r13)
-        emit(0x2C000270u);  // cmpwi r0, 624
-        emit(0x3C809909u);  // lis r4, -0x66f7 (0x9909)
-        emit(0x3884B0DFu);  // addi r4, r4, -0x4f21 (0xb0df) -> 0x9908b0df
-        emit(0x4E800020u);
+        code.emit(0x800DA020u);  // lwz r0, -0x5fe0(r13)
+        code.emit(0x2C000270u);  // cmpwi r0, 624
+        code.emit(0x3C809909u);  // lis r4, -0x66f7 (0x9909)
+        code.emit(0x3884B0DFu);  // addi r4, r4, -0x4f21 (0xb0df) -> 0x9908b0df
+        code.emit(0x4E800020u);
 
-        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const auto ranges = code.ranges();
         const riftwii::GcNetCallbackMatch cb_match =
             riftwii::find_gc_pad_callback(ranges, fn_pad_read, 0, 0, fn_sampling);
         CHECK(cb_match.callback == fn_vblank_pad);
@@ -1383,72 +1357,58 @@ int main(int argc, char** argv) {
     }
     {
         // PADReset signature finder: picks PADReset over PADRecalibrate and PADInit.
-        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
-            out.push_back(static_cast<uint8_t>(w >> 24));
-            out.push_back(static_cast<uint8_t>(w >> 16));
-            out.push_back(static_cast<uint8_t>(w >> 8));
-            out.push_back(static_cast<uint8_t>(w));
-        };
-        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
-            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
-        };
         constexpr uint32_t kBase = 0x8001c000u;
         constexpr int32_t kEnabledDisp = -0x7a44;  // 0x85bc
         const uint16_t disp = static_cast<uint16_t>(kEnabledDisp & 0xFFFF);
-        std::vector<uint8_t> code;
-        auto emit = [&](uint32_t w) {
-            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
-            push_be32(code, w);
-            return addr;
-        };
-        const uint32_t fn_disable = emit(0x4E800020u);
-        const uint32_t fn_restore = emit(0x4E800020u);
-        const uint32_t fn_si_disable = emit(0x4E800020u);
-        const uint32_t fn_os_ver = emit(0x4E800020u);
+        PowerPcCode code{kBase};
+        const uint32_t fn_disable = code.emit(0x4E800020u);
+        const uint32_t fn_restore = code.emit(0x4E800020u);
+        const uint32_t fn_si_disable = code.emit(0x4E800020u);
+        const uint32_t fn_os_ver = code.emit(0x4E800020u);
 
         // PADReset(u32 mask): OSDisableInterrupts, lwz/andc/stw EnabledBits, cmplwi r0,4,
         // SIDisablePolling, cmpwi r0,32, OSRestoreInterrupts, li r3,1, blr.
-        const uint32_t fn_pad_reset = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x80AD0000u | disp);  // lwz r5, disp(r13)
-        emit(0x7CA4F078u);         // andc r4, r5, r30
-        emit(0x28000004u);         // cmplwi r0, 4
-        emit(0x908D0000u | disp);  // stw r4, disp(r13)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_si_disable, true));
-        emit(0x2C000020u);         // cmpwi r0, 32
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x38600001u);         // li r3, 1
-        emit(0x4E800020u);
+        const uint32_t fn_pad_reset = code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.emit(0x80AD0000u | disp);  // lwz r5, disp(r13)
+        code.emit(0x7CA4F078u);         // andc r4, r5, r30
+        code.emit(0x28000004u);         // cmplwi r0, 4
+        code.emit(0x908D0000u | disp);  // stw r4, disp(r13)
+        code.bl(fn_si_disable);
+        code.emit(0x2C000020u);         // cmpwi r0, 32
+        code.bl(fn_restore);
+        code.emit(0x38600001u);         // li r3, 1
+        code.emit(0x4E800020u);
 
         // PADRecalibrate(u32 mask): same shape, except reads 0x800030E3 instead of Spec == 4.
-        emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x880430E3u);         // lbz r0, 0x30e3(r4)
-        emit(0x80AD0000u | disp);
-        emit(0x7CA4F078u);
-        emit(0x908D0000u | disp);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_si_disable, true));
-        emit(0x2C000020u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x38600001u);
-        emit(0x4E800020u);
+        code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.emit(0x880430E3u);         // lbz r0, 0x30e3(r4)
+        code.emit(0x80AD0000u | disp);
+        code.emit(0x7CA4F078u);
+        code.emit(0x908D0000u | disp);
+        code.bl(fn_si_disable);
+        code.emit(0x2C000020u);
+        code.bl(fn_restore);
+        code.emit(0x38600001u);
+        code.emit(0x4E800020u);
 
         // PADInit(): calls OSRegisterVersion before an inlined PADReset.
-        emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_os_ver, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x80AD0000u | disp);
-        emit(0x7CA4F078u);
-        emit(0x28000004u);
-        emit(0x908D0000u | disp);
-        emit(0x2C000020u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x38600001u);
-        emit(0x4E800020u);
+        code.emit(0x7C0802A6u);
+        code.bl(fn_os_ver);
+        code.bl(fn_disable);
+        code.emit(0x80AD0000u | disp);
+        code.emit(0x7CA4F078u);
+        code.emit(0x28000004u);
+        code.emit(0x908D0000u | disp);
+        code.emit(0x2C000020u);
+        code.bl(fn_restore);
+        code.emit(0x38600001u);
+        code.emit(0x4E800020u);
 
-        const uint32_t fn_pad_read = emit(0x4E800020u);
+        const uint32_t fn_pad_read = code.emit(0x4E800020u);
 
-        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const auto ranges = code.ranges();
         CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, kEnabledDisp, fn_disable, fn_restore) == fn_pad_reset);
         CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, 0, fn_disable, fn_restore) == 0);
         CHECK(riftwii::find_gc_pad_reset(ranges, fn_pad_read, kEnabledDisp, 0, fn_restore) == 0);
@@ -1480,116 +1440,101 @@ int main(int argc, char** argv) {
     {
         // OSSetPeriodicAlarm finder and the periodic-alarm controller gate:
         // the handler's pad-read call and the raw-queue push it skips.
-        auto push_be32 = [](std::vector<uint8_t>& out, uint32_t w) {
-            out.push_back(static_cast<uint8_t>(w >> 24));
-            out.push_back(static_cast<uint8_t>(w >> 16));
-            out.push_back(static_cast<uint8_t>(w >> 8));
-            out.push_back(static_cast<uint8_t>(w));
-        };
-        auto branch_insn = [](uint32_t from, uint32_t to, bool link) -> uint32_t {
-            return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (link ? 1u : 0u);
-        };
         auto stb_insn = [](unsigned reg, uint32_t disp, unsigned base) -> uint32_t {
             return 0x98000000u | (reg << 21) | (base << 16) | (disp & 0xFFFFu);
         };
         const uint32_t divw_insn = 0x7C000000u | (7u << 21) | (8u << 16) | (9u << 11) | (491u << 1);
         constexpr uint32_t kBase = 0x803d3000u;
-        std::vector<uint8_t> code;
-        auto emit = [&](uint32_t w) {
-            const uint32_t addr = kBase + static_cast<uint32_t>(code.size());
-            push_be32(code, w);
-            return addr;
-        };
-        const uint32_t fn_disable = emit(0x4E800020u);
-        const uint32_t fn_restore = emit(0x4E800020u);
-        const uint32_t fn_sys_time = emit(0x4E800020u);
-        const uint32_t fn_to_sys_time = emit(0x4E800020u);
-        const uint32_t fn_insert = emit(0x4E800020u);
-        const uint32_t fn_pad_read = emit(0x4E800020u);
+        PowerPcCode code{kBase};
+        const uint32_t fn_disable = code.emit(0x4E800020u);
+        const uint32_t fn_restore = code.emit(0x4E800020u);
+        const uint32_t fn_sys_time = code.emit(0x4E800020u);
+        const uint32_t fn_to_sys_time = code.emit(0x4E800020u);
+        const uint32_t fn_insert = code.emit(0x4E800020u);
+        const uint32_t fn_pad_read = code.emit(0x4E800020u);
 
         // OSSetAlarm: OSDisableInterrupts, stores 0 to 0x18/0x1c, __OSGetSystemTime, InsertAlarm, OSRestoreInterrupts.
-        const uint32_t fn_set_alarm = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x901B001Cu);  // stw r0, 0x1c(r27)
-        emit(0x901B0018u);  // stw r0, 0x18(r27)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_sys_time, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_insert, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x4E800020u);
+        const uint32_t fn_set_alarm = code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.emit(0x901B001Cu);  // stw r0, 0x1c(r27)
+        code.emit(0x901B0018u);  // stw r0, 0x18(r27)
+        code.bl(fn_sys_time);
+        code.bl(fn_insert);
+        code.bl(fn_restore);
+        code.emit(0x4E800020u);
 
         // OSSetPeriodicAlarm: OSDisableInterrupts, stores period (0x18/0x1c), __OSTimeToSystemTime,
         // stores start (0x20/0x24), InsertAlarm, OSRestoreInterrupts.
-        const uint32_t fn_periodic = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(0x93FA001Cu);  // stw r31, 0x1c(r26)
-        emit(0x93BA0018u);  // stw r29, 0x18(r26)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_to_sys_time, true));
-        emit(0x909A0024u);  // stw r4, 0x24(r26)
-        emit(0x907A0020u);  // stw r3, 0x20(r26)
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_insert, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x4E800020u);
+        const uint32_t fn_periodic = code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.emit(0x93FA001Cu);  // stw r31, 0x1c(r26)
+        code.emit(0x93BA0018u);  // stw r29, 0x18(r26)
+        code.bl(fn_to_sys_time);
+        code.emit(0x909A0024u);  // stw r4, 0x24(r26)
+        code.emit(0x907A0020u);  // stw r3, 0x20(r26)
+        code.bl(fn_insert);
+        code.bl(fn_restore);
+        code.emit(0x4E800020u);
+        // Both layouts start with the same alarm functions at the same addresses.
+        auto combined_code = code;
 
         // OSCancelAlarm decoy: no InsertAlarm, no 0x18..0x24 stores.
-        emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_disable, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_restore, true));
-        emit(0x4E800020u);
+        code.emit(0x7C0802A6u);
+        code.bl(fn_disable);
+        code.bl(fn_restore);
+        code.emit(0x4E800020u);
 
         // Raw pad queue writer: qread/qwrite/qcount stores and the index divide.
-        const uint32_t fn_push_core = emit(0x7C0802A6u);
-        emit(stb_insn(5, 1, 4));
-        emit(stb_insn(5, 2, 4));
-        emit(stb_insn(5, 3, 4));
-        emit(divw_insn);
-        emit(0x4E800020u);
+        const uint32_t fn_push_core = code.emit(0x7C0802A6u);
+        code.emit(stb_insn(5, 1, 4));
+        code.emit(stb_insn(5, 2, 4));
+        code.emit(stb_insn(5, 3, 4));
+        code.emit(divw_insn);
+        code.emit(0x4E800020u);
         // Wrapper the handler calls that pushes through fn_push_core.
-        const uint32_t fn_push_wrapper = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_push_core, true));
-        emit(0x4E800020u);
+        const uint32_t fn_push_wrapper = code.emit(0x7C0802A6u);
+        code.bl(fn_push_core);
+        code.emit(0x4E800020u);
         // Helper called by the periodic handler -> PADRead.
-        const uint32_t fn_pad_helper = emit(0x7C0802A6u);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_read, true));
-        emit(0x4E800020u);
+        const uint32_t fn_pad_helper = code.emit(0x7C0802A6u);
+        code.bl(fn_pad_read);
+        code.emit(0x4E800020u);
         // A handler-side call that stores bytes 1..3 without the index divide is not a push.
-        const uint32_t fn_not_push = emit(0x7C0802A6u);
-        emit(stb_insn(5, 1, 4));
-        emit(stb_insn(5, 2, 4));
-        emit(stb_insn(5, 3, 4));
-        emit(0x4E800020u);
+        const uint32_t fn_not_push = code.emit(0x7C0802A6u);
+        code.emit(stb_insn(5, 1, 4));
+        code.emit(stb_insn(5, 2, 4));
+        code.emit(stb_insn(5, 3, 4));
+        code.emit(0x4E800020u);
 
         // Split controller handler: PADRead helper, then a separate queue push.
-        const uint32_t fn_pad_handler = emit(0x7C0802A6u);
-        const uint32_t read_site =
-            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_pad_helper, true));
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_not_push, true));
-        const uint32_t push_site =
-            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_push_wrapper, true));
-        emit(0x4E800020u);
+        const uint32_t fn_pad_handler = code.emit(0x7C0802A6u);
+        const uint32_t read_site = code.bl(fn_pad_helper);
+        code.bl(fn_not_push);
+        const uint32_t push_site = code.bl(fn_push_wrapper);
+        code.emit(0x4E800020u);
 
         // Unrelated periodic alarm handler (does not reach PADRead).
-        const uint32_t fn_other_handler = emit(0x4E800020u);
+        const uint32_t fn_other_handler = code.emit(0x4E800020u);
 
         // Caller registering the controller periodic alarm (r9 = fn_pad_handler).
         const uint32_t hi_pad = (fn_pad_handler + 0x8000u) >> 16;
         const uint32_t lo_pad = fn_pad_handler & 0xFFFFu;
-        emit(0x3C600000u | hi_pad);  // lis r3, fn_pad_handler@ha
-        emit(0x39230000u | lo_pad);  // addi r9, r3, fn_pad_handler@l
-        emit(0x91210008u);           // stw r9, 8(r1): the hook changes the call, not this value
-        emit(0x7FA3EB78u);           // mr r3, r29
-        const uint32_t pad_call_site =
-            emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
-        emit(0x4E800020u);
+        code.emit(0x3C600000u | hi_pad);  // lis r3, fn_pad_handler@ha
+        code.emit(0x39230000u | lo_pad);  // addi r9, r3, fn_pad_handler@l
+        code.emit(0x91210008u);           // stw r9, 8(r1): the hook changes the call, not this value
+        code.emit(0x7FA3EB78u);           // mr r3, r29
+        const uint32_t pad_call_site = code.bl(fn_periodic);
+        code.emit(0x4E800020u);
 
         // Caller registering the unrelated periodic alarm (r9 = fn_other_handler).
         const uint32_t hi_other = (fn_other_handler + 0x8000u) >> 16;
         const uint32_t lo_other = fn_other_handler & 0xFFFFu;
-        emit(0x3D200000u | hi_other);  // lis r9, fn_other_handler@ha
-        emit(0x39290000u | lo_other);  // addi r9, r9, fn_other_handler@l
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
-        emit(0x4E800020u);
+        code.emit(0x3D200000u | hi_other);  // lis r9, fn_other_handler@ha
+        code.emit(0x39290000u | lo_other);  // addi r9, r9, fn_other_handler@l
+        code.bl(fn_periodic);
+        code.emit(0x4E800020u);
 
-        const std::vector<riftwii::CodeRange> ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        const auto ranges = code.ranges();
         const uint32_t found_periodic =
             riftwii::find_gc_os_set_periodic_alarm(ranges, fn_set_alarm, fn_disable, fn_restore);
         CHECK(found_periodic == fn_periodic);
@@ -1605,118 +1550,70 @@ int main(int argc, char** argv) {
         CHECK(split.push_fn == fn_push_wrapper);
         CHECK(split.push_site == push_site);
         auto direct_code = code;
-        const uint32_t direct_call = branch_insn(read_site, fn_pad_read, true);
+        const uint32_t direct_call = PowerPcCode::branch(read_site, fn_pad_read, true);
         for (unsigned byte = 0; byte < 4; ++byte)
-            direct_code[read_site - kBase + byte] = static_cast<uint8_t>(direct_call >> (24 - 8 * byte));
-        const auto direct = riftwii::find_gc_periodic_pad({{kBase, direct_code.data(), direct_code.size()}},
-                                                          fn_pad_read, found_periodic);
+            direct_code.bytes[read_site - kBase + byte] = static_cast<uint8_t>(direct_call >> (24 - 8 * byte));
+        const auto direct = riftwii::find_gc_periodic_pad(direct_code.ranges(), fn_pad_read, found_periodic);
         CHECK(direct.read_site == read_site && direct.read_fn == fn_pad_read && direct.push_site == push_site);
 
         // HSD_PadGetRawQueueCount shape: disable, one lbz from offset 3, restore, return it.
-        std::vector<uint8_t> queue_code;
-        auto emit_queue = [&](uint32_t w) {
-            const uint32_t addr = kBase + static_cast<uint32_t>(queue_code.size());
-            push_be32(queue_code, w);
-            return addr;
-        };
-        const uint32_t q_get = emit_queue(0x7C0802A6u);
-        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_disable, true));
-        emit_queue(0x8BE40003u);  // lbz r31, 3(r4)
-        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_restore, true));
-        emit_queue(0x7FE3FB78u);  // mr r3, r31
-        emit_queue(0x4E800020u);
-        const uint32_t q_other = emit_queue(0x7C0802A6u);
-        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_disable, true));
-        emit_queue(0x8BE4000Bu);  // lbz r31, 0xb(r4)
-        emit_queue(branch_insn(kBase + static_cast<uint32_t>(queue_code.size()), fn_restore, true));
-        emit_queue(0x7FE3FB78u);
-        emit_queue(0x4E800020u);
-        (void)q_other;
-        const std::vector<riftwii::CodeRange> queue_ranges{
-            riftwii::CodeRange{kBase, queue_code.data(), queue_code.size()}};
+        PowerPcCode queue_code{kBase};
+        const uint32_t q_get = queue_code.emit(0x7C0802A6u);
+        queue_code.bl(fn_disable);
+        queue_code.emit(0x8BE40003u);  // lbz r31, 3(r4)
+        queue_code.bl(fn_restore);
+        queue_code.emit(0x7FE3FB78u);  // mr r3, r31
+        queue_code.emit(0x4E800020u);
+        queue_code.emit(0x7C0802A6u);
+        queue_code.bl(fn_disable);
+        queue_code.emit(0x8BE4000Bu);  // lbz r31, 0xb(r4)
+        queue_code.bl(fn_restore);
+        queue_code.emit(0x7FE3FB78u);
+        queue_code.emit(0x4E800020u);
+        const auto queue_ranges = queue_code.ranges();
         CHECK(riftwii::find_gc_pad_queue_count(queue_ranges, fn_disable, fn_restore) == q_get);
 
         // The loaded byte must survive OSRestoreInterrupts and reach the
         // return: a later overwrite or a volatile r3 clobbered by the call
         // is not HSD_PadGetRawQueueCount.
         auto bad_queue = [&](bool load_into_r3) {
-            std::vector<uint8_t> bad;
-            auto put = [&](uint32_t w) {
-                bad.push_back(static_cast<uint8_t>(w >> 24));
-                bad.push_back(static_cast<uint8_t>(w >> 16));
-                bad.push_back(static_cast<uint8_t>(w >> 8));
-                bad.push_back(static_cast<uint8_t>(w));
-            };
-            put(0x9421FFE0u);  // stwu r1,-0x20(r1)
-            put(branch_insn(kBase + static_cast<uint32_t>(bad.size()), fn_disable, true));
-            put(load_into_r3 ? 0x88640003u : 0x8BE40003u);  // lbz r3/r31,3(r4)
-            put(branch_insn(kBase + static_cast<uint32_t>(bad.size()), fn_restore, true));
-            if (!load_into_r3) put(0x7FE3FB78u);  // mr r3,r31
-            put(0x38600001u);                     // li r3,1: overwrites the count
-            put(0x4E800020u);
-            const std::vector<riftwii::CodeRange> ranges{
-                riftwii::CodeRange{kBase, bad.data(), bad.size()}};
+            PowerPcCode bad{kBase};
+            bad.emit(0x9421FFE0u);  // stwu r1,-0x20(r1)
+            bad.bl(fn_disable);
+            bad.emit(load_into_r3 ? 0x88640003u : 0x8BE40003u);  // lbz r3/r31,3(r4)
+            bad.bl(fn_restore);
+            if (!load_into_r3) bad.emit(0x7FE3FB78u);  // mr r3,r31
+            bad.emit(0x38600001u);                     // li r3,1: overwrites the count
+            bad.emit(0x4E800020u);
+            const auto ranges = bad.ranges();
             return riftwii::find_gc_pad_queue_count(ranges, fn_disable, fn_restore) == 0;
         };
         CHECK(bad_queue(false));
         CHECK(bad_queue(true));
 
         // Combined shape (one function reads the pads and pushes the queue).
-        std::vector<uint8_t> combined_code;
-        auto emit_combined = [&](uint32_t w) {
-            const uint32_t addr = kBase + static_cast<uint32_t>(combined_code.size());
-            push_be32(combined_code, w);
-            return addr;
-        };
-        const uint32_t c_disable = emit_combined(0x4E800020u);
-        const uint32_t c_restore = emit_combined(0x4E800020u);
-        const uint32_t c_sys_time = emit_combined(0x4E800020u);
-        const uint32_t c_to_sys_time = emit_combined(0x4E800020u);
-        const uint32_t c_insert = emit_combined(0x4E800020u);
-        const uint32_t c_pad_read = emit_combined(0x4E800020u);
-        const uint32_t c_set_alarm = emit_combined(0x7C0802A6u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_disable, true));
-        emit_combined(0x901B001Cu);
-        emit_combined(0x901B0018u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_sys_time, true));
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_insert, true));
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_restore, true));
-        emit_combined(0x4E800020u);
-        const uint32_t c_periodic = emit_combined(0x7C0802A6u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_disable, true));
-        emit_combined(0x93FA001Cu);
-        emit_combined(0x93BA0018u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_to_sys_time, true));
-        emit_combined(0x909A0024u);
-        emit_combined(0x907A0020u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_insert, true));
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_restore, true));
-        emit_combined(0x4E800020u);
-        const uint32_t c_combined = emit_combined(0x7C0802A6u);
-        emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_pad_read, true));
-        emit_combined(divw_insn);
-        emit_combined(stb_insn(5, 1, 4));
-        emit_combined(stb_insn(5, 2, 4));
-        emit_combined(stb_insn(5, 3, 4));
-        emit_combined(0x4E800020u);
-        const uint32_t c_handler = emit_combined(0x7C0802A6u);
-        const uint32_t c_read_site =
-            emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_combined, true));
-        emit_combined(0x4E800020u);
+        const uint32_t c_combined = combined_code.emit(0x7C0802A6u);
+        combined_code.bl(fn_pad_read);
+        combined_code.emit(divw_insn);
+        combined_code.emit(stb_insn(5, 1, 4));
+        combined_code.emit(stb_insn(5, 2, 4));
+        combined_code.emit(stb_insn(5, 3, 4));
+        combined_code.emit(0x4E800020u);
+        const uint32_t c_handler = combined_code.emit(0x7C0802A6u);
+        const uint32_t c_read_site = combined_code.bl(c_combined);
+        combined_code.emit(0x4E800020u);
         const uint32_t c_hi = (c_handler + 0x8000u) >> 16;
         const uint32_t c_lo = c_handler & 0xFFFFu;
-        emit_combined(0x3C600000u | c_hi);
-        emit_combined(0x39230000u | c_lo);
-        const uint32_t c_call_site =
-            emit_combined(branch_insn(kBase + static_cast<uint32_t>(combined_code.size()), c_periodic, true));
-        emit_combined(0x4E800020u);
-        const std::vector<riftwii::CodeRange> combined_ranges{
-            riftwii::CodeRange{kBase, combined_code.data(), combined_code.size()}};
+        combined_code.emit(0x3C600000u | c_hi);
+        combined_code.emit(0x39230000u | c_lo);
+        const uint32_t c_call_site = combined_code.bl(fn_periodic);
+        combined_code.emit(0x4E800020u);
+        const auto combined_ranges = combined_code.ranges();
         const uint32_t c_found_periodic =
-            riftwii::find_gc_os_set_periodic_alarm(combined_ranges, c_set_alarm, c_disable, c_restore);
-        CHECK(c_found_periodic == c_periodic);
+            riftwii::find_gc_os_set_periodic_alarm(combined_ranges, fn_set_alarm, fn_disable, fn_restore);
+        CHECK(c_found_periodic == fn_periodic);
         const riftwii::GcPeriodicPadMatch combined =
-            riftwii::find_gc_periodic_pad(combined_ranges, c_pad_read, c_found_periodic);
+            riftwii::find_gc_periodic_pad(combined_ranges, fn_pad_read, c_found_periodic);
         CHECK(combined.callback == c_handler);
         CHECK(combined.registration == c_call_site);
         CHECK(combined.combined);
@@ -1725,11 +1622,11 @@ int main(int argc, char** argv) {
         CHECK(combined.push_site == 0);
 
         // A second qualifying call site makes the match non-unique and returns empty.
-        emit(0x3C600000u | hi_pad);
-        emit(0x39230000u | lo_pad);
-        emit(branch_insn(kBase + static_cast<uint32_t>(code.size()), fn_periodic, true));
-        emit(0x4E800020u);
-        const std::vector<riftwii::CodeRange> dup_ranges{riftwii::CodeRange{kBase, code.data(), code.size()}};
+        code.emit(0x3C600000u | hi_pad);
+        code.emit(0x39230000u | lo_pad);
+        code.bl(fn_periodic);
+        code.emit(0x4E800020u);
+        const auto dup_ranges = code.ranges();
         const riftwii::GcPeriodicPadMatch dup =
             riftwii::find_gc_periodic_pad(dup_ranges, fn_pad_read, found_periodic);
         CHECK(dup.callback == 0);

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/source.hpp"
 
@@ -16,14 +17,10 @@ static int g_failures = 0;
 using Bytes = std::vector<std::uint8_t>;
 
 static void Put32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(&b[at], v);
 }
 static void Put16(Bytes& b, std::size_t at, std::uint16_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 1] = static_cast<std::uint8_t>(v);
+    riftwii::put_be16(&b[at], v);
 }
 static void Put64(Bytes& b, std::size_t at, std::uint64_t v) {
     Put32(b, at, static_cast<std::uint32_t>(v >> 32));
@@ -283,11 +280,13 @@ static void test_partition_data() {
 
     // The entry must be a complete instruction in the code, before the
     // trailer, rather than merely an address in MEM1 or the loaded image.
-    for (const std::uint32_t entry : {0x80003100u, 0x811FFFFCu, 0x81200400u, 0x81200440u,
+    for (const std::uint32_t entry : {0u, 0x80003100u, 0x811FFFFCu, 0x81200400u, 0x81200440u,
                                        0x817FFFFCu, 0x81200001u}) {
         Bytes invalid = Data();
         Put32(invalid, 0x2450, entry);
-        EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(invalid), a, err));
+        const bool accepted = riftwii::read_apploader_header(riftwii::MemorySource(invalid), a, err);
+        if (accepted) std::cerr << "Unexpected apploader entry: " << entry << '\n';
+        EXPECT_FALSE(accepted);
     }
     Bytes partial_entry = Data();
     Put32(partial_entry, 0x2454, 0x401);
@@ -335,9 +334,6 @@ static void test_partition_data() {
 
     bad = Data();
     Put32(bad, 0x2454, 0);
-    EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(bad), a, err));
-    bad = Data();
-    Put32(bad, 0x2450, 0);
     EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(bad), a, err));
     bad = Data();
     Put32(bad, 0x2454, 0x300000);

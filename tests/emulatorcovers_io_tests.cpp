@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -270,14 +270,7 @@ bool DecodePngRgba(const std::vector<std::uint8_t>& png, std::vector<std::uint8_
     return decoded;
 }
 
-void logf(const char* format, ...) {
-    char line[1024];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof(line), format, args);
-    va_end(args);
-    logs += line;
-}
+DEFINE_TEST_LOGF(logs, 1024)
 
 bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error,
              std::size_t, int, const HttpProgress&, HttpRedirects) {

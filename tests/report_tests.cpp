@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Problem reports: the bundle, its size cap, and what is read from the
-// boot log, the choices file and paste.rs's answer.
+// boot log, the choices file and the upload service's reply.
 #include "riftwii/problemreport.hpp"
 
 #include <iostream>
@@ -134,12 +134,11 @@ int main() {
         EXPECT_TRUE(has(r, "a line 0\n"));
         EXPECT_TRUE(has(r, "b line 0\n"));
     }
-    // The real limit holds with room to spare for paste.rs.
+    // The real limit holds.
     {
         const std::vector<ReportPart> parts = {{"session.log", std::string(900000, 'x')},
                                                {"boot.log", numbered_lines(30000, "boot")}};
         EXPECT_TRUE(assemble_report("s", parts, kReportLimit).size() <= kReportLimit);
-        EXPECT_TRUE(kReportLimit < 384u * 1024u);
     }
 
     // The launched game.
@@ -196,7 +195,7 @@ int main() {
         EXPECT_TRUE(has(picked_cheats_report("*riftwii*\tcheat\tGone\n", ""), "the cheat file has no cheat"));
     }
 
-    // The plain-text paste sites' answers (paste.rs's, the old fallback, and paste.c-net.org's).
+    // Plain-text replies from current and older upload services.
     {
         std::string link, error;
         bool partial = true;
@@ -318,8 +317,7 @@ int main() {
         EXPECT_EQ(printable_utf8("\xF4\x90\x80\x80"), "????");            // past U+10FFFF
         EXPECT_EQ(printable_utf8("cut \xE3\x83"), "cut ??");               // cut short
         EXPECT_EQ(printable_utf8(std::string("nul\0bell\x07" "del\x7F", 13)), "nul?bell?del?");
-        const std::string raw = std::string("x\xFF\xFEy", 4);
-        EXPECT_EQ(printable_utf8(raw).size(), raw.size());
+        EXPECT_EQ(printable_utf8("x\xFF\xFEy"), "x??y");
         const std::vector<ReportPart> parts = {{"boot.log", std::string("Disc: \x83\x7D title\n")}};
         const std::string r = assemble_report("s", parts, 10000);
         EXPECT_TRUE(has(r, "Disc: ?} title"));

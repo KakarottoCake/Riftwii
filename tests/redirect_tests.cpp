@@ -4,7 +4,7 @@
 // hand-built tables, then the full loader-side pipeline (composed files ->
 // flatten -> build_redirect_table -> rt_lookup + sources) against the
 // AppliedFile views as the oracle.
-#include "riftwii/apply.hpp"
+#include "patch_provider.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/source.hpp"
 #include "rtable.h"
@@ -481,40 +481,16 @@ static void test_place_on_fragments() {
 // Provider over in-memory disc files that also remembers which ByteSource
 // object it handed out for which external path, so the placer can map a
 // pointer back to a placement.
-class RecordingProvider final : public riftwii::ContentProvider {
+class RecordingProvider final : public MapProvider {
 public:
-    std::map<std::string, Bytes> disc;
-    std::map<std::string, Bytes> ext;
     std::map<const riftwii::ByteSource*, std::string> opened_externals;
-    riftwii::OpenStatus open_disc(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
-                                  std::string& error) override {
-        auto it = disc.find(p);
-        if (it == disc.end()) { error = "no such disc file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        return riftwii::OpenStatus::Ok;
-    }
     riftwii::OpenStatus open_external(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
                                       std::string& error) override {
-        auto it = ext.find(p);
-        if (it == ext.end()) { error = "no such external file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        opened_externals[out.get()] = p;
-        return riftwii::OpenStatus::Ok;
+        const auto status = MapProvider::open_external(p, out, error);
+        if (status == riftwii::OpenStatus::Ok) opened_externals[out.get()] = p;
+        return status;
     }
 };
-
-static riftwii::FilePatch P(const std::string& disc, const std::string& external, std::uint64_t offset,
-                            std::uint64_t length, std::uint64_t fileoffset, bool resize, bool create) {
-    riftwii::FilePatch f;
-    f.disc = disc;
-    f.external = external;
-    f.offset = offset;
-    f.length = length;
-    f.file_offset = fileoffset;
-    f.resize = resize;
-    f.create = create;
-    return f;
-}
 
 struct Scenario {
     Bytes disc;                                   // the "partition data" bytes
@@ -555,14 +531,14 @@ static bool BuildScenario(Scenario& s, std::string& err) {
     s.mem_e3 = e3;
 
     // A: same-size partial replacement, stays in place.
-    if (!riftwii::build_replacement(P("/A", "/E1", 0x100, 0x80, 0, false, false), s.provider, s.a, err)) return false;
+    if (!riftwii::build_replacement(MakePatch("/A", "/E1", 0x100, 0x80, 0, false, false), s.provider, s.a, err)) return false;
     // B: grows (0x400 -> 0x900) so it is relocated; two composed patches.
     std::vector<riftwii::FilePatch> bp;
-    bp.push_back(P("/B", "/E2", 0x300, 0x600, 0x100, true, false));   // [0x300,0x800) E2[0x100..0x600), [0x800,0x900) zero
-    bp.push_back(P("/B", "/E1", 0x10, 0x20, 0, false, false));        // [0x10,0x30) E1[0..0x20)
+    bp.push_back(MakePatch("/B", "/E2", 0x300, 0x600, 0x100, true, false));   // [0x300,0x800) E2[0x100..0x600), [0x800,0x900) zero
+    bp.push_back(MakePatch("/B", "/E1", 0x10, 0x20, 0, false, false));        // [0x10,0x30) E1[0..0x20)
     if (!riftwii::apply_patches(bp, s.provider, s.b, err)) return false;
     // C: created from a memory-held external, zero-padded to 0x180.
-    if (!riftwii::build_replacement(P("/C", "/E3", 0, 0x180, 0, true, true), s.provider, s.c, err)) return false;
+    if (!riftwii::build_replacement(MakePatch("/C", "/E3", 0, 0x180, 0, true, true), s.provider, s.c, err)) return false;
 
     s.layout = {
         {s.a.get(), kAOffset, kAOffset},
@@ -746,7 +722,7 @@ static void test_builder_table_formats() {
     provider.ext["/E"] = Bytes(20, 2);
     std::unique_ptr<riftwii::AppliedFile> file;
     std::string error;
-    EXPECT_TRUE(riftwii::build_replacement(P("/D", "/E", 0, 20, 0, false, false), provider, file, error));
+    EXPECT_TRUE(riftwii::build_replacement(MakePatch("/D", "/E", 0, 20, 0, false, false), provider, file, error));
     for (std::uint32_t kind : {RT_KIND_MEM, RT_KIND_SD, RT_KIND_USB}) {
         for (std::uint64_t source : {0xFFFFFFFFull, 0x100000000ull}) {
             const riftwii::ExternalPlacer place = [kind, source](const riftwii::ByteSource*, std::uint64_t,
@@ -795,12 +771,12 @@ static void test_builder_rejects_overlap() {
     };
     std::vector<riftwii::VirtualFileLayout> one = {{s.a.get(), 0x1000, 0x1000}};
     EXPECT_FALSE(riftwii::build_redirect_table(one, shortp, 0, 0, table, err));
-    // A file with nothing but in-place original bytes yields an empty table.
+    // The external file replaces the whole file even when the bytes match.
     RecordingProvider p;
     p.disc["/X"] = Bytes(16, 1);
     p.ext["/Y"] = Bytes(16, 1);
     std::unique_ptr<riftwii::AppliedFile> x;
-    EXPECT_TRUE(riftwii::build_replacement(P("/X", "/Y", 0, 0, 0, true, false), p, x, err));
+    EXPECT_TRUE(riftwii::build_replacement(MakePatch("/X", "/Y", 0, 0, 0, true, false), p, x, err));
     std::vector<riftwii::VirtualFileLayout> same = {{x.get(), 0x100, 0x100}};
     EXPECT_TRUE(riftwii::build_redirect_table(same, place, 0, 0, table, err));
     EXPECT_EQ(T(table)->entry_count, std::uint32_t(1));  // the external replaces everything

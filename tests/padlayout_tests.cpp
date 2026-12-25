@@ -132,7 +132,6 @@ void TestVersionLine() {
     EXPECT_EQ(notes.size(), 0u);
 }
 
-// The pointing form has a section now.
 void TestPointingSection() {
     std::vector<std::string> notes;
     const riftwii::GcLayout pointing = riftwii::parse_gc_layout(

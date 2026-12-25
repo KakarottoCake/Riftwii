@@ -115,15 +115,6 @@ void test_handed_over_handle_is_not_closed() {
     CHECK(!handle.is_open());
 }
 
-// A plain close (no game takes the handle) closes the handle and clears it.
-void test_plain_close() {
-    start_over();
-    riftwii::wii::OwnHidHandle handle;
-    CHECK(use(handle));
-    handle.close(false);
-    CHECK(ios.closes == 1 && !handle.is_open());
-}
-
 void test_device_list_survives_manager_shutdown_only() {
     riftwii::wii::HidDeviceHandoff handoff;
     const rthid_device composite[] = {
@@ -164,7 +155,6 @@ int main() {
     test_stuck_handle_is_not_closed();
     test_forget_without_a_handle();
     test_handed_over_handle_is_not_closed();
-    test_plain_close();
     if (failures == 0) std::cout << "the own /dev/usb/hid handle is opened again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
 }

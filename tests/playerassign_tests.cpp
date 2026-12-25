@@ -6,7 +6,7 @@
 
 #include <ogc/conf.h>
 
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -176,14 +176,7 @@ bool WpadReadAddress(int, PlayerAddress& address) {
     address = {};
     return false;
 }
-void logf(const char* format, ...) {
-    char line[256];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof(line), format, args);
-    va_end(args);
-    g_log += line;
-}
+DEFINE_TEST_LOGF(g_log, 256)
 
 }  // namespace riftwii::wii
 

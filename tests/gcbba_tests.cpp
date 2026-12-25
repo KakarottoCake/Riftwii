@@ -140,6 +140,7 @@ void driver_init_bba(gc_bba& bba, std::uint16_t bp = 0x01u, std::uint16_t rhbp =
     mx_write8(bba, 0x60u, 0x00u);
     (void)exi_read8(bba, GC_BBA_EXI_REG_RESET);
     mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_RESET);
+    EXPECT_EQ(mx_read8(bba, GC_BBA_REG_NCRA) & GC_BBA_NCRA_RESET, 0u);
     mx_write8(bba, GC_BBA_REG_NCRA, 0x00u);
 
     EXPECT_EQ(exi_read8(bba, GC_BBA_EXI_REG_REV), 0x00u);
@@ -504,50 +505,17 @@ void TestExiRoutingPredicate() {
     }
 }
 
-void TestDriverStartupTransmitAndInterruptClear() {
+void TestBroadcastTransmitInterrupt() {
     const std::uint8_t runtime_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
     gc_bba bba;
     gc_bba_reset(&bba, runtime_mac);
-
-    // 1. Probe device ID via EXIGetID(0, 2) and EXI register 0x00.
-    EXPECT_EQ(gc_bba_get_id(), GC_BBA_EXI_ID);
-    EXPECT_EQ(exi_read_id(bba), GC_BBA_EXI_ID);
-
-    // 2. Full reset through NCRA and bridge setup.
-    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0x00u);
-    mx_write8(bba, 0x60u, 0x00u);
-    (void)exi_read8(bba, GC_BBA_EXI_REG_RESET);
-    mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_RESET);
-    EXPECT_EQ(mx_read8(bba, GC_BBA_REG_NCRA) & GC_BBA_NCRA_RESET, 0u);
-    mx_write8(bba, GC_BBA_REG_NCRA, 0x00u);
-    EXPECT_EQ(exi_read8(bba, GC_BBA_EXI_REG_REV), 0x00u);
-    exi_write16(bba, GC_BBA_EXI_REG_DEVID, 0xD107u);
-    exi_write8(bba, GC_BBA_EXI_REG_ACSTART, 0x4Eu);
-
-    // 3. Read MAC address back from NAFR_PAR0..5.
+    driver_init_bba(bba);
     std::uint8_t mac_read[6] = {};
     mx_read_buf(bba, GC_BBA_REG_PAR0, mac_read, 6u, false);
     EXPECT_EQ(std::memcmp(mac_read, runtime_mac, 6u), 0);
-
-    // 4. Ring buffer setup, receiver on, and interrupt masks enabled.
-    mx_write8(bba, GC_BBA_REG_NCRB, GC_BBA_NCRB_AB | GC_BBA_NCRB_CA | 0x40u);
-    mx_write8(bba, 0x60u, 0x74u);
-    mx_write8(bba, GC_BBA_REG_RXINTT, 0x00u);
-    mx_write8(bba, GC_BBA_REG_RXINTT + 1u, 0x06u);
-    mx_write8(bba, GC_BBA_REG_MISC2, GC_BBA_MISC2_AUTORCVR);
-    mx_write12(bba, GC_BBA_REG_TLBP, 0x00u);
-    mx_write12(bba, GC_BBA_REG_BP, 0x01u);
-    mx_write12(bba, GC_BBA_REG_RHBP, 0x10u);
-    mx_write12(bba, GC_BBA_REG_RWP, 0x01u);
-    mx_write12(bba, GC_BBA_REG_RRP, 0x01u);
-    mx_write8(bba, GC_BBA_REG_GCA, 0x08u);
-    mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_SR);
-    mx_write8(bba, GC_BBA_REG_IR, 0xFFu);
-    mx_write8(bba, GC_BBA_REG_IMR, static_cast<std::uint8_t>(0xFFu & ~GC_BBA_INT_FIFO_ERR));
-    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0xF8u);
     EXPECT_EQ(gc_bba_interrupt_pending(&bba), 0);
 
-    // 5. Transmit a frame: stage 2 takes and drops it while raising INT_T.
+    // A single broadcast write must raise the transmit interrupt too.
     const std::uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     const std::vector<std::uint8_t> frame = make_frame(bcast, 128u, 0x3Au);
     mx_write_buf(bba, GC_BBA_REG_WRTXFIFOD, frame.data(), static_cast<std::uint32_t>(frame.size()), true);
@@ -623,7 +591,7 @@ int main() {
     TestOversizedFramesRefused();
     TestReadWriteTransfersStepOnce();
     TestExiRoutingPredicate();
-    TestDriverStartupTransmitAndInterruptClear();
+    TestBroadcastTransmitInterrupt();
     TestDiscardSentFrame();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;

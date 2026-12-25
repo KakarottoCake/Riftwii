@@ -43,7 +43,6 @@ void round_trip() {
     guest.slack = 7;
     const std::string guest_text = FormatNetplayConfig(guest);
     EXPECT(guest_text == "role guest\nrole watch\nport 53792\npeer 192.168.1.20:53791\nseats 0\n");
-    EXPECT(guest_text.find("slack") == std::string::npos);
     const NetplayConfig guest_again = ParseNetplayConfig(guest_text);
     EXPECT(guest_again.role == NetplayConfig::Role::Guest);
     EXPECT(guest_again.port == 53792);

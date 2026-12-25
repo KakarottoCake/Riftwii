@@ -61,6 +61,12 @@ static void test_successful() {
     EXPECT_EQ(pkg.patches.size(), std::size_t(2));
     EXPECT_EQ(pkg.patches.at("p1").files.size(), std::size_t(1));
     EXPECT_EQ(pkg.patches.at("p2").files[0].offset, std::uint64_t(16));
+    EXPECT_EQ(pkg.patches.at("p1").files[0].resize, true);
+    EXPECT_EQ(pkg.patches.at("p1").files[0].create, false);
+    EXPECT_EQ(pkg.patches.at("p1").files[0].file_offset, std::uint64_t(0));
+    EXPECT_EQ(pkg.patches.at("p2").files[0].resize, false);
+    EXPECT_EQ(pkg.patches.at("p2").files[0].create, true);
+    EXPECT_EQ(pkg.patches.at("p2").files[0].file_offset, std::uint64_t(4));
     riftwii::DiscIdentity disc{"RSBE01", 0, 0};
     std::vector<riftwii::FilePatch> out;
     EXPECT_TRUE(PlanFiles(pkg, disc, out, err));
@@ -71,6 +77,13 @@ static void test_successful() {
         EXPECT_EQ(out[0].external, std::string("/p1root/a.bin"));
         EXPECT_EQ(out[1].disc, std::string("/b.bin"));
         EXPECT_EQ(out[1].external, std::string("/abs/b.bin"));
+        EXPECT_EQ(out[0].offset, std::uint64_t(16));
+        EXPECT_EQ(out[0].length, std::uint64_t(32));
+        EXPECT_EQ(out[1].offset, std::uint64_t(16));
+        EXPECT_EQ(out[1].length, std::uint64_t(32));
+        EXPECT_EQ(out[1].resize, false);
+        EXPECT_EQ(out[1].create, true);
+        EXPECT_EQ(out[1].file_offset, std::uint64_t(4));
     }
 }
 static void test_hex_overflow() {
@@ -317,6 +330,7 @@ static void test_limits() {
     EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"" + big + "\"><file disc=\"/a\" external=\"b\"/></patch></wiidisc>", pkg, err));
     std::string over(2 * 1024 * 1024, 'x');
     EXPECT_FALSE(riftwii::parse_package(over, pkg, err));
+    EXPECT_EQ(err, std::string("xml too large"));
     std::string withNull = std::string("<wiidisc version=\"1\"><patch id=\"p\">") + char(0) + "</patch></wiidisc>";
     EXPECT_FALSE(riftwii::parse_package(withNull, pkg, err));
 }
@@ -331,13 +345,6 @@ static void test_large_memory_values() {
     EXPECT_TRUE(err.empty());
     EXPECT_EQ(pkg.patches.at("p").memory.size(), std::size_t(1));
     if (!pkg.patches.at("p").memory.empty()) EXPECT_EQ(pkg.patches.at("p").memory[0].value.size(), std::size_t(3000));
-    // A value over the 1 MiB byte budget needs more than 2 MiB of hex XML,
-    // so the preserved 1 MiB document budget necessarily rejects it first.
-    // Keep this explicit: a memory-specific over-limit parse cannot be
-    // reached without relaxing the package-size contract.
-    std::string too_big(2 * (std::size_t(1) << 20) + 2, 'B');
-    EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"><memory offset=\"0x80001800\" value=\"" + too_big + "\"/></patch></wiidisc>", pkg, err));
-    EXPECT_EQ(err, std::string("xml too large"));
 }
 static void test_wiidisc_region() {
     riftwii::Package pkg;
@@ -390,30 +397,6 @@ static void test_disc_path_validation() {
     ok.patches["p1"].files[0].disc = "/../escape.bin";
     std::vector<riftwii::FilePatch> out;
     EXPECT_FALSE(PlanFiles(ok, riftwii::DiscIdentity{"RSBE01", 0, 0}, out, err));
-}
-
-static void test_file_field_preservation() {
-    riftwii::Package pkg;
-    std::string err;
-    EXPECT_TRUE(riftwii::parse_package(GoodXml(), pkg, err));
-    EXPECT_EQ(pkg.patches.at("p1").files[0].resize, true);
-    EXPECT_EQ(pkg.patches.at("p1").files[0].create, false);
-    EXPECT_EQ(pkg.patches.at("p1").files[0].file_offset, std::uint64_t(0));
-    EXPECT_EQ(pkg.patches.at("p2").files[0].resize, false);
-    EXPECT_EQ(pkg.patches.at("p2").files[0].create, true);
-    EXPECT_EQ(pkg.patches.at("p2").files[0].file_offset, std::uint64_t(4));
-    std::vector<riftwii::FilePatch> out;
-    EXPECT_TRUE(PlanFiles(pkg, riftwii::DiscIdentity{"RSBE01", 0, 0}, out, err));
-    EXPECT_EQ(out.size(), std::size_t(2));
-    if (out.size() == 2) {
-        EXPECT_EQ(out[0].offset, std::uint64_t(16));
-        EXPECT_EQ(out[0].length, std::uint64_t(32));
-        EXPECT_EQ(out[1].offset, std::uint64_t(16));
-        EXPECT_EQ(out[1].length, std::uint64_t(32));
-        EXPECT_EQ(out[1].resize, false);
-        EXPECT_EQ(out[1].create, true);
-        EXPECT_EQ(out[1].file_offset, std::uint64_t(4));
-    }
 }
 
 // A Patch assembled in code (no `order`) still plans every entry.
@@ -1196,7 +1179,6 @@ int main() {
     test_wiidisc_region();
     test_comment_cdata_isolation();
     test_disc_path_validation();
-    test_file_field_preservation();
     test_plan_without_order();
     test_dlc();
     test_select_choice();

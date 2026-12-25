@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Invented instruction sequences exercising the EXI finder's state and
 // call relationships. No game executable bytes are stored in these tests.
+#include "ppctext.hpp"
 #include "riftwii/gcexi.hpp"
 
 #include <array>
@@ -97,13 +98,7 @@ struct Text {
     }
 
     std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t word : words) {
-            bytes.push_back(static_cast<std::uint8_t>(word >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(word >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(word >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(word));
-        }
+        bytes = code_bytes(words);
         return {{kBase, bytes.data(), bytes.size()}};
     }
 };
@@ -117,6 +112,8 @@ struct SdkShape {
     bool debug_sdk = false;       // the debug SDK's prologue, DMA control word and EXIProbeEx
     std::uint32_t scheduled = 0;  // a word between the debug prologue's addi and add
     std::uint32_t table = kBlocks;
+    bool gap_before_attach = false;
+    unsigned gap_before_lock_words = 0;
 };
 
 SdkShape modern_shape() { return {}; }
@@ -135,6 +132,7 @@ struct Sdk {
     std::uint32_t probe = 0;
     std::uint32_t extra_select = 0;
     std::uint32_t table = 0;
+    std::uint32_t gap = 0;
     std::array<std::uint32_t, riftwii::kGcExiHooks> expected{};
 
     explicit Sdk(const SdkShape& shape) : text(own) { build(shape); }
@@ -156,6 +154,11 @@ struct Sdk {
         expected[GC_EXI_SYNC] = add({});
         expected[GC_EXI_SELECT] = add({0x60000004, kNop});
         expected[GC_EXI_DESELECT] = add({clear_bit(2)});
+        if (shape.gap_before_lock_words) {
+            const unsigned count = shape.gap_before_lock_words;
+            gap = text.add_function(old_sdk, kNoTable, std::vector<std::uint32_t>(count, kNop),
+                                    16 + 4 * count + 8);
+        }
         expected[GC_EXI_LOCK] = add({0x60000010});
         expected[GC_EXI_UNLOCK] = add({clear_bit(4)});
         probe = add({});
@@ -170,6 +173,7 @@ struct Sdk {
         } else {
             expected[GC_EXI_PROBE] = probe;
         }
+        if (shape.gap_before_attach) gap = text.add_function(old_sdk, kNoTable, {kNop});
         const std::uint32_t attach_helper = add({0x60000008, kNop});
         text.call(attach_helper, 1, probe);
         expected[GC_EXI_ATTACH] = attach_helper;
@@ -347,13 +351,6 @@ void test_old_sdk_with_and_without_probe_ex() {
     Sdk old_with(with_probe_ex);
     old_with.expect_found();
     EXPECT_TRUE(old_with.expected[GC_EXI_PROBE_EX] != 0);
-
-    Sdk old_without(old_shape());
-    const auto found = old_without.find();
-    EXPECT_EQ(found.blocks, kBlocks);
-    EXPECT_EQ(found.hooks[GC_EXI_PROBE], old_without.probe);
-    EXPECT_EQ(found.hooks[GC_EXI_PROBE_EX], 0u);
-    EXPECT_TRUE(found.probe_ex_absent);
 }
 
 void test_missing_or_ambiguous_functions() {
@@ -417,16 +414,6 @@ void test_two_resolving_tables_are_rejected() {
     EXPECT_EQ(found.blocks, 0u);
     EXPECT_EQ(found.resolving_tables, 2u);
     for (std::uint32_t address : found.hooks) EXPECT_EQ(address, 0u);
-
-    // Across the two block sizes too.
-    Text mixed;
-    Sdk modern(modern_shape(), mixed);
-    SdkShape old_other = old_shape();
-    old_other.table = kOtherBlocks;
-    Sdk old(old_other, mixed);
-    const auto both = modern.find();
-    EXPECT_EQ(both.blocks, 0u);
-    EXPECT_EQ(both.resolving_tables, 2u);
 }
 
 // Resident Evil 2 USA (#318): a 0x40-byte SDK without EXIProbeEx, taken
@@ -484,30 +471,10 @@ void test_listed_game_negatives() {
     // between the two; nothing else differs from an accepted SDK, so only
     // the attach-follows check refuses it.
     {
-        Text text;
-        const bool old_sdk = false;
-        std::array<std::uint32_t, riftwii::kGcExiHooks> e{};
-        e[GC_EXI_IMM] = text.add_function(old_sdk, kBlocks, {0x90040010, 0x90040014, 0x60000002});
-        e[GC_EXI_DMA] = text.add_function(old_sdk, kBlocks, {0x60000003});
-        e[GC_EXI_SYNC] = text.add_function(old_sdk, kBlocks, {});
-        e[GC_EXI_SELECT] = text.add_function(old_sdk, kBlocks, {0x60000004, kNop});
-        e[GC_EXI_DESELECT] = text.add_function(old_sdk, kBlocks, {clear_bit(2)});
-        e[GC_EXI_LOCK] = text.add_function(old_sdk, kBlocks, {0x60000010});
-        e[GC_EXI_UNLOCK] = text.add_function(old_sdk, kBlocks, {clear_bit(4)});
-        const std::uint32_t probe = text.add_function(old_sdk, kBlocks, {});
-        e[GC_EXI_PROBE] = text.add_function(old_sdk, kBlocks, {kNop, kNop});
-        const std::uint32_t in_between = text.add_function(old_sdk, kNoTable, {kNop});  // in EXIProbeEx's place
-        e[GC_EXI_ATTACH] = text.add_function(old_sdk, kBlocks, {0x60000008, kNop});
-        e[GC_EXI_GET_ID] = text.add_function(old_sdk, kBlocks, {kProbeTimes, kNop, kNop, kNop, kNop});
-        text.call(e[GC_EXI_SELECT], 1, probe);
-        text.call(e[GC_EXI_ATTACH], 1, probe);
-        text.call(e[GC_EXI_GET_ID], 1, e[GC_EXI_LOCK]);
-        text.call(e[GC_EXI_GET_ID], 2, e[GC_EXI_SELECT]);
-        text.call(e[GC_EXI_GET_ID], 3, e[GC_EXI_IMM]);
-        text.call(e[GC_EXI_GET_ID], 4, e[GC_EXI_SYNC]);
-        text.call(e[GC_EXI_PROBE], 0, probe);
-        text.call(e[GC_EXI_PROBE], 1, e[GC_EXI_GET_ID]);
-        expect_listed_refusal(text.ranges(), Reason::AttachDoesNotFollow, in_between);
+        SdkShape shape = no_probe_ex_shape();
+        shape.gap_before_attach = true;
+        Sdk sdk(shape);
+        expect_listed_refusal(sdk.text.ranges(), Reason::AttachDoesNotFollow, sdk.gap);
         // The same code with that function taken out is accepted, so the
         // gap alone made the difference.
         Sdk control(no_probe_ex_shape());
@@ -564,7 +531,7 @@ void test_partial_decoy_does_not_resolve() {
 // must come from a function already placed, or a clean span between them.
 // These three pass the EXIProbe-alone and attach-follows checks (which see
 // only bl calls up to a function's first blr), so only the probe-caller
-// check refuses them; the pre-review check accepted all three.
+// check refuses them.
 void test_listed_game_strict_probe_callers() {
     // An EXIProbeEx with an early blr between its probe call and its
     // EXIGetID call: two functions to a nearest-blr search.
@@ -588,67 +555,33 @@ void test_listed_game_strict_probe_callers() {
     expect_listed_refusal(conditional.text.ranges(), Reason::ProbeCaller, at);
 }
 
-// A 0x40-byte SDK without EXIProbeEx, with a function no table lists
-// between EXIDeselect and EXILock (where Resident Evil 2 USA's EXI start-up
-// sits), `gap_words` long; the tests fill it in.
-struct GapSdk {
-    Text text;
-    std::uint32_t probe = 0;
-    std::uint32_t gap = 0;
-    std::uint32_t get_id = 0;
-
-    explicit GapSdk(unsigned gap_words) {
-        auto add = [&](const std::vector<std::uint32_t>& body) { return text.add_function(false, kBlocks, body); };
-        const std::uint32_t imm = add({0x90040010, 0x90040014, 0x60000002});
-        add({0x60000003});
-        const std::uint32_t sync = add({});
-        const std::uint32_t select = add({0x60000004, kNop});
-        add({clear_bit(2)});
-        gap = text.add_function(false, kNoTable, std::vector<std::uint32_t>(gap_words, kNop), 16 + 4 * gap_words + 8);
-        const std::uint32_t lock = add({0x60000010});
-        add({clear_bit(4)});
-        probe = add({});
-        const std::uint32_t exi_probe = add({kNop, kNop});
-        const std::uint32_t attach = add({0x60000008, kNop});
-        get_id = add({kProbeTimes, kNop, kNop, kNop, kNop});
-        text.call(select, 1, probe);
-        text.call(attach, 1, probe);
-        text.call(get_id, 1, lock);
-        text.call(get_id, 2, select);
-        text.call(get_id, 3, imm);
-        text.call(get_id, 4, sync);
-        text.call(exi_probe, 0, probe);
-        text.call(exi_probe, 1, get_id);
-    }
-
-    bool found() { return riftwii::find_gc_exi_functions(text.ranges(), "GHAE08").blocks == kBlocks; }
-};
-
 // Rule (b): a branch to the probe from code between placed functions passes
 // only when that span holds no EXIGetID call and no li r3,-1.
 void test_listed_game_bracketed_callers() {
-    GapSdk plain(4);
-    EXPECT_TRUE(plain.found());
+    SdkShape shape = no_probe_ex_shape();
+    shape.gap_before_lock_words = 4;
+    Sdk plain(shape);
+    EXPECT_TRUE(plain.find("GHAE08").blocks == kBlocks);
 
-    GapSdk init_like(4);  // probes channels 0 and 1, as an EXI start-up does
+    Sdk init_like(shape);  // probes channels 0 and 1, as an EXI start-up does
     init_like.text.call(init_like.gap, 0, init_like.probe);
     init_like.text.call(init_like.gap, 2, init_like.probe);
-    EXPECT_TRUE(init_like.found());
+    EXPECT_TRUE(init_like.find("GHAE08").blocks == kBlocks);
 
-    GapSdk split(4);  // an EXIProbeEx with an early return between its two calls
+    Sdk split(shape);  // an EXIProbeEx with an early return between its two calls
     split.text.call(split.gap, 0, split.probe);
     split.text.put(split.gap + 16 + 4, kBlr);
-    split.text.call(split.gap, 2, split.get_id);
+    split.text.call(split.gap, 2, split.expected[GC_EXI_GET_ID]);
     expect_listed_refusal(split.text.ranges(), Reason::ProbeCaller, split.gap + 16);
 
-    GapSdk minus_one(4);  // a probe call and a -1: an EXIProbeEx with GetID inlined away
+    Sdk minus_one(shape);  // a probe call and a -1: an EXIProbeEx with GetID inlined away
     minus_one.text.call(minus_one.gap, 0, minus_one.probe);
     minus_one.text.put(minus_one.gap + 16 + 8, kMinusOne);
     expect_listed_refusal(minus_one.text.ranges(), Reason::ProbeCaller, minus_one.gap + 16);
 
     // The same code with an EXIProbeEx found is never held to the rule:
     // a game not on the list rejects the gap SDK (no EXIProbeEx), as before.
-    GapSdk unlisted(4);
+    Sdk unlisted(shape);
     EXPECT_EQ(riftwii::find_gc_exi_functions(unlisted.text.ranges(), "GMSE01").blocks, 0u);
 }
 
@@ -660,6 +593,9 @@ void test_cross_layout_partial() {
     SdkShape old_other = old_shape();
     old_other.table = kOtherBlocks;
     Sdk old(old_other, mixed);
+    const auto both = modern.find();
+    EXPECT_EQ(both.blocks, 0u);
+    EXPECT_EQ(both.resolving_tables, 2u);
     add_partial_decoy(mixed);  // a decoy placing more than nothing must not take the log
     const auto found = modern.find();
     EXPECT_EQ(found.blocks, 0u);
@@ -729,8 +665,9 @@ void test_hook_decision() {
     EXPECT_TRUE(riftwii::decide_gc_exi_hooks(missing.find(), missing.text.ranges()).verdict ==
                 GcExiVerdict::NotAllFound);
 
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(riftwii::find_gc_exi_functions({}), {}).verdict ==
-                GcExiVerdict::NoTables);
+    const auto empty = riftwii::find_gc_exi_functions({});
+    EXPECT_EQ(empty.blocks, 0u);
+    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(empty, {}).verdict == GcExiVerdict::NoTables);
 }
 
 // A rejection hooks nothing but still reports what the finder did place, for
@@ -769,7 +706,6 @@ int main() {
     test_cross_layout_partial();
     test_hook_decision();
     test_rejection_names_what_was_missing();
-    EXPECT_EQ(riftwii::find_gc_exi_functions({}).blocks, 0u);
     if (g_failures != 0) return 1;
     std::cout << "gcexi tests passed" << std::endl;
     return 0;
