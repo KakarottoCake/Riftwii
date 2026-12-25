@@ -739,6 +739,14 @@ void ImportNetplayWaits() {
                      "%u TV refreshes given up, longest %u ms.\n",
                      static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.extra_reads)
+                logf("Wii netplay: %u disc read(s) ended on this console only. The game got each one after 10 seconds and "
+                     "went on shared. The first, at update %u: %u bytes from word 0x%08x of the disc.\n",
+                     static_cast<unsigned>(stats.extra_reads), static_cast<unsigned>(stats.extra_frame),
+                     static_cast<unsigned>(stats.extra_bytes), static_cast<unsigned>(stats.extra_word));
+            if (stats.failed_reads)
+                logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
+                     static_cast<unsigned>(stats.failed_reads));
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
@@ -748,6 +756,7 @@ void ImportNetplayWaits() {
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                     : stats.reason == WNET_END_DISC      ? "a disc read took this console more than 5 seconds"
                                                           : "this console left the game");
             // An older build's record has nothing here.
             if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])

@@ -176,13 +176,14 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414935u
+#define WNET_STATS_MAGIC 0x57414936u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
 #define WNET_END_PEER_LEFT 1u  /* another console said it stopped */
 #define WNET_END_NO_ANSWER 2u  /* another console sent nothing for 15 seconds */
 #define WNET_END_OUT_OF_STEP 3u
+#define WNET_END_DISC 4u /* a disc read took this console more than 5 seconds (wnet_wait_states) */
 
 /* How far the game got (wnet_stats.stage), saved at each step. Two real
  * consoles went dark on the way to the Wii Menu, which Dolphin never does,
@@ -256,6 +257,14 @@ struct wnet_stats {
     uint32_t settle_longest;
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
+    /* Disc reads no other console had finished 10 seconds later
+     * (wnet_note_extra_read): how many, and the first one's update, place on
+     * the disc in words and size. Then all reads that failed. */
+    uint32_t extra_reads;
+    uint32_t extra_frame;
+    uint32_t extra_word;
+    uint32_t extra_bytes;
+    uint32_t failed_reads;
     /* WNET_END_OUT_OF_STEP: what the check compared (wnet_ckpt.words), here
      * and on the console that differed. WNET_END_NO_ANSWER: the network's
      * state towards the silent console (wnet_note_network). */

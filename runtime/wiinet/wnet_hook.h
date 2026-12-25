@@ -118,6 +118,8 @@ struct rt_wnet_di_slot {
     uint32_t arg;
     uint32_t done_frame;
     uint32_t seq; /* start order: reads go back oldest first */
+    uint32_t word;  /* where a disc read begins, in words */
+    uint32_t bytes; /* its size; 0 for anything else */
 };
 
 /* A read begun before the first update. There is no agreed count to hold it
@@ -670,6 +672,31 @@ static inline void wnet_note_network(struct rt_wnet_state* st) {
     st->stats.other_words[0] = link->received;
     st->stats.other_words[1] = (uint32_t)st->rx.result;
     st->stats.other_words[2] = link->rejected;
+}
+
+/* A disc read that failed (1 is the drive's "transfer complete"). The game's
+ * disc library asks for it again and tells nobody, so it goes back at once and
+ * only the one that works counts. Counted like the others, a single failed
+ * read on one console left its game a read behind for good: in Mario Super
+ * Sluggers it waited in a loading screen that the other had left, and netplay
+ * ended 10 seconds later. */
+static inline int wnet_read_failed(const struct rt_wnet_di_slot* slot, int32_t result) {
+    return slot->bytes != 0u && result != 1;
+}
+
+/* `slot` is held for a read that no other console finished in 10 seconds: this
+ * console's game made one more. It is about to go back to the game here
+ * alone. Taken out of both counts, the next read ends at the same update
+ * everywhere again; left in this console's, the others would get theirs
+ * before this one has it. If theirs was only slow, they do the same later.
+ * Interrupts are off. */
+static inline void wnet_note_extra_read(struct rt_wnet_state* st, const struct rt_wnet_di_slot* slot) {
+    --st->local_reads_completed;
+    --st->reads_released; /* wnet_hand_over counts it */
+    if (st->stats.extra_reads++ != 0u) return;
+    st->stats.extra_frame = st->cur_frame;
+    st->stats.extra_word = slot->word;
+    st->stats.extra_bytes = slot->bytes;
 }
 
 /* Another console stopped. If it was the first to see that they are out of
