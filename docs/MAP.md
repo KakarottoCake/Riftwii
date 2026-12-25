@@ -612,7 +612,8 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `gx_kirby_table.py` | Generating the Kirby game-fix table |
 | `gc_exi_scan.cpp`, `gc_trace.py` | Inspecting GameCube EXI routines and decoding a game's trace records |
 | `gcnet_peer.py` | Host UDP peer and optional ARP responder (`--echo-arp`) for testing GameCube BBA LAN traffic on port 53780 |
-| `gc_card_load_test.py`, `gc_dol_load_test.py`, `gc_fst_read_test.py` | Isolated checks of the actual GameCube loader's card, executable and file-table reads |
+| `gc_card_load_test.py`, `gc_dol_load_test.py`, `gc_fst_read_test.py` | `ctest` uses the host C++ compiler to check the GameCube loader's card, executable and file-table reads |
+| `test_save_list.py` | Offline checks of the save list builders, run by `ctest` with the Python suites in `tests/` |
 | `gc_io_emutest.py`, `wlog_boundary_emutest.py` | Executing built PowerPC code against simulated I/O and memory boundaries |
 | `gc_hooks_emutest.py` | The GameCube blob's hook trampolines run against their old version (`tests/fixtures/gc-legacy/`) in Unicorn: same calls, same registers |
 | `timesong/` | Artwork cutout and original audio generation scripts |

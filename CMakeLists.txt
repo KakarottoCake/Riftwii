@@ -291,12 +291,27 @@ if(BUILD_TESTING)
     add_executable(startupnote_tests tests/startupnote_tests.cpp)
     target_link_libraries(startupnote_tests PRIVATE riftwii)
     add_test(NAME startupnote COMMAND startupnote_tests)
-    # The mods list builder's offline tests (tools/mod_list.py), when a
-    # Python 3 is around; they never reach GameBanana.
+    # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        add_test(NAME mod_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mod_list_tests.py)
-        add_test(NAME ingame_mem1 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ingame_mem1_tests.py)
+        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes)
+            add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
+        endforeach()
+        add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
+        # devkitPro's MSYS Python has no Pillow package. Use the Windows
+        # Python launcher there, as for the other artwork tools.
+        set(theme_python ${Python3_EXECUTABLE})
+        if(MSYS)
+            find_program(python_launcher py)
+            if(python_launcher)
+                set(theme_python ${python_launcher} -3)
+            endif()
+        endif()
+        add_test(NAME shrink_theme_pictures COMMAND ${theme_python} ${CMAKE_SOURCE_DIR}/tests/shrink_theme_pictures_tests.py)
+        foreach(suite gc_card_load gc_dol_load gc_fst_read)
+            add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/${suite}_test.py
+                --cxx ${CMAKE_CXX_COMPILER})
+        endforeach()
     endif()
     add_executable(nandpermissions_tests tests/nandpermissions_tests.cpp wii/launch/nandpermissions.cpp)
     target_include_directories(nandpermissions_tests PRIVATE
@@ -786,8 +801,9 @@ if(BUILD_TESTING)
         elseif(suite STREQUAL "compat" OR suite STREQUAL "rvz" OR suite STREQUAL "vcdiff" OR suite STREQUAL "stash" OR suite STREQUAL "plugin")
             add_test(NAME ${suite} COMMAND ${suite}_tests "${CMAKE_SOURCE_DIR}/tests/fixtures")
         elseif(suite STREQUAL "vsd")
-            # The blob's entries are checked too when the Wii build has made it.
-            add_test(NAME ${suite} COMMAND ${suite}_tests "${CMAKE_SOURCE_DIR}/build-runtime/riftwii_vsd.bin")
+            add_test(NAME ${suite} COMMAND ${suite}_tests)
+            add_test(NAME vsd_entries COMMAND ${suite}_tests "${CMAKE_SOURCE_DIR}/build-runtime/riftwii_vsd.bin")
+            set_tests_properties(vsd_entries PROPERTIES SKIP_RETURN_CODE 77)
         elseif(suite STREQUAL "menufont" OR suite STREQUAL "gccrash" OR suite STREQUAL "ratingmark" OR suite STREQUAL "codebuild")
             # The committed fonts/translations, the GameCube flag definitions,
             # the rating marks and the Gecko code handlers (vendor-gecko).

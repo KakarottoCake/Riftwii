@@ -97,7 +97,7 @@ def main():
             raise RuntimeError(f"loader constant {name} not found")
         constants.append(constant.group())
     start = source.index("std::uint32_t be32(")
-    end = source.index("std::string hex32(", start)
+    end = source.index("#if GC_PROGRAMS\nstd::string hex32(", start)
     code = "\n".join(constants) + "\n" + source[start:end]
     with tempfile.TemporaryDirectory(prefix="riftwii-gc-dol-") as directory:
         temporary = Path(directory)
