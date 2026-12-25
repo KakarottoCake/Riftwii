@@ -3,6 +3,7 @@
 #include "roomfetch.hpp"
 
 #include <ogc/lwp_watchdog.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cstdio>
@@ -107,14 +108,14 @@ void Job() {
     g_finished.store(true);  // last: the menu may give the block back now
 }
 
-// Waits out the job, if one is running. Not a finished one, which has let
-// go of the block: the network's thread may have another job by then (the
-// drive scan's title list), which is neither stopped nor waited for.
+// Waits out the job, if one is running. For its own end, not the network
+// thread's: once it has finished, that thread may have another job (the
+// drive scan's title list, which can't be stopped) to wait for.
 void StopJob() {
     if (!g_running) return;
     if (!g_finished.load()) {
         NetCancelBackground();
-        NetWaitForBackground();
+        while (!g_finished.load()) usleep(1000);
     }
     g_running = false;
 }

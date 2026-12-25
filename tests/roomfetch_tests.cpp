@@ -6,9 +6,12 @@
 
 #include <ogc/lwp_watchdog.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "httpmem.hpp"
@@ -34,10 +37,15 @@ int failures = 0;
 
 bool other_job = false;  // someone else's job has the thread
 bool packs_job = false;  // and it is the update pack's
-int cancels = 0;
+std::atomic<int> cancels{0};
 int waits = 0;
 int requests = 0;
 std::vector<std::uint8_t> block;
+// With `slow`, the job gets a thread and its request only ends some time
+// after it is cancelled.
+bool slow = false;
+std::atomic<bool> request_ended{false};
+std::thread worker;
 
 }  // namespace
 
@@ -51,7 +59,9 @@ void NetWaitForBackground() { ++waits; }
 void NetCancelBackground() { ++cancels; }
 bool NetRunInBackground(void (*job)(), bool, bool) {
     if (other_job) return false;
-    job();
+    cancels = 0;  // from here on they are for this job
+    if (slow) worker = std::thread(job);
+    else job();
     return true;
 }
 bool UpdatePacksBusy() { return packs_job; }
@@ -59,6 +69,13 @@ std::size_t TlsStream::memory_needed() { return 1024; }
 
 bool HttpGetInMemory(const std::string&, MemoryGet& get, std::string&, int, const HttpProgress&, HttpRedirects) {
     ++requests;
+    if (slow) {
+        for (int ms = 0; cancels.load() == 0 && ms < 5000; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        get.buffer[0] = 0;  // the block must still be there
+        request_ended.store(true);
+        return false;
+    }
     const char answer[] = "{\"rooms\":[]}";
     std::memcpy(get.buffer, answer, sizeof(answer) - 1);
     get.body_offset = 0;
@@ -84,7 +101,8 @@ namespace {
 void begin(bool other, bool packs) {
     other_job = other;
     packs_job = packs;
-    cancels = waits = requests = 0;
+    cancels = 0;
+    waits = requests = 0;
     CHECK(rooms::Open());
     rooms::Request("GM4E01", 0);
 }
@@ -130,11 +148,26 @@ void test_a_later_job_is_left_alone() {
         rooms::Poll();  // the mock's job ends at once
         CHECK(requests == 1);
         other_job = true;
-        cancels = waits = 0;
+        cancels = 0;
+        waits = 0;
         if (!leave) CHECK(rooms::Poll() == rooms::State::Ready);
         rooms::Close();
         CHECK(cancels == 0 && waits == 0);
     }
+}
+
+// Leaving in the middle of the download stops it and waits for its end, but
+// never for the network's thread, which may have another job right after.
+void test_leaving_stops_the_download() {
+    slow = true;
+    request_ended.store(false);
+    begin(false, false);
+    CHECK(rooms::Poll() == rooms::State::Loading);
+    rooms::Close();
+    CHECK(request_ended.load());
+    CHECK(cancels == 1 && waits == 0);
+    if (worker.joinable()) worker.join();
+    slow = false;
 }
 
 }  // namespace
@@ -144,6 +177,7 @@ int main() {
     test_leaving_keeps_the_pack();
     test_other_jobs_make_way();
     test_a_later_job_is_left_alone();
+    test_leaving_stops_the_download();
     if (failures == 0) std::printf("roomfetch: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }
