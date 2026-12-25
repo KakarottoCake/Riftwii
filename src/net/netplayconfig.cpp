@@ -56,47 +56,6 @@ bool ValidIpv4(const std::string& host) {
 
 }  // namespace
 
-NetplayConfig ParseNetplayConfig(const std::string& text) {
-    NetplayConfig config;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        const std::size_t end = text.find('\n', start);
-        std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        const std::string trimmed = Trim(line);
-        if (trimmed.empty()) {
-            if (end == std::string::npos) break;
-            start = end + 1;
-            continue;
-        }
-        const std::size_t split = trimmed.find_first_of(" \t");
-        const std::string key = trimmed.substr(0, split);
-        const std::string value = split == std::string::npos ? std::string() : Trim(trimmed.substr(split + 1));
-        if (key == "role") {
-            if (value == "host") config.role = NetplayConfig::Role::Host;
-            else if (value == "guest") config.role = NetplayConfig::Role::Guest;
-            else if (value == "off") config.role = NetplayConfig::Role::Off;
-        } else if (key == "port") {
-            unsigned parsed = 0;
-            if (ParseNumber(value, parsed) && parsed >= 1 && parsed <= 65535)
-                config.port = static_cast<std::uint16_t>(parsed);
-        } else if (key == "peer") {
-            if (!value.empty() && config.peers.size() < kNetplayMaxPeers) config.peers.push_back(value);
-        } else if (key == "seats") {
-            unsigned parsed = 0;
-            if (ParseNumber(value, parsed)) config.seats = std::min(parsed, 4u);
-        } else if (key == "slack") {
-            unsigned parsed = 0;
-            if (ParseNumber(value, parsed)) config.slack = std::min(std::max(parsed, 1u), 9u);
-        } else {
-            config.other_lines.push_back(line);
-        }
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return config;
-}
-
 std::string FormatNetplayConfig(const NetplayConfig& config) {
     if (config.role == NetplayConfig::Role::Off) return std::string();
     std::string out;

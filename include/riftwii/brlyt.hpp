@@ -86,10 +86,8 @@ struct LytGroup {
 };
 
 struct Layout {
-    bool centered = true;
     float width = 0, height = 0;
     std::vector<std::string> textures;  // TPL names, as in arc/timg
-    std::vector<std::string> fonts;
     std::vector<LytMaterial> materials;
     std::vector<LytPane> panes;  // in file order; panes[0] is the root
     std::vector<LytGroup> groups;

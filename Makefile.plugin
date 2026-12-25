@@ -34,7 +34,7 @@ PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
 LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3
+PLUGINS := gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -184,6 +184,8 @@ LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections
 
 .PHONY: all clean
 all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp) $(OUT)/pads-arena.ok
+	@# A plugin RiftWii no longer has, left by an older build, would fail the DOL's version check.
+	@rm -f $(filter-out $(foreach p,$(PLUGINS),$(SDDIR)/$(p).%),$(wildcard $(SDDIR)/*.rwp))
 
 # The pads plugin and the dictionary its launch unpacks, together, against
 # their budget in the plugin arena (tools/check_pads_arena.py). It reads

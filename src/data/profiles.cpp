@@ -174,11 +174,6 @@ std::vector<const Profile*> ProfileList::for_game(const std::string& game_id) co
     return out;
 }
 
-std::vector<const Profile*> ProfileList::tiles_for(const std::string& game_id, bool on_drive) const {
-    if (!on_drive) return {};
-    return for_game(game_id);
-}
-
 std::string launched_choices_key(const std::string& launched_id, const std::string& last_tile_text) {
     std::string key = last_tile_text.substr(0, last_tile_text.find('\n'));
     if (!key.empty() && key.back() == '\r') key.pop_back();

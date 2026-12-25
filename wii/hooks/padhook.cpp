@@ -99,7 +99,7 @@ constexpr std::uint32_t kGcwiiGraceMs = 500;
 // nothing points still do).
 constexpr std::uint32_t kGcwiiPointerShowMs = 2000;
 // A game that reads WPAD itself and hasn't read the stand-in since it was
-// told of it hears "connected" again after this long (rtgcwii_retell).
+// told of it hears "connected" again after this long (rtslot_retell).
 constexpr std::uint32_t kGcwiiRetellMs = 1000;
 // The stand-in's shake steps every this many ms: a half-swing of about
 // 2.5 frames, as Dolphin's 15 Hz shake measures (rtgcwii.shake_flip).
@@ -171,9 +171,6 @@ HidDeviceHandoff g_handoff_devices;
 // none (it opened its own, or took nothing). A launch refused before the
 // game starts gives that one back (give_back_or_close).
 std::int32_t g_handed_fd = -1;
-
-// For usb_open_matrix only: the same request with its buffer in MEM1.
-std::uint32_t g_mem1_probe[8] ATTRIBUTE_ALIGN(32);
 
 bool usb_buffers() {
     if (g_version_out) return true;
@@ -485,10 +482,10 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
         add(h.hook_restart, h.replay_restart, h.continue_restart, false);
         add(h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, true);
         if (!no_home(kind)) {
-            add(h.hook_kpad, h.replay_kpad, h.continue_kpad, false);
-            add(h.hook_probe, h.replay_probe, h.continue_probe, false);
-            add(h.hook_menu, h.replay_menu, h.continue_menu, false);
-            add(h.hook_select, h.replay_select, h.continue_select, false);
+            add(h.hook_kpad, h.replay_kpad, h.continue_kpad, true);
+            add(h.hook_probe, h.replay_probe, h.continue_probe, true);
+            add(h.hook_menu, h.replay_menu, h.continue_menu, true);
+            add(h.hook_select, h.replay_select, h.continue_select, true);
             add(h.hook_unified, h.replay_unified, h.continue_unified, false);
         }
         if (standin_kind(kind)) {
@@ -515,45 +512,14 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
         }
     }
     if (no_home(kind)) return true;
-    // The HOME Menu's five sites, each with its replay and way back: one
-    // without them would have the install write at the blob's start
-    // (CodeRabbit on #616).
-    const std::uint32_t home_sites[][3] = {{h.hook_kpad, h.replay_kpad, h.continue_kpad},
-                                           {h.hook_probe, h.replay_probe, h.continue_probe},
-                                           {h.hook_menu, h.replay_menu, h.continue_menu},
-                                           {h.hook_select, h.replay_select, h.continue_select}};
-    for (const auto& site : home_sites)
-        if (site[0] == 0 || site[1] == 0 || site[2] == 0) return false;
-    // KPADGetUnifiedWpadStatus's too, but in a stand-in build's copy that
-    // left it out (the game has none found) all three are 0.
-    if (standin_kind(kind) && (dropped & pad_segment_bit(kPadSegmentUnified)) != 0) {
-        if (h.hook_unified != 0 || h.replay_unified != 0 || h.continue_unified != 0) return false;
-    } else if (h.hook_unified == 0 || h.replay_unified == 0 || h.continue_unified == 0) {
-        return false;
-    }
-    // Every stand-in build has WPADGetInfoAsync's site (the 2006 KPAD games
-    // wait for its answer); a copy with none would have the install write at
-    // the blob's start (CodeRabbit CLI). WPADRead's and WPADSetDataFormat's
-    // are 0 in the Classic Controller's builds, so they stay optional.
+    // A stand-in can omit the unified hook when the game has no such function.
+    const bool unified_dropped = standin_kind(kind) && (dropped & pad_segment_bit(kPadSegmentUnified)) != 0;
+    if ((h.hook_unified == 0) != unified_dropped) return false;
     if (!standin_kind(kind)) return true;
     const rt_pad_standin_header& sh =
         *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
-    if ((dropped & pad_segment_bit(kPadSegmentInfo)) != 0) {
-        if (sh.hook_info != 0 || sh.replay_info != 0 || sh.continue_info != 0) return false;
-    } else if (sh.hook_info == 0 || sh.replay_info == 0 || sh.continue_info == 0) {
-        return false;
-    }
-    // WPADRead's and WPADSetDataFormat's: all three of each or none (the
-    // Classic Controller's builds have none); a hook with no replay or way
-    // back would have the install write at the blob's start (CodeRabbit on
-    // #616).
-    const auto whole_or_none = [](std::uint32_t hook, std::uint32_t replay, std::uint32_t resume) {
-        return hook == 0 ? replay == 0 && resume == 0 : replay != 0 && resume != 0;
-    };
-    if (!whole_or_none(sh.hook_wread, sh.replay_wread, sh.continue_wread) ||
-        !whole_or_none(sh.hook_format, sh.replay_format, sh.continue_format) ||
-        !whole_or_none(sh.hook_wmotor, sh.replay_wmotor, sh.continue_wmotor))
-        return false;
+    const bool info_dropped = (dropped & pad_segment_bit(kPadSegmentInfo)) != 0;
+    if ((sh.hook_info == 0) != info_dropped) return false;
     // WPADControlMotor's (the stand-in's rumble, #658): in every stand-in
     // build but the GameCube controller choice's, whose game rumbles the
     // ports itself (PADControlMotor). A Wii controller build with none would
@@ -851,62 +817,6 @@ bool open_usb_hid(std::int32_t& fd, std::uint32_t& version, std::string& why) {
     return false;
 }
 
-std::string usb_open_matrix() {
-    char head[160], since[40] = "not reloaded this run";
-    const unsigned ms = ms_since_ios_reload();
-    if (ms != 0xFFFFFFFFu) std::snprintf(since, sizeof(since), "%u ms after its reload", ms);
-    std::snprintf(head, sizeof(head), "IOS%d rev %d, %s, MEM2 buffer 0x%08x, MEM1 buffer 0x%08x;", IOS_GetVersion(),
-                  IOS_GetRevision(), since,
-                  usb_buffers() ? static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(g_version_out)) : 0u,
-                  static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(g_mem1_probe)));
-    std::string out = head;
-    if (!usb_buffers()) return out + " no MEM2";
-    if (g_hid_stuck) return out + " /dev/usb/hid stuck earlier, not tried";
-    struct Try {
-        char* path;
-        const char* name;
-        int mode;
-        bool mem2;
-    };
-    const Try tries[] = {{g_hid_path, "hid", 0, true}, {g_hid_path, "hid", 0, false}, {g_hid_path, "hid", 1, true},
-                         {g_hid_path, "hid", 2, true}, {g_ven_path, "ven", 0, true}, {g_ven_path, "ven", 0, false},
-                         {g_ven_path, "ven", 1, true}};
-    for (const Try& t : tries) {
-        char one[96];
-        s32 fd = 0;
-        g_async_done = false;
-        if (!await_async(IOS_OpenAsync(t.path, t.mode, on_async, nullptr), fd)) {
-            std::snprintf(one, sizeof(one), " %s/%d: open did not answer; stopped", t.name, t.mode);
-            out += one;
-            break;
-        }
-        if (fd < 0) {
-            std::snprintf(one, sizeof(one), " %s/%d: open %d;", t.name, t.mode, static_cast<int>(fd));
-            out += one;
-            continue;
-        }
-        std::uint32_t* buf = t.mem2 ? g_version_out : g_mem1_probe;
-        std::memset(buf, 0, kVersionBytes);
-        DCFlushRange(buf, kVersionBytes);
-        s32 v5 = 0;
-        g_async_done = false;
-        if (!await_async(IOS_IoctlAsync(fd, GCAD_V5_GET_VERSION, nullptr, 0, buf, kVersionBytes, on_async, nullptr),
-                         v5)) {
-            std::snprintf(one, sizeof(one), " %s/%d %s: GetVersion did not answer; stopped", t.name, t.mode,
-                          t.mem2 ? "MEM2" : "MEM1");
-            out += one;
-            break;
-        }
-        DCInvalidateRange(buf, kVersionBytes);
-        std::snprintf(one, sizeof(one), " %s/%d %s: fd %d, GetVersion %d %08x;", t.name, t.mode,
-                      t.mem2 ? "MEM2" : "MEM1", static_cast<int>(fd), static_cast<int>(v5),
-                      static_cast<unsigned>(buf[0]));
-        out += one;
-        IOS_Close(fd);
-    }
-    return out;
-}
-
 // The adapter in libogc's HID list, which it keeps from IOS's device
 // changes when /dev/usb/hid is v5 (its device ids are v5's); on v4,
 // /dev/usb/oh0's list, with no ids, which leaves /dev/usb/hid's first
@@ -1016,7 +926,7 @@ void forget_usb_hid_handle() {
     // Called by reload_ios while the old IOS still answers. A stuck module
     // keeps its stuck state: nothing says the new IOS answers better, and
     // forget_usb_hid_stuck is for whoever has tested it.
-    g_own.forget_for_reload(g_hid_stuck);
+    g_own.close(g_hid_stuck);
     g_handoff_devices.clear();
 }
 
@@ -2632,8 +2542,6 @@ bool take_adapter_handle(std::int32_t& fd, std::uint32_t& version, std::int32_t&
     logf("GameCube adapter: libogc lists %s (adapter device %d)\n", devices.c_str(), static_cast<int>(known_dev));
     USB_Deinitialize();
     usleep(50000);
-    // No usb_open_matrix() when this fails: its probes broke the disc's
-    // emulation on d2x (wii/launch/boot.cpp), and the game still reads its disc.
     if (!open_usb_hid(fd, version, why)) {
         fd = -1;
         return false;
@@ -2710,10 +2618,6 @@ void give_back_or_close(PadHook& out) {
     close_pad_handles(out);
 }
 
-}  // namespace
-
-namespace {
-
 // Which USB controllers the game's state makes room for, and so which
 // build of the pad code it takes: from the menu's catalog of USB pads and
 // the handles find_pad_functions opened. fetch_pad_build takes the
@@ -2753,8 +2657,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         if (m == nullptr) continue;
         ++hid_pads;
         if (id == GCAD_SWITCH_VID_PID || id == GCAD_PS3_VID_PID) special_pad = true;
-        bool have = false;
-        have = rthid_find(&kept, id) != nullptr;
+        const bool have = rthid_find(&kept, id) != nullptr;
         if (!have) rthid_catalog_add(&kept, m);
     }
     if (out.ven_fd >= 0) {
@@ -3003,10 +2906,6 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     return true;
 }
 
-namespace {
-
-}  // namespace
-
 Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>& patches,
                             const std::vector<MemoryRegion>& loaded, bool incomplete_is_reason) {
     Mem2CodePlan out;
@@ -3228,10 +3127,6 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     gcad_layout layout{};
     gcad_layout_for(&layout, out.hid_dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
                     out.ven_fd >= 0, out.map_bytes);
-    // The HOME Menu by the controller (#387) only in ordinary Wii games,
-    // and only where its functions were found: a code build needs every
-    // byte, and with Settings > Leaving a game on HOME only none were
-    // looked for. Else the blob without it, as before it.
     out.home_blob = wants_home_build(out, code_build);
     // With no adapter the stand-in needs the HOME Menu's hooks. The combo
     // on the Wii's own ports alone can take the build without them (every
@@ -4457,7 +4352,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     ctx->gcwii = home || standin_reads ? hook.gcwii_base : 0u;
     if (ctx->gcwii != 0 && wpad_read_in && !hook.standin_gamecube) {
         // A game that reads WPAD itself is told of the stand-in again until
-        // it reads it (rtgcwii_retell); every other game is told once. (The
+        // it reads it (rtslot_retell); every other game is told once. (The
         // GameCube controller choice has no Wii stand-in to tell of.)
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
         state->slot.retell_ticks = kGcwiiRetellMs * ctx->ticks_per_ms;

@@ -91,15 +91,7 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
     std::snprintf(paths[2], sizeof(paths[2]), "sd:/controller.ini");
     for (unsigned i = 0; i < 3; ++i) {
         FILE* file = std::fopen(paths[i], "rb");
-        if (!file) {
-            // FAT is case insensitive on a Wii. Keep the same behaviour
-            // for case-sensitive development cards and network mounts.
-            if (i == 2) continue;
-            std::snprintf(paths[i], sizeof(paths[i]), i == 0 ? "sd:/riftwii/controllers/%04x_%04x.ini"
-                                                             : "sd:/controllers/%04x_%04x.ini", vid, pid);
-            file = std::fopen(paths[i], "rb");
-            if (!file) continue;
-        }
+        if (!file) continue;
         char* const text = TextBuffer();
         if (!text) {
             std::fclose(file);

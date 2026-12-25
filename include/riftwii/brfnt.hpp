@@ -48,8 +48,6 @@ public:
               unsigned slots, std::string& error);
 
     std::size_t characters() const { return cmap_.size(); }
-    // The size of one unpacked sheet: what each slot must hold.
-    std::size_t sheet_bytes() const { return sheet_bytes_; }
 
     // `ch` at FreeType pixel size `pixel_size` (a line as wide as the
     // TrueType font's at that size: the font's 32 pixels at 32.5). The

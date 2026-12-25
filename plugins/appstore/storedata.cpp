@@ -344,8 +344,6 @@ private:
     std::uint8_t out_[16384];
 };
 
-void RunJob(void* arg);
-
 }  // namespace
 
 const rwp_host& Host() { return riftwii::plugin::host(); }
@@ -382,7 +380,8 @@ void Store::Start(Job job, std::size_t index) {
     job_ok_ = false;
     job_error_.clear();
     gate_.store(Running);
-    if (Host().background_start(RunJob, this) != 0) job_ = Job::None;  // asked again next frame
+    auto run_job = [](void* arg) { static_cast<Store*>(arg)->RunCurrent(); };
+    if (Host().background_start(run_job, this) != 0) job_ = Job::None;  // asked again next frame
 }
 
 void Store::Pump(std::uint32_t frame) {
@@ -880,15 +879,6 @@ void Store::RunRemoveData() {
     Host().log("%s: its saves and settings were removed", app.id);
     job_ok_ = true;
 }
-
-namespace {
-
-void RunJob(void* arg) {
-    Store* store = static_cast<Store*>(arg);
-    store->RunCurrent();
-}
-
-}  // namespace
 
 void Store::RunCurrent() {
     switch (job_) {

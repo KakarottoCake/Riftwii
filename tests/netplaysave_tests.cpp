@@ -120,7 +120,6 @@ void test_round_trip() {
     assert(file(writer, "ghosts/sub/deep", ""));
     assert(file(writer, "ghosts/two.rkg", "ghost two"));
     assert(file(writer, "rksys.dat", std::string("\0\x01\xFFsave", 7)));
-    assert(writer.entries() == 7);
     const auto bundle = writer.finish();
     const auto items = read_all(bundle);
     assert(items.size() == 7);
@@ -153,7 +152,6 @@ void test_writer_refuses() {
         assert(error.find("out of order") != std::string::npos);
         assert(!writer.add_file("b", "x", 1, error));  // twice
         assert(!writer.add_folder("b", error));        // a folder named like a file already there
-        assert(writer.entries() == 1);
         // The refused entries left nothing behind.
         assert(read_all(writer.finish()).size() == 1);
     }
@@ -183,7 +181,6 @@ void test_writer_refuses() {
         const std::string big(kNetSaveMaxBytes, 'x');
         assert(!writer.add_file("big", big.data(), big.size(), error));
         assert(error.find("MB") != std::string::npos);
-        assert(writer.entries() == 0);
     }
     {
         NetSaveWriter writer;
@@ -193,7 +190,6 @@ void test_writer_refuses() {
             assert(file(writer, name, ""));
         }
         assert(!writer.add_file("g", "", 0, error));
-        assert(writer.entries() == kNetSaveMaxEntries);
     }
 }
 

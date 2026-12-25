@@ -87,17 +87,12 @@ bool TestWiiUCardSlots();
 // replay of the jelly journal can be proven in Dolphin. 0 (off) in other
 // builds.
 u32 TestJellyCutAfter();
-// Test builds: "ctgp_accept_wait_ms = N" waits N ms after "Update" is chosen
-// on the CTGP-R update prompt, as a player reading it would, so the download
-// after an idle wait can be proven in Dolphin. 0 (off) in other builds.
-u32 TestCtgpAcceptWaitMs();
-
-// session.log lines: the limits and the physical sizes (Dolphin's memory
-// size override shows here), then, with LogUsage, what is used and free.
 // Asks IOS once whether this is Dolphin, for PoisonReloadArea. Logs
 // nothing, so a launch path that never opens the session log (headless)
 // still sets it before its first IOS reload.
 void DetectDolphin();
+// session.log lines: the limits and the physical sizes (Dolphin's memory
+// size override shows here), then, with LogUsage, what is used and free.
 void LogLimits();
 void LogUsage(const char* when);
 
@@ -127,6 +122,9 @@ bool WatchHeap(const char* when);
 extern const char* const kLaunchOutOfMemory;
 std::string LaunchOutOfMemoryMessage();
 
+// Logs the step's own error before GuardLaunchMemory replaces it.
+void LogLaunchOutOfMemory(const std::string& step_error);
+
 // While it lives, a failed allocation ends the launch with
 // kLaunchOutOfMemory instead of throwing std::bad_alloc, which the Wii
 // build cannot catch (no C++ exceptions, issue #242). The launch's big
@@ -136,9 +134,6 @@ std::string LaunchOutOfMemoryMessage();
 // restarts RiftWii with the message on screen (as A does on the failed
 // launch screen), or leaves to the Homebrew Channel when it cannot.
 // Nested guards share the outermost one's handler.
-// Logs the step's own error before GuardLaunchMemory replaces it.
-void LogLaunchOutOfMemory(const std::string& step_error);
-
 class LaunchMemoryGuard {
 public:
     LaunchMemoryGuard();

@@ -21,10 +21,6 @@ constexpr int kModPictureH = 168;
 // one is remembered until ForgetModPictures. GUI thread, with the GUI halted.
 const u8* ModPicture(const LaunchPackage& p);
 
-// What the player names the picture, for the popup's hint when there is
-// none: "Newer.png", "pm.png", "Project+/cover.png".
-std::string ModPictureName(const LaunchPackage& p);
-
 // The mod's picture file on the card, the first of its places that has
 // one; empty when none does.
 std::string ModPicturePath(const LaunchPackage& p);
@@ -46,8 +42,7 @@ bool ProfilePictureLoad(const std::string& key, const std::string& art);
 // drive the scan is reading).
 const u8* ProfilePictureIfRead(const std::string& key);
 
-// Forgets which mods had no picture (leaving the Mods page: one may have
-// been added since). The pictures read stay.
+// Release the pictures and check again for missing ones next time the Mods page opens.
 void ForgetModPictures();
 // The same for the profiles' pictures (Home looks again: one may have
 // been added, or a profile renamed or removed).

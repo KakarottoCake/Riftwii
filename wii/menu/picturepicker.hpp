@@ -13,8 +13,7 @@ namespace riftwii::wii {
 struct RoundClip;
 struct PicturePreview {
     std::size_t pixel_bytes = 0;
-    // Raw tiled pixels, without a file header. A future cover picker can
-    // supply its portrait crop and draw it fitted inside the tile's box.
+    // Raw tiled pixels, without a file header. The cover picker supplies a portrait crop.
     std::function<std::vector<std::uint8_t>(const std::uint8_t*, int, int)> make;
     std::function<void(const u8*, const RoundClip&, int)> draw;
 };

@@ -161,19 +161,6 @@ bool location(View reply, std::uint32_t gateway, Endpoint& endpoint) {
     return false;
 }
 
-bool pick_ssdp_reply(const SsdpReply* replies, std::size_t count, std::uint32_t gateway, Endpoint& endpoint) {
-    if (!replies) return false;
-    for (std::size_t i = 0; i < count; ++i) {
-        if (replies[i].sender != gateway) continue;
-        Endpoint candidate;
-        if (location(replies[i].data, gateway, candidate)) {
-            endpoint = candidate;
-            return true;
-        }
-    }
-    return false;
-}
-
 bool control(View xml, std::uint32_t gateway, Endpoint& endpoint) {
     if (xml.size() > 32768) return false;
     for (unsigned index = 0; index < 64; ++index) {
@@ -196,13 +183,6 @@ bool external_ip(View xml, std::uint32_t& ip) {
     if (xml.size() > 32768) return false;
     const auto text = field(xml, "<NewExternalIPAddress>", "</NewExternalIPAddress>");
     return parse_ipv4(text, ip);
-}
-
-bool external(View xml, std::string& ip) {
-    std::uint32_t value = 0;
-    if (!external_ip(xml, value) || !value) return false;
-    ip = address(value);
-    return true;
 }
 
 std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port,
@@ -333,20 +313,9 @@ unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t 
     return (static_cast<unsigned>(half(data + 12)) << 16) | static_cast<unsigned>(half(data + 14));
 }
 
-bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port) {
-    return port && granted(data, size, port) == port;
-}
-
 bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip) {
     if (size != 12 || half(data) != 128 || half(data + 2)) return false;
     ip = (half(data + 8) << 16) | half(data + 10);
-    return true;
-}
-
-bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
-    std::uint32_t value = 0;
-    if (!public_ipv4(data, size, value) || !value) return false;
-    ip = address(value);
     return true;
 }
 

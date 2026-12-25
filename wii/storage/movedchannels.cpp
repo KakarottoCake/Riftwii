@@ -35,10 +35,7 @@ constexpr long kMaxFileBytes = 0x7FFFFFFF;
 // BootMii puts a Wii's keys here when it backs up its NAND.
 constexpr const char* kBootMiiKeys = "sd:/keys.bin";
 constexpr const char* kStagedList = "sd:/riftwii/staged_channels.txt";
-// Older rewrites left a backup here. Both copies are read and merged
-// before a replacement is published, so neither copy can lose a path.
 constexpr const char* kStagedNew = "sd:/riftwii/staged_channels.new";
-constexpr const char* kStagedOld = "sd:/riftwii/staged_channels.old";
 // Only a complete, closed .new is renamed here. At start this publication
 // is finished before another rewrite or append can change the list.
 constexpr const char* kStagedReady = "sd:/riftwii/staged_channels.ready";
@@ -318,8 +315,8 @@ void rewrite_card_checks(const std::vector<StagedCardCheck>& checks, const std::
 }
 
 // Adds the paths in a staged list to `paths`, each once.
-bool read_staged(const char* file, std::vector<std::string>& paths) {
-    FILE* list = std::fopen(file, "rb");
+bool read_staged(std::vector<std::string>& paths) {
+    FILE* list = std::fopen(kStagedList, "rb");
     if (!list) return errno == ENOENT;
     const bool sought = std::fseek(list, 0, SEEK_END) == 0;
     const long size = sought ? std::ftell(list) : -1;
@@ -357,19 +354,14 @@ bool file_exists(const char* path) {
     return stat(path, &st) == 0;
 }
 
-// Finish publishing a complete replacement. Keep the old backup until the
-// replacement has its final name; .ready survives a failed rename or a cut
-// in power after the main list was removed.
+// The .ready file survives a failed rename or a power cut after the list was removed.
 bool publish_staged() {
     if (!file_exists(kStagedReady)) return true;
     if (file_exists(kStagedList) && std::remove(kStagedList) != 0) return false;
-    if (std::rename(kStagedReady, kStagedList) != 0) return false;
-    return !file_exists(kStagedOld) || std::remove(kStagedOld) == 0;
+    return std::rename(kStagedReady, kStagedList) == 0;
 }
 
-// Both input lists have already been read and merged, and `paths` holds
-// every entry still needed. Mark the checked replacement as ready before
-// touching either input, so an interrupted rewrite can always finish.
+// Mark the checked replacement as ready before touching the list so an interrupted rewrite can finish.
 bool write_staged(const std::vector<std::string>& paths) {
     if (!publish_staged()) return false;
     std::size_t bytes = 0;
@@ -776,8 +768,8 @@ void UnstageMovedChannels() {
     // A rewrite cut short leaves a kStagedNew, never read: it may be partial.
     std::remove(kStagedNew);
     std::vector<std::string> paths;
-    if (!read_staged(kStagedList, paths) || !read_staged(kStagedOld, paths)) {
-        logf("Wii channels: the SD card channels' cleanup lists could not be read in full; both are kept for next time\n");
+    if (!read_staged(paths)) {
+        logf("Wii channels: the SD card channels' cleanup list could not be read in full; it is kept for next time\n");
         return;
     }
     if (paths.empty()) {

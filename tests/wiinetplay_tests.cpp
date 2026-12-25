@@ -176,35 +176,35 @@ void test_async_answer() {
     uint32_t names[WNET_ASYNC_SLOTS] = {};
     uint32_t local = 0;
     const uint32_t a = 0x80700000u, b = 0x80700010u;
-    assert(!wnet_async_answer(names, &local, a, 0, 0u) && names[0] == a && local == 0u);
-    assert(!wnet_async_answer(names, &local, a, 1, 0u) && local == 1u);   /* done here, not agreed yet */
-    assert(!wnet_async_answer(names, &local, b, 1, 0u) && names[1] == b && local == 3u);
-    assert(wnet_async_answer(names, &local, a, 1, 1u) && names[0] == 0u && local == 2u);
-    assert(!wnet_async_answer(names, &local, a, 1, 1u) && names[0] == 0u && names[2] == a);  /* slot 0 still agreed */
-    assert(wnet_async_answer(names, &local, b, 1, 3u) && names[1] == 0u);
-    assert(!wnet_async_answer(names, &local, b, 0, 0u) && names[0] == b);  /* clear again: slot 0 reused */
-    assert(!wnet_async_answer(names, &local, b, 0, 1u) && names[0] == b);  /* agreed (a watcher), own job not done */
-    assert(wnet_async_answer(names, &local, b, 1, 1u) && names[0] == 0u && (local & 1u) == 0u);
-    assert(wnet_async_answer(names, &local, 0u, 1, 0u) && !wnet_async_answer(names, &local, 0u, 0, 0u));
+    assert(!wnet_async_answer(names, &local, a, 0, 0u, 0) && names[0] == a && local == 0u);
+    assert(!wnet_async_answer(names, &local, a, 1, 0u, 0) && local == 1u);   /* done here, not agreed yet */
+    assert(!wnet_async_answer(names, &local, b, 1, 0u, 0) && names[1] == b && local == 3u);
+    assert(wnet_async_answer(names, &local, a, 1, 1u, 0) && names[0] == 0u && local == 2u);
+    assert(!wnet_async_answer(names, &local, a, 1, 1u, 0) && names[0] == 0u && names[2] == a);  /* slot 0 still agreed */
+    assert(wnet_async_answer(names, &local, b, 1, 3u, 0) && names[1] == 0u);
+    assert(!wnet_async_answer(names, &local, b, 0, 0u, 0) && names[0] == b);  /* clear again: slot 0 reused */
+    assert(!wnet_async_answer(names, &local, b, 0, 1u, 0) && names[0] == b);  /* agreed (a watcher), own job not done */
+    assert(wnet_async_answer(names, &local, b, 1, 1u, 0) && names[0] == 0u && (local & 1u) == 0u);
+    assert(wnet_async_answer(names, &local, 0u, 1, 0u, 0) && !wnet_async_answer(names, &local, 0u, 0, 0u, 0));
     for (uint32_t i = 0; i < WNET_ASYNC_SLOTS; ++i) names[i] = 0x80800000u + i * 4u;
-    assert(!wnet_async_answer(names, &local, 0x80900000u, 1, 0xFFu));  /* no free slot: wait */
+    assert(!wnet_async_answer(names, &local, 0x80900000u, 1, 0xFFu, 0));  /* no free slot: wait */
 
     // A watcher that sees the players' agreement before its own job ends
     // keeps it: when the players clear their marks, its later local finish
     // still answers yes. A ready job still answers yes immediately.
     uint32_t watch_names[WNET_ASYNC_SLOTS] = {};
     uint32_t watch_local = 0;
-    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 0u) &&
+    assert(!wnet_async_answer(watch_names, &watch_local, a, 0, 0u, 1) &&
            watch_names[0] == a && watch_local == 0u);
-    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 1u) &&
+    assert(!wnet_async_answer(watch_names, &watch_local, a, 0, 1u, 1) &&
            watch_names[0] == a && ((watch_local >> WNET_ASYNC_WATCH_SHIFT) & 1u) != 0u);
-    assert(!wnet_async_answer_watch(watch_names, &watch_local, a, 0, 0u) &&
+    assert(!wnet_async_answer(watch_names, &watch_local, a, 0, 0u, 1) &&
            watch_names[0] == a);
-    assert(wnet_async_answer_watch(watch_names, &watch_local, a, 1, 0u) &&
+    assert(wnet_async_answer(watch_names, &watch_local, a, 1, 0u, 1) &&
            watch_names[0] == 0u && watch_local == 0u);
-    assert(!wnet_async_answer_watch(watch_names, &watch_local, b, 1, 0u) &&
+    assert(!wnet_async_answer(watch_names, &watch_local, b, 1, 0u, 1) &&
            watch_names[0] == b && (watch_local & 1u) != 0u);
-    assert(wnet_async_answer_watch(watch_names, &watch_local, b, 1, 1u) &&
+    assert(wnet_async_answer(watch_names, &watch_local, b, 1, 1u, 1) &&
            watch_names[0] == 0u && watch_local == 0u);
 }
 
@@ -693,6 +693,16 @@ void test_clock_spin_and_frame_time() {
     assert(wnet_clock_step(b, frame + 9) == 1u);
 }
 
+// Use steady samples to separate travel time from the extra allowance for jitter.
+static unsigned sampled_delay(const riftwii::WiinetConfig& config, const std::vector<uint32_t>& trips_ms) {
+    riftwii::WiinetTrips trips[riftwii::kMaxWiinetPeers]{};
+    assert(trips_ms.size() == config.peer_count);
+    for (unsigned peer = 0; peer < config.peer_count; ++peer) {
+        for (unsigned sample = 0; sample < 12; ++sample) trips[peer].add(trips_ms[peer]);
+    }
+    return riftwii::wiinet_sampled_delay(config, trips);
+}
+
 void test_setup_config() {
     riftwii::WiinetConfig config;
     std::string error;
@@ -700,27 +710,19 @@ void test_setup_config() {
         return riftwii::parse_wiinet_config(text, config, error);
     };
     assert(parse("role=host\nport=53800\npeer=127.0.0.1:53801\nseats=2\nslack=3\n"));
-    assert(config.enabled && config.local_count == 2 && config.peer_port == 53801);
-    assert(wiinet_seats_match(config, 1, 0));
-    assert(wiinet_seats_match(config, 2, 4));
-    assert(!wiinet_seats_match(config, 3, 0));
-    assert(!wiinet_seats_match(config, 0, 2));
-    /* The delay follows the trip one way plus the slack, like GameCube
-     * netplay: a home network (one update each way) with slack 3 gives 4. */
-    assert(wiinet_delay(config, 10) == 1 + 3);
-    assert(wiinet_delay(config, 0) == 1 + 3);
+    assert(config.enabled && config.local_count == 2 && config.peer_ports[0] == 53801);
+    assert(sampled_delay(config, {10}) == 3);
+    assert(sampled_delay(config, {0}) == 2);
     assert(parse("role host\nlocal 1\ndelay 5"));
-    assert(config.local_count == 1 && wiinet_delay(config, 150) == 5);
-    assert(!wiinet_seats_match(config, 2, 0));
-    /* No slack line: Normal's 4. 150 ms there and back is 75 ms, 5 updates. */
+    assert(config.local_count == 1 && wiinet_sampled_delay(config, nullptr) == 5);
     assert(parse("role host\nlocal 1"));
-    assert(config.delay == 0 && wiinet_delay(config, 20) == 1 + 4);
-    assert(wiinet_delay(config, 150) == 5 + 4);
+    assert(config.delay == 0 && sampled_delay(config, {20}) == 3);
+    assert(sampled_delay(config, {150}) == 7);
     assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
-    assert(config.local_count == 2 && wiinet_delay(config, 160) == 5 + 2);
-    assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    assert(config.local_count == 2 && sampled_delay(config, {160}) == 6);
+    assert(sampled_delay(config, {500}) == WNET_MAX_DELAY);
     assert(parse("role host\nslack 8"));
-    assert(wiinet_delay(config, 20) == 1 + 8);
+    assert(sampled_delay(config, {20}) == 5);
     /* Idle frames are batched only with 6 or more frames spare after the
      * trip: delay 9 over a home network (one update each way) sends in twos. */
     assert(riftwii::wiinet_batch(WNET_DEFAULT_BATCH, WNET_DEFAULT_DELAY, 20) == 2);
@@ -758,7 +760,7 @@ void test_setup_config() {
     assert(config.fault_type == 0);
     // Written on Windows: CRLF endings, tabs, a comment, no final newline.
     assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
-    assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
+    assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_ports[0] == 53801);
     assert(!parse("role host\r\nseats\r\n"));  // a key with no value is refused, CR or not
     // The save everyone starts from: the host's unless the room says fresh.
     assert(parse("role host\nseats 1") && !config.fresh_save);
@@ -768,23 +770,21 @@ void test_setup_config() {
     assert(!parse("role host\nseats 1\nsave mine"));
 
     // A host lists one peer line per guest. The longest trip sets the
-    // relay's delay: two one-way legs through the host plus the slack.
+    // relay's delay: two one-way legs through the host plus the relay margin.
     assert(parse("role host\nport 53800\npeer 192.168.1.21:53801\npeer 192.168.1.22:53802\n"
                  "peer 192.168.1.23:53803\nplayers 4\nlocal 1\nslack 4\n"));
     assert(config.peer_count == 3);
     assert(config.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 21u));
     assert(config.peer_ports[1] == 53802 && config.peer_ports[2] == 53803);
-    assert(config.peer_ip == ((192u << 24) | (168u << 16) | (1u << 8) | 23u));
+    assert(config.peer_ips[2] == ((192u << 24) | (168u << 16) | (1u << 8) | 23u));
     assert(riftwii::wiinet_relays(config));
     assert(!riftwii::wiinet_needs_port_map(config, 0xC0A8010Au, 0xFFFFFF00u));
     config.peer_ips[2] = 0xCB007107u;
     assert(riftwii::wiinet_needs_port_map(config, 0xC0A8010Au, 0xFFFFFF00u));
     config.peer_ips[2] = ((192u << 24) | (168u << 16) | (1u << 8) | 23u);
-    assert(riftwii::wiinet_delay(config, 160) == 2 * 5 + 4);
-    const std::uint32_t peer_rtts[] = {20, 160, 40};
-    assert(riftwii::wiinet_delay_peers(config, peer_rtts, 3) == 2 * 5 + 4);
+    assert(sampled_delay(config, {20, 160, 40}) == 2 * 5 + 4);
     config.delay = 5;
-    assert(riftwii::wiinet_delay(config, 160) == 5);
+    assert(wiinet_sampled_delay(config, nullptr) == 5);
     config.delay = 0;
     // The batch spare counts the relay's second leg too.
     assert(riftwii::wiinet_batch(8, 12, 100, true) == 1);
@@ -793,11 +793,11 @@ void test_setup_config() {
     assert(parse("role host\nlocal 1\npeer 192.168.1.21:53801\nslack 4\n"));
     assert(config.peer_count == 1 && !riftwii::wiinet_relays(config));
     assert(config.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 21u));
-    assert(riftwii::wiinet_delay(config, 160) == 5 + 4);
+    assert(sampled_delay(config, {160}) == 7);
     // A guest knows the first seat of its range from the setup.
     assert(parse("role guest\nlocal 1\nstart 1\nplayers 3\npeer 192.168.1.20:53801\n"));
     assert(config.local_start == 1 && config.peer_count == 1 && !riftwii::wiinet_relays(config));
-    assert(riftwii::wiinet_delay(config, 160) == 5 + 4);
+    assert(sampled_delay(config, {160}) == 7);
     assert(!parse("role host\nlocal 1\npeer 1.1.1.1\npeer 1.1.1.2\npeer 1.1.1.3\npeer 1.1.1.4\n"));
     assert(!parse("role guest\nlocal 1\npeer 1.1.1.1\npeer 1.1.1.2\n"));
     assert(!parse("role guest\nlocal 1\nstart 4\nplayers 4\n"));
@@ -1015,13 +1015,10 @@ void test_seat_map() {
     assert(wnet_seat_is_local(&host, 0) && wnet_seat_to_phys(&host, 0) == 0);
     assert(wnet_seat_is_local(&host, 1) && wnet_seat_to_phys(&host, 1) == 1);
     assert(!wnet_seat_is_local(&host, 2) && wnet_seat_to_phys(&host, 2) == 0xFFu);
-    assert(wnet_phys_is_allowed(&host, 0) && wnet_phys_is_allowed(&host, 1));
-    assert(!wnet_phys_is_allowed(&host, 2) && !wnet_phys_is_allowed(&host, 3));
 
     assert(!wnet_seat_is_local(&guest, 0) && !wnet_seat_is_local(&guest, 1));
     assert(wnet_seat_is_local(&guest, 2) && wnet_seat_to_phys(&guest, 2) == 0);
     assert(wnet_seat_is_local(&guest, 3) && wnet_seat_to_phys(&guest, 3) == 1);
-    assert(!wnet_phys_is_allowed(&guest, 2));
 
     char buf[160];
     wnet_seat_map p2_only{};
@@ -2096,13 +2093,13 @@ void test_scene_poll() {
     uint32_t names[4][WNET_ASYNC_SLOTS] = {};
     uint32_t masks[4] = {};
     for (unsigned player = 0; player < 4; ++player) {
-        assert(!wnet_async_answer(names[player], &masks[player], 100 + player, player != 0, 0));
+        assert(!wnet_async_answer(names[player], &masks[player], 100 + player, player != 0, 0, 0));
     }
     assert(!(masks[0] & masks[1] & masks[2] & masks[3]));
-    assert(!wnet_async_answer(names[0], &masks[0], 100, 1, 0));
+    assert(!wnet_async_answer(names[0], &masks[0], 100, 1, 0, 0));
     const auto agreed = masks[0] & masks[1] & masks[2] & masks[3];
     for (unsigned player = 0; player < 4; ++player) {
-        assert(wnet_async_answer(names[player], &masks[player], 100 + player, 1, agreed));
+        assert(wnet_async_answer(names[player], &masks[player], 100 + player, 1, agreed, 0));
         assert(!masks[player]);
     }
 }
@@ -2377,7 +2374,7 @@ void test_stop_session() {
     host.watcher_ports[0] = 53792;
     rt_wnet_state state{};
     assert(wnet_prepare_state(&host, &state, 60750000u));
-    assert(state.initialized && state.sends[0].request.done && state.sends[WNET_SENDS - 1].request.done && state.rx.done && !state.gate_started);
+    assert(state.sends[0].request.done && state.sends[WNET_SENDS - 1].request.done && state.rx.done && !state.gate_started);
     assert(state.watchers[0].active && state.watchers[0].ack_frame == 5);
     assert(state.watchers[0].port == 53792 && !state.watchers[1].active);
     assert(wnet_sync_frame_ready(&state.sync, 5));
@@ -2395,18 +2392,15 @@ void test_stop_session() {
         assert(loading == 0 && !wnet_long_load(&loading, 1));
     }
     // Only a read from before the first update is waited for at the start.
-    assert(!wnet_early_reads(state.di_slots));
     state.di_slots[RT_WNET_DI_SLOTS - 1].state = WNET_DI_EARLY;
-    assert(wnet_early_reads(state.di_slots));
     assert(wnet_reads_out(state.di_slots, 6u) == 0);
     state.di_slots[RT_WNET_DI_SLOTS - 1].state = WNET_DI_COMMAND;
-    assert(wnet_early_reads(state.di_slots) && wnet_reads_out(state.di_slots, 6u) == 0);
+    assert(wnet_reads_out(state.di_slots, 6u) == 0);
     assert(wnet_reads_out(state.di_slots, 1u << WNET_DI_COMMAND) == 1);
     state.di_slots[RT_WNET_DI_SLOTS - 1].state = 0;
     state.gate_started = 1;
     state.di_slots[0].state = 1;
     state.di_slots[1].state = 2;
-    assert(!wnet_early_reads(state.di_slots));
     assert(wnet_reads_out(state.di_slots, 6u) == 2 && wnet_reads_out(state.di_slots, 2u) == 1);
     assert(wnet_sync_record_local(&state.sync, 6, state.cur_slot.seats, 0));
     assert(wnet_disable_sync(&host, &state));
@@ -2465,7 +2459,7 @@ void test_packet_peer_range() {
     wnet_rx_info rx{};
     const wnet_sync before = receiver;
     assert(!wnet_decode_packet(&receiver, packet, n, &rx));
-    assert(receiver.rx_packets == before.rx_packets && receiver.remote_recv_frame == before.remote_recv_frame);
+    assert(receiver.remote_recv_frame == before.remote_recv_frame);
     assert(std::memcmp(&receiver, &before, sizeof(receiver)) == 0);
 
     // A second seat makes the sender own the rest of the remote range.
@@ -2568,9 +2562,9 @@ void run_star_room(std::vector<uint32_t> counts, const std::vector<uint32_t>& on
     cfg.enabled = true;
     cfg.peer_count = static_cast<uint8_t>(consoles - 1u);
     cfg.slack = 4;
-    std::vector<uint32_t> rtts(consoles - 1u);
-    for (uint32_t g = 1u; g < consoles; ++g) rtts[g - 1u] = one_way[g] * 32u;
-    const uint32_t delay = riftwii::wiinet_delay_peers(cfg, rtts.data(), static_cast<unsigned>(rtts.size()));
+    std::vector<uint32_t> trips_ms;
+    for (uint32_t guest = 1; guest < consoles; ++guest) trips_ms.push_back(one_way[guest] * 32u);
+    const uint32_t delay = sampled_delay(cfg, trips_ms);
     assert(delay >= 1u && delay <= WNET_MAX_DELAY);
     assert(riftwii::wiinet_relays(cfg) == (consoles > 2u));
 
@@ -2771,10 +2765,6 @@ void test_peer_endpoints() {
     assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 53801u));
     assert(!wnet_peer_endpoint_matches(kPeerIp, 53801u, kOtherIp, 0u));
 
-    // A watcher ack with source port 0 uses the port carried in the packet.
-    assert(wnet_watch_ack_port(0u, 53802u) == 53802u);
-    assert(wnet_watch_ack_port(53803u, 53802u) == 53803u);
-    assert(wnet_watch_ack_port(0u, 0u) == 0u);
 }
 
 // A Remote that connects at update 1003 and whose speaker the game asks for

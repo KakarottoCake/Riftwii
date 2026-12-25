@@ -375,20 +375,22 @@ static void TestClient() {
     EXPECT_FALSE(client.list("/nothing", list, missing, error));
     EXPECT_TRUE(missing);
 
-    // A read in pieces: 7 + 7 + 6, then the probe past the end.
+    // Exercise two full reads and a short tail.
+    const std::string payload(2 * 0x10000 + 6, 'x');
+    server.files["/riivolution/Mod/a.arc"] = bytes(payload);
     std::string got;
     auto sink = [&](const std::uint8_t* d, std::size_t n) {
         got.append(reinterpret_cast<const char*>(d), n);
         return true;
     };
-    EXPECT_TRUE(client.fetch("/riivolution/Mod/a.arc", 20, sink, error, 7));
-    EXPECT_EQ(got, "0123456789abcdefghij");
+    EXPECT_TRUE(client.fetch("/riivolution/Mod/a.arc", payload.size(), sink, error));
+    EXPECT_EQ(got, payload);
     EXPECT_EQ(server.reads, 3u);
     // A file that changed since its stat fails the copy either way.
     got.clear();
-    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", 19, sink, error, 7));
+    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", payload.size() - 1, sink, error));
     got.clear();
-    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", 21, sink, error, 7));
+    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", payload.size() + 1, sink, error));
     // The stream stays in step after those: the next request works.
     EXPECT_TRUE(client.stat("/riivolution/mod.xml", st, missing, error));
     EXPECT_EQ(st.size, 10u);

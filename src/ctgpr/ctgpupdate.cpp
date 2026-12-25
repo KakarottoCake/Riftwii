@@ -16,10 +16,7 @@
 namespace riftwii {
 namespace {
 
-// A section that rebuilds its file from nothing but its own commands (a HASH
-// update's lists): no entries, no base files.
 constexpr std::uint32_t kCtgpDiaHeaderBytes = 0x64;
-constexpr std::size_t kCtgpYaz0HeaderSize = kCtgpYaz0HeaderBytes;
 constexpr std::size_t kCtgpDifMaxHeader = 0x1000;
 
 std::uint32_t be32(const std::uint8_t* p) {
@@ -45,82 +42,11 @@ std::string eight_byte_name(const std::uint8_t* p) {
 
 bool ctgp_yaz0_decode_nintendo(const std::uint8_t* data, std::size_t size,
                                std::vector<std::uint8_t>& out, std::string& error) {
-    if (!need(size, 0, kCtgpYaz0HeaderSize) || std::memcmp(data, "Yaz0", 4) != 0) {
-        error = "not a Yaz0 file";
-        return false;
-    }
-    const std::uint32_t unpacked = be32(data + 4);
-    if (unpacked > kCtgpYaz0MaxBytes) {
-        error = "Yaz0 file claims to be too large";
-        return false;
-    }
-    if (be32(data + 8) != 0 || be32(data + 12) != 0) {
-        error = "Yaz0 file has an unknown format";
-        return false;
-    }
-
     out.clear();
-    // The size is the file's own claim (bounded by kCtgpYaz0MaxBytes): ask
-    // for the memory first, so too little is an error, not an exit.
-    if (!try_reserve(out, unpacked)) {
-        error = "not enough free memory to unpack the Yaz0 file";
-        return false;
-    }
-    std::array<std::uint8_t, kCtgpYaz0WindowBytes> window{};
-    std::size_t position = 0;
-    std::size_t offset = kCtgpYaz0HeaderSize;
-    while (out.size() < unpacked) {
-        if (offset >= size) {
-            error = "Yaz0 file ends before its data is complete";
-            return false;
-        }
-        const std::uint8_t flags = data[offset++];
-        for (int bit = 7; bit >= 0 && out.size() < unpacked; --bit) {
-            if ((flags >> bit) & 1) {
-                if (offset >= size) {
-                    error = "Yaz0 file ends in a literal";
-                    return false;
-                }
-                const std::uint8_t value = data[offset++];
-                window[position & (kCtgpYaz0WindowBytes - 1)] = value;
-                out.push_back(value);
-                ++position;
-                continue;
-            }
-            if (offset + 1 >= size) {
-                error = "Yaz0 file ends in a match";
-                return false;
-            }
-            const std::uint8_t first = data[offset];
-            const std::uint8_t second = data[offset + 1];
-            offset += 2;
-            // A zero high nibble means a long match: a third byte holds the
-            // length minus 0x12 (18 to 273).
-            std::size_t length = (first >> 4) + 2;
-            if ((first >> 4) == 0) {
-                if (offset >= size) {
-                    error = "Yaz0 file ends in a match";
-                    return false;
-                }
-                length = std::size_t(data[offset++]) + 0x12;
-            }
-            const std::size_t distance = (((first & 0x0F) << 8) | second) + 1;
-            if (distance > position) {
-                error = "Yaz0 file has a match before its start";
-                return false;
-            }
-            const std::size_t store = std::min(length, std::size_t(unpacked - out.size()));
-            std::size_t source = position - distance;
-            for (std::size_t i = 0; i < store; ++i) {
-                const std::uint8_t value = window[source & (kCtgpYaz0WindowBytes - 1)];
-                ++source;
-                window[position & (kCtgpYaz0WindowBytes - 1)] = value;
-                out.push_back(value);
-                ++position;
-            }
-        }
-    }
-    return true;
+    CtgpYaz0StreamDecoder decoder([&out](const std::uint8_t* bytes, std::size_t length) {
+        return try_append(out, bytes, bytes + length);
+    });
+    return decoder.feed(data, size, error) && decoder.finish(error);
 }
 
 CtgpYaz0StreamDecoder::CtgpYaz0StreamDecoder(Sink sink) : sink_(std::move(sink)) {
@@ -183,7 +109,7 @@ bool CtgpYaz0StreamDecoder::finish(std::string& error) {
 bool CtgpYaz0StreamDecoder::run(bool last, std::string& error) {
     std::size_t at = 0;
     if (!header_) {
-        if (in_.size() < kCtgpYaz0HeaderSize) {
+        if (in_.size() < kCtgpYaz0HeaderBytes) {
             if (last) {
                 error = "not a Yaz0 file";
                 return false;
@@ -204,7 +130,7 @@ bool CtgpYaz0StreamDecoder::run(bool last, std::string& error) {
             return false;
         }
         header_ = true;
-        at = kCtgpYaz0HeaderSize;
+        at = kCtgpYaz0HeaderBytes;
     }
     // A flag byte and eight items of up to three bytes each.
     constexpr std::size_t kGroupMax = 1 + 8 * 3;
@@ -290,23 +216,10 @@ bool CtgpPieces::use_file(const std::string& path, std::string& error) {
 }
 
 bool CtgpPieces::append(const std::uint8_t* data, std::size_t length) {
-    if (file_ != nullptr) {
-        if (length == 0) return true;
-        if (std::fseek(file_, 0, SEEK_END) != 0 || std::fwrite(data, 1, length, file_) != length) return false;
-        size_ += length;
-        return true;
-    }
-    while (length > 0) {
-        const std::size_t used = size_ % kPieceBytes;
-        if (used == 0 && size_ / kPieceBytes == pieces_.size()) {
-            pieces_.emplace_back(new std::uint8_t[kPieceBytes]);
-        }
-        const std::size_t take = std::min(length, kPieceBytes - used);
-        std::memcpy(pieces_[size_ / kPieceBytes].get() + used, data, take);
-        size_ += take;
-        data += take;
-        length -= take;
-    }
+    if (!file_) return false;
+    if (length == 0) return true;
+    if (std::fseek(file_, 0, SEEK_END) != 0 || std::fwrite(data, 1, length, file_) != length) return false;
+    size_ += length;
     return true;
 }
 
@@ -314,19 +227,9 @@ bool CtgpPieces::read(std::size_t offset, std::uint8_t* out, std::size_t length)
     if (offset > size_ || length > size_ - offset) {
         return false;
     }
-    if (file_ != nullptr) {
-        return length == 0 || (std::fseek(file_, static_cast<long>(offset), SEEK_SET) == 0 &&
-                                std::fread(out, 1, length, file_) == length);
-    }
-    while (length > 0) {
-        const std::size_t within = offset % kPieceBytes;
-        const std::size_t take = std::min(length, kPieceBytes - within);
-        std::memcpy(out, pieces_[offset / kPieceBytes].get() + within, take);
-        out += take;
-        offset += take;
-        length -= take;
-    }
-    return true;
+    if (!file_) return false;
+    return length == 0 || (std::fseek(file_, static_cast<long>(offset), SEEK_SET) == 0 &&
+                            std::fread(out, 1, length, file_) == length);
 }
 
 void CtgpPieces::clear() {
@@ -336,8 +239,6 @@ void CtgpPieces::clear() {
         std::remove(path_.c_str());
         path_.clear();
     }
-    pieces_.clear();
-    pieces_.shrink_to_fit();
     size_ = 0;
 }
 
@@ -436,10 +337,6 @@ bool ctgp_dia_parse_prefix(const std::uint8_t* data, std::size_t size, std::uint
         return false;
     }
     return true;
-}
-
-bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, std::string& error) {
-    return ctgp_dif_parse(data, size, out, nullptr, error);
 }
 
 namespace {
@@ -559,7 +456,6 @@ namespace {
 class ApplyOut {
 public:
     ApplyOut(CtgpUpdateWrite write, void* user) : write_(write), user_(user) {}
-    ~ApplyOut() = default;
 
     bool put(std::uint8_t value) {
         buffer_.push_back(value);
@@ -641,10 +537,6 @@ bool ctgp_dif_apply(const std::uint8_t* data, std::size_t size, const CtgpDif& s
 
     bool done = false;
     while (offset < end && !done && position < target) {
-        if (position > target) {
-            error = "update section writes past its size";
-            return false;
-        }
         const std::uint8_t control = data[offset++];
         const std::uint8_t opcode = control & 0x0F;
         const std::uint8_t high = control >> 4;
@@ -1217,8 +1109,6 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
         // Stored as CTGP-R's channel stores it: Yaz0-packed, or (course
         // lists, names, small tables) as it is.
         const bool pack_output = (files.flags & kCtgpDifFlagPacked) != 0;
-        bool plain_base = false;
-        for (const CtgpDifEntry& entry : files.entries) plain_base = plain_base || !entry.packed;
         const std::string path = ctgp_dif_path(data, section.size(), files.path_table);
         if (path.empty()) {
             error = "an update section has no file path";
@@ -1286,17 +1176,13 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
 
         // Packed exactly as CTGP-R packs it (or kept as it is, when the
         // section says so): its hash lists cover the stored bytes.
-        packed.clear();
-        const std::string scratch = target.packed_scratch_path();
-        if (!scratch.empty() && !packed.use_file(scratch, error)) {
+        if (!packed.use_file(target.packed_scratch_path(), error)) {
             return false;
         }
         Sha1 digest;
-        bool kept = true;
         const auto keep = [&](const std::uint8_t* bytes, std::size_t length) {
             digest.update(bytes, length);
-            kept = packed.append(bytes, length);
-            return kept;
+            return packed.append(bytes, length);
         };
         std::unique_ptr<CtgpYaz0ExactWriter> writer;
         if (pack_output) writer = std::make_unique<CtgpYaz0ExactWriter>(files.unpacked_size, keep);
@@ -1332,17 +1218,8 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
             }
             return false;
         }
-        if (sink.written != files.unpacked_size) {
-            error = path + " was not rebuilt completely";
-            if (!plain_base) failure = CtgpUpdateFailure::BadUpdate;
-            return false;
-        }
         if (writer && !writer->finish(error)) {
             error = path + ": " + error;
-            return false;
-        }
-        if (!kept) {
-            error = path + ": the packed file could not be kept until it is stored";
             return false;
         }
         // The bases are not needed any more: their scratch files go now.
@@ -1386,48 +1263,6 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
 }
 
 }  // namespace
-
-bool ctgp_update_apply(const std::uint8_t* dia, std::size_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log, std::string& error) {
-    return ctgp_update_apply(dia, size, target, log, CtgpUpdateFileDone(), error);
-}
-
-bool ctgp_update_apply(const std::uint8_t* dia, std::size_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, std::string& error) {
-    CtgpDia update;
-    if (!ctgp_dia_parse(dia, size, update, error) || !ctgp_dia_is_pack_update(update, error)) {
-        return false;
-    }
-    // This caller doesn't ask why an apply failed; each call keeps its own.
-    CtgpUpdateFailure unused_failure = CtgpUpdateFailure::None;
-    return apply_sections(
-        update,
-        [dia](const CtgpDiaSection& place, std::vector<std::uint8_t>& out, std::string&) {
-            out.assign(dia + place.offset, dia + place.offset + place.size);
-            return true;
-        },
-        [dia, size](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > size) return false;
-            std::memcpy(out, dia + offset, length);
-            return true;
-        },
-        target, log, file_done, CtgpUpdateStep(), unused_failure, error);
-}
-
-bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, std::string& error) {
-    return ctgp_update_apply(read, size, target, log, file_done, CtgpUpdateStep(), error);
-}
-
-bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, const CtgpUpdateStep& step,
-                       std::string& error) {
-    CtgpUpdateFailure failure = CtgpUpdateFailure::None;
-    return ctgp_update_apply(read, size, target, log, file_done, step, failure, error);
-}
 
 bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
                        const std::function<void(const std::string&)>& log,

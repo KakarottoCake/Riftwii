@@ -208,6 +208,20 @@ const char* key_source_name(WadKeySource source) {
     return "this Wii's OTP";
 }
 
+bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
+                                  std::uint8_t title_key[16], std::string& error) {
+    WadKeySource selected = WadKeySource::Otp;
+    const bool read = select_wad_install_key(source, metadata,
+        [&](WadKeySource candidate, std::uint8_t* key) {
+            return ConsoleWadTitleKey(candidate, metadata.ticket, key);
+        }, title_key, selected, error);
+    if (read) {
+        logf("WADs: %016llx passed its content hash check with a title key from %s.\n",
+             static_cast<unsigned long long>(metadata.tmd.title_id), key_source_name(selected));
+    }
+    return read;
+}
+
 }  // namespace
 
 bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metadata,
@@ -225,21 +239,7 @@ bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metada
     return read;
 }
 
-bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
-                                  std::uint8_t title_key[16], std::string& error) {
-    WadKeySource selected = WadKeySource::Otp;
-    const bool read = select_wad_install_key(source, metadata,
-        [&](WadKeySource candidate, std::uint8_t* key) {
-            return ConsoleWadTitleKey(candidate, metadata.ticket, key);
-        }, title_key, selected, error);
-    if (read) {
-        logf("WADs: %016llx passed its content hash check with a title key from %s.\n",
-             static_cast<unsigned long long>(metadata.tmd.title_id), key_source_name(selected));
-    }
-    return read;
-}
-
-bool install_wad(const std::string& path, const std::string& folder, const std::uint8_t common_key[16],
+bool install_wad(const std::string& path, const std::string& folder,
                  const std::function<void(double)>& progress, std::string& code, std::string& error,
                  std::uint64_t expected_title, const Sha1Digest* source_stamp) {
     error.clear();
@@ -260,15 +260,8 @@ bool install_wad(const std::string& path, const std::string& folder, const std::
     }
     code = channel_code(metadata.tmd.title_id);
     std::uint8_t title_key[16] = {};
-    bool have_key;
-    if (common_key) {
-        have_key = decrypt_title_key(metadata.ticket.data(), metadata.ticket.size(), common_key, title_key, error);
-    } else {
-        // Checked on a content rather than the banner: a channel WAD with no
-        // banner, or one over 4 MiB, still installs (as with a common key).
-        have_key = read_console_wad_install_key(*wad, metadata, title_key, error);
-    }
-    if (!have_key) {
+    // Check a content so WADs with no banner or one over 4 MiB still install.
+    if (!read_console_wad_install_key(*wad, metadata, title_key, error)) {
         clear_wad_key(title_key, sizeof title_key);
         return false;
     }

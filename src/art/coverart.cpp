@@ -209,16 +209,13 @@ std::string CoverDownloads::take_summary() {
     return text + ".";
 }
 
-namespace {
-// Columns [left, left + sw) of a picture `stride` pixels wide, scaled to
-// dw x dh: what scale_rgba does, without copying the columns out first.
-std::vector<std::uint8_t> scale_columns(const std::uint8_t* src, int stride, int left, int sw, int sh, int dw, int dh) {
+std::vector<std::uint8_t> scale_rgba(const std::uint8_t* src, int sw, int sh, int dw, int dh) {
     std::vector<std::uint8_t> out;
     if (dw <= 0 || dh <= 0 || !within_checked_cap(static_cast<std::size_t>(dw), 4) ||
         !within_checked_cap(static_cast<std::size_t>(dh), static_cast<std::size_t>(dw) * 4)) return out;
     if (!try_resize(out, static_cast<std::size_t>(dw) * dh * 4)) return out;
-    if (!src || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return out;
-    const ColumnScale scale(src, stride, left, sw, sh, dw, dh);
+    if (!src || sw <= 0 || sh <= 0) return out;
+    const ColumnScale scale(src, sw, 0, sw, sh, dw, dh);
     for (int dy = 0; dy < dh; ++dy) {
         for (int dx = 0; dx < dw; ++dx) {
             std::uint8_t* q = &out[(static_cast<std::size_t>(dy) * dw + dx) * 4];
@@ -226,11 +223,6 @@ std::vector<std::uint8_t> scale_columns(const std::uint8_t* src, int stride, int
         }
     }
     return out;
-}
-}  // namespace
-
-std::vector<std::uint8_t> scale_rgba(const std::uint8_t* src, int sw, int sh, int dw, int dh) {
-    return scale_columns(src, sw, 0, sw, sh, dw, dh);
 }
 
 std::vector<std::uint8_t> make_cover_file(const std::uint8_t* rgba, int w, int h) {

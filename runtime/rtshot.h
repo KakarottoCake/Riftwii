@@ -45,7 +45,6 @@ extern "C" {
 #define RTSHOT_VERSION 1u
 #define RTSHOT_DOUBLE_LINES 1u     /* each line was shown twice */
 #define RTSHOT_WIDE 2u             /* shown at 16:9 (the blob's RT_SHOT_FLAG_WIDE) */
-#define RTSHOT_FRAME_BYTES (RTSHOT_HEADER_BYTES + RTSHOT_MAX_WIDTH * 2u * RTSHOT_MAX_LINES)
 
 /* The Bluetooth dongle's ACL input endpoint and the USBV0 bulk ioctlv. */
 #define RTSHOT_ACL_IN 0x82u

@@ -11,7 +11,6 @@ pictures from these.
 A canvas is a float32 array of shape (h, w, 4): straight RGB in 0..255 and
 alpha in 0..1. `over` composites one RGBA layer on another.
 """
-import math
 import subprocess
 import wave as wavefile
 
@@ -118,17 +117,6 @@ def to_image(c, dith=True, seed=7, opaque=False):
     out = np.dstack([np.clip(rgb, 0, 255), np.clip(a * 255.0, 0, 255)]).round().astype(np.uint8)
     img = Image.fromarray(out, "RGBA")
     return img.convert("RGB") if opaque else img
-
-
-def supersample(paint, w, h, s=3):
-    """Paints at s times the size and averages down (premultiplied), for
-    shapes whose edges are not simple distances (curves, many lines)."""
-    big = paint(w * s, h * s, s)
-    pm = big[..., :3] * big[..., 3:4]
-    pm = pm.reshape(h, s, w, s, 3).mean(axis=(1, 3))
-    a = big[..., 3].reshape(h, s, w, s).mean(axis=(1, 3))
-    rgb = np.where(a[..., None] > 0, pm / np.maximum(a[..., None], 1e-6), 0.0)
-    return np.dstack([rgb, a]).astype(np.float32)
 
 
 def blur(c, radius):

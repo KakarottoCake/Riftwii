@@ -226,10 +226,6 @@ private:
     std::uint64_t at_ = 0;
 };
 
-}  // namespace
-
-namespace {
-
 bool plan_make(const std::string& key, const std::string& game_id, VsdMakePlan& out, std::string& error) {
     out = VsdMakePlan();
     out.key = key;
@@ -340,9 +336,6 @@ bool plan_make(const std::string& key, const std::string& game_id, VsdMakePlan& 
         FreeSpaceReport report;
         std::string reason;
         if (sd_free_pieces(out.plan.image_bytes, out.max_pieces, deleted, report, reason)) {
-            out.pieces = report.pieces;
-            out.fragmentation_checked = report.verdict == FreeSpaceVerdict::Fits ||
-                                        report.verdict == FreeSpaceVerdict::TooFragmented;
             out.too_fragmented = report.verdict == FreeSpaceVerdict::TooFragmented;
             logf("Image: the card's free space would hold %s in %s%llu piece(s) (the most RiftWii follows is %llu; "
                  "%llu MiB of the FAT read%s)\n",

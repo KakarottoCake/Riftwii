@@ -215,7 +215,7 @@ struct rtshape {
      * many rounds it plays (a looping one held at a round's end plays
      * another), and the one before it (the one that ended, or the one a new
      * press cut short) with its own start and rounds, for KPAD's raw samples
-     * from before then (CodeRabbit CLI). In every build. */
+     * from before then. In every build. */
     uint32_t gestures;
     const struct rtshape_gesture* gesture;
     uint32_t gesture_play[RTSHAPE_PORTS];
@@ -333,7 +333,7 @@ void rtshape_step(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* 
 
 /* A repeated sample (a wireless pad's dropped report, rtsrc's
  * RTSRC_REPEAT): only the gesture playing moves on by time, so a short one
- * ends when it should (GitHub CodeRabbit on #837); the buttons, as held
+ * ends when it should; the buttons, as held
  * already, press nothing new. Nothing without gestures. */
 void rtshape_gesture_tick(struct rtshape* sh, uint32_t port, uint32_t now);
 
@@ -384,7 +384,7 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
 
 /* The game's KPAD read got `port`'s shake step (its jump in speed): the
  * next read's has none until the shake steps again. A raw report, which has
- * no speed, leaves it (CodeRabbit CLI, #610). */
+ * no speed, leaves it. */
 void rtshape_take_step(struct rtshape* sh, uint32_t port);
 
 /* The Wii Remote's acceleration on `port` `ago` ticks before `now`, for a
@@ -407,7 +407,7 @@ void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtsh
  * Nunchuk's): its RTSHAPE_GESTURE_* device bits, 0 when none plays then
  * (before it began, after its end, or none at all). Only the devices in
  * the bits returned are written: the caller's own motion (the form's, or a
- * shake held then) stays for the rest (GitHub CodeRabbit on fork #30). */
+ * shake held then) stays for the rest. */
 uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3],
                             int32_t fs[3]);
 

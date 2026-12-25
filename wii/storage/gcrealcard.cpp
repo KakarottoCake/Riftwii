@@ -77,8 +77,6 @@ bool sram_card_id(int slot, std::array<u8, 12>& id) {
 // Keeping reads synchronous avoids CARD's async removal callback cancelling
 // its watchdog while a raw-read completion is still pending.
 int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
-    if (!gc_real_dma_range(reinterpret_cast<std::uintptr_t>(buffer), CARD_READSIZE))
-        return CARD_ERROR_FATAL_ERROR;
     const u64 started = gettime();
     while (!EXI_Lock(slot, EXI_DEVICE_0, nullptr)) {
         if (removed[slot] || ticks_to_millisecs(gettime() - started) >= 1000)

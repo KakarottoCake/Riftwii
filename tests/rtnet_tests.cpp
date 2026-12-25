@@ -213,7 +213,6 @@ void test_smb2_reply_splits() {
                 expect(r == RTNET_DONE, label + ": done");
                 expect(c.got == 1000 && target == data, label + ": the data in place");
                 expect(used == reply.size(), label + ": the whole reply taken, no more");
-                expect(c.reads == 1, label + ": counted");
             }
         }
     }
@@ -246,7 +245,6 @@ void test_smb2_short_read_and_pending() {
             std::size_t used = 0;
             expect(drive(d, stream, chunk, &used) == RTNET_DONE && target == data && used == stream.size(),
                    "SMB2 interim reply passed over, chunks of " + std::to_string(chunk));
-            expect(d.pending == 1, "SMB2 interim reply counted");
         }
     }
 }
@@ -356,7 +354,6 @@ void test_nfs_replies() {
             expect(std::all_of(target.begin() + size, target.end(), [](std::uint8_t b) { return b == 0; }),
                    label + ": nothing past the data");
             expect(used == reply.size(), label + ": the padding taken too");
-            expect(c.eof == 1, label + ": the end of the file noted");
         }
     }
 }

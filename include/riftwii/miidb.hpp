@@ -60,7 +60,6 @@ bool mii_db_remove(std::vector<std::uint8_t>& db, std::size_t slot, std::string&
 // The host's Miis for a Wii netplay game (docs/WIINETPLAY.md, section 7):
 // a count byte, then each Mii's slot (a byte) and its bytes, by slot. The
 // games list Miis by slot, so every console gets them in the same places.
-constexpr std::size_t kMiiListMaxBytes = 1 + kMiiSlots * (1 + kMiiSize);
 std::vector<std::uint8_t> mii_list_pack(const std::vector<std::uint8_t>& db);  // no Miis when `db` isn't valid
 // A database holding exactly those Miis and nothing else, the
 // kMiiDbMinSize bytes games read. False for a list that isn't whole. The

@@ -286,10 +286,6 @@ def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, silver=False, al
     return c
 
 
-def img(c):
-    return tp.to_image(c)
-
-
 # --- the pictures ------------------------------------------------------------------
 
 def bar(W):
@@ -312,7 +308,7 @@ def bar(W):
 
 
 def tile(lit=False):
-    return img(glass(140, 100, 8, 8, 124, 84, 11, lit=lit))
+    return tp.to_image(glass(140, 100, 8, 8, 124, 84, 11, lit=lit))
 
 
 def tile_empty():
@@ -409,7 +405,6 @@ def blank_back():
     c[..., :3] = tp.mix((224, 226, 224), (204, 206, 204), tp.smooth(y / H))
     c[..., 3] = 1.0
     tp.add_light(c, (255, 255, 255), 0.05 * np.exp(-((x - 60) / 60) ** 2))
-    # A faint frame where the pictures go, as printed borders.
     # The picture places, printed as soft grey panels with a white edge;
     # RiftWii covers them with box art, or the big one with the name.
     for x0, y0, x1, y1 in tp.BACK_PICTURES:
@@ -442,39 +437,39 @@ def blank_back():
 
 
 def tile9(lit=False, primary=False):
-    return img(glass(64, 64, 8, 8, 48, 48, 11, lit=lit, primary=primary))
+    return tp.to_image(glass(64, 64, 8, 8, 48, 48, 11, lit=lit, primary=primary))
 
 
 def pill(lit=False, primary=False):
-    return img(glass(252, 60, 4, 4, 244, 52, 22, lit=lit, primary=primary, glow_size=2, shadow=0.35))
+    return tp.to_image(glass(252, 60, 4, 4, 244, 52, 22, lit=lit, primary=primary, glow_size=2, shadow=0.35))
 
 
 def home_button(lit=False):
     # Silver: RiftWii writes the HOME Menu's labels in dark ink.
-    return img(glass(264, 88, 8, 8, 248, 72, 30, lit=lit, silver=True, glow_size=4, gloss=0.30))
+    return tp.to_image(glass(264, 88, 8, 8, 248, 72, 30, lit=lit, silver=True, glow_size=4, gloss=0.30))
 
 
 def round_button(lit=False):
-    return img(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35, bezel=5.5,
+    return tp.to_image(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35, bezel=5.5,
                      gloss=0.20))
 
 
 def chip(on):
     c = glass(212, 36, 2, 2, 208, 30, 9, primary=on, alpha=0.85, shadow=0.25, gloss=0.10)
-    return img(c)
+    return tp.to_image(c)
 
 
 def row_focus():
     """548x44: the lit row of a list: brighter green glass with a lime and
     white rim."""
-    return img(glass(548, 44, 1.5, 1.5, 545, 41, 10, lit=True, shadow=0.0, glow_size=1))
+    return tp.to_image(glass(548, 44, 1.5, 1.5, 545, 41, 10, lit=True, shadow=0.0, glow_size=1))
 
 
 def round_arrow(direction, lit):
     """44x44: a small silver orb with a green chevron."""
     c = glass(44, 44, 4, 4, 34, 34, 17, lit=lit, silver=True, circle=True, glow_size=2, shadow=0.3, gloss=0.25)
     tp.chevron(c, 22, 22, 12, direction, rgb=(30, 120, 20) if lit else (40, 96, 34), width=3.0)
-    return img(c)
+    return tp.to_image(c)
 
 
 def switch(on):
@@ -502,7 +497,7 @@ def switch(on):
 
 
 def panel(h):
-    return img(glass(580, h, 4, 4, 572, h - 8, 16, alpha=0.70, gloss=0.07, shadow=0.40))
+    return tp.to_image(glass(580, h, 4, 4, 572, h - 8, 16, alpha=0.70, gloss=0.07, shadow=0.40))
 
 
 def popup():
@@ -517,7 +512,7 @@ def popup():
         k = np.where(line, 0.85, k)
         return rgb, k
 
-    return img(glass(580, 284, 4, 4, 572, 276, 16, alpha=0.95, gloss=0.08, shadow=0.45, bands=bands))
+    return tp.to_image(glass(580, 284, 4, 4, 572, 276, 16, alpha=0.95, gloss=0.08, shadow=0.45, bands=bands))
 
 
 def banner_stripes():

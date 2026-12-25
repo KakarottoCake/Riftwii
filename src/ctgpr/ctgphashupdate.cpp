@@ -287,9 +287,7 @@ bool ctgp_hash_update_write(CtgpPackWriter& jelly, const std::vector<CtgpHashUpd
 }
 
 bool ctgp_hash_update_verify(CtgpPackWriter& jelly, const std::vector<CtgpHashUpdateList>& lists,
-                             std::uint32_t version, std::string& error, const CtgpDsaKey* key,
-                             const std::vector<std::uint8_t>* expected_packages, bool* no_memory_out) {
-    if (no_memory_out != nullptr) *no_memory_out = false;
+                             const std::vector<std::uint8_t>& expected_packages, std::string& error) {
     std::vector<std::uint8_t> bytes;
     for (const CtgpHashUpdateList& list : lists) {
         if (!jelly.read_file(list.disk_path, bytes, error)) {
@@ -300,61 +298,23 @@ bool ctgp_hash_update_verify(CtgpPackWriter& jelly, const std::vector<CtgpHashUp
             error = list.disk_path + " reads back different from what was written";
             return false;
         }
-        std::string check_error;
-        bool no_memory = false;
-        if (!check_list(bytes, list.package, check_error, key, &no_memory)) {
-            // Out of memory says nothing about the card: the caller still
-            // rolls back, but the player reads that trying again may work.
-            if (no_memory && no_memory_out != nullptr) *no_memory_out = true;
-            error = no_memory ? "there is not enough free memory to check " + list.disk_path + "; try again"
-                              : list.disk_path + " does not check out after writing: " + check_error;
-            return false;
-        }
     }
     if (!jelly.read_file("/PACKAGES.BIN", bytes, error)) {
         error = "jelly.bin's version list could not be read back: " + error;
         return false;
     }
-    if (expected_packages != nullptr && bytes != *expected_packages) {
+    if (bytes != expected_packages) {
         error = "jelly.bin's version list reads back different from what was written";
         return false;
     }
-    // Its shape, with or without the bytes to compare: the same checks as
-    // ctgp_packages_set_version (magic, record count), on a copy.
-    {
-        // The copy is pack-sized: checked, so a shortfall is an error the
-        // caller rolls back from, not a stop.
-        if (!can_allocate(bytes.size())) {
-            if (no_memory_out != nullptr) *no_memory_out = true;
-            error = "there is not enough free memory to check jelly.bin's version list; try again";
-            return false;
-        }
-        std::vector<std::uint8_t> shape = bytes;
-        std::string shape_error;
-        if (!ctgp_packages_set_version(shape, "HASH", version, shape_error)) {
-            error = "jelly.bin's version list reads back damaged: " + shape_error;
-            return false;
-        }
-    }
-    const std::uint32_t count = bytes.size() >= 16 ? be32(bytes.data() + 12) : 0;
-    for (std::uint32_t i = 0; i < count && 16 + i * 16 + 16 <= bytes.size(); ++i) {
-        const std::uint8_t* record = bytes.data() + 16 + i * 16;
-        if (std::memcmp(record, "HASH\0\0\0\0", 8) == 0) {
-            // The version and the cleared 0x40000000 flag, as written.
-            if (be32(record + 8) == version && (record[12] & 0x40u) == 0) return true;
-            error = "jelly.bin's HASH record reads back wrong";
-            return false;
-        }
-    }
-    error = "jelly.bin's version list has no HASH record after writing";
-    return false;
+    return true;
 }
 
 bool ctgp_hash_update_install(const CtgpPackIo& raw, std::uint64_t size, const std::array<std::uint8_t, 16>& key,
                               const CtgpChunkIv& iv, const std::vector<CtgpHashUpdateList>& lists,
                               std::uint32_t version, const std::string& journal_path,
                               const std::function<bool()>& sync, bool& rolled_back, std::string& error,
-                              const CtgpDsaKey* dsa_key, bool* needs_growth) {
+                              bool* needs_growth) {
     rolled_back = true;  // nothing written yet
     if (needs_growth != nullptr) *needs_growth = false;
     CtgpPackIo read_only;
@@ -391,11 +351,10 @@ bool ctgp_hash_update_install(const CtgpPackIo& raw, std::uint64_t size, const s
     }
     if (ok) {
         CtgpPackWriter check;
-        bool no_memory = false;
-        ok = check.open(read_only, size, key, iv, error) && ctgp_hash_update_verify(check, lists, version, error, dsa_key,
-                                                                                      &written_packages, &no_memory);
+        ok = check.open(read_only, size, key, iv, error) &&
+             ctgp_hash_update_verify(check, lists, written_packages, error);
         check.close();
-        if (!ok && !no_memory) error = "jelly.bin did not read back right: " + error;
+        if (!ok) error = "jelly.bin did not read back right: " + error;
     }
     std::string journal_error;
     if (ok && !journal.commit(sync, journal_error)) {

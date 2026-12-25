@@ -16,7 +16,6 @@ UTF-8 (wii/online/online.cpp downloads it as sd:/riftwii/titles-ko.txt).
 Pass additional titles-*.txt with --titles to retain their characters too.
 The title snapshot in tools/korean_title_chars.txt, all 2,350 KS X 1001
 syllables, Jamo blocks, and ko.po are always kept.
-Bold at weight 700 matches the weight of the menu's M PLUS Rounded 1c.
 """
 
 import argparse

@@ -46,7 +46,6 @@ const WiinetServices kServices = {
     net_socket,
     net_bind,
     net_fcntl,
-    net_close,
     net_recvfrom,
     usleep,
     stash::GetLaunchBlob,

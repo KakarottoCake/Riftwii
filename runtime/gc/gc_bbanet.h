@@ -156,8 +156,7 @@ struct gc_bbanet_state {
     uint32_t local_ip;
     uint32_t broadcast_ip;
     uint8_t mac[6];
-    uint8_t mac_pad[2];
-    uint32_t tx_pending;
+    uint8_t mac_pad[6];  /* Keep the fixed Dolphin counter offsets (docs/GCNET.md). */
     uint32_t tx_len;
     uint32_t rx_due;
     uint32_t poll_alarm_set;
@@ -302,7 +301,7 @@ void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], ui
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
-/* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
+/* Like gc_bbanet_hub_learn, and reports the slot index and whether
  * this was a newly learned slot or changed (ip, port) endpoint. */
 int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                            uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,

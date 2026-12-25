@@ -71,9 +71,6 @@ int gc_bbanet_kind(const uint8_t* dgram, uint32_t dgram_len) {
 
 uint32_t gc_bbanet_encode(uint8_t* out, uint32_t out_max, const uint8_t* frame, uint32_t frame_len) {
     uint32_t total;
-    if (out == 0 || frame == 0) {
-        return 0u;
-    }
     if (frame_len < GC_BBA_NET_MIN_FRAME || frame_len > GC_BBA_MAX_FRAME) {
         return 0u;
     }
@@ -91,9 +88,6 @@ uint32_t gc_bbanet_encode(uint8_t* out, uint32_t out_max, const uint8_t* frame, 
 
 int gc_bbanet_decode(const uint8_t* dgram, uint32_t dgram_len, const uint8_t** out_frame, uint32_t* out_len) {
     uint32_t frame_len;
-    if (dgram == 0 || out_frame == 0 || out_len == 0) {
-        return 0;
-    }
     if (dgram_len < GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_MIN_FRAME || dgram_len > GC_BBA_NET_MAX_DGRAM) {
         return 0;
     }
@@ -159,10 +153,8 @@ int gc_bbanet_decode_bundle(const uint8_t* dgram, uint32_t dgram_len, const uint
     uint32_t payload_len;
     uint32_t pos = GC_BBA_NET_HEADER_BYTES;
     uint32_t count = 0u;
-    if (out_count != 0) {
-        *out_count = 0u;
-    }
-    if (dgram == 0 || out_frames == 0 || out_lens == 0 || out_count == 0 || max_frames == 0u) {
+    *out_count = 0u;
+    if (max_frames == 0u) {
         return 0;
     }
     if (dgram_len < GC_BBA_NET_HEADER_BYTES + 2u + GC_BBA_NET_MIN_FRAME || dgram_len > GC_BBA_NET_BUF_BYTES) {
@@ -202,9 +194,6 @@ int gc_bbanet_decode_bundle(const uint8_t* dgram, uint32_t dgram_len, const uint
 }
 
 void gc_bbanet_txq_reset(struct gc_bbanet_tx_queue* q) {
-    if (q == 0) {
-        return;
-    }
     q->head = 0u;
     q->tail = 0u;
     q->count = 0u;
@@ -305,9 +294,6 @@ int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_b
 
 int gc_bbanet_accept_hello(const struct gc_bbanet_hello* hello, const uint8_t game_id[6], uint8_t disc_rev,
                            const uint8_t own_mac[6]) {
-    if (hello == 0 || game_id == 0 || own_mac == 0) {
-        return 0;
-    }
     if ((hello->mac[0] & 0x01u) != 0u) {
         return 0;
     }
@@ -437,12 +423,8 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
                            int* out_endpoint_changed) {
     uint32_t i;
     uint32_t limit;
-    if (out_slot != 0) {
-        *out_slot = -1;
-    }
-    if (out_endpoint_changed != 0) {
-        *out_endpoint_changed = 0;
-    }
+    *out_slot = -1;
+    *out_endpoint_changed = 0;
     if (table == 0 || src_mac == 0 || src_ip == 0u || src_ip == 0xFFFFFFFFu || src_port == 0u) {
         return 0;
     }
@@ -461,12 +443,8 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
             table->entries[i].helloed = 1u;
             table->entries[i].seq = table->next_seq++;
             table->entries[i].last_seen_ms = now_ms;
-            if (out_slot != 0) {
-                *out_slot = (int)i;
-            }
-            if (out_endpoint_changed != 0) {
-                *out_endpoint_changed = changed;
-            }
+            *out_slot = (int)i;
+            *out_endpoint_changed = changed;
             return 1;
         }
     }
@@ -480,12 +458,8 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
             table->entries[i].pad = 0u;
             table->entries[i].seq = table->next_seq++;
             table->entries[i].last_seen_ms = now_ms;
-            if (out_slot != 0) {
-                *out_slot = (int)i;
-            }
-            if (out_endpoint_changed != 0) {
-                *out_endpoint_changed = 1;
-            }
+            *out_slot = (int)i;
+            *out_endpoint_changed = 1;
             return 1;
         }
     }
@@ -494,15 +468,14 @@ int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[
 
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers) {
-    return gc_bbanet_hub_learn_ex(table, src_mac, src_ip, src_port, now_ms, max_peers, 0, 0);
+    int slot;
+    int changed;
+    return gc_bbanet_hub_learn_ex(table, src_mac, src_ip, src_port, now_ms, max_peers, &slot, &changed);
 }
 
 uint32_t gc_bbanet_expire_peers(struct gc_bbanet_table* table, uint32_t now_ms, uint32_t timeout_ms) {
     uint32_t i;
     uint32_t dropped = 0u;
-    if (table == 0 || timeout_ms == 0u) {
-        return 0u;
-    }
     for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
         if (table->entries[i].valid != 0u && table->entries[i].helloed != 0u &&
             (uint32_t)(now_ms - table->entries[i].last_seen_ms) >= timeout_ms) {
@@ -548,14 +521,9 @@ void gc_bbanet_hub_route_slots(const struct gc_bbanet_table* table, const uint8_
                                  uint32_t* out_slot_mask) {
     uint32_t i;
     const uint8_t* dst;
-    if (out_deliver_local != 0) {
-        *out_deliver_local = 0;
-    }
-    if (out_slot_mask != 0) {
-        *out_slot_mask = 0u;
-    }
-    if (table == 0 || frame == 0 || frame_len < GC_BBA_NET_MIN_FRAME || own_mac == 0 ||
-        out_deliver_local == 0 || out_slot_mask == 0) {
+    *out_deliver_local = 0;
+    *out_slot_mask = 0u;
+    if (frame_len < GC_BBA_NET_MIN_FRAME) {
         return;
     }
     dst = frame;
@@ -602,14 +570,8 @@ void gc_bbanet_hub_route_frame(const struct gc_bbanet_table* table, const uint8_
 
 uint32_t gc_bbanet_dest_ip(const struct gc_bbanet_table* table, const uint8_t dst_mac[6], uint32_t broadcast_ip) {
     uint32_t i;
-    if (dst_mac == 0) {
-        return broadcast_ip;
-    }
     /* Broadcast (ff:ff:ff:ff:ff:ff) and multicast both have bit 0 set. */
     if ((dst_mac[0] & 0x01u) != 0u) {
-        return broadcast_ip;
-    }
-    if (table == 0) {
         return broadcast_ip;
     }
     for (i = 0u; i < GC_BBA_NET_PEERS; ++i) {
@@ -750,11 +712,8 @@ int gc_bbanet_arp_answer(const struct gc_bbanet_arp_table* table, const uint8_t*
     const uint8_t* tpa;
     const uint8_t* peer_mac = 0;
     uint32_t i;
-    if (out_len != 0) {
-        *out_len = 0u;
-    }
-    if (table == 0 || frame == 0 || own_mac == 0 || out_reply == 0 || out_len == 0 ||
-        out_max < GC_BBA_ARP_REPLY_BYTES || frame_len < 42u) {
+    *out_len = 0u;
+    if (out_max < GC_BBA_ARP_REPLY_BYTES || frame_len < 42u) {
         return 0;
     }
     if (frame[12] != 0x08u || frame[13] != 0x06u) {

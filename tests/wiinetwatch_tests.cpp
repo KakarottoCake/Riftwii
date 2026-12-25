@@ -42,15 +42,15 @@ void test_watch_config() {
     assert(config.local_count == 0);
     assert(config.total_players == 0);
     assert(config.local_port == 53802);
-    assert(config.peer_port == 53800);
-    assert(config.peer_ip == ((192u << 24) | (168u << 16) | (1u << 8) | 10u));
+    assert(config.peer_ports[0] == 53800);
+    assert(config.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 10u));
 
     assert(parse("role=watch\nport=53804\npeer=127.0.0.1:53900\nlocal=2\nplayers=4\n"));
     assert(config.role == WNET_ROLE_WATCH);
     assert(config.local_count == 0);
     assert(config.total_players == 0);
     assert(config.local_port == 53804);
-    assert(config.peer_port == 53900);
+    assert(config.peer_ports[0] == 53900);
 
     assert(parse("role host\nlocal 1\nwatcher 192.168.1.50\nwatcher 192.168.1.51\n"));
     assert(config.role == WNET_ROLE_HOST && config.watcher_count == 2);
@@ -73,7 +73,6 @@ void test_watch_config() {
     for (uint32_t s = 0; s < WNET_MAX_SEATS; ++s) {
         assert(!wnet_seat_is_local(&wmap, s));
         assert(wnet_seat_to_phys(&wmap, s) == 0xFFu);
-        assert(!wnet_phys_is_allowed(&wmap, s));
     }
     char note[128];
     wnet_format_seat_note(&wmap, note, sizeof(note));
@@ -343,13 +342,13 @@ void test_watcher_allowlist_timeout_and_port_map() {
     cfg.watcher_ips[1] = kWanIp;
     assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
     cfg.watcher_ips[1] = kLanWatch2;
-    cfg.peer_ip = kWanIp;
+    cfg.peer_ips[0] = kWanIp;
     assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
-    cfg.peer_ip = (127u << 24) | 1u;
+    cfg.peer_ips[0] = (127u << 24) | 1u;
     cfg.watcher_count = 0;
     assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
     cfg.role = WNET_ROLE_GUEST;
-    cfg.peer_ip = kWanIp;
+    cfg.peer_ips[0] = kWanIp;
     assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
 }
 

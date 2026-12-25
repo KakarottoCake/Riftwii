@@ -3,7 +3,6 @@
 #include "picturepicker.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
@@ -235,8 +234,7 @@ void GuiPicturePicker::Work() {
         std::vector<std::uint8_t> rgba;
         int image_width = 0, image_height = 0;
         const auto& candidate = candidates_[index];
-        if (picture_candidate_valid(candidate) &&
-            HttpGet(candidate.url, png, error_, kEmulatorCoverMax, 10000, nullptr, HttpRedirects::Never) &&
+        if (HttpGet(candidate.url, png, error_, kEmulatorCoverMax, 10000, nullptr, HttpRedirects::Never) &&
             !NetCancelRequested() && DecodePngRgba(png, rgba, image_width, image_height, error_) &&
             !NetCancelRequested()) {
             if (job_ == Job::Pick) {

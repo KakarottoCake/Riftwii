@@ -157,7 +157,7 @@ void LoaderSettings::parse(const std::string& text) {
         } else if (key == "menu_font") {
             if (value == "riftwii" || value == "wii") menu_font = value;
         } else if (key == "screenshots") {
-            if (value == "on" || value == "off" || value == "demo") screenshots = value;
+            if (value == "on" || value == "off") screenshots = value;
         } else if (key == "wii_menu_sounds") {
             if (value == "on" || value == "off") wii_menu_sounds = value == "on";
         } else if (key == "wii_menu_music") {
@@ -192,9 +192,6 @@ void LoaderSettings::parse(const std::string& text) {
                 }
                 at = semi + 1;
             }
-        } else if (key == "update_channel") {
-            // Stable and Beta are gone: every build follows the latest
-            // release. The old line is dropped at the next save.
         } else if (key == "gc_rumble") {
             if (value == "on" || value == "off") gc_rumble = value;
         } else if (key == "wiimote_rumble") {
@@ -628,15 +625,6 @@ bool parse_cios_choice(const std::string& s, int& slot) {
     return true;
 }
 
-HomeStartAction home_start_action(const std::string& start_on, bool player_moved, bool last_game_listed) {
-    if (player_moved) return HomeStartAction::KeepTile;
-    // Focused again after each part, as the games that join in may put it on
-    // another page; the player has not moved, so nothing is taken from them.
-    if (start_on == "last" && last_game_listed) return HomeStartAction::LastGame;
-    // First page, or the last game is in no part (removed): the first tile.
-    return HomeStartAction::FirstTile;
-}
-
 int home_start_focus(const HomeStartPart& part, bool& decided) {
     const int count = static_cast<int>(part.identities.size());
     int last_index = -1;
@@ -646,16 +634,13 @@ int home_start_focus(const HomeStartPart& part, bool& decided) {
     }
     const bool moved = part.player_moved || part.already_decided;
     int focus = 0;
-    switch (home_start_action(part.start_on, moved, last_index >= 0)) {
-    case HomeStartAction::KeepTile: {
+    if (moved) {
         int at = -1;
         for (int i = 0; i < count && at < 0 && !part.focused_identity.empty(); ++i)
             if (part.identities[static_cast<std::size_t>(i)] == part.focused_identity) at = i;
         focus = at >= 0 ? at : std::min(part.index_before, std::max(0, count - 1));
-        break;
-    }
-    case HomeStartAction::LastGame: focus = last_index; break;
-    case HomeStartAction::FirstTile: focus = 0; break;
+    } else if (part.start_on == "last" && last_index >= 0) {
+        focus = last_index;
     }
     decided = moved || part.last_part;  // always assigned: a stale value cannot leak through
     return focus;

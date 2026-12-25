@@ -38,7 +38,7 @@ struct Tex {
 // Built by Init(); each has a transparent margin for its shadow or glow.
 extern Tex keys[4];                      // 40x40 search keys (riftwii::paint_key), nine-sliced
 extern Tex card9;                        // 64x64 card (riftwii::paint_card9), nine-sliced
-extern Tex dropShadow9;
+extern Tex dropShadow9;                  // 64x64 soft shadow (riftwii::paint_drop_shadow9), nine-sliced
 extern Tex channelFrame9, channelFrameOver9;  // 80x80 channel frames (riftwii::paint_channel_frame9), nine-sliced
 extern Tex channelCard9, channelCardOver9;    // the same with the card within (a channel without an icon)
 // The channel frames' corners (Settings()' channel_corners over the theme's
@@ -46,7 +46,7 @@ extern Tex channelCard9, channelCardOver9;    // the same with the card within (
 // is the radius multiplier the frames now have, for the icons' clip.
 void SetChannelCorners(const std::string& choice);
 float ChannelCorners();
-extern Tex label9;
+extern Tex label9;                       // 48x44 a lit channel's name pill (riftwii::paint_label9), nine-sliced
 // A controller's picture (Kenney's Input Prompts, riftwii/inputicons.hpp)
 // in the theme's glyph colour, 40x40; a game pad for one without its own.
 const Tex& ControlIcon(const std::string& type);
@@ -61,7 +61,7 @@ const Tex& Picture(const std::string& name);
 const Tex& DiscCase3d();
 // A button's picture ("A", "B", "+", "-", "1", "2", "HOME", "C", "Z") at
 // `size` x `size`, or a Tex without data for a button that has none.
-const Tex& ButtonIcon(const std::string& button, int size);                       // 48x44 a lit channel's name pill (riftwii::paint_label9), nine-sliced                  // 64x64 soft shadow (riftwii::paint_drop_shadow9), nine-sliced
+const Tex& ButtonIcon(const std::string& button, int size);
 extern Tex discShadow;                   // 96x96 round soft shadow (riftwii::paint_disc_shadow)
 extern Tex capsule9;                     // 48x48 outlined black capsule, nine-sliced
 // A theme with home_menu = ios6 (HomeIos6): the HOME Menu's red button,
@@ -80,8 +80,8 @@ void EnsureBackgrounds();
 void SetOnHome(bool home);
 extern Tex noticeIcon[2];                // 28x28 Home's notice signs: news, error
 extern Tex clockDigits;                  // 308x44: Home's clock figures 0-9 and the colon, 28 apart
-extern Tex tile, tileOver;
-extern Tex tileEmpty;                    // 134x84 an empty place, drawn at -7,-7               // 134x84 game tiles, drawn at -7,-7
+extern Tex tile, tileOver;               // 134x84 game tiles, drawn at -7,-7
+extern Tex tileEmpty;                    // 134x84 an empty place, drawn at -7,-7
 extern Tex coverTile, coverTileOver;     // 80x112 cover tiles, drawn at -7,-7
 extern Tex shelfPlank;                   // 256x64 RGBA8: the plank's top, then its front edge
 extern Tex roundBtn, roundBtnOver;       // 76 round buttons, drawn at -2,-2
@@ -155,7 +155,6 @@ void Init();
 // Reads the theme and takes its colours only, no pictures: for a screen
 // drawn before (or without) the menu, such as a restart's launch screen.
 void LoadThemeColors();
-bool Ready();
 
 // A colour of the tile palette for a game ID (stable across runs).
 GXColor HueFor(const std::string& id);

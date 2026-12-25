@@ -17,11 +17,6 @@ namespace riftwii {
 namespace {
 constexpr std::size_t kMaxXml = kMaxPackageXml;
 constexpr std::size_t kMaxString = 4096;
-// Hex payloads (memory value/original) carry binary data as hex text, two
-// characters per byte. The budget matches the runtime's 1 MiB memory value
-// cap; the 1 MiB XML cap bounds the total anyway. Names and paths stay at
-// kMaxString: only these two attributes are exempted in CheckAttrLengths.
-constexpr std::size_t kMaxHexChars = kMaxMemoryValueBytes * 2;
 constexpr std::size_t kMaxNodes = 8192;
 // What a package may grow to once its macros are cloned and a repeated
 // patch id names all its definitions: patch references across all choices.
@@ -397,8 +392,6 @@ bool CheckDiscPath(const std::string& disc, bool allow_empty, bool full, bool& i
     if (!full && HasPlaceholder(disc)) return true;
     if (HasBadPathChars(disc)) { error = "invalid disc path '" + disc + "'"; return false; }
     if (disc[0] == '/') {
-        if (disc.find("//") != std::string::npos) { error = "disc path has empty segment '" + disc + "'"; return false; }
-        if (disc.size() > 1 && disc.back() == '/') { error = "disc path must not end with '/' ('" + disc + "')"; return false; }
         if (HasDotSegment(disc)) { error = "disc path traversal not allowed '" + disc + "'"; return false; }
         if (disc.size() == 1 && !allow_empty) { error = "disc path names the root"; return false; }
         return true;
@@ -439,12 +432,6 @@ void Warn(Ctx& ctx, const std::string& message) {
         ctx.pkg.warnings.push_back("further warnings suppressed");
     }
 }
-// Riivolution reads every attribute through one accessor that drops the
-// value when it is the empty string, so `foo=""` behaves exactly like an
-// omitted `foo` for the whole format: optional attributes keep their
-// default, inherited ones keep the inherited value, and required ones are
-// reported as missing. Matching that here keeps XMLs written against
-// Riivolution loadable instead of failing on a per-attribute check.
 // A malformed element is dropped with a warning naming it and the reason;
 // the rest of the package still loads. Returns false (stop) only after a
 // resource limit.
@@ -454,6 +441,7 @@ bool Recover(Ctx& ctx, const std::string& what, std::string& error) {
     error.clear();
     return true;
 }
+// Empty attributes count as missing, so defaults and inherited values survive.
 bool AttrPresent(pugi::xml_node node, const char* name) {
     pugi::xml_attribute a = node.attribute(name);
     return a && a.as_string()[0] != '\0';
@@ -474,8 +462,7 @@ std::string AttrValue(pugi::xml_node node, const char* name) {
 bool CheckAttrLengths(pugi::xml_node node, const std::string& label, std::string& error) {
     for (auto a : node.attributes()) {
         std::string an = a.name();
-        // Memory hex payloads are budgeted by character count in ReadHex and
-        // by byte count in ParseMemoryNode, not by the name/path cap.
+        // The XML size limit bounds hex data; the shorter name and path limit does not apply.
         if (label == "memory" && (an == "value" || an == "original")) continue;
         std::string v = a.as_string();
         if (v.size() > kMaxString) {
@@ -543,19 +530,16 @@ void WarnUnknownChild(Ctx& ctx, const std::string& label, pugi::xml_node child) 
     if (is_dlc(child) || child.find_node(is_dlc)) ctx.stray_dlc = true;
     Warn(ctx, label + ": ignoring unsupported element '" + child.name() + "'");
 }
-bool ReadBool(pugi::xml_node n, const char* name, const std::string& label, bool& out, Ctx& ctx, std::string& error) {
-    if (!AttrPresent(n, name)) return true;
+void ReadBool(pugi::xml_node n, const char* name, const std::string& label, bool& out, Ctx& ctx) {
+    if (!AttrPresent(n, name)) return;
     std::string v = AttrValue(n, name);
-    if (v.empty()) { error = label + " " + name + " empty"; return false; }
     bool known = true;
     ParseBool(v, out, known);
     if (!known) Warn(ctx, label + " " + name + "=\"" + v + "\" read as no (only yes and true mean yes)");
-    return true;
 }
 bool ReadU64(pugi::xml_node n, const char* name, const std::string& label, std::uint64_t& out, std::string& error) {
     if (!AttrPresent(n, name)) return true;
     std::string v = AttrValue(n, name);
-    if (v.empty()) { error = label + " " + name + " empty"; return false; }
     if (!ParseU64(v, out)) { error = "invalid " + label + " " + name + " '" + v + "'"; return false; }
     return true;
 }
@@ -563,8 +547,6 @@ bool ReadHex(pugi::xml_node n, const char* name, const std::string& label, std::
              Ctx& ctx, std::string& error) {
     if (!AttrPresent(n, name)) return true;
     std::string v = AttrValue(n, name);
-    if (v.empty()) { error = label + " " + name + " empty"; return false; }
-    if (v.size() > kMaxHexChars) { error = label + " " + name + " too long"; return false; }
     bool odd = false;
     bool parsed = false;
     bool no_room = false;
@@ -600,8 +582,6 @@ bool ReadExternal(pugi::xml_node n, const char* name, const std::string& label, 
         return true;
     }
     std::string v = AttrValue(n, name);
-    if (v.empty()) { error = label + " " + name + " empty"; return false; }
-    if (v.size() > kMaxString) { error = "string too long in " + label + " " + name; return false; }
     if (HasControlChars(v)) { error = "invalid " + label + " " + name; return false; }
     out = v;
     return true;
@@ -620,8 +600,8 @@ bool ParseFileNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::str
         if (!CheckDiscPath(f.disc, false, false, f.is_filename, perr)) { error = "file " + perr; return false; }
     }
     if (!ReadExternal(n, "external", "file", true, f.external, error)) return false;
-    if (!ReadBool(n, "resize", "file", f.resize, ctx, error)) return false;
-    if (!ReadBool(n, "create", "file", f.create, ctx, error)) return false;
+    ReadBool(n, "resize", "file", f.resize, ctx);
+    ReadBool(n, "create", "file", f.create, ctx);
     if (!ReadU64(n, "offset", "file", f.offset, error)) return false;
     if (!ReadU64(n, "length", "file", f.length, error)) return false;
     if (!ReadU64(n, "fileoffset", "file", f.file_offset, error)) return false;
@@ -642,9 +622,9 @@ bool ParseFolderNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::s
         if (!CheckDiscPath(f.disc, true, false, f.is_name, perr)) { error = "folder " + perr; return false; }
     }
     if (!ReadExternal(n, "external", "folder", true, f.external, error)) return false;
-    if (!ReadBool(n, "resize", "folder", f.resize, ctx, error)) return false;
-    if (!ReadBool(n, "create", "folder", f.create, ctx, error)) return false;
-    if (!ReadBool(n, "recursive", "folder", f.recursive, ctx, error)) return false;
+    ReadBool(n, "resize", "folder", f.resize, ctx);
+    ReadBool(n, "create", "folder", f.create, ctx);
+    ReadBool(n, "recursive", "folder", f.recursive, ctx);
     if (!ReadU64(n, "length", "folder", f.length, error)) return false;
     patch.folders.push_back(f);
     patch.order.push_back(PatchStep{PatchKind::Folder, patch.folders.size() - 1});
@@ -662,8 +642,8 @@ bool ParseMemoryNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::s
     if (!ReadHex(n, "value", "memory", m.value, ctx, error)) return false;
     if (!ReadExternal(n, "valuefile", "memory", false, m.valuefile, error)) return false;
     if (!ReadHex(n, "original", "memory", m.original, ctx, error)) return false;
-    if (!ReadBool(n, "ocarina", "memory", m.ocarina, ctx, error)) return false;
-    if (!ReadBool(n, "search", "memory", m.search, ctx, error)) return false;
+    ReadBool(n, "ocarina", "memory", m.ocarina, ctx);
+    ReadBool(n, "search", "memory", m.search, ctx);
     if (!ReadU64(n, "align", "memory", m.align, error)) return false;
     // The rules follow Dolphin's: a valuefile wins over a value, a search
     // may write more or fewer bytes than it matched, and an ocarina patch
@@ -679,10 +659,6 @@ bool ParseMemoryNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::s
     }
     // Addresses are 32-bit; one cut down to fit would patch somewhere else.
     if (m.offset > 0xFFFFFFFFu) { error = "memory offset is above 32 bits"; return false; }
-    if (m.value.size() > kMaxMemoryValueBytes || m.original.size() > kMaxMemoryValueBytes) {
-        error = "memory value too large";
-        return false;
-    }
     if (m.align == 0) { error = "memory align must be at least 1"; return false; }
     patch.memory.push_back(m);
     patch.order.push_back(PatchStep{PatchKind::Memory, patch.memory.size() - 1});
@@ -696,7 +672,7 @@ bool ParseSavegameNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std:
     }
     SavegamePatch s;
     if (!ReadExternal(n, "external", "savegame", true, s.external, error)) return false;
-    if (!ReadBool(n, "clone", "savegame", s.clone, ctx, error)) return false;
+    ReadBool(n, "clone", "savegame", s.clone, ctx);
     patch.savegames.push_back(s);
     patch.order.push_back(PatchStep{PatchKind::Savegame, patch.savegames.size() - 1});
     return true;
@@ -712,11 +688,6 @@ bool ParseDlcNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::stri
     // element without it would be dropped and the game would start without
     // the content the pack asked for, so the pack is refused instead
     // (`ctx.fatal`: Recover() must not turn this into a warning).
-    if (!AttrPresent(n, "external")) {
-        ctx.fatal = true;
-        error = "dlc missing external";
-        return false;
-    }
     DlcPatch d;
     // `external=""` names no folder: the pack is refused like one whose
     // element is missing, not dropped with a warning so that the game
@@ -783,7 +754,6 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
     if (!EnterElement(n, ctx, depth, allowed, "patch", error)) return false;
     if (!AttrPresent(n, "id")) { error = "patch missing id"; return false; }
     std::string id = AttrValue(n, "id");
-    if (id.empty()) { error = "patch id empty"; return false; }
     std::string key = id;
     if (ctx.pkg.patches.find(id) != ctx.pkg.patches.end()) {
         std::vector<std::string>& more = ctx.aliases[id];
@@ -840,7 +810,6 @@ bool ParseParam(pugi::xml_node n, std::vector<Param>& out, Ctx& ctx, int depth, 
     if (!AttrPresent(n, "name")) { error = "param missing name"; return false; }
     Param p;
     p.name = AttrValue(n, "name");
-    if (p.name.empty()) { error = "param name empty"; return false; }
     p.value = AttrValue(n, "value");
     if (HasControlChars(p.name) || HasControlChars(p.value)) { error = "invalid param"; return false; }
     out.push_back(p);
@@ -851,7 +820,6 @@ bool ParsePatchRef(pugi::xml_node n, Choice& ch, Ctx& ctx, int depth, std::strin
     if (!EnterElement(n, ctx, depth, allowed, "patch reference", error)) return false;
     if (!AttrPresent(n, "id")) { error = "patch reference missing id"; return false; }
     std::string id = AttrValue(n, "id");
-    if (id.empty()) { error = "patch reference id empty"; return false; }
     // As in Dolphin, <param>s here fill the referenced patch's {$name}s.
     std::vector<Param> params;
     for (auto c : n.children()) {
@@ -876,7 +844,6 @@ bool ParseChoice(pugi::xml_node n, Option& opt, Ctx& ctx, int depth, std::string
     if (!AttrPresent(n, "name")) { error = "choice missing name"; return false; }
     Choice ch;
     ch.name = AttrValue(n, "name");
-    if (ch.name.empty()) { error = "choice name empty"; return false; }
     for (auto c : n.children()) {
         if (c.type() != pugi::node_element) continue;
         std::string cn = c.name();
@@ -905,10 +872,8 @@ bool ParseOption(pugi::xml_node n, const std::string& section, const std::string
     Option opt;
     opt.section = section;
     opt.name = AttrValue(n, "name");
-    if (opt.name.empty()) { error = "option name empty"; return false; }
     if (AttrPresent(n, "id")) {
         opt.id = AttrValue(n, "id");
-        if (opt.id.empty()) { error = "option id empty"; return false; }
     }
     opt.config_id = opt.id.empty() ? section_id + opt.name : opt.id;
     for (auto c : n.children()) {
@@ -955,8 +920,6 @@ bool ParseMacro(pugi::xml_node n, const std::string& section, Ctx& ctx, int dept
     m.section = section;
     m.name = AttrValue(n, "name");
     m.id = AttrValue(n, "id");
-    if (m.name.empty()) { error = "macro name empty"; return false; }
-    if (m.id.empty()) { error = "macro id empty"; return false; }
     for (auto c : n.children()) {
         if (c.type() != pugi::node_element) continue;
         std::string cn = c.name();
@@ -974,7 +937,6 @@ bool ParseSection(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
     if (!EnterElement(n, ctx, depth, allowed, "section", error)) return false;
     if (!AttrPresent(n, "name")) { error = "section missing name"; return false; }
     std::string nm = AttrValue(n, "name");
-    if (nm.empty()) { error = "section name empty"; return false; }
     const std::string section_id = AttrPresent(n, "id") && !AttrValue(n, "id").empty() ? AttrValue(n, "id") : nm;
     for (auto c : n.children()) {
         if (c.type() != pugi::node_element) continue;
@@ -1179,7 +1141,6 @@ bool DiscFilter::matches(const DiscIdentity& disc) const {
 }
 bool resolve_path(const std::string& root, const std::string& path, std::string& output) {
     std::string tmp;
-    if (root.find('\0') != std::string::npos || path.find('\0') != std::string::npos) return false;
     if (root.empty() || path.empty()) return false;
     if (root.size() > kMaxString || path.size() > kMaxString) return false;
     if (root[0] != '/') return false;
@@ -1193,7 +1154,6 @@ bool resolve_path(const std::string& root, const std::string& path, std::string&
         combined += path;
     }
     if (combined.size() > kMaxString * 2) return false;
-    if (HasBadPathChars(combined)) return false;
     std::vector<std::string> parts;
     std::string cur;
     for (std::size_t i = 0; i <= combined.size(); ++i) {
@@ -1244,12 +1204,10 @@ bool substitute_params(const std::string& input, const std::vector<Param>& param
                 return false;
             }
             std::string value;
-            bool found = false;
             if (name == "__ngid") {
                 char id[9];
                 std::snprintf(id, sizeof(id), "%08X", static_cast<unsigned>(disc.console_id));
                 value = id;
-                found = true;
             } else if (name == "__gameid" || name == "__region" || name == "__maker") {
                 if (disc.id.size() != 6) {
                     error = "disc id required for {$" + name + "}";
@@ -1258,18 +1216,15 @@ bool substitute_params(const std::string& input, const std::vector<Param>& param
                 if (name == "__gameid") value = disc.id.substr(0, 3);
                 else if (name == "__region") value = disc.id.substr(3, 1);
                 else value = disc.id.substr(4, 2);
-                found = true;
             } else {
                 for (std::size_t k = params.size(); k > 0; --k) {
                     if (params[k - 1].name == name) {
                         value = params[k - 1].value;
-                        found = true;
                         break;
                     }
                 }
             }
             // Riivolution substitutes nothing for a name no param sets.
-            (void)found;
             out += value;
             i = close + 1;
         } else {
@@ -1454,10 +1409,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     for (auto c : doc.children()) {
         if (c.type() == pugi::node_element) roots.push_back(c);
     }
-    if (roots.empty()) {
-        error = "missing root";
-        return false;
-    }
     if (roots.size() > 1) {
         error = "multiple roots not allowed";
         return false;
@@ -1473,6 +1424,7 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     Ctx ctx{tmp, 1, {}, false, {}};
     if (trimmed) Warn(ctx, "ignoring what follows the last '>'");
     if (!duplicate_attr.empty()) Warn(ctx, duplicate_attr);
+    // Resized files move into the virtual window, so shiftfiles has no effect.
     static const char* const root_allowed[] = {"version",
                                                "root",
                                                "shiftfiles",
@@ -1503,7 +1455,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
             return false;
         }
     }
-    if (!ReadBool(r, "shiftfiles", "wiidisc", tmp.shift_files, ctx, error)) return false;
     // The stand-in form the pack asks for; an unknown one is ignored, not
     // fatal (a newer form this RiftWii doesn't have).
     if (const char* attr = RiftAttrName(r, "riftwii-controllers", "riftwii-gc-controllers")) {
@@ -1566,7 +1517,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         return false;
     }
     if (!ExpandMacros(ctx, error)) return false;
-    if (ctx.nodes > kMaxNodes) { error = "too many nodes"; return false; }
     // References: every definition of a repeated id, and none for an id
     // no <patch> defines (a warning, as Riivolution just skips it).
     std::size_t references = 0;
@@ -1587,6 +1537,7 @@ bool parse_package(const std::string& input, Package& output, std::string& error
                 error = "the package's choices name too many patches";
                 return false;
             }
+            references += total_copies;
             if (!try_reserve(resolved, total_copies) || !try_reserve(resolved_params, total_copies)) {
                 error = "allocation failure";
                 return false;
@@ -1600,13 +1551,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
                 }
                 const std::vector<Param>* source_params = r < ch.patch_params.size() ? &ch.patch_params[r] : nullptr;
                 const auto more = ctx.aliases.find(pid);
-                // A repeated id names all its definitions, in every
-                // choice that names it: counted against the same budget.
-                references += 1 + (more != ctx.aliases.end() ? more->second.size() : 0);
-                if (references > kMaxReferences) {
-                    error = "the package's choices name too many patches";
-                    return false;
-                }
                 const std::size_t copies = 1 + (more != ctx.aliases.end() ? more->second.size() : 0);
                 // The local copy of the params made below counts once more.
                 const std::size_t params_bytes = source_params != nullptr ? HeapBytes(*source_params) : 0;
@@ -1641,29 +1585,6 @@ struct Selection {
 std::string Where(const Selection& s) {
     return "option '" + s.option->name + "' choice '" + s.choice->name + "' patch '" + s.patch_id + "'";
 }
-// A save folder is the game's own: the card's root, or a folder RiftWii or
-// the Homebrew Channel keeps (and everything in them), would put the game's
-// saves and a copy of its NAND save among their files (BUG-19). Resolved
-// paths only; FAT does not tell case apart.
-bool SavegameFolderAllowed(const std::string& resolved) {
-    std::string path;
-    for (const char c : resolved) path += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    while (path.size() > 1 && path.back() == '/') path.pop_back();
-    if (path.empty() || path == "/") return false;
-    // Folders that hold someone else's files, which the game's saves could
-    // overwrite: RiftWii's and the Homebrew Channel's, the game images'
-    // (sd:/wbfs, sd:/games), and the emulated NANDs other loaders keep
-    // their saves in (sd:/nands, riftwii/sharednand.hpp).
-    for (const char* kept : {"/riftwii", "/apps", "/private", "/wbfs", "/games", "/nands"}) {
-        const std::string folder = kept;
-        if (path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0) return false;
-    }
-    // The packs' own folder, but not one inside it: a pack's saves usually
-    // go to sd:/riivolution/save/<its name>.
-    if (path == "/riivolution") return false;
-    return true;
-}
-
 // Substitutes placeholders and resolves an external-style path against
 // `base`. `what` names the field for messages.
 bool ResolveExternal(const std::string& raw, const std::string& base, const Selection& sel,
@@ -1683,7 +1604,28 @@ bool ResolveExternal(const std::string& raw, const std::string& base, const Sele
 }
 }  // namespace
 
-bool savegame_folder_allowed(const std::string& resolved) { return SavegameFolderAllowed(resolved); }
+// A save folder is the game's own: the card's root, or a folder RiftWii or
+// the Homebrew Channel keeps (and everything in them), would put the game's
+// saves and a copy of its NAND save among their files (BUG-19). Resolved
+// paths only; FAT does not tell case apart.
+bool savegame_folder_allowed(const std::string& resolved) {
+    std::string path;
+    for (const char c : resolved) path += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    if (path.empty() || path == "/") return false;
+    // Folders that hold someone else's files, which the game's saves could
+    // overwrite: RiftWii's and the Homebrew Channel's, the game images'
+    // (sd:/wbfs, sd:/games), and the emulated NANDs other loaders keep
+    // their saves in (sd:/nands, riftwii/sharednand.hpp).
+    for (const char* kept : {"/riftwii", "/apps", "/private", "/wbfs", "/games", "/nands"}) {
+        const std::string folder = kept;
+        if (path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0) return false;
+    }
+    // The packs' own folder, but not one inside it: a pack's saves usually
+    // go to sd:/riivolution/save/<its name>.
+    if (path == "/riivolution") return false;
+    return true;
+}
 
 namespace {
 
@@ -1879,22 +1821,9 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
         if (!p.root.empty()) {
             if (!ResolveExternal(p.root, package.root, sel, disc, "patch root", base, error)) return false;
         }
-        // Patches built in code rather than parsed may leave `order`
-        // empty; treat that as kind-by-kind document order so nothing
-        // selected is silently skipped.
-        std::vector<PatchStep> order = p.order;
-        if (order.empty()) {
-            for (std::size_t i = 0; i < p.files.size(); ++i) order.push_back(PatchStep{PatchKind::File, i});
-            for (std::size_t i = 0; i < p.folders.size(); ++i) order.push_back(PatchStep{PatchKind::Folder, i});
-            for (std::size_t i = 0; i < p.memory.size(); ++i) order.push_back(PatchStep{PatchKind::Memory, i});
-            for (std::size_t i = 0; i < p.savegames.size(); ++i) order.push_back(PatchStep{PatchKind::Savegame, i});
-            for (std::size_t i = 0; i < p.dlc.size(); ++i) order.push_back(PatchStep{PatchKind::Dlc, i});
-            for (std::size_t i = 0; i < p.shifts.size(); ++i) order.push_back(PatchStep{PatchKind::Shift, i});
-        }
-        for (const auto& step : order) {
+        for (const auto& step : p.order) {
             switch (step.kind) {
             case PatchKind::File: {
-                if (step.index >= p.files.size()) { error = "corrupt patch order"; return false; }
                 FilePatch f = p.files[step.index];
                 if (!substitute_params(f.disc, sel.params, disc, f.disc, error)) {
                     error = Where(sel) + ": " + error;
@@ -1909,9 +1838,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                     }
                 }
                 if (!ResolveExternal(f.external, base, sel, disc, "external", f.external, error)) return false;
-                if (f.is_filename && !options.allow_filename_targets) {
-                    unsupported.push_back(Where(sel) + ": <file disc=\"" + f.disc + "\"> file-name lookup is not supported yet");
-                }
                 if (!budget.need(sizeof(FilePatch) + sizeof(PatchStep) + HeapBytes(f.disc) + HeapBytes(f.external)) ||
                     !try_push_back(tmp.files, std::move(f)) ||
                     !try_push_back(tmp.order, PatchStep{PatchKind::File, tmp.files.size() - 1})) {
@@ -1920,7 +1846,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 break;
             }
             case PatchKind::Folder: {
-                if (step.index >= p.folders.size()) { error = "corrupt patch order"; return false; }
                 FolderPatch f = p.folders[step.index];
                 if (!f.disc.empty()) {
                     if (!substitute_params(f.disc, sel.params, disc, f.disc, error)) {
@@ -1937,9 +1862,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                     }
                 }
                 if (!ResolveExternal(f.external, base, sel, disc, "external", f.external, error)) return false;
-                if (!options.allow_folders) {
-                    unsupported.push_back(Where(sel) + ": <folder> patches are not supported yet");
-                }
                 if (!budget.need(sizeof(FolderPatch) + sizeof(PatchStep) + HeapBytes(f.disc) + HeapBytes(f.external)) ||
                     !try_push_back(tmp.folders, std::move(f)) ||
                     !try_push_back(tmp.order, PatchStep{PatchKind::Folder, tmp.folders.size() - 1})) {
@@ -1948,7 +1870,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 break;
             }
             case PatchKind::Memory: {
-                if (step.index >= p.memory.size()) { error = "corrupt patch order"; return false; }
                 const MemoryPatch& listed = p.memory[step.index];
                 memory_bytes += listed.value.size() + listed.original.size();
                 if (memory_bytes > kMaxPlanMemoryBytes) {
@@ -1963,9 +1884,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 if (!m.valuefile.empty()) {
                     if (!ResolveExternal(m.valuefile, base, sel, disc, "valuefile", m.valuefile, error)) return false;
                 }
-                if (!options.allow_memory) {
-                    unsupported.push_back(Where(sel) + ": <memory> patches are not supported yet");
-                }
                 if (!try_push_back(tmp.memory, std::move(m)) ||
                     !try_push_back(tmp.order, PatchStep{PatchKind::Memory, tmp.memory.size() - 1})) {
                     return out_of_room();
@@ -1973,10 +1891,9 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 break;
             }
             case PatchKind::Savegame: {
-                if (step.index >= p.savegames.size()) { error = "corrupt patch order"; return false; }
                 SavegamePatch s = p.savegames[step.index];
                 if (!ResolveExternal(s.external, base, sel, disc, "external", s.external, error)) return false;
-                if (!SavegameFolderAllowed(s.external)) {
+                if (!savegame_folder_allowed(s.external)) {
                     error = Where(sel) + ": its <savegame> folder " + s.external +
                             " is the SD card's root, the packs' folder, or a folder RiftWii, the Homebrew Channel, "
                             "game images or other loaders' saves use; a save needs a folder of its own";
@@ -1993,7 +1910,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 break;
             }
             case PatchKind::Dlc: {
-                if (step.index >= p.dlc.size()) { error = "corrupt patch order"; return false; }
                 DlcPatch d = p.dlc[step.index];
                 if (!ResolveExternal(d.external, base, sel, disc, "external", d.external, error)) return false;
                 if (!options.allow_dlc) {
@@ -2007,7 +1923,6 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 break;
             }
             case PatchKind::Shift: {
-                if (step.index >= p.shifts.size()) { error = "corrupt patch order"; return false; }
                 ShiftPatch s = p.shifts[step.index];
                 for (std::string* path : {&s.source, &s.destination}) {
                     if (!substitute_params(*path, sel.params, disc, *path, error)) {

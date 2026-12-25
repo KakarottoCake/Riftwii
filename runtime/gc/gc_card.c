@@ -495,10 +495,7 @@ static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, stru
                     net->tx_flush_due = 1u;
                     gc_bbanet_kick_worker(ctx);
                 } else if (net->tx_alarm_set == 0u) {
-                    uint32_t ticks = net->bundle_hold_ms * GC_BBA_NET_TICKS_PER_MS;
-                    if (ticks == 0u) {
-                        ticks = GC_BBA_NET_POLL_TICKS;
-                    }
+                    const uint32_t ticks = net->bundle_hold_ms * GC_BBA_NET_TICKS_PER_MS;
                     net->tx_alarm_set = 1u;
                     if (!gc_set_alarm(ctx, net->tx_alarm, ticks)) {
                         /* No alarm to hold the bundle with (a libogc game

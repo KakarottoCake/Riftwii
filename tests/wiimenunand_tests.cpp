@@ -88,7 +88,9 @@ bool ReadContentFromNand(const TmdContent& content, MenuContentBuffer& buffer, c
         buffer = AllocateMenuContentBuffer(length, error);
         return buffer.get();
     };
-    const bool ok = ReadMenuContentFromNand(content, allocate, size, who, why, permissions);
+    NandPermissionSession local(who, false);
+    NandPermissionSession& session = permissions ? *permissions : local;
+    const bool ok = ReadMenuContentFromNand(content, allocate, size, who, why, session);
     if (ok) EXPECT(size == allocated_sizes.back());
     return ok;
 }

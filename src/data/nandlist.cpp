@@ -55,11 +55,6 @@ NandParse parse_nand_list_checked(const char* list, std::size_t list_bytes, std:
     return NandParse::Ok;
 }
 
-bool parse_nand_list(const char* list, std::size_t list_bytes, std::uint32_t asked, std::uint32_t got,
-                     std::vector<std::string>& names) {
-    return parse_nand_list_checked(list, list_bytes, asked, got, names) == NandParse::Ok;
-}
-
 namespace {
 
 NandList list_nand_core(NandReadDir read_dir, void* ctx, NandAlloc alloc, NandFree release,
@@ -77,36 +72,24 @@ NandList list_nand_core(NandReadDir read_dir, void* ctx, NandAlloc alloc, NandFr
         return NandList::NotThere;
     }
     const std::uint32_t asked = count;
-    if (asked == 0) {
-        count = 0;
-        return NandList::Ok;
-    }
+    if (asked == 0) return NandList::Ok;
     std::size_t bytes = 0;
-    if (!nand_list_bytes(asked, bytes)) {
-        count = asked;
-        return NandList::Damaged;
-    }
+    if (!nand_list_bytes(asked, bytes)) return NandList::Damaged;
     void* block = alloc(bytes);
-    if (block == nullptr) {
-        count = asked;
-        return NandList::NoRoom;
-    }
+    if (block == nullptr) return NandList::NoRoom;
     char* list = static_cast<char*>(block);
     std::memset(list, 0, bytes);
     std::uint32_t got = asked;
     if (read_dir(ctx, list, &got) < 0) {
         release(block);
-        count = asked;
         return NandList::Damaged;
     }
     const NandParse parsed = parse_nand_list_checked(list, bytes, asked, got, names);
     if (parsed != NandParse::Ok) {
         release(block);
-        count = asked;
         return parsed == NandParse::NoRoom ? NandList::NoRoom : NandList::Damaged;
     }
     release(block);
-    count = asked;
     return NandList::Ok;
 }
 

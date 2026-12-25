@@ -45,7 +45,6 @@ std::uint64_t g_title_id = 0;
 std::string g_error, g_backup;
 bool g_success = false;
 bool g_pending = false;
-std::atomic<bool> g_finished{false};
 std::atomic<bool> g_stop{false};
 std::atomic<unsigned> g_percent{0};
 std::atomic<Stage> g_stage{Stage::Download};
@@ -294,15 +293,13 @@ bool install_save() {
         [](std::size_t bytes) {
             g_percent.store(static_cast<unsigned>(std::min<std::uint64_t>(100, bytes * 100ull / g_pick.size)));
         })) return false;
+    // Reset progress before the menu can see the next stage.
     g_percent.store(0);
     g_stage.store(Stage::Check);
     if (stopped() || got.length != g_pick.size || !DigestMatches(got.digest, g_pick.sha256)) {
         g_error = "the save download was stopped or did not match its approved size and SHA-256";
         return false;
     }
-    // The percent first: the menu reads the stage, then the percent, and must
-    // never pair the new stage with the download's 100.
-    g_percent.store(0);
     g_stage.store(Stage::Install);
     return g_pick.format == SaveFormat::Gci ? install_gci() : install_wii();
 }
@@ -320,7 +317,6 @@ void job() {
               g_backup.empty() ? "" : (" Backup: " + g_backup).c_str());
         forget_sd_layout();
     }
-    g_finished.store(true, std::memory_order_release);
 }
 
 bool start() {
@@ -331,7 +327,6 @@ bool start() {
     g_stop.store(false);
     g_percent.store(0);
     g_stage.store(Stage::Download);
-    g_finished.store(false);
     if (!NetRunInBackground(job, true, false)) return false;
     g_pending = true;
     return true;
@@ -374,9 +369,9 @@ void Cancel() {
 }
 
 bool TakeResult(bool& success, std::string& backup, std::string& error) {
-    if (!g_pending || !g_finished.load(std::memory_order_acquire)) return false;
-    // Wait for the wrapper to release the shared network worker too.
-    if (NetBackgroundBusy()) return false;
+    if (!g_pending || NetBackgroundBusy()) return false;
+    // Join before reading the worker's result; the busy flag alone is volatile.
+    NetWaitForBackground();
     success = g_success;
     error = g_error;
     backup = g_backup;

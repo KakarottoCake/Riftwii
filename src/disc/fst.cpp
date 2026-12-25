@@ -336,85 +336,6 @@ bool Fst::set_file_extent(std::uint32_t index, std::uint64_t offset, std::uint32
     return true;
 }
 
-bool Fst::insert_entry(std::uint32_t directory, FstEntry entry, std::uint32_t& index, std::string& error) {
-    if (directory >= entries_.size() || !entries_[directory].is_directory) {
-        error = "fst target is not a directory";
-        return false;
-    }
-    if (!valid_name(entry.name, limits_.max_name)) {
-        error = "fst name is invalid";
-        return false;
-    }
-    if (entries_.size() + 1 > limits_.max_entries) {
-        error = "fst entry count exceeds limit";
-        return false;
-    }
-    const std::uint32_t pos = entries_[directory].next;  // end of the subtree
-    // Ancestors (including `directory`) grow by one; every other range or
-    // reference at or after `pos` shifts by one. The walk also measures the
-    // nesting depth so a new directory cannot exceed the parse limit.
-    std::vector<bool> ancestor(entries_.size(), false);
-    std::uint32_t depth = 0;  // number of directories enclosing the new entry
-    {
-        std::uint32_t current = directory;
-        while (true) {
-            ancestor[current] = true;
-            ++depth;
-            if (current == 0) break;
-            current = entries_[current].parent;
-            if (current >= entries_.size() || depth > limits_.max_depth + 1) {
-                error = "fst parent chain is corrupt";
-                return false;
-            }
-        }
-    }
-    if (entry.is_directory && depth > limits_.max_depth) {
-        error = "fst nesting depth exceeds limit";
-        return false;
-    }
-    // Reserve first so the insert below cannot fail after the fix-ups.
-    if (!try_reserve(entries_, entries_.size() + 1)) {
-        error = "allocation failure";
-        return false;
-    }
-    for (std::size_t j = 0; j < entries_.size(); ++j) {
-        FstEntry& e = entries_[j];
-        if (e.is_directory) {
-            if (ancestor[j] || e.next > pos) e.next += 1;
-        }
-        if (j != 0 && e.parent >= pos) e.parent += 1;
-    }
-    entry.parent = directory;
-    if (entry.is_directory) entry.next = pos + 1;
-    entries_.insert(entries_.begin() + pos, std::move(entry));
-    index = pos;
-    error.clear();
-    return true;
-}
-
-bool Fst::add_file(std::uint32_t directory, const std::string& name, std::uint64_t offset,
-                   std::uint32_t size, std::uint32_t& index, std::string& error) {
-    std::uint32_t encoded = 0;
-    if (!encode_offset(wii_offsets_, offset, encoded)) {
-        error = "fst file offset cannot be encoded";
-        return false;
-    }
-    FstEntry entry;
-    entry.is_directory = false;
-    entry.name = name;
-    entry.offset = offset;
-    entry.size = size;
-    return insert_entry(directory, std::move(entry), index, error);
-}
-
-bool Fst::add_directory(std::uint32_t directory, const std::string& name, std::uint32_t& index,
-                        std::string& error) {
-    FstEntry entry;
-    entry.is_directory = true;
-    entry.name = name;
-    return insert_entry(directory, std::move(entry), index, error);
-}
-
 bool Fst::create_file(const std::string& absolute_path, std::uint64_t offset, std::uint32_t size,
                       std::uint32_t& index, std::string& error) {
     std::vector<FstNewFile> one(1);
@@ -535,9 +456,8 @@ bool Fst::create_files(const std::vector<FstNewFile>& files, std::vector<std::ui
     }
 
     // Depth first, children in order: the table's entries keep their
-    // order, and new ones follow their directory's existing children,
-    // as add_file puts them. Nothing below allocates once the entries
-    // start moving.
+    // order, and new ones follow their directory's existing children.
+    // Nothing below allocates once the entries start moving.
     const std::uint32_t total = old_count + static_cast<std::uint32_t>(added.size());
     std::vector<FstEntry> out;
     std::vector<std::uint32_t> where;

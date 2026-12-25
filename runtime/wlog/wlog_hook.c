@@ -471,11 +471,8 @@ int32_t wlog_after_ioctlv(struct rt_wlog_context* c, uint32_t slot, int32_t resu
 
 int32_t wlog_on_bt(struct rt_wlog_context* c, int32_t result, uint32_t tag) {
     struct rt_wlog_state* st = (struct rt_wlog_state*)(uintptr_t)c->state;
-    const uint32_t first = (uint32_t)(uintptr_t)&st->watch[0];
     struct rt_wlog_watch* w;
     uint32_t callback, user;
-    if (tag < first || tag >= first + sizeof(st->watch) || (tag - first) % sizeof(struct rt_wlog_watch) != 0)
-        return 0;  /* not ours: cannot happen */
     w = (struct rt_wlog_watch*)(uintptr_t)tag;
     callback = w->callback;
     user = w->user;
@@ -545,13 +542,11 @@ void wlog_on_exit(struct rt_wlog_context* c) {
 #endif
     int32_t fs, fd, r;
     char* p;
-    c->saved = 1;
     start_log(c, &st->file);  /* nothing printed: an empty log says so */
     st->file.saves++;
     st->fs[0] = '/'; st->fs[1] = 'd'; st->fs[2] = 'e'; st->fs[3] = 'v';
     st->fs[4] = '/'; st->fs[5] = 'f'; st->fs[6] = 's'; st->fs[7] = 0;
     fs = ios_open(st->fs, 0);
-    c->result = fs;
     if (fs < 0) return;
     rtshot_dir(st->path);
     rtshot_fs_attr(st->attr, st->path);
@@ -566,12 +561,10 @@ void wlog_on_exit(struct rt_wlog_context* c) {
         r = ios_ioctl(fs, FS_CREATE_FILE, st->attr, RTSHOT_FS_ATTR_BYTES, 0, 0);
     }
     ios_close(fs);
-    c->result = r;
     if (r < 0 && r != FS_EXISTS) return;
     fd = ios_open(st->path, FS_OPEN_WRITE);
-    c->result = fd;
     if (fd < 0) return;
-    c->result = ios_write(fd, &st->file, sizeof(st->file));
+    (void)ios_write(fd, &st->file, sizeof(st->file));
     ios_close(fd);
 }
 

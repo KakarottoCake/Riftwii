@@ -124,11 +124,6 @@ std::string g_installFolder, g_installError;
 volatile Stage g_stage = Stage::Download;
 volatile std::uint32_t g_done = 0, g_total = 0;
 
-// The page's own record of the card: what the browser installed, and the
-// folders there (lower case, FAT does not tell a from A).
-std::string g_records;
-std::set<std::string> g_folders;
-
 std::string Lower(const std::string& text) {
     std::string out = text;
     for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -365,7 +360,6 @@ bool Cancelled(std::string& error) {
 }
 
 // The whole install of `theme`, from the download to the move into place.
-// `zip` is the buffer the download is read into (headers and body).
 bool InstallTheme(const ThemeListing& theme, MemoryGet& get, std::string& error) {
     const std::string folder = theme.folder;
     const std::string temp = std::string(kThemesDir) + "/." + folder + ".tmp";
@@ -692,8 +686,6 @@ void Close() {
     g_listing = nullptr;
     g_failed = g_installed = nullptr;
     g_count = 0;
-    g_records.clear();
-    g_folders.clear();
     for (Slot& s : g_slots) s = Slot{};
     // Last taken, first given back: only a block that is on top of the arena
     // can be. The rest stays held for the next visit.
@@ -717,7 +709,6 @@ void Pump() {
         if (NetBackgroundBusy()) return;
         FinishJob();
     }
-    if (g_job != Job::None) return;
     if (g_installAsked) {
         g_jobIndex = g_installIndex;
         StartJob(Job::Install);
@@ -778,20 +769,20 @@ void Focus(std::size_t index) { g_focus = index; }
 bool PreviewFailed(std::size_t index) { return g_open && g_failed && index < g_count && g_failed[index] != 0; }
 
 void RefreshInstalled() {
-    g_records.clear();
-    g_folders.clear();
-    ReadTextFile(kRecordsPath, g_records, kRecordsCap);
+    std::string records;
+    std::set<std::string> folders;  // FAT ignores case, so compare lowercase names.
+    ReadTextFile(kRecordsPath, records, kRecordsCap);
     if (DIR* d = opendir(kThemesDir)) {
         while (const dirent* e = readdir(d)) {
-            if (e->d_name[0] != '.') g_folders.insert(Lower(e->d_name));
+            if (e->d_name[0] != '.') folders.insert(Lower(e->d_name));
         }
         closedir(d);
     }
     if (!g_installed) return;
     for (std::size_t i = 0; i < g_count; ++i) {
         std::string recorded;
-        const bool there = g_folders.count(Lower(g_listing[i].folder)) != 0;
-        const bool known = theme_record_find(g_records, g_listing[i].folder, recorded);
+        const bool there = folders.count(Lower(g_listing[i].folder)) != 0;
+        const bool known = theme_record_find(records, g_listing[i].folder, recorded);
         g_installed[i] = static_cast<unsigned char>(theme_install_state(there, known, recorded, g_listing[i].sha256));
     }
 }

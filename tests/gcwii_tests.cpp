@@ -66,46 +66,57 @@ rthome fresh_home() {
     return h;
 }
 
+void CollectChanges(rtslot& slots, std::uint32_t& leave, std::uint32_t& join) {
+    leave = 0;
+    join = 0;
+    std::uint32_t channel;
+    std::int32_t reason;
+    while (rtslot_next_change(&slots, leave | join, 0, &channel, &reason)) {
+        if (reason == 0) join |= 1u << channel;
+        else leave |= 1u << channel;
+    }
+}
+
 void TestComesAndGoes() {
     rtgcwii w = fresh();
     Pads pads;
     std::uint32_t leave = 0, join = 0;
     rtgcwii_pads(&w, pads.s, 1000);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 0u);
 
     // Port 2 plugged in: channel 1 (port N is channel N-1), told once.
     pads.plug(1);
     rtgcwii_pads(&w, pads.s, 1016);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 2u);
     EXPECT_EQ(leave, 0u);
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 0u);
 
     // A dropped report or two: still there.
     pads.unplug(1);
     rtgcwii_pads(&w, pads.s, 1100);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 1);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave, 0u);
     // Back before the grace period ended: nothing to tell.
     pads.plug(1);
     rtgcwii_pads(&w, pads.s, 1200);
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave | join, 0u);
 
     // Unplugged for longer: gone, told once.
     pads.unplug(1);
     rtgcwii_pads(&w, pads.s, 1300);
     rtgcwii_pads(&w, pads.s, 1300 + kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave, 2u);
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave, 0u);
 }
 
@@ -115,24 +126,24 @@ void TestRealControllerWins() {
     std::uint32_t leave = 0, join = 0;
     pads.plug(0);
     rtgcwii_pads(&w, pads.s, 1000);
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 1u);
 
     // A real Wii Remote on channel 0: the stand-in steps aside, and the
     // game isn't told the channel's controller left (it has one there).
-    rtgcwii_probed(&w, 0, 0);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    rtgcwii_connect_change(&w, &leave, &join);
+    rtslot_probed(&w.slot, 0, 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave | join, 0u);
     // A busy answer changes nothing.
-    rtgcwii_probed(&w, 0, -2);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    rtslot_probed(&w.slot, 0, -2);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
 
     // The Wii Remote turned off (the game's library told the game): the
     // stand-in is back and announced afresh.
-    rtgcwii_probed(&w, 0, -1);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    rtgcwii_connect_change(&w, &leave, &join);
+    rtslot_probed(&w.slot, 0, -1);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 1u);
 }
 
@@ -272,40 +283,40 @@ void TestConnectedOnly() {
     std::int32_t axes[6];
     pads.plug(0, kGcA | kGcB, 72);
     rtgcwii_pads(&w, pads.s, 1000);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 1u);
     rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
     EXPECT_EQ(hold | trig | release, 0u);
     EXPECT_EQ(axes[0], 0);  // the stick at rest, though tilted
     // The pack answering WPADProbe, or filling KPAD: still the stand-in's.
-    rtgcwii_probed(&w, 0, 0);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    rtgcwii_kpad_read(&w, 0, 2, RTGCWII_NO_ERROR, 1010);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    rtgcwii_connect_change(&w, &leave, &join);
+    rtslot_probed(&w.slot, 0, 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    rtslot_kpad_read(&w.slot, 0, 2, RTSLOT_NO_ERROR, 1010);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave | join, 0u);
     // Unplugged: gone, as usual.
     pads.unplug(0);
     rtgcwii_pads(&w, pads.s, 1000 + kGrace + 1);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    rtgcwii_connect_change(&w, &leave, &join);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(leave, 1u);
     // A real Wii Remote found on a slot with no GameCube controller behind
     // it keeps that slot: a GameCube controller plugged in there later
     // doesn't take it (CodeRabbit CLI).
-    rtgcwii_probed(&w, 1, 0);
+    rtslot_probed(&w.slot, 1, 0);
     pads.plug(1, kGcA, 72);
     rtgcwii_pads(&w, pads.s, 1000 + kGrace + 2);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     // That Wii Remote found again: its count of empty reads starts over
     // (fork #25), so a later empty read doesn't end a run the probe broke.
     w.slot.empty_since[1] = 1001;
     w.slot.empty_reads[1] = 5;
-    rtgcwii_probed(&w, 1, 0);
+    rtslot_probed(&w.slot, 1, 0);
     EXPECT_EQ(w.slot.empty_since[1], 0u);
     EXPECT_EQ(w.slot.empty_reads[1], 0u);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
 }
 
 // The HOME Menu's stand-in on a port that already has a permanent one
@@ -316,8 +327,8 @@ void TestHomeOnOwnChannel() {
     for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, c < 2 ? -1 : 0);
     Pads pads;
     pads.plug(1, kGcCombo);
-    rthome_pads_own(&h, pads.s, 1000, 1u << 1, 0u);  // port 2's controller stands in on channel 1
-    rthome_pads_own(&h, pads.s, 1200, 1u << 1, 0u);
+    rthome_pads_map(&h, pads.s, 1000, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);  // port 2's controller stands in on channel 1
+    rthome_pads_map(&h, pads.s, 1200, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
     EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
 }
 
@@ -433,15 +444,15 @@ void TestPressBetweenReadsAndLateCallback() {
     EXPECT_EQ(rtgcwii_hold(&w, 0), RTHOME_CL_A);
 
     std::uint32_t leave = 0, join = 0;
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 1u);
-    rtgcwii_not_told(&w, 0);  // no callback yet
-    rtgcwii_connect_change(&w, &leave, &join);
+    rtslot_told(&w.slot, 0, 0, 0);  // no callback yet
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 1u);
-    rtgcwii_connect_change(&w, &leave, &join);
+    CollectChanges(w.slot, leave, join);
     EXPECT_EQ(join, 0u);
     // A channel number past the four is ignored, not shifted out of range.
-    rtgcwii_probed(&w, 40, 0);
+    rtslot_probed(&w.slot, 40, 0);
     EXPECT_EQ(w.slot.real, 0u);
 }
 
@@ -457,31 +468,31 @@ void TestOneChangeAtATimeAndKpadRead() {
     rtgcwii_pads(&w, pads.s, 1000);
     std::uint32_t chan = 99;
     std::int32_t reason = 5;
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 0u);
     EXPECT_EQ(reason, 0);
     // A nested read unplugs port 1 before port 3 is told: the next change
     // comes from the state now, so channel 0 goes, then channel 2 joins.
     pads.unplug(0);
     rtgcwii_pads(&w, pads.s, 1000 + kGrace);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 0u);
     EXPECT_EQ(reason, -1);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 2u);
     EXPECT_EQ(reason, 0);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 0);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 0);
 
     // A real Wii Remote's samples on channel 2: it wins at once.
-    rtgcwii_kpad_read(&w, 2, 1, RTGCWII_NO_ERROR, 2000);
-    EXPECT_EQ(rtgcwii_on(&w, 2), 0);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 0);  // its library tells the game
+    rtslot_kpad_read(&w.slot, 2, 1, RTSLOT_NO_ERROR, 2000);
+    EXPECT_EQ(rtslot_on(&w.slot, 2), 0);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 0);  // its library tells the game
     // No samples this frame isn't "gone"; the read's "no controller" is.
-    rtgcwii_kpad_read(&w, 2, 0, RTGCWII_NO_ERROR, 2001);
-    EXPECT_EQ(rtgcwii_on(&w, 2), 0);
-    rtgcwii_kpad_read(&w, 2, 0, -1, 2002);
-    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    rtslot_kpad_read(&w.slot, 2, 0, RTSLOT_NO_ERROR, 2001);
+    EXPECT_EQ(rtslot_on(&w.slot, 2), 0);
+    rtslot_kpad_read(&w.slot, 2, 0, -1, 2002);
+    EXPECT_EQ(rtslot_on(&w.slot, 2), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 2u);
     EXPECT_EQ(reason, 0);
 
@@ -492,16 +503,16 @@ void TestOneChangeAtATimeAndKpadRead() {
     rthome_probed(&h, 0, 0);
     Pads combo;
     combo.plug(0, kGcCombo);
-    rthome_pads_own(&h, combo.s, 1000, 1u << 1, 0u);
-    rthome_pads_own(&h, combo.s, 1200, 1u << 1, 0u);
+    rthome_pads_map(&h, combo.s, 1000, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&h, combo.s, 1200, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
     EXPECT_EQ(rthome_stand_in(&h, 1200), 2u);
     // A real Wii Remote found on channel 2 by KPAD reads since its last
     // probe: the HOME stand-in takes channel 3 instead (CodeRabbit, fork #22).
     rthome r = fresh_home();
     rthome_probed(&r, 0, 0);
     rthome_probed(&r, 2, -1);
-    rthome_pads_own(&r, combo.s, 1000, 1u << 1, 1u << 2);
-    rthome_pads_own(&r, combo.s, 1200, 1u << 1, 1u << 2);
+    rthome_pads_map(&r, combo.s, 1000, 1u << 1, 1u << 2, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&r, combo.s, 1200, 1u << 1, 1u << 2, RTHOME_PORT_MAP_SAME);
     EXPECT_EQ(rthome_stand_in(&r, 1200), 3u);
 }
 
@@ -514,56 +525,56 @@ void TestEmptyReadsWithoutError() {
     Pads pads;
     pads.plug(1);
     rtgcwii_pads(&w, pads.s, 1000);
-    rtgcwii_kpad_read(&w, 1, 2, RTGCWII_NO_ERROR, 1000);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    rtslot_kpad_read(&w.slot, 1, 2, RTSLOT_NO_ERROR, 1000);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     // A long pause between two empty reads: still there.
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, 1010);
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, 1010 + 10 * kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, 1010);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, 1010 + 10 * kGrace);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     // Samples again start the count over.
-    rtgcwii_kpad_read(&w, 1, 1, RTGCWII_NO_ERROR, 5000);
+    rtslot_kpad_read(&w.slot, 1, 1, RTSLOT_NO_ERROR, 5000);
     std::uint32_t t = 5000;
-    for (std::uint32_t i = 0; i + 1 < RTGCWII_EMPTY_READS; ++i) {
+    for (std::uint32_t i = 0; i + 1 < RTSLOT_EMPTY_READS; ++i) {
         t += kGrace;  // long enough, but too few reads yet
-        rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, t);
+        rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, t);
     }
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, t + 1);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, t + 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 1);
     // Many reads in a row inside the grace period aren't enough either.
-    rtgcwii_kpad_read(&w, 1, 1, RTGCWII_NO_ERROR, 20000);
-    for (std::uint32_t i = 0; i < 2 * RTGCWII_EMPTY_READS; ++i) {
-        rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, 20000 + i);
+    rtslot_kpad_read(&w.slot, 1, 1, RTSLOT_NO_ERROR, 20000);
+    for (std::uint32_t i = 0; i < 2 * RTSLOT_EMPTY_READS; ++i) {
+        rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, 20000 + i);
     }
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     // A burst of empty reads, a pause past the grace period, one more: the
     // pause doesn't count, so the controller stays (CodeRabbit on #609).
-    rtgcwii_kpad_read(&w, 1, 1, RTGCWII_NO_ERROR, 24000);
-    for (std::uint32_t i = 0; i + 1 < RTGCWII_EMPTY_READS; ++i) rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, 24000 + i);
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, 24000 + 2 * kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    rtslot_kpad_read(&w.slot, 1, 1, RTSLOT_NO_ERROR, 24000);
+    for (std::uint32_t i = 0; i + 1 < RTSLOT_EMPTY_READS; ++i) rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, 24000 + i);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, 24000 + 2 * kGrace);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     // A channel with no real controller is untouched by empty reads.
-    rtgcwii_kpad_read(&w, 3, 0, RTGCWII_NO_ERROR, 30000);
+    rtslot_kpad_read(&w.slot, 3, 0, RTSLOT_NO_ERROR, 30000);
     EXPECT_EQ(w.slot.empty_since[3], 0u);
     // A controller that leaves and another that comes in the middle of a
     // count: the new one's count starts over, so one empty read later,
     // past the old grace period, it is still there.
-    rtgcwii_kpad_read(&w, 1, 1, RTGCWII_NO_ERROR, 40000);
+    rtslot_kpad_read(&w.slot, 1, 1, RTSLOT_NO_ERROR, 40000);
     t = 40000;
-    for (std::uint32_t i = 0; i + 1 < RTGCWII_EMPTY_READS; ++i) {
+    for (std::uint32_t i = 0; i + 1 < RTSLOT_EMPTY_READS; ++i) {
         t += 1;
-        rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, t);
+        rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, t);
     }
-    rtgcwii_probed(&w, 1, -1);
-    rtgcwii_probed(&w, 1, 0);
+    rtslot_probed(&w.slot, 1, -1);
+    rtslot_probed(&w.slot, 1, 0);
     // The probes started the count over (not a gap's timeout): nothing
     // counted right after them, and the next empty read is the first.
     EXPECT_EQ(w.slot.empty_since[1], 0u);
     EXPECT_EQ(w.slot.empty_reads[1], 0u);
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, t + 1);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, t + 1);
     EXPECT_EQ(w.slot.empty_reads[1], 1u);
-    rtgcwii_kpad_read(&w, 1, 0, RTGCWII_NO_ERROR, t + 2 * kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    rtslot_kpad_read(&w.slot, 1, 0, RTSLOT_NO_ERROR, t + 2 * kGrace);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
 }
 
 // A channel whose callback isn't set yet is passed over for this pass; the
@@ -576,25 +587,25 @@ void TestSkipMissingCallback() {
     rtgcwii_pads(&w, pads.s, 1000);
     std::uint32_t chan = 99;
     std::int32_t reason = 5;
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 0u);
-    rtgcwii_not_told(&w, 0);  // channel 0's callback isn't set
-    EXPECT_EQ(rtgcwii_next_change(&w, 1u, 0, &chan, &reason), 1);
+    rtslot_told(&w.slot, 0, 0, 0);  // channel 0's callback isn't set
+    EXPECT_EQ(rtslot_next_change(&w.slot, 1u, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 1u);
     EXPECT_EQ(reason, 0);
-    EXPECT_EQ(rtgcwii_next_change(&w, 3u, 0, &chan, &reason), 0);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 3u, 0, &chan, &reason), 0);
     // Next pass: channel 0 again.
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 0u);
 
     // A "gone" that couldn't be told stays pending.
     pads.unplug(1);
     rtgcwii_pads(&w, pads.s, 1000 + kGrace);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 1u);
     EXPECT_EQ(reason, -1);
-    rtgcwii_still_told(&w, 1);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    rtslot_told(&w.slot, 1, -1, 0);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 1u);
     EXPECT_EQ(reason, -1);
 }
@@ -621,10 +632,10 @@ void TestDroppedReportAndHomeKeep() {
 
     std::uint32_t chan = 99;
     std::int32_t reason = 5;
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);  // channel 0 joined
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);  // channel 0 joined
     rtgcwii_pads(&w, pads.s, 1032 + kGrace);                       // unplugged for good
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 1u, &chan, &reason), 0);  // the HOME Menu's stand-in has it
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);   // let go: gone now
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 1u, &chan, &reason), 0);  // the HOME Menu's stand-in has it
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);   // let go: gone now
     EXPECT_EQ(reason, -1);
 }
 
@@ -635,15 +646,15 @@ void TestDroppedReportAndHomeKeep() {
 static void TestRealCheckDue() {
     rtgcwii w{};
     const std::uint32_t ms = 10;  // ticks per ms
-    EXPECT_TRUE(!rtgcwii_real_check_due(&w, 1000, ms));  // no real controller: nothing to check
+    EXPECT_TRUE(!rtslot_real_check_due(&w.slot, 1000, ms));  // no real controller: nothing to check
     w.slot.real = 1u << 2;
-    EXPECT_TRUE(rtgcwii_real_check_due(&w, 1000, ms));
-    EXPECT_TRUE(!rtgcwii_real_check_due(&w, 1000 + 249 * ms, ms));
-    EXPECT_TRUE(rtgcwii_real_check_due(&w, 1000 + 250 * ms, ms));
+    EXPECT_TRUE(rtslot_real_check_due(&w.slot, 1000, ms));
+    EXPECT_TRUE(!rtslot_real_check_due(&w.slot, 1000 + 249 * ms, ms));
+    EXPECT_TRUE(rtslot_real_check_due(&w.slot, 1000 + 250 * ms, ms));
     // The Wii Remote found gone: the channel is the stand-in's again.
-    rtgcwii_probed(&w, 2, -1);
+    rtslot_probed(&w.slot, 2, -1);
     EXPECT_TRUE(w.slot.real == 0);
-    EXPECT_TRUE(!rtgcwii_real_check_due(&w, 1000 + 600 * ms, ms));
+    EXPECT_TRUE(!rtslot_real_check_due(&w.slot, 1000 + 600 * ms, ms));
 }
 
 // The HOME Menu's stand-in keeps the shape it took its channel in (Cake's
@@ -656,37 +667,37 @@ void TestHomeKeepsShapeAcrossPlug() {
     rtgcwii w = fresh();
     Pads pads;
     rtgcwii_pads(&w, pads.s, 1000);
-    rtgcwii_home_took(&w, 0);
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 0), 0);
+    rtslot_home_took(&w.slot, 0);
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 0), 0);
     pads.plug(0);
     rtgcwii_pads(&w, pads.s, 1016);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    EXPECT_TRUE((rtgcwii_shaped(&w) & 1u) != 0);  // the game would know it as the stand-in's now...
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 0), 0);  // ...but the open HOME Menu stays a Classic Controller
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    EXPECT_TRUE((rtslot_shaped(&w.slot) & 1u) != 0);  // the game would know it as the stand-in's now...
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 0), 0);  // ...but the open HOME Menu stays a Classic Controller
 
     // The next HOME Menu takes it as the stand-in's; unplugged under it, it keeps that.
-    rtgcwii_home_took(&w, 0);
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 0), 1);
+    rtslot_home_took(&w.slot, 0);
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 0), 1);
     pads.unplug(0);
     rtgcwii_pads(&w, pads.s, 1016 + 2 * kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 0), 1);
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 0), 1);
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 1), 0);
 
     // No channel taken: none keeps a shape.
-    rtgcwii_home_took(&w, RTGCWII_CHANNELS);
-    EXPECT_EQ(rtgcwii_home_keeps_shape(&w, 0), 0);
+    rtslot_home_took(&w.slot, RTGCWII_CHANNELS);
+    EXPECT_EQ(rtslot_home_keeps_shape(&w.slot, 0), 0);
 }
 
 // A game whose connect callback is the later WPAD's has its sleeps read
-// the pads only while it is quiet (rtgcwii_quiet_due): none until 5 s after
+// the pads only while it is quiet (rtslot_quiet_due): none until 5 s after
 // the first sleep that asks, if it never reads a Wii controller itself.
 void TestQuietDue() {
     rtgcwii w = fresh();
     const std::uint32_t ms = 1;  // ticks a millisecond here
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 1000, ms), 0);  // notes when
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 1000 + 4999, ms), 0);
-    EXPECT_EQ(rtgcwii_quiet_due(&w, 1000 + 5000, ms), 1);
+    EXPECT_EQ(rtslot_quiet_due(&w.slot, 1000, ms), 0);  // notes when
+    EXPECT_EQ(rtslot_quiet_due(&w.slot, 1000 + 4999, ms), 0);
+    EXPECT_EQ(rtslot_quiet_due(&w.slot, 1000 + 5000, ms), 1);
 }
 
 // The stand-in's rumble (#658, rtgcwii_motor): on goes only to the stand-in's
@@ -804,14 +815,14 @@ void TestUsbOnlyOnDefault() {
     w.port_link[1] = 1;
     rtgcwii_usb_place(&w);
     rtgcwii_pads(&w, pads.s, 1000);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);  // the USB pad, on the lowest free number
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);  // the USB pad, on the lowest free number
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     EXPECT_EQ(rtgcwii_usb_ports(&w, 0xFu), 1u << 1);  // only its port is hidden from the game
     // With every port: both play, port N as Wii Remote N (a chosen form or a pack's).
     rtgcwii all = fresh();
     rtgcwii_pads(&all, pads.s, 1000);
-    EXPECT_EQ(rtgcwii_on(&all, 0), 1);
-    EXPECT_EQ(rtgcwii_on(&all, 1), 1);
+    EXPECT_EQ(rtslot_on(&all.slot, 0), 1);
+    EXPECT_EQ(rtslot_on(&all.slot, 1), 1);
     // The USB pad unplugged: its channel goes after the grace period; the
     // adapter's port never took one.
     pads.unplug(1);
@@ -820,8 +831,8 @@ void TestUsbOnlyOnDefault() {
     rtgcwii_pads(&w, pads.s, 1016);
     rtgcwii_usb_place(&w);
     rtgcwii_pads(&w, pads.s, 1016 + kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
 }
 
 // Default's USB pads take the lowest free Wii Remote numbers
@@ -843,14 +854,14 @@ void TestUsbLowestFreeNumber() {
     pads.plug(0, kGcA);
     link[0] = 1;
     read(1000);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
     pads.plug(0, kGcB);
     pads.plug(1, kGcA);
     link[0] = 0;
     link[1] = 1;
     read(1016);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
     EXPECT_EQ(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot)), 1u << 1);  // port 2 hidden, port 1 the game's
     {
@@ -879,7 +890,7 @@ void TestUsbLowestFreeNumber() {
     pads.plug(2);
     link[2] = 2;
     read(1032);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 1);
     EXPECT_EQ(rtgcwii_usb_port(&w, 1), 2u);
     // A dropped report on the first: it keeps Wii Remote 1.
     pads.unplug(1);
@@ -894,15 +905,15 @@ void TestUsbLowestFreeNumber() {
     w.slot.real |= 1u;
     read(1080);
     EXPECT_EQ(rtgcwii_usb_port(&w, 2), 1u);
-    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 2), 1);
     w.slot.real &= ~1u;
     // Number 1's stand-in went with it at once: the real one gone again
     // within the grace period, the pad's last report doesn't come back on
     // number 1 while the pad plays number 3.
     read(1088);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 0);
     EXPECT_EQ(rtgcwii_usb_port(&w, 0), RTGCWII_CHANNELS);
-    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
+    EXPECT_EQ(rtslot_on(&w.slot, 2), 1);
     // The second unplugged for good: number 2 goes after the grace period,
     // and a new USB pad (link 3) then takes the lowest free number.
     pads.unplug(2);
@@ -910,7 +921,7 @@ void TestUsbLowestFreeNumber() {
     read(1096);
     read(1096 + kGrace);
     read(1096 + kGrace + 16);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtslot_on(&w.slot, 1), 0);
     EXPECT_EQ(rtgcwii_usb_port(&w, 1), RTGCWII_CHANNELS);
     pads.plug(3);
     link[3] = 3;

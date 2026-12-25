@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "riftwii/bnr.hpp"
 #include "riftwii/byteorder.hpp"
 
 namespace riftwii {
@@ -26,8 +25,7 @@ constexpr std::size_t kTmdBootIndexOffset = 0x1E0;
 constexpr std::size_t kTmdContentsOffset = 0x1E4;
 constexpr std::size_t kTmdContentBytes = 36;
 
-// Channels whose code starts with a Virtual Console letter but that are
-// homebrew: they have their own place to start from, and are not games.
+// Homebrew channels have their own place to start from, outside the games list.
 constexpr const char* kHomebrewCodes[] = {
     "LULZ",  // the Homebrew Channel
     "JODI",  // the Homebrew Channel, older
@@ -296,9 +294,7 @@ std::vector<std::uint8_t> make_fake_ticket() {
     constexpr std::size_t kContentIndexMask = 0x222;
     constexpr std::size_t kMaskBytes = 0x40;
     std::vector<std::uint8_t> ticket(0x2A4, 0);
-    ticket[0] = 0x00;
     ticket[1] = 0x01;
-    ticket[2] = 0x00;
     ticket[3] = 0x01;
     const char* const issuer = "Root-CA00000001-XS00000003";
     std::memcpy(ticket.data() + kIssuer, issuer, std::strlen(issuer));

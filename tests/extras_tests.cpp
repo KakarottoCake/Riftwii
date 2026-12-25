@@ -78,15 +78,13 @@ void TestReleaseAssetObjects() {
         "\"browser_download_url\":\"" + url + "other.zip\"}]}", "riftwii.dol", asset));
 
     // Optional metadata after the URL must still be retained.
-    const std::string after_url = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
-        url + "riftwii.dol\",\"size\":42,\"digest\":\"sha256:" + digest + "\"}]}]";
+    const std::string after_url = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
+        url + "riftwii.dol\",\"size\":42,\"digest\":\"sha256:" + digest + "\"}]}";
     EXPECT_TRUE(release_asset_from_json(after_url, "riftwii.dol", asset));
     EXPECT_EQ(asset.sha256, digest);
     EXPECT_TRUE(asset.size == 42);
     EXPECT_FALSE(release_asset_from_json(after_url.substr(0, after_url.size() - 3), "riftwii.dol", asset));
-    EXPECT_FALSE(release_asset_from_json("[{\"assets\":[{\"name\":\"riftwii.dol\"}]}," +
-        reordered + "]", "riftwii.dol", asset));
-    EXPECT_TRUE(release_asset_from_json("[{\"assets\":[]}," + reordered + "]", "riftwii.dol", asset));
+    EXPECT_FALSE(release_asset_from_json("[{\"assets\":[]}," + reordered + "]", "riftwii.dol", asset));
 
     // Skipped JSON values need no allocations and have a fixed depth limit.
     const std::string valid = "{\"ignored\":[true,false,null,-1.5e+2,{\"body\":\"\\u1234\"}],\"assets\":["
@@ -135,9 +133,7 @@ void TestReleaseMetadataPolicy() {
     // A string value that looks like a key never counts.
     EXPECT_TRUE(release_tag_from_json("{\"body\":\"tag_name\",\"tag_name\":\"v2\"}", tag));
     EXPECT_EQ(tag, "v2");
-    // An array answer reads the first release only, which must be an object.
-    EXPECT_TRUE(release_tag_from_json("[{\"tag_name\":\"v1\"},{\"tag_name\":\"v2\"}]", tag));
-    EXPECT_EQ(tag, "v1");
+    refused_tag("[{\"tag_name\":\"v1\"},{\"tag_name\":\"v2\"}]");
     refused_tag("[42,{\"tag_name\":\"v1\"}]");
     refused_tag("[\"v1\"]");
     // The whole document must parse with nothing after it.
@@ -231,15 +227,6 @@ void TestReleaseMetadataPolicy() {
     refused_asset(asset_doc("", "\"size\":\"42\""));
     refused_asset(asset_doc("", "\"size\":true"));
     refused_asset(asset_doc("", "\"size\":18446744073709551616"));
-    // A refused first match is never replaced by an older release.
-    {
-        const std::string bad_digest = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"digest\":\"sha256:" + std::string(63, 'a') + "\"}]}";
-        const std::string good_digest = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"digest\":\"sha256:" + hex + "\"}]}";
-        refused_asset("[" + bad_digest + "," + good_digest + "]");
-        const std::string size_zero = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"size\":0}]}";
-        const std::string size_ok = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\"}]}";
-        refused_asset("[" + size_zero + "," + size_ok + "]");
-    }
     // A realistic /releases/latest object: extra members are skipped.
     {
         const std::string real_url = "https://github.com/KakarottoCake/Riftwii/releases/download/v2610-691/riftwii.dol";
@@ -380,20 +367,20 @@ void TestHttp() {
 
     // The update check.
     std::string tag;
-    EXPECT_TRUE(release_tag_from_json("[{\"url\":\"x\",\"tag_name\" : \"v2.0.1-beta\",\"tag_name\":\"old\"}]", tag));
+    EXPECT_TRUE(release_tag_from_json("{\"url\":\"x\",\"tag_name\" : \"v2.0.1-beta\",\"tag_name\":\"old\"}", tag));
     EXPECT_EQ(tag, "v2.0.1-beta");
     EXPECT_FALSE(release_tag_from_json("[]", tag));
     {
         // The shape of GitHub's answer: the release's own "name", then the
         // assets, each with an "uploader" object inside.
         const std::string json =
-            "[{\"tag_name\":\"v2.0.3-beta\",\"name\":\"RiftWii 2.0.3 Beta\",\"assets\":["
+            "{\"tag_name\":\"v2.0.3-beta\",\"name\":\"RiftWii 2.0.3 Beta\",\"assets\":["
             "{\"id\":1,\"name\":\"riftwii-v2.0.3-beta.zip\",\"uploader\":{\"login\":\"x\"},\"size\":900,"
             "\"digest\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\","
             "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii-v2.0.3-beta.zip\"},"
             "{\"id\":2,\"name\" : \"riftwii.dol\",\"uploader\":{\"login\":\"x\",\"id\":5},\"size\": 4526176,"
             "\"digest\":\"sha256:ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789\",\"download_count\":3,"
-            "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol\"}]}]";
+            "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol\"}]}";
         ReleaseAsset dol;
         EXPECT_TRUE(release_asset_from_json(json, "riftwii.dol", dol));
         EXPECT_EQ(dol.url, "https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol");
@@ -402,8 +389,8 @@ void TestHttp() {
         ReleaseAsset none;
         EXPECT_FALSE(release_asset_from_json(json, "boot.dol", none));
         // An older answer without digests: the URL alone.
-        const std::string old = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"size\":7,\"digest\":null,"
-                                "\"browser_download_url\":\"https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol\"}]}]";
+        const std::string old = "{\"assets\":[{\"name\":\"riftwii.dol\",\"size\":7,\"digest\":null,"
+                                "\"browser_download_url\":\"https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol\"}]}";
         EXPECT_TRUE(release_asset_from_json(old, "riftwii.dol", dol));
         EXPECT_EQ(dol.url, "https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol");
         EXPECT_TRUE(dol.sha256.empty());
@@ -420,27 +407,12 @@ void TestHttp() {
                                 "https://github.com/KakarottoCake/Riftwii/releases/download//riftwii.dol",
                                 "https://github.com/KakarottoCake/Riftwii/releases/download/v1/x/riftwii.dol",
                                 "https://github.com.evil.example/KakarottoCake/Riftwii/releases/download/v1/a"}) {
-            const std::string forged = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
-                                       std::string(url) + "\"}]}]";
+            const std::string forged = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
+                                       std::string(url) + "\"}]}";
             EXPECT_FALSE(release_asset_from_json(forged, "riftwii.dol", dol));
         }
         EXPECT_TRUE(riftwii_release_asset_url("https://github.com/kakarottocake/RIFTWII/releases/download/v2/a.zip"));
     }
-    EXPECT_EQ(compare_versions("v1.0.9-beta", "2.0.0-beta"), -1);
-    EXPECT_EQ(compare_versions("2.0.0", "2.0.0-beta"), 1);
-    EXPECT_EQ(compare_versions("v2.0.0-beta", "2.0.0-beta"), 0);
-    EXPECT_EQ(compare_versions("2.0.0-rc1", "2.0.0-beta"), 1);
-    EXPECT_EQ(compare_versions("2.0", "2.0.0"), 0);
-    EXPECT_EQ(compare_versions("2.0.10", "2.0.9"), 1);
-    EXPECT_EQ(compare_versions("1.0.5 Beta", "1.0.5-beta"), 0);
-    EXPECT_EQ(compare_versions("2.1.0", "2.1.0-rc1"), 1);
-    // Numbers in the suffix count as numbers.
-    EXPECT_EQ(compare_versions("v2.7.0-rc10", "2.7.0-rc9"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc9.1", "2.7.0-rc9"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc10", "2.7.0-rc9.1"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc9", "2.7.0-rc9.1"), -1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc09", "2.7.0-rc9"), 0);
-    EXPECT_EQ(compare_versions("2.7.0", "2.7.0-rc9.1"), 1);
     // Year and month, then the commits since that release.
     EXPECT_EQ(compare_versions("2610-123", "2610"), 1);
     EXPECT_EQ(compare_versions("v2610", "2610-1"), -1);
@@ -451,8 +423,9 @@ void TestHttp() {
     EXPECT_EQ(compare_versions("v2610-5", "2.7.0"), 1);
 
     const std::string plain = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello";
-    EXPECT_FALSE(http_response_complete(bytes(plain.substr(0, plain.size() - 1))));
-    EXPECT_TRUE(http_response_complete(bytes(plain)));
+    HttpReadState plain_state;
+    EXPECT_FALSE(http_response_complete(bytes(plain.substr(0, plain.size() - 1)), plain_state));
+    EXPECT_TRUE(http_response_complete(bytes(plain), plain_state));
     HttpResponse r;
     EXPECT_TRUE(parse_http_response(bytes(plain), r, error));
     EXPECT_EQ(r.status, 200);
@@ -476,8 +449,9 @@ void TestHttp() {
 
     const std::string chunked =
         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\n\r\n";
-    EXPECT_FALSE(http_response_complete(bytes(chunked.substr(0, 40))));
-    EXPECT_TRUE(http_response_complete(bytes(chunked)));
+    HttpReadState chunk_state;
+    EXPECT_FALSE(http_response_complete(bytes(chunked.substr(0, 40)), chunk_state));
+    EXPECT_TRUE(http_response_complete(bytes(chunked), chunk_state));
     EXPECT_TRUE(parse_http_response(bytes(chunked), r, error));
     EXPECT_EQ(std::string(r.body.begin(), r.body.end()), "Wikipedia in \r\n\r\nchunks.");
     EXPECT_FALSE(parse_http_response(bytes(chunked.substr(0, 60)), r, error));
@@ -588,10 +562,12 @@ void TestHttp() {
     }
     // A length that is not a number, or a chunk size that is not hex, is an
     // error rather than an empty body.
-    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz")));
+    HttpReadState bad_length_state;
+    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz"), bad_length_state));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz"), r, error));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nxyz"), r, error));
-    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n")));
+    HttpReadState bad_chunk_state;
+    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n"), bad_chunk_state));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n"), r, error));
 
     // Addresses: no user info, a numeric port, the query kept as the path,
@@ -1005,7 +981,6 @@ void TestCheatRevisions() {
     // apart by number, and the headings are not cheats.
     EXPECT_TRUE(parse_cheat_text(text, file, error));
     EXPECT_EQ(file.cheats.size(), 5u);
-    EXPECT_EQ(file.revisions.size(), 2u);
     EXPECT_EQ(file.other_revision_cheats, 0u);
     if (file.cheats.size() == 5) EXPECT_EQ(file.cheats[3].name, "Endless timer [tester] (2)");
 
@@ -1040,14 +1015,12 @@ void TestCheatRevisions() {
     // ...and with nothing shared, no cheats for it at all.
     const std::string no_shared = text.substr(text.find("Version 1.0"));
     EXPECT_FALSE(parse_cheat_text(no_shared, file, error, 2));
-    EXPECT_EQ(file.revisions.size(), 2u);
     EXPECT_TRUE(parse_cheat_text(no_shared, file, error, 1));
     EXPECT_EQ(file.cheats.size(), 2u);
 
     // A file without headings is read whole, whatever the revision.
     EXPECT_TRUE(parse_cheat_text("GMSE01\nA Platformer\n\nJump\n04000000 00000001\n", file, error, 1));
     EXPECT_EQ(file.cheats.size(), 1u);
-    EXPECT_TRUE(file.revisions.empty());
 
     // The forms a heading is written in.
     EXPECT_EQ(cheat_revision_heading("Version 1.0"), 0);
@@ -1078,7 +1051,6 @@ void TestCheatRevisions() {
     // A cheat named like a heading, with its codes under it, is a cheat.
     EXPECT_TRUE(parse_cheat_text("Rev 1\n04000000 00000001\n", file, error, 0));
     EXPECT_EQ(file.cheats.size(), 1u);
-    EXPECT_TRUE(file.revisions.empty());
 
     // Values are filled in in the disc's own section.
     std::string valued =
@@ -1569,7 +1541,7 @@ void TestWholeSettingsFile() {
     clock = "24";
     menu_font = "wii";
     return_to = "menu";
-    screenshots = "demo";
+    screenshots = "on";
     disc_light = true;
     online = false;
     emulator_covers = false;
@@ -1644,7 +1616,7 @@ void TestWholeSettingsFile() {
         "clock = 24\n"
         "menu_font = wii\n"
         "return_to = menu\n"
-        "screenshots = demo\n"
+        "screenshots = on\n"
         "online = off\n"
         "emulator_covers = off\n"
         "steamgrid_covers = on\n"
@@ -3829,10 +3801,6 @@ void TestLang() {
 
     EXPECT_EQ(riftwii::fill_placeholders("{2} of {1}", {"a", "b"}), "b of a");
     EXPECT_EQ(riftwii::fill_placeholders("{3} {} {x", {"a"}), "{3} {} {x");
-
-    const std::vector<char32_t> cps = riftwii::decode_utf8("A\xC3\xB1\xE6\x97\xA5\xF0\x9F\x98\x80\xE9z\xC0\xAF");
-    const std::vector<char32_t> want = {U'A', 0xF1, 0x65E5, 0x1F600, 0xE9, U'z', 0xC0, 0xAF};
-    EXPECT_TRUE(cps == want);
 }
 
 void TestPlayTime() {
@@ -4002,13 +3970,6 @@ void TestHomeStart() {
     reloaded.parse(s.serialize());
     EXPECT_EQ(reloaded.home_start, "first");
     EXPECT_EQ(settings_after_reset(reloaded).home_start, "last");
-
-    // The action.
-    EXPECT_TRUE(home_start_action("last", false, true) == HomeStartAction::LastGame);
-    EXPECT_TRUE(home_start_action("last", false, false) == HomeStartAction::FirstTile);
-    EXPECT_TRUE(home_start_action("first", false, true) == HomeStartAction::FirstTile);
-    EXPECT_TRUE(home_start_action("last", true, true) == HomeStartAction::KeepTile);
-    EXPECT_TRUE(home_start_action("first", true, false) == HomeStartAction::KeepTile);
 
     // Last game, the SD card's part lacks it and the USB drive's part (however
     // late) has it: Home stays on tile 0 until then, and goes there.

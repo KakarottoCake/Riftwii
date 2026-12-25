@@ -126,7 +126,11 @@ bool TestInflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, 
 
 bool RoundTrip(const Bytes& rgb, std::uint32_t w, std::uint32_t h, std::size_t* png_size = nullptr) {
     Bytes png;
-    if (!riftwii::encode_png_rgb(rgb.data(), w, h, png)) return false;
+    riftwii::PngWriter writer(w, h, AppendBytes, &png);
+    for (std::uint32_t row = 0; row < h; ++row) {
+        if (!writer.add_row(rgb.data() + static_cast<std::size_t>(row) * w * 3)) return false;
+    }
+    if (!writer.finish()) return false;
     if (png_size) *png_size = png.size();
     Bytes rgba;
     std::uint32_t dw = 0, dh = 0;
@@ -203,7 +207,8 @@ void test_png_alpha() {
 void test_png_refusals() {
     Bytes out;
     std::uint8_t px[3] = {};
-    EXPECT_TRUE(!riftwii::encode_png_rgb(px, 0, 1, out));
+    riftwii::PngWriter empty(0, 1, AppendBytes, &out);
+    EXPECT_TRUE(!empty.add_row(px));
     // Too few rows: finish refuses.
     riftwii::PngWriter w(1, 2, [](void*, const std::uint8_t*, std::size_t) { return true; }, nullptr);
     EXPECT_TRUE(w.add_row(px));
@@ -560,7 +565,6 @@ void test_shot_file() {
     EXPECT_EQ(info.flags, riftwii::kShotFlagDoubleLines);
     EXPECT_TRUE(info.game_id == "SB4E01");
     EXPECT_EQ(info.index, 2u);
-    EXPECT_EQ(std::size_t(RTSHOT_FRAME_BYTES), riftwii::kShotHeaderBytes + 720 * 2 * 576);
     // A shot taken with the console set to 16:9 (the blob's RT_SHOT_FLAG_WIDE).
     EXPECT_EQ(std::uint32_t(RTSHOT_WIDE), riftwii::kShotFlagWide);
     f.flags |= RTSHOT_WIDE;

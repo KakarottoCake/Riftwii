@@ -206,9 +206,10 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
     return false;
 }
 
-// Test settings in the bba switch file, so two Dolphins on one PC can play
-// each other: Windows lets only one socket have a port, and Dolphin gives
-// every copy the same console ID (so the same adapter address, and each
+// Settings from netplay.txt or the bba test file. The latter lets two
+// Dolphins on one PC play each other: Windows lets only one socket have
+// a port, and Dolphin gives every copy the same console ID (so the same
+// adapter address, and each
 // would drop the other's frames as its own). One per line:
 //   port 53781               listen on this port
 //   peer 127.0.0.1:53780     send every frame there
@@ -306,15 +307,15 @@ void show_seats(unsigned first, unsigned count) {
     ProgressNote(message.c_str(), english.c_str());
 }
 
-// A request names the first missing byte. Send a small burst so a full
-// card doesn't need one round trip per chunk. After loss or reordering
-// the guest retries from the first gap, without buffering later chunks.
 // A real Wii's network stack takes 8-byte addresses (length, family, port,
 // IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
 // libogc passes the size given here straight through (only net_bind fixes
 // it), and Dolphin doesn't check, so this only failed on real consoles.
 constexpr socklen_t kIosAddressSize = 8;
 
+// A request names the first missing byte. Send a small burst so a full
+// card doesn't need one round trip per chunk. After loss or reordering
+// the guest retries from the first gap, without buffering later chunks.
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     if (!active_launch || !active_packs) return 0;
     const auto& launch = *active_launch;
@@ -890,8 +891,6 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
     request.bba_socket = sock;
     request.bba_net_fd = net_fd;
     request.bba_ip = host_ip;
-    request.bba_broadcast_ip = broadcast_ip;
-    request.bba_peer_port = 0;
     if (request.netplay_role == GC_NET_HOST && cfg_rc >= 0) {
         for (unsigned index = 0; index < test_settings.links; ++index) {
             const auto remote = test_settings.peers[index].ip;
@@ -900,17 +899,13 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
             break;
         }
     }
-    if (test_settings.port != GC_BBA_NET_PORT || test_settings.peer_port != 0) {
-        // Every frame goes to the named peer, which replies from its own port.
-        if (test_settings.peer_port != 0) {
-            request.bba_broadcast_ip = test_settings.peer_ip;
-            request.bba_peer_port = test_settings.peer_port;
-        }
-        logf("GameCube: netplay listens on UDP port %u and sends to %u.%u.x.x:%u.\n",
-             test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
-             static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
-             request.bba_peer_port != 0 ? request.bba_peer_port : static_cast<unsigned>(GC_BBA_NET_PORT));
-    }
+    // Every frame goes to the named peer, which replies from its own port.
+    request.bba_broadcast_ip = test_settings.peer_ip;
+    request.bba_peer_port = test_settings.peer_port;
+    logf("GameCube: netplay listens on UDP port %u and sends to %u.%u.x.x:%u.\n",
+         test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
+         static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
+         request.bba_peer_port);
 }
 
 // Binds `sock` to UDP `port`. A joiner asks for none (0): it gets an
@@ -1442,11 +1437,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     // socket; otherwise the LAN play choice decides.
     request.bba_socket = -1;
     request.bba_net_fd = -1;
-    request.bba_active = 0;
-    request.bba_peer_port = 0;
-    request.bba_mode = RWP_GC_LAN_OFF;
-    request.bba_host_ip = 0;
-    request.bba_local_port = 0;
     bool bba_net_started = false;
     PortMap mapping;
     bool bba_ok = true;

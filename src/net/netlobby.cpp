@@ -56,7 +56,7 @@ bool valid(const Packet& packet, unsigned bytes) {
     if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Seats ||
         packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
         packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.fresh > (packet.cube ? 0 : 1) ||
-        packet.free > 4 ||
+        packet.reserved > 4 ||
         (packet.slack != 2 && packet.slack != 4 && packet.slack != 8) || !printable(packet.game) ||
         std::strlen(packet.game) != 6 || !printable(packet.title) || !printable(packet.build)) return false;
     if (packet.type == Type::Hello && packet.count != 1) return false;
@@ -99,16 +99,6 @@ Reason Room::join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now)
         return Reason::Game;
     if (hello.mods.get() != roster.mods.get()) return Reason::Mods;
     const Member& guest = hello.members[0];
-    const int previous = find(ip, port);
-    if (previous >= 0) {
-        if (guest.token.get() == roster.members[previous].token.get()) {
-            seen[previous] = now;
-            return Reason::Ok;
-        }
-        // The same console came back (it left and joined again before
-        // its old entry timed out): the new one takes its place.
-        remove(previous);
-    }
     if (!guest.seats && !roster.watchers) return Reason::WatchersOff;
     const unsigned observers = watching(roster);
     // The same limits playable() starts with: GameCube links four consoles

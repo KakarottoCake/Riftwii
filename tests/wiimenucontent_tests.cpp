@@ -182,8 +182,6 @@ void TestReadFailuresAndBounds() {
     EXPECT(!ReadContent(reader, reader.Metadata().contents[1], bytes, size, why));
     EXPECT(close_calls == 1);
     EXPECT(size == 64);
-    EXPECT(!AllocateMenuContentBuffer(kMaxMenuContentSize + 1, why));
-    EXPECT(!AllocateMenuContentBuffer(0, why));
 
     Reset();
     WiiMenuContentReader unavailable("Menu font");
@@ -274,9 +272,8 @@ void TestNandWhenEsRefuses() {
 
 bool riftwii::wii::ReadMenuContentFromNand(const TmdContent& content, const MenuContentAllocator& allocate,
                                          std::size_t& size, const char*, std::string& why,
-                                         NandPermissionSession* permissions) {
-    EXPECT(permissions != nullptr);
-    permissions->Open();
+                                         NandPermissionSession& permissions) {
+    permissions.Open();
     ++nand_calls;
     EXPECT(content.index == 23);
     if (!nand_works) {

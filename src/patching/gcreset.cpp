@@ -241,7 +241,6 @@ bool gc_pack_exec_args(std::vector<std::uint8_t>& bi2, const std::vector<std::st
         put32(8, 0);
         return true;
     }
-    std::vector<std::uint8_t> packed(kBi2Bytes - kUpperHalf, 0);
     // The strings from the top down, the last first, as the SDK does.
     std::size_t at = kBi2Bytes;
     std::vector<std::uint32_t> offsets(args.size());

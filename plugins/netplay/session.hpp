@@ -116,11 +116,9 @@ struct Session {
     // the first announcement heard while looking for rooms.
     bool announce_failed = false, heard_room = false;
     char external[32]{};
-    // Internet play when the router didn't open the port itself
-    // (session.cpp): `forwarded` once the host says the port is forwarded
-    // by hand, then the public address comes from an address lookup when
-    // the router gave none; `rechecked` after "Check again".
-    bool forwarded = false, rechecked = false, looked_up = false;
+    // After manual forwarding, look up the public address if the router gave none.
+    // `rechecked` records whether the host chose "Check again".
+    bool rechecked = false, looked_up = false;
     uint32_t last_send = 0, last_host = 0, started = 0, attempt = 0;
     uint32_t not_starting = 0;  // when a pump last began anywhere but in the wait for the start
     // A guest's request for another number of controllers: how many (0: no
@@ -164,7 +162,5 @@ struct Session {
     void recheck();
     void forward();
 };
-
-int run(rwp_netplay_request& request);
 
 }  // namespace riftwii::lobby

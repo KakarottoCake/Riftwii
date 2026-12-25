@@ -29,9 +29,4 @@ std::vector<std::string> loader_cover_paths(const std::string& id) {
     return paths;
 }
 
-std::vector<std::string> loader_cheat_paths(const std::string& id) {
-    if (!loader_file_id(id)) return {};
-    return {"/codes/" + id + ".txt", "/txtcodes/" + id + ".txt"};
-}
-
 }  // namespace riftwii

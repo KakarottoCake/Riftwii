@@ -82,7 +82,7 @@ std::string digest_name(const Sha1Digest& digest) {
 }
 
 std::uint64_t modified_time(const std::string& path) {
-    if (is_usb_path(path)) return 0;  // the raw USB view exposes size, not timestamps
+    if (is_usb_path(path)) return 0;
     struct stat info;
     return stat(path.c_str(), &info) == 0 ? static_cast<std::uint64_t>(info.st_mtime) : 0;
 }
@@ -241,12 +241,11 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
     const std::string folder = wad_nand_folder(nand);
     if (folder.empty()) {
         // Left out rather than listed for a folder the settings may not name.
-        if (!files.empty())
-            logf("WiiWare folder: %u WADs were left out because %s couldn't be read (%s).\n",
-                 static_cast<unsigned>(files.size()), nand.from.c_str(), nand.error.c_str());
+        logf("WiiWare folder: %u WADs were left out because %s couldn't be read (%s).\n",
+             static_cast<unsigned>(files.size()), nand.from.c_str(), nand.error.c_str());
         return static_cast<unsigned>(files.size());
     }
-    if (nand.usable && folder != nand.folder && !files.empty())
+    if (nand.usable && folder != nand.folder)
         logf("WiiWare folder: the emulated NAND for channels is %s, not on the SD card, so WADs are prepared in %s.\n",
              nand.folder.c_str(), folder.c_str());
     mkdir("sd:/riftwii", 0777);
@@ -358,7 +357,7 @@ bool prepare_wad_channel(NandChannel& channel, const std::function<void(double)>
     std::string code;
     if (progress) progress(0);
     logf("WiiWare folder: getting %s ready from %s in %s.\n", channel.game_id.c_str(), channel.wad_path.c_str(), channel.emu_nand.c_str());
-    const bool installed = install_wad(channel.wad_path, channel.emu_nand, nullptr, progress, code, error,
+    const bool installed = install_wad(channel.wad_path, channel.emu_nand, progress, code, error,
                                        channel.title_id, managed || new_title ? &stamp : nullptr);
     if (!installed) return false;
     channel.wad_stamp = stamp;

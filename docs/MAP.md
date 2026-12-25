@@ -106,7 +106,7 @@ headers, generated data and assets with the code that uses them.
 | `Makefile.wii` | The Wii app (`riftwii.dol`); builds the runtime blobs and BearSSL first and embeds them |
 | `Makefile.runtime` | The in-game blobs (resident runtime, RVZ runtime, adapter, screenshot, crash and virtual SD card), each checked position independent |
 | `Makefile.plugin` | The plugins (`plugins/<name>/`), run by `Makefile.wii` with the DOL's version and build stamp; each linked at two bases and checked relocatable |
-| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `selftest/` (stage (a)'s test plugin, loaded only by the test switch), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
+| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
@@ -325,7 +325,6 @@ reader helpers stay beside their source.
 | Name | What |
 | --- | --- |
 | `patch` | Riivolution XML: parsing, and a plan for one disc (choices, params, placeholders) |
-| `patchstream` | `read_package` from a `std::istream`, for the host tests only (left out of the Wii build so no stream code is linked) |
 | `apply`, `overlay`, `source` | Composing replaced files from byte sources |
 | `expand` | Folder patches into file patches against the disc's file table |
 | `redirect` | The table of where each replaced file's bytes come from |
@@ -417,7 +416,7 @@ reader helpers stay beside their source.
 | `appcatalog` | The app store's categories, install state, search and install plan, and a zip read piece by piece from the card |
 | `httpchunk` | A chunked HTTP body decoded as it arrives (streamed downloads) |
 | `riifs`, `riifs_sync` | The RiiFS client and its mirror |
-| `netshare`, `netshare_client`, `netshare_socket` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
+| `netshare`, `netshare_client` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
 | `gclan` | GameCube LAN play internet target validation and `host[:port]` parsing (`tests/gclan_tests.cpp`) |
@@ -597,7 +596,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
 | `make_release_zip.py`, `make_update_pack.py`, `release_notes.py` | A release: the zip, the in-app update's pack, the notes and the Discord message (run by `.github/workflows/release.yml`) |
 | `size_report.py` | CI's size table: the DOL's sections, its program end and the stash's end, the room the DOL has left to grow, the runtime blobs, the plugins' share of their arena |
-| `menusound_list.cpp` | Lists a NAND content copy's U8 files and BRSAR names/types, optionally validates a named sound in memory; never extracts audio |
+| `menusound_list.cpp` | Lists a NAND content copy's U8 files and BRSAR names/types; never extracts audio |
 | `ipcscan.cpp`, `rvzstub.cpp` | Host tools: the IPC search on a game's DOL; an RVZ's stub disc for Dolphin |
 | `theme_kit.cpp`, `make_theme_kit.py` | The theme kit zip: template pictures, a starter theme.ini, the guide |
 | `app_list.py`, `app_list_check.cpp` | The app store's list: pins each app's release, checks its download and writes apps.json; reads it back as the Wii does |

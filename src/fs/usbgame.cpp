@@ -300,7 +300,7 @@ bool build_reader_map(const UsbImage& image, std::vector<D2xFragment>& map, std:
 }  // namespace
 
 bool D2xFragmentList::encode(std::vector<std::uint8_t>& out, std::string& error) const {
-    if (num != entries.size() || maxnum != kD2xFragmentLimit || entries.size() > kD2xFragmentLimit) {
+    if (entries.size() > kD2xFragmentLimit) {
         error = "invalid d2x fragment-list header"; return false;
     }
     std::vector<D2xFragment> checked;
@@ -313,7 +313,10 @@ bool D2xFragmentList::encode(std::vector<std::uint8_t>& out, std::string& error)
     }
     const std::size_t bytes = 12 + entries.size() * 12;
     out.assign(bytes, 0);
-    std::memcpy(out.data(), &size, 4); std::memcpy(out.data() + 4, &num, 4); std::memcpy(out.data() + 8, &maxnum, 4);
+    const auto count = static_cast<std::uint32_t>(entries.size());
+    std::memcpy(out.data(), &size, 4);
+    std::memcpy(out.data() + 4, &count, 4);
+    std::memcpy(out.data() + 8, &kD2xFragmentLimit, 4);
     if (!entries.empty()) std::memcpy(out.data() + 12, entries.data(), entries.size() * sizeof(D2xFragment));
     return true;
 }
@@ -614,20 +617,6 @@ std::vector<int> gc_catalog_hidden_by(const std::vector<GcCatalogImage>& images,
     return hidden_by;
 }
 
-std::vector<int> gc_second_disc_of(const std::vector<GcFolderImage>& images) {
-    std::vector<int> first_disc(images.size(), -1);
-    for (std::size_t i = 0; i < images.size(); ++i) {
-        if (images[i].disc_number != 1) continue;
-        for (std::size_t j = 0; j < images.size(); ++j) {
-            if (images[j].disc_number == 0 && images[j].id == images[i].id) {
-                first_disc[i] = static_cast<int>(j);
-                break;
-            }
-        }
-    }
-    return first_disc;
-}
-
 int gc_disc_change_partner(const std::vector<GcFolderImage>& images, std::size_t started,
                            std::vector<std::size_t>* other_id) {
     if (started >= images.size() || images[started].disc_number != 0) return -1;
@@ -764,8 +753,7 @@ bool second_game_partition(std::array<std::uint8_t, 512>& sector, std::uint64_t 
 
 bool replace_d2x_sector(D2xFragmentList& list, std::uint32_t logical, std::uint32_t physical,
                         std::string& error) {
-    if (logical >= list.size || list.num != list.entries.size() ||
-        list.entries.size() > kD2xFragmentLimit) {
+    if (logical >= list.size) {
         error = "the replacement sector is outside a valid d2x list";
         return false;
     }
@@ -788,10 +776,6 @@ bool replace_d2x_sector(D2xFragmentList& list, std::uint32_t logical, std::uint3
         if (before) raw.push_back({entry.offset, entry.sector, before});
         if (std::uint64_t(logical) + 1 < end) {
             const std::uint64_t after_sector = std::uint64_t(entry.sector) + before + 1;
-            if (after_sector > 0xffffffffu) {
-                error = "the replacement splits an invalid physical fragment";
-                return false;
-            }
             raw.push_back({logical + 1, static_cast<std::uint32_t>(after_sector),
                            static_cast<std::uint32_t>(end - logical - 1)});
         }
@@ -800,15 +784,16 @@ bool replace_d2x_sector(D2xFragmentList& list, std::uint32_t logical, std::uint3
     std::vector<D2xFragment> checked;
     if (!validate_fragments(raw, list.size, checked, error)) return false;
     list.entries = std::move(checked);
-    list.num = static_cast<std::uint32_t>(list.entries.size());
     return true;
 }
 
 bool build_usb_fragments(const UsbImage& image, D2xFragmentList& out, std::string& error) {
     std::vector<D2xFragment> raw, checked; std::uint64_t sectors = 0;
     if (!build_map(image, raw, sectors, error) || !validate_fragments(raw, sectors, checked, error)) return false;
-    out.size = static_cast<std::uint32_t>(sectors); out.num = static_cast<std::uint32_t>(checked.size());
-    out.maxnum = kD2xFragmentLimit; out.entries = std::move(checked); error.clear(); return true;
+    out.size = static_cast<std::uint32_t>(sectors);
+    out.entries = std::move(checked);
+    error.clear();
+    return true;
 }
 
 bool build_raw_disc_fragments(std::uint64_t disc_end, std::uint32_t sector_bytes, D2xFragmentList& out,
@@ -826,8 +811,6 @@ bool build_raw_disc_fragments(std::uint64_t disc_end, std::uint32_t sector_bytes
     std::vector<D2xFragment> raw{D2xFragment{0, 0, static_cast<std::uint32_t>(count)}}, checked;
     if (!validate_fragments(raw, size, checked, error)) return false;
     out.size = static_cast<std::uint32_t>(size);
-    out.num = static_cast<std::uint32_t>(checked.size());
-    out.maxnum = kD2xFragmentLimit;
     out.entries = std::move(checked);
     error.clear();
     return true;
@@ -877,8 +860,10 @@ bool build_sparse_fragments(const UsbImage& file, const std::vector<DiscRange>& 
         }
     }
     if (!validate_fragments(raw, sectors, checked, error)) return false;
-    out.size = static_cast<std::uint32_t>(sectors); out.num = static_cast<std::uint32_t>(checked.size());
-    out.maxnum = kD2xFragmentLimit; out.entries = std::move(checked); error.clear(); return true;
+    out.size = static_cast<std::uint32_t>(sectors);
+    out.entries = std::move(checked);
+    error.clear();
+    return true;
 }
 
 bool UsbDiscSource::open(const UsbImage& image, std::unique_ptr<UsbDiscSource>& out, std::string& error) {

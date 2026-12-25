@@ -632,8 +632,8 @@ static uint32_t read_answer(struct rtpro_state* st, struct rtpro_link* l, uint8_
         if (addr16 < 0x00F0u) return 0;
         full = 0xA40000u | addr16 | RTPRO_REGISTERS;
     }
-    /* The extension ID: the Pro's (..01 20) becomes a Classic Controller
-     * Pro's, and says the link is a Pro Controller. */
+    /* The extension ID: the Pro's (..01 20) becomes the original Classic
+     * Controller's, and says the link is a Pro Controller. */
     if (!error && (full & RTPRO_REGISTERS)) {
         /* The game reads the extension's registers through its encryption
          * once it is on, and the Pro sends them plain unless it was seen
@@ -865,7 +865,6 @@ uint32_t rtpro_acl_in(struct rtpro_state* st, uint8_t* acl, uint32_t size, uint3
         if (8u + rebuilt > room) return size;
         for (i = 0; i < rebuilt; ++i) p[i] = report[i];
         set_lengths(acl, rebuilt);
-        l->translated++;
         st->translated++;
         *what |= RTPRO_CHANGED;
         return 8u + rebuilt;

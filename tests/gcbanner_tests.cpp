@@ -115,7 +115,6 @@ static void test_parse_bnr2() {
     EXPECT_EQ(pixel(95, 31, 0), 0);
     // The line break is a space; doubled spaces go.
     EXPECT_EQ(banner.texts[0].long_name, std::string("Super Mario Sunshine"));
-    EXPECT_EQ(banner.texts[0].long_maker, std::string("Nintendo"));
     EXPECT_EQ(gc_banner_name(banner, kBnrEnglish), std::string("Super Mario Sunshine"));
     EXPECT_EQ(gc_banner_name(banner, kBnrGerman), std::string("Super Mario Sunshine DE"));
     EXPECT_EQ(gc_banner_name(banner, kBnrFrench), std::string("Court"));             // the short name

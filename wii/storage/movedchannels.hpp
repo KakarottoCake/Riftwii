@@ -37,7 +37,6 @@ public:
     // moved copy of `title_id`, or no key for it is at hand.
     bool open(const std::string& path, std::uint64_t title_id, std::string& error);
     const TmdContents& tmd() const { return tmd_; }
-    const std::string& path() const { return path_; }
     // Whether the content with this ID is in the file (shared ones never are).
     bool has(std::uint32_t content_id) const;
     // Its first `bytes` (all of it when `bytes` is its size or more),

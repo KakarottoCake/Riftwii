@@ -29,8 +29,6 @@ struct D2xFragment {
 
 struct D2xFragmentList {
     std::uint32_t size = 0;       // logical disc sectors, including holes
-    std::uint32_t num = 0;
-    std::uint32_t maxnum = kD2xFragmentLimit;
     std::vector<D2xFragment> entries;
 
     // Native-endian bytes suitable for the cIOS F9 command. The caller
@@ -150,7 +148,7 @@ bool collect_split_pieces(const std::string& dir, const std::string& primary_lea
                           std::vector<std::string>& out_paths, std::string& error);
 
 // Presents the unencrypted Wii disc bytes through the same WBFS mapping used
-// for fragments. Sparse WBFS blocks fail reads rather than becoming zeroes.
+// for fragments. Sparse WBFS blocks read as zeros.
 class UsbDiscSource final : public ByteSource {
 public:
     static bool open(const UsbImage& image, std::unique_ptr<UsbDiscSource>& out, std::string& error);
@@ -251,17 +249,9 @@ struct GcCatalogImage {
 std::vector<int> gc_catalog_hidden_by(const std::vector<GcCatalogImage>& images,
                                       const std::vector<std::string>& folder_roots = {});
 
-// Which images of one game folder are a two-disc game's second disc kept
-// with its first: for each image, the index of the first disc (same ID,
-// disc number 0) it belongs to, or -1 when it is listed as a game itself.
-// A second disc alone is listed, as USB Loader GX does: some games start
-// from either disc. Nintendont looks for disc2.iso beside game.iso the same
-// way when the game asks for the other disc.
-std::vector<int> gc_second_disc_of(const std::vector<GcFolderImage>& images);
-
 // The disc a two-disc game started from images[started] changes to
 // (runtime/gc/gc_disc.h): the first image of the folder with the same
-// game ID and disc number 1, by the same rule as gc_second_disc_of; -1
+// game ID and disc number 1; -1
 // when there is none, or when the game was started from a disc other than
 // its first. A second disc of another game ID is never changed to: its
 // index goes into `other_id` (when given) for the log.

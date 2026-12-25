@@ -29,9 +29,6 @@ constexpr int kBand = 72;        // the title band's height
 constexpr int kFrontBand = 82;
 constexpr int kAppBand = 118;    // an app page's band, with its facts
 constexpr int kBarTop = 404;     // where the page's bottom band (and its prompts) begins
-// The top of the host's prompt buttons (GuiPrompts::CardTop): an A with the
-// pointer below it is a prompt's, or the host has already dropped it.
-constexpr int kPromptTop = 418;
 constexpr int kGap = 14;
 constexpr int kLine = 26;     // a line of body text
 constexpr int kFactRow = 28;  // a row of an app's facts
@@ -65,10 +62,9 @@ public:
         rwp_draw& d = Add(RWP_DRAW_TEXTURE, x, y, w, h);
         d.arg = texture;
     }
-    void Rect(int x, int y, int w, int h, std::uint32_t color, bool round = false) {
+    void Rect(int x, int y, int w, int h, std::uint32_t color) {
         rwp_draw& d = Add(RWP_DRAW_RECT, x, y, w, h);
         d.color = color;
-        d.arg = round ? 1 : 0;
     }
     void Skin(std::uint32_t which, int x, int y, int w, int h, bool lit = false) {
         rwp_draw& d = Add(RWP_DRAW_SKIN, x, y, w, h);
@@ -180,7 +176,6 @@ constexpr int kHitPrevious = 1002;
 constexpr int kHitNext = 1003;
 constexpr int kHitAction = 1004;
 constexpr int kHitNewer = 1005;
-constexpr int kHitPage = 1006;
 constexpr int kHitRetry = 1007;
 constexpr int kHitFilter = 1008;
 
@@ -449,8 +444,7 @@ private:
     }
 
     int FrontColumns() const { return info_.widescreen ? 4 : 3; }
-    int GridColumns() const { return info_.widescreen ? 4 : 3; }
-    int PerPage() const { return GridColumns() * 2; }
+    int PerPage() const { return FrontColumns() * 2; }
     int PageCount() const {
         const int count = static_cast<int>(grid_.size());
         return count == 0 ? 1 : (count + PerPage() - 1) / PerPage();
@@ -469,12 +463,11 @@ private:
         Band(grid_title_, kBand, picture, page_room);
         // The page and its arrows at the band's right.
         if (pages > 1) {
-            const std::string& text = page_text;
-            const int text_w = Width(text, kNameSize);
+            const int text_w = Width(page_text, kNameSize);
             const int next_x = right_ - 44;
             const int previous_x = next_x - 12 - text_w - 12 - 44;
             frame_.Skin(RWP_SKIN_ARROW_LEFT, previous_x, 14, 44, 44, focus_ == kHitPrevious);
-            frame_.Text(next_x - 12 - text_w, 26, kNameSize, RWP_COLOR_INK, text);
+            frame_.Text(next_x - 12 - text_w, 26, kNameSize, RWP_COLOR_INK, page_text);
             frame_.Skin(RWP_SKIN_ARROW_RIGHT, next_x, 14, 44, 44, focus_ == kHitNext);
             hits_.push_back({previous_x, 14, 44, 44, kHitPrevious});
             hits_.push_back({next_x, 14, 44, 44, kHitNext});
@@ -486,7 +479,7 @@ private:
                 Message(grid_kind_ == GridKind::Search ? tr("No app matches {1}.", search_)
                                                        : tr("No apps from here are on the SD card yet."));
         }
-        const int columns = GridColumns();
+        const int columns = FrontColumns();
         const int w = (right_ - left_ - (columns - 1) * kGap) / columns;
         const int h = 124;
         std::vector<std::size_t> shown;
@@ -827,8 +820,6 @@ private:
 
     // ---- Input ----
 
-    bool Pressed(std::uint32_t key) const { return (input_.pressed & key) != 0; }
-
     int PointedAt() const {
         if (!input_.pointer) return -1;
         for (const Hit& hit : hits_) {
@@ -848,14 +839,12 @@ private:
     bool Handle() {
         const int pointed = PointedAt();
         if (pointed >= 0) Focus(pointed);
-        // A prompt pointed at and pressed comes as its button (the host's).
         std::uint32_t pressed = input_.pressed;
         // With the pointer on screen, A presses what it is on and nothing
         // else: on empty space it used to open the lit tile, which the
         // pointer had left. The lit tile takes A only while the pointer is
-        // hidden (the D-pad's way). The prompt buttons' row is the host's:
-        // an A there is the "Open" prompt's, or the host already dropped it.
-        if ((pressed & RWP_KEY_A) && input_.pointer && pointed < 0 && input_.y < kPromptTop) pressed &= ~RWP_KEY_A;
+        // hidden (the D-pad's way).
+        if ((pressed & RWP_KEY_A) && input_.pointer && pointed < 0) pressed &= ~RWP_KEY_A;
         if (pressed & RWP_KEY_HOME) return true;
         switch (page_) {
             case Page::Front: return HandleFront(pressed);
@@ -961,9 +950,9 @@ private:
             focus_ = std::min(focus_, std::max(0, std::min(PerPage(), static_cast<int>(grid_.size()) - grid_page_ * PerPage()) - 1));
             return;
         }
-        if (focus_ != kHitPrevious && focus_ != kHitNext) MoveInGrid(pressed, on_page, GridColumns(), true);
+        if (focus_ != kHitPrevious && focus_ != kHitNext) MoveInGrid(pressed, on_page, FrontColumns(), true);
         else if (pressed & (RWP_KEY_DOWN | RWP_KEY_LEFT | RWP_KEY_RIGHT)) Focus(0);
-        if ((pressed & RWP_KEY_UP) && focus_ >= 0 && focus_ < GridColumns() && PageCount() > 1 &&
+        if ((pressed & RWP_KEY_UP) && focus_ >= 0 && focus_ < FrontColumns() && PageCount() > 1 &&
             !(pressed & RWP_KEY_DOWN))
             Focus(kHitNext);
         if (pressed & RWP_KEY_A) {

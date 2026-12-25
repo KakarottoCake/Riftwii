@@ -4,10 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 #include "drawtrace.hpp"
-#include "i18n.hpp"
 #include "gui_motion.hpp"
 #include "transition.hpp"
 #include "video.h"

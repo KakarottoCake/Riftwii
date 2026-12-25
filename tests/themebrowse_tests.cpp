@@ -45,7 +45,7 @@ struct Parsed {
 Parsed parse(const std::string& text, std::size_t max = 500) {
     Parsed p;
     p.themes.resize(max);
-    p.ok = parse_theme_list(text, p.themes.data(), max, p.count, p.skipped, p.error);
+    p.ok = parse_theme_list(text.data(), text.size(), p.themes.data(), max, p.count, p.skipped, p.error);
     return p;
 }
 

@@ -243,7 +243,6 @@ void RoomCode::leave() {
 void Session::recheck() {
     if (!hosting || map_ticket != 0 || host().background_running()) return;
     rechecked = true;
-    forwarded = false;
     external[0] = 0;
     start_mapping();
 }
@@ -259,7 +258,6 @@ void Session::start_mapping() {
 // up once a room.
 void Session::forward() {
     if (!hosting) return;
-    forwarded = true;
     if (external[0] || looked_up || host().background_running()) return;
     // Spent only once the job really started, so a failed start can be
     // tried again with another press.
@@ -361,7 +359,7 @@ bool Session::open(bool create, bool watch) {
         room.roster.type = Type::Roster;
         external[0] = 0;
         map_ticket = 0;
-        forwarded = rechecked = looked_up = false;
+        rechecked = looked_up = false;
 #ifdef RT_TEST_BUILD
         // The local test pair does not need a router rule.
         if (!test_port)
@@ -813,7 +811,6 @@ void Session::pump(uint32_t now) {
     if (!starting) {
         Packet notice = identity;
         notice.type = Type::Announce;
-        notice.free = 4 - players(message);
         const int sent = host().udp_broadcast(socket, discovery_port, &notice, sizeof(notice));
         // Once per room: an announcement the network refuses means nobody
         // on the home network sees this room in their list.

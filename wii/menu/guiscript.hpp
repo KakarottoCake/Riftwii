@@ -16,8 +16,9 @@
 //   release              let go of held buttons
 //   glide <x> <y> <n>    move the pointer there over n frames (a drag, with hold)
 //   shot <path>          save the screen as a 24-bit BMP (sd:/...)
-//   finalshot <path>     save the launch screen once the menu has left
-//                        (on a dump, which press 2 on the game page starts)
+//   gcpress <A|B>        press a GameCube button on port 1 for one frame
+//   slowmo <factor>      stretch the menu transitions
+//   mem <label>          log memory use under this label
 //   failnext             the next launch fails at once (tests the way back)
 //   crash                a trap instruction (tests wii/core/crash.cpp)
 //   launchshots          save the launch screen at each progress stage
@@ -35,8 +36,6 @@ void GuiScriptApply();
 // After each rendered frame: advances waits, takes screenshots of `xfb`
 // (the YUYV frame just shown, `width` x `height`).
 void GuiScriptAfterFrame(const void* xfb, int width, int height);
-// Takes the finalshot, if the script asked for one.
-void GuiScriptFinalShot(const void* xfb, int width, int height);
 // Whether the script asked the next launch to fail (failnext).
 bool GuiScriptFailLaunch();
 // The crash screen, saved as sd:/riftwii/crashscreen.bmp when a script

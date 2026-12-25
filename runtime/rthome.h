@@ -142,9 +142,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now);
  * its HOME on the player who pressed it, and no other port's stand-in takes
  * such a channel. rthome_pads is this with none. (Not a field of struct
  * rthome: the pad context's layout is the same in every build.) */
-void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real);
-/* rthome_pads_own where a port's controller can play another channel than
- * the port's own (Default's USB pads as Classic Controllers): `map` has, in
+/* A port can play another channel (USB pads as Classic Controllers). `map` has, in
  * port p's four bits (p * 4), the channel that port's controller plays,
  * 0xF for none, or RTHOME_PORT_NO_COMBO. The combo on a port whose channel
  * is in `own` starts the stand-in on that channel. RTHOME_PORT_MAP_SAME:
@@ -178,7 +176,7 @@ void rthome_pads_map(struct rthome* h, const uint8_t* status, uint32_t now, uint
  * stand-in is up (returns 0); a finished one (done, or refused by the game)
  * doesn't hold it back, even while a GameCube controller's combo that
  * started it is still held: the Classic Controller's HOME is a press of its
- * own (CodeRabbit on #670). 1: started. */
+ * own. 1: started. */
 int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now);
 #endif
 

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "patch_files.hpp"
 #include "riftwii/expand.hpp"
+#include "patch_provider.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -45,6 +48,27 @@ public:
     }
 };
 
+static void AddEntries(riftwii::Fst& fst, std::vector<riftwii::FstNewFile> files,
+                       const std::vector<std::string>& empty_dirs = {}) {
+    std::string error;
+    std::vector<std::uint32_t> indices;
+    // Reserve a leaf for each empty folder, then give it a directory record on disc.
+    for (const auto& path : empty_dirs) files.push_back({path, 0, 0});
+    if (!fst.create_files(files, indices, error)) std::abort();
+    if (empty_dirs.empty()) return;
+    std::vector<std::uint8_t> image;
+    if (!fst.serialize(image, error)) std::abort();
+    for (const auto& path : empty_dirs) {
+        const auto index = fst.find(path);
+        if (index == riftwii::Fst::npos) std::abort();
+        auto* entry = image.data() + 12 * index;
+        entry[0] = 1;
+        riftwii::put_be32(entry + 4, fst.entries()[index].parent);
+        riftwii::put_be32(entry + 8, index + 1);
+    }
+    if (!riftwii::Fst::parse(image.data(), image.size(), true, fst, error)) std::abort();
+}
+
 // /Stage/a.arc /Stage/b.arc /Stage/sub/c.bin /sys.bin /Boot/x.bin /Boot/a.arc
 static riftwii::Fst Disc() {
     std::vector<std::uint8_t> root(12, 0);
@@ -53,18 +77,9 @@ static riftwii::Fst Disc() {
     riftwii::Fst fst;
     std::string err;
     if (!riftwii::Fst::parse(root.data(), root.size(), true, fst, err)) std::abort();
-    std::uint32_t idx = 0;
-    if (!fst.add_directory(0, "Stage", idx, err)) std::abort();
-    const std::uint32_t stage = idx;
-    if (!fst.add_file(stage, "a.arc", 0x1000, 0x40, idx, err)) std::abort();
-    if (!fst.add_file(stage, "b.arc", 0x2000, 0x40, idx, err)) std::abort();
-    if (!fst.add_directory(stage, "sub", idx, err)) std::abort();
-    if (!fst.add_file(idx, "c.bin", 0x3000, 0x40, idx, err)) std::abort();
-    if (!fst.add_file(0, "sys.bin", 0x4000, 0x40, idx, err)) std::abort();
-    if (!fst.add_directory(0, "Boot", idx, err)) std::abort();
-    const std::uint32_t boot = idx;
-    if (!fst.add_file(boot, "x.bin", 0x5000, 0x40, idx, err)) std::abort();
-    if (!fst.add_file(boot, "a.arc", 0x6000, 0x40, idx, err)) std::abort();
+    AddEntries(fst, {{"/Stage/a.arc", 0x1000, 0x40}, {"/Stage/b.arc", 0x2000, 0x40},
+                     {"/Stage/sub/c.bin", 0x3000, 0x40}, {"/sys.bin", 0x4000, 0x40},
+                     {"/Boot/x.bin", 0x5000, 0x40}, {"/Boot/a.arc", 0x6000, 0x40}});
     return fst;
 }
 
@@ -109,6 +124,7 @@ static void test_rooted() {
     ListingProvider card = Card();
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/stage", "/mod/Stage", true, false));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::string err;
@@ -217,6 +233,7 @@ static void test_by_name() {
     ListingProvider card = Card();
     riftwii::Plan plan;
     plan.folders.push_back(Folder("", "/mod/loose", true, true));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::string err;
@@ -290,14 +307,6 @@ static void test_order_and_files() {
         EXPECT_TRUE(out[2].is_filename);
     }
 
-    // A corrupt order fails; an empty order means files then folders.
-    plan.order = {riftwii::PatchStep{riftwii::PatchKind::Folder, 5}};
-    EXPECT_FALSE(riftwii::expand_plan(plan, fst, card, out, notes, err));
-    plan.order.clear();
-    EXPECT_TRUE(riftwii::expand_plan(plan, fst, card, out, notes, err));
-    EXPECT_EQ(out.size(), std::size_t(3));
-    if (out.size() == 3) EXPECT_EQ(Describe(out[2]), std::string("/Stage/sub/c.bin<-/mod/Stage/sub/C.BIN"));
-
     // A provider that cannot list.
     class NoList final : public riftwii::ContentProvider {
         riftwii::OpenStatus open_disc(const std::string&, std::unique_ptr<riftwii::ByteSource>&, std::string&) override {
@@ -333,6 +342,7 @@ static void test_invalid_names() {
     card.add("/mod/Stage", std::string("h") + '\x7f' + "del.bin", false);
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/Stage", "/mod/Stage", false, true));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::string err;
@@ -371,6 +381,7 @@ static void test_native_listing() {
     riftwii::Fst fst = Disc();
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/Stage", "/mod/Stage", true, false));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     EXPECT_TRUE(riftwii::expand_plan(plan, fst, provider, out, notes, err));
@@ -389,6 +400,7 @@ static void test_empty_plan_message() {
     // subfolders with recursive off) expands cleanly to nothing.
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/Stage", "/mod/Stage", false, false));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     card.dirs["/mod/Stage"].clear();
     card.add("/mod/Stage", "unknown.bin", false);
     card.add("/mod/Stage", "sub", true);
@@ -420,18 +432,10 @@ static riftwii::Fst PalDisc() {
     root[11] = 1;
     riftwii::Fst fst;
     std::string err;
-    std::uint32_t locale = 0;
-    std::uint32_t english = 0;
-    std::uint32_t file = 0;
     if (!riftwii::Fst::parse(root.data(), root.size(), true, fst, err)) std::abort();
-    if (!fst.add_directory(0, "locale", locale, err)) std::abort();
-    if (!fst.add_directory(locale, "en_EU", english, err)) std::abort();
-    if (!fst.add_file(english, "mess.bin", 0x1000, 0x40, file, err)) std::abort();
-    if (!fst.add_file(english, "card_EU.bin", 0x2000, 0x40, file, err)) std::abort();
-    if (!fst.add_directory(english, "UI_EU", file, err)) std::abort();
-    if (!fst.add_directory(english, "Menu_EUR", file, err)) std::abort();
-    if (!fst.add_file(0, "bonus.bin", 0x3000, 0x40, file, err)) std::abort();
-    if (!fst.add_file(0, "EU_card_EUR.bin", 0x4000, 0x40, file, err)) std::abort();
+    AddEntries(fst, {{"/locale/en_EU/mess.bin", 0x1000, 0x40}, {"/locale/en_EU/card_EU.bin", 0x2000, 0x40},
+                     {"/bonus.bin", 0x3000, 0x40}, {"/EU_card_EUR.bin", 0x4000, 0x40}},
+               {"/locale/en_EU/UI_EU", "/locale/en_EU/Menu_EUR"});
     return fst;
 }
 
@@ -543,6 +547,7 @@ static void test_too_many_files() {
     }
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/Stage", "/mod/Big", false, true));
+    plan.order.push_back({riftwii::PatchKind::Folder, 0});
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::string err;
@@ -621,6 +626,9 @@ static void test_missing_folders() {
     plan.folders.push_back(Folder("/New", "/mod/created/", true, true));        // would only create: optional
     plan.folders.push_back(Folder("", "/mod/byname", false, false));            // a search: always applies
     plan.folders.push_back(Folder("/Stage", "/mod/Stage", true, false));        // there
+    for (std::size_t index = 0; index < plan.folders.size(); ++index) {
+        plan.order.push_back({riftwii::PatchKind::Folder, index});
+    }
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::vector<std::string> missing;
@@ -649,19 +657,10 @@ static void test_missing_folders() {
 // replace a disc file stays in the missing-files question.
 static void test_missing_create_folders() {
     riftwii::Fst fst = Disc();
-    std::uint32_t idx = 0;
     std::string err;
-    if (!fst.add_directory(0, "Empty", idx, err)) std::abort();
-    if (!fst.add_directory(0, "Deep", idx, err)) std::abort();
-    if (!fst.add_directory(idx, "inner", idx, err)) std::abort();
-    if (!fst.add_file(idx, "d.bin", 0x7000, 0x40, idx, err)) std::abort();
-    // A subfolder listed before a file directly inside: the scan for a
-    // file to replace goes on past the subfolder.
-    if (!fst.add_directory(0, "Mixed", idx, err)) std::abort();
-    const std::uint32_t mixed = idx;
-    if (!fst.add_directory(mixed, "first", idx, err)) std::abort();
-    if (!fst.add_file(idx, "x.bin", 0x8000, 0x40, idx, err)) std::abort();
-    if (!fst.add_file(mixed, "later.bin", 0x9000, 0x40, idx, err)) std::abort();
+    // The scan for a file directly inside Mixed must go past the first subfolder.
+    AddEntries(fst, {{"/Deep/inner/d.bin", 0x7000, 0x40}, {"/Mixed/first/x.bin", 0x8000, 0x40},
+                     {"/Mixed/later.bin", 0x9000, 0x40}}, {"/Empty"});
     ListingProvider card = Card();
     riftwii::Plan plan;
     plan.folders.push_back(Folder("/Empty", "/mod/mission", true, true));   // only adds: optional
@@ -671,6 +670,9 @@ static void test_missing_create_folders() {
     plan.folders.push_back(Folder("/Deep", "/mod/shallow", false, true));   // no file directly inside
     plan.folders.push_back(Folder("/Stage", "/mod/stage3", false, true));   // a.arc directly inside
     plan.folders.push_back(Folder("/Mixed", "/mod/mixed", false, true));    // later.bin after first/
+    for (std::size_t index = 0; index < plan.folders.size(); ++index) {
+        plan.order.push_back({riftwii::PatchKind::Folder, index});
+    }
     std::vector<riftwii::FilePatch> out;
     std::vector<std::string> notes;
     std::vector<std::string> missing;

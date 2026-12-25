@@ -667,7 +667,8 @@ void rtfs_probe(struct rtfs_context* ctx, struct rtfs_request* r, const struct r
 static void open_found(struct rtfs_context* ctx, struct rtfs_request* r, int32_t failure) {
     struct rtfs_file* f = free_file(ctx, &r->slot);
     if (f == 0) { finish(ctx, r, failure); return; }
-    f->in_use = 1; f->mode = r->fat.length; copy_name(f->name, r->fat.name);
+    f->in_use = 1;
+    f->mode = r->fat.length;
     f->append = r->action != RTFS_ACTION_OPEN && (r->flags & RTFS_RIIVO_APPEND) != 0;
     f->fat.first_cluster = r->fat.found.first_cluster; f->fat.size = r->fat.found.size; f->fat.position = 0;
     f->fat.entry_lba = r->fat.found.entry_lba; f->fat.entry_index = r->fat.found.entry_index;

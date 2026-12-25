@@ -31,21 +31,12 @@
 // position of a 20-byte digest inside the body.
 namespace riftwii {
 
-// Whether RiftWii knows a hash-list body for this package version. The
-// launch uses it for CORE as "the core this launch is made for"; a known body
-// also lets a list whose label lags PACKAGES.BIN through (ctgp_load_hash_list).
-bool ctgp_has_hash_reference(const std::string& package, std::uint32_t version);
-
 class CtgpHashList {
 public:
     // The expected digest of the file at `path` (as the package's own file
     // list names it, "/Scene/UI/HS/HealthSafety.szs"). False when the list
     // does not name it.
     bool find(const std::string& path, std::array<std::uint8_t, 20>& digest) const;
-
-    // True when any entry has this digest. This establishes membership only,
-    // not a file's role; use matches_digest for directly loaded core files.
-    bool contains_digest(const std::array<std::uint8_t, 20>& digest) const;
 
     bool matches_digest(const std::string& path, const std::array<std::uint8_t, 20>& digest) const;
 

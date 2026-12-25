@@ -784,10 +784,6 @@ bool write_emu_file(const std::string& folder, const std::string& destination, c
     return true;
 }
 
-}  // namespace
-
-namespace {
-
 // Whether the SD card holds `path` as a file of exactly `size` bytes.
 bool card_file_has_size(const std::string& path, std::uint64_t size) {
     struct stat st;

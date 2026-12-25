@@ -331,9 +331,8 @@ static void TestPageBoxAsks() {
     PageBoxAsks visit;
     visit.tile_matched(tile, old_key);
     EXPECT_TRUE(visit.start(old_key, "", true));
-    EXPECT_TRUE(!visit.back_from_mods(tile, false));
     EXPECT_TRUE(visit.asked(old_key));
-    EXPECT_TRUE(visit.back_from_mods(tile, true));
+    visit.retry_tile(tile);
     EXPECT_TRUE(!visit.asked(old_key));
     // The game's own box is not the tile's: kept across the tile's renames.
     EXPECT_TRUE(back.start("RSBE01", "", true));

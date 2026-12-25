@@ -26,7 +26,7 @@ namespace {
 
 static_assert(sizeof(rt_compact_entry) == RT_ENTRY_COMPACT, "Compact redirect entries must be 16 bytes.");
 static_assert(sizeof(rt_entry) == RT_ENTRY_WIDE, "Wide redirect entries must be 24 bytes.");
-static_assert(sizeof(rt_header) == 32, "The redirect table header must be 32 bytes.");
+static_assert(sizeof(rt_header) == 16, "The redirect table header must be 16 bytes.");
 static_assert(kResidentContextBytes == RT_CONTEXT_BYTES, "The loader and runtime context slots must match.");
 
 // The MEM1 arena end the SDK's OSInit takes, in this order of preference
@@ -438,11 +438,10 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
     }
     std::vector<std::uint8_t> payload;
-    if (has_table && !build_payload(pieces, 0, options.table_tag, sdio_fd, payload, error)) return false;
+    if (has_table && !build_payload(pieces, 0, payload, error)) return false;
     // Bounce buffers whenever a run may be fetched (SD, USB or DISC):
     // anything beyond plain MEM replacements.
-    const bool has_disc = !options.pieces.disc.empty() || !options.pieces.entries.empty();
-    const std::uint32_t bounce_bytes = has_sd || has_usb || has_disc ? RT_MAX_PENDING * RT_BOUNCE_BYTES : 0;
+    const std::uint32_t bounce_bytes = pieces.entries.empty() ? 0 : RT_MAX_PENDING * RT_BOUNCE_BYTES;
     const std::uint32_t arena1_hi = game_arena1_hi();
     const std::uint32_t arena2_lo = read32(kMem2ArenaLoField);
     std::uint32_t arena2_end = read32(kMem2ArenaEndField);
@@ -476,7 +475,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     const std::uint32_t veneer_room = options.veneers_at_arena_top ? place.veneer_base : options.mem1_veneers;
     const std::uint32_t payload_address = place.data_base + (code_in_mem2 ? blob.size : 0);
     const std::size_t planned_payload_bytes = payload.size();
-    if (has_table && !build_payload(pieces, payload_address, options.table_tag, sdio_fd, payload, error)) {
+    if (has_table && !build_payload(pieces, payload_address, payload, error)) {
         return false;
     }
     if (payload.size() != planned_payload_bytes) {
@@ -523,7 +522,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     ctx->flags = options.gecko ? RT_FLAG_GECKO : 0;
     if (options.retail_bca) ctx->flags |= RT_FLAG_BCA;
     ctx->gecko_channel = 1;
-    ctx->original_ioctl_async = symbols.ioctl_async;
     ctx->table = payload.empty() ? 0 : payload_address;
     ctx->complete_entry = place.code_base + blob.complete_di_offset;
     ctx->virtual_start_words = payload.empty() ? 0 : options.virtual_start_words;
@@ -736,7 +734,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     out.code_bytes = place.code_bytes;
     out.veneer_base = place.veneer_base;
     out.veneer_bytes = place.veneer_base != 0 ? arena1_hi - place.veneer_base : 0;
-    out.old_arena1_hi = arena1_hi;
     out.new_arena1_hi = place.new_arena1_hi;
     out.data_base = place.data_base;
     out.data_bytes = place.data_bytes;
@@ -744,16 +741,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     out.old_arena2_lo = arena2_lo;
     out.new_arena2_lo = place.new_arena2_lo;
     out.new_arena2_hi = place.new_arena2_hi;
-    out.ioctl_async = symbols.ioctl_async;
     out.ioctlv_async = symbols.ioctlv_async;
     out.ioctl_async_original = original(RT_IPC_ASYNC_IOCTL);
     out.ioctlv_async_original = original(RT_IPC_ASYNC(7)) != 0 ? original(RT_IPC_ASYNC(7)) : symbols.ioctlv_async;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) out.originals[e] = original(e);
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) out.entries[e] = entry_address[e];
-    out.table = ctx->table;
-    out.payload_bytes = static_cast<std::uint32_t>(payload.size());
-    out.bounce_bytes = bounce_bytes;
-    out.hooked = hooked_count;
     out.hook_site_count = 0;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
         if (!hooked[e]) continue;
@@ -761,7 +753,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     }
     out.fs_state = has_fs ? fs_state_address : 0;
     out.context_now = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(ctx));
-    out.rvz_state = rvz ? rvz_state_address : 0;
     logf("Resident: %u bytes at 0x%08x, MEM1 arena top 0x%08x -> 0x%08x, gecko %s, %u IPC function(s) hooked\n",
          blob.size, place.code_base, arena1_hi, place.new_arena1_hi, options.gecko ? "on" : "off", hooked_count);
     if (options.veneers_at_arena_top) {
@@ -784,9 +775,8 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         logf("Resident: %u bytes served from the game's own FST at 0x%08x, not copied\n", in_place_bytes, fst_address);
     }
     if (!payload.empty()) {
-        logf("Resident: redirect table at 0x%08x, %u MEM + %u SD + %u DISC replacement(s) + %u entries, payload %u bytes, virtual window from word 0x%08x\n",
+        logf("Resident: redirect table at 0x%08x, %u MEM replacement(s) + %u entries, payload %u bytes, virtual window from word 0x%08x\n",
              ctx->table, static_cast<unsigned>(options.pieces.mem.size()),
-             static_cast<unsigned>(options.pieces.sd.size()), static_cast<unsigned>(options.pieces.disc.size()),
              static_cast<unsigned>(options.pieces.entries.size()), static_cast<unsigned>(payload.size()),
              ctx->virtual_start_words);
     }

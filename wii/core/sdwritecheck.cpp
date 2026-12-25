@@ -115,9 +115,6 @@ void LogRemoveError(int remove_error) {
         return;
     }
     const char* detail = ::strerror(remove_error);
-    if (detail == nullptr) {
-        detail = "unknown";
-    }
     logf("SD card: the test file could not be removed (%s)\n", detail);
 }
 }  // namespace
@@ -156,9 +153,6 @@ void ProbeSdWrite(bool sd_mounted) {
     if (!::riftwii::SdWriteProbe(sd_mounted, ops, &result)) {
         return;
     }
-    if (!result.did_probe) {
-        return;
-    }
     g_kind.store(result.kind);
     if (result.kind == ::riftwii::SdWriteKind::Fine) {
         LogRemoveError(result.first_remove_error);
@@ -166,9 +160,6 @@ void ProbeSdWrite(bool sd_mounted) {
         return;
     }
     const char* detail = ::strerror(result.error);
-    if (detail == nullptr) {
-        detail = "unknown";
-    }
     char free_text[32];
     if (result.free_bytes_known) {
         unsigned long long free_kib = result.free_bytes / 1024ULL;

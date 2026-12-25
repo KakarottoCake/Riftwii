@@ -864,7 +864,6 @@ static void bt_update_rumble(struct gc_bt* bt, int send, int hold) {
         uint8_t report[2];
         if (!r->used || !r->ready || want == r->rumble) continue;
         if (send && hold && (bt->acl_pending >= GC_BT_ACL_WINDOW || bt->polls - r->rumble_poll < GC_BT_RUMBLE_GAP)) {
-            bt->rumble_held++;
             continue;
         }
         r->rumble = want;

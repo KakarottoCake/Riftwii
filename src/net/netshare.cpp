@@ -203,7 +203,7 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
         error = "the image is not a Wii disc";
         return false;
     }
-    // Titles go to logs as well as the future menu. Disallow line controls.
+    // Titles go to logs as well as the menu. Disallow line controls.
     for (char& c : header.title) {
         if (static_cast<unsigned char>(c) < 32 || c == 127) c = ' ';
     }

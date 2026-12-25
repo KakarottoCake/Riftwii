@@ -126,24 +126,6 @@ void nand_release(void* block) {
     std::free(block);
 }
 
-// The names in a NAND folder; NotThere when it is not one (or not there).
-NandList list_nand(const std::string& path, std::vector<std::string>& names, std::uint32_t& count) {
-    static char name[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32) = {};
-    std::snprintf(name, sizeof(name), "%s", path.c_str());
-    count = 0;
-    return list_nand_with(nand_read_dir, name, nand_alloc, nand_release, names, count);
-}
-
-// The same, but only ISFS "not found" is NotThere: any other refusal is
-// Failed, with its code in `error`.
-NandList list_nand_strict(const std::string& path, std::vector<std::string>& names, std::uint32_t& count,
-                          std::int32_t& error) {
-    static char name[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32) = {};
-    std::snprintf(name, sizeof(name), "%s", path.c_str());
-    count = 0;
-    return list_nand_strict_with(nand_read_dir, name, nand_alloc, nand_release, names, count, error);
-}
-
 // The Wii's save folder into the card's, its subfolders too.
 // With `strict`, only a folder that isn't there is no save; any other refusal
 // fails the copy. `card_failed`: the SD card (or USB drive) was the reason, so
@@ -153,7 +135,8 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
     std::vector<std::string> names;
     std::uint32_t count = 0;
     std::int32_t code = 0;
-    const NandList listed = strict ? list_nand_strict(nand, names, count, code) : list_nand(nand, names, count);
+    const NandList listed = strict ? ListNandSaveFolderStrict(nand, names, count, code)
+                                   : ListNandSaveFolder(nand, names, count);
     if (listed == NandList::Failed) {
         why = nand + " could not be listed (ISFS " + std::to_string(code) + ")";
         return false;
@@ -191,7 +174,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         }
         std::vector<std::string> inner;
         std::uint32_t inner_count = 0;
-        const NandList inner_listed = list_nand(from, inner, inner_count);
+        const NandList inner_listed = ListNandSaveFolder(from, inner, inner_count);
         if (inner_listed == NandList::Ok) {
             if (!copy_nand_tree(from, to, files, permissions_open, why, strict, card_failed)) return false;
             continue;
@@ -225,13 +208,22 @@ bool ReadNandSaveFile(const std::string& path, std::vector<std::uint8_t>& out, b
     return read_nand_file(path, out, permissions_open, why, kNetSaveMaxBytes);
 }
 
+// The names in a NAND folder; NotThere when it is not one (or not there).
 NandList ListNandSaveFolder(const std::string& path, std::vector<std::string>& names, std::uint32_t& count) {
-    return list_nand(path, names, count);
+    static char name[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32) = {};
+    std::snprintf(name, sizeof(name), "%s", path.c_str());
+    count = 0;
+    return list_nand_with(nand_read_dir, name, nand_alloc, nand_release, names, count);
 }
 
+// The same, but only ISFS "not found" is NotThere: any other refusal is
+// Failed, with its code in `error`.
 NandList ListNandSaveFolderStrict(const std::string& path, std::vector<std::string>& names, std::uint32_t& count,
                                   std::int32_t& error) {
-    return list_nand_strict(path, names, count, error);
+    static char name[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32) = {};
+    std::snprintf(name, sizeof(name), "%s", path.c_str());
+    count = 0;
+    return list_nand_strict_with(nand_read_dir, name, nand_alloc, nand_release, names, count, error);
 }
 
 std::string own_save_data_dir(const std::string& dir, std::uint64_t title_id) {
@@ -279,9 +271,8 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
             return false;
         }
     }
-    if (!flat.empty())
-        logf("Saves: %u file(s) moved into %s (the save folder's new layout)\n", static_cast<unsigned>(flat.size()),
-             data_dir.c_str());
+    logf("Saves: %u file(s) moved into %s (the save folder's new layout)\n", static_cast<unsigned>(flat.size()),
+         data_dir.c_str());
     return true;
 }
 
@@ -564,7 +555,7 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why) {
     std::vector<std::string> nand_names;
     std::uint32_t count = 0;
     std::int32_t code = 0;
-    const NandList listed = list_nand_strict(nand, nand_names, count, code);
+    const NandList listed = ListNandSaveFolderStrict(nand, nand_names, count, code);
     // Only "not found" is a Wii with no save. Any other answer (a permission
     // refusal, an ISFS error) says nothing about the save, and an empty folder
     // made now would let the game start a new save that hides the real one:
@@ -591,7 +582,7 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why) {
         // A folder inside the data folder is not a save file: left alone.
         std::vector<std::string> inner;
         std::uint32_t inner_count = 0;
-        if (list_nand(nand + "/" + n, inner, inner_count) == NandList::Ok) {
+        if (ListNandSaveFolder(nand + "/" + n, inner, inner_count) == NandList::Ok) {
             logf("CTGP-R save: %s/%s is a folder, not copied\n", nand.c_str(), n.c_str());
             continue;
         }

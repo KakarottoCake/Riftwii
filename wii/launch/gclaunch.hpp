@@ -127,8 +127,8 @@ GcConsoleSettings GcConsoleNow();
 
 // Starts the game (prepared from its patch first, when it is one) with
 // the packs, in order, each with the choices picked over its defaults
-// (none: the game as it is). Packs with memory, savegame or shift patches
-// stop the launch. Returns only on failure.
+// (none: the game as it is). Savegame patches stop the launch.
+// Returns only on failure.
 bool LaunchGcGame(const GcImage& image, const std::vector<PackageChoices>& packages, std::string& error);
 
 }  // namespace riftwii::wii

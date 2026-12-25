@@ -14,8 +14,6 @@ constexpr std::size_t kLineMax = 2048;
 constexpr std::size_t kArgumentsMax = 32;
 constexpr std::size_t kNameMax = 64;
 
-std::string trim(const std::string& text) { return trim_text(text); }
-
 std::string lower(std::string text) {
     for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return text;
@@ -50,7 +48,7 @@ std::vector<std::string> split_bars(const std::string& text) {
     std::size_t from = 0;
     while (from <= text.size()) {
         const auto end = text.find('|', from);
-        const std::string part = trim(text.substr(from, end == std::string::npos ? std::string::npos : end - from));
+        const std::string part = trim_text(text.substr(from, end == std::string::npos ? std::string::npos : end - from));
         if (!part.empty()) parts.push_back(part);
         if (end == std::string::npos) break;
         from = end + 1;
@@ -69,7 +67,7 @@ bool read_section(const std::string& text, std::vector<std::pair<std::string, st
             why = "a line is longer than 2048 characters";
             return false;
         }
-        const std::string line = trim(text.substr(from, length));
+        const std::string line = trim_text(text.substr(from, length));
         from = end == std::string::npos ? text.size() : end + 1;
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
         if (line.front() == '[') {
@@ -82,7 +80,7 @@ bool read_section(const std::string& text, std::vector<std::pair<std::string, st
             why = "the [PLUGIN] section has more than 64 keys";
             return false;
         }
-        keys.emplace_back(trim(line.substr(0, equals)), trim(line.substr(equals + 1)));
+        keys.emplace_back(trim_text(line.substr(0, equals)), trim_text(line.substr(equals + 1)));
     }
     return true;
 }

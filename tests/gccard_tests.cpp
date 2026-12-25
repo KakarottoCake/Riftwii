@@ -8,6 +8,7 @@
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/gcimport.hpp"
+#include "riftwii/launch.hpp"
 #include "riftwii/loaderfiles.hpp"
 #include "riftwii/sha1.hpp"
 
@@ -208,8 +209,6 @@ static void test_import_export_delete() {
         EXPECT_EQ(s.modified, 0x2A3B4C5Du);
         EXPECT_EQ(s.image_offset, 0x2400u);
         EXPECT_EQ(s.icon_format, 2u);
-        EXPECT_EQ(s.icon_speed, 3u);
-        EXPECT_EQ(s.permissions, 4u);
         EXPECT_EQ(s.comment_offset, 0x1FF0u);
         EXPECT_TRUE(s.intact);
     }
@@ -1507,7 +1506,7 @@ static void test_nintendont_scan() {
         out.push_back({"GP1.bin", false, 2048});
         return true;
     };
-    const GcNintendontFiles via_fake = gc_nintendont_scan({kGcNintendontFolders[0], kGcNintendontFolders[1]}, fake);
+    const GcNintendontFiles via_fake = gc_nintendont_scan({"sd:/saves", "usb:/saves"}, fake);
     EXPECT_EQ(asked.size(), 2u);
     EXPECT_EQ(asked[0], std::string("sd:/saves"));
     EXPECT_EQ(asked[1], std::string("usb:/saves"));
@@ -1557,28 +1556,28 @@ static void test_nintendont_saves_and_routing() {
     // The card of the save's own game, by the directory entry, never by the file name.
     // Its game follows Settings' card (its choices left at Default).
     const GameSettings own_card;
-    EXPECT_EQ(gc_nintendont_route(saves[0], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLE01.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[1], own_card, "own"), std::string("sd:/riftwii/gc/cards/GALP01.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[2], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLE08.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[0].id), std::string("sd:/riftwii/gc/cards/GZLE01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[1].id), std::string("sd:/riftwii/gc/cards/GALP01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[2].id), std::string("sd:/riftwii/gc/cards/GZLE08.raw"));
     // A game set to a named card gets its saves on that card.
     GameSettings named_card;
     named_card.gc_card = "named";
     named_card.gc_card_name = "Trades";
-    EXPECT_EQ(gc_nintendont_route(saves[0], named_card, "shared"), std::string("sd:/riftwii/gc/cards/named/Trades.raw"));
+    EXPECT_EQ(gc_card_file_of(named_card, "shared", saves[0].id), std::string("sd:/riftwii/gc/cards/named/Trades.raw"));
     // A game set to Shared goes to the shared card of its text encoding.
-    EXPECT_EQ(gc_nintendont_route(saves[0], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[1], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", saves[0].id), std::string("sd:/riftwii/gc/cards/shared.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", saves[1].id), std::string("sd:/riftwii/gc/cards/shared.raw"));
     const Bytes japanese = card_with_saves({"GZLJ01", "GALK01"}, true);
     std::vector<GcNintendontSave> jp;
     EXPECT_TRUE(gc_nintendont_list(0, japanese.data(), japanese.size(), jp, error));
     EXPECT_TRUE(jp[0].shift_jis);
-    EXPECT_EQ(gc_nintendont_route(jp[0], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLJ01.raw"));
-    EXPECT_EQ(gc_nintendont_route(jp[0], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared-jp.raw"));
-    EXPECT_EQ(gc_nintendont_route(jp[1], own_card, "own"), std::string("sd:/riftwii/gc/cards/GALK01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", jp[0].id), std::string("sd:/riftwii/gc/cards/GZLJ01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", jp[0].id), std::string("sd:/riftwii/gc/cards/shared-jp.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", jp[1].id), std::string("sd:/riftwii/gc/cards/GALK01.raw"));
     // An ID that is not capitals and digits is a card named by its bytes, not a way out of the folder.
     GcNintendontSave odd = saves[0];
     odd.id = "../x";
-    EXPECT_EQ(gc_nintendont_route(odd, own_card, "own").find(".."), std::string::npos);
+    EXPECT_EQ(gc_card_file_of(own_card, "own", odd.id).find(".."), std::string::npos);
     // Not a memory card, and not a whole one.
     EXPECT_FALSE(gc_nintendont_list(0, multi.data(), 100, saves, error));
     EXPECT_FALSE(error.empty());
@@ -1678,23 +1677,13 @@ static void test_nintendont_saves_and_routing() {
 static void test_external_loader_files() {
     EXPECT_TRUE(loader_cover_paths("../../").empty());
     EXPECT_TRUE(loader_cover_paths("GMSE01/../").empty());
-    EXPECT_TRUE(loader_cheat_paths("GMSE.1").empty());
-    const auto cheats = loader_cheat_paths("GMSE01");
-    EXPECT_EQ(cheats.size(), 2u);
-    EXPECT_EQ(cheats.back(), std::string("/txtcodes/GMSE01.txt"));
     const auto covers = loader_cover_paths("GMSE01");
     EXPECT_TRUE(std::find(covers.begin(), covers.end(), "/config/images/full/GMSE01.png") != covers.end());
     EXPECT_TRUE(std::find(covers.begin(), covers.end(), "/wiiflow/boxcovers/GMSE01.png") != covers.end());
-    const std::vector<GcNintendontCard> cards = {
-        {"sd:/saves/ninmemj.raw", "ninmemj.raw", 2u << 20},
-        {"sd:/saves/ninmem.raw", "ninmem.raw", 2u << 20},
-        {"usb2:/saves/gmse.raw", "gmse.raw", 2u << 20},
-        {"sd:/saves/GMSE_B.raw", "GMSE_B.raw", 2u << 20}
-    };
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GMSE01"), std::string("usb2:/saves/gmse.raw"));
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GMSJ01"), std::string("sd:/saves/ninmemj.raw"));
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GALP01"), std::string("sd:/saves/ninmem.raw"));
-    EXPECT_TRUE(gc_nintendont_card_for_game(cards, "../bad").empty());
+    const auto japanese = gc_nintendont_card_candidates("GMSJ01", {"sd:/"});
+    const std::vector<std::string> expected_japanese{
+        "sd:/saves/gmsj.raw", "sd:/apps/gc_devo/GMSJ.bin", "sd:/saves/ninmemj.raw", "sd:/apps/gc_devo/memcard_j.bin"};
+    EXPECT_TRUE(japanese == expected_japanese);
     GcDolphinFiles dolphin;
     dolphin.raw = {"GC/MemoryCardB.USA.raw", "GC/MemoryCardA.USA.raw"};
     EXPECT_EQ(gc_dolphin_card_for_game(dolphin), std::string("GC/MemoryCardA.USA.raw"));

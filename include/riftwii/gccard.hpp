@@ -69,9 +69,6 @@ struct GcSave {
     std::uint8_t banner_format = 0;     // entry byte 7: bits 0-1 banner (0 none, 1 CI8, 2 RGB5A3), bit 2 animation
     std::uint32_t image_offset = 0;     // the banner and icons, bytes into the save
     std::uint16_t icon_format = 0;      // 2 bits per icon frame, 8 frames
-    std::uint16_t icon_speed = 0;       // 2 bits per icon frame
-    std::uint8_t permissions = 0;
-    std::uint8_t copy_count = 0;
     std::uint32_t comment_offset = 0;   // bytes into the save
     // False when the save's blocks are out of range, loop, are shared with
     // another save or do not add up to its block count. It can still be

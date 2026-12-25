@@ -272,7 +272,7 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     state.use_share = false;
     state.usb_index = index;
     state.sd_index = 0;
-    const UsbGame& g = state.usb_catalog.games[index];
+    const ImageGame& g = state.usb_catalog.games[index];
     state.game_id = g.id;
     state.disc_title = g.title;
     state.game_revision = g.revision;
@@ -396,8 +396,7 @@ LaunchSource SelectedSource(const FrontendState& state) {
     return source;
 }
 
-void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key,
-                        void (*step)(const char*)) {
+void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key) {
     PreparedGameChoices choices;
     const std::string game_path = std::string(kChoicesDir) + "/" + game_id + ".txt";
     choices.path = profile_key.empty() ? game_path : std::string(kChoicesDir) + "/" + profile_key + ".txt";
@@ -410,13 +409,11 @@ void PrepareGameChoices(FrontendState& state, const std::string& game_id, const 
             choices.riivolution = ReadReplacedFile(config_path, choices.text);
         }
     }
-    if (step) step("reading saved choices");
     choices.usb_mods = usb_mod_folders(game_id);
-    if (step) step("checking USB mod folders");
     state.prepared_choices = std::move(choices);
 }
 
-std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(const char*)) {
+std::string ScanPackages(FrontendState& state, bool reuse_catalog) {
     // The card may have changed since the last scan (CTGP-R installed or
     // updated): the menu's notes ask the card again, once.
     riftwii::wii::CtgprNativeForget();
@@ -430,7 +427,6 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         std::vector<CodeBuildFile>().swap(state.package_catalog.found_code_builds);
         state.package_catalog.builds_reusable = false;
     }
-    if (step) step("reading the pack snapshot");
     const PackageCatalog& catalog = state.package_catalog;
     const bool limited = catalog.limited || catalog.files.size() > kMaxGamePackages;
     DiscIdentity identity;
@@ -442,17 +438,15 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         disc = &identity;
     }
     AddCatalogPackages(catalog, state.model, disc);
-    if (step) step("building the pack model");
     // Consume only the exact tile the banner prepared. A direct page, an
     // explicit rescan or a different profile reads its choices afresh.
     if (state.choices_path.empty()) {
         state.prepared_choices = PreparedGameChoices{};
         state.prepared_choices.usb_mods = usb_mod_folders(state.game_id);
     } else if (!reuse_catalog || state.prepared_choices.path != state.choices_path) {
-        PrepareGameChoices(state, state.game_id, state.profile_key, step);
+        PrepareGameChoices(state, state.game_id, state.profile_key);
     }
     state.usb_mods = std::move(state.prepared_choices.usb_mods);
-    if (step) step("checking USB mod folders");
     if (!state.choices_path.empty()) {
         const PreparedGameChoices& choices = state.prepared_choices;
         if (choices.riivolution) {
@@ -468,7 +462,6 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         }
     }
     state.prepared_choices = PreparedGameChoices{};
-    if (step) step("applying saved choices");
     std::size_t shown = 0;
     for (const LaunchPackage& p : state.model.packages) {
         if (!p.valid) logf("Package %s invalid: %s\n", p.file.c_str(), p.detail.c_str());
@@ -530,13 +523,12 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
     if (cache.valid && cache.key == key) return cache;
     cache.key = key;
     cache.pack_on = SIZE_MAX;
-    cache.app_stand_in = false;
     cache.native_stand_in = false;
     if (!state.game_id.empty()) {
         cache.pack_on = FindCtgprPackOn(state, selections);
         std::string app, dropped;
-        cache.app_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped);
-        cache.native_stand_in = cache.app_stand_in && ctgp_is_native_stand_in(state.game_id, app);
+        cache.native_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped) &&
+                                ctgp_is_native_stand_in(state.game_id, app);
     }
     cache.valid = true;
     return cache;
@@ -545,8 +537,6 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
 }  // namespace
 
 std::size_t CtgprPackOn(const FrontendState& state) { return CtgprPackAnswers(state).pack_on; }
-
-bool HomebrewAppPackOn(const FrontendState& state) { return CtgprPackAnswers(state).app_stand_in; }
 
 bool CtgprNativeStandIn(const FrontendState& state) { return CtgprPackAnswers(state).native_stand_in; }
 

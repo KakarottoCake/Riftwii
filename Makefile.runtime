@@ -1,10 +1,7 @@
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds the resident runtime blobs (runtime/resident) with devkitPPC:
-# freestanding, no libc, position independent. Produces
-# build-runtime/riftwii_rt.bin and, for RVZ games, riftwii_rt_rvz.bin with
-# its relocations riftwii_rt_rvz.rel, which Makefile.wii embeds in the
-# loader.
+# Build the freestanding, position-independent code that runs inside games.
+# These blobs cannot depend on libc.
 #
 #   export DEVKITPRO=/opt/devkitpro DEVKITPPC=/opt/devkitpro/devkitPPC
 #   make -f Makefile.runtime
@@ -65,7 +62,7 @@ CFLAGS  := -Os -mcpu=750 -meabi -msoft-float -msdata=none \
            -fno-stack-protector -fno-common -ffunction-sections -std=c99 -Wall -Wextra -Wpedantic -Werror \
            -DRT_TARGET_PPC -I$(SRC) -Iruntime $(RT_DEFINES)
 # --gc-sections drops what the trampolines do not reach (the table
-# validator and CRC only run in the loader; the host tests use the rest).
+# validator only runs in the loader; the host tests use the rest).
 LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld
 
 # The compiler writes down which headers each object uses (a .d file beside
@@ -480,7 +477,7 @@ $(PADSTACK): $(PADBUILDS) $(PADSTACK_WLOG) $(SHOTOUT)/riftwii_shot.elf tools/che
 
 .PHONY: all clean
 # The pads plugin's copies of the pad builds (plugins/pads/padsblobs.S):
-# fourteen builds outgrew the plugin arena as plain bytes. The builds share
+# the builds outgrew the plugin arena as plain bytes. The builds share
 # most of their code, so each is packed against one dictionary, two builds'
 # plain bytes end to end (the adapter-only build and the sideways Wii
 # Remote's full stand-in, which between them hold nearly all of the rest),
@@ -683,9 +680,6 @@ $(GCOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GC
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_netplay.o: $(GCSRC)/gc_netplay.c $(GCSRC)/gc_netplay.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCOUT)

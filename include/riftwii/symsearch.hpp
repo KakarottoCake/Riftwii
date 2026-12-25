@@ -184,8 +184,8 @@ bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size);
 // analog mode with 0x40 in the top half (`oris rA, rB, 0x40`, the serial
 // interface's motor command) and calls SISetCommand and SITransferCommands,
 // two `bl` in a row. The function runs from the word after the previous
-// `blr`, and is only taken when that word starts like a function (`mflr r0`
-// or `stwu r1,-N(r1)` within three words, else an early return's `blr`
+// `blr`, and is only taken when that word starts like a function (`stwu
+// r1,-N(r1)` within three words, else an early return's `blr`
 // could put a hook mid-function) and none of its first four words, which
 // the hook's replay slot runs from elsewhere, is a relative branch. The
 // same in Super Mario Sunshine and Luigi's Mansion. `out` is 0 with `error`

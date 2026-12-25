@@ -24,7 +24,8 @@ std::string styled_text;
 
 std::vector<std::string> Wrapped(const std::string& text, std::size_t width) {
     attribution = text;
-    auto lines = riftwii::wii::CreditsLines(width);
+    std::vector<std::string> lines;
+    for (const auto& row : riftwii::wii::CreditsRows(width)) lines.push_back(row.text);
     // The absent stash appends a fixed license-download message after the credits.
     lines.pop_back();
     if (!lines.empty() && lines.back().empty()) lines.pop_back();
@@ -69,9 +70,9 @@ void CharacterBoundaries() {
 void VersionAfterTranslation() {
     version_line = "Version {version}";
     attribution = "covers";
-    const auto lines = riftwii::wii::CreditsLines(80);
+    const auto lines = riftwii::wii::CreditsRows(80);
     version_line.clear();
-    EXPECT(!lines.empty() && lines.front() == "Version " RIFTWII_VERSION);
+    EXPECT(!lines.empty() && lines.front().text == "Version " RIFTWII_VERSION);
 }
 
 // Headings, names and descriptions: the notice stays plain, a "# " line is
@@ -108,11 +109,6 @@ void StyledSections() {
         EXPECT(rows[i].text == expected[i].first);
         EXPECT(rows[i].style == expected[i].second);
     }
-    // The plain list is the same lines without their styles.
-    styled_text = "# Code\n\nTool // the boot\n";
-    const auto plain = riftwii::wii::CreditsLines(80);
-    styled_text.clear();
-    EXPECT(plain.size() >= 3 && plain[0] == "Code" && plain[1] == "Tool" && plain[2] == "the boot");
 }
 
 }  // namespace
@@ -120,7 +116,7 @@ void StyledSections() {
 namespace riftwii::wii {
 
 const char* tr(const char* english) {
-    // Isolate the translated attribution while still exercising CreditsLines.
+    // Isolate the translated attribution while still exercising CreditsRows.
     const std::string key = english;
     if (!styled_text.empty()) return english;
     if (key == "RiftWii {version}") return version_line.c_str();

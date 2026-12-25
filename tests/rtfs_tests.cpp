@@ -31,10 +31,18 @@ static_assert(sizeof(rtfs_attr_block) == 76, "ISFS attr payload layout");
 namespace {
 std::uint32_t Addr(const void* p) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p)); }
 
-// The parts the old engine has too, without the volume's sort_names.
+// Compare the shared fields, not the reference engine's extra copy of each file name.
 void TraceContext(const rtfs_context& fs) {
     fs_trace::Bytes(&fs.volume, offsetof(rtfat_volume, root_cluster) + sizeof(fs.volume.root_cluster));
-    fs_trace::Bytes(&fs.fs_fd, sizeof(fs) - offsetof(rtfs_context, fs_fd));
+    fs_trace::Bytes(&fs.fs_fd, offsetof(rtfs_context, files) - offsetof(rtfs_context, fs_fd));
+    for (const auto& file : fs.files) {
+        fs_trace::Value(file.in_use);
+        fs_trace::Value(file.generation);
+        fs_trace::Value(file.mode);
+        fs_trace::Value(file.append);
+        fs_trace::Value(file.fat);
+    }
+    fs_trace::Value(fs.dirs);
 }
 
 struct Low {

@@ -257,18 +257,6 @@ static void test_gametdb_file_fields() {
     EXPECT_TRUE(list.all().back().name.size() <= kMaxProfileName);
 }
 
-// Home shows a game's profiles only for a game on a drive: not for the
-// disc drive's tile or the Wii's channels.
-static void test_tiles_for() {
-    ProfileList list;
-    std::string key;
-    list.add("RMCE01", "Retro Rewind", "", key);
-    list.add("WBME01", "Hand edited", "", key);  // a channel's ID, as a hand-edited file could have
-    EXPECT_EQ(list.tiles_for("RMCE01", true).size(), std::size_t(1));
-    EXPECT_TRUE(list.tiles_for("RMCE01", false).empty());
-    EXPECT_TRUE(list.tiles_for("WBME01", false).empty());
-}
-
 // The choices a problem report shows: a profile's only when it is of the game launched.
 static void test_launched_choices_key() {
     EXPECT_EQ(launched_choices_key("RMCE01", "RMCE01@retro-rewind\n"), std::string("RMCE01@retro-rewind"));
@@ -355,7 +343,6 @@ int main() {
     test_gametdb_file_fields();
     test_gametdb_name_source();
     test_keyed_files();
-    test_tiles_for();
     test_launched_choices_key();
     test_settings_riitag_id();
     test_settings_after_reset();

@@ -25,7 +25,7 @@ void rtrvz_junk_seed(rtrvz_junk* j, const uint8_t seed[RTRVZ_SEED_BYTES]) {
     j->pos = 0;
 }
 
-static void junk_skip_work(rtrvz_junk* j, uint32_t bytes, rtrvz_yield_fn yield, void* io) {
+void rtrvz_junk_skip(rtrvz_junk* j, uint32_t bytes, rtrvz_yield_fn yield, void* io) {
     while (bytes >= JUNK_BYTES - j->pos) {
         bytes -= JUNK_BYTES - j->pos;
         junk_advance(j);
@@ -35,9 +35,7 @@ static void junk_skip_work(rtrvz_junk* j, uint32_t bytes, rtrvz_yield_fn yield, 
     j->pos += bytes;
 }
 
-void rtrvz_junk_skip(rtrvz_junk* j, uint32_t bytes) { junk_skip_work(j, bytes, 0, 0); }
-
-static void junk_out_work(rtrvz_junk* j, uint8_t* dst, uint32_t len, rtrvz_yield_fn yield, void* io) {
+void rtrvz_junk_out(rtrvz_junk* j, uint8_t* dst, uint32_t len, rtrvz_yield_fn yield, void* io) {
     /* A word gives bits 31..24, 23..18 (sic), 15..8 and 7..0. */
     static const uint8_t shift[4] = {24u, 18u, 8u, 0u};
     uint32_t i;
@@ -51,8 +49,6 @@ static void junk_out_work(rtrvz_junk* j, uint8_t* dst, uint32_t len, rtrvz_yield
         if ((i & 1023u) == 1023u && yield != 0) yield(io);
     }
 }
-
-void rtrvz_junk_out(rtrvz_junk* j, uint8_t* dst, uint32_t len) { junk_out_work(j, dst, len, 0, 0); }
 
 int rtrvz_exception_bytes(const uint8_t* in, uint32_t in_len, uint32_t lists, int pad4, uint32_t* out) {
     uint32_t at = 0;
@@ -110,9 +106,9 @@ int rtrvz_unpack_yield(const uint8_t* in, uint32_t in_len, uint64_t data_offset,
                 rtrvz_junk_seed(scratch, in + at);
                 /* The seed gives the bytes from the 0x8000 boundary at or
                  * before the run's start. */
-                junk_skip_work(scratch, (uint32_t)((data_offset + out) % JUNK_BLOCK) + (uint32_t)(from - out),
+                rtrvz_junk_skip(scratch, (uint32_t)((data_offset + out) % JUNK_BLOCK) + (uint32_t)(from - out),
                                 yield, io);
-                junk_out_work(scratch, dst + (from - skip), (uint32_t)(to - from), yield, io);
+                rtrvz_junk_out(scratch, dst + (from - skip), (uint32_t)(to - from), yield, io);
             }
             at += RTRVZ_SEED_BYTES;
         } else {

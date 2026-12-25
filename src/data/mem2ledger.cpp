@@ -56,8 +56,6 @@ void Mem2Ledger::add(std::uint32_t address, std::uint32_t bytes, Mem2Part part) 
     if (count_ < capacity_) {
         table_[count_] = Mem2Block{address, bytes, part};
         ++count_;
-    } else {
-        ++unlisted_;
     }
 }
 

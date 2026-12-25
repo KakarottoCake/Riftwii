@@ -267,11 +267,4 @@ bool decode_menu_wave(SoundBytes metadata, SoundBytes audio, BannerSound& out,
     return true;
 }
 
-bool decode_menu_rwav(SoundBytes file, BannerSound& out, std::string& error, std::size_t max_frames) {
-    SoundBytes info, audio;
-    if (!header(file, "RWAV", error) || !section(file, 16, "INFO", info, error) ||
-        !section(file, 24, "DATA", audio, error)) return false;
-    return decode_menu_wave(info.slice(8, info.size - 8), audio.slice(8, audio.size - 8), out, error, max_frames);
-}
-
 }  // namespace riftwii

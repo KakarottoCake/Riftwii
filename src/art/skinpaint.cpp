@@ -258,7 +258,7 @@ struct Painter {
     }
 
     // A card: shadow, body, border; `over` adds the accent outline and glow.
-    Canvas Card(int w, int h, int margin, float radius, bool over, bool primary = false) const {
+    Canvas Card(int w, int h, int margin, float radius, bool over) const {
         // GX textures come in 4x4 tiles: pad right and bottom to fit.
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = static_cast<float>(margin), y = static_cast<float>(margin);
@@ -268,8 +268,8 @@ struct Painter {
         c.shadow(x, y + 2, static_cast<float>(w), static_cast<float>(h), radius, 4, shadow, 3.0f);
         c.rounded_rect(x, y, static_cast<float>(w), static_cast<float>(h), radius, card);
         Shine(c, x, y, static_cast<float>(w), static_cast<float>(h), radius);
-        if (over || primary) {
-            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, primary ? 3.0f : 2.5f, accent);
+        if (over) {
+            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 2.5f, accent);
         } else {
             c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, edge);
         }
@@ -414,7 +414,8 @@ struct Painter {
     // A disc seen from above, `size` across: silver with a faint rainbow
     // that turns with the angle, two bright sweeps where the light catches
     // it, fine tracks, a darker rim, the clear hub and its hole.
-    static Canvas GlossyDisc(int size) {
+    static Canvas Disc() {
+        constexpr int size = 40;
         Canvas c(size, size);
         const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.8f;
         for (int y = 0; y < size; ++y)
@@ -462,8 +463,6 @@ struct Painter {
             }
         return c;
     }
-
-    Canvas Disc() const { return GlossyDisc(40); }
 
     // The Rift Store's button on Home's bar: Lucide's "shopping-bag" icon
     // (ISC license, https://lucide.dev, NOTICE.md), its outline on Lucide's

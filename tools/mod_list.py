@@ -102,8 +102,7 @@ class NotNow(OSError):
 # ------------------------------------------------------------------ web ---
 
 class Web:
-    def __init__(self, cache):
-        self.cache = cache
+    def __init__(self):
         self.last = 0.0
         self.requests = 0
 
@@ -559,8 +558,6 @@ class Builder:
                 for record in records:
                     game = record.get("_aGame") or {}
                     if game.get("_idRow"):
-                        # Only the plain search names games: the others match
-                        # loosely ("xml", "pack") and would bring in PC games.
                         if words == SEARCHES[0]:
                             games[game["_idRow"]] = game.get("_sName", "")
                         mods.setdefault(game["_idRow"], {})[record["_idRow"]] = record
@@ -589,11 +586,9 @@ class Builder:
         if cached and cached.get("stamp") == stamp:
             return cached["profile"]
         page = self.web.api(f"Mod/{key}/ProfilePage")
-        keep = {k: page.get(k) for k in ("_idRow", "_sName", "_sText", "_sVersion", "_sLicense", "_sProfileUrl",
-                                           "_bIsPrivate", "_bIsTrashed", "_bIsWithheld", "_bIsObsolete",
-                                           "_sInitialVisibility", "_tsDateAdded", "_tsDateModified")}
+        keep = {k: page.get(k) for k in ("_idRow", "_sName", "_sText", "_sVersion", "_sLicense",
+                                           "_bIsPrivate", "_bIsTrashed", "_bIsWithheld", "_sInitialVisibility")}
         keep["_aSubmitter"] = {"_sName": (page.get("_aSubmitter") or {}).get("_sName", "")}
-        keep["_aGame"] = {k: (page.get("_aGame") or {}).get(k) for k in ("_idRow", "_sName")}
         keep["_aFiles"] = page.get("_aFiles") or []
         images = ((page.get("_aPreviewMedia") or {}).get("_aImages") or [])
         keep["_sPicture"] = (images[0]["_sBaseUrl"] + "/" + images[0]["_sFile"]) if images else ""
@@ -664,7 +659,6 @@ class Builder:
                 try:
                     data = self.web.download(item["url"], MAX_DOWNLOAD)
                     verdict = zip_layout(data)
-                    verdict.update({"v": VERDICT_VERSION})
                 except Skip as why:
                     verdict = {"skip": str(why)}
                 except (urllib.error.URLError, OSError, zipfile.BadZipFile, ValueError) as e:
@@ -792,7 +786,7 @@ def build(args):
         log_lines.append(line)
         print(line, flush=True)
 
-    web = Web(args.cache)
+    web = Web()
     builder = Builder(web, args.cache, log)
     games, searched = builder.riivolution_search()
     log(f"a riivolution search names {len(games)} games")
@@ -888,9 +882,7 @@ def main():
     b.add_argument("--exclude", help="a file of GameBanana mod ids to leave out")
     b.add_argument("--hosted", help="hosted.json: mods kept in RiftWii/mods' own release")
     args = p.parse_args()
-    if args.cmd == "build":
-        return build(args)
-    return 2
+    return build(args)
 
 
 if __name__ == "__main__":

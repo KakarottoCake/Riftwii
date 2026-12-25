@@ -343,12 +343,6 @@ bool save_wii_zip_path(const std::string& name, std::string& relative) {
     relative.clear();
     if (name.compare(0, 5, "data/") != 0 || name.size() <= 5) return false;
     const std::string candidate = name.substr(5);
-    // Use the existing NAND rules as well as FAT rules. Only ASCII names
-    // are accepted so Unicode case folding cannot hide an alias on FAT.
-    for (unsigned char c : candidate) {
-        if (c < 32 || c >= 127 || c == '\\' || c == ':' || c == '*' || c == '?' ||
-            c == '"' || c == '<' || c == '>' || c == '|') return false;
-    }
     std::size_t from = 0;
     unsigned depth = 0;
     while (from < candidate.size()) {
@@ -390,7 +384,7 @@ bool save_plan_wii_zip(const SaveListing& save, const std::vector<ZipEntry>& ent
         if (!save_archive_path_ok(entry.name, entry.directory)) return bad();
         std::string name = entry.name;
         if (entry.directory) {
-            if (name.empty() || name.back() != '/' || entry.unpacked_size != 0) return bad();
+            if (entry.unpacked_size != 0) return bad();
             name.pop_back();
         }
         const std::string folded = lower_path(name);

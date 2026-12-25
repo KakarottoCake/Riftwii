@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
         DiscLightActivity disabled;
         CHECK(creates == 0 && schedules == 0);
         CHECK(!Lit());
-        DiscLightIosReloaded();  // setting off: no GPIO access at all
+        StopDiscLight();  // setting off: no GPIO access at all
         StopDiscLight();
         CHECK(gpio_writes == 0 && gpio == kOtherPins);
     }
@@ -203,7 +203,7 @@ int main(int argc, char** argv) {
         {
             DiscLightActivity launch;
             CHECK(Lit() && timer_running);
-            DiscLightIosReloaded();
+            StopDiscLight();
             ios_version = 249;  // d2x came up
             CHECK(!Lit() && !timer_running);
             Tick_cios();  // a queued pulse stays dark

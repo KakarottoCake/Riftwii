@@ -186,9 +186,7 @@ def ghost_tile(c, x, y, cx, cy, half, blur, a):
     tp.over(c, (210, 216, 224), np.exp(-((d - t) / (blur * 1.2)) ** 2) * a * 0.4)
 
 
-def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
-    if scale is None:
-        scale = H / LOOP_H
+def wall(W, H, t, u0=0.0, u1=1.0, *, scale):
     x, y = tp.grid(W, H)
     u = u0 + (u1 - u0) * x / W
     v = y / H
@@ -249,8 +247,9 @@ def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
     return c
 
 
-def wall_smooth(W, H, t, u0=0.0, u1=1.0, ss=3):
-    big = wall(W * ss, H * ss, t, u0, u1, scale=H * ss / LOOP_H)
+def wall_smooth(W, H, t):
+    ss = 3
+    big = wall(W * ss, H * ss, t, scale=H * ss / LOOP_H)
     out = tp.canvas(W, H)
     out[..., :3] = big[..., :3].reshape(H, ss, W, ss, 3).mean(axis=(1, 3))
     out[..., 3] = 1.0
@@ -340,10 +339,6 @@ def frame(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, circle=False, th
     return c
 
 
-def img(c):
-    return tp.to_image(c)
-
-
 def bar(W):
     """W x 124: a strip of frosted glass with a bright rim and a fine cyan
     line along its curved top, a gloss under the edge, dipping under the
@@ -364,7 +359,7 @@ def bar(W):
 
 
 def tile(lit=False):
-    return img(frame(140, 100, 8, 7, 124, 84, 16, lit=lit, thick=8))
+    return tp.to_image(frame(140, 100, 8, 7, 124, 84, 16, lit=lit, thick=8))
 
 
 def tile_empty():
@@ -383,25 +378,25 @@ def cover_tile(lit=False):
     """96x128: the bezel round a cover (the cover, 80x112, fills its middle,
     so the bezel is the 6 pixels round it; 2 clear outside, so neighbouring
     covers' bezels keep a gap)."""
-    return img(frame(96, 128, 2, 2, 92, 124, 12, lit=lit, thick=6, glow_size=2, ring_w=2.4))
+    return tp.to_image(frame(96, 128, 2, 2, 92, 124, 12, lit=lit, thick=6, glow_size=2, ring_w=2.4))
 
 
 def tile9(lit=False, primary=False):
-    return img(frame(64, 64, 8, 8, 48, 48, 13, lit=lit, primary=primary, thick=4.5, gloss=0.5))
+    return tp.to_image(frame(64, 64, 8, 8, 48, 48, 13, lit=lit, primary=primary, thick=4.5, gloss=0.5))
 
 
 def pill(lit=False, primary=False):
-    return img(frame(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, thick=4.5, glow_size=2))
+    return tp.to_image(frame(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, thick=4.5, glow_size=2))
 
 
 def home_button(lit=False):
-    return img(frame(264, 88, 8, 8, 248, 72, 36, lit=lit, thick=6, glow_size=3))
+    return tp.to_image(frame(264, 88, 8, 8, 248, 72, 36, lit=lit, thick=6, glow_size=3))
 
 
 def round_button(lit=False):
     """80x80: a white glass disc with a grey rim and a deep gloss."""
     c = frame(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, thick=6, glow_size=2, gloss=0.7)
-    return img(c)
+    return tp.to_image(c)
 
 
 def chip(on):
@@ -412,7 +407,7 @@ def chip(on):
         tp.over(c, (210, 240, 252), tp.coverage(d - 1.5) * 0.85)
         tp.over(c, (255, 255, 255), (1 - tp.smooth(((y - 2) / 30 - 0.45) / 0.06)) * tp.coverage(d - 1.5) * 0.4)
         tp.over(c, CYAN, np.clip(1.0 - np.abs(d - 0.8) / 0.9, 0, 1) * tp.coverage(d) * 0.9)
-    return img(c)
+    return tp.to_image(c)
 
 
 def row_focus():
@@ -432,7 +427,7 @@ def round_arrow(direction, lit):
     c = frame(44, 44, 4, 4, 34, 34, 17, lit=lit, circle=True, face=False, shadow=0.22, glow_size=2, ring_w=2.4,
               gloss=0.6)
     tp.chevron(c, 22, 22, 12, direction, rgb=CYAN_DEEP if lit else (104, 112, 124), width=2.8)
-    return img(c)
+    return tp.to_image(c)
 
 
 def switch(on):
@@ -459,7 +454,7 @@ def switch(on):
 
 
 def panel(h):
-    return img(frame(580, h, 4, 4, 572, h - 8, 20, thick=7, shadow=0.22, gloss=0.25))
+    return tp.to_image(frame(580, h, 4, 4, 572, h - 8, 20, thick=7, shadow=0.22, gloss=0.25))
 
 
 def popup():
@@ -473,7 +468,7 @@ def popup():
         rgb = np.where(line[..., None], np.asarray(CYAN, np.float32), rgb)
         k = np.where(line, 0.9, k)
         return rgb, k
-    return img(frame(580, 284, 4, 4, 572, 276, 20, face=False, shadow=0.28, bands=bands, gloss=0.2))
+    return tp.to_image(frame(580, 284, 4, 4, 572, 276, 20, face=False, shadow=0.28, bands=bands, gloss=0.2))
 
 
 def banner_stripes():
@@ -627,18 +622,18 @@ def blank_back():
 RATE = 32000
 
 
-def mallet(freq, dur, vol=1.0, rate=RATE):
+def mallet(freq, dur):
     """A soft mallet note: a sine with a quickly fading fourth partial and a
     touch of the second, as a marimba bar."""
-    n = int(rate * dur)
-    t = np.arange(n) / rate
+    n = int(RATE * dur)
+    t = np.arange(n) / RATE
     s = (np.sin(TAU * freq * t) * np.exp(-t / 0.45)
          + 0.35 * np.sin(TAU * freq * 4.0 * t) * np.exp(-t / 0.05)
          + 0.12 * np.sin(TAU * freq * 2.0 * t) * np.exp(-t / 0.12))
     s *= np.clip(t / 0.003, 0, 1)
     # A 10 ms release, so a note cut at `dur` ends at silence, not in a click.
-    s *= np.clip((n - 1 - np.arange(n)) / (rate * 0.010), 0, 1)
-    return vol * s
+    s *= np.clip((n - 1 - np.arange(n)) / (RATE * 0.010), 0, 1)
+    return s
 
 
 def sounds(out):
@@ -679,8 +674,8 @@ def music(out):
     def put(sig, at, pan=0.5):
         i = int(round(at * rate)) % n
         idx = (i + np.arange(sig.size)) % n
-        np.add.at(left, idx, sig * (1 - pan) * 2 * 0.5)
-        np.add.at(right, idx, sig * pan * 2 * 0.5)
+        np.add.at(left, idx, sig * (1 - pan))
+        np.add.at(right, idx, sig * pan)
 
     prog_a = ((65, 69, 72), (62, 65, 69), (58, 62, 65), (60, 64, 67))   # F Dm Bb C
     prog_b = ((65, 69, 72), (57, 60, 64), (58, 62, 65), (55, 60, 64))   # F Am Bb C/G

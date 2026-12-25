@@ -128,7 +128,7 @@ constexpr int kCoverCols = 6;
 
 // A turned page slides in from this far to the side, easing in.
 constexpr float kSlideFrom = 150.0f;
-// Channels and Covers with page_peek on: the neighbouring pages' tiles at this much
+// Channels with page_peek on: the neighbouring pages' tiles at this much
 // of their alpha, more while the pointer is on them (that page's arrow).
 constexpr float kPeekDim = 0.5f, kPeekLit = 0.8f;
 
@@ -489,7 +489,7 @@ void GuiGameGrid::SetRoomy(bool on) {
 void GuiGameGrid::SetPagePeek(bool on) {
     if (pagePeek == on) return;
     pagePeek = on;
-    laidOut = false;  // Covers fits its names to the new tile width.
+    laidOut = false;
     leavingPage = -1;
     slide = 0.0f;
 }
@@ -964,22 +964,10 @@ void GuiGameGrid::DrawDiscChannel(const IconBox& box, float cx) {
                  disc.data, 0, k * narrowing, k, static_cast<u8>(box.alpha));
 }
 
-void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float scale, bool on, int alpha) {
+void GuiGameGrid::DrawCoverTile(int index, Slot& text, float x, float y, float scale, bool on, int alpha) {
     const int tileW = Geo().tileW, tileH = Geo().tileH;
     const GridItem& item = (*items)[index];
     bool idShown = false;  // a tile without a cover: its ID goes over the labels
-    if (text) {
-        // GuiText also inherits the grid's alpha. Fade every label with
-        // its cover as it moves between the page and the dimmed sides.
-        const int gridAlpha = GetAlpha();
-        int textAlpha = 255;
-        if (PagePeek()) {
-            textAlpha = 0;
-            if (gridAlpha > 0) textAlpha = std::min(255, alpha * 255 / gridAlpha);
-        }
-        for (GuiText* line : text->lines) line->SetAlpha(textAlpha);
-        for (GuiText* label : {text->id, text->badge, text->mods}) label->SetAlpha(textAlpha);
-    }
     // A point of the tile, scaled about its centre with the tile.
     const auto at_x = [&](float off) { return static_cast<int>(x + tileW / 2.0f + (off - tileW / 2.0f) * scale); };
     const auto at_y = [&](float off) { return static_cast<int>(y + tileH / 2.0f + (off - tileH / 2.0f) * scale); };
@@ -1050,11 +1038,11 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
         const float k = static_cast<float>(tileH) / skin::discCase.h;
         skin::Draw(skin::discCase, x + tileW / 2.0f - skin::discCase.w / 2.0f, y + tileH / 2.0f - skin::discCase.h / 2.0f,
                    alpha, scale * k);
-    } else if (text) {
+    } else {
         // No cover: the name, the ID and the game's colour, as a name tile.
         for (int l = 0; l < 3; ++l) {
-            text->lines[l]->SetPosition(at_x(kCoverTextLeft), at_y(8 + l * 16));
-            text->lines[l]->Draw();
+            text.lines[l]->SetPosition(at_x(kCoverTextLeft), at_y(8 + l * 16));
+            text.lines[l]->Draw();
         }
         // The ID is drawn with the labels below: on a narrow tile it gives
         // way to MODS moved up a row beside it.
@@ -1063,13 +1051,12 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
         if (item.badge == "DISC") skin::Draw(skin::iconDisc, at_x(20), at_y(44), alpha, scale);
         Menu_DrawRectangle(at_x(8), at_y(tileH - 6), (tileW - 16) * scale, 3, skin::WithAlpha(item.hue, alpha), 1);
     }
-    if (!text) return;
     // Source badge and MODS tag along the bottom, over the cover. The disc
     // drive's box says what it is: no DISC badge over its disc.
-    const int badgeW = text->badge->GetTextWidth() + 12 + kTinyBold;
+    const int badgeW = text.badge->GetTextWidth() + 12 + kTinyBold;
     const int badgeX = at_x(tileW - 5) - badgeW;
     const bool tagged = item.mods || item.to_build;
-    const int modsW = text->mods->GetTextWidth() + 12 + kTinyBold;
+    const int modsW = text.mods->GetTextWidth() + 12 + kTinyBold;
     const int modsX = at_x(5);
     // A narrow cover (4:3) has no room for MODS and the source side by side
     // with a gap, rather than touching it ("MODSSD"): over box art MODS goes
@@ -1084,12 +1071,12 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
     const int tagX = sideBySide ? modsX : badgeX + badgeW - modsW;
     const int tagY = sideBySide ? baseY : boxArt || bareTile ? baseY - (kBadgeHeight + 3) : at_y(6);
     if (idShown && tagged && !sideBySide) {
-        const int idRight = at_x(kCoverTextLeft) + text->id->GetTextWidth();
+        const int idRight = at_x(kCoverTextLeft) + text.id->GetTextWidth();
         if (idRight + kGap > tagX) idShown = false;
     }
     if (idShown) {
-        text->id->SetPosition(at_x(kCoverTextLeft), at_y(tileH - 44));
-        text->id->Draw();
+        text.id->SetPosition(at_x(kCoverTextLeft), at_y(tileH - 44));
+        text.id->Draw();
     }
     if (item.badge == "DISC" && !cover && skin::discCase.data) return;
     const auto draw_badge_box = [&](int bx, int by, int bw, GXColor fill) {
@@ -1099,10 +1086,10 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
         Menu_DrawRectangle(bx, by - 1, bw, kBadgeHeight, skin::WithAlpha(skin::WithAlpha(fill, 245), alpha), 1);
     };
     draw_badge_box(badgeX, baseY, badgeW, BadgeColor(item));
-    DrawTinyLabel(text->badge, badgeX + 6, baseY - 1);
+    DrawTinyLabel(text.badge, badgeX + 6, baseY - 1);
     if (tagged) {
         draw_badge_box(tagX, tagY, modsW, skin::kAccentInk);
-        DrawTinyLabel(text->mods, tagX + 6, tagY - 1);
+        DrawTinyLabel(text.mods, tagX + 6, tagY - 1);
     }
 }
 
@@ -1183,13 +1170,13 @@ int GuiGameGrid::PeekAlpha(float x, int alpha) const {
 // up to three either way, as turns in quick succession leave the old
 // pages sliding off. Only tiles on screen are drawn: at rest a column a side,
 // at most six tiles more than the page's twelve. Icons come from the
-// menu's loaded banners; covers from PrefetchCovers' background reads.
+// menu's loaded banners.
 // Not lit or pointable; the column a side is that page's arrow.
 void GuiGameGrid::DrawNeighbourPages(int alpha) {
     f32 vx, vy, vw, vh;
     Menu_VisibleArea(&vx, &vy, &vw, &vh);
     const Geometry& g = Geo();
-    const float m = covers ? 7.0f * CoverScale() : static_cast<float>(riftwii::kChannelFrameMargin);
+    const float m = static_cast<float>(riftwii::kChannelFrameMargin);
     for (int p = page - 3; p <= page + 3; ++p) {
         if (p == page || p < 0 || p >= Pages()) continue;
         const float offset = (p - page) * PageStride();
@@ -1199,18 +1186,6 @@ void GuiGameGrid::DrawNeighbourPages(int alpha) {
             if (x + g.tileW + m <= vx || x - m >= vx + vw) continue;
             const int a = PeekAlpha(x, alpha);
             const int index = ShownItem(p * kPerPage + i);
-            if (covers) {
-                if (index >= Count()) {
-                    skin::Draw(skin::coverTile, x + g.tileW / 2.0f - skin::coverTile.w / 2.0f,
-                               y + g.tileH / 2.0f - skin::coverTile.h / 2.0f, a * 70 / 255, CoverScale());
-                } else {
-                    Slot* text = p == leavingPage ? &leaving[i] : nullptr;
-                    // CoverTexture never reads the card here. Missing art
-                    // uses the same made-up cover or frame as this page.
-                    DrawCoverTile(index, text, x, y, 1.0f, false, a);
-                }
-                continue;
-            }
             if (index >= Count()) {
                 // The page's empty places, as the page's own.
                 skin::DrawNine(skin::channelCard9, x - m, y - m, g.tileW + 2 * m, g.tileH + 2 * m,
@@ -1371,15 +1346,6 @@ void GuiGameGrid::Draw() {
     // A game picked up is the lit one, drawn last over the others.
     const int carrySlot = carryFrom >= 0 && carryTo / kPerPage == page ? carryTo % kPerPage : -1;
     const int lit = carrySlot >= 0 ? carrySlot : hover >= 0 ? hover : (AnyPointer() ? -1 : focusSlot);
-    if (peek && covers) {
-        // Only a slice of the neighbouring cover belongs on screen. Keep
-        // it inside the same 5% safe inset as the page arrows, including
-        // while the strip slides. The wider menu has wider safe bounds.
-        f32 safeX, safeW, vx, vy, vw, vh;
-        Menu_SafeArea(&safeX, &safeW);
-        Menu_VisibleArea(&vx, &vy, &vw, &vh);
-        Menu_Scissor(safeX + safeW * 0.05f, vy, safeW * 0.9f, vh);
-    }
     if (peek) DrawNeighbourPages(alpha);
     // Empty places first, then tiles, the lit one last so it sits on top.
     for (int i = 0; i < kPerPage; ++i) {
@@ -1417,7 +1383,7 @@ void GuiGameGrid::Draw() {
         const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
         const bool iconShown = channels && iconDrawer && DrawChannelTile(index, TileX(i), TileY(i), s.scale, on, a);
         if (iconShown) return;
-        if (covers) DrawCoverTile(index, &s, TileX(i), TileY(i), s.scale, on, a);
+        if (covers) DrawCoverTile(index, s, TileX(i), TileY(i), s.scale, on, a);
         else DrawNameTile(index, s, TileX(i), TileY(i), on, a);
     };
     // A profile's picture over its tile, the item and alpha as the tile's
@@ -1431,11 +1397,6 @@ void GuiGameGrid::Draw() {
         draw_tile(i);
     }
     if (lit >= 0 && page * kPerPage + lit < Count()) draw_tile(lit);
-    if (peek && covers) {
-        f32 vx, vy, vw, vh;
-        Menu_VisibleArea(&vx, &vy, &vw, &vh);
-        Menu_Scissor(vx, vy, vw, vh);
-    }
     // Covers: a grounded theme card under the grid showing the focused game's
     // title and metadata. Channels keeps its plain single-line name under the
     // taller 4x3 icon grid.

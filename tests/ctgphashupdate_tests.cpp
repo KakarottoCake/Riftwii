@@ -346,7 +346,6 @@ Setup setup(std::uint32_t inner_clusters, Damage damage = Damage::None) {
 }
 
 void test_install(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     Setup s = setup(64);
     EXPECT_TRUE(s.before_entry.fragments.size() == 2);
     Raw raw{&s.card, s.before_entry};
@@ -354,7 +353,7 @@ void test_install(const fs::path& dir) {
     std::string e;
     const std::string jp = (dir / "jelly-journal.bin").string();
     const bool ok = ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 0x01031375u, jp,
-                                             [] { return true; }, rolled_back, e, &key);
+                                             [] { return true; }, rolled_back, e);
     if (!ok) std::cerr << "install: " << e << std::endl;
     EXPECT_TRUE(ok);
     EXPECT_TRUE(!fs::exists(jp));
@@ -379,12 +378,11 @@ void test_install(const fs::path& dir) {
     ro.write = [](std::uint64_t, const std::uint8_t*, std::uint32_t) { return false; };
     CtgpPackWriter jelly;
     EXPECT_TRUE(jelly.open(ro, s.card.jelly_size, jelly_key(after.entry), kIv, e));
-    EXPECT_TRUE(ctgp_hash_update_verify(jelly, {new_list()}, 0x01031375u, e, &key));
+    EXPECT_TRUE(ctgp_hash_update_verify(jelly, {new_list()}, packages_bin(0x01031375u), e));
     jelly.close();
 }
 
 void test_refusals(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     const std::string jp = (dir / "jelly-journal.bin").string();
     std::string e;
     bool rolled_back = false;
@@ -396,7 +394,7 @@ void test_refusals(const fs::path& dir) {
         Raw raw{&s.card, s.before_entry};
         bool grow = false;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {big}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(rolled_back && raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(grow);  // the channel's to install (it grows jelly.bin), not a bad update
     }
@@ -408,7 +406,7 @@ void test_refusals(const fs::path& dir) {
         Raw raw{&s.card, s.before_entry};
         bool grow = false;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {other}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(grow);  // the channel creates the list
     }
@@ -454,7 +452,7 @@ void test_refusals(const fs::path& dir) {
             tio.write = tbase.write;
             bool grow = true;
             went_in = ctgp_hash_update_install(tio, t.card.jelly_size, t.key, kIv, {new_list()}, 0x01031375u, jp,
-                                               [] { return true; }, rolled_back, e, &key, &grow);
+                                               [] { return true; }, rolled_back, e, &grow);
             const std::string why = e;
             EXPECT_TRUE(!grow);
             if (went_in) break;
@@ -494,7 +492,7 @@ void test_refusals(const fs::path& dir) {
             list.disk_path = c.path;
             bool grow = !c.grow;
             EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {list}, 2, jp,
-                                                  [] { return true; }, rolled_back, e, &key, &grow));
+                                                  [] { return true; }, rolled_back, e, &grow));
             EXPECT_TRUE(grow == c.grow);
             EXPECT_TRUE(e.find(c.says) != std::string::npos);
             EXPECT_TRUE(raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
@@ -507,7 +505,7 @@ void test_refusals(const fs::path& dir) {
         const std::string nowhere = (dir / "no-such-folder" / "journal.bin").string();
         bool grow = true;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, nowhere,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(rolled_back && raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(nowhere));
         EXPECT_TRUE(!grow);  // the card's fault: the update may go in next time
     }
@@ -521,7 +519,7 @@ void test_refusals(const fs::path& dir) {
         raw.writes_left = 0;
         bool grow = true;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(!rolled_back && s.card.img.bytes == s.before_card && fs::exists(jp));
         EXPECT_TRUE(!grow);
         raw.writes_left = -1;
@@ -532,13 +530,25 @@ void test_refusals(const fs::path& dir) {
         EXPECT_TRUE(s.card.img.bytes == s.before_card && !fs::exists(jp));
     }
     {
-        // A read-back that doesn't check out (the wrong key for verifying):
-        // rolled back to the stock bytes, journal gone.
+        // Fail the first read after syncing and let the journal restore the card.
         Setup s = setup(64);
         Raw raw{&s.card, s.before_entry};
         bool grow = true;
-        EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
-                                              [] { return true; }, rolled_back, e, nullptr, &grow));
+        CtgpPackIo io = raw_io(raw);
+        const auto read = io.read;
+        bool fail_read = false;
+        io.read = [&](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
+            if (!fail_read) return read(offset, length, out);
+            fail_read = false;
+            return false;
+        };
+        const auto sync = [&] {
+            fail_read = true;
+            return true;
+        };
+        EXPECT_TRUE(!ctgp_hash_update_install(io, s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
+                                              sync, rolled_back, e, &grow));
+        EXPECT_TRUE(e.find("did not read back right") != std::string::npos);
         EXPECT_TRUE(rolled_back && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(!grow);
     }
@@ -548,7 +558,6 @@ void test_refusals(const fs::path& dir) {
 // install gets through: the next start's replay of the journal puts jelly.bin
 // back byte for byte, its entry and key unchanged.
 void test_cuts(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     const std::string jp = (dir / "jelly-journal.bin").string();
     int completed_at = -1;
     for (int n = 1; n < 400 && completed_at < 0; ++n) {
@@ -558,7 +567,7 @@ void test_cuts(const fs::path& dir) {
         bool rolled_back = false;
         std::string e;
         const bool ok = ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 0x01031375u,
-                                                 jp, [] { return true; }, rolled_back, e, &key);
+                                                 jp, [] { return true; }, rolled_back, e);
         if (ok) {
             completed_at = n;
             break;
@@ -684,34 +693,33 @@ void test_shrink_pays_for_growth() {
 // The read-back compares the whole PACKAGES.BIN with what was written, and
 // wants the HASH record's 0x40000000 flag cleared.
 void test_verify_packages() {
-    const CtgpDsaKey key = test_key();
     std::string e;
     {
         MemoryJelly jelly{encrypt_pack(inner_plain(new_list().bytes, 64), kMemoryKey, kIv)};
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(jelly.io(), jelly.image.size(), kMemoryKey, kIv, e));
         const auto same = packages_bin(0x01031374u);
-        const bool ok = ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key, &same);
+        const bool ok = ctgp_hash_update_verify(w, {new_list()}, same, e);
         if (!ok) std::cerr << "verify packages: " << e << std::endl;
         EXPECT_TRUE(ok);
         auto other = same;
         other[16 + 11] ^= 1;  // the RMC record's version
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key, &other));
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, other, e));
         EXPECT_TRUE(e.find("version list") != std::string::npos);
-        // A damaged magic is refused even with nothing to compare against.
+        // A damaged header differs from the one written.
         auto damaged = same;
         damaged[0] = 'X';
         EXPECT_TRUE(w.replace_file("/PACKAGES.BIN", damaged.data(), damaged.size(), e));
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key));
-        EXPECT_TRUE(e.find("damaged") != std::string::npos);
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, packages_bin(0x01031374u), e));
+        EXPECT_TRUE(e.find("version list") != std::string::npos);
         w.close();
     }
     {
         MemoryJelly jelly{encrypt_pack(inner_plain(new_list().bytes, 64, Damage::None, 0x4B000000u), kMemoryKey, kIv)};
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(jelly.io(), jelly.image.size(), kMemoryKey, kIv, e));
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key));
-        EXPECT_TRUE(e.find("HASH record") != std::string::npos);
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, packages_bin(0x01031374u), e));
+        EXPECT_TRUE(e.find("version list") != std::string::npos);
         w.close();
     }
 }

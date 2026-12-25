@@ -12,9 +12,9 @@
 #include "riftwii/gametdb.hpp"
 
 // A game's details for its About page (riftwii/gametdb.hpp), from GameTDB's
-// database of every Wii game: sd:/riftwii/wiitdb-<lang>.zip, which the
+// database of every Wii game: sd:/riftwii/wiitdb-all-<lang>.zip, which the
 // About page downloads when the player asks, and Home once the drives are
-// read with Download names and cheats on (about 2 MB: the texts in the
+// read with Download names and cheats on (about 3.3 MB: the texts in the
 // menu's language, English where there is no translation), else a
 // wiitdb.xml another loader left on the card. Reading the whole database
 // takes seconds on a Wii, so the details of the games on the player's

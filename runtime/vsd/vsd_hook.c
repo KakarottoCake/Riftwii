@@ -303,10 +303,7 @@ static uint32_t next_piece(struct vsd_state* st, uint32_t* device_sector, uint32
          * using it for this piece forgets the window. */
         if (st->ra.buffer == st->bounce) rtvsd_ra_drop(&st->ra);
         ++st->bounced;
-        if (buffer & 31u) ++st->bounced_unaligned;
-        if (sectors > st->bounced_most) st->bounced_most = sectors;
         if (sectors > st->bounce_sectors) sectors = st->bounce_sectors;
-        st->bounced_sectors += sectors;
         if (t->write) copy((uint8_t*)(uintptr_t)st->bounce, (const uint8_t*)(uintptr_t)buffer, sectors * RTVSD_SECTOR_BYTES);
         *data = st->bounce;
     } else {
@@ -402,7 +399,6 @@ static int32_t deliver(struct vsd_state* st, uint32_t callback, uint32_t user_da
         slot->in_use = 0;
         return r;
     }
-    ++st->delivers;
     return RTVSD_OK;
 }
 
@@ -637,7 +633,6 @@ static int32_t send_command(struct vsd_state* st, const struct rtvsd_request* re
         st->event_held = 1;
         st->event_callback = callback;
         st->event_user_data = user_data;
-        ++st->events;
         return RTVSD_OK;
     }
     if (a.kind == RTVSD_EVENT_RELEASE) {

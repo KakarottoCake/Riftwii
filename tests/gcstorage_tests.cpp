@@ -12,8 +12,8 @@
 // the same for SD reads and writes (SDSC and SDHC, with and without the
 // CMD13 status loop), USB reads split into 32 KB requests and USB writes,
 // with failures thrown in, and with a reply that never comes (the wait times
-// out, or with ipc_no_timeout goes on until it does come) or that another
-// IPC user collects (io_reply), and with sends that fail: the doorbell busy
+// out) or that another IPC user collects (io_reply), and with sends that
+// fail: the doorbell busy
 // (another sender holds ipc_sending), IOS never acknowledging (ipc_sending
 // kept, the request quarantined in io_pending), or the reply arriving while
 // the send still waits for its acknowledgment (io_reply set before the
@@ -59,12 +59,10 @@ namespace {
 
 enum Event : std::uint32_t { kFlush = 1, kInvalidate, kSend, kOther, kGuard, kSlowWait, kWrite32, kWaitEnd, kSendEnd };
 // How a wait for a reply ended (kWaitEnd's word), counted at the end.
-enum WaitEnd : std::uint32_t { kTimedOut, kTakenElsewhere, kLateReply };
+enum WaitEnd : std::uint32_t { kTimedOut, kTakenElsewhere };
 // How gc_ipc_send's stand-in treats one chosen request (kSendEnd's word).
 enum SendFault : std::uint32_t { kSendBusy, kSendNoAck, kSendReplyFirst, kSendFaults };
-// gc_ipc_wait's poll limit here (the blob's is GC_IPC_TIMEOUT), and when a
-// reply that is late under ipc_no_timeout comes after all.
-constexpr std::uint32_t kPollLimit = 40, kLatePolls = 60, kElsewherePolls = 3;
+constexpr std::uint32_t kPollLimit = 40, kElsewherePolls = 3;
 
 std::vector<std::uint32_t> g_log;
 gc_rt_cold g_cold;
@@ -77,12 +75,11 @@ std::deque<std::uint32_t> g_mailbox;
 std::mt19937 g_rng;
 bool g_reply_waiting;
 // The request (counted from 0 in each scenario) whose reply does not come
-// to the mailbox: lost (never, unless ipc_no_timeout waits for it) or
-// collected by another IPC user, which sets io_reply. -1: none.
+// to the mailbox: lost or collected by another IPC user, which sets
+// io_reply. -1: none.
 int g_lost = -1, g_elsewhere = -1;
 int g_sent;
-std::uint32_t g_late_phys;  // the lost request's reply, for ipc_no_timeout
-bool g_lost_now, g_elsewhere_now;
+bool g_elsewhere_now;
 // The request whose send fails (-1: none), and how (SendFault).
 int g_fault_at = -1;
 std::uint32_t g_fault;
@@ -145,11 +142,8 @@ int32_t gc_ipc_send(std::uint32_t phys, gc_rt_context* ctx) {
         g_reply_waiting = true;
         return 0;
     }
-    g_lost_now = index == g_lost;
     g_elsewhere_now = index == g_elsewhere;
-    if (g_lost_now) {
-        g_late_phys = phys;
-    } else if (!g_elsewhere_now) {
+    if (index != g_lost && !g_elsewhere_now) {
         g_mailbox.push_back(phys);
     }
     g_reply_waiting = true;
@@ -166,22 +160,11 @@ static std::uint32_t gc_read32(std::uint32_t address) {
     return 0;
 }
 static void gc_write32(std::uint32_t address, std::uint32_t value) { note({kWrite32, address, value}); }
-// As the blob's: ipc_no_timeout waits however long, otherwise the wait ends
-// after kPollLimit polls. A lost reply comes late (after kLatePolls) only to
-// a wait with no end; a reply another IPC user takes sets io_reply.
 static int gc_ipc_wait(gc_rt_context* ctx, std::uint32_t, std::uint32_t polls) {
     if (g_elsewhere_now && polls == kElsewherePolls) {
         g_elsewhere_now = false;
         ctx->io_reply = 1;
         note({kWaitEnd, kTakenElsewhere});
-        return 1;
-    }
-    if (ctx->ipc_no_timeout) {
-        if (g_lost_now && polls == kLatePolls) {
-            g_lost_now = false;
-            g_mailbox.push_back(g_late_phys);
-            note({kWaitEnd, kLateReply});
-        }
         return 1;
     }
     if (polls == kPollLimit) {
@@ -221,7 +204,6 @@ struct Scenario {
     std::uint32_t seed = 0;
     int lost = -1, elsewhere = -1, fault_at = -1;
     std::uint32_t fault = 0;
-    std::uint32_t no_timeout = 0;
 };
 
 template <typename Ops>
@@ -238,12 +220,10 @@ Outcome run(const Scenario& s) {
     g_lost = s.lost;
     g_elsewhere = s.elsewhere;
     g_sent = 0;
-    g_late_phys = 0;
-    g_lost_now = g_elsewhere_now = false;
+    g_elsewhere_now = false;
     g_fault_at = s.fault_at;
     g_fault = s.fault;
     gc_rt_context ctx{};
-    ctx.ipc_no_timeout = s.no_timeout;
     ctx.sdio_fd = 3;
     ctx.usb_fd = 9;
     ctx.sdhc = s.sdhc;
@@ -287,7 +267,7 @@ bool same(const Outcome& a, const Outcome& b) {
 
 int main() {
     std::mt19937 rng(504);
-    unsigned checked = 0, requests = 0, ends[3] = {0, 0, 0}, faults[kSendFaults] = {0, 0, 0};
+    unsigned checked = 0, requests = 0, ends[2] = {}, faults[kSendFaults] = {0, 0, 0};
     unsigned quarantined = 0;
     for (unsigned i = 0; i < 20000; ++i) {
         Scenario s;
@@ -302,10 +282,9 @@ int main() {
         for (unsigned k = 0; k < 4; ++k) s.states.push_back(rng() % 3 == 0 ? 4 : 6 + rng() % 2);
         s.seed = rng();
         // One scenario in four loses a reply, one in eight has one taken by
-        // another IPC user; one in three of those waits with no timeout.
+        // another IPC user.
         if (rng() % 4 == 0) s.lost = static_cast<int>(rng() % 4);
         if (rng() % 8 == 0) s.elsewhere = static_cast<int>(rng() % 4);
-        if (rng() % 3 == 0) s.no_timeout = 1;
         // One in six has a send that fails or gets its reply first.
         if (rng() % 6 == 0) {
             s.fault_at = static_cast<int>(rng() % 4);
@@ -345,15 +324,15 @@ int main() {
                      "quarantined %u)\n", faults[kSendBusy], faults[kSendNoAck], faults[kSendReplyFirst], quarantined);
         return 1;
     }
-    if (ends[kTimedOut] == 0 || ends[kTakenElsewhere] == 0 || ends[kLateReply] == 0) {
-        std::fprintf(stderr, "FAILED: a wait's end was never reached (timed out %u, io_reply %u, late %u)\n",
-                     ends[kTimedOut], ends[kTakenElsewhere], ends[kLateReply]);
+    if (ends[kTimedOut] == 0 || ends[kTakenElsewhere] == 0) {
+        std::fprintf(stderr, "FAILED: a wait's end was never reached (timed out %u, io_reply %u)\n",
+                     ends[kTimedOut], ends[kTakenElsewhere]);
         return 1;
     }
     std::printf("gcstorage tests passed: %u scenarios, %u requests the same as before; waits that timed out %u, "
-                "ended by io_reply %u, waited out under ipc_no_timeout %u; sends refused as busy %u, never acknowledged %u "
+                "ended by io_reply %u; sends refused as busy %u, never acknowledged %u "
                 "(%u ended with ipc_sending and io_pending both set), replied before the acknowledgment %u\n",
-                checked, requests, ends[kTimedOut], ends[kTakenElsewhere], ends[kLateReply], faults[kSendBusy],
+                checked, requests, ends[kTimedOut], ends[kTakenElsewhere], faults[kSendBusy],
                 faults[kSendNoAck], quarantined, faults[kSendReplyFirst]);
     return 0;
 }

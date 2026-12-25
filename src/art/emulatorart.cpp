@@ -746,23 +746,18 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
     return best;
 }
 
-static const char* miss_header(EmulatorArtMissSource source) {
-    // Older libretro misses predate the GitHub lookup. SteamGridDB still
-    // accepts the records it already wrote.
-    return source == EmulatorArtMissSource::Libretro ? "RIFTWII-ART-MISS-2\n" : "RIFTWII-ART-MISS-1\n";
-}
+static constexpr const char* kMissHeader = "RIFTWII-ART-MISS-2\n";
 
-std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now) {
+std::string emulator_art_miss(const std::string& identity, std::int64_t now) {
     if (identity.empty() || identity.size() > 128 ||
         identity.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
-    return miss_header(source) + identity + "\n" + std::to_string(now) + "\n";
+    return kMissHeader + identity + "\n" + std::to_string(now) + "\n";
 }
 
-bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
-                             const std::string& identity, std::int64_t now) {
+bool emulator_art_miss_fresh(const std::string& text, const std::string& identity, std::int64_t now) {
     if (text.size() > 256 || identity.empty() || identity.size() > 128 ||
         identity.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
-    const std::string prefix = miss_header(source) + identity + "\n";
+    const std::string prefix = kMissHeader + identity + "\n";
     if (text.compare(0, prefix.size(), prefix) != 0 || text.empty() || text.back() != '\n') return false;
     const auto stamp = std::string_view(text).substr(prefix.size(), text.size() - prefix.size() - 1);
     std::int64_t when = 0;

@@ -248,10 +248,6 @@ static uint8_t bba_exi_read_byte(struct gc_bba* bba) {
         }
         break;
     }
-    case GC_BBA_EXI_REG_REV:
-        val = bba->exi_rev_id;
-        bba->cmd_addr++;
-        break;
     case GC_BBA_EXI_REG_IMR:
         val = bba->exi_int_mask;
         bba->cmd_addr++;
@@ -440,9 +436,6 @@ static void bba_transfer_byte(struct gc_bba* bba, uint8_t* byte, uint32_t type) 
 
 void gc_bba_reset(struct gc_bba* bba, const uint8_t mac[6]) {
     uint32_t i;
-    if (bba == 0) {
-        return;
-    }
     bba_zero((uint8_t*)bba, (uint32_t)sizeof(*bba));
     bba->exi_dev_id = GC_BBA_DEFAULT_DEVID;
     bba->exi_acstart = GC_BBA_DEFAULT_ACSTART;
@@ -539,9 +532,6 @@ int gc_bba_receive_frame(struct gc_bba* bba, const uint8_t* data, uint32_t len) 
     uint32_t descriptor;
     uint32_t base;
 
-    if (bba == 0) {
-        return 0;
-    }
     if (data == 0 || len == 0u || len > GC_BBA_MAX_FRAME) {
         bba->rx_dropped_len++;
         return 0;
@@ -630,8 +620,5 @@ uint32_t gc_bba_discard_sent_frame(struct gc_bba* bba) {
 }
 
 int gc_bba_interrupt_pending(const struct gc_bba* bba) {
-    if (bba == 0) {
-        return 0;
-    }
     return (bba->exi_int & bba->exi_int_mask) != 0u;
 }

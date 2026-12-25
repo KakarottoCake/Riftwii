@@ -91,27 +91,16 @@ private:
     mutable std::vector<std::uint8_t> sector_;
 };
 
-// A file shared with whatever else reads it, as the disc itself.
-class ImageView final : public ByteSource {
-public:
-    explicit ImageView(std::shared_ptr<ByteSource> file) : file_(std::move(file)) {}
-    std::uint64_t size() const override { return file_->size(); }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        return file_->read(offset, destination, length);
-    }
-
-private:
-    std::shared_ptr<ByteSource> file_;
-};
-
 // The image's bytes as a file: on the card, or on the USB drive.
-std::shared_ptr<ByteSource> open_image_file(const GcImage& image) {
+std::unique_ptr<ByteSource> open_image_file(const GcImage& image) {
     if (!image.usb_fragments.empty()) {
-        std::shared_ptr<UsbDriveFile> usb(new UsbDriveFile(image.usb_fragments, image.usb_bytes));
-        return usb->ok() ? usb : nullptr;
+        std::unique_ptr<UsbDriveFile> usb(new UsbDriveFile(image.usb_fragments, image.usb_bytes));
+        if (!usb->ok()) return nullptr;
+        return usb;
     }
-    std::shared_ptr<CardFile> card(new CardFile(image.path));  // not make_shared: its tag type needs RTTI
-    return card->ok() ? card : nullptr;
+    std::unique_ptr<CardFile> card(new CardFile(image.path));
+    if (!card->ok()) return nullptr;
+    return card;
 }
 
 }  // namespace
@@ -179,17 +168,17 @@ bool hand_over_sd_card(rwp_sd_card& card, std::string& error) {
 bool open_gc_disc(const GcImage& image, std::unique_ptr<ByteSource>& out, const RvzDiscSource*& rvz_disc,
                   std::string& error) {
     rvz_disc = nullptr;
-    std::shared_ptr<ByteSource> file = open_image_file(image);
+    std::unique_ptr<ByteSource> file = open_image_file(image);
     if (!file) {
         error = "cannot open " + image.path;
         return false;
     }
     if (!image.rvz) {
-        out.reset(new ImageView(file));
+        out = std::move(file);
         return true;
     }
     std::unique_ptr<RvzDiscSource> disc;
-    if (!RvzDiscSource::open(file, disc, error)) {
+    if (!RvzDiscSource::open(std::move(file), disc, error)) {
         error = image.path + ": " + error;
         return false;
     }

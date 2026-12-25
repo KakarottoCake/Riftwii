@@ -64,12 +64,11 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
         const int32_t d = (int32_t)a[i] - (int32_t)p->last[i];
         /* Movement against the reading last counted as one, so a stick
          * eased along a little each read still counts once it has gone
-         * far enough, as the adapter's does (CodeRabbit on #651). */
+         * far enough, as the adapter's does. */
         const int32_t m = (int32_t)a[i] - (int32_t)p->active[i];
         /* Each axis's steady readings at rest in a row, as the adapter
          * counts them (rtgcad's count_steady): only an axis that settled
-         * keeps its reading as the origin when the wait ends (CodeRabbit on
-         * #651). */
+         * keeps its reading as the origin when the wait ends. */
         if (!at_rest(i, a[i]))
             p->steady[i] = 0;
         else if (p->steady[i] != 0 && d <= (int32_t)GCAD_ORIGIN_STEADY_STEP && d >= -(int32_t)GCAD_ORIGIN_STEADY_STEP)
@@ -131,7 +130,7 @@ int rtnative_ask(struct rtnative* n, uint32_t i, uint32_t now, uint32_t ticks_pe
     if ((n->high[i] & RTNATIVE_ALWAYS) && !(n->high[i] & RTNATIVE_ERRSTAT)) return 1;
     /* The wait starts only from a probe that was answered "no controller"
      * (rtnative_take): one the serial interface was too busy to send is
-     * tried again at the next read (CodeRabbit CLI). */
+     * tried again at the next read. */
     return n->probe_at[i] == 0 || elapsed(now, n->probe_at[i]) >= RTNATIVE_PROBE_MS * ticks_per_ms;
 }
 

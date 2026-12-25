@@ -61,7 +61,6 @@
 #include "usbscanlimit.hpp"
 #include "gcadapter.hpp"
 #include "usbinput.hpp"
-#include "netsock.hpp"
 #include "skin.hpp"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
@@ -89,8 +88,8 @@ std::uint64_t g_usb_preferred_lba = 0;
 // and sector read on its own, a lookup for its whole length, and mounting or
 // dropping the volumes while the list changes (which reads the drive, so can
 // hold it a long while: the GUI's and the covers' reads wait for the scan,
-// DriveScanDone, rather than for the lock). Only the scan's own thread changes the list, so the scan reads
-// it without the lock; every other thread takes it. Recursive: a lookup
+// DriveScanDone, rather than for the lock). Deletes and saves also replace
+// the volume list. The lock is recursive because a lookup
 // that holds it reads through a volume, which takes it again. Made at start
 // (InitUsbLock), before any other thread runs.
 mutex_t g_usb_lock = LWP_MUTEX_NULL;
@@ -336,9 +335,6 @@ bool extension(const std::string& name, const char* ext) {
     const std::size_t n = std::strlen(ext); if (name.size() < n) return false;
     for (std::size_t i=0;i<n;++i) if (std::tolower(static_cast<unsigned char>(name[name.size()-n+i])) != ext[i]) return false;
     return true;
-}
-bool join(const std::string& a, const std::string& b, std::string& out) {
-    return join_game_path(a, b, out);
 }
 // On IOS 58 libogc lists every USB device that is not HID under the
 // mass-storage class, a USB LAN adapter too (once IOS has seen it, so not
@@ -838,13 +834,11 @@ bool ensure_usb(std::string& error) {
             unmount_usb_games();
             return false;
         }
-        UsbLocked locked;
         // A new mount, a new generation (as below).
         ++g_usb_mount_generation;
         g_raw_mounted = true;
         return true;
     }
-    UsbLocked locked;  // to the end: the volumes' list changes
     // A new mount is a new generation: a lookup cached while the drive was
     // unmounted (before the first mount, or during a rescan) mustn't stand
     // for it, or usb:/riftwii/covers stays "not there" (UsbCoversFolderThere).
@@ -1372,22 +1366,6 @@ void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t mod
     store_image(game, size, modified);
 }
 
-// Writes the cache when it changed. A failed write leaves it changed, so the
-// next scan tries again.
-void write_image_cache() {
-    if (!g_image_cache_changed) return;
-    const std::string text = serialize_image_cache(g_image_cache);
-    if (text.empty()) {
-        logf("Scan: no memory to write %s, so the next start opens those images again\n", kImageCachePath);
-        return;
-    }
-    mkdir("sd:/riftwii", 0777);
-    if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
-        logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);
-    else
-        g_image_cache_changed = false;
-}
-
 // At the start of a drive's scan: a scan cut short before its end (a
 // deferred USB listing) leaves its counts behind, which belong to no one.
 void begin_image_cache_scan() {
@@ -1422,7 +1400,7 @@ void finish_image_cache(ImageDevice device) {
                         g_image_cache.end());
     if (g_image_cache.size() != before) g_image_cache_changed = true;
     begin_image_cache_scan();
-    write_image_cache();
+    flush_image_cache();
 }
 
 bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& path,
@@ -1467,14 +1445,26 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
 
 }  // namespace
 
+// Writes the cache when it changed. A failed write leaves it changed, so the
+// next scan tries again.
 void flush_image_cache() {
-    write_image_cache();
+    if (!g_image_cache_changed) return;
+    const std::string text = serialize_image_cache(g_image_cache);
+    if (text.empty()) {
+        logf("Scan: no memory to write %s, so the next start opens those images again\n", kImageCachePath);
+        return;
+    }
+    mkdir("sd:/riftwii", 0777);
+    if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
+        logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);
+    else
+        g_image_cache_changed = false;
 }
 
 void forget_cached_gamecube(const std::string& path) {
     read_image_cache();
     forget_image(path, true);
-    write_image_cache();
+    flush_image_cache();
 }
 
 bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game) {
@@ -1531,9 +1521,7 @@ void log_folder_without_image(ImageDevice device, const std::string& path, const
 // never libfat's readdir: a cross-linked directory chain (e.g. from an
 // interrupted multi-GB copy) loops readdir forever on successful reads,
 // which looks exactly like a hang and releases the moment the card is
-// pulled. Missing or unreadable directories are skipped silently, as
-// opendir-NULL was before. Names come back sorted, without "." and ".."
-// (which the old listing descended into, adding top-level images twice).
+// pulled. Missing game folders are normal; other read errors are reported.
 void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& dir,
               bool nested, UsbImageFormat fmt, ImageCatalog& c, std::string& failure, bool (*stop)() = nullptr) {
     if (stop && stop()) return;
@@ -1559,7 +1547,7 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
         if (stop && stop()) return;
         if (c.games.size() >= kMaxGames) return;
         std::string path;
-        if (!join(dir, e.name, path)) continue;
+        if (!join_game_path(dir, e.name, path)) continue;
         if (e.is_directory && nested) {
             std::vector<VolumeEntry> subentries;
             if (!volume.list(sub + "/" + e.name, subentries, error)) {
@@ -1582,11 +1570,11 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
                 std::string p;
                 UsbImageFormat f;
                 if (!catalog_image_format(x.name, inner, f)) {
-                    if (is_ciso_image_name(x.name) && join(path, x.name, p)) c.ciso.note(p);
+                    if (is_ciso_image_name(x.name) && join_game_path(path, x.name, p)) c.ciso.note(p);
                     continue;
                 }
                 found_image = true;
-                if (join(path, x.name, p)) add_game(volume, prefix, device, p, x.size, x.modified, subnames, f, c, failure);
+                if (join_game_path(path, x.name, p)) add_game(volume, prefix, device, p, x.size, x.modified, subnames, f, c, failure);
             }
             // Not for a game_folders folder of the user's own, which may hold anything.
             if (!found_image && fmt != UsbImageFormat::Rvz) log_folder_without_image(device, path, subentries);
@@ -1730,8 +1718,6 @@ void apply_titles(ImageCatalog& c) {
     });
 }
 
-// This is intentionally non-recursive: all post-reload paths make one
-// bounded SD remount attempt and restore the caller-selected append log.
 bool restore_sd_and_log(const char* log_path, std::string& error) {
     if (g_sd_back) return true;  // remounted right after the reload; the log is open
     if (!fatMountSimple("sd", sd_interface())) {
@@ -1851,7 +1837,7 @@ static bool check_listed_game(ImageGame& game, std::string& error) {
     // Before the lock: reading a USB image takes it itself.
     if (game.cached_gamecube) {
         const bool readable = refresh_cached_gamecube(game);
-        write_image_cache();
+        flush_image_cache();
         if (!readable) {
             error = GameCubeRescanMessage();
             return false;
@@ -1917,17 +1903,11 @@ static bool check_listed_game(ImageGame& game, std::string& error) {
         const std::string base = opened.path.substr(slash + 1);
         for (const VolumeEntry& e : entries) {
             if (e.name != base) continue;
-            // Written only when the saved entry differs: picking a game
-            // whose entry is right costs no write to the card.
+            // An unchanged entry stays as it is, and nothing is written then:
+            // picking a game whose entry is right costs no write to the card.
             read_image_cache();
-            const CachedImage* kept = find_cached_image(g_image_cache, opened.path, e.size, e.modified);
-            const bool same = kept != nullptr && kept->gamecube == opened.gamecube && kept->id == opened.id &&
-                              kept->title == opened.title &&
-                              kept->revision == opened.revision && kept->disc_number == opened.disc_number;
-            if (!same) {
-                remember_image(opened, e.size, e.modified);
-                write_image_cache();
-            }
+            remember_image(opened, e.size, e.modified);
+            flush_image_cache();
             break;
         }
     }
@@ -2924,10 +2904,8 @@ struct SlotInfo {
 // The first 0x40 bytes of the slot's first content, from the NAND as USB
 // Loader GX's IosLoader reads them (/title/00000001/<slot>/content/<id of
 // the TMD's first content>.app). Through ES (ES_OpenTitleContent with the
-// slot's ticket) every console refused it: up to 2610-184 the log always
-// said "d2x in no slot that could be read", d2x v11 too. The Homebrew
-// Channel's IOS refuses the file (-102) until its permission check is
-// opened, as for the menu font (fixed in 3.3.3: the hang of 2.7.0 RC5).
+// slot's ticket) every console refused it. The Homebrew Channel's IOS
+// refuses the file (-102) until its permission check is opened.
 bool read_slot_info(int slot, SlotInfo& out, bool permissions_open) {
     const u64 title = 0x100000000ull | static_cast<u64>(slot);
     u32 tmd_size = 0;
@@ -3090,8 +3068,6 @@ int wii_u_adapter_slot(std::string* why) {
         char line[256];
         int found = 0;
         while (!found && std::fgets(line, sizeof(line), f)) {
-            // strtol, not sscanf: RiftWii calls no scanf, which costs MEM1
-            // (docs/MEMORY.md, "Linked out").
             if (std::strncmp(line, "IOS", 3) != 0) continue;
             const int ios = static_cast<int>(std::strtol(line + 3, nullptr, 10));
             if (ios >= 200 && ios <= 255 &&
@@ -3586,11 +3562,8 @@ namespace {
 // forever after the reload to the cIOS unless something had read the
 // drive through d2x first; this read does, and waits for a drive that is
 // slow to answer (up to 20 s).
-// The read is also the last chance to stop: a drive that never answered
-// used to be only logged while the launch went on, and the game then
-// crashed at its first disc read with nothing on screen (a tester's Wii U,
-// whose d2x saw only one rear port). Now the launch stops with the reason,
-// and the next cIOS slot is tried (another d2x base can reach that port).
+// If the drive never answers, try the next slot rather than let the game
+// hang on its first read. Another d2x base may reach that USB port.
 constexpr int kD2xDriveWaitSeconds = 20;
 // How long a launch from the SD card waits for d2x's SD device to appear
 // after the reload into the cIOS (d2x_sd_open_waiting). On a vWii it should
@@ -3874,7 +3847,6 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
             return false;
         }
     }
-    if (!game.checked) { error = "internal: the game was not opened before launch"; return false; }
     const bool rvz = game.format == UsbImageFormat::Rvz;
     if (block_ios_reload && rvz) {
         // RiftWii's own resident code reads an RVZ; d2x only has its stub.
@@ -3974,7 +3946,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     }
     logf("%s: Sending d2x the disc map (F9) on %s: %u of %u sectors stored, in %u runs (%u at most 64 sectors).\n",
          device_name(game.device), device_name(disc_device), static_cast<unsigned>(mapped_sectors),
-         static_cast<unsigned>(disc_map.size), static_cast<unsigned>(disc_map.num), short_runs);
+         static_cast<unsigned>(disc_map.size), static_cast<unsigned>(disc_map.entries.size()), short_runs);
     const u64 fragment_setup_started = gettime();
     if (!di::configure_frag(device,storage,static_cast<std::uint32_t>(bytes.size()),error)) { error = "d2x F9 fragment setup failed: " + error; return post_reload_failure(log_path, error); }
     logf("%s: d2x accepted the disc map after %u ms.\n", device_name(game.device),

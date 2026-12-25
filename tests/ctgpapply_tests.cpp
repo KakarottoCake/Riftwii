@@ -56,7 +56,7 @@ static void test_defaults_offline() {
     EXPECT_EQ(m.at(kCtgpLayoutWords), 32u);       // the layout's first track
     EXPECT_EQ(m.at(kCtgpLayoutWords + 4 * 215), 47u);    // its last (32 + 215 % 200)
     EXPECT_EQ(kCtgpLayoutWords + 4 * 216, kCtgpLayoutCount);   // the words end where the count starts
-    // the player counts fall back to 12 while opt_7d0 is 0
+    // the player counts fall back to 12
     EXPECT_EQ(m.at(0x816ffa2c), 12u);
     EXPECT_TRUE(has_row(ops, kCtgpRowPatchB, 0xe4, 0x60000000));
     EXPECT_EQ(m.at(0x80000a80), 1u);
@@ -65,8 +65,7 @@ static void test_defaults_offline() {
 // Nothing turns online play on: whatever config.ini says about LAN mode,
 // UPnP or anything else, the network calls stay stubbed and the LAN words 0.
 static void test_online_always_off() {
-    const CtgpSettings s = ctgp_settings_from_ini("[ctgpr]\nlanmode = yes\nuse_upnp = yes\nroom_encryption = yes\n", {},
-                                                  CtgpRegion::P);
+    const CtgpSettings s = ctgp_settings_from_ini("[ctgpr]\nlanmode = yes\nuse_upnp = yes\nroom_encryption = yes\n", {});
     const auto ops = ctgp_apply_settings(s);
     const auto m = stores(ops);
     EXPECT_EQ(m.at(0x816b5328), 0u);
@@ -83,23 +82,19 @@ static void test_options() {
     s.room_race_count = 7;
     s.room_engine_class = 2;
     s.room_encryption = 1;
-    s.opt_754 = 5;
-    s.opt_494 = 9;
     s.room_track_availability = 0;
     s.anti_cheat = 1;
     s.anti_cheat_fr_strength = 1;
     s.show_race_rules = 2;
-    s.opt_7d0 = 1;
     s.ctgpr_package_version = 0x01031040;
     s.core_package_version = 0x01000004 + 0x00040000;
-    s.opt_8b1 = true;
     s.my_stuff = 1;
     const auto m = stores(ctgp_apply_settings(s));
     EXPECT_EQ(m.at(0x80000a46), 7u);
     EXPECT_EQ(m.at(0x80000a44), 2u);
     EXPECT_EQ(m.at(0x80000a49), 1u);
     EXPECT_EQ(m.at(0x816ffa14), 2u);             // encryption forces 2
-    EXPECT_EQ(m.at(0x816ffa18), 9u);             // opt_754 non-zero: replaced by opt_494
+    EXPECT_EQ(m.at(0x816ffa18), 0u);
     EXPECT_EQ(m.at(0x80000a4a), 2u);             // track availability 0 -> 2
     EXPECT_EQ(m.at(0x80000a83), 2u);             // anti-cheat with strength 1
     EXPECT_EQ(m.at(0x816ff524), 1u);
@@ -107,20 +102,19 @@ static void test_options() {
     EXPECT_EQ(m.at(0x80000a00), 1u);
     EXPECT_EQ(m.at(0x80000a86), 1u);
     EXPECT_EQ(m.at(0x816ffa38), 0u);             // UPnP stays off
-    EXPECT_EQ(m.count(0x816ffa2c), (std::size_t)0);   // opt_7d0 set: the ini value stays
+    EXPECT_EQ(m.at(0x816ffa2c), 12u);
     EXPECT_EQ(m.at(0x80000a40), 0x01031040u);
-    EXPECT_EQ(m.at(0x816ffab4), 1u);
+    EXPECT_EQ(m.at(0x816ffab4), 0u);
 }
 
 static void test_disabled() {
     CtgpSettings s;
     s.ctgpr_enabled = false;
-    s.opt_754 = 4;
     const auto ops = ctgp_apply_settings(s);
     const auto m = stores(ops);
     EXPECT_EQ(m.at(0x816ff518), 0u);
     EXPECT_EQ(m.at(0x80000a46), 3u);
-    EXPECT_EQ(m.at(0x816ffa14), 4u);
+    EXPECT_EQ(m.at(0x816ffa14), 0u);
     EXPECT_EQ(m.count(kCtgpCourseTable), (std::size_t)0);
     EXPECT_EQ(m.at(kCtgpLayoutCount), 0u);
     EXPECT_TRUE(has_row(ops, kCtgpRowPatchB, 0xe4, 0x60000000));  // the tail still runs
@@ -160,8 +154,8 @@ static void test_layouts() {
         EXPECT_EQ(ctgp_layout_choice(s), 0);
     }
     // config.ini's language picks the alphabetical file (6 is Japanese).
-    EXPECT_EQ(ctgp_settings_from_ini("[ctgpr]\nlanguage = 6\ncup_course_layout_using = 1\n", {}, CtgpRegion::P).language, 6);
-    EXPECT_EQ(ctgp_settings_from_ini("[ctgpr]\n", {}, CtgpRegion::P).language, 0);
+    EXPECT_EQ(ctgp_settings_from_ini("[ctgpr]\nlanguage = 6\ncup_course_layout_using = 1\n", {}).language, 6);
+    EXPECT_EQ(ctgp_settings_from_ini("[ctgpr]\n", {}).language, 0);
 }
 
 // A .cup file as the channel saves it: "CUP2", a big-endian group count, then
@@ -252,7 +246,7 @@ static void test_package_lists() {
     s.no_music = false;
     l = ctgp_package_lists(s);
     EXPECT_TRUE(l.size() == 3 && l[1].path == "/PACKAGES/MYSTUFF/FST.BIN");
-    const CtgpSettings ini = ctgp_settings_from_ini("[ctgpr]\nno_music = yes\nfont = 2\nmy_stuff = 3\n", {}, CtgpRegion::P);
+    const CtgpSettings ini = ctgp_settings_from_ini("[ctgpr]\nno_music = yes\nfont = 2\nmy_stuff = 3\n", {});
     EXPECT_TRUE(ini.no_music);
     EXPECT_EQ(ini.font, 2);
     EXPECT_EQ(ini.my_stuff, 3);
@@ -261,12 +255,11 @@ static void test_package_lists() {
 // The ini's yes/no is read in any letter case, as the field table reads it:
 // "No" must turn CTGPR off and "Yes" must turn an option on.
 static void test_boolean_case() {
-    const CtgpSettings off = ctgp_settings_from_ini("[ctgpr]\nctgpr = No\nno_music = Yes\nanti-cheat = TRUE\n", {},
-                                                    CtgpRegion::P);
+    const CtgpSettings off = ctgp_settings_from_ini("[ctgpr]\nctgpr = No\nno_music = Yes\nanti-cheat = TRUE\n", {});
     EXPECT_TRUE(!off.ctgpr_enabled);
     EXPECT_TRUE(off.no_music);
     EXPECT_EQ(off.anti_cheat, 1);
-    const CtgpSettings junk = ctgp_settings_from_ini("[ctgpr]\nctgpr = maybe\nno_music = 2\n", {}, CtgpRegion::P);
+    const CtgpSettings junk = ctgp_settings_from_ini("[ctgpr]\nctgpr = maybe\nno_music = 2\n", {});
     EXPECT_TRUE(junk.ctgpr_enabled);  // not a yes/no: the default stays
     EXPECT_TRUE(!junk.no_music);
 }

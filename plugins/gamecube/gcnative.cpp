@@ -74,9 +74,7 @@
 #include "riftwii/videopatch.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/launch.hpp"
-#include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
-#include "riftwii/sha1.hpp"
 #include "riftwii/symsearch.hpp"
 #include "zstd.h"
 
@@ -1492,7 +1490,7 @@ unsigned redirect_di_registers(Code& code, std::uint32_t base) {
             }
             if (x == 0x4E800020) break;
             if (op >= 20 && op <= 29 && ra == r) break;  // an ori or rotate into it (GCC's code, gc_rt.h "libogc")
-            if ((op == 14 || op == 15 || (op >= 32 && op <= 43)) && d == r && !(op >= 32 && op <= 43 && ra == r && false))
+            if ((op == 14 || op == 15 || (op >= 32 && op <= 43)) && d == r)
                 break;  // the register gets another value
         }
         if (di && !other) patch.push_back(a);
@@ -1690,29 +1688,6 @@ GcClocks match_game_to_clocks(Code& code, const Dol& dol) {
     else
         logf("GameCube: clock values: %u built into the game's code moved to the Wii's\n",
              static_cast<unsigned>(fixes.size()));
-
-    // Floats and doubles holding a clock are only reported: a float in
-    // data may be used for more than the clock, so it is not rewritten.
-    const GcCodeReader read_data = [&dol](std::uint32_t address, std::uint32_t& word) {
-        for (const Section& s : dol.data) {
-            const bool inside = address >= s.address && address - s.address + 4 <= s.bytes.size();
-            if (!inside) continue;
-            const std::uint8_t* b = s.bytes.data() + (address - s.address);
-            word = (static_cast<std::uint32_t>(b[0]) << 24) | (static_cast<std::uint32_t>(b[1]) << 16) |
-                   (static_cast<std::uint32_t>(b[2]) << 8) | b[3];
-            return true;
-        }
-        return false;
-    };
-    std::vector<GcTextRange> data_ranges;
-    for (const Section& s : dol.data)
-        data_ranges.push_back({s.address, s.address + static_cast<std::uint32_t>(s.bytes.size())});
-    const std::vector<GcClockConstant> constants = find_gc_clock_constants(read_data, data_ranges);
-    for (const GcClockConstant& c : constants)
-        logf("GameCube: the game's data holds the GameCube clock %u as a %s at 0x%08x; it is only reported, not changed\n",
-             c.hz, c.is_double ? "double" : "float", c.address);
-    if (constants.empty())
-        logf("GameCube: no float or double holding a GameCube clock found in the game's data sections\n");
     return clocks;
 }
 
@@ -2150,7 +2125,7 @@ static void prepare_leave(gc_rt_context* ctx, std::uint32_t buf, bool test, cons
 // Only the games gxpatches.hpp's
 // gc_loads_use_queued_heap names are looked at.
 struct LmLoader {
-    std::uint32_t group = 0, align = 0, alloc = 0, alloc_site = 0, post = 0;
+    std::uint32_t group = 0, alloc = 0, alloc_site = 0, post = 0;
     std::vector<std::uint32_t> post_sites;
     std::uint32_t heap_offset = 0, callbacks_site = 0, callbacks_done_site = 0;
 };
@@ -2172,7 +2147,6 @@ LmLoader find_lm_loader(const std::string& id, const Code& code) {
         const std::uint32_t alloc = bl_target(a + 8, code.at(a + 8));
         if (group == 0 || align == 0 || alloc == 0 || r != 30) return;
         out.group = group;
-        out.align = align;
         out.alloc = alloc;
         out.alloc_site = a + 8;
         ++threads;
@@ -2939,19 +2913,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         error = "RiftPlay needs RiftWii's gcnet add-on.";
         return false;
     }
-#else
-    if (image.real_card || image.real_card_b || image.real_card_b_as_a || image.external_card != nullptr) {
-        error = "RiftPlay needs an emulated card.";
-        return false;
-    }
-    if (image.exec || image.tgc_offset != 0) {
-        error = "RiftPlay does not support multi-program or bonus-disc launches.";
-        return false;
-    }
-    if (extras.bba_active) {
-        error = "LAN play cannot be used with RiftPlay.";
-        return false;
-    }
 #endif
     // Real card in slot B keeps the game's own SD card in slot A, so it
     // counts too (DeepSeek on #666); only the modes with a real card as
@@ -3016,9 +2977,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const bool test_reset = player_test_switch("reset");
     // And of a program switch, in a game that has none (gc_on_boot_dol).
     const bool test_exec = player_test_switch("exec");
-    // And of MEM2 still running code once the game's OS is up
-    // (gc_rt_cold.mem2_code, docs/GCMEM2.md).
-    const bool test_mem2_code = player_test_switch("mem2code");
     // And of the GameCube Broadband Adapter on EXI channel 0, device 2
     // (gc_bba.h, docs/GCNET.md).
     const bool test_bba = !extras.netplay_role && player_test_switch("bba");
@@ -3420,11 +3378,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
     gc_progress("Getting the memory card ready", 35);
     // The memory card in slot A (gc_card.h): the game's own file, the shared one or a
-    // named one (the launch's card_path, else gc_card_path), made and formatted the first time. Its whole image goes to MEM2 at the
+    // named one (the launch's card_path), made and formatted the first time. Its whole image goes to MEM2 at the
     // jump, and the blob writes what the game saves back to its sectors.
     std::vector<std::uint8_t> card_image;
 #if GC_NETPLAY
-    std::uint32_t session = 0;
     std::uint32_t options[GC_NET_OPTIONS]{};
 #endif
     std::vector<gc_card_run> card_runs;
@@ -3508,7 +3465,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         {
             // The game's own, the shared or a named card (the Memory card
             // option, as the launch resolved it into card_path).
-            const std::string path = image.card_path.empty() ? gc_card_path(image.id, image.shared_card) : image.card_path;
+            const std::string& path = image.card_path;
             // A named card's folder (named or named-jp) on a card that has
             // none yet; the cards folder itself is made above.
             const std::size_t folder_end = path.rfind('/');
@@ -3597,7 +3554,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 // shared setup and leave its peer waiting.
                 if (!ready || other_size || card_runs.empty() || !extras.sync_card || !extras.netplay_delay ||
                     extras.netplay_delay > 12 ||
-                    !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options))) {
+                    !extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options)) {
                     error = "The two copies could not agree on the disc, delay and memory card.";
                     return false;
                 }
@@ -3713,10 +3670,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             ? mem2_take(sizeof(gc_bbanet_state)) : 0;
 #if GC_NETPLAY
     const auto play_addr = extras.netplay_role ? mem2_take(sizeof(gc_netplay)) : 0;
-    if (extras.netplay_role && (!play_addr || !bba_net_addr || !session || card_runs.empty())) {
-        error = "RiftPlay could not set up the card or network.";
-        return false;
-    }
 #endif
     // The controllers' calibrations, when any is stored (rtpadcal.h).
     const std::uint32_t pad_cal_addr = extras.pad_calibration != nullptr ? mem2_take(sizeof(rtpadcal_table)) : 0;
@@ -4087,18 +4040,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     auto* ctx = &launch_context;
     ctx->aram_scratch = blob_addr + scratch_offset;
     ctx->io_stack = io_stack_addr;
-    // The blob reads its cold state through ctx->cold with no check (gc_rt.h's
-    // gc_cold): it must be set, and 32-byte aligned for IOS's buffers in it.
-    if (cold_addr == 0 || (cold_addr & 31u) != 0) {
-        logf("GameCube: the blob's MEM2 state would be at 0x%08x, not 32-byte aligned; not started\n",
-             static_cast<unsigned>(cold_addr));
-        error = "the GameCube blob's MEM2 state is not 32-byte aligned";
-        return false;
-    }
     ctx->cold = cold_addr;
     static_cast<gc_rt_cold*>(staged(cold_addr))->crash_top_reserved = top_reserved - 0x80000000u;
-    static_cast<gc_rt_cold*>(staged(cold_addr))->bba_socket = -1;
-    static_cast<gc_rt_cold*>(staged(cold_addr))->bba_net_fd = -1;
     if (bottom_mem1) {
         auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
         cold->crash_resident_start = mem1.bottom_start - 0x80000000u;
@@ -4108,16 +4051,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // to the end, as the FST and BI2 need not survive it (DeepSeek on
         // #665). RiftWii's own part below stays excluded.
         cold->crash_top_reserved = kMem1Top - 0x80000000u;
-    }
-    if (test_mem2_code) {
-        // lis r3,"RU"; ori r3,r3,"N!"; blr: what the first pad read calls in MEM2.
-        auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
-        cold->mem2_code[0] = 0x3C600000u | (GC_MEM2_CODE_RAN >> 16);
-        cold->mem2_code[1] = 0x60630000u | (GC_MEM2_CODE_RAN & 0xFFFFu);
-        cold->mem2_code[2] = 0x4E800020u;
-        logf("GameCube: TEST BUILD: the first pad read runs code in MEM2 at 0x%08x; a crash screen with an ISI "
-             "there means MEM2 no longer runs code once the game is up\n",
-             static_cast<unsigned>(cold_addr + offsetof(gc_rt_cold, mem2_code)));
     }
 #if GC_BBA
     if (bba_addr != 0) std::memset(staged(bba_addr), 0, sizeof(gc_bba));
@@ -4140,7 +4073,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             static_cast<gc_rt_cold*>(staged(cold_addr))->bba_net = bba_net_addr;
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
             std::memset(play, 0, sizeof(*play));
-            play->session = session;
             // Derive the starting clock from the host's shared card header.
             play->seed = be32(card_image.data()) ^ be32(card_image.data() + 4);
             play->role = extras.netplay_role;
@@ -5169,16 +5101,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #if GC_BBA
                 if (bba_addr != 0) {
                     auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
-                    const std::uint8_t default_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
                     const bool first_bba = cold->bba == 0;
                     cold->bba = bba_addr;
-                    std::memcpy(cold->bba_mac, extras.bba_mac_set ? extras.bba_mac.data() : default_mac,
+                    std::memcpy(cold->bba_mac, extras.bba_mac.data(),
                                 sizeof(cold->bba_mac));
                     cold->bba_net = bba_net_addr;
-                    cold->bba_socket = bba_net_addr != 0 ? extras.bba_socket : -1;
-                    cold->bba_net_fd = bba_net_addr != 0 ? extras.bba_net_fd : -1;
-                    cold->bba_ip = bba_net_addr != 0 ? extras.bba_ip : 0u;
-                    cold->bba_broadcast_ip = bba_net_addr != 0 ? extras.bba_broadcast_ip : 0u;
                     if (first_bba) {
                         logf("GameCube: Broadband Adapter on EXI channel 0, device 2 "
                              "(MAC %02x:%02x:%02x:%02x:%02x:%02x, state 0x%08x, EXI block 0x%x bytes)\n",
@@ -5191,14 +5118,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                  "sending to UDP port %u, state 0x%08x)\n",
                                  cold->bba_mac[0], cold->bba_mac[1], cold->bba_mac[2], cold->bba_mac[3],
                                  cold->bba_mac[4], cold->bba_mac[5],
-                                 static_cast<unsigned>((cold->bba_ip >> 24) & 0xFFu),
-                                 static_cast<unsigned>((cold->bba_ip >> 16) & 0xFFu),
-                                 static_cast<unsigned>((cold->bba_ip >> 8) & 0xFFu),
-                                 static_cast<unsigned>(cold->bba_ip & 0xFFu),
-                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 24) & 0xFFu),
-                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 16) & 0xFFu),
-                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 8) & 0xFFu),
-                                 static_cast<unsigned>(cold->bba_broadcast_ip & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_ip >> 24) & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_ip >> 16) & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_ip >> 8) & 0xFFu),
+                                 static_cast<unsigned>(extras.bba_ip & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_broadcast_ip >> 24) & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_broadcast_ip >> 16) & 0xFFu),
+                                 static_cast<unsigned>((extras.bba_broadcast_ip >> 8) & 0xFFu),
+                                 static_cast<unsigned>(extras.bba_broadcast_ip & 0xFFu),
                                  static_cast<unsigned>(extras.bba_peer_port != 0u ? extras.bba_peer_port
                                                                                   : GC_BBA_NET_PORT),
                                  bba_net_addr);
@@ -5266,23 +5193,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                      found_exi.partial_blocks,
                      names([&](unsigned i) { return found_exi.partial[i] == 0; }).c_str());
                 break;
-            case GcExiVerdict::ListedRefused: {
-                // A listed game's other ten functions were all placed; one of the
-                // checks that no EXIProbeEx is hiding said no.
-                using Refusal = GcExiFunctions::ListedRefusal;
-                const char* why = "the check that no EXIProbeEx is hiding refused";
-                if (found_exi.listed_refusal == Refusal::ProbeLike) {
-                    why = "EXIProbe is not the only one of its functions calling the probe and EXIGetID";
-                } else if (found_exi.listed_refusal == Refusal::AttachDoesNotFollow) {
-                    why = "the code after EXIProbe is not EXIAttach";
-                } else if (found_exi.listed_refusal == Refusal::ProbeCaller) {
-                    why = "a branch to the probe outside the placed EXI functions";
-                }
-                logf("GameCube: memory card off: %s is on the list of games without EXIProbeEx, but the listed-game "
-                     "check refused (EXI blocks 0x%08x): %s at 0x%08x\n",
-                     game_id.c_str(), found_exi.partial_blocks, why, found_exi.listed_refusal_at);
-                break;
-            }
             case GcExiVerdict::Overlapping:
                 logf("GameCube: memory card off: %s (0x%08x) and %s (0x%08x) are closer than a hook's %u bytes, so "
                      "hooking both would break one\n",
@@ -5295,10 +5205,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: memory card off: %u EXI control-block tables each gave a full set of EXI functions "
                      "(the first at 0x%08x), and RiftWii does not guess which one is the SDK's\n",
                      found_exi.resolving_tables, found_exi.partial_blocks);
-                break;
-            case GcExiVerdict::Incomplete:
-                logf("GameCube: memory card off: the finder's result at EXI blocks 0x%08x lacks %s\n", ecb,
-                     names([&](unsigned i) { return exi[i] == 0; }).c_str());
                 break;
             case GcExiVerdict::StartsWithBranch:
                 logf("GameCube: memory card off: every EXI function was found (EXI blocks 0x%08x), but these start "
@@ -5930,7 +5836,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     if (di_slots_bytes != 0) ICInvalidateRange(reinterpret_cast<void*>(di_slots_addr), di_slots_bytes);
     ICInvalidateRange(memcard->landing, sizeof(memcard->landing));
 
-    LogClose();
     // The frame stays on screen until the jump, where the blob blanks the
     // screen until the game's first picture (gc_vi_blank_now); a crash
     // turns it blue (gc_on_fatal) when the VI's registers give none.
@@ -6018,8 +5923,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     DCFlushRange(reinterpret_cast<void*>(mem2_from), mem2_image.size());
     ICInvalidateRange(reinterpret_cast<void*>(mem2.body), h.size);
     __asm__ volatile("sync; isync" ::: "memory");
-    // MEM2's test code (gc_rt_cold.mem2_code) is fetched as instructions.
-    if (test_mem2_code) ICInvalidateRange(reinterpret_cast<void*>(cold_addr), sizeof(gc_rt_cold));
     reinterpret_cast<void (*)(std::uint32_t)>(mem2.body + h.trace_now)(GC_TRACE_JUMP);
     // Until the game's OS installs its own exception handlers, every
     // vector goes to the blob's crash screen (gc_on_fatal), so a crash in

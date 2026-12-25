@@ -146,8 +146,6 @@ bool parse_hid_config(std::string_view text, rthid_mapping& mapping, std::string
     };
 
     rthid_mapping result{};
-    result.version = RTHID_VERSION;
-    result.bytes = sizeof(result);
     result.report_bytes = 1;
     result.analog_l = result.analog_r = RTHID_ABSENT;
     for (auto& button : result.buttons) button.offset = RTHID_ABSENT;

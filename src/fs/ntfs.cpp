@@ -389,10 +389,6 @@ bool NtfsVolume::read_runs(const std::vector<NtfsRun>& runs, std::uint64_t byte_
         const std::uint64_t clusters = std::min(run->length - (vcn - run->vcn), geo_.total_clusters - lcn);
         const std::uint64_t avail = clusters * cb - within;
         const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(length, avail));
-        if (take == 0) {
-            error = "NTFS read made no progress";
-            return false;
-        }
         if (!read_device(geo_.volume_lba * kBlock + lcn * cb + within, take, out)) {
             error = "NTFS device read failed";
             return false;
@@ -406,9 +402,7 @@ bool NtfsVolume::read_runs(const std::vector<NtfsRun>& runs, std::uint64_t byte_
 
 bool NtfsVolume::read_record(std::uint64_t record, std::vector<std::uint8_t>& out, std::string& error) const {
     out.assign(geo_.mft_record_bytes, 0);
-    if (record > std::numeric_limits<std::uint64_t>::max() / geo_.mft_record_bytes ||
-        !read_runs(mft_runs_, record * geo_.mft_record_bytes, out.size(), out.data(), error)) {
-        if (error.empty()) error = "NTFS record number out of range";
+    if (!read_runs(mft_runs_, record * geo_.mft_record_bytes, out.size(), out.data(), error)) {
         error = "MFT record " + std::to_string(record) + ": " + error;
         return false;
     }
@@ -777,10 +771,7 @@ bool NtfsVolume::file_of(const DirEntry& d, VolumeFile& out, std::string& error)
     }
     // Larger than the volume: not a size to round up to sectors, where one
     // near 2^64 wrapped to none (MIN-02).
-    const std::uint64_t capacity = geo_.cluster_bytes == 0 ? 0
-                                   : geo_.total_clusters > std::numeric_limits<std::uint64_t>::max() / geo_.cluster_bytes
-                                       ? std::numeric_limits<std::uint64_t>::max()
-                                       : geo_.total_clusters * geo_.cluster_bytes;
+    const std::uint64_t capacity = geo_.total_clusters * geo_.cluster_bytes;
     if (geo_.cluster_bytes == 0 || data.data_size > capacity) {
         error = what + " says it is larger than the drive";
         return false;

@@ -12,14 +12,6 @@
 #include "skin.hpp"
 #include "gui_motion.hpp"
 
-// The home screen's games: a page of 12 tiles like the Wii Menu's
-// channels, either names (4x3 wide tiles) or box art (6x2 covers, the
-// lit game's name under them; a game without a cover shows its name), or
-// a shelf of game boxes standing spine out, the focused one pulled out
-// and turned to show its cover (wii/menu/gui_shelf.cpp).
-// Point and press A, or move the focus with the D-pad; stepping past the
-// left or right column, or the arrows at the sides, turns the page. The
-// widget covers the whole screen and lays tiles out itself.
 // A game's box on the shelf, in the shelf's own terms: where it stands
 // (x along the shelf, z out of it), how far it is turned and lifted.
 struct ShelfFlight {
@@ -106,6 +98,14 @@ const u8* MadeUpCoverFor(const GridItem& item, int textBottom = 95);
 // play count, mods): shared by the shelf and the covers grid.
 std::string GameCaptionInfo(const GridItem& item);
 
+// The home screen's games: a page of 12 tiles like the Wii Menu's
+// channels, either names (4x3 wide tiles) or box art (6x2 covers, the
+// lit game's name under them; a game without a cover shows its name), or
+// a shelf of game boxes standing spine out, the focused one pulled out
+// and turned to show its cover (wii/menu/gui_shelf.cpp).
+// Point and press A, or move the focus with the D-pad; stepping past the
+// left or right column, or the arrows at the sides, turns the page. The
+// widget covers the whole screen and lays tiles out itself.
 class GuiGameGrid : public GuiElement {
 public:
     static constexpr int kPerPage = 12;
@@ -191,7 +191,6 @@ public:
     // input). The pointer moving does not count, nor does a focus the menu
     // or the hover sets. Set on the GUI thread, read by the menu's.
     static const riftwii::PlayerActed& Acted() { return acted; }
-    static void MarkActed() { acted.mark(); }
     // The item A was pressed on since the last call, or -1.
     int GetClicked();
     // Moving games (Home order: Your order), as the Wii Menu moves its
@@ -332,9 +331,7 @@ private:
     float PageStride() const;  // one page to the next, in menu units
     int PeekAlpha(float x, int alpha) const;  // a tile at x: dimmed the further out of the page's columns
     void DrawNeighbourPages(int alpha);
-    // A neighbouring page not laid out yet has no text slot: its cover or
-    // blank frame is drawn until the made-up cover is ready.
-    void DrawCoverTile(int index, Slot* text, float x, float y, float scale, bool on, int alpha);
+    void DrawCoverTile(int index, Slot& text, float x, float y, float scale, bool on, int alpha);
     void DrawCoverCaption(int alpha, int shown);
     // The cover zoom (CoverZoomed). zoomItem is the game zoomed (-1 none),
     // zoomSlot its tile (-1 on the shelf, which zooms from the box's middle

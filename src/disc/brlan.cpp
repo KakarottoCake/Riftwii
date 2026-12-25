@@ -327,6 +327,7 @@ std::string describe_banner(const Layout& layout, const Animation* start, const 
 }
 
 void apply_animation(const Animation& anim, float frame, Layout& layout) {
+    add_animation_textures(anim, layout);
     apply_animation(anim, frame, layout, bind_animation(anim, layout));
 }
 
@@ -364,16 +365,8 @@ void apply_animation(const Animation& anim, float frame, Layout& layout, const A
                     // those to an index is undefined).
                     if (!(v >= 0.0f) || v >= static_cast<float>(anim.textures.size())) continue;
                     const std::size_t pick = static_cast<std::size_t>(v);
-                    std::size_t found = layout.textures.size();
-                    if (pick < binding.texture.size() && binding.texture[pick] >= 0) {
-                        found = static_cast<std::size_t>(binding.texture[pick]);  // worked out once
-                    } else {
-                        const std::string& name = anim.textures[pick];
-                        for (std::size_t i = 0; i < layout.textures.size(); ++i)
-                            if (layout.textures[i] == name) found = i;
-                        if (found == layout.textures.size()) layout.textures.push_back(name);
-                    }
-                    m->maps[tr.index].texture = static_cast<std::uint16_t>(found);
+                    if (pick >= binding.texture.size() || binding.texture[pick] < 0) continue;
+                    m->maps[tr.index].texture = static_cast<std::uint16_t>(binding.texture[pick]);
                 }
             }
         }

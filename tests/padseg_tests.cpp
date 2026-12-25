@@ -45,7 +45,6 @@ constexpr std::uint32_t kInfoBytes = kInfoEnd - kCoreEnd, kWreadBytes = kWreadEn
 // The words the table corrects.
 constexpr std::uint32_t kHookInfo = 0x10;     // header: the info hook (into info)
 constexpr std::uint32_t kReplayInfo = 0x14;   // header: its replay (in the core)
-constexpr std::uint32_t kNativeFrom = 0x18;   // header: the native code's start
 constexpr std::uint32_t kHookUnified = 0x1C;  // header: the unified hook (into unified)
 constexpr std::uint32_t kCoreToNative = 0x24; // core: a reference past info, wread and unified
 constexpr std::uint32_t kWreadToCore = 0x70;  // wread: a reference back to the core (no change)
@@ -66,7 +65,6 @@ std::vector<std::uint8_t> make_build(std::vector<std::uint32_t> entries, std::ui
     put(b, 12, 0x20);
     put(b, kHookInfo, kCoreEnd);
     put(b, kReplayInfo, 0x30);
-    put(b, kNativeFrom, kUnifiedEnd);
     put(b, kHookUnified, kWreadEnd);
     put(b, kCoreToNative, kUnifiedEnd - kCoreToNative);
     put(b, kNativeToCore, 0u - (kNativeToCore - 0x28));  // back to 0x28
@@ -96,8 +94,6 @@ std::vector<std::uint32_t> good_entries() {
         entry(0, 8), entry(1, 8), entry(2, 8), entry(3, 8), entry(4, 8),
         // The info hook, zeroed with its replay when info goes.
         entry(0, kHookInfo, kZero), entry(0, kReplayInfo, kZero),
-        // native_from: across info, wread and unified, zeroed when native goes.
-        entry(0, kNativeFrom), entry(1, kNativeFrom), entry(2, kNativeFrom), entry(3, kNativeFrom, kZero),
         // The unified hook: across info and wread, zeroed when unified goes.
         entry(0, kHookUnified), entry(1, kHookUnified), entry(2, kHookUnified, kZero),
         entry(0, kCoreToNative), entry(1, kCoreToNative), entry(2, kCoreToNative),
@@ -139,7 +135,6 @@ void test_drop_info() {
     EXPECT_EQ(word(b, 8), size);
     EXPECT_EQ(word(b, kHookInfo), 0u);
     EXPECT_EQ(word(b, kReplayInfo), 0u);
-    EXPECT_EQ(word(b, kNativeFrom), kUnifiedEnd - kInfoBytes);
     EXPECT_EQ(word(b, kHookUnified), kWreadEnd - kInfoBytes);
     EXPECT_EQ(word(b, kCoreToNative), kUnifiedEnd - kCoreToNative - kInfoBytes);
     // The core stays; wread and native move down by info's size.
@@ -159,10 +154,8 @@ void test_drop_native() {
         pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), pad_segment_bit(kPadSegmentNative));
     EXPECT_EQ(size, kSize - kNativeBytes);
     EXPECT_EQ(word(b, 8), size);
-    EXPECT_EQ(word(b, kNativeFrom), 0u);
     EXPECT_EQ(word(b, kHookUnified), kWreadEnd);
-    // A reference to native's start that isn't the header's stays (the
-    // build tool only allows guarded calls there, which never run).
+    // A guarded call to the omitted segment stays, but never runs.
     EXPECT_EQ(word(b, kCoreToNative), kUnifiedEnd - kCoreToNative);
     EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
     EXPECT_EQ(moved_to(b, size, kWreadToCore), kWreadToCore);
@@ -184,7 +177,6 @@ void test_drop_gesture() {
     EXPECT_EQ(word(b, kCoreToGesture), kNativeEnd - kCoreToGesture);
     EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
     EXPECT_EQ(word(b, kHookUnified), kWreadEnd);
-    EXPECT_EQ(word(b, kNativeFrom), kUnifiedEnd);
     EXPECT_EQ(word(b, kNativeToCore), 0u - (kNativeToCore - 0x28));  // native stays where it was
     EXPECT_EQ(moved_to(b, size, kNativeEnd - 4), kNativeEnd - 4);
     EXPECT_EQ(moved_to(b, size, kGestureToCore + 4), 0xFFFFFFFFu);  // gesture's words are gone
@@ -199,7 +191,6 @@ void test_drop_all() {
     EXPECT_EQ(size, kCoreEnd);
     EXPECT_EQ(word(b, 8), kCoreEnd);
     EXPECT_EQ(word(b, kHookInfo), 0u);
-    EXPECT_EQ(word(b, kNativeFrom), 0u);
     EXPECT_EQ(word(b, kHookUnified), 0u);
     EXPECT_EQ(word(b, kCoreToNative), kUnifiedEnd - kCoreToNative - kInfoBytes - kWreadBytes - kUnifiedBytes);
     EXPECT_EQ(moved_to(b, size, 0x3C), 0x3Cu);
@@ -210,7 +201,6 @@ void test_drop_info_and_wread() {
     const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()),
                                             pad_segment_bit(kPadSegmentInfo) | pad_segment_bit(kPadSegmentWread));
     EXPECT_EQ(size, kSize - kInfoBytes - kWreadBytes);
-    EXPECT_EQ(word(b, kNativeFrom), kCoreEnd + kUnifiedBytes);
     EXPECT_EQ(word(b, kHookUnified), kCoreEnd);
     EXPECT_EQ(moved_to(b, size, kWreadEnd), kCoreEnd);
     const std::uint32_t back_at = kNativeToCore - kInfoBytes - kWreadBytes;
@@ -227,7 +217,6 @@ void test_drop_unified() {
     EXPECT_EQ(word(b, 8), size);
     EXPECT_EQ(word(b, kHookUnified), 0u);
     EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
-    EXPECT_EQ(word(b, kNativeFrom), kUnifiedEnd - kUnifiedBytes);
     EXPECT_EQ(word(b, kCoreToNative), kUnifiedEnd - kCoreToNative - kUnifiedBytes);
     EXPECT_EQ(moved_to(b, size, kWreadToCore), kWreadToCore);
     EXPECT_EQ(moved_to(b, size, kUnifiedEnd), kWreadEnd);

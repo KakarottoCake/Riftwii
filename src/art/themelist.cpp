@@ -28,7 +28,7 @@ bool same_folder(const std::string& a, const char* b) {
     return i == a.size() && b[i] == '\0';
 }
 
-bool read_theme(JsonReader& r, RawTheme& t, bool& fatal) {
+bool read_theme(JsonReader& r, RawTheme& t) {
     if (!r.take('{')) return false;
     if (r.take('}')) return true;
     for (;;) {
@@ -79,10 +79,7 @@ bool read_theme(JsonReader& r, RawTheme& t, bool& fatal) {
                 good = r.skip_value(1);
             }
         } else good = r.skip_value(1);
-        if (!good) {
-            fatal = true;  // a string too long or broken text: the reader cannot go on
-            return false;
-        }
+        if (!good) return false;
         if (r.take(',')) continue;
         return r.take('}');
     }
@@ -160,9 +157,7 @@ bool parse_theme_list(const char* text, std::size_t text_size, ThemeListing* out
                 if (!r.take(']')) {
                     for (;;) {
                         RawTheme t;
-                        bool fatal = false;
-                        if (r.peek() != '{') return bad();
-                        if (!read_theme(r, t, fatal)) return bad();
+                        if (!read_theme(r, t)) return bad();
                         ThemeListing listing;
                         std::memset(&listing, 0, sizeof(listing));
                         const bool fits = json_clean_text(t.name, sizeof(listing.name)) &&
@@ -173,9 +168,7 @@ bool parse_theme_list(const char* text, std::size_t text_size, ThemeListing* out
                                           t.have_files && t.have_unpacked && t.size > 0 && t.size <= kThemeZipMaxBytes &&
                                           t.files > 0 && t.files <= kThemeMaxFiles && t.unpacked_size > 0 &&
                                           t.unpacked_size <= kThemeMaxUnpackedBytes;
-                        if (!good) {
-                            ++skipped;
-                        } else if (count >= max) {
+                        if (!good || count >= max) {
                             ++skipped;
                         } else {
                             copy_field(listing.folder, sizeof(listing.folder), t.folder);
@@ -232,11 +225,6 @@ bool record_line(const std::string& line, std::string& folder, std::string& sha2
 }
 
 }  // namespace
-
-bool parse_theme_list(const std::string& text, ThemeListing* out, std::size_t max, std::size_t& count,
-                      std::size_t& skipped, std::string& error) {
-    return parse_theme_list(text.data(), text.size(), out, max, count, skipped, error);
-}
 
 ThemeInstall theme_install_state(bool folder_there, bool recorded, const std::string& recorded_sha,
                                 const std::string& listed_sha) {

@@ -195,7 +195,6 @@ static int jvs_frame(struct gc_tri* t, const uint8_t* f, uint32_t n, struct tri_
     length = f[1];
     if (length < 1 || 2u + length > n) return 0;
     for (i = 0; i < 1u + length; ++i) sum += f[i];
-    t->jvs_frames++;
     jvs_put(r, 0);  /* to the master */
     jvs_put(r, 0);  /* length, below */
     jvs_put(r, GC_TRI_JVS_OK);
@@ -358,8 +357,6 @@ static void bb_packet(struct gc_tri* t, const uint8_t* in, uint32_t in_len, uint
                     }
                 }
             }
-        } else {
-            t->bb_unknown = ((t->bb_unknown + 1u) & 0x00FFFFFFu) | ((uint32_t)cmd << 24);
         }
     }
     /* What the wheel has to say, after the commands. */
@@ -380,7 +377,6 @@ uint32_t gc_tri_si(struct gc_tri* t, const uint8_t* out, uint32_t out_len, uint8
     uint32_t next, n;
     if (out_len == 0) return 0;
     if (out[0] == GC_TRI_SI_STATUS) {
-        t->si_type_reads++;
         n = in_len < 3 ? in_len : 3;
         tri_copy(in, t->status_id, n);
         return n;
@@ -389,7 +385,6 @@ uint32_t gc_tri_si(struct gc_tri* t, const uint8_t* out, uint32_t out_len, uint8
         t->si_unknown = ((t->si_unknown + 1u) & 0x00FFFFFFu) | ((uint32_t)out[0] << 24);
         return 0;
     }
-    t->si_packets++;
     /* The answer to this packet comes with the next one; the one before's
      * goes back now. */
     next = t->ready_index ^ 1u;
@@ -427,7 +422,6 @@ void gc_tri_set_pad(struct gc_tri* t, const uint8_t* pad, int ok) {
     /* A coin goes in when the switch closes, as the slot counts it. */
     if (coin && !(t->coin_was_down & 1u) && t->coins[0] < 0x3FFFu) t->coins[0]++;
     t->coin_was_down = coin;
-    t->coin_in = coin;
 }
 
 /* ---- The media board -------------------------------------------------- */
@@ -459,7 +453,6 @@ static void box_answer(struct gc_tri* t, uint32_t box) {
     tri_fill(t->box_request[box], 0, 32);
     t->irq_status |= box == GC_TRI_BOX_MEDIA ? 0x04u : 0x10u;
     t->irq_raise = 1;
-    t->box_answers = ((t->box_answers + 1u) & 0xFFFFu) | (command << 16);
 }
 
 int gc_tri_is_board(uint32_t offset) {
@@ -467,8 +460,6 @@ int gc_tri_is_board(uint32_t offset) {
 }
 
 void gc_tri_board_read(struct gc_tri* t, uint32_t offset, uint8_t* buf, uint32_t length) {
-    t->board_reads++;
-    t->board_last = offset;
     tri_fill(buf, 0, length);
     if (offset == GC_TRI_MEDIA_ANSWER || offset == GC_TRI_NET_ANSWER) {
         tri_copy(buf, t->box_answer[offset == GC_TRI_NET_ANSWER], length < 32 ? length : 32);
@@ -515,8 +506,6 @@ void gc_tri_board_read(struct gc_tri* t, uint32_t offset, uint8_t* buf, uint32_t
 
 void gc_tri_board_write(struct gc_tri* t, uint32_t offset, const uint8_t* buf, uint32_t length) {
     const uint32_t n = length < 32 ? length : 32;
-    t->board_writes++;
-    t->board_last = offset;
     if (offset == GC_TRI_MEDIA_REQUEST || offset == GC_TRI_NET_REQUEST) {
         /* A request (the SDK also writes zeros here to clear it). */
         const uint32_t box = offset == GC_TRI_NET_REQUEST ? GC_TRI_BOX_NETWORK : GC_TRI_BOX_MEDIA;
@@ -532,7 +521,6 @@ void gc_tri_board_write(struct gc_tri* t, uint32_t offset, const uint8_t* buf, u
 
 void gc_tri_backup_write(struct gc_tri* t, uint32_t addr, const uint8_t* buf, uint32_t length) {
     uint32_t i;
-    t->backup_writes++;
     for (i = 0; i < length; ++i) t->backup[(addr + i) & (GC_TRI_BACKUP_BYTES - 1u)] = buf[i];
 }
 
@@ -542,7 +530,6 @@ void gc_tri_backup_read(struct gc_tri* t, uint32_t addr, uint8_t* buf, uint32_t 
 }
 
 uint32_t gc_tri_exi_register(struct gc_tri* t, uint32_t command, uint32_t value) {
-    t->exi_calls++;
     if (command == GC_TRI_EXI_CMD_READ_ISR) return 0x0400u | (t->irq_status & 0xFFu);
     if (command == GC_TRI_EXI_CMD_READ_IMR) return 0xFF81u;
     if (command == GC_TRI_EXI_CMD_WRITE_ISR) t->irq_status &= ~(value & 0xFFu);
@@ -610,15 +597,11 @@ static void tri_poll_pad(struct gc_tri* t) {
                 pad[i] = (uint8_t)(w0 >> (24u - 8u * i));
                 pad[4u + i] = (uint8_t)(w1 >> (24u - 8u * i));
             }
-            t->pad_last[0] = w0;
-            t->pad_last[1] = w1;
             /* A controller sets bit 7 of its first byte only on an error. */
             if (pad[0] & 0x80u) ok = 0;
         }
     }
     gc_irq_restore(msr);
-    t->pad_polls++;
-    if (!ok) t->pad_errors++;
     gc_tri_set_pad(t, pad, ok);
 }
 
@@ -659,7 +642,6 @@ uint32_t gc_on_tri(struct gc_rt_context* ctx, uint32_t fn, uint32_t* args) {
         return 1;
     }
     if (fn == GC_TRI_EXI_CONNECT) {
-        t->exi_calls++;
         return 1;
     }
     if (fn == GC_TRI_EXI_WRITE_BYTE) {
@@ -707,7 +689,6 @@ uint32_t gc_on_tri(struct gc_rt_context* ctx, uint32_t fn, uint32_t* args) {
         return 1;
     }
     if (fn == GC_TRI_DI_EXECUTE) {
-        t->board_executes++;
         gc_di_finish(ctx, args[1], 0, 0);
         return 1;
     }

@@ -20,7 +20,6 @@ namespace riftwii::wii {
 // The SD defaults; pack_folders(Settings(), usb_volume_roots()) supplies the
 // complete search order. Riivolution's shared config stays in kPackageDir.
 constexpr const char* kPackageDir = "sd:/riivolution";
-constexpr const char* kPackageDir2 = "sd:/apps/riivolution";
 constexpr const char* kChoicesDir = "sd:/riftwii/choices";
 // ScanPackages says this when the card scanned cleanly; the mods screen
 // shows its hotkey line instead (it says the same, and more).
@@ -36,14 +35,13 @@ struct PreparedGameChoices {
     std::vector<std::string> usb_mods;
 };
 
-// What CtgprPackOn and HomebrewAppPackOn found, kept for as long as the packs
+// What CtgprPackOn and CtgprNativeStandIn found, kept as long as the packs
 // and their choices stay as they were: working it out reads every switched-on
 // pack's XML from the card, and the menu asks on every redraw.
 struct CtgprPackCache {
     bool valid = false;
     std::string key;                   // the game, the packs and their choices it was worked out for
     std::size_t pack_on = SIZE_MAX;    // CtgprPackOn's answer
-    bool app_stand_in = false;         // HomebrewAppPackOn's answer
     bool native_stand_in = false;      // CtgprNativeStandIn's answer
 };
 
@@ -69,7 +67,7 @@ struct FrontendState {
     std::string profile_name;
     CompiledMod compiled;
     bool has_compiled = false;
-    UsbCatalog usb_catalog;
+    ImageCatalog usb_catalog;
     ImageCatalog sd_catalog;
     EmulatorCatalog emulators;
     // The WiiWare and Virtual Console games installed on the Wii
@@ -148,10 +146,8 @@ LaunchSource SelectedSource(const FrontendState& state);
 std::string EffectiveSaveMode(const FrontendState& state);
 // Explicit rescans read a new catalog; opening a page reuses Home's snapshot.
 // A banner prepares its tile's choices afresh before Settings can be pressed.
-void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key,
-                        void (*step)(const char*) = nullptr);
-std::string ScanPackages(FrontendState& state, bool reuse_catalog = false,
-                         void (*step)(const char*) = nullptr);
+void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key);
+std::string ScanPackages(FrontendState& state, bool reuse_catalog = false);
 // Why the game cannot start with its mods where they are, or "": a code
 // build on the USB drive, or one turned on with the game on the SD card. `brief` is
 // the short form for the game page.
@@ -164,11 +160,7 @@ std::string ModPlaceProblem(const FrontendState& state, bool brief = false);
 // switches the others and the cheats off and says whether it changed
 // anything (ScanPackages does it for choices saved before the rule).
 std::size_t CtgprPackOn(const FrontendState& state);
-// Whether the switched-on packs only swap the game's executable for a
-// Homebrew Channel app (CTGP Revolution 1.03's channel): the launch is then
-// the app's, or CTGP-R's native one. Kept like CtgprPackOn's answer.
-bool HomebrewAppPackOn(const FrontendState& state);
-// Whether that app is CTGP-R's channel app for Mario Kart Wii, the one the
+// Whether the selected packs replace the game with the CTGP-R channel app, the one the
 // native CTGP-R launch takes the place of (ctgp_is_native_stand_in, as RunLaunch checks it).
 bool CtgprNativeStandIn(const FrontendState& state);
 bool ApplyCtgprPrecedence(FrontendState& state);

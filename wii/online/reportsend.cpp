@@ -167,9 +167,9 @@ std::string crash_stamp() {
     return std::to_string(static_cast<long long>(st.st_mtime)) + " " + std::to_string(static_cast<long long>(st.st_size));
 }
 
-std::string asked_stamp(bool& known) {
+std::string asked_stamp() {
     std::string text;
-    known = read_text(kStateFile, text);
+    if (!read_text(kStateFile, text)) return "";
     const std::size_t at = text.find("crash ");
     if (at == std::string::npos) return "";
     return text.substr(at + 6, text.find('\n', at) - at - 6);
@@ -844,8 +844,7 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     const RestartNote& note = CurrentRestartNote();
-    bool known = false;
-    const std::string asked = asked_stamp(known);
+    const std::string asked = asked_stamp();
     const std::string stamp = crash_stamp();
     if (note.kind == RestartKind::Crashed) {
         what = "crash";
@@ -860,11 +859,6 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     if (stamp.empty() || stamp == asked) return false;
-    // The first run with reports: an old crash.txt is not asked about.
-    if (!known) {
-        save_asked(stamp);
-        return false;
-    }
     what = "crash";
     return true;
 }
@@ -921,11 +915,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             out.bytes = small.size();
             std::string().swap(small);
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
-                bool partial = false;
-                out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
-                // A 206 means the site cut the paste short, even when the
-                // whole report was sent.
-                out.partial = out.sent && partial;
+                out.sent = paste_link(status, answer, out.link, why, "dpaste.com");
             }
             if (!out.sent) {
                 add_failure(out.error, site_failure("dpaste.com", why));
@@ -965,7 +955,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
         } else {
             out.bytes = report.size();
             if (HttpPost(kCnetUrl, "text/plain; charset=utf-8", report, status, answer, why))
-                out.sent = paste_link(status, answer, out.link, out.partial, why, "paste.c-net.org");
+                out.sent = paste_link(status, answer, out.link, why, "paste.c-net.org");
         }
         std::string().swap(report);
         // Every failure is kept, the first 5xx too, so a later out-of-memory
@@ -1011,11 +1001,10 @@ bool TestPasteSites() {
         std::string link;
         bool sent = false;
         if (HttpPost(site.url, site.type, site.body, status, answer, why)) {
-            bool partial = false;
             if (std::strcmp(site.name, "mclo.gs") == 0) {
                 sent = mclogs_link(status, answer, link, why);
             } else {
-                sent = paste_link(status, answer, link, partial, why, site.name);
+                sent = paste_link(status, answer, link, why, site.name);
             }
         }
         if (sent) {

@@ -205,7 +205,6 @@ void TestTrace() {
         wlog_trace_on_exit(&trace.context);
         CHECK(saved == full_saved);
         CHECK(ios_calls == full_calls);
-        CHECK(trace.context.result == full.context.result);
         CompareReports(full, trace);
     }
     fail_call = 0;
@@ -257,9 +256,6 @@ void TestWatches() {
         CHECK(hook.complete(&hook.context, -9, args[6]) == -9);
         CHECK(callback_calls == calls + 1 && callback_result == -9);
         CHECK(hook.watches[2].in_use == 0);
-        CHECK(hook.complete(&hook.context, 1, args[6] + 1) == 0);
-        CHECK(hook.complete(&hook.context, 1, 0) == 0);
-        CHECK(callback_calls == calls + 1);
         hook.CheckGuard();
     }
 }

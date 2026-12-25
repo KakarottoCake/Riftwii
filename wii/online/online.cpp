@@ -469,7 +469,6 @@ namespace {
 // sd:/riftwii/update.txt: what the last check found, and what was
 // installed since.
 struct UpdateNote {
-    std::time_t checked = 0;
     std::string latest;
     ReleaseAsset dol;
     // The release's riftwii-update.pack: the in-app update writes its
@@ -485,7 +484,6 @@ UpdateNote ReadUpdateNote() {
         while (std::fgets(line, sizeof(line), f)) {
             std::string text(line);
             while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-            if (text.rfind("checked ", 0) == 0) note.checked = static_cast<std::time_t>(std::strtoll(text.c_str() + 8, nullptr, 10));
             if (text.rfind("latest ", 0) == 0) note.latest = text.substr(7);
             if (text.rfind("dol ", 0) == 0) note.dol.url = text.substr(4);
             if (text.rfind("sha256 ", 0) == 0) note.dol.sha256 = text.substr(7);
@@ -502,7 +500,7 @@ UpdateNote ReadUpdateNote() {
 
 void WriteUpdateNote(const UpdateNote& note) {
     if (FILE* f = std::fopen(kUpdateNote, "wb")) {
-        std::fprintf(f, "checked %lld\nlatest %s\n", static_cast<long long>(note.checked), note.latest.c_str());
+        std::fprintf(f, "latest %s\n", note.latest.c_str());
         if (!note.dol.url.empty()) {
             std::fprintf(f, "dol %s\nsha256 %s\nsize %llu\n", note.dol.url.c_str(), note.dol.sha256.c_str(),
                          note.dol.size);
@@ -514,20 +512,6 @@ void WriteUpdateNote(const UpdateNote& note) {
         if (!note.installed.empty()) std::fprintf(f, "installed %s\n", note.installed.c_str());
         std::fclose(f);
     }
-}
-
-// The boot.dol this run came from (running_dol_path, src/net/update.cpp): the
-// Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
-// the SD card, including a start from the USB drive.
-std::string RunningDolPath() {
-    const char* launch_path = nullptr;
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr)
-        launch_path = __system_argv->argv[0];
-    return running_dol_path(launch_path, [](const std::string& path) {
-        struct stat st;
-        return stat(path.c_str(), &st) == 0;
-    });
 }
 
 bool Sha256Matches(const std::uint8_t* bytes, std::size_t size, const std::string& expected) {
@@ -609,7 +593,6 @@ bool CheckLatestRelease(bool force, std::string& latest, bool& newer, std::strin
     } else {
         const std::string json(body.begin(), body.end());
         latest = tag;
-        note.checked = std::time(nullptr);
         note.latest = tag;
         note.dol = ReleaseAsset{};
         release_asset_from_json(json, "riftwii.dol", note.dol);
@@ -717,11 +700,6 @@ private:
 PackDownload g_update;  // the whole pack, until both parts are written
 ReleaseAsset g_update_asset;  // saved before the start-up check can replace update.txt
 volatile bool g_packs_job = false;   // RunUpdatePacks is running
-// Themes the pack retired, with what replaces each: the player's choice is
-// moved off them on Home's thread (TakeUpdatePacks), which owns the
-// settings.
-std::vector<std::pair<std::string, std::string>> g_retired_themes;
-volatile bool g_retired_ready = false;
 struct PackKind {
     const char* header;
     const char* done;  // holds the version the card has
@@ -757,12 +735,9 @@ void FetchPacks() {
     for (PackKind* k : {&g_themes, &g_apps}) {
         k->from = k->to = 0;
     }
-    const UpdateNote note = ReadUpdateNote();
-    if (!Settings().online || !g_update.ready() || note.installed.empty() ||
-        compare_versions(note.installed, RIFTWII_VERSION) != 0) return;
+    if (!Settings().online || !g_update.ready()) return;
     const bool themes = FirstLine(kThemesDone) != RIFTWII_VERSION;
     const bool apps = FirstLine(kAppsDone) != RIFTWII_VERSION;
-    if (!themes && !apps) return;
     std::string error;
     // update.txt already names the installed release's asset, size and
     // digest. Use that snapshot instead of downloading another API answer
@@ -951,9 +926,7 @@ void MakeFoldersFor(const std::string& path) {
     }
 }
 
-// The card brought up to a pack: sd:/riftwii/themes (its themes' files
-// written where they differ, a player's own themes are not touched,
-// retired themes' files removed) or sd:/apps. On the packs job's thread.
+// Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
 void ApplyPack(PackKind& k) {
     const bool themes = &k == &g_themes;
     if (k.to <= k.from || k.to > g_update.size()) return;
@@ -991,24 +964,6 @@ void ApplyPack(PackKind& k) {
             logf("%s: %s\n", k.label, error.c_str());
         }
     }
-    if (themes) {
-        for (const RetiredTheme& r : pack.retired) {
-            // What replaces it is remembered first: once its files are gone,
-            // a player's setting naming it must still be moved off it.
-            struct stat st;
-            const bool there = !r.replacement.empty() && stat((root + r.replacement).c_str(), &st) == 0;
-            if (!try_push_back(g_retired_themes, std::make_pair(r.name, there ? r.replacement : std::string("default")))) {
-                ++failed;
-                logf("Themes: not enough memory to remember a retired theme; it is tried at a later start.\n");
-                break;
-            }
-            const std::string dir = root + r.name;
-            unsigned removed = 0;
-            for (const std::string& name : r.files) removed += std::remove((dir + "/" + name).c_str()) == 0;
-            rmdir(dir.c_str());  // only when nothing of the player's is left in it
-            if (removed) logf("Themes: %s retired (%u file(s) removed)\n", r.name.c_str(), removed);
-        }
-    }
     logf("%s: %u file(s) brought up to %s's, %u already were%s\n", k.label, written, RIFTWII_VERSION, same,
          failed ? " (some could not be written; tried again next start)" : "");
     // This version's plugins are all there now: the ones from before the
@@ -1023,12 +978,10 @@ void RunStartCheck() {
 }
 
 void RunUpdatePacks() {
-    g_retired_themes.clear();
     FetchPacks();
     ApplyPack(g_themes);
     ApplyPack(g_apps);
     g_update.Release();
-    g_retired_ready = true;
     g_packs_job = false;
 }
 
@@ -1047,11 +1000,6 @@ void ReserveUpdatePacks() {
     }
     if (note.pack.url.empty()) {
         GiveUpPacks((note.installed + " has no " + kUpdatePackAsset).c_str());
-        return;
-    }
-    if (note.pack.size == 0) {
-        // Noted by a RiftWii older than 2026-10-18: the block can't be sized.
-        GiveUpPacks((std::string("update.txt gives no size for ") + kUpdatePackAsset).c_str());
         return;
     }
     if (note.pack.sha256.empty()) {
@@ -1102,12 +1050,8 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
     latest = g_start_check.latest;
     newer = g_start_check.newer;
     error = g_start_check.error;
-    // The themes and apps of the version just installed, unless a newer one
-    // is offered now (its own update brings them).
-    const UpdateNote note = ReadUpdateNote();
-    if (Settings().online && g_update.ready() && !(ok && newer) && !note.installed.empty() &&
-        compare_versions(note.installed, RIFTWII_VERSION) == 0 &&
-        (FirstLine(kThemesDone) != RIFTWII_VERSION || FirstLine(kAppsDone) != RIFTWII_VERSION)) {
+    // Fetch the installed version's themes and apps unless a newer version is ready.
+    if (Settings().online && g_update.ready() && !(ok && newer)) {
         g_packs_job = true;
         if (!NetRunInBackground(RunUpdatePacks, true)) {
             g_packs_job = false;
@@ -1123,15 +1067,6 @@ bool UpdatePacksBusy() { return g_packs_job; }
 
 void TakeUpdatePacks() {
     if (!Settings().online && !g_packs_job) ReleaseUpdatePacks();
-    if (!g_retired_ready || g_packs_job) return;
-    g_retired_ready = false;
-    for (const auto& r : g_retired_themes) {
-        if (Settings().theme != r.first) continue;
-        Settings().theme = r.second;
-        SaveSettings();
-        logf("Themes: the theme in use is now %s\n", Settings().theme.c_str());
-    }
-    g_retired_themes.clear();
 }
 
 bool AppsPackPending() {
@@ -1315,7 +1250,7 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
                 "check for updates again";
         return false;
     }
-    where = RunningDolPath();
+    where = SelfDolPath();
     if (where.empty()) {
         error = "RiftWii was not started from a boot.dol on the SD card, so there is nothing to replace";
         return false;
@@ -1359,8 +1294,6 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
     logf("Update: downloading %s for %s (riftwii.dol, %u bytes) to %s\n", latest.c_str(), where.c_str(),
          static_cast<unsigned>(note.dol.size), fresh.c_str());
     report(UpdateStep::DownloadingDol, 0, dol_total);
-    // GitHub's redirect answers are small; the DOL is the bulk (headers
-    // make the count a hair early, so it is capped at the size).
     // Keep reporting bytes even when GitHub gave no DOL size (total 0).
     const HttpProgress got = [&report, dol_total](std::size_t received) {
         report(UpdateStep::DownloadingDol, dol_total != 0 ? std::min<std::uint64_t>(received, dol_total) : received,
@@ -1728,10 +1661,22 @@ BannerDownload DownloadGameCubeBanner(const std::string& game_id, bool regional_
     return BannerDownload::None;
 }
 
-std::string SelfDolPath() { return RunningDolPath(); }
+// The boot.dol this run came from (running_dol_path, src/net/update.cpp): the
+// Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
+// the SD card, including a start from the USB drive.
+std::string SelfDolPath() {
+    const char* launch_path = nullptr;
+    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
+        __system_argv->argv != nullptr)
+        launch_path = __system_argv->argv[0];
+    return running_dol_path(launch_path, [](const std::string& path) {
+        struct stat st;
+        return stat(path.c_str(), &st) == 0;
+    });
+}
 
 void EnsureMetaAhbAccess() {
-    const std::string dol = RunningDolPath();
+    const std::string dol = SelfDolPath();
     if (dol.empty()) return;
     const std::string meta = dol.substr(0, dol.rfind('/') + 1) + "meta.xml";
     std::string text;

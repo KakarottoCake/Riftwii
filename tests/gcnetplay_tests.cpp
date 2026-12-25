@@ -42,6 +42,17 @@ static gc_netplay& fresh() {
     return *states.back();
 }
 
+static void two_consoles(gc_netplay& host, gc_netplay& guest) {
+    host.role = GC_NET_HOST;
+    guest.role = GC_NET_GUEST;
+    host.links = guest.links = 1;
+    host.total = guest.total = 2;
+    host.seats = guest.seats = 1;
+    guest.first = 1;
+    host.peers[0].first = 1;
+    host.peers[0].seats = guest.peers[0].seats = 1;
+}
+
 static int session(std::initializer_list<unsigned> allocation) {
     gc_netplay* consoles[4]{};
     unsigned total = 0, count = 0;
@@ -82,7 +93,7 @@ static int session(std::initializer_list<unsigned> allocation) {
             CHECK(gc_net_sample_input(&console));
         }
         for (unsigned index = 1; index < count; ++index) {
-            unsigned size = gc_net_encode(consoles[index], packet);
+            unsigned size = gc_net_encode_for(consoles[index], 0, packet);
             if (frame == 1) {
                 const auto session_id = hub.peers[index - 1].session;
                 CHECK(gc_net_input_header(packet, size, session_id, GC_NET_GUEST, hub.delay));
@@ -98,7 +109,7 @@ static int session(std::initializer_list<unsigned> allocation) {
         for (unsigned index = 1; index < count; ++index) {
             unsigned size = gc_net_encode_for(&hub, index - 1, packet);
             CHECK(size <= sizeof(packet));
-            CHECK(gc_net_receive(consoles[index], packet, size));
+            CHECK(gc_net_receive_from(consoles[index], 0, packet, size));
         }
         for (unsigned index = 0; index < count; ++index) {
             auto& console = *consoles[index];
@@ -212,7 +223,7 @@ static int delayed_checks() {
                 if (!gc_net_due(&c, elapsed)) continue;
                 c.urgent = 0;
                 last_send[i] = tick;
-                const unsigned links = c.links ? c.links : 1u;
+                const unsigned links = c.links;
                 for (unsigned link = 0; link < links; ++link) {
                     uint8_t packet[GC_NET_BYTES];
                     const uint32_t size = gc_net_encode_for(&c, link, packet);
@@ -478,16 +489,16 @@ static int delayed_checks() {
         }
         // Exchange checkpoint digests (status 0) between host and both guests.
         for (unsigned i = 1; i < 3; ++i) {
-            uint32_t sz = gc_net_encode(all[i], pkt);
+            uint32_t sz = gc_net_encode_for(all[i], 0, pkt);
             CHECK(gc_net_receive_from(&host, i - 1, pkt, sz));
             sz = gc_net_encode_for(&host, i - 1, pkt);
-            CHECK(gc_net_receive(all[i], pkt, sz));
+            CHECK(gc_net_receive_from(all[i], 0, pkt, sz));
         }
         host.verdict = host.compared;  // host compared and sent its verdict
         CHECK(host.compared == 60u && guest1.compared == 60u && guest2.compared == 60u);
         // Only guest 1 sends its verdict back to host; guest 2's has not arrived yet.
         {
-            uint32_t sz = gc_net_encode(&guest1, pkt);
+            uint32_t sz = gc_net_encode_for(&guest1, 0, pkt);
             CHECK(gc_net_receive_from(&host, 0, pkt, sz));
             guest1.verdict = guest1.compared;
         }
@@ -497,7 +508,7 @@ static int delayed_checks() {
         CHECK(host.peers[0].verdict == 60u && host.peers[1].verdict == 0u);
         CHECK(gc_net_check_blocks(&host));  // waits at 84 until guest 2's verdict arrives
         {
-            uint32_t sz = gc_net_encode(&guest2, pkt);
+            uint32_t sz = gc_net_encode_for(&guest2, 0, pkt);
             CHECK(gc_net_receive_from(&host, 1, pkt, sz));
             guest2.verdict = guest2.compared;
         }
@@ -829,7 +840,6 @@ int main(int argc, char** argv) {
     CHECK(session({1, 1, 1, 1}) == 0);
     CHECK(session({0, 2, 0, 2}) == 0);
     CHECK(delayed_checks() == 0);
-    static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
     static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
     CHECK(gc_net_latency(500000, 1500000) == 2);
     // A reply 0.4 seconds late still gives a delay the host accepts.
@@ -858,17 +868,6 @@ int main(int argc, char** argv) {
         /* A changed button goes at once when no spare frame is left to wait in. */
         if (period == 1 || sender.delay <= latency + 1) CHECK(gc_net_due(&sender, 0));
     }
-    for (unsigned previous : {4u, 5u}) {
-        unsigned next = previous + 1;
-        for (unsigned sample = 1; sample <= 100; ++sample) {
-            unsigned first;
-            const auto count = gc_net_targets(sample, 50, previous, 9 - previous, &first);
-            CHECK(first == next);
-            if (sample == 50) CHECK(count == (previous == 4 ? 2 : 0));
-            next += count;
-        }
-        CHECK(next == 101 + 9 - previous);
-    }
     for (unsigned players = 2; players <= 4; ++players) {
         gc_net_judge judge{};
         judge.frame = 60;
@@ -883,6 +882,9 @@ int main(int argc, char** argv) {
     }
     gc_netplay& stalled = fresh();
     stalled.role = GC_NET_HOST;
+    stalled.links = 1;
+    stalled.peers[0].first = 1;
+    stalled.peers[0].seats = 1;
     CHECK(!gc_net_wait(&stalled, GC_NET_SECOND / 2) && stalled.report.waiting == 2);
     CHECK(!gc_net_wait(&stalled, 3 * GC_NET_SECOND));
     CHECK(gc_net_wait(&stalled, GC_NET_TIMEOUT) && stalled.report.timeout == 2);
@@ -997,18 +999,17 @@ int main(int argc, char** argv) {
     CHECK(worked.read_hash != failed.read_hash && worked.history != failed.history);
     gc_netplay& host = fresh();
     gc_netplay& guest = fresh();
-    host.role = GC_NET_HOST;
-    guest.role = GC_NET_GUEST;
+    two_consoles(host, guest);
     host.delay = guest.delay = 4;
     uint8_t packet[GC_NET_BYTES];
     CHECK(gc_net_sample_input(&host));
     CHECK(!gc_net_ready(&host));
     CHECK(!gc_net_release_read(&host));
-    CHECK(gc_net_encode(&host, packet) == 33);
-    for (unsigned size = 0; size < 33; ++size) CHECK(!gc_net_receive(&guest, packet, size));
+    CHECK(gc_net_encode_for(&host, 0, packet) == 33);
+    for (unsigned size = 0; size < 33; ++size) CHECK(!gc_net_receive_from(&guest, 0, packet, size));
     for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 32u}) {
         packet[field] ^= 0xff;
-        CHECK(!gc_net_receive(&guest, packet, 33));
+        CHECK(!gc_net_receive_from(&guest, 0, packet, 33));
         packet[field] ^= 0xff;
     }
     CHECK(!guest.received);
@@ -1022,20 +1023,20 @@ int main(int argc, char** argv) {
             CHECK(gc_net_sample_input(&guest));
         }
         if (gc_net_due(&host, 0) || !gc_net_ready(&guest)) {
-            unsigned size = gc_net_encode(&host, packet);
+            unsigned size = gc_net_encode_for(&host, 0, packet);
             CHECK((packet[30] & 31) == host.sampled - host.ack);
             // Drop one batch and retry on the worker's timeout.
             if (frame == 5) {
                 host.advertised = host.sampled;
                 CHECK(guest.received < host.sampled);  // the dropped samples are missing
                 CHECK(gc_net_due(&host, (gc_net_period(host.delay, host.latency) + 3) * 1012500u));  // the repeat timer
-                size = gc_net_encode(&host, packet);
+                size = gc_net_encode_for(&host, 0, packet);
             }
-            CHECK(gc_net_receive(&guest, packet, size));
-            CHECK(gc_net_receive(&guest, packet, size));
+            CHECK(gc_net_receive_from(&guest, 0, packet, size));
+            CHECK(gc_net_receive_from(&guest, 0, packet, size));
             host.advertised = host.sampled;
-            size = gc_net_encode(&guest, packet);
-            CHECK(gc_net_receive(&host, packet, size));
+            size = gc_net_encode_for(&guest, 0, packet);
+            CHECK(gc_net_receive_from(&host, 0, packet, size));
         }
         if (frame == 2) {
             // A read finished on the host alone is not given to either game.
@@ -1058,11 +1059,10 @@ int main(int argc, char** argv) {
     CHECK(host.mismatch == 120 && guest.mismatch == 120 && host.comparisons == 9);
     CHECK(gc_net_due(&host, 0));
     CHECK(gc_net_due(&host, 20250000));
-    CHECK(gc_net_encode(&host, packet) == 64);
+    CHECK(gc_net_encode_for(&host, 0, packet) == 64);
     gc_netplay& full = fresh();
     gc_netplay& receiver = fresh();
-    full.role = GC_NET_HOST;
-    receiver.role = GC_NET_GUEST;
+    two_consoles(full, receiver);
     full.delay = receiver.delay = 1;
     for (unsigned index = 1; index < GC_NET_WINDOW - 1; ++index) {
         std::memset(full.live.data, index, 10);
@@ -1070,15 +1070,15 @@ int main(int argc, char** argv) {
         CHECK(gc_net_sample_input(&full));
     }
     CHECK(!gc_net_sample_input(&full));
-    const unsigned size = gc_net_encode(&full, packet);
+    const unsigned size = gc_net_encode_for(&full, 0, packet);
     CHECK(size < GC_NET_BYTES && packet[30] == GC_NET_BATCH);
     for (unsigned length = 32; length < size; ++length) {
         packet[6] = (length - 8) >> 8;
         packet[7] = length - 8;
-        CHECK(!gc_net_receive(&receiver, packet, length));
+        CHECK(!gc_net_receive_from(&receiver, 0, packet, length));
         CHECK(!receiver.received);
     }
-    CHECK(gc_net_receive(&receiver, packet, gc_net_encode(&full, packet)));
+    CHECK(gc_net_receive_from(&receiver, 0, packet, gc_net_encode_for(&full, 0, packet)));
     CHECK(receiver.received == GC_NET_BATCH);
     CHECK(receiver.remote[15].reads == 14 && receiver.remote[15].pad.data[9] == 14);
 

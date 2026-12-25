@@ -492,11 +492,6 @@ bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState&
     return false;
 }
 
-bool http_response_complete(const std::vector<std::uint8_t>& raw) {
-    HttpReadState reading;
-    return http_response_complete(raw, reading);
-}
-
 bool parse_http_response(const std::vector<std::uint8_t>& raw, HttpResponse& out, std::string& error, bool head) {
     out = HttpResponse{};
     const std::size_t end = header_end(raw);

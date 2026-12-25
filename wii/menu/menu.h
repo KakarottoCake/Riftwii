@@ -12,13 +12,13 @@ void InitGUIThreads();
 // (rift_menu.cpp's watchdog) stops.
 void MenuWatchdogStop();
 
-// Returns MENU_LAUNCH, MENU_BOOT, MENU_DUMP or MENU_CHANNEL with the GUI
+// Returns MENU_LAUNCH, MENU_BOOT or MENU_CHANNEL with the GUI
 // torn down; exits on MENU_EXIT. With MENU_LAUNCH the model holds the
 // selection.
 int MainMenu(int menuitem, FrontendState& state);
-// Draws the launch frame again, once the update check has finished and its
-// "waiting" footer is no longer true (main, after the wait).
-void RefreshLaunchFrame(const FrontendState& state, int action);
+// The launch screen. main draws it again once the update check has finished
+// and its "waiting" footer is no longer true.
+void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly = false);
 // GUI halted on entry and return. False means Back, before the game starts.
 bool ConfirmMissingModInputs(const std::vector<riftwii::MissingModInput>& missing);
 bool ConfirmLaunchMissingModInputs(const FrontendState& state,
@@ -47,7 +47,6 @@ enum
 	MENU_OPTIONS,  // settings: menu IOS, rescan, exit
 	MENU_LAUNCH,   // leave the GUI and boot with the selection
 	MENU_BOOT,     // leave the GUI and boot the game unmodified
-	MENU_DUMP,     // leave the GUI and dump test files from the disc
 	MENU_SOURCE,   // home: every game as tiles
 	MENU_CHANNEL,  // leave the GUI and start the RiftWii channel installer
 	MENU_NEEDS_SD, // no SD card: says why RiftWii can't run, then exits

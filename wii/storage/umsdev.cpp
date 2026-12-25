@@ -426,13 +426,6 @@ bool Open(std::string& error) {
         return false;
     }
     g_sector_bytes = sector_bytes;
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes, skin::Mem2Part::UsbDrives);
-    if (!g_bounce) {
-        error = "no MEM2 left for the USB buffer";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        return false;
-    }
     return true;
 }
 

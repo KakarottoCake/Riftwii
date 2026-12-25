@@ -2,22 +2,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rtable.h"
 
-uint32_t rt_crc32(const void* data, size_t length) {
-    const uint8_t* p = (const uint8_t*)data;
-    uint32_t crc = 0xFFFFFFFFu;
-    size_t i;
-    for (i = 0; i < length; ++i) {
-        uint32_t byte = p[i];
-        int bit;
-        crc ^= byte;
-        for (bit = 0; bit < 8; ++bit) {
-            uint32_t mask = 0u - (crc & 1u);
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
-        }
-    }
-    return ~crc;
-}
-
 size_t rt_table_bytes(uint32_t entry_count, uint32_t entry_bytes) {
     const size_t index_bytes = entry_count >= RT_INDEX_MIN_ENTRIES ?
                                (RT_INDEX_BUCKETS + 1) * sizeof(uint32_t) : 0;
@@ -116,7 +100,6 @@ int rt_encode_entries(rt_header* table, const rt_entry* entries) {
             index[i] = entry_index;
         }
     }
-    table->entries_crc = rt_crc32(data, bytes - sizeof(rt_header));
     return RT_OK;
 }
 
@@ -170,25 +153,6 @@ int rt_validate(const rt_header* table, size_t available_bytes) {
         if (!rt_entry_ok(&entry)) return RT_ERR_ENTRY;
         if (i > 0 && previous_end > entry.vstart) return RT_ERR_ORDER;
         previous_end = entry.vstart + entry.length;
-    }
-    if (table->entry_count >= RT_INDEX_MIN_ENTRIES) {
-        const void* data = (const uint8_t*)table + sizeof(rt_header);
-        const size_t entry_bytes = (size_t)table->entry_count * table->entry_bytes;
-        const uint32_t* index = (const uint32_t*)((const uint8_t*)data + entry_bytes);
-        const uint32_t shift = rt_table_index_shift(table);
-        const uint64_t base = rt_index_key(table, 0);
-        uint32_t entry_index = 0;
-        for (i = 0; i <= RT_INDEX_BUCKETS; ++i) {
-            while (entry_index < table->entry_count) {
-                const uint64_t relative_end = rt_index_key(table, entry_index) - base;
-                if ((relative_end >> shift) >= i) break;
-                ++entry_index;
-            }
-            if (index[i] != entry_index) return RT_ERR_ENTRY;
-        }
-    }
-    if (rt_crc32((const uint8_t*)table + sizeof(rt_header), bytes - sizeof(rt_header)) != table->entries_crc) {
-        return RT_ERR_CRC;
     }
     return RT_OK;
 }
