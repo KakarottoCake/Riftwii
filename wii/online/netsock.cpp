@@ -799,8 +799,9 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // None of the public servers answered (or they were skipped): if they
     // did earlier on this connection, the connection may be gone. They are
     // asked once more unless every one of them was just asked. Not for a
-    // plugin's look-up: its room's sockets are open, and the home network
-    // they use can be up without the internet.
+    // look-up that must stop when told (`can_stop`): a plugin's room has
+    // sockets open, and the home network they use can be up without the
+    // internet; the menu's public room list must not hold up its page.
     if (public_lookup == PublicLookup::NoAnswer && !can_stop) check_connection(public_all_silent);
     return false;
 }

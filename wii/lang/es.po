@@ -6285,8 +6285,8 @@ msgstr "Las descargas están desactivadas en Ajustes."
 msgid "Type a room code, or a friend's IP address or host name."
 msgstr "Escribe un código de sala, o la dirección IP o el nombre de un amigo."
 
-msgid "Public room. Press A to join it when the game starts."
-msgstr "Sala pública. Pulsa A para unirte a ella cuando empiece el juego."
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "Sala pública. Pulsa A para unirte a ella cuando empiece el juego. Su anfitrión puede ver tu dirección de internet."
 
 msgid "Get the list of public rooms again."
 msgstr "Vuelve a pedir la lista de salas públicas."

@@ -13454,13 +13454,13 @@ _GC_LAN = {
         "방 코드 또는 친구의 IP 주소나 호스트 이름을 입력합니다.",
         "Saisissez un code de salle, ou l'adresse IP ou le nom d'hôte d'un ami.",
     ),
-    "Public room. Press A to join it when the game starts.": (
-        "Sala pública. Pulsa A para unirte a ella cuando empiece el juego.",
-        "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。",
-        "Sala pública. Aperte A para entrar nela quando o jogo começar.",
-        "Stanza pubblica. Premi A per entrarci all'avvio del gioco.",
-        "공개 방입니다. A를 누르면 게임을 시작할 때 이 방에 참가합니다.",
-        "Salle publique. Appuyez sur A pour la rejoindre au lancement du jeu.",
+    "Public room. Press A to join it when the game starts. Its host can see your internet address.": (
+        "Sala pública. Pulsa A para unirte a ella cuando empiece el juego. Su anfitrión puede ver tu dirección de internet.",
+        "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。ホストにあなたのIPアドレスが見えます。",
+        "Sala pública. Aperte A para entrar nela quando o jogo começar. O anfitrião pode ver seu endereço na internet.",
+        "Stanza pubblica. Premi A per entrarci all'avvio del gioco. Chi la ospita può vedere il tuo indirizzo internet.",
+        "공개 방입니다. A를 누르면 게임을 시작할 때 이 방에 참가합니다. 방장이 내 인터넷 주소를 볼 수 있습니다.",
+        "Salle publique. Appuyez sur A pour la rejoindre au lancement du jeu. Son hôte peut voir votre adresse internet.",
     ),
     "Get the list of public rooms again.": (
         "Vuelve a pedir la lista de salas públicas.",

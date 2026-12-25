@@ -15400,7 +15400,7 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 	const auto note = [&](int row) -> std::string {
 		if (row == 0) return tr("Type a room code, or a friend's IP address or host name.");
 		if (!codes[static_cast<std::size_t>(row)].empty())
-			return tr("Public room. Press A to join it when the game starts.");
+			return tr("Public room. Press A to join it when the game starts. Its host can see your internet address.");
 		if (!online) return tr("Downloads are off. Turn on Settings > Online > Downloads first.");
 		return tr("Get the list of public rooms again.");
 	};

@@ -6285,8 +6285,8 @@ msgstr "設定でダウンロードがオフになっています。"
 msgid "Type a room code, or a friend's IP address or host name."
 msgstr "ルームコード、または友だちのIPアドレスかホスト名を入力します。"
 
-msgid "Public room. Press A to join it when the game starts."
-msgstr "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。"
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。ホストにあなたのIPアドレスが見えます。"
 
 msgid "Get the list of public rooms again."
 msgstr "公開ルームの一覧をもう一度取得します。"
