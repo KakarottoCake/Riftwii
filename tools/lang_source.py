@@ -13319,9 +13319,9 @@ _GC_LAN = {
         "Vérification du réseau...",
     ),
     "Pick a public room, or type a friend's code, IP address or host name.": (
-        "Elige una sala pública, o escribe el código, la dirección IP o el nombre de un amigo.",
+        "Elige una sala pública, o escribe el código, la dirección IP o el nombre de host de un amigo.",
         "公開ルームを選ぶか、友だちのコード、IPアドレス、ホスト名を入力します。",
-        "Escolha uma sala pública, ou digite o código, endereço IP ou nome de um amigo.",
+        "Escolha uma sala pública, ou digite o código, endereço IP ou nome de host de um amigo.",
         "Scegli una stanza pubblica, o scrivi il codice, l'indirizzo IP o il nome host di un amico.",
         "공개 방을 고르거나 친구의 코드, IP 주소, 호스트 이름을 입력합니다.",
         "Choisissez une salle publique, ou saisissez le code, l'adresse IP ou le nom d'hôte d'un ami.",
@@ -13447,9 +13447,9 @@ _GC_LAN = {
         "Téléchargements désactivés dans les Paramètres.",
     ),
     "Type a room code, or a friend's IP address or host name.": (
-        "Escribe un código de sala, o la dirección IP o el nombre de un amigo.",
+        "Escribe un código de sala, o la dirección IP o el nombre de host de un amigo.",
         "ルームコード、または友だちのIPアドレスかホスト名を入力します。",
-        "Digite um código de sala, ou o endereço IP ou nome de um amigo.",
+        "Digite um código de sala, ou o endereço IP ou nome de host de um amigo.",
         "Scrivi un codice stanza, o l'indirizzo IP o nome host di un amico.",
         "방 코드 또는 친구의 IP 주소나 호스트 이름을 입력합니다.",
         "Saisissez un code de salle, ou l'adresse IP ou le nom d'hôte d'un ami.",

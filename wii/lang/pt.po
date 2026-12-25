@@ -6235,7 +6235,7 @@ msgid "Checking your network..."
 msgstr "Verificando a rede..."
 
 msgid "Pick a public room, or type a friend's code, IP address or host name."
-msgstr "Escolha uma sala pública, ou digite o código, endereço IP ou nome de um amigo."
+msgstr "Escolha uma sala pública, ou digite o código, endereço IP ou nome de host de um amigo."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "Não foi possível conectar à sua rede local. Verifique as configurações de internet do Wii e tente novamente."
@@ -6283,7 +6283,7 @@ msgid "Downloads are off in Settings."
 msgstr "Os downloads estão desligados nos ajustes."
 
 msgid "Type a room code, or a friend's IP address or host name."
-msgstr "Digite um código de sala, ou o endereço IP ou nome de um amigo."
+msgstr "Digite um código de sala, ou o endereço IP ou nome de host de um amigo."
 
 msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
 msgstr "Sala pública. Aperte A para entrar nela quando o jogo começar. O anfitrião pode ver seu endereço na internet."
