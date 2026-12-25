@@ -1005,17 +1005,26 @@ TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     const std::uint32_t function = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
     if (function == 0) return out;
     // The library's stop(sound, frames to fade): the function that stops a
-    // tune, two before this one, ends with a call of it for one frame.
+    // tune, two before this one, ends with a call of it for one frame, made
+    // only when the tune has a sound. All five words must be there, so no
+    // other call with a 1 is taken for it.
     constexpr std::uint32_t kLookBack = 0x180;
+    constexpr std::uint32_t kStopWords = 5;
     std::uint32_t stop = 0;
     for (const CodeRange& r : text) {
         if (function < r.address || function - r.address >= r.size) continue;
-        for (std::uint32_t back = 8; stop == 0 && back <= kLookBack && back <= function - r.address; back += 4) {
-            std::uint32_t frames = 0, call = 0;
-            const std::uint32_t at = function - back;
-            if (read_u32(r, at - r.address, frames) && frames == 0x38800001u &&  // li r4, 1
-                read_u32(r, at + 4 - r.address, call))
-                (void)decode_bl(call, at + 4, stop);
+        const std::uint32_t function_at = function - r.address;
+        for (std::uint32_t back = kStopWords * 4; stop == 0 && back <= kLookBack && back <= function_at; back += 4) {
+            const std::uint32_t at = function_at - back;
+            std::uint32_t sound = 0, compare = 0, none = 0, frames = 0, call = 0;
+            if (!read_u32(r, at, sound) || !read_u32(r, at + 4, compare) || !read_u32(r, at + 8, none) ||
+                !read_u32(r, at + 12, frames) || !read_u32(r, at + 16, call))
+                continue;
+            const bool has_sound = (sound & 0xFFE0FFFFu) == 0x80600000u &&  // lwz r3, its sound(rX)
+                                   compare == 0x2C030000u &&                // cmpwi r3, 0
+                                   (none & 0xFFFF0003u) == 0x41820000u;     // beq past the call
+            if (has_sound && frames == 0x38800001u)  // li r4, 1
+                (void)decode_bl(call, r.address + at + 16, stop);
         }
     }
     if (stop == 0) return out;

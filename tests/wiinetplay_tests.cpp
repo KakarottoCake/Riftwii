@@ -386,15 +386,21 @@ void test_find_tune_gone() {
     assert(riftwii::find_tune_gone(text).address == 0u);
     put(0x200);
     assert(riftwii::find_tune_gone(text).address == 0u); /* nothing to stop a tune with */
+    put_word(0x1F0, 0x38800001u); /* li r4, 1 */
+    put_word(0x1F4, 0x4BFFFE4Du); /* bl 0x80100040: some other call with a 1 */
+    assert(riftwii::find_tune_gone(text).address == 0u);
+    put_word(0x130, 0x807E0000u); /* lwz r3, 0(r30): the tune's sound */
+    put_word(0x134, 0x2C030000u); /* cmpwi r3, 0 */
+    put_word(0x138, 0x4182000Cu); /* beq past the call */
     put_word(0x13C, 0x38800001u); /* li r4, 1 */
-    put_word(0x140, 0x48000101u); /* bl 0x80100240, in reach of the change */
+    put_word(0x140, 0x4BFFFEE1u); /* bl 0x80100020: the library's stop */
     const riftwii::TuneGone found = riftwii::find_tune_gone(text);
     assert(found.address == 0x80100240u);
     /* Its branches: to "gone" (li r3, 1) and to the old "li r3, 0; blr". */
     assert(found.words[0] == 0x41820034u && found.words[0x34u / 4u] == 0x38600001u);
     const uint32_t says_no = found.address + 3u * 4u + (found.words[3] & 0xFFFCu);
     assert(says_no == 0x80100200u + 37u * 4u && words[37] == 0x38600000u);
-    assert(found.words[9] == (0x48000001u | ((0x80100240u - (found.address + 36u)) & 0x03FFFFFCu)));
+    assert(found.words[9] == (0x48000001u | ((0x80100020u - (found.address + 36u)) & 0x03FFFFFCu)));
     /* It ends before the part of the function that stays. */
     assert(found.address + 4u * riftwii::TuneGone::kWords <= says_no);
     put(0x300);

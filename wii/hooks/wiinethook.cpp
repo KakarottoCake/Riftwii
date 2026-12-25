@@ -1202,7 +1202,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
-            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movie files.\n");
+            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -1732,6 +1732,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         out.stream_print = net_pack_hash_word(span.start_word, out.stream_print);
         out.stream_print = net_pack_hash_word(span.bytes, out.stream_print);
     }
+    // A console whose tunes stop at once and one whose tunes fade would go on
+    // at different updates, so the room compares this change too.
+    if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
     if (streams_full)
         wiinet_services->logf_fn("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
     std::string no_motion;
