@@ -256,6 +256,43 @@ extern "C" const std::uint8_t riftwii_dolswitch_stub_end[];
 extern "C" const std::uint8_t riftwii_startfile_stub[];
 extern "C" const std::uint8_t riftwii_startfile_stub_end[];
 
+extern "C" const std::uint8_t riftwii_videoswitch[];
+extern "C" const std::uint8_t riftwii_videoswitch_end[];
+
+// The video and cheat hooks share the same jump and low memory. Install
+// this one last so it can carry the chosen code handler into the games.
+void install_video_switch(TrilogyVideo& plan) {
+    if (!plan.jump || debug_off("dolswitch")) return;
+    const auto reset = Settings().other.find("debug_reset");
+    if (reset != Settings().other.end() && std::strtoul(reset->second.c_str(), nullptr, 10) != 0) {
+        logf("Trilogy keeps the menu fix only because the reset test needs the same memory.\n");
+        return;
+    }
+    const auto branch = encode_b(plan.jump, kDolSwitchStub);
+    auto* jump = reinterpret_cast<volatile std::uint32_t*>(plan.jump);
+    if (!branch || (*jump != 0x4E800420 && *jump != branch)) return;
+    if (*jump == branch) trilogy_code_hook(plan, g_extras.code_hooktype == 7);
+
+    static_assert(sizeof(TrilogyInstruction) == 28, "videoswitch_stub.S reads seven words per row");
+    const auto code = static_cast<std::size_t>(riftwii_videoswitch_end - riftwii_videoswitch);
+    const auto table = plan.instructions.size() * sizeof(TrilogyInstruction);
+    if (code + table > kDolSwitchStubEnd - kDolSwitchStub) {
+        logf("Trilogy keeps the menu fix only because the game switch needs %u bytes.\n",
+             static_cast<unsigned>(code + table));
+        return;
+    }
+    auto* stub = reinterpret_cast<std::uint8_t*>(kDolSwitchStub);
+    std::memcpy(stub, riftwii_videoswitch, code);
+    std::memcpy(stub + code, plan.instructions.data(), table);
+    reinterpret_cast<std::uint32_t*>(stub)[1] = kDolSwitchStub + code + table;
+    DCFlushRange(stub, code + table);
+    ICInvalidateRange(stub, code + table);
+    *jump = branch;
+    DCFlushRange(reinterpret_cast<void*>(plan.jump & ~31u), 32);
+    ICInvalidateRange(reinterpret_cast<void*>(plan.jump & ~31u), 32);
+    logf("Trilogy will check the video code again when a game starts.\n");
+}
+
 // A game that starts another executable: wii/launch/dolswitch_stub.S hooks the
 // code handler into it. Logged; the first executable's cheats work
 // without it.
@@ -4470,12 +4507,16 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             ICInvalidateRange(reinterpret_cast<void*>(r.address), r.length);
         }
     };
+    TrilogyVideo trilogy;
     if (options.ctgpr) {
         logf("Game fixes: none: CTGP-R patches Mario Kart Wii itself\n");
     } else {
         GxReport gx;
         const bool own_executable = !options.main_dol.empty();
         unsigned changed = gx_game_patches(probe.header.game_id, dol, loaded_spans, gx, own_executable);
+        if (!plain_code_build && gx_patch_allowed(probe.header.game_id, GamePatchKind::VideoModes) &&
+            patch_trilogy_video(probe.header.game_id, loaded_spans, g_extras.video, gx, own_executable, trilogy))
+            ++changed;
         if (di::frag_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
             changed += gx_sd_card_patches(probe.header.game_id, loaded_spans, gx);
         // Wii netplay routes each player's Wii Remote speaker sound to that
@@ -4558,6 +4599,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         else
             codes_first = codes_run_first(debugger_handler, !late.empty());
     }
+    install_video_switch(trilogy);
     if (!options.ctgpr && allow_game_patch(GamePatchKind::Fix480p, "480p fix")) {
         GxReport gx;
         if (debug_off("480p")) logf("Game fixes: debug_off: no 480p fix\n");
