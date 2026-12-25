@@ -302,7 +302,9 @@ u64 g_public_dns_failed_at[kPublicDnsCount] = {};
 bool g_public_dns_answered = false;
 std::size_t g_public_dns_last = 0;  // the one that answered last
 // The wait for its second chance (see check_connection).
-constexpr int kSecondChanceMs = 1000;
+constexpr int kSecondChanceMs = 800;
+// The router's, before a look-up that can be stopped runs that check.
+constexpr int kQuickRouterMs = 700;
 
 // Names found, kept for ten minutes: covers ask GameTDB's two names
 // hundreds of times a session, and each lookup is a round trip.
@@ -560,9 +562,13 @@ void check_connection(u64 asked_since) {
     // The servers not left out are asked first (a network that blocks
     // Cloudflare's should not cost their waits on every failed
     // connection), then the others. Their skip marks are left alone.
+    // Read once: a mark can run out during the waits, and its server would
+    // then be in neither round.
+    bool left_out[kPublicDnsCount];
+    for (std::size_t i = 0; i < kPublicDnsCount; ++i) left_out[i] = public_dns_skipped(i);
     for (const bool skipped : {false, true}) {
         for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
-            if (public_dns_skipped(i) != skipped) continue;
+            if (left_out[i] != skipped) continue;
             if (just_silent(i)) continue;
             std::uint32_t ip = 0;
             if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
@@ -793,10 +799,18 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // plugin's room (`keep_network`): it has sockets open, and the home
     // network they use can be up without the internet.
     const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && !keep_network;
-    // A look-up that can be stopped checks before the router is asked: its
-    // caller waits a few seconds only, and the router's silence would use
-    // them up each time, so a lost connection would never be found out.
-    if (maybe_lost && can_stop) {
+    const auto ask_router = [&](int wait_ms, int tries) {
+        in_addr local{}, mask{}, router{};
+        return if_configex(&local, &mask, &router, true, 1) >= 0 && router.s_addr != 0 &&
+               ask_dns_server(ntohl(router.s_addr), address, next_dns_id(), found, wait_ms, tries) == DnsReply::Address;
+    };
+    // A look-up that can be stopped checks before the router gets its full
+    // wait: its caller waits a few seconds only, and the router's silence
+    // would use them up each time, so a lost connection would never be
+    // found out. A quick question first: a router that finds the name shows
+    // that only the public servers went silent.
+    if (maybe_lost && can_stop && !cancelled()) resolved = ask_router(kQuickRouterMs, 1);
+    if (maybe_lost && can_stop && !resolved) {
         check_connection(asked_since);
         if (!g_up) {
             error = "cannot find the address of " + address;
@@ -804,9 +818,7 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         }
     }
     if (!resolved && !cancelled() && can_stop) {
-        in_addr local{}, mask{}, router{};
-        if (if_configex(&local, &mask, &router, true, 1) >= 0 && router.s_addr != 0)
-            resolved = ask_dns_server(ntohl(router.s_addr), address, next_dns_id(), found) == DnsReply::Address;
+        resolved = ask_router(kDnsAnswerWaitMs, kDnsTriesPerServer);
     } else if (!resolved && !cancelled()) {
         hostent* host = net_gethostbyname(address.c_str());
         if (host != nullptr && host->h_addr_list != nullptr && host->h_addr_list[0] != nullptr) {

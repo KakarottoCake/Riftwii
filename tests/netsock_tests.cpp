@@ -630,6 +630,7 @@ void test_stopped_connect_forgets_address() {
 void test_lost_connection_found_in_time() {
     using namespace riftwii::wii;
     const std::vector<std::uint32_t> order = {kCloudflare, kCloudflareBackup, kGoogle, kGoogleBackup};
+    mock_gateway = 0xC0A80101u;
     for (std::size_t skipped = 0; skipped < order.size(); ++skipped) {
         reply = Reply::Dns;
         answering = {order[skipped]};  // the ones before it get left out
@@ -643,11 +644,47 @@ void test_lost_connection_found_in_time() {
         const u64 started = netsock_test_time;
         expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
         expect(cleanup_calls == "handle;service;" && NetDown(), "The lost connection was not found out");
-        expect(netsock_test_time - started <= 7500, "Finding the lost connection out took too long");
-        expect(asked.size() == order.size() + 1, "A public server was asked too often, or not at all");
+        expect(netsock_test_time - started <= 7700, "Finding the lost connection out took too long");
+        expect(asked.size() == order.size() + 2, "A server was asked too often, or not at all");
         netsock_test_time += 5000;
         expect(NetStart(error, true), "The network did not start again");
     }
+    mock_gateway = 0;
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// The public servers go silent on a network that works: the router still
+// finding the name, or a server whose five minutes ran out during the
+// check, keeps it open.
+void test_working_network_stays_open() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    mock_gateway = 0xC0A80101u;
+    answering = {mock_gateway};
+    cleanup_calls.clear();
+    expect(ResolveServer("list.example", 443, found, error, true), "The router's answer was not taken");
+    expect(cleanup_calls.empty() && !NetDown(), "A network whose router finds names was closed");
+    mock_gateway = 0;
+
+    answering = {kGoogle};
+    fresh_network();
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    // Cloudflare's marks (1.5 s and 3 s after the start) run out while
+    // Google's servers are asked.
+    netsock_test_time += 298000;
+    answering = {kCloudflare};
+    cleanup_calls.clear();
+    mock_connect_result = -EHOSTUNREACH;
+    SocketTransport transport;
+    expect(!transport.connect(found, 1000, error), "An unreachable server connected");
+    mock_connect_result = 0;
+    expect(cleanup_calls.empty() && !NetDown(), "A server whose mark ran out was not asked");
     NetStop();
     reply = Reply::Quiet;
 }
@@ -805,12 +842,12 @@ void test_lost_connection_reconnects() {
     expect(cleanup_calls.empty() && !NetFailed(), "A room's failed look-up closed the network under the room");
 
     // One that only has to stop when told (the public room list's) finds a
-    // lost connection out, and before it waits for the router.
+    // lost connection out, with one quick question to the router.
     asked.clear();
     mock_gateway = 0xC0A80101u;
     expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
     expect(cleanup_calls == "handle;service;" && NetFailed(), "A stoppable look-up missed the lost connection");
-    expect(std::find(asked.begin(), asked.end(), mock_gateway) == asked.end(), "The router was asked on a lost connection");
+    expect(std::count(asked.begin(), asked.end(), mock_gateway) == 1, "The router was not asked just once");
     mock_gateway = 0;
 
     // A network that never let the public servers answer is not judged by
@@ -841,6 +878,7 @@ int main() {
     test_stopped_connect_forgets_address();
     test_lost_connection_found_in_time();
     test_lost_question_keeps_network();
+    test_working_network_stays_open();
     test_failures_logged_once();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
