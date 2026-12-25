@@ -1205,9 +1205,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     if (!out.standin) hbm.calc_selects = false;
     // The 2006 KPAD's 136-byte status lays its last fields out apart from
     // the later ones', and only the stand-in builds write it that way: the
-    // pad builds without a stand-in never get its read. Nor does the
-    // Classic Controller stand-in: that KPAD knows no Classic Controller,
-    // so only the Wii Remote forms take it.
+    // pad builds without a stand-in never get its read. Nor do the Classic
+    // Controller stand-in and the GameCube controller choice, which no game
+    // with that KPAD has been tried on: only the Wii Remote forms take it.
     const bool old_kpad = kpad.status_bytes == 136;
     const bool takes_old_kpad = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
     const char* missing_read = kpad.address == 0                ? "the KPAD read"

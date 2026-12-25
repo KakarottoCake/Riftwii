@@ -24,10 +24,11 @@ ClassicRouteChoice classic_route(const ClassicRouteFacts& facts) {
         choice.route = ClassicRoute::WpadRead;
         return choice;
     }
-    const bool kpad_knows_classic = facts.kpad_read != 0 && facts.kpad_status_bytes != kClassicKpad2006Bytes &&
+    const bool kpad_reads_classic = facts.kpad_read != 0 &&
+                                    (facts.kpad_status_bytes != kClassicKpad2006Bytes || facts.remote_form) &&
                                     facts.kpad_status_bytes >= kClassicKpadMinBytes &&
                                     facts.kpad_status_bytes <= kClassicKpadStatusRoom;
-    if (kpad_knows_classic) {
+    if (kpad_reads_classic) {
         choice.route = ClassicRoute::KpadRead;
         return choice;
     }
