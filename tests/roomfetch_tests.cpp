@@ -69,6 +69,7 @@ std::size_t TlsStream::memory_needed() { return 1024; }
 
 bool HttpGetInMemory(const std::string&, MemoryGet& get, std::string&, int, const HttpProgress&, HttpRedirects) {
     ++requests;
+    CHECK(get.can_stop);  // or a real request sits out the cancel
     if (slow) {
         for (int ms = 0; cancels.load() == 0 && ms < 5000; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
