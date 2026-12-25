@@ -35,6 +35,7 @@ int failures = 0;
 bool other_job = false;  // someone else's job has the thread
 bool packs_job = false;  // and it is the update pack's
 int cancels = 0;
+int waits = 0;
 int requests = 0;
 std::vector<std::uint8_t> block;
 
@@ -46,7 +47,7 @@ void logf(const char*, ...) {}
 
 bool NetStart(std::string&, bool) { return true; }
 bool NetBackgroundBusy() { return other_job; }
-void NetWaitForBackground() {}
+void NetWaitForBackground() { ++waits; }
 void NetCancelBackground() { ++cancels; }
 bool NetRunInBackground(void (*job)(), bool, bool) {
     if (other_job) return false;
@@ -83,7 +84,7 @@ namespace {
 void begin(bool other, bool packs) {
     other_job = other;
     packs_job = packs;
-    cancels = requests = 0;
+    cancels = waits = requests = 0;
     CHECK(rooms::Open());
     rooms::Request("GM4E01", 0);
 }
@@ -121,12 +122,28 @@ void test_other_jobs_make_way() {
     rooms::Close();
 }
 
+// Between the list's end and the page's next look, the drive scan can take
+// the thread for a download that can't be stopped: the menu must not wait.
+void test_a_later_job_is_left_alone() {
+    for (const bool leave : {true, false}) {
+        begin(false, false);
+        rooms::Poll();  // the mock's job ends at once
+        CHECK(requests == 1);
+        other_job = true;
+        cancels = waits = 0;
+        if (!leave) CHECK(rooms::Poll() == rooms::State::Ready);
+        rooms::Close();
+        CHECK(cancels == 0 && waits == 0);
+    }
+}
+
 }  // namespace
 
 int main() {
     test_update_pack_is_waited_for();
     test_leaving_keeps_the_pack();
     test_other_jobs_make_way();
+    test_a_later_job_is_left_alone();
     if (failures == 0) std::printf("roomfetch: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }

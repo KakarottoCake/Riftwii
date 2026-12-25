@@ -104,14 +104,18 @@ void Job() {
     g_success = Fetch(error);
     // Never a room code: the errors name the server and what went wrong.
     if (!g_success) logf("Public rooms: the list could not be loaded: %s\n", error.c_str());
-    g_finished.store(true);
+    g_finished.store(true);  // last: the menu may give the block back now
 }
 
-// Waits out the job, if one is running.
+// Waits out the job, if one is running. Not a finished one, which has let
+// go of the block: the network's thread may have another job by then (the
+// drive scan's title list), which is neither stopped nor waited for.
 void StopJob() {
     if (!g_running) return;
-    NetCancelBackground();
-    NetWaitForBackground();
+    if (!g_finished.load()) {
+        NetCancelBackground();
+        NetWaitForBackground();
+    }
     g_running = false;
 }
 
@@ -168,7 +172,6 @@ State Poll() {
         }
     } else if (g_running) {
         if (g_finished.load()) {
-            NetWaitForBackground();
             g_running = false;
             g_state = g_success ? State::Ready : State::Failed;
         } else if (!g_timed_out && g_asked.load() &&
