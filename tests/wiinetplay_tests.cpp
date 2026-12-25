@@ -60,6 +60,58 @@ void test_check_after_stop() {
     wnet_checkpoints(state.get(), 600)[0].words[0] = 8;
     wnet_check_after_stop(state.get());
     assert(!state->desynced && state->stats.reason == WNET_END_NO_ANSWER);
+    // Then the report says how far the packets got, and what IOS answered.
+    state->endpoints[0].link.sent = 500;
+    state->endpoints[0].link.received = 420;
+    state->endpoints[0].link.rejected = 3;
+    state->sends[0].request.result = -1;
+    state->rx.result = -6;
+    wnet_note_network(state.get());
+    const wnet_stats& stats = state->stats;
+    assert(stats.own_words[0] == 500 && static_cast<std::int32_t>(stats.own_words[1]) == -1);
+    assert(stats.other_words[0] == 420 && static_cast<std::int32_t>(stats.other_words[1]) == -6);
+    assert(stats.other_words[2] == 3);
+}
+
+// One failed read made the host's Mario Super Sluggers a read behind: only a
+// disc read that worked counts. Held load marks and file calls have no size,
+// and their results mean other things.
+void test_failed_read() {
+    rt_wnet_di_slot slot{};
+    slot.bytes = 524288;
+    assert(!wnet_read_failed(&slot, 1));
+    assert(wnet_read_failed(&slot, 2) && wnet_read_failed(&slot, -1) && wnet_read_failed(&slot, 0));
+    slot.bytes = 0;
+    assert(!wnet_read_failed(&slot, 0) && !wnet_read_failed(&slot, -106) && !wnet_read_failed(&slot, 64));
+}
+
+// Two testers' Mario Super Sluggers: the host's game had one disc read more
+// than the guest's. It goes back to the game here alone, out of both counts,
+// so that later reads end at the same update on both consoles again.
+void test_extra_read() {
+    const auto state = std::make_unique<rt_wnet_state>();
+    rt_wnet_di_slot slot{};
+    slot.word = 0x0123456;
+    slot.bytes = 32768;
+    state->cur_frame = 39343;
+    state->reads_released = 210;
+    state->local_reads_completed = 211;
+    const std::uint32_t others = 210;
+    wnet_note_extra_read(state.get(), &slot);
+    ++state->reads_released;  // wnet_hand_over
+    assert(state->reads_released == others && state->local_reads_completed == others);
+    assert(state->stats.extra_reads == 1 && state->stats.extra_frame == 39343);
+    assert(state->stats.extra_word == 0x0123456 && state->stats.extra_bytes == 32768);
+    // The next read of both: agreed only once this console has it too.
+    assert(wnet_agreed_reads(state->local_reads_completed, others + 1) == state->reads_released);
+    ++state->local_reads_completed;
+    assert(wnet_agreed_reads(state->local_reads_completed, others + 1) == state->reads_released + 1);
+    // The report keeps the first one.
+    slot.word = 7;
+    state->cur_frame = 50000;
+    wnet_note_extra_read(state.get(), &slot);
+    assert(state->stats.extra_reads == 2 && state->stats.extra_frame == 39343);
+    assert(state->stats.extra_word == 0x0123456 && !state->stopped);
 }
 
 std::string recorded_text(wnet_stats& stats) {
@@ -2830,6 +2882,8 @@ void test_speaker_answers() {
 int main() {
     test_update_history();
     test_check_after_stop();
+    test_failed_read();
+    test_extra_read();
     wnet_stats stats{};
     for (unsigned ticks : {1u, 25u, 26u, 101u, 100u}) wnet_note_wait(&stats, ticks, 100u);
     assert(stats.waited == 5 && stats.quarter == 3 && stats.whole == 1 && stats.longest_ticks == 101);
