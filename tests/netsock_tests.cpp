@@ -577,6 +577,76 @@ void test_unreachable_address_forgotten() {
     reply = Reply::Quiet;
 }
 
+// The public room list leaves a try after a few seconds: with the address
+// kept, a lost connection only showed as a connect that never ended, so no
+// try ever found it out. A connect stopped early keeps the address.
+u64 stop_connect_at = 0;
+riftwii::wii::NetServer stopped_server;
+void connect_job() {
+    std::string error;
+    riftwii::wii::SocketTransport transport;
+    expect(!transport.connect(stopped_server, 8000, error), "A stopped connect connected");
+}
+
+void test_stopped_connect_forgets_address() {
+    using namespace riftwii::wii;
+    for (const bool waited_long : {false, true}) {
+        reply = Reply::Dns;
+        answering = {kCloudflare};
+        fresh_network();
+        std::string error;
+        expect(ResolveServer("list.example", 443, stopped_server, error, true), "The name was not found");
+        // The Wi-Fi goes: no DNS server answers, and a connect just waits.
+        answering.clear();
+        mock_connect_result = -EINPROGRESS;
+        stop_connect_at = netsock_test_time + (waited_long ? 7000 : 1000);
+        mock_during_connect = [] {
+            if (netsock_test_time >= stop_connect_at) NetCancelBackground();
+        };
+        cleanup_calls.clear();
+        expect(NetRunInBackground(connect_job, true, false), "Could not start mock network job");
+        NetWaitForBackground();
+        mock_during_connect = nullptr;
+        mock_connect_result = 0;
+        expect(cleanup_calls.empty() && !NetDown(), "A stopped connect closed the network itself");
+        NetServer found;
+        expect(ResolveServer("list.example", 443, found, error, true) == !waited_long,
+               waited_long ? "An address that stayed silent for seconds was kept" : "A connect stopped early lost the address");
+        expect(NetDown() == waited_long, "The next try did not find the lost connection out");
+        netsock_test_time += 5000;
+        expect(NetStart(error, true), "The network did not start again");
+    }
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// However many public servers were left out already, a look-up that can be
+// stopped asks each once and knows within the room list's eight seconds.
+void test_lost_connection_found_in_time() {
+    using namespace riftwii::wii;
+    const std::vector<std::uint32_t> order = {kCloudflare, kCloudflareBackup, kGoogle, kGoogleBackup};
+    for (std::size_t skipped = 0; skipped < order.size(); ++skipped) {
+        reply = Reply::Dns;
+        answering = {order[skipped]};  // the ones before it get left out
+        fresh_network();
+        NetServer found;
+        std::string error;
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        answering.clear();
+        asked.clear();
+        cleanup_calls.clear();
+        const u64 started = netsock_test_time;
+        expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+        expect(cleanup_calls == "handle;service;" && NetDown(), "The lost connection was not found out");
+        expect(netsock_test_time - started <= 7000, "Finding the lost connection out took too long");
+        expect(asked.size() == order.size(), "A public server was asked twice, or not at all");
+        netsock_test_time += 5000;
+        expect(NetStart(error, true), "The network did not start again");
+    }
+    NetStop();
+    reply = Reply::Quiet;
+}
+
 // With no Wi-Fi the menu tries every so often for as long as it is open:
 // the log (which goes into problem reports) says so once, and says when
 // it is back.
@@ -733,6 +803,8 @@ int main() {
     test_player_start_stops_menu_retry();
     test_home_names_stay_home();
     test_unreachable_address_forgotten();
+    test_stopped_connect_forgets_address();
+    test_lost_connection_found_in_time();
     test_failures_logged_once();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();

@@ -175,6 +175,8 @@ void* run_job(void*) {
 constexpr u32 kIosNonBlock = 4;
 // A TCP handshake takes well under a second; this allows a lost SYN or two.
 constexpr int kConnectTimeoutMs = 8000;
+// A server on the internet answers a connection well within this.
+constexpr u32 kSilentConnectMs = 3000;
 
 // A real Wii's network stack takes 8-byte addresses (length, family, port,
 // IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22):
@@ -415,15 +417,12 @@ bool public_dns_skipped(std::size_t i) {
 }
 
 // Asks the public servers in order, leaving out the ones that did not
-// answer in the last five minutes. `asked_all`: every one of them was
-// asked this time and none answered (none skipped, none cancelled).
-PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& ip, bool& asked_all) {
-    asked_all = false;
+// answer in the last five minutes.
+PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& ip) {
     // Checked before any server is asked: a question that cannot be built
     // never leaves the Wii, so it must not count as a server's silence.
     std::uint8_t question[kDnsMaxMessage];
     if (build_dns_query(host, 0, question, sizeof(question)) == 0) return PublicLookup::NotAsked;
-    std::size_t silent = 0;
     bool no_address = false;
     for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
         if (cancelled()) return PublicLookup::NoAnswer;
@@ -433,7 +432,6 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
         if (cancelled()) return PublicLookup::NoAnswer;
         if (reply == DnsReply::NotAnswer) {
             g_public_dns_failed_at[i] = gettime();
-            ++silent;
             logf("DNS: %s did not answer about %s; left out for five minutes\n", kPublicDns[i].name, host.c_str());
             continue;
         }
@@ -449,7 +447,6 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
             no_address = true;
         }
     }
-    asked_all = silent == kPublicDnsCount;
     return no_address ? PublicLookup::NoAddress : PublicLookup::NoAnswer;
 }
 
@@ -537,24 +534,24 @@ void shut_down_stack() {
 // connection is gone: IOS's sockets are closed and the network counts as
 // failed, so the next start (after the first pause) connects again from
 // scratch. IOS does not do that by itself, and every download until then
-// would fail. `public_asked` says a lookup just found none answering, so
-// they need not be asked again.
-void check_connection(bool public_asked) {
+// would fail. The servers that a look-up begun at `asked_since` found
+// silent (0: there was none) are not asked again: a caller that waits a
+// few seconds only would otherwise leave before the answer is known.
+void check_connection(u64 asked_since) {
     if (!g_up || !g_public_dns_answered || cancelled()) return;
-    if (!public_asked) {
-        // Any name will do: an answer of any kind shows the link works.
-        // The servers not left out are asked first (a network that blocks
-        // Cloudflare's should not cost their waits on every failed
-        // connection), then the others. The skip marks are left alone.
-        for (const bool skipped : {false, true}) {
-            for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
-                if (public_dns_skipped(i) != skipped) continue;
-                std::uint32_t ip = 0;
-                if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
-                    DnsReply::NotAnswer)
-                    return;
-                if (cancelled()) return;
-            }
+    // Any name will do: an answer of any kind shows the link works.
+    // The servers not left out are asked first (a network that blocks
+    // Cloudflare's should not cost their waits on every failed
+    // connection), then the others. The skip marks are left alone.
+    for (const bool skipped : {false, true}) {
+        for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
+            if (public_dns_skipped(i) != skipped) continue;
+            if (skipped && asked_since != 0 && g_public_dns_failed_at[i] >= asked_since) continue;
+            std::uint32_t ip = 0;
+            if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
+                DnsReply::NotAnswer)
+                return;
+            if (cancelled()) return;
         }
     }
     logf("Network: the connection was lost (no DNS server answers any more); connecting again in %u s\n",
@@ -768,14 +765,14 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // network (a RiiFS server, a share), which only the router knows, so
     // IOS's resolver (the router's or the typed-in servers) comes next,
     // then the typed-in servers asked directly.
-    bool public_all_silent = false;
+    const u64 asked_since = gettime();
     const PublicLookup public_lookup = home_network_name(address)
                                            ? PublicLookup::NotAsked
-                                           : resolve_through_public_dns(address, found, public_all_silent);
+                                           : resolve_through_public_dns(address, found);
     bool resolved = public_lookup == PublicLookup::Found;
     // None of the public servers answered (or they were skipped): if they
-    // did earlier on this connection, the connection may be gone. They are
-    // asked once more unless every one of them was just asked. Not under a
+    // did earlier on this connection, the connection may be gone. Those
+    // this look-up did not get to are asked as well. Not under a
     // plugin's room (`keep_network`): it has sockets open, and the home
     // network they use can be up without the internet.
     const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && !keep_network;
@@ -783,7 +780,7 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // caller waits a few seconds only, and the router's silence would use
     // them up each time, so a lost connection would never be found out.
     if (maybe_lost && can_stop) {
-        check_connection(public_all_silent);
+        check_connection(asked_since);
         if (!g_up) {
             error = "cannot find the address of " + address;
             return false;
@@ -813,7 +810,7 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         return true;
     }
     error = "cannot find the address of " + address;
-    if (maybe_lost && !can_stop) check_connection(public_all_silent);
+    if (maybe_lost && !can_stop) check_connection(asked_since);
     return false;
 }
 
@@ -878,6 +875,7 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
     sockaddr_in to = address_of(server);
     s32 rc = -EINPROGRESS;
     const int limit = timeout_ms < kConnectTimeoutMs ? timeout_ms : kConnectTimeoutMs;
+    const u64 started = gettime();
     for (int waited = 0; waited <= limit && !cancelled(); waited += 50) {
         rc = net_connect(socket_, reinterpret_cast<sockaddr*>(&to), sizeof(to));
         if (rc == 0 || rc == -EISCONN) {
@@ -895,11 +893,14 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
             error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
         }
         close();
-        // A cancelled job says nothing about the address.
-        if (!cancelled()) forget_address(server.ip);
+        // A cancelled job says nothing about the address, unless it had
+        // waited for seconds already: a kept address would then hide a lost
+        // connection from every try of a page that leaves early. Without
+        // it, the next try looks the name up, which finds that out.
+        if (!cancelled() || diff_msec(started, gettime()) >= kSilentConnectMs) forget_address(server.ip);
         // A refusal is an answer: the network works, the server is not
         // listening. Anything else (no answer at all) may be a lost Wi-Fi.
-        if (rc != -ECONNREFUSED && !cancelled()) check_connection(false);
+        if (rc != -ECONNREFUSED && !cancelled()) check_connection(0);
         return false;
     }
     int on = 1;

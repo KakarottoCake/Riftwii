@@ -190,6 +190,12 @@ std::time_t CertificateTime(bool can_stop) {
             std::string error;
             const u64 asked_at = gettime();
             const bool answered = AskServerDate(host, date, error, can_stop);
+            // The connection itself was lost: that says nothing about the
+            // host, and the next one could not be reached either.
+            if (!answered && NetDown()) {
+                logf("TLS: the network was lost while asking %s for the date; it is asked again next time\n", host);
+                break;
+            }
             if (!answered && NetCancelRequested()) {
                 g_date_stopped_ticks += gettime() - asked_at;
                 const bool passed_over = g_date_stopped_ticks >= secs_to_ticks(kDateStopSeconds);
@@ -198,7 +204,7 @@ std::time_t CertificateTime(bool can_stop) {
                     g_date_stopped_ticks = 0;
                 }
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
-                     passed_over ? "it had not answered in time, so it is not asked again" : "it is asked again next time");
+                     passed_over ? "that took too long, so it is not asked again" : "it is asked again next time");
                 break;
             }
             ++g_date_hosts_asked;
