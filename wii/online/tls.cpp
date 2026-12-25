@@ -95,15 +95,16 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // With no answer, certificates are checked against the release's first
 // day: a forged answer could set that date too, so it adds no new risk,
 // and it still passes the certificates current when this release came out.
-// Each host gets kDateSeconds in all, so a slow one can't hold the lock
-// the other downloads wait on. A job told to stop meanwhile leaves the host
-// to be asked again, unless it had not answered for half its time (its
-// name's look-up not counted): a page that gives up after a few seconds
-// would otherwise never get past a network that drops plain HTTP.
+// Each host gets kDateSeconds once its name is found, so a slow one can't
+// hold the lock the other downloads wait on. A job told to stop meanwhile
+// leaves the host to be asked again, until it has not answered for half its
+// time over all such tries: a page that gives up after a few seconds would
+// otherwise never get past a network that drops plain HTTP.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
 std::size_t g_date_hosts_asked = 0;  // of kDateHosts, in order
+u64 g_date_host_silent = 0;          // the next one's unanswered ticks, over the tries that were stopped
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
@@ -192,13 +193,18 @@ std::time_t CertificateTime(bool can_stop) {
             u64 asked_at = 0;
             const bool answered = AskServerDate(host, date, error, can_stop, asked_at);
             if (!answered && NetCancelRequested()) {
-                const bool silent = asked_at != 0 && gettime() - asked_at >= secs_to_ticks(kDateSeconds) / 2;
-                if (silent) ++g_date_hosts_asked;
+                if (asked_at != 0) g_date_host_silent += gettime() - asked_at;
+                const bool silent = g_date_host_silent >= secs_to_ticks(kDateSeconds) / 2;
+                if (silent) {
+                    ++g_date_hosts_asked;
+                    g_date_host_silent = 0;
+                }
                 logf("TLS: stopped while asking %s for the date; %s\n", host,
                      silent ? "it had not answered in time, so it is not asked again" : "it is asked again next time");
                 break;
             }
             ++g_date_hosts_asked;
+            g_date_host_silent = 0;
             if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());
