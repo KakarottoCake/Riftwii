@@ -69,6 +69,7 @@
 #include "wpadhook.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "usbcatalog.hpp"
 #include "wfc.hpp"
@@ -4770,6 +4771,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeEndAccess();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
@@ -7113,6 +7115,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeEndAccess();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     // libogc clears this field during shutdown, as in the disc path.

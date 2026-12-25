@@ -112,6 +112,23 @@ bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcC
     return kGcWidescreenFollowsWiiTv && console.wii_widescreen;
 }
 
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
+    if (gc_widescreen_on(game, id, console)) return TvShape::Wide;
+    // A choice saved for a game on the off list counts for nothing, as in
+    // gc_widescreen_on: Settings' aspect is what is left for it.
+    const bool own_choice = gc_widescreen_off(id) == GcWidescreenOff::no;
+    if (own_choice && game.gc_widescreen == "game") return TvShape::Console;
+    return console.aspect == "16:9" ? TvShape::Wide : TvShape::FourThree;
+}
+
+TvShape wii_tv_shape(int aspect) {
+    return aspect == 0 ? TvShape::FourThree : aspect == 1 ? TvShape::Wide : TvShape::Console;
+}
+
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u) {
+    return virtual_console && wii_u ? "4:3" : settings_aspect;
+}
+
 bool gc_progressive_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
     if (gc_pal_game(id)) return false;
     if (game.gc_progressive == "480p") return true;

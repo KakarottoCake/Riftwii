@@ -131,6 +131,9 @@ inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
            state.channels[state.channel_index].kind.kind == ChannelKind::Wfs;
 }
 
+// What Default of the game's Aspect ratio comes to (riftwii::default_aspect).
+std::string DefaultAspectFor(const FrontendState& state);
+
 bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*) = nullptr);
 // A cover check only, called on the menu thread while Home or a page is idle.
 void PollDiscCover();

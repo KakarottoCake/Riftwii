@@ -21,6 +21,7 @@
 #include "padcalstore.hpp"
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/homeorder.hpp"
 #include "riftwii/settingsfile.hpp"
@@ -599,6 +600,12 @@ bool UsbClassicOnDefault(const FrontendState& state) {
            !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
 }
 
+std::string DefaultAspectFor(const FrontendState& state) {
+    const bool virtual_console = state.use_channel && state.channel_index < state.channels.size() &&
+                                 state.channels[state.channel_index].kind.kind == ChannelKind::VirtualConsole;
+    return default_aspect(Settings().aspect, virtual_console, TvShapeSwitchable());
+}
+
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless) {
     LaunchExtras extras;
     extras.game_id = state.game_id;
@@ -615,8 +622,8 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.server = effective_wfc_server(state.model.game, Settings());
     extras.region_video = state.model.game.region_video == "on";
     extras.pack_keeps_saves = !state.model.pack_save_owner().empty();
-    // The game's own choice, or Settings' for every game.
-    const std::string& aspect = state.model.game.aspect == "global" ? Settings().aspect : state.model.game.aspect;
+    // The game's own choice, or its Default.
+    const std::string aspect = state.model.game.aspect == "global" ? DefaultAspectFor(state) : state.model.game.aspect;
     extras.aspect = aspect == "4:3" ? 0 : aspect == "16:9" ? 1 : -1;
     // The game's own Rumble, or Settings > Wii Remote rumble for every game.
     extras.rumble_off = state.model.game.rumble == "off" || Settings().wiimote_rumble == "off";

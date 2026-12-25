@@ -282,6 +282,10 @@ one screen refresh. Since version 15 it draws each frame into a second,
 hidden framebuffer and shows it at the next retrace, so the TV never shows a
 frame half drawn (before, the flash could cover only the top of the screen).
 
+Since version 18 it first puts a Wii U's picture back to the console's own
+shape, so the animation has no bars at the sides after a game in 4:3
+(`wii/core/tvshape.cpp` sets the shape for games).
+
 ## Raising the version
 
 Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. The pull request then says who gets asked about it:
@@ -291,6 +295,7 @@ Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. T
 
 | Version | What changed | Offered | Required |
 | --- | --- | --- | --- |
+| 18 | On a Wii U, no bars beside the start animation after a game in 4:3 | No | No |
 | 17 | The line under the banner's logo | Wii and Wii U | No |
 | 16 | Reads RiftWii during the start animation: about 0.9 s sooner on a vWii | With 17 | No |
 | 15 | The banner and icon keep their shape on 16:9 | With 17 | No |

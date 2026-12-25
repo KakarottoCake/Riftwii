@@ -47,6 +47,7 @@
 #include "riftwii/imagecache.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 
 namespace riftwii::wii {
@@ -1316,6 +1317,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         image.progressive = gc_progressive_on(game, image.id, console);
         image.line240 = gc_line240_on(game, image.id, console);
         image.widescreen = kGcWidescreenReady && gc_widescreen_on(game, image.id, console);
+        SetTvShapeForGcGame(gc_tv_shape(game, image.id, console));
         image.language = gc_language_number(game, console);
         image.sharp = game.gc_sharp == "on";
         image.sixty_hz = gc_sixty_hz_on(game, image.id);

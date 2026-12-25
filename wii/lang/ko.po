@@ -6474,6 +6474,12 @@ msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요."
 
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요."
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 

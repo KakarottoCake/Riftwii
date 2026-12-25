@@ -259,6 +259,26 @@ constexpr bool kGcWidescreenFollowsWiiTv = false;
 // gc_widescreen_off list.
 bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
 
+// The shape a Wii U shows a game's picture in (wii/core/tvshape.hpp).
+// Console: the Wii side's own TV setting, as RiftWii finds it.
+enum class TvShape { Console, FourThree, Wide };
+
+// For a GameCube game, which draws for a 4:3 TV: 4:3 on Default, and the
+// whole screen where its picture is widened, where the player picked the
+// game's own (its picture stretched, for a game with a 16:9 mode of its
+// own) or where Settings' aspect is 16:9.
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
+
+// For a Wii game or channel, from its Aspect ratio as the launch has it:
+// -1 the game's own, 0 4:3, 1 16:9.
+TvShape wii_tv_shape(int aspect);
+
+// What Default ("global") of a Wii game's or channel's Aspect ratio comes
+// to: Settings' aspect, but 4:3 for a Virtual Console game on a Wii U. Its
+// picture is a 4:3 console's and can't be drawn wider, so anything else
+// there only stretches it.
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u);
+
 // Held back from this release, to come back in a PR of its own: on a Wii,
 // "As on a GameCube" loading still freezes Super Mario Eclipse at its
 // welcome scene. While a switch is off, its row is hidden from the game

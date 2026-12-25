@@ -6474,6 +6474,12 @@ msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher."
 
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "En 4:3, le jeu s'affiche avec des bandes sur les côtés au lieu d'être étiré."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large."
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 
