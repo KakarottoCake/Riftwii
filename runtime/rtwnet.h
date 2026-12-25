@@ -257,7 +257,8 @@ struct wnet_stats {
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
     /* WNET_END_OUT_OF_STEP: what the check compared (wnet_ckpt.words), here
-     * and on the console that differed. */
+     * and on the console that differed. WNET_END_NO_ANSWER: the network's
+     * state towards the silent console (wnet_note_network). */
     uint32_t own_words[WNET_CKPT_WORDS];
     uint32_t other_words[WNET_CKPT_WORDS];
     /* The loader's: how the game's Motion Plus was set up. The log ends

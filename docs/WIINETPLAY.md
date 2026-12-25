@@ -185,6 +185,17 @@ The next start imports them into the log (including TEST autorun) and
 deletes the record. A power cut or an exit without working file calls may
 leave no report. Packet gaps include reordered packets overtaken in transit.
 
+**When a console "didn't answer for 15 seconds".** Each record then holds the
+number of its last packet to the other console, the number of the newest one
+that came from it, how many were refused, and what IOS last answered to a send
+and a receive (`wnet_note_network`). Compare both reports: packets one console
+sent and the other never had were lost on the way. A send with no answer (-1)
+means that console's own network stopped. If only one direction is dead, the
+console that stops first can still tell the other, whose report then says
+"another console stopped"; both saying "didn't answer" means nothing passed
+either way. Losing every packet for up to 12 seconds, one way or both, does no
+harm (two Dolphins, Mario Super Sluggers).
+
 **Comparing two reports.** Find “compare updates through” with the same
 check number in both logs. Match the decimal numbers after `@`, ignoring
 log timestamps. Start with the oldest row and compare only up to `|`.

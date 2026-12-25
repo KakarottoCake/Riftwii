@@ -357,18 +357,18 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
      * flight and reports a false mismatch. */
     const uint32_t agreed_reads = sl == 0 ? 0u : wnet_agreed_reads(sl->local_reads, sl->remote_reads);
     out->frame = frame;
-    for (i = 0u; i < WNET_CKPT_WORDS; ++i) out->words[i] = 0u;
-    for (i = 0u; i < 4u; ++i) {
+    for (i = 0u; i < WNET_CKPT_WORDS; ++i) {
         const uint32_t addr = c->rng_addrs[i];
-        if (addr != 0u && wnet_in_ram(addr)) {
-            uint32_t val = *(const volatile uint32_t*)(uintptr_t)addr;
+        uint32_t val = 0u;
+        if (wnet_in_ram(addr)) { /* 0 stands for none */
+            val = *(const volatile uint32_t*)(uintptr_t)addr;
             if (c->fault_type == 1u && !st->fault_injected && frame >= c->fault_frame && i == 0u) {
                 val ^= 0x00010001u;
                 st->fault_injected = 1u;
             }
-            out->words[i] = val;
             h = wnet_hash_mix(h, val);
         }
+        out->words[i] = val;
     }
     if (c->rng_addrs[0] == 0u) {
         /* Generic deterministic fingerprint fallback when no game RNG address is supplied. */
@@ -1067,7 +1067,7 @@ static void wnet_record_gate(const struct rt_wnet_context* context, struct rt_wn
         history->mode[index] = wnet_motion_row(&state->sync, frame)[index].mode;
         const uint32_t flag = work + index * motion->channel_bytes + motion->measuring_offset;
         history->measuring[index] = 255u;
-        if (motion->measuring_offset && wnet_in_ram(work) && wnet_in_ram(flag))
+        if (motion->measuring_offset && wnet_in_ram(flag)) /* nor with no work area yet */
             history->measuring[index] = *(const volatile uint8_t*)(uintptr_t)flag;
     }
 }
@@ -1143,6 +1143,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         if ((uint32_t)(now_tb - wait_start_tb) > (15u * WNET_TICKS_PER_SEC)) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_NO_ANSWER;
+            wnet_note_network(st);
             break;
         }
     }

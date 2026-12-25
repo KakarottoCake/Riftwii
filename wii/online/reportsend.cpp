@@ -749,6 +749,15 @@ void ImportNetplayWaits() {
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
                                                           : "this console left the game");
+            // An older build's record has nothing here.
+            if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
+                logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
+                     "with more than two) and had its number %u; %u were refused as damaged or old. IOS's last "
+                     "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
+                     "report, the same numbers tell whose packets got lost.\n",
+                     static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),
+                     static_cast<unsigned>(stats.other_words[2]),
+                     static_cast<int>(stats.own_words[1]), static_cast<int>(stats.other_words[1]));
             static const char* const kStages[] = {
                 "it was still playing",
                 "it started to leave for the menu, but didn't get as far as telling the other consoles",

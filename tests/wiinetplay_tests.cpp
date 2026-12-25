@@ -60,6 +60,17 @@ void test_check_after_stop() {
     wnet_checkpoints(state.get(), 600)[0].words[0] = 8;
     wnet_check_after_stop(state.get());
     assert(!state->desynced && state->stats.reason == WNET_END_NO_ANSWER);
+    // Then the report says how far the packets got, and what IOS answered.
+    state->endpoints[0].link.sent = 500;
+    state->endpoints[0].link.received = 420;
+    state->endpoints[0].link.rejected = 3;
+    state->sends[0].request.result = -1;
+    state->rx.result = -6;
+    wnet_note_network(state.get());
+    const wnet_stats& stats = state->stats;
+    assert(stats.own_words[0] == 500 && static_cast<std::int32_t>(stats.own_words[1]) == -1);
+    assert(stats.other_words[0] == 420 && static_cast<std::int32_t>(stats.other_words[1]) == -6);
+    assert(stats.other_words[2] == 3);
 }
 
 std::string recorded_text(wnet_stats& stats) {

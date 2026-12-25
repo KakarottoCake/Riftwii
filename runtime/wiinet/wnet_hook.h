@@ -658,6 +658,20 @@ static inline void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t fram
     }
 }
 
+/* Another console went silent. Saves what was sent to the first other one and
+ * what came from it: beside that console's own record it shows whose packets
+ * got lost, and whether IOS still took and answered them. (Two testers' Mario
+ * Super Sluggers ended this way after 2 and 21 minutes, and nothing told
+ * why.) A send IOS never answered keeps the -1 of wnet_submit. */
+static inline void wnet_note_network(struct rt_wnet_state* st) {
+    const struct net_link* const link = &st->endpoints[0].link;
+    st->stats.own_words[0] = link->sent;
+    st->stats.own_words[1] = (uint32_t)st->sends[0].request.result;
+    st->stats.other_words[0] = link->received;
+    st->stats.other_words[1] = (uint32_t)st->rx.result;
+    st->stats.other_words[2] = link->rejected;
+}
+
 /* Another console stopped. If it was the first to see that they are out of
  * step, this one hasn't come to that check yet: make it now, so that both
  * save the updates before it. */
