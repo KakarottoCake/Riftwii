@@ -11,6 +11,7 @@
 #include "boot.hpp"
 #include "riftwii/bnr.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/expand.hpp"
 #include "riftwii/patch.hpp"
 #include "rtable.h"
@@ -31,6 +32,12 @@ struct CompiledMod {
     DiscIdentity source_identity;
     bool has_source_identity = false;
     std::vector<std::string> xml_paths;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): each pack with
+    // its XML's fingerprint and choices, and a fingerprint of the patched
+    // files' paths and sizes.
+    NetPackList netplay_packs;
+    std::uint32_t files_print = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,
     // which have no sectors of their own.

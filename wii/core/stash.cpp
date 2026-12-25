@@ -92,6 +92,17 @@ bool Find(const char* name, const u8*& data, u32& size) {
     return riftwii::stash_find(image(), name, data, size);
 }
 
+LaunchBlob GetLaunchBlob(const char* name) {
+    // Checked again in full before its directory is read: a launch writes
+    // the game's program to memory by then, and code damaged by that must
+    // not get into the game.
+    Check();
+    if (g_total == 0 || riftwii::stash_check(image(), g_total, RIFTWII_VERSION) != g_total) return {};
+    LaunchBlob blob;
+    if (!riftwii::stash_find(image(), name, blob.data, blob.size)) return {};
+    return blob;
+}
+
 bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     text.clear();
     if (no_memory != nullptr) *no_memory = false;

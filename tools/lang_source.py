@@ -20,6 +20,31 @@ NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
 
 # msgid: (es, ja, pt, it)
 T = {
+    "Give guests this address: {1}": (
+        "Da esta dirección a los invitados: {1}",
+        "ゲストにこのアドレスを教えてください：{1}",
+        "Passe este endereço aos convidados: {1}",
+        "Dai questo indirizzo agli ospiti: {1}"),
+    "Watching only. All controller ports are off.": (
+        "Solo miras. Todos los puertos están desactivados.",
+        "見るだけです。すべてのコントローラーポートはオフです。",
+        "Só assistindo. Todas as portas estão desligadas.",
+        "Sei spettatore. Tutte le porte sono disattivate."),
+    "Watching only. All Wii Remotes are turned off.": (
+        "Solo miras. Todos los mandos de Wii están desactivados.",
+        "見るだけです。すべてのWiiリモコンはオフです。",
+        "Só assistindo. Todos os Wii Remotes estão desligados.",
+        "Sei spettatore. Tutti i Wii Remote sono disattivati."),
+    "You are player {1}. Use controller port 1. The other ports are off.": (
+        "Eres el jugador {1}. Usa el puerto de mando 1. Los demás puertos están desactivados.",
+        "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。",
+        "Você é o jogador {1}. Use a porta de controle 1. As outras portas estão desligadas.",
+        "Sei il giocatore {1}. Usa la porta controller 1. Le altre porte sono disattivate."),
+    "You are players {1}. Use controller ports {2}. The other ports are off.": (
+        "Sois los jugadores {1}. Usad los puertos de mando {2}. Los demás puertos están desactivados.",
+        "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。",
+        "Vocês são os jogadores {1}. Usem as portas de controle {2}. As outras portas estão desligadas.",
+        "Siete i giocatori {1}. Usate le porte controller {2}. Le altre porte sono disattivate."),
 
     # HOME Menu player assignment
     "Player numbers": (
@@ -1122,11 +1147,11 @@ T = {
         "O relatório era grande demais, então algumas partes ficaram de fora.",
         "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a paste.rs si no se puede llegar a dpaste.com, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（dpaste.comにつながらないときはpaste.rs）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o paste.rs se o dpaste.com não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su paste.rs se dpaste.com non è raggiungibile, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -1824,6 +1849,17 @@ T = {
     "Played {1} times": ("Jugado {1} veces", "{1}回遊びました", "Jogado {1} vezes", "Giocato {1} volte"),
     "Recent": ("Recientes", "最近", "Recentes", "Recenti"),
     # The channel update RiftWii waits for (channel 11)
+    # {1} the new version, {2} the installed one.
+    "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).": (
+        "La versión {1} del canal de RiftWii en el Menú de Wii está lista (tienes la {2}).",
+        "WiiメニューのRiftWiiチャンネルのバージョン{1}があります(現在は{2})。",
+        "A versão {1} do canal do RiftWii no Menu Wii está pronta (você tem a {2}).",
+        "La versione {1} del canale di RiftWii nel Menu Wii è pronta (hai la {2})."),
+    "The channel's new installer is still downloading. Try again later.": (
+        "El nuevo instalador del canal aún se está descargando. Inténtalo más tarde.",
+        "チャンネルの新しいインストーラーをまだダウンロードしています。あとでもう一度試してください。",
+        "O novo instalador do canal ainda está sendo baixado. Tente mais tarde.",
+        "Il nuovo installer del canale è ancora in download. Riprova più tardi."),
     "Update the RiftWii channel": ("Actualiza el canal de RiftWii", "RiftWiiチャンネルを更新してください", "Atualize o canal do RiftWii", "Aggiorna il canale di RiftWii"),
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.": ("Tu canal de RiftWii en el Menú de Wii es la versión {1}, y este RiftWii necesita la versión {2}: muestra cada paso al arrancar y un error en vez de congelarse. No se puede usar RiftWii hasta que actualices el canal.", "WiiメニューのRiftWiiチャンネルはバージョン{1}ですが、このRiftWiiにはバージョン{2}が必要です。起動中の各ステップを表示し、止まる代わりにエラーを表示します。チャンネルを更新するまでRiftWiiは使えません。", "O canal do RiftWii no Menu Wii é a versão {1}, e este RiftWii precisa da versão {2}: ela mostra cada passo ao iniciar e um erro em vez de travar. O RiftWii não pode ser usado até o canal ser atualizado.", "Il canale di RiftWii nel Menu Wii è la versione {1}, e questo RiftWii richiede la versione {2}: mostra ogni passaggio all'avvio e un errore invece di bloccarsi. Non puoi usare RiftWii finché il canale non è aggiornato."),
     "The installer opens, then brings you back here.": ("Se abre el instalador y luego vuelves aquí.", "インストーラーが開き、そのあとここに戻ります。", "O instalador abre e depois traz você de volta aqui.", "Si apre l'installer, che poi ti riporta qui."),
@@ -2140,6 +2176,11 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "Give guests this address: {1}": "게스트에게 이 주소를 알려 주세요: {1}",
+    "Watching only. All controller ports are off.": "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다.",
+    "Watching only. All Wii Remotes are turned off.": "관전 중입니다. 모든 Wii 리모컨이 꺼져 있습니다.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "당신은 플레이어 {1}입니다. 컨트롤러 포트 1을 사용하세요. 다른 포트는 꺼져 있습니다.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "여러분은 플레이어 {1}입니다. 컨트롤러 포트 {2}을(를) 사용하세요. 다른 포트는 꺼져 있습니다.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "게임큐브 파일이 변경되었거나 읽을 수 없습니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Player numbers": "플레이어 번호",
@@ -2896,8 +2937,8 @@ KO = {
         "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(접속 불가 시 paste.rs)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -3553,6 +3594,10 @@ KO = {
         "{1}회 플레이",
     "Recent":
         "최근",
+    "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).":
+        "Wii 메뉴의 RiftWii 채널 버전 {1}이 준비되었습니다(현재 버전 {2}).",
+    "The channel's new installer is still downloading. Try again later.":
+        "채널의 새 설치 프로그램을 아직 다운로드하는 중입니다. 나중에 다시 시도하세요.",
     "Update the RiftWii channel":
         "RiftWii 채널을 업데이트하세요",
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.":
@@ -3834,6 +3879,11 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "Give guests this address: {1}": "Adresse à donner aux invités : {1}",
+    "Watching only. All controller ports are off.": "Spectateur. Tous les ports sont désactivés.",
+    "Watching only. All Wii Remotes are turned off.": "Spectateur. Toutes les télécommandes Wii sont désactivées.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "Vous êtes le joueur {1}. Utilisez le port manette 1. Les autres ports sont désactivés.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "Vous êtes les joueurs {1}. Utilisez les ports manette {2}. Les autres ports sont désactivés.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "Le fichier GameCube a changé ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Player numbers": "Numéros des joueurs",
@@ -4590,8 +4640,8 @@ FR = {
         "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -5247,6 +5297,10 @@ FR = {
         "Impossible de lire sd:{1}.",
     "The build has more than {1} files.":
         "La build contient plus de {1} fichiers.",
+    "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).":
+        "La version {1} de la chaîne RiftWii du Menu Wii est prête (vous avez la {2}).",
+    "The channel's new installer is still downloading. Try again later.":
+        "Le nouvel installateur de la chaîne est encore en cours de téléchargement. Réessayez plus tard.",
     "Update the RiftWii channel":
         "Mettez à jour la chaîne RiftWii",
     "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.":
@@ -6571,28 +6625,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "The menu no longer runs out of memory in long sessions": ("El menú ya no se queda sin memoria en sesiones largas", "長く使ってもメニューのメモリが足りなくならない", "O menu não fica mais sem memória em sessões longas", "Il menu non resta più senza memoria nelle sessioni lunghe"),
-    "Screens give their memory back when you leave them": ("Las pantallas liberan su memoria al salir de ellas", "画面を閉じるとメモリを返すように", "As telas liberam a memória quando você sai delas", "Le schermate liberano la memoria quando le chiudi"),
-    "On Default, USB controllers play as Classic Controllers": ("En Predeterminado, los mandos USB son Mandos Clásicos", "標準ではUSBコントローラがクラシックコントローラに", "No Padrão, controles USB jogam como Classic Controller", "Su Predefinito i controller USB fanno da tradizionali"),
-    "Screenshots from GameCube and USB controllers in Wii games": ("Capturas con mandos de GameCube y USB en juegos de Wii", "Wiiのゲームでゲームキューブ・USBコントローラから画面写真", "Capturas com controles de GameCube e USB em jogos de Wii", "Screenshot dai controller GameCube e USB nei giochi Wii"),
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": ("Mando Pro de Wii U arreglado en Pro Evolution Soccer 2013", "ウイニングイレブン2013でWii U PROコントローラを修正", "Controle Pro do Wii U corrigido no Pro Evolution Soccer 2013", "Wii U Pro Controller corretto in Pro Evolution Soccer 2013"),
-    "Bookshelf boxes stay put with other loaders' covers": ("Bookshelf ya no cambia sus cajas por portadas ajenas", "他のローダーのパッケージがあってもBookshelfの箱が変わらない", "Caixas do Bookshelf ficam com capas de outros loaders", "Bookshelf tiene le scatole con copertine di altri loader"),
+    "RiftPlay: play Wii and GameCube games with friends online": ("RiftPlay: juega a Wii y GameCube en línea con amigos", "RiftPlay: Wiiとゲームキューブのゲームをフレンドとオンラインで", "RiftPlay: jogue Wii e GameCube online com amigos", "RiftPlay: gioca a Wii e GameCube online con gli amici"),
+    "GameCube LAN games over the internet with a room code": ("Juegos LAN de GameCube por internet con código de sala", "ゲームキューブのLAN対応ゲームをルームコードでネット対戦", "Jogos LAN de GameCube pela internet com código de sala", "Giochi LAN GameCube via internet con un codice stanza"),
+    "Cheats work together with mods like Newer Super Mario Bros.": ("Los trucos funcionan con mods como Newer Super Mario Bros.", "Newer Super Mario Bros.などのMODとチートを同時に使える", "Truques funcionam com mods como Newer Super Mario Bros.", "I trucchi vanno con mod come Newer Super Mario Bros."),
+    "Wii U Pro Controller in Project+ and other Brawl mods": ("Mando Pro de Wii U en Project+ y otros mods de Brawl", "Project+などのBrawlのMODでWii U PROコントローラが使える", "Controle Pro do Wii U no Project+ e outros mods de Brawl", "Wii U Pro Controller in Project+ e altre mod di Brawl"),
+    "The menu shows sooner after you start RiftWii": ("El menú aparece antes al iniciar RiftWii", "RiftWiiの起動後、メニューが早く表示される", "O menu aparece mais rápido ao iniciar o RiftWii", "Il menu compare prima all'avvio di RiftWii"),
+    "Controls packs: a button layout of its own for a game": ("Packs de controles: una asignación propia para un juego", "操作パック: ゲームごとのボタン配置", "Pacotes de controles: botões próprios para um jogo", "Pacchetti di comandi: tasti su misura per un gioco"),
 })
 KO.update({
-    "The menu no longer runs out of memory in long sessions": "오래 써도 메뉴의 메모리가 부족해지지 않음",
-    "Screens give their memory back when you leave them": "화면을 닫으면 메모리를 돌려줌",
-    "On Default, USB controllers play as Classic Controllers": "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동",
-    "Screenshots from GameCube and USB controllers in Wii games": "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷",
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정",
-    "Bookshelf boxes stay put with other loaders' covers": "다른 로더의 커버가 있어도 Bookshelf 케이스 유지",
+    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로",
+    "GameCube LAN games over the internet with a room code": "게임큐브 LAN 게임을 방 코드로 인터넷에서",
+    "Cheats work together with mods like Newer Super Mario Bros.": "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용",
+    "Wii U Pro Controller in Project+ and other Brawl mods": "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용",
+    "The menu shows sooner after you start RiftWii": "RiftWii를 시작하면 메뉴가 더 빨리 표시됨",
+    "Controls packs: a button layout of its own for a game": "조작 팩: 게임별 전용 버튼 배치",
 })
 FR.update({
-    "The menu no longer runs out of memory in long sessions": "Le menu ne manque plus de mémoire à la longue",
-    "Screens give their memory back when you leave them": "Les écrans libèrent leur mémoire quand on les quitte",
-    "On Default, USB controllers play as Classic Controllers": "Par défaut, les manettes USB sont des Manettes Classiques",
-    "Screenshots from GameCube and USB controllers in Wii games": "Captures depuis manettes GameCube et USB dans les jeux Wii",
-    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013",
-    "Bookshelf boxes stay put with other loaders' covers": "Bookshelf garde ses boîtes avec les jaquettes d'autres",
+    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay : jouez à la Wii et à la GameCube en ligne",
+    "GameCube LAN games over the internet with a room code": "Jeux LAN GameCube par internet avec un code de salon",
+    "Cheats work together with mods like Newer Super Mario Bros.": "Triches avec des mods comme Newer Super Mario Bros.",
+    "Wii U Pro Controller in Project+ and other Brawl mods": "Manette Pro Wii U dans Project+ et d'autres mods Brawl",
+    "The menu shows sooner after you start RiftWii": "Le menu s'affiche plus vite au démarrage de RiftWii",
+    "Controls packs: a button layout of its own for a game": "Packs de commandes : des touches propres à un jeu",
 })
 
 T.update({
@@ -7132,6 +7186,19 @@ KO.update({
 FR.update({
     "Spin": "Faire tourner",
 })
+T.update({
+    # The game page's box up close: its disc out of the case and back
+    "Take out the disc": ("Sacar el disco", "ディスクを出す", "Tirar o disco", "Estrai il disco"),
+    "Put the disc back": ("Guardar el disco", "ディスクを戻す", "Guardar o disco", "Rimetti il disco"),
+})
+KO.update({
+    "Take out the disc": "디스크 꺼내기",
+    "Put the disc back": "디스크 넣기",
+})
+FR.update({
+    "Take out the disc": "Sortir le disque",
+    "Put the disc back": "Ranger le disque",
+})
 
 T.update({
     # Settings > Music file (the player's own menu music) and its picker
@@ -7517,6 +7584,16 @@ T.update({
         "必要なファイル: {1}",
         "Arquivo necessário: {1}",
         "File richiesto: {1}"),
+    "This mod is for {1}. Your game is {2}.": (
+        "Este mod es para {1}. Tu juego es {2}.",
+        "このMODは{1}用です。お使いのゲームは{2}です。",
+        "Este mod é para {1}. O seu jogo é {2}.",
+        "Questa mod è per {1}. Il tuo gioco è {2}."),
+    "Use the mod's files for {1} instead. If it has none, it doesn't work with your game.": (
+        "Usa los archivos del mod para {1}. Si no los tiene, no funciona con tu juego.",
+        "代わりにMODの{1}用のファイルを使ってください。なければ、お使いのゲームでは動きません。",
+        "Use os arquivos do mod para {1}. Se não houver, ele não funciona com o seu jogo.",
+        "Usa i file della mod per {1}. Se non ci sono, non funziona con il tuo gioco."),
     "{1} is one folder too deep. Move its contents into {2}.": (
         "{1} está una carpeta demasiado adentro. Mueve su contenido a {2}.",
         "{1}は1つ深すぎるフォルダーです。{1}の中身を{2}に移動してください。",
@@ -7548,6 +7625,8 @@ KO.update({
     "Mods could not be prepared": "모드를 준비하지 못했습니다",
     "{1} needs its mod folder to be {2}.": "{1}의 모드 폴더는 {2} 그 자체여야 합니다.",
     "Required file: {1}": "필요한 파일: {1}",
+    "This mod is for {1}. Your game is {2}.": "이 모드는 {1}용입니다. 사용 중인 게임은 {2}입니다.",
+    "Use the mod's files for {1} instead. If it has none, it doesn't work with your game.": "대신 모드의 {1}용 파일을 사용하세요. 없으면 사용 중인 게임에서 작동하지 않습니다.",
     "{1} is one folder too deep. Move its contents into {2}.": "{1} 폴더가 한 단계 더 깊습니다. {1}의 내용을 {2}로 옮기세요.",
     "Rename {1} to exactly {2}.": "{1}의 이름을 정확히 {2}(으)로 바꾸세요.",
     "Move {1} to {2}.": "{1}을(를) {2}(으)로 옮기세요.",
@@ -7563,6 +7642,8 @@ FR.update({
     "Mods could not be prepared": "Impossible de préparer les mods",
     "{1} needs its mod folder to be {2}.": "{1} a besoin que son dossier de mod soit {2}.",
     "Required file: {1}": "Fichier nécessaire : {1}",
+    "This mod is for {1}. Your game is {2}.": "Ce mod est pour {1}. Votre jeu est {2}.",
+    "Use the mod's files for {1} instead. If it has none, it doesn't work with your game.": "Utilisez plutôt les fichiers du mod pour {1}. S'il n'en a pas, il ne fonctionne pas avec votre jeu.",
     "{1} is one folder too deep. Move its contents into {2}.": "{1} est un dossier de trop. Déplacez son contenu dans {2}.",
     "Rename {1} to exactly {2}.": "Renommez {1} exactement en {2}.",
     "Move {1} to {2}.": "Déplacez {1} vers {2}.",
@@ -8196,11 +8277,12 @@ def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
     sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
-               "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
+               "wii/online/portmap.cpp", "wii/hooks/wiinethook.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
-               "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp",
-               "src/net/netshare.cpp", "wii/online/netshares.cpp",
+               "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp", "wii/menu/pluginscreen.cpp",
+               "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/meetsession.cpp",
+               "plugins/netplay/netmenu.cpp", "plugins/netplay/session.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
     # The credits' paragraphs (wii/menu/credits.txt) go through tr() too,
@@ -13153,6 +13235,15 @@ KO["libogc // USB storage request lifetime and interface reference."] = "libogc 
 FR["libogc // USB storage request lifetime and interface reference."] = "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
 # The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
+netplay_credit = 'netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.'
+T[netplay_credit] = (
+    'netslug-wii de MrBean35000vr y Chadderz: cómo sincronizar juegos en red.',
+    'MrBean35000vr と Chadderz の netslug-wii：ネットワークでゲームを同期する方法。',
+    'netslug-wii de MrBean35000vr e Chadderz: como sincronizar jogos em rede.',
+    'netslug-wii di MrBean35000vr e Chadderz: come sincronizzare i giochi in rete.',
+)
+KO[netplay_credit] = 'MrBean35000vr와 Chadderz의 netslug-wii: 네트워크에서 게임을 동기화하는 방법.'
+FR[netplay_credit] = 'netslug-wii de MrBean35000vr et Chadderz : synchroniser les jeux en réseau.'
 T['# Code in RiftWii'] = ('# Código en RiftWii', '# RiftWiiに含まれるコード', '# Código no RiftWii', '# Codice in RiftWii')
 KO['# Code in RiftWii'] = '# RiftWii에 포함된 코드'
 FR['# Code in RiftWii'] = '# Code dans RiftWii'
@@ -13227,13 +13318,13 @@ _GC_LAN = {
         "네트워크 확인 중...",
         "Vérification du réseau...",
     ),
-    "Connect over the internet using your friend's IP address or host name.": (
-        "Conéctate por internet usando la dirección IP o el nombre de servidor de tu amigo.",
-        "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。",
-        "Conecte pela internet usando o endereço IP ou nome de host do seu amigo.",
-        "Connettiti su internet usando l'indirizzo IP o il nome host del tuo amico.",
-        "친구의 IP 주소나 호스트 이름을 사용해 인터넷으로 연결합니다.",
-        "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami.",
+    "Join a friend's room with its code, or connect with their IP address or host name.": (
+        "Únete a la sala de un amigo con su código, o conéctate con su dirección IP o nombre.",
+        "ルームコードで友だちのルームに参加するか、IPアドレスまたはホスト名で接続します。",
+        "Entre na sala de um amigo com o código, ou conecte com o endereço IP ou nome dele.",
+        "Entra nella stanza di un amico con il suo codice, o collegati con il suo indirizzo IP o nome host.",
+        "코드로 친구의 방에 참가하거나, IP 주소나 호스트 이름으로 연결합니다.",
+        "Rejoignez la salle d'un ami avec son code, ou connectez-vous avec son adresse IP ou son nom d'hôte.",
     ),
     "Could not connect to your home network. Check the Wii's internet settings, then try again.": (
         "No se pudo conectar a tu red local. Comprueba los ajustes de internet de Wii e inténtalo de nuevo.",
@@ -13283,21 +13374,21 @@ _GC_LAN = {
         "LAN 플레이용 네트워크 연결을 준비할 수 없습니다. 다시 시도하세요.",
         "Impossible de préparer la connexion réseau pour le jeu en LAN. Réessayez.",
     ),
-    "Enter the host's IP address or host name in LAN play before starting.": (
-        "Introduce la dirección IP o el nombre del anfitrión en Juego en LAN antes de empezar.",
-        "始める前に、LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
-        "Digite o endereço IP ou nome do anfitrião em Jogo em LAN antes de começar.",
-        "Inserisci l'indirizzo IP o il nome host in Gioco in LAN prima di iniziare.",
-        "시작하기 전에 LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
-        "Saisissez l'adresse IP ou le nom d'hôte dans Jeu en LAN avant de démarrer.",
+    "Enter a room code or the host's address in LAN play before starting.": (
+        "Introduce un código de sala o la dirección del anfitrión en Juego en LAN antes de empezar.",
+        "始める前に、LANプレイでルームコードかホストのアドレスを入力してください。",
+        "Digite um código de sala ou o endereço do anfitrião em Jogo em LAN antes de começar.",
+        "Inserisci un codice stanza o l'indirizzo dell'host in Gioco in LAN prima di iniziare.",
+        "시작하기 전에 LAN 플레이에서 방 코드나 호스트 주소를 입력하세요.",
+        "Saisissez un code de salle ou l'adresse de l'hôte dans Jeu en LAN avant de démarrer.",
     ),
-    "Enter the host's IP address or host name in Options > LAN play before starting.": (
-        "Introduce la dirección IP o el nombre del anfitrión en Opciones > Juego en LAN antes de empezar.",
-        "始める前に、オプション > LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
-        "Digite o endereço IP ou nome do anfitrião em Opções > Jogo em LAN antes de começar.",
-        "Inserisci l'indirizzo IP o il nome host in Opzioni > Gioco in LAN prima di iniziare.",
-        "시작하기 전에 옵션 > LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
-        "Saisissez l'adresse IP ou le nom d'hôte dans Options > Jeu en LAN avant de démarrer.",
+    "Enter a room code or the host's address in Options > LAN play before starting.": (
+        "Introduce un código de sala o la dirección del anfitrión en Opciones > Juego en LAN antes de empezar.",
+        "始める前に、オプション > LANプレイでルームコードかホストのアドレスを入力してください。",
+        "Digite um código de sala ou o endereço do anfitrião em Opções > Jogo em LAN antes de começar.",
+        "Inserisci un codice stanza o l'indirizzo dell'host in Opzioni > Gioco in LAN prima di iniziare.",
+        "시작하기 전에 옵션 > LAN 플레이에서 방 코드나 호스트 주소를 입력하세요.",
+        "Saisissez un code de salle ou l'adresse de l'hôte dans Options > Jeu en LAN avant de démarrer.",
     ),
     "Enter the host's IP address or name.": (
         "Introduce la dirección IP o el nombre del anfitrión.",
@@ -13315,21 +13406,293 @@ _GC_LAN = {
         "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이합니다.",
         "Trouvez et jouez avec d'autres Wii sur le même réseau local.",
     ),
-    "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).": (
-        "Redirige el puerto UDP 53780 en tu router a {1}. Da a tus amigos tu dirección IP pública (busca \"what is my IP\" en un teléfono para verla).",
-        "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。",
-        "Encaminhe a porta UDP 53780 no seu roteador para {1}. Passe aos amigos seu endereço IP público (pesquise \"what is my IP\" no celular para vê-lo).",
-        "Inoltra la porta UDP 53780 sul router verso {1}. Dai agli amici il tuo indirizzo IP pubblico (cerca \"what is my IP\" su un telefono per trovarlo).",
-        "공유기에서 UDP 포트 53780을 {1}(으)로 포트 포워딩하세요. 친구들에게 공인 IP 주소를 알려 주세요(휴대전화에서 \"what is my IP\"를 검색해 확인할 수 있습니다).",
-        "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver).",
+    "Or forward UDP port 53780 on your router to {1} and give friends your public IP address.": (
+        "O redirige el puerto UDP 53780 en tu router a {1} y da a tus amigos tu dirección IP pública.",
+        "または、ルーターのUDPポート53780を {1} に転送し、友だちにグローバルIPアドレスを伝えてください。",
+        "Ou encaminhe a porta UDP 53780 no roteador para {1} e passe aos amigos seu IP público.",
+        "Oppure inoltra la porta UDP 53780 sul router verso {1} e dai agli amici il tuo IP pubblico.",
+        "또는 공유기에서 UDP 포트 53780을 {1}(으)로 포워딩하고 친구들에게 공인 IP 주소를 알려 주세요.",
+        "Ou redirigez le port UDP 53780 de votre routeur vers {1} et donnez votre IP publique à vos amis.",
     ),
-    "Host IP address or name": (
-        "Dirección IP o nombre del anfitrión",
-        "ホストのIPアドレスまたは名前",
-        "Endereço IP ou nome do anfitrião",
-        "Indirizzo IP o nome host",
-        "호스트 IP 주소 또는 이름",
-        "Adresse IP ou nom d'hôte",
+    "Room code or host address": (
+        "Código de sala o dirección del anfitrión",
+        "ルームコードまたはホストのアドレス",
+        "Código da sala ou endereço do anfitrião",
+        "Codice stanza o indirizzo host",
+        "방 코드 또는 호스트 주소",
+        "Code de salle ou adresse de l'hôte",
+    ),
+    "No room has that code. Check it with the host. A room closes when its host starts the game.": (
+        "Ninguna sala tiene ese código. Compruébalo con el anfitrión. Una sala se cierra cuando su anfitrión empieza el juego.",
+        "そのコードのルームはありません。ホストに確認してください。ルームはホストがゲームを始めると閉じます。",
+        "Nenhuma sala tem esse código. Confira com o anfitrião. Uma sala fecha quando o anfitrião começa o jogo.",
+        "Nessuna stanza ha quel codice. Controllalo con l'host. Una stanza si chiude quando l'host avvia il gioco.",
+        "그 코드의 방이 없습니다. 호스트에게 확인하세요. 방은 호스트가 게임을 시작하면 닫힙니다.",
+        "Aucune salle n'a ce code. Vérifiez-le avec l'hôte. Une salle se ferme quand son hôte lance le jeu.",
+    ),
+    "That room is full.": (
+        "Esa sala está llena.",
+        "そのルームは満員です。",
+        "Essa sala está cheia.",
+        "Quella stanza è piena.",
+        "그 방은 가득 찼습니다.",
+        "Cette salle est pleine.",
+    ),
+    "That room is for another game or another version of this game.": (
+        "Esa sala es para otro juego u otra versión de este juego.",
+        "そのルームは別のゲームか、このゲームの別のバージョン用です。",
+        "Essa sala é de outro jogo ou de outra versão deste jogo.",
+        "Quella stanza è per un altro gioco o un'altra versione di questo gioco.",
+        "그 방은 다른 게임이나 이 게임의 다른 버전용입니다.",
+        "Cette salle est pour un autre jeu ou une autre version de ce jeu.",
+    ),
+    "The meeting server is busy. Wait a moment and try again.": (
+        "El servidor de encuentro está ocupado. Espera un momento e inténtalo de nuevo.",
+        "マッチングサーバーが混み合っています。少し待ってから、もう一度お試しください。",
+        "O servidor de encontro está ocupado. Aguarde um momento e tente novamente.",
+        "Il server di incontro è occupato. Attendi un momento e riprova.",
+        "매칭 서버가 바쁩니다. 잠시 기다린 뒤 다시 시도하세요.",
+        "Le serveur de rencontre est occupé. Patientez un instant et réessayez.",
+    ),
+    "The meeting server could not put this Wii in that room (error {1}).": (
+        "El servidor de encuentro no pudo meter esta Wii en esa sala (error {1}).",
+        "マッチングサーバーはこのWiiをそのルームに入れられませんでした（エラー{1}）。",
+        "O servidor de encontro não conseguiu colocar este Wii nessa sala (erro {1}).",
+        "Il server di incontro non è riuscito a mettere questa Wii in quella stanza (errore {1}).",
+        "매칭 서버가 이 Wii를 그 방에 넣을 수 없었습니다(오류 {1}).",
+        "Le serveur de rencontre n'a pas pu mettre cette Wii dans cette salle (erreur {1}).",
+    ),
+    "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.": (
+        "No se pudo contactar con el servidor de encuentro. Comprueba tu conexión a internet, o únete con la dirección IP del anfitrión.",
+        "マッチングサーバーに接続できませんでした。インターネット接続を確認するか、ホストのIPアドレスで参加してください。",
+        "Não foi possível falar com o servidor de encontro. Verifique sua conexão com a internet, ou entre com o endereço IP do anfitrião.",
+        "Impossibile raggiungere il server di incontro. Controlla la connessione a internet, o partecipa con l'indirizzo IP dell'host.",
+        "매칭 서버에 연결할 수 없습니다. 인터넷 연결을 확인하거나, 호스트의 IP 주소로 참가하세요.",
+        "Impossible de joindre le serveur de rencontre. Vérifiez votre connexion Internet, ou rejoignez avec l'adresse IP de l'hôte.",
+    ),
+    "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address.": (
+        "No se pudo conectar directamente con el anfitrión. El anfitrión puede redirigir el puerto UDP 53780 en su router; después podrás unirte con su dirección IP.",
+        "ホストに直接接続できませんでした。ホストがルーターのUDPポート53780を転送すれば、ホストのIPアドレスで参加できます。",
+        "Não foi possível conectar diretamente ao anfitrião. O anfitrião pode encaminhar a porta UDP 53780 no roteador; depois você pode entrar com o endereço IP dele.",
+        "Impossibile collegarsi direttamente all'host. L'host può inoltrare la porta UDP 53780 sul router, poi potrai partecipare con il suo indirizzo IP.",
+        "호스트에 직접 연결할 수 없습니다. 호스트가 공유기에서 UDP 포트 53780을 포트 포워딩하면 호스트의 IP 주소로 참가할 수 있습니다.",
+        "Impossible de se connecter directement à l'hôte. L'hôte peut rediriger le port UDP 53780 sur son routeur ; vous pourrez alors rejoindre avec son adresse IP.",
+    ),
+    "No room code: not enough memory.": (
+        "Sin código de sala: no hay memoria suficiente.",
+        "ルームコードなし：メモリが足りません。",
+        "Sem código de sala: memória insuficiente.",
+        "Nessun codice stanza: memoria insufficiente.",
+        "방 코드 없음: 메모리가 부족합니다.",
+        "Pas de code de salle : mémoire insuffisante.",
+    ),
+    "No room code: the meeting server could not be reached.": (
+        "Sin código de sala: no se pudo contactar con el servidor de encuentro.",
+        "ルームコードなし：マッチングサーバーに接続できませんでした。",
+        "Sem código de sala: não foi possível falar com o servidor de encontro.",
+        "Nessun codice stanza: impossibile raggiungere il server di incontro.",
+        "방 코드 없음: 매칭 서버에 연결할 수 없습니다.",
+        "Pas de code de salle : le serveur de rencontre est injoignable.",
+    ),
+    "Getting a room code...": (
+        "Obteniendo un código de sala...",
+        "ルームコードを取得しています...",
+        "Obtendo um código de sala...",
+        "Richiesta del codice stanza...",
+        "방 코드를 받는 중...",
+        "Obtention d'un code de salle...",
+    ),
+    "The meeting server closed the room.": (
+        "El servidor de encuentro cerró la sala.",
+        "マッチングサーバーがルームを閉じました。",
+        "O servidor de encontro fechou a sala.",
+        "Il server di incontro ha chiuso la stanza.",
+        "매칭 서버가 방을 닫았습니다.",
+        "Le serveur de rencontre a fermé la salle.",
+    ),
+    "Public room code: {1}": (
+        "Código de sala pública: {1}",
+        "公開ルームのコード: {1}",
+        "Código da sala pública: {1}",
+        "Codice stanza pubblica: {1}",
+        "공개 방 코드: {1}",
+        "Code de salle publique : {1}",
+    ),
+    "Unlisted room code: {1}": (
+        "Código de sala no listada: {1}",
+        "非公開ルームのコード: {1}",
+        "Código da sala não listada: {1}",
+        "Codice stanza non in elenco: {1}",
+        "비공개 방 코드: {1}",
+        "Code de salle non listée : {1}",
+    ),
+    "The code is on riftwii.com/rooms, so anyone can join.": (
+        "El código está en riftwii.com/rooms: cualquiera puede unirse.",
+        "コードはriftwii.com/roomsに載るので、誰でも参加できます。",
+        "O código aparece em riftwii.com/rooms, então qualquer pessoa pode entrar.",
+        "Il codice è su riftwii.com/rooms, quindi chiunque può entrare.",
+        "코드가 riftwii.com/rooms에 표시되어 누구나 참가할 수 있습니다.",
+        "Le code figure sur riftwii.com/rooms : tout le monde peut entrer.",
+    ),
+    "Room": (
+        "Sala",
+        "ルーム",
+        "Sala",
+        "Stanza",
+        "방",
+        "Salle",
+    ),
+    "Unlisted": (
+        "No listada",
+        "非公開",
+        "Não listada",
+        "Non in elenco",
+        "비공개",
+        "Non listée",
+    ),
+    "Public": (
+        "Pública",
+        "公開",
+        "Pública",
+        "Pubblica",
+        "공개",
+        "Publique",
+    ),
+    "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code.": (
+        "Pública pone tu sala en riftwii.com/rooms y cualquiera puede unirse. No listada la reserva a los amigos que tengan el código.",
+        "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。",
+        "Pública coloca sua sala em riftwii.com/rooms e qualquer pessoa pode entrar. Não listada limita a amigos que tenham o código.",
+        "Pubblica mette la tua stanza su riftwii.com/rooms e chiunque può entrare. Non in elenco la riserva agli amici che hanno il codice.",
+        "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다.",
+        "Publique met votre salle sur riftwii.com/rooms : tout le monde peut entrer. Non listée la réserve aux amis qui ont le code.",
+    ),
+    "Friends join with this code.": (
+        "Tus amigos se unen con este código.",
+        "友だちはこのコードで参加できます。",
+        "Seus amigos entram com este código.",
+        "Gli amici entrano con questo codice.",
+        "친구는 이 코드로 참가합니다.",
+        "Vos amis rejoignent avec ce code.",
+    ),
+    "A room code has 8 letters and numbers, like KART-42QX.": (
+        "Un código de sala tiene 8 letras y números, como KART-42QX.",
+        "ルームコードはKART-42QXのような8文字の英数字です。",
+        "Um código de sala tem 8 letras e números, como KART-42QX.",
+        "Un codice stanza ha 8 lettere e numeri, come KART-42QX.",
+        "방 코드는 KART-42QX처럼 영문자와 숫자 8자리입니다.",
+        "Un code de salle a 8 lettres et chiffres, comme KART-42QX.",
+    ),
+    "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first.": (
+        "No se pudo conectar directamente con el anfitrión. Prueba a unirte con su dirección, que aparece en su sala. Puede que antes tenga que configurar el juego por Internet.",
+        "ホストに直接接続できませんでした。ホストのルームに表示されるアドレスで参加してみてください。先にホストがインターネットで遊ぶ設定をする必要があるかもしれません。",
+        "Não foi possível conectar diretamente ao anfitrião. Tente entrar com o endereço dele, mostrado na sala. Talvez ele precise antes configurar o jogo pela internet.",
+        "Impossibile collegarsi direttamente all'host. Prova a entrare con il suo indirizzo, mostrato nella sua stanza. Forse deve prima configurare il gioco via Internet.",
+        "호스트에 직접 연결할 수 없습니다. 호스트의 방에 표시된 주소로 참가해 보세요. 호스트가 먼저 인터넷 플레이를 설정해야 할 수도 있습니다.",
+        "Impossible de se connecter directement à l'hôte. Essayez de rejoindre avec son adresse, affichée dans sa salle. Il devra peut-être d'abord configurer le jeu par Internet.",
+    ),
+    "That code is for a LAN play room, not a RiftPlay room.": (
+        "Ese código es de una sala de juego LAN, no de una sala de RiftPlay.",
+        "そのコードはLANプレイのルームのもので、RiftPlayのルームではありません。",
+        "Esse código é de uma sala de jogo em LAN, não de uma sala de RiftPlay.",
+        "Quel codice è di una stanza di gioco LAN, non di una stanza RiftPlay.",
+        "그 코드는 RiftPlay 방이 아니라 LAN 플레이 방의 코드입니다.",
+        "Ce code est celui d'une salle de jeu LAN, pas d'une salle RiftPlay.",
+    ),
+    "The meeting server could not open a room (error {1}).": (
+        "El servidor de encuentro no pudo abrir una sala (error {1}).",
+        "マッチングサーバーがルームを開けませんでした（エラー{1}）。",
+        "O servidor de encontro não conseguiu abrir uma sala (erro {1}).",
+        "Il server di incontro non è riuscito ad aprire una stanza (errore {1}).",
+        "매칭 서버가 방을 열지 못했습니다(오류 {1}).",
+        "Le serveur de rencontre n'a pas pu ouvrir de salle (erreur {1}).",
+    ),
+    "The room is closed: its host left or started the game. Ask the host for a new room.": (
+        "La sala está cerrada: el anfitrión salió o empezó el juego. Pídele una sala nueva.",
+        "ルームは閉じられました。ホストが退出したか、ゲームを始めました。ホストに新しいルームを頼んでください。",
+        "A sala está fechada: o anfitrião saiu ou começou o jogo. Peça uma nova sala a ele.",
+        "La stanza è chiusa: l'host è uscito o ha avviato il gioco. Chiedigli una nuova stanza.",
+        "방이 닫혔습니다. 호스트가 나갔거나 게임을 시작했습니다. 호스트에게 새 방을 부탁하세요.",
+        "La salle est fermée : l'hôte est parti ou a lancé le jeu. Demandez-lui une nouvelle salle.",
+    ),
+    "A friend could not connect directly.": (
+        "Un amigo no pudo conectarse directamente.",
+        "直接つながれなかった友だちがいます。",
+        "Um amigo não conseguiu se conectar diretamente.",
+        "Un amico non è riuscito a collegarsi direttamente.",
+        "직접 연결하지 못한 친구가 있습니다.",
+        "Un ami n'a pas pu se connecter directement.",
+    ),
+    "Joining the LAN play room": (
+        "Uniéndose a la sala de juego LAN",
+        "LANプレイのルームに参加しています",
+        "Entrando na sala de jogo LAN",
+        "Ingresso nella stanza del gioco LAN",
+        "LAN 플레이 방에 참가하는 중",
+        "Connexion à la salle de jeu LAN",
+    ),
+    "Joining the room...": (
+        "Uniéndose a la sala...",
+        "ルームに参加しています...",
+        "Entrando na sala...",
+        "Ingresso nella stanza...",
+        "방에 참가하는 중...",
+        "Connexion à la salle...",
+    ),
+    "Joining the room... Hold B to stop.": (
+        "Uniéndose a la sala... Mantén B para parar.",
+        "ルームに参加しています...Bを長押しで中止します。",
+        "Entrando na sala... Segure B para parar.",
+        "Ingresso nella stanza... Tieni premuto B per fermare.",
+        "방에 참가하는 중... B를 길게 누르면 멈춥니다.",
+        "Connexion à la salle... Maintenez B pour arrêter.",
+    ),
+    "Joining the room was stopped.": (
+        "Se dejó de unirse a la sala.",
+        "ルームへの参加を中止しました。",
+        "A entrada na sala foi interrompida.",
+        "L'ingresso nella stanza è stato fermato.",
+        "방 참가를 멈췄습니다.",
+        "La connexion à la salle a été arrêtée.",
+    ),
+    "The host has already started the game, so the room is closed. Ask the host for a new room.": (
+        "El anfitrión ya empezó el juego, así que la sala está cerrada. Pide al anfitrión una sala nueva.",
+        "ホストがすでにゲームを始めたため、ルームは閉じています。ホストに新しいルームを作ってもらってください。",
+        "O anfitrião já começou o jogo, então a sala está fechada. Peça ao anfitrião uma sala nova.",
+        "L'host ha già avviato il gioco, quindi la stanza è chiusa. Chiedi all'host una nuova stanza.",
+        "호스트가 이미 게임을 시작해서 방이 닫혔습니다. 호스트에게 새 방을 만들어 달라고 하세요.",
+        "L'hôte a déjà lancé le jeu, la salle est donc fermée. Demandez une nouvelle salle à l'hôte.",
+    ),
+    "Finding the meeting server...": (
+        "Buscando el servidor de encuentro...",
+        "マッチングサーバーを探しています...",
+        "Procurando o servidor de encontro...",
+        "Ricerca del server di incontro...",
+        "매칭 서버를 찾는 중...",
+        "Recherche du serveur de rencontre...",
+    ),
+    "Friends choose Join over the internet and enter this code.": (
+        "Tus amigos eligen Unirse por internet e introducen este código.",
+        "友だちは「インターネットで参加」を選んでこのコードを入力します。",
+        "Os amigos escolhem Entrar pela internet e digitam este código.",
+        "Gli amici scelgono Partecipa su internet e inseriscono il codice.",
+        "친구들은 인터넷으로 참가를 고르고 이 코드를 입력합니다.",
+        "Vos amis choisissent Rejoindre sur Internet et saisissent ce code.",
+    ),
+    "Nobody can join after you press Start.": (
+        "Nadie puede unirse después de pulsar Jugar.",
+        "「はじめる」を押した後は参加できません。",
+        "Ninguém entra depois de Jogar.",
+        "Dopo Gioca nessuno può entrare.",
+        "시작을 누른 뒤에는 참가할 수 없습니다.",
+        "Personne ne peut entrer après Démarrer.",
+    ),
+    "Friends ready: {1}": (
+        "Amigos listos: {1}",
+        "準備できた友だち: {1}",
+        "Amigos prontos: {1}",
+        "Amici pronti: {1}",
+        "준비된 친구: {1}",
+        "Amis prêts : {1}",
     ),
     "Host over the internet": (
         "Alojar por internet",
@@ -13441,16 +13804,73 @@ _GC_LAN = {
         "이 네트워크",
         "Ce réseau",
     ),
-    "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii).": (
-        "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu router a esta Wii).",
-        "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。",
-        "Aguarde amigos pela internet (encaminhe a porta UDP 53780 no seu roteador para este Wii).",
-        "Attendi gli amici su internet (inoltra la porta UDP 53780 sul router verso questa Wii).",
-        "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요).",
-        "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii).",
+    "Wait for friends over the internet. RiftWii gets a room code for them when it can.": (
+        "Espera a tus amigos por internet. RiftWii consigue un código de sala para ellos cuando puede.",
+        "インターネットで友だちを待ちます。できるときは、RiftWiiが友だち用のルームコードを用意します。",
+        "Aguarde amigos pela internet. O RiftWii pega um código de sala para eles quando possível.",
+        "Attendi gli amici su internet. RiftWii ottiene per loro un codice stanza quando può.",
+        "인터넷으로 친구들을 기다립니다. 가능하면 RiftWii가 친구들을 위한 방 코드를 받습니다.",
+        "Attendez vos amis sur Internet. RiftWii obtient un code de salle pour eux quand c'est possible.",
     ),
 }
 for _msgid, _vals in _GC_LAN.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
+# Settings > Drives > Look for games at start (Spanish, Japanese, Portuguese,
+# Italian, Korean, French)
+_START_SCAN_ROW = {
+    "Look for games at start": (
+        "Buscar juegos al iniciar",
+        "起動時にゲームを探す",
+        "Procurar jogos ao iniciar",
+        "Cerca giochi all'avvio",
+        "시작할 때 게임 찾기",
+        "Rechercher les jeux au démarrage",
+    ),
+    "Whether RiftWii looks for games each time it starts.": (
+        "Si RiftWii busca juegos cada vez que arranca.",
+        "RiftWiiの起動のたびにゲームを探すかどうか。",
+        "Se o RiftWii procura jogos toda vez que inicia.",
+        "Se RiftWii cerca i giochi a ogni avvio.",
+        "RiftWii를 시작할 때마다 게임을 찾을지 여부.",
+        "Si RiftWii recherche les jeux à chaque démarrage.",
+    ),
+    "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again.": (
+        "No: muestra los juegos de la última vez y abre la unidad USB solo si hace falta. Para los nuevos, usa Buscar juegos de nuevo.",
+        "オフ：前回のゲームを表示し、USBドライブは必要なときだけ開きます。新しいゲームは「ゲームをもう一度探す」で探します。",
+        "Não: mostra os jogos da última vez e só abre a unidade USB quando precisa. Para jogos novos, use Procurar jogos de novo.",
+        "No: mostra i giochi dell'ultima volta e apre l'unità USB solo se serve. Per quelli nuovi, usa Cerca di nuovo i giochi.",
+        "끔: 지난번 게임을 보여 주고 USB 드라이브는 필요할 때만 열어요. 새 게임은 다시 게임을 찾아보기로 찾으세요.",
+        "Désactivé : affiche les derniers jeux trouvés et n'ouvre le disque USB qu'au besoin. Nouveaux jeux : Rechercher à nouveau les jeux.",
+    ),
+    "Look for new games on your drives every time RiftWii starts.": (
+        "Busca juegos nuevos en tus unidades cada vez que arranca RiftWii.",
+        "RiftWiiの起動のたびに、ドライブの新しいゲームを探します。",
+        "Procura jogos novos nas suas unidades toda vez que o RiftWii inicia.",
+        "Cerca nuovi giochi sulle tue unità a ogni avvio di RiftWii.",
+        "RiftWii를 시작할 때마다 드라이브에서 새 게임을 찾아요.",
+        "Recherche de nouveaux jeux sur vos supports à chaque démarrage de RiftWii.",
+    ),
+    "The USB drive isn't connected or can't be read. Check it, then open the game again.": (
+        "La unidad USB no está conectada o no se puede leer. Revísala y abre el juego de nuevo.",
+        "USBドライブが接続されていないか、読み込めません。確認してから、もう一度ゲームを開いてください。",
+        "A unidade USB não está conectada ou não pode ser lida. Verifique-a e abra o jogo de novo.",
+        "L'unità USB non è collegata o non si può leggere. Controllala, poi riapri il gioco.",
+        "USB 드라이브가 연결되지 않았거나 읽을 수 없어요. 확인한 뒤 게임을 다시 여세요.",
+        "Le disque USB n'est pas branché ou est illisible. Vérifiez-le, puis rouvrez le jeu.",
+    ),
+    "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.": (
+        "Este juego se movió o se borró, o no se puede leer. Usa Ajustes > Unidades > Buscar juegos de nuevo.",
+        "このゲームは移動か削除されたか、読み込めません。設定 > ドライブ > ゲームをもう一度探すを使ってください。",
+        "Este jogo foi movido ou apagado, ou não pode ser lido. Use Configurações > Unidades > Procurar jogos de novo.",
+        "Questo gioco è stato spostato o eliminato, o non si può leggere. Usa Impostazioni > Unità > Cerca di nuovo i giochi.",
+        "이 게임은 옮겨졌거나 지워졌거나 읽을 수 없어요. 설정 > 드라이브 > 다시 게임을 찾아보기를 쓰세요.",
+        "Ce jeu a été déplacé ou supprimé, ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
+    ),
+}
+for _msgid, _vals in _START_SCAN_ROW.items():
     T[_msgid] = _vals[:4]
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
@@ -13559,6 +13979,316 @@ for _msgid, _vals in _USB_GAMES_ROW.items():
     T[_msgid] = _vals[:4]
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
+
+
+# Netplay rooms.
+T.update({
+    "RiftPlay": ("RiftPlay", "RiftPlay", "RiftPlay", "RiftPlay"),
+    "To play Melee online, use Melee Unlocked.": ("Para jugar a Melee en línea, usa Melee Unlocked.", "Meleeをオンラインで遊ぶには、Melee Unlockedを使ってください。", "Para jogar Melee online, use o Melee Unlocked.", "Per giocare a Melee online, usa Melee Unlocked."),
+    "RiftPlay doesn't support Melee.": ("RiftPlay no es compatible con Melee.", "RiftPlayはMeleeに対応していません。", "O RiftPlay não é compatível com Melee.", "RiftPlay non supporta Melee."),
+    "To play Mario Kart Wii online, use RiftWFC.": ("Para jugar a Mario Kart Wii en línea, usa RiftWFC.", "Mario Kart Wiiをオンラインで遊ぶには、RiftWFCを使ってください。", "Para jogar Mario Kart Wii online, use o RiftWFC.", "Per giocare a Mario Kart Wii online, usa RiftWFC."),
+    "RiftPlay doesn't support Mario Kart Wii.": ("RiftPlay no es compatible con Mario Kart Wii.", "RiftPlayはMario Kart Wiiに対応していません。", "O RiftPlay não é compatível com Mario Kart Wii.", "RiftPlay non supporta Mario Kart Wii."),
+    "To play Brawl online, use Brawl Online.": ("Para jugar a Brawl en línea, usa Brawl Online.", "Brawlをオンラインで遊ぶには、Brawl Onlineを使ってください。", "Para jogar Brawl online, use o Brawl Online.", "Per giocare a Brawl online, usa Brawl Online."),
+    "RiftPlay doesn't support Brawl.": ("RiftPlay no es compatible con Brawl.", "RiftPlayはBrawlに対応していません。", "O RiftPlay não é compatível com Brawl.", "RiftPlay non supporta Brawl."),
+    "Type here": ("Escribe aquí", "ここに入力", "Digite aqui", "Scrivi qui"),
+    "Play with friends on other Wiis, at home or online.": ("Juega con amigos en otras Wii, en casa o en línea.", "他のWiiのフレンドと、家の中でもオンラインでも遊べます。", "Jogue com amigos em outros Wiis, em casa ou online.", "Gioca con gli amici su altre Wii, in casa oppure online."),
+    "Host": ("Anfitrión", "ホスト", "Anfitrião", "Host"),
+    "This Wii's address": ("Dirección de esta Wii", "このWiiのアドレス", "Endereço deste Wii", "Indirizzo di questa Wii"),
+    "Checking the network...": ("Comprobando la red...", "ネットワークを確認しています...", "Verificando a rede...", "Verifica della rete..."),
+    "Not connected to the network. Check the Wii's Internet settings.": ("Sin conexión a la red. Comprueba los ajustes de Internet de la Wii.", "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。", "Sem conexão à rede. Verifique as configurações de Internet do Wii.", "Non connesso alla rete. Controlla le impostazioni Internet della Wii."),
+    "Port": ("Puerto", "ポート", "Porta", "Porta"),
+    "Host address": ("Dirección del anfitrión", "ホストのアドレス", "Endereço do anfitrião", "Indirizzo dell'host"),
+    "Controllers on this Wii": ("Mandos en esta Wii", "このWiiのコントローラー", "Controles neste Wii", "Controller su questa Wii"),
+    "Watch only": ("Solo ver", "見るだけ", "Só assistir", "Solo guardare"),
+    "The other console's pack list was cut short.": ("La lista de packs de la otra consola llegó incompleta.", "相手の本体のパック一覧は途中までしか届きませんでした。", "A lista de pacotes do outro console chegou incompleta.", "L'elenco dei pacchetti dell'altra console è arrivato incompleto."),
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": ("No se pudo guardar netplay.txt. Comprueba que la tarjeta SD tenga espacio y se pueda escribir.", "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。", "Não foi possível salvar netplay.txt. Verifique se o cartão SD tem espaço e pode ser gravado.", "Impossibile salvare netplay.txt. Controlla che la scheda SD abbia spazio e sia scrivibile."),
+    "Could not remove netplay.txt. Check the SD card.": ("No se pudo borrar netplay.txt. Comprueba la tarjeta SD.", "netplay.txtを削除できませんでした。SDカードを確認してください。", "Não foi possível apagar netplay.txt. Verifique o cartão SD.", "Impossibile rimuovere netplay.txt. Controlla la scheda SD."),
+    "Allow watchers": ('Permitir espectadores', '観戦を許可', 'Permitir público', 'Consenti spettatori'),
+    "Connect": ('Conectar', '接続', 'Conectar', 'Connetti'),
+    "Connecting...": ('Conectando...', '接続中...', 'Conectando...', 'Connessione...'),
+    "Controller": ('Mando', 'コントローラー', 'Controle', 'Controller'),
+    "Could not reach the host.": ('No se pudo contactar con el anfitrión.', 'ホストに接続できませんでした。', 'Não foi possível conectar ao anfitrião.', "Impossibile contattare l'host."),
+    "Enter an IP address, then a port from 1 to 65535.": ('Escribe una dirección IP y un puerto del 1 al 65535.', 'IPアドレスと1から65535までのポートを入力してください。', 'Digite um endereço IP e uma porta de 1 a 65535.', 'Inserisci un indirizzo IP e una porta da 1 a 65535.'),
+    "Everyone's ready": ('Todos listos', '準備完了', 'Tudo pronto', 'Tutti pronti'),
+    "Rooms on your home network": ('Salas en tu red local', 'ホームネットワークの部屋', 'Salas na sua rede local', 'Stanze nella tua rete locale'),
+    "Open a room on this Wii. Friends join you.": ('Abre una sala en esta Wii. Tus amigos se unen.', 'このWiiで部屋を作ります。友だちが参加します。', 'Abra uma sala neste Wii. Seus amigos entram.', 'Apri una stanza su questa Wii. Gli amici si uniscono.'),
+    "Play in a friend's room.": ('Juega en la sala de un amigo.', '友だちの部屋で遊びます。', 'Jogue na sala de um amigo.', 'Gioca nella stanza di un amico.'),
+    "See a friend's game. Your controllers stay off.": ('Mira la partida de un amigo. Tus mandos quedan apagados.', '友だちのゲームを観戦します。コントローラーはオフのままです。', 'Assista ao jogo de um amigo. Seus controles ficam desligados.', 'Guarda la partita di un amico. I tuoi controller restano spenti.'),
+    "Looking for rooms...": ('Buscando salas...', '部屋を探しています...', 'Procurando salas...', 'Ricerca stanze...'),
+    "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.": ('Todos los puertos de RiftPlay (53790 a 53798) están en uso. Cierra la otra sala e inténtalo de nuevo.', 'RiftPlayのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。', 'Todas as portas do RiftPlay (53790 a 53798) estão em uso. Feche a outra sala e tente de novo.', 'Tutte le porte di RiftPlay (da 53790 a 53798) sono in uso. Chiudi l\'altra stanza e riprova.'),
+    'RiftPlay needs the network. Turn on Settings > Online > Downloads.': ('RiftPlay necesita la red. Activa Ajustes > En línea > Descargas.', 'RiftPlayにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。', 'O RiftPlay precisa da rede. Ative Configurações > Online > Downloads.', 'RiftPlay ha bisogno della rete. Attiva Impostazioni > Online > Download.'),
+    'A player left, so the game did not start.': ('Un jugador se fue, así que el juego no empezó.', 'プレイヤーが抜けたため、ゲームは始まりませんでした。', 'Um jogador saiu, então o jogo não começou.', 'Un giocatore è uscito, quindi la partita non è iniziata.'),
+    'A player did not answer, so the game did not start. Try again.': ('Un jugador no respondió, así que el juego no empezó. Inténtalo de nuevo.', '応答しないプレイヤーがいたため、ゲームは始まりませんでした。もう一度試してください。', 'Um jogador não respondeu, então o jogo não começou. Tente de novo.', 'Un giocatore non ha risposto, quindi la partita non è iniziata. Riprova.'),
+    'Getting everyone ready...': ('Preparando a todos...', 'みんなの準備をしています...', 'Preparando todos...', 'Preparazione di tutti...'),
+    'Can\'t look for rooms here. Type the host\'s address.': ('No se pueden buscar salas aquí. Escribe la dirección del anfitrión.', 'ここでは部屋を探せません。ホストのアドレスを入力してください。', 'Não é possível procurar salas aqui. Digite o endereço do anfitrião.', 'Impossibile cercare stanze qui. Scrivi l\'indirizzo dell\'host.'),
+    "This Wii": ('Esta Wii', 'このWii', 'Este Wii', 'Questa Wii'),
+    "Type the host's address": ('Escribe la dirección del anfitrión', 'ホストのアドレスを入力', 'Digite o endereço do anfitrião', "Scrivi l'indirizzo dell'host"),
+    "Host a room": ('Crear sala', '部屋を作る', 'Criar sala', 'Crea stanza'),
+    "Join a room": ('Unirse a una sala', '部屋に入る', 'Entrar em uma sala', 'Entra in una stanza'),
+    "Leave room": ('Salir de la sala', '部屋を出る', 'Sair da sala', 'Esci dalla stanza'),
+    "Leave the other controllers off.": ('Deja los demás mandos apagados.', 'ほかのコントローラーはオフにしてください。', 'Deixe os outros controles desligados.', 'Lascia spenti gli altri controller.'),
+    "RiftPlay room": ('Sala de RiftPlay', 'RiftPlayの部屋', 'Sala do RiftPlay', 'Stanza RiftPlay'),
+    "Button delay": ('Retraso de botones', 'ボタンの遅延', 'Atraso dos botões', 'Ritardo dei tasti'),
+    "Short": ('Corto', '短い', 'Curto', 'Breve'),
+    "Room code": ('Código de sala', '部屋コード', 'Código da sala', 'Codice stanza'),
+    "Same game / Same mods": ('Mismo juego y mods', '同じゲームとMOD', 'Mesmo jogo e mods', 'Stesso gioco e mod'),
+    "Long": ('Largo', '長い', 'Longo', 'Lungo'),
+    "Start game": ('Iniciar juego', 'ゲーム開始', 'Iniciar jogo', 'Avvia gioco'),
+    "The host turned off watching.": ('El anfitrión no admite espectadores.', 'ホストが観戦をオフにしました。', 'O anfitrião não permite espectadores.', "L'host non consente spettatori."),
+    "The room is full.": ('La sala está llena.', '部屋がいっぱいです。', 'A sala está cheia.', 'La stanza è piena.'),
+    "Turn off all controllers.": ('Apaga todos los mandos.', 'すべてのコントローラーをオフにしてください。', 'Desligue todos os controles.', 'Spegni tutti i controller.'),
+    "Use the same game and revision as the host.": ('Usa el mismo juego y revisión que el anfitrión.', 'ホストと同じゲームとバージョンを使ってください。', 'Use o mesmo jogo e revisão do anfitrião.', "Usa lo stesso gioco e revisione dell'host."),
+    "Use the same version of RiftWii as the host.": ('Usa la misma versión de RiftWii que el anfitrión.', 'ホストと同じバージョンのRiftWiiを使ってください。', 'Use a mesma versão do RiftWii do anfitrião.', "Usa la stessa versione di RiftWii dell'host."),
+    "Waiting for players": ('Esperando jugadores', 'プレイヤー待ち', 'Aguardando jogadores', 'In attesa di giocatori'),
+    "Waiting for the host to start": ('Esperando al anfitrión', 'ホストの開始待ち', 'Aguardando o anfitrião', "In attesa dell'host"),
+    "Watch": ('Observar', '観戦する', 'Assistir', 'Guarda'),
+    "Watchers": ('Espectadores', '観戦者', 'Espectadores', 'Spettatori'),
+    "Your mods or cheats differ from the host's.": ('Tus mods o trucos difieren de los del anfitrión.', 'ホストとMODまたはチートが違います。', 'Seus mods ou truques diferem dos do anfitrião.', "Mod o trucchi diversi da quelli dell'host."),
+})
+KO.update({
+    "RiftPlay": "RiftPlay",
+    "To play Melee online, use Melee Unlocked.": "Melee를 온라인으로 즐기려면 Melee Unlocked를 사용하세요.",
+    "RiftPlay doesn't support Melee.": "RiftPlay는 Melee를 지원하지 않습니다.",
+    "To play Mario Kart Wii online, use RiftWFC.": "Mario Kart Wii를 온라인으로 즐기려면 RiftWFC를 사용하세요.",
+    "RiftPlay doesn't support Mario Kart Wii.": "RiftPlay는 Mario Kart Wii를 지원하지 않습니다.",
+    "To play Brawl online, use Brawl Online.": "Brawl을 온라인으로 즐기려면 Brawl Online을 사용하세요.",
+    "RiftPlay doesn't support Brawl.": "RiftPlay는 Brawl을 지원하지 않습니다.",
+    "Type here": "여기에 입력",
+    "Play with friends on other Wiis, at home or online.": "다른 Wii의 친구와 집에서든 온라인으로든 함께 플레이합니다.",
+    "Host": "호스트",
+    "This Wii's address": "이 Wii의 주소",
+    "Checking the network...": "네트워크 확인 중...",
+    "Not connected to the network. Check the Wii's Internet settings.": "네트워크에 연결되어 있지 않습니다. Wii의 인터넷 설정을 확인하세요.",
+    "Port": "포트",
+    "Host address": "호스트 주소",
+    "Controllers on this Wii": "이 Wii의 컨트롤러",
+    "Watch only": "보기만",
+    "The other console's pack list was cut short.": "상대방 본체의 팩 목록이 일부만 전송되었습니다.",
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": "netplay.txt를 저장할 수 없습니다. SD 카드에 공간이 있고 쓸 수 있는지 확인하세요.",
+    "Could not remove netplay.txt. Check the SD card.": "netplay.txt를 삭제할 수 없습니다. SD 카드를 확인하세요.",
+    "Allow watchers": '관전 허용',
+    "Connect": '연결',
+    "Connecting...": '연결 중...',
+    "Controller": '컨트롤러',
+    "Could not reach the host.": '호스트에 연결할 수 없습니다.',
+    "Enter an IP address, then a port from 1 to 65535.": 'IP 주소와 1~65535 사이의 포트를 입력하세요.',
+    "Everyone's ready": '모두 준비 완료',
+    "Rooms on your home network": '홈 네트워크의 방',
+    "Open a room on this Wii. Friends join you.": '이 Wii에서 방을 엽니다. 친구가 참가합니다.',
+    "Play in a friend's room.": '친구의 방에서 플레이합니다.',
+    "See a friend's game. Your controllers stay off.": '친구의 게임을 관전합니다. 컨트롤러는 꺼진 채로 둡니다.',
+    "Looking for rooms...": '방을 찾는 중...',
+    "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.": 'RiftPlay 포트(53790~53798)가 모두 사용 중입니다. 다른 방을 닫고 다시 시도하세요.',
+    'RiftPlay needs the network. Turn on Settings > Online > Downloads.': 'RiftPlay에는 네트워크가 필요합니다. 설정 > 온라인 > 다운로드를 켜세요.',
+    'A player left, so the game did not start.': '플레이어가 나가서 게임이 시작되지 않았습니다.',
+    'A player did not answer, so the game did not start. Try again.': '응답하지 않은 플레이어가 있어 게임이 시작되지 않았습니다. 다시 시도하세요.',
+    'Getting everyone ready...': '모두 준비하는 중...',
+    'Can\'t look for rooms here. Type the host\'s address.': '여기서는 방을 찾을 수 없습니다. 호스트 주소를 입력하세요.',
+    "This Wii": '이 Wii',
+    "Type the host's address": '호스트 주소 입력',
+    "Host a room": '방 만들기',
+    "Join a room": '방 참가',
+    "Leave room": '방 나가기',
+    "Leave the other controllers off.": '다른 컨트롤러는 꺼 두세요.',
+    "RiftPlay room": 'RiftPlay 방',
+    "Button delay": '버튼 지연',
+    "Short": '짧게',
+    "Room code": '방 코드',
+    "Same game / Same mods": '같은 게임과 모드',
+    "Long": '길게',
+    "Start game": '게임 시작',
+    "The host turned off watching.": '호스트가 관전을 껐습니다.',
+    "The room is full.": '방이 가득 찼습니다.',
+    "Turn off all controllers.": '모든 컨트롤러를 끄세요.',
+    "Use the same game and revision as the host.": '호스트와 같은 게임과 버전을 사용하세요.',
+    "Use the same version of RiftWii as the host.": '호스트와 같은 RiftWii 버전을 사용하세요.',
+    "Waiting for players": '플레이어 대기 중',
+    "Waiting for the host to start": '호스트 시작 대기 중',
+    "Watch": '관전',
+    "Watchers": '관전자',
+    "Your mods or cheats differ from the host's.": '모드 또는 치트가 호스트와 다릅니다.',
+})
+FR.update({
+    "RiftPlay": "RiftPlay",
+    "To play Melee online, use Melee Unlocked.": "Pour jouer à Melee en ligne, utilisez Melee Unlocked.",
+    "RiftPlay doesn't support Melee.": "RiftPlay ne prend pas en charge Melee.",
+    "To play Mario Kart Wii online, use RiftWFC.": "Pour jouer à Mario Kart Wii en ligne, utilisez RiftWFC.",
+    "RiftPlay doesn't support Mario Kart Wii.": "RiftPlay ne prend pas en charge Mario Kart Wii.",
+    "To play Brawl online, use Brawl Online.": "Pour jouer à Brawl en ligne, utilisez Brawl Online.",
+    "RiftPlay doesn't support Brawl.": "RiftPlay ne prend pas en charge Brawl.",
+    "Type here": "Saisissez ici",
+    "Play with friends on other Wiis, at home or online.": "Jouez avec des amis sur d'autres Wii, chez vous ou en ligne.",
+    "Host": "Hôte",
+    "This Wii's address": "Adresse de cette Wii",
+    "Checking the network...": "Vérification du réseau...",
+    "Not connected to the network. Check the Wii's Internet settings.": "Non connecté au réseau. Vérifiez les paramètres Internet de la Wii.",
+    "Port": "Port",
+    "Host address": "Adresse de l'hôte",
+    "Controllers on this Wii": "Manettes sur cette Wii",
+    "Watch only": "Regarder seulement",
+    "The other console's pack list was cut short.": "La liste des packs de l’autre console est incomplète.",
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": "Impossible d'enregistrer netplay.txt. Vérifiez que la carte SD a de l'espace et peut être écrite.",
+    "Could not remove netplay.txt. Check the SD card.": "Impossible de supprimer netplay.txt. Vérifiez la carte SD.",
+    "Allow watchers": 'Autoriser les spectateurs',
+    "Connect": 'Connexion',
+    "Connecting...": 'Connexion...',
+    "Controller": 'Manette',
+    "Could not reach the host.": 'Impossible de joindre l’hôte.',
+    "Enter an IP address, then a port from 1 to 65535.": 'Entrez une adresse IP et un port de 1 à 65535.',
+    "Everyone's ready": 'Tout le monde est prêt',
+    "Rooms on your home network": 'Salons sur votre réseau local',
+    "Open a room on this Wii. Friends join you.": 'Ouvrez un salon sur cette Wii. Vos amis vous rejoignent.',
+    "Play in a friend's room.": 'Jouez dans le salon d’un ami.',
+    "See a friend's game. Your controllers stay off.": 'Regardez la partie d’un ami. Vos manettes restent éteintes.',
+    "Looking for rooms...": 'Recherche de salons...',
+    "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.": 'Tous les ports de RiftPlay (53790 à 53798) sont utilisés. Fermez l’autre salon et réessayez.',
+    'RiftPlay needs the network. Turn on Settings > Online > Downloads.': 'RiftPlay a besoin du réseau. Activez Paramètres > En ligne > Téléchargements.',
+    'A player left, so the game did not start.': 'Un joueur est parti, la partie n’a donc pas commencé.',
+    'A player did not answer, so the game did not start. Try again.': 'Un joueur n’a pas répondu, la partie n’a donc pas commencé. Réessayez.',
+    'Getting everyone ready...': 'Préparation de tout le monde...',
+    'Can\'t look for rooms here. Type the host\'s address.': 'Impossible de chercher des salons ici. Saisissez l’adresse de l’hôte.',
+    "This Wii": 'Cette Wii',
+    "Type the host's address": 'Saisissez l’adresse de l’hôte',
+    "Host a room": 'Créer un salon',
+    "Join a room": 'Rejoindre un salon',
+    "Leave room": 'Quitter le salon',
+    "Leave the other controllers off.": 'Laissez les autres manettes éteintes.',
+    "RiftPlay room": 'Salon RiftPlay',
+    "Button delay": 'Délai des boutons',
+    "Short": 'Court',
+    "Room code": 'Code du salon',
+    "Same game / Same mods": 'Même jeu et mêmes mods',
+    "Long": 'Long',
+    "Start game": 'Lancer le jeu',
+    "The host turned off watching.": 'L’hôte refuse les spectateurs.',
+    "The room is full.": 'Le salon est complet.',
+    "Turn off all controllers.": 'Éteignez toutes les manettes.',
+    "Use the same game and revision as the host.": 'Utilisez le même jeu et la même révision que l’hôte.',
+    "Use the same version of RiftWii as the host.": 'Utilisez la même version de RiftWii que l’hôte.',
+    "Waiting for players": 'En attente de joueurs',
+    "Waiting for the host to start": 'En attente de l’hôte',
+    "Watch": 'Regarder',
+    "Watchers": 'Spectateurs',
+    "Your mods or cheats differ from the host's.": 'Vos mods ou codes diffèrent de ceux de l’hôte.',
+})
+
+# Wii netplay's shared save (docs/WIINETPLAY.md, section 6): the room's
+# Saves button and the notes while the save goes to the other consoles.
+T.update({
+    "Fresh": ('Nuevas', '新規', 'Novos', 'Nuovi'),
+    "Host's": ('Del anfitrión', 'ホストのもの', 'Do anfitrião', "Dell'host"),
+    "Sending your SD save to the other consoles": ('Enviando tu partida de la SD a las demás consolas', 'SDのセーブデータをほかの本体に送っています', 'Enviando seu save do SD aos outros consoles', 'Invio del salvataggio della SD alle altre console'),
+    "Copied your Wii save to the SD card; sending it": ('Partida de la Wii copiada a la SD; enviándola', 'WiiのセーブデータをSDにコピーしました。送っています', 'Save do Wii copiado para o SD; enviando', 'Salvataggio Wii copiato sulla SD; invio in corso'),
+    "This game has no save yet: everyone starts fresh": ('Este juego aún no tiene partida: todos empiezan de cero', 'このゲームにはセーブデータがありません。全員が最初から始めます', 'Este jogo ainda não tem save: todos começam do zero', 'Questo gioco non ha ancora salvataggi: tutti partono da zero'),
+    "Everyone starts a fresh save (the room's choice)": ('Todos empiezan una partida nueva (elección de la sala)', '全員が新しいセーブデータで始めます（ルームの設定）', 'Todos começam um save novo (escolha da sala)', 'Tutti iniziano un nuovo salvataggio (scelta della stanza)'),
+    "The host's TV is set to 16:9, so the picture will look squeezed on this TV": ('La tele del anfitrión está en 16:9, así que la imagen se verá estrecha en esta tele', 'ホストのテレビが16:9なので、このテレビでは画面が横にちぢんで見えます', 'A TV do anfitrião está em 16:9, então a imagem vai parecer apertada nesta TV', "La TV dell'host è impostata su 16:9, quindi l'immagine sembrerà schiacciata su questa TV"),
+    "The host's TV is set to 4:3, so the picture will look stretched on this TV": ('La tele del anfitrión está en 4:3, así que la imagen se verá estirada en esta tele', 'ホストのテレビが4:3なので、このテレビでは画面が横にのびて見えます', 'A TV do anfitrião está em 4:3, então a imagem vai parecer esticada nesta TV', "La TV dell'host è impostata su 4:3, quindi l'immagine sembrerà allungata su questa TV"),
+    'Keep your RiftPlay save?': ('¿Conservar tu partida de RiftPlay?', 'RiftPlayのセーブデータを残しますか？', 'Manter seu save do RiftPlay?', 'Tenere il salvataggio di RiftPlay?'),
+    "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?": ('Jugaste a {1} con RiftPlay, con una copia de la partida del anfitrión. ¿Conservar esa partida en la SD como la de este juego, o borrarla?', '{1}をRiftPlayで、ホストのセーブデータのコピーで遊びました。そのセーブデータをこのゲームのものとしてSDカードに残しますか？それとも消しますか？', 'Você jogou {1} no RiftPlay, numa cópia do save do anfitrião. Manter esse save no cartão SD como o save deste jogo, ou apagá-lo?', "Hai giocato a {1} con RiftPlay, su una copia del salvataggio dell'host. Tenere quel salvataggio sulla SD come salvataggio di questo gioco, o eliminarlo?"),
+    "Replace this game's SD save?": ('¿Reemplazar la partida de este juego en la SD?', 'このゲームのSDのセーブデータを置き換えますか？', 'Substituir o save deste jogo no SD?', 'Sostituire il salvataggio SD di questo gioco?'),
+    "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.": ('{1} ya tiene una partida en la SD. ¿Reemplazarla con tu partida de RiftPlay? Tu partida anterior se guarda como copia de seguridad y la página Partidas del juego puede recuperarla.', '{1}にはすでにSDカードにセーブデータがあります。RiftPlayのセーブデータで置き換えますか？前のセーブデータはバックアップとして残り、ゲームのセーブのページで戻せます。', '{1} já tem um save no cartão SD. Substituí-lo pelo seu save do RiftPlay? Seu save antigo fica como backup, e a página Saves do jogo pode trazê-lo de volta.', '{1} ha già un salvataggio sulla SD. Sostituirlo con il salvataggio di RiftPlay? Quello vecchio resta come copia di sicurezza, e la pagina Salvataggi del gioco può ripristinarlo.'),
+    "Don't replace": ('No reemplazar', '置き換えない', 'Não substituir', 'Non sostituire'),
+    'Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.': ('Tu partida de {1} en la SD queda como está. La partida de RiftPlay se queda en la SD hasta tu próxima partida con RiftPlay.', '{1}のSDのセーブデータはそのままです。RiftPlayのセーブデータは次のRiftPlayまでSDカードに残ります。', 'Seu save de {1} no SD fica como está. O save do RiftPlay fica no cartão SD até seu próximo jogo no RiftPlay.', "Il tuo salvataggio SD di {1} resta com'è. Il salvataggio di RiftPlay resta sulla SD fino alla prossima partita con RiftPlay."),
+    "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.": ("Guardada como la partida de {1} en la SD. RiftWii la usa cuando las Partidas del juego están en 'SD, desde la de la Wii', y cuando eres anfitrión de este juego en RiftPlay con Partidas en 'En la Wii'. Una sala con Partidas: Nuevas no la usa.", '{1}のセーブデータとしてSDカードに残しました。ゲームのセーブが「SD (Wiiのセーブから)」のときと、セーブが「Wii本体」でこのゲームのRiftPlayのホストになるときに使います。ルームのセーブが「新規」のときは使いません。', "Mantido como o save de {1} no cartão SD. O RiftWii o usa quando os Saves do jogo estão em 'SD, a partir do save do Wii', e quando você é o anfitrião deste jogo no RiftPlay com Saves em 'No Wii'. Uma sala com Saves: Novos não o usa.", "Tenuto come salvataggio di {1} sulla SD. RiftWii lo usa quando i Salvataggi del gioco sono su 'SD, dal salvataggio Wii', e quando ospiti questo gioco in RiftPlay con i Salvataggi su 'Sulla Wii'. Una stanza con Salvataggi: Nuovi non lo usa."),
+    'The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details.': ('No se pudo conservar la partida. La partida de RiftPlay se queda en la SD hasta tu próxima partida con RiftPlay. Consulta session.log para más detalles.', 'セーブデータを残せませんでした。RiftPlayのセーブデータは次のRiftPlayまでSDカードに残ります。くわしくはsession.logを見てください。', 'Não foi possível manter o save. O save do RiftPlay fica no cartão SD até seu próximo jogo no RiftPlay. Veja o session.log para detalhes.', 'Impossibile tenere il salvataggio. Il salvataggio di RiftPlay resta sulla SD fino alla prossima partita con RiftPlay. Dettagli in session.log.'),
+    "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.": ('Pulsa A para devolver la partida de este juego en la SD a como estaba entonces. La partida actual se guarda antes como copia de seguridad.', 'Aを押すと、このゲームのSDのセーブデータをそのときの状態に戻します。今のセーブデータは先にバックアップとして残ります。', 'Aperte A para voltar o save deste jogo no SD a como estava. O save atual fica antes como backup.', "Premi A per riportare il salvataggio SD di questo gioco com'era allora. Il salvataggio attuale resta prima come copia di sicurezza."),
+    'Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.': ('Tu partida en la SD vuelve a como estaba el {1}. Tu partida actual se guarda antes como copia, para que puedas volver a ella.', 'SDのセーブデータを{1}の状態に戻します。今のセーブデータは先にコピーとして残るので、あとで戻せます。', 'Seu save no SD volta a como estava em {1}. Seu save atual fica antes como cópia, para você poder voltar a ele.', "Il tuo salvataggio SD torna com'era il {1}. Quello attuale resta prima come copia, così puoi tornarci."),
+    'The save could not be restored. See session.log for details.': ('No se pudo recuperar la partida. Consulta session.log para más detalles.', 'セーブデータを戻せませんでした。くわしくはsession.logを見てください。', 'Não foi possível restaurar o save. Veja o session.log para detalhes.', 'Impossibile ripristinare il salvataggio. Dettagli in session.log.'),
+    "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.": ('Devuelve la partida de este juego en la SD a una anterior: la que reemplazó una partida de RiftPlay o una descarga.', 'このゲームのSDのセーブデータを前のものに戻します。RiftPlayのセーブデータやダウンロードで置き換えられたものです。', 'Volta o save deste jogo no SD a um anterior: o que um save do RiftPlay ou um download substituiu.', 'Riporta il salvataggio SD di questo gioco a uno precedente: quello sostituito da un salvataggio di RiftPlay o da un download.'),
+    'This save has too many backups. Delete some old ones on a computer first.': ('Esta partida tiene demasiadas copias de seguridad. Borra algunas antiguas en un ordenador primero.', 'このセーブデータはバックアップが多すぎます。先にパソコンで古いものを消してください。', 'Este save tem backups demais. Apague alguns antigos num computador primeiro.', 'Questo salvataggio ha troppe copie di sicurezza. Eliminane alcune vecchie su un computer prima.'),
+    "Getting the host's save": ('Recibiendo la partida del anfitrión', 'ホストのセーブデータを受け取っています', 'Recebendo o save do anfitrião', "Ricezione del salvataggio dell'host"),
+    "Getting the host's save ({1}%)": ('Recibiendo la partida del anfitrión ({1}%)', 'ホストのセーブデータを受け取っています（{1}%）', 'Recebendo o save do anfitrião ({1}%)', "Ricezione del salvataggio dell'host ({1}%)"),
+})
+KO.update({
+    "Fresh": '새로 시작',
+    "Host's": '호스트 것',
+    "Sending your SD save to the other consoles": 'SD 세이브 데이터를 다른 본체로 보내는 중',
+    "Copied your Wii save to the SD card; sending it": 'Wii 세이브 데이터를 SD 카드에 복사함, 보내는 중',
+    "This game has no save yet: everyone starts fresh": '이 게임은 세이브 데이터가 없음: 모두 처음부터 시작',
+    "Everyone starts a fresh save (the room's choice)": '모두 새 세이브 데이터로 시작 (방 설정)',
+    "The host's TV is set to 16:9, so the picture will look squeezed on this TV": '호스트의 TV가 16:9라서 이 TV에서는 화면이 좁아 보입니다',
+    "The host's TV is set to 4:3, so the picture will look stretched on this TV": '호스트의 TV가 4:3이라서 이 TV에서는 화면이 늘어나 보입니다',
+    'Keep your RiftPlay save?': 'RiftPlay 세이브 데이터를 남길까요?',
+    "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?": '{1}을(를) RiftPlay로, 호스트 세이브 데이터의 복사본으로 플레이했습니다. 그 세이브 데이터를 이 게임의 세이브로 SD 카드에 남길까요, 아니면 지울까요?',
+    "Replace this game's SD save?": '이 게임의 SD 세이브 데이터를 바꿀까요?',
+    "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.": '{1}은(는) 이미 SD 카드에 세이브 데이터가 있습니다. RiftPlay 세이브 데이터로 바꿀까요? 이전 세이브 데이터는 백업으로 남고, 게임의 저장 페이지에서 되돌릴 수 있습니다.',
+    "Don't replace": '바꾸지 않기',
+    'Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.': '{1}의 SD 세이브 데이터는 그대로입니다. RiftPlay 세이브 데이터는 다음 RiftPlay까지 SD 카드에 남습니다.',
+    "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.": "{1}의 세이브 데이터로 SD 카드에 남겼습니다. 게임의 저장이 'SD, Wii 세이브에서'일 때와, 저장이 'Wii 본체'일 때 이 게임을 RiftPlay 호스트로 하면 사용합니다. 방의 저장이 '새로 시작'이면 사용하지 않습니다.",
+    'The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details.': '세이브 데이터를 남기지 못했습니다. RiftPlay 세이브 데이터는 다음 RiftPlay까지 SD 카드에 남습니다. 자세한 내용은 session.log를 보세요.',
+    "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.": 'A를 누르면 이 게임의 SD 세이브 데이터를 그때 상태로 되돌립니다. 지금 세이브 데이터는 먼저 백업으로 남습니다.',
+    'Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.': 'SD 세이브 데이터가 {1}의 상태로 돌아갑니다. 지금 세이브 데이터는 먼저 복사본으로 남아 다시 돌아올 수 있습니다.',
+    'The save could not be restored. See session.log for details.': '세이브 데이터를 되돌리지 못했습니다. 자세한 내용은 session.log를 보세요.',
+    "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.": '이 게임의 SD 세이브 데이터를 이전 것으로 되돌립니다. RiftPlay 세이브 데이터나 다운로드가 바꾼 세이브입니다.',
+    'This save has too many backups. Delete some old ones on a computer first.': '이 세이브 데이터는 백업이 너무 많습니다. 먼저 컴퓨터에서 오래된 것을 지우세요.',
+    "Getting the host's save": '호스트의 세이브 데이터를 받는 중',
+    "Getting the host's save ({1}%)": '호스트의 세이브 데이터를 받는 중 ({1}%)',
+})
+FR.update({
+    "Fresh": 'Nouvelles',
+    "Host's": "De l'hôte",
+    "Sending your SD save to the other consoles": 'Envoi de votre sauvegarde SD aux autres consoles',
+    "Copied your Wii save to the SD card; sending it": 'Sauvegarde Wii copiée sur la carte SD ; envoi',
+    "This game has no save yet: everyone starts fresh": "Ce jeu n'a pas encore de sauvegarde : tous repartent de zéro",
+    "Everyone starts a fresh save (the room's choice)": 'Tous commencent une nouvelle sauvegarde (choix du salon)',
+    "The host's TV is set to 16:9, so the picture will look squeezed on this TV": "La TV de l'hôte est en 16:9 : l'image paraîtra écrasée sur cette TV",
+    "The host's TV is set to 4:3, so the picture will look stretched on this TV": "La TV de l'hôte est en 4:3 : l'image paraîtra étirée sur cette TV",
+    'Keep your RiftPlay save?': 'Garder votre sauvegarde RiftPlay ?',
+    "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?": "Vous avez joué à {1} avec RiftPlay, sur une copie de la sauvegarde de l'hôte. Garder cette sauvegarde sur la carte SD comme sauvegarde de ce jeu, ou la supprimer ?",
+    "Replace this game's SD save?": 'Remplacer la sauvegarde SD de ce jeu ?',
+    "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.": "{1} a déjà une sauvegarde sur la carte SD. La remplacer par votre sauvegarde RiftPlay ? L'ancienne est gardée en copie de secours, et la page Sauvegardes du jeu peut la rétablir.",
+    "Don't replace": 'Ne pas remplacer',
+    'Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.': "Votre sauvegarde SD de {1} reste telle quelle. La sauvegarde RiftPlay reste sur la carte SD jusqu'à votre prochaine partie RiftPlay.",
+    "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.": "Gardée comme sauvegarde de {1} sur la SD. RiftWii l'utilise quand les Sauvegardes du jeu sont sur 'SD, depuis sauvegarde Wii', et quand vous êtes l'hôte de ce jeu dans RiftPlay avec les Sauvegardes sur 'Sur la Wii'. Un salon avec Sauvegardes : Nouvelles ne l'utilise pas.",
+    'The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details.': "La sauvegarde n'a pas pu être gardée. La sauvegarde RiftPlay reste sur la carte SD jusqu'à votre prochaine partie RiftPlay. Détails dans session.log.",
+    "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.": "Appuyez sur A pour remettre la sauvegarde SD de ce jeu comme elle était alors. La sauvegarde actuelle est d'abord gardée en copie de secours.",
+    'Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.': "Votre sauvegarde SD revient à son état du {1}. Votre sauvegarde actuelle est d'abord gardée en copie, pour pouvoir y revenir.",
+    'The save could not be restored. See session.log for details.': "La sauvegarde n'a pas pu être rétablie. Détails dans session.log.",
+    "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.": "Remet la sauvegarde SD de ce jeu à une plus ancienne : celle qu'une sauvegarde RiftPlay ou un téléchargement a remplacée.",
+    'This save has too many backups. Delete some old ones on a computer first.': "Cette sauvegarde a trop de copies de secours. Supprimez-en d'anciennes sur un ordinateur d'abord.",
+    "Getting the host's save": "Réception de la sauvegarde de l'hôte",
+    "Getting the host's save ({1}%)": "Réception de la sauvegarde de l'hôte ({1}%)",
+})
+
+
+# The netplay room's guide to internet play when the router doesn't open
+# the port itself (plugins/netplay/netmenu.cpp, port_guide).
+T.update({
+    "Checking the router...": ('Comprobando el router...', 'ルーターを確認しています...', 'Verificando o roteador...', 'Controllo del router...'),
+    "If the port is forwarded": ('Si el puerto está redirigido', 'ポートを転送している場合', 'Se a porta estiver redirecionada', 'Se la porta è inoltrata'),
+    "Set up internet play": ('Configurar juego por Internet', 'インターネットで遊ぶ設定', 'Configurar jogo pela internet', 'Configura il gioco via Internet'),
+    "Play over the internet": ('Jugar por Internet', 'インターネットで遊ぶ', 'Jogar pela internet', 'Giocare via Internet'),
+    "The router still didn't open the port.": ('El router sigue sin abrir el puerto.', 'ルーターはまだポートを開いていません。', 'O roteador ainda não abriu a porta.', 'Il router non ha ancora aperto la porta.'),
+    "Your router didn't open the port for RiftPlay by itself.": ('Tu router no abrió solo el puerto para RiftPlay.', 'ルーターがRiftPlay用のポートを自動で開きませんでした。', 'Seu roteador não abriu sozinho a porta do RiftPlay.', 'Il router non ha aperto da solo la porta per RiftPlay.'),
+    "In your router's settings, forward this port to this Wii:": ('En los ajustes del router, redirige este puerto a esta Wii:', 'ルーターの設定で、このポートをこのWiiに転送してください:', 'Nas configurações do roteador, redirecione esta porta para este Wii:', 'Nelle impostazioni del router, inoltra questa porta a questa Wii:'),
+    "UDP port": ('Puerto UDP', 'UDPポート', 'Porta UDP', 'Porta UDP'),
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": ('Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UPnP, que deja que los juegos abran el puerto solos.', 'たいてい「ポート転送」「ファイアウォール」「詳細設定」にあります。または、ゲームが自分でポートを開けるUPnPをオンにしてください。', 'Costuma ficar em Redirecionamento de portas, Firewall ou Avançado. Ou ative o UPnP, que deixa os jogos abrirem a porta sozinhos.', "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, che lascia ai giochi aprire la porta da soli."),
+    "I've forwarded it": ('Ya lo he redirigido', '転送しました', 'Já redirecionei', "L'ho inoltrata"),
+})
+KO.update({
+    "Checking the router...": '공유기를 확인하는 중...',
+    "If the port is forwarded": '포트를 포워딩한 경우',
+    "Set up internet play": '인터넷 플레이 설정',
+    "Play over the internet": '인터넷으로 플레이',
+    "The router still didn't open the port.": '공유기가 아직 포트를 열지 않았습니다.',
+    "Your router didn't open the port for RiftPlay by itself.": '공유기가 RiftPlay 포트를 자동으로 열지 않았습니다.',
+    "In your router's settings, forward this port to this Wii:": '공유기 설정에서 이 포트를 이 Wii로 포워딩하세요:',
+    "UDP port": 'UDP 포트',
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": '보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다. 또는 게임이 직접 포트를 열 수 있는 UPnP를 켜세요.',
+    "I've forwarded it": '포워딩했습니다',
+})
+FR.update({
+    "Checking the router...": 'Vérification du routeur...',
+    "If the port is forwarded": 'Si le port est redirigé',
+    "Set up internet play": 'Configurer le jeu par Internet',
+    "Play over the internet": 'Jouer par Internet',
+    "The router still didn't open the port.": "Le routeur n'a toujours pas ouvert le port.",
+    "Your router didn't open the port for RiftPlay by itself.": "Votre routeur n'a pas ouvert seul le port de RiftPlay.",
+    "In your router's settings, forward this port to this Wii:": 'Dans les réglages du routeur, redirigez ce port vers cette Wii :',
+    "UDP port": 'Port UDP',
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez l'UPnP, qui laisse les jeux ouvrir le port eux-mêmes.",
+    "I've forwarded it": "C'est fait",
+})
 
 
 if __name__ == "__main__":

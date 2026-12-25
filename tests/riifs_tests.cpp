@@ -273,8 +273,9 @@ public:
     }
     bool list(const std::string& dir, std::vector<riftwii::riifs::LocalEntry>& out, bool& exists) override {
         const std::string d = fold(dir);
-        exists = dirs.count(d) != 0;
         out.clear();
+        if (!list_fails.empty() && d == fold(list_fails)) return false;
+        exists = dirs.count(d) != 0;
         if (!exists) return true;
         const std::string prefix = d + "/";
         std::set<std::string> seen;
@@ -299,6 +300,7 @@ public:
         return true;
     }
     bool begin_file(const std::string& path) override {
+        if (!begin_fails.empty() && fold(path) == fold(begin_fails)) return false;
         open_ = fold(path);
         files[open_].clear();
         ++writes;
@@ -313,6 +315,7 @@ public:
         return true;
     }
     bool remove(const std::string& path) override {
+        if (!remove_fails.empty() && fold(path) == fold(remove_fails)) return false;
         const std::string p = fold(path);
         const std::string prefix = p + "/";
         files.erase(p);
@@ -329,6 +332,9 @@ public:
         return std::string(v.begin(), v.end());
     }
     bool has(const std::string& path) { return files.count(fold(path)) != 0; }
+    std::string list_fails;   // a folder whose listing fails
+    std::string begin_fails;  // a file that can't be created
+    std::string remove_fails; // a path that can't be removed
 
 private:
     std::string open_;
@@ -551,6 +557,65 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/Old.xml"));  // gone from the server
     EXPECT_TRUE(card.dirs.count(FakeCard::fold(root + "/riivolution/Pack")) != 0);  // not a listed kind: kept
 
+    // A filtered folder the server does not have loses only what it was
+    // named for (CodeRabbit on GitHub, 16 Dec): a pack's gestures folder
+    // missing on the PC leaves another pack's save inside it alone.
+    card.make_dirs(root + "/riivolution/pad/gestures/save");
+    card.begin_file(root + "/riivolution/pad/gestures/old.txt");
+    card.end_file(true);
+    card.begin_file(root + "/riivolution/pad/gestures/save/data.bin");
+    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
+    card.end_file(true);
+    card.begin_file(root + "/riivolution/pad/gestures/notes.bin");
+    card.end_file(true);
+    std::vector<riftwii::riifs::SyncItem> gestures(1);
+    gestures[0].path = "/riivolution/pad/gestures";
+    gestures[0].folder = true;
+    gestures[0].recursive = false;
+    gestures[0].suffix = ".txt";
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    EXPECT_EQ(stats.missing, 1u);
+    EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/old.txt"));
+    EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+    // A file the PC doesn't have leaves a folder by that name on the card
+    // alone (CodeRabbit on GitHub, 17 Dec).
+    card.make_dirs(root + "/riivolution/pad/layout.txt/save");
+    card.begin_file(root + "/riivolution/pad/layout.txt/save/data.bin");
+    card.end_file(true);
+    std::vector<riftwii::riifs::SyncItem> layout(1);
+    layout[0].path = "/riivolution/pad/layout.txt";
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, layout, options, stats, error));
+    EXPECT_EQ(stats.missing, 1u);
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/layout.txt/save/data.bin"));
+    // The card failing to list the folder fails the copy (CodeRabbit CLI),
+    // and so does it failing to list a whole folder the PC no longer has.
+    card.list_fails = root + "/riivolution/pad/gestures";
+    EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
+    std::vector<riftwii::riifs::SyncItem> whole_gone(1);
+    whole_gone[0].path = "/riivolution/pad/gestures";
+    whole_gone[0].folder = true;
+    EXPECT_FALSE(riftwii::riifs::sync(client, card, root, whole_gone, options, stats, error));
+    card.list_fails.clear();
+    // With subfolders too, a stale subfolder under the filter loses only its
+    // matching files, and a kept save's folder nothing (CodeRabbit CLI).
+    card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");
+    card.end_file(true);
+    card.make_dirs(root + "/riivolution/pad/gestures/kept");
+    card.begin_file(root + "/riivolution/pad/gestures/kept/slot.txt");
+    card.end_file(true);
+    gestures[0].recursive = true;
+    riftwii::riifs::SyncOptions keep_slot = options;
+    keep_slot.keep.push_back("/riivolution/pad/gestures/kept");
+    stats = {};
+    EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, keep_slot, stats, error));
+    EXPECT_FALSE(card.has(root + "/riivolution/pad/gestures/save/old.txt"));
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/kept/slot.txt"));
+    EXPECT_EQ(card.text(root + "/riivolution/pad/gestures/save/data.bin"), "card save!");
+    EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
+
     // A folder the server does not have is removed from the cache.
     server.files.erase("/riivolution/Pack/Stage/A.arc");
     stats = {};
@@ -571,6 +636,169 @@ static void TestSync() {
 
 // A server on the network must not reach outside the cache folder, nor
 // crash the Wii with folders that never end.
+// A set folder's name with its file name's letters folded, so two spellings
+// of one path compare equal (the code part is already case-blind).
+static std::string folded_set(std::string s) {
+    for (char& c : s) c = (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
+    return s;
+}
+
+// A network pack's controls: the layout and the gestures it names, into a
+// folder of their own, replaced as a set.
+static void TestControls() {
+    using riftwii::riifs::ControlsRequest;
+    using riftwii::riifs::ControlsResult;
+    FakeServer server;
+    server.files["/pad/layout.txt"] = bytes("swing forehand\nlob lob\nagain FOREHAND\n");
+    server.files["/pad/gestures/forehand.txt"] = bytes("FORE");
+    server.files["/pad/gestures/lob.txt"] = bytes("LOB");
+    server.files["/pad/gestures/unused.txt"] = bytes("UNUSED");
+    server.files["/pad/gestures/huge.txt"] = bytes(std::string(40, 'x'));
+    Client client(server);
+    std::string error;
+    EXPECT_TRUE(client.handshake(error));
+    FakeCard card;
+    const std::string root = "sd:/riftwii/riifs-controls/pc_1137";
+    const auto set_of = [&](const std::string& layout) {
+        std::string folder;
+        EXPECT_TRUE(riftwii::riifs::controls_set_folder(layout, folder));
+        return root + folder;
+    };
+    ControlsRequest request;
+    request.layout = "/pad/layout.txt";
+    request.gestures = "/pad/gestures";
+    request.layout_cap = 64;
+    request.gesture_cap = 32;
+    request.max_gestures = 3;
+    // Each line's second word, as the layout's parser would give its names.
+    request.names = [](const std::string& text) {
+        std::vector<std::string> names;
+        std::size_t at = 0;
+        while (at < text.size()) {
+            const std::size_t end = text.find('\n', at);
+            const std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+            const std::size_t space = line.find(' ');
+            if (space != std::string::npos) names.push_back(line.substr(space + 1));
+            if (end == std::string::npos) break;
+            at = end + 1;
+        }
+        return names;
+    };
+    // A gesture the layout no longer names goes when the set is replaced.
+    card.make_dirs(set_of("/pad/layout.txt") + "/gestures");
+    card.begin_file(set_of("/pad/layout.txt") + "/gestures/old.txt");
+    card.end_file(true);
+    ControlsResult result;
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_FALSE(result.layout_missing);
+    EXPECT_EQ(result.gestures, 2u);
+    EXPECT_EQ(card.text(set_of("/pad/layout.txt") + "/layout.txt"), "swing forehand\nlob lob\nagain FOREHAND\n");
+    EXPECT_EQ(card.text(set_of("/pad/layout.txt") + "/gestures/forehand.txt"), "FORE");
+    EXPECT_EQ(card.text(set_of("/pad/layout.txt") + "/gestures/lob.txt"), "LOB");
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/unused.txt"));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/old.txt"));
+    // A gesture the PC no longer has, or past its cap, is gone from the card
+    // too (the shared one is used), and named in `skipped`.
+    server.files.erase("/pad/gestures/lob.txt");
+    server.files["/pad/layout.txt"] = bytes("swing forehand\nlob lob\nbig huge\nbad a:b\n");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_EQ(result.gestures, 1u);
+    EXPECT_EQ(result.skipped.size(), 3u);
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/lob.txt"));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/huge.txt"));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    // Names past max_gestures aren't asked for (CodeRabbit CLI).
+    server.files["/pad/gestures/lob.txt"] = bytes("LOB");
+    server.files["/pad/layout.txt"] = bytes("a forehand\nb lob\nc unused\nd huge\n");
+    request.gesture_cap = 64;
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_EQ(result.gestures, 3u);
+    EXPECT_EQ(result.skipped.size(), 1u);
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/huge.txt"));
+    request.gesture_cap = 32;
+    server.files.erase("/pad/gestures/lob.txt");
+    server.files["/pad/layout.txt"] = bytes("swing forehand\nlob lob\nbig huge\nbad a:b\n");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    // A layout past its cap fails and leaves the card's set as it was.
+    server.files["/pad/layout.txt"] = bytes(std::string(65, 'x'));
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    EXPECT_EQ(card.text(set_of("/pad/layout.txt") + "/layout.txt"), "swing forehand\nlob lob\nbig huge\nbad a:b\n");
+    // No room changes nothing either.
+    server.files["/pad/layout.txt"] = bytes("swing forehand\n");
+    card.room = 3;
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    card.room = UINT64_MAX;
+    // A write that fails leaves neither layout nor gestures: never a new
+    // layout with old gestures.
+    card.begin_fails = set_of("/pad/layout.txt") + "/gestures/forehand.txt";
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/layout.txt"));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    card.begin_fails.clear();
+    // A layout the PC withdrew is removed with its gestures.
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    server.files.erase("/pad/layout.txt");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_TRUE(result.layout_missing);
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/layout.txt"));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    // Two layouts beside one gestures folder on the PC keep sets of their
+    // own: copying the second leaves the first's gestures (CodeRabbit on
+    // GitHub, 17 Dec).
+    server.files["/pad/layout.txt"] = bytes("swing forehand\n");
+    server.files["/pad/gestures/lob.txt"] = bytes("LOB");
+    server.files["/pad/other.txt"] = bytes("lob lob\n");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    ControlsRequest other = request;
+    other.layout = "/pad/other.txt";
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+    EXPECT_TRUE(card.has(set_of("/pad/other.txt") + "/gestures/lob.txt"));
+    EXPECT_FALSE(card.has(set_of("/pad/layout.txt") + "/gestures/lob.txt"));
+    // The layout is written last: one that can't be written leaves no set.
+    card.begin_fails = set_of("/pad/other.txt") + "/layout.txt";
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    EXPECT_FALSE(card.has(set_of("/pad/other.txt") + "/gestures/lob.txt"));
+    card.begin_fails.clear();
+    // An old layout the card can't remove fails the copy and leaves its set
+    // whole, still in use (CodeRabbit on GitHub, 17 Dec).
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    server.files["/pad/other.txt"] = bytes("swing forehand\n");
+    card.remove_fails = set_of("/pad/other.txt") + "/layout.txt";
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, other, result, error));
+    EXPECT_EQ(card.text(set_of("/pad/other.txt") + "/layout.txt"), "lob lob\n");
+    EXPECT_TRUE(card.has(set_of("/pad/other.txt") + "/gestures/lob.txt"));
+    card.remove_fails.clear();
+    // Set folders sit side by side, one level down, named for the layout's
+    // file and a code from its whole path, case ignored: a layout under a
+    // path that was another layout's isn't inside that one's set (CodeRabbit
+    // on GitHub, 17 Dec).
+    std::string a_set, b_set, c_set;
+    EXPECT_TRUE(riftwii::riifs::controls_set_folder("/a/x.txt", a_set));
+    EXPECT_TRUE(riftwii::riifs::controls_set_folder("/a/x.txt/y.txt", b_set));
+    EXPECT_TRUE(riftwii::riifs::controls_set_folder("/A/X.TXT", c_set));
+    EXPECT_EQ(a_set.substr(0, 7), std::string("/x.txt-"));
+    EXPECT_EQ(a_set.find('/', 1), std::string::npos);
+    EXPECT_EQ(b_set.find('/', 1), std::string::npos);
+    EXPECT_TRUE(a_set != b_set);
+    EXPECT_EQ(folded_set(a_set), folded_set(c_set));
+    EXPECT_FALSE(riftwii::riifs::controls_set_folder("/../x.txt", a_set));
+    // A path out of the PC's shared folder is refused.
+    request.layout = "/../x.txt";
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    // A PC that drops the connection changes nothing.
+    request.layout = "/pad/layout.txt";
+    server.files["/pad/layout.txt"] = bytes("swing forehand\n");
+    EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    server.broken = true;
+    EXPECT_FALSE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/layout.txt"));
+    EXPECT_TRUE(card.has(set_of("/pad/layout.txt") + "/gestures/forehand.txt"));
+}
+
 static void TestListingStatFailure() {
     FakeServer server;
     server.files["/Pack/A.arc"] = bytes("server file");
@@ -733,6 +961,7 @@ int main() {
     TestSync();
     TestHostileServer();
     TestListingStatFailure();
+    TestControls();
     if (g_failures) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

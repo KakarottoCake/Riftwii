@@ -8,6 +8,7 @@
 #include "progress.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgpconfig.hpp"
+#include "riftwii/meet.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <fat.h>
@@ -41,6 +42,11 @@
 #include "netpacks.hpp"
 #include "netshares.hpp"
 #include "netsock.hpp"
+#include "netplayarm.hpp"
+#include "netwire.hpp"
+#include "plugins.hpp"
+#include <unistd.h>
+#include "reportsend.hpp"
 #include "sdfile.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
@@ -51,6 +57,77 @@ namespace riftwii::wii {
 namespace {
 
 std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
+
+bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::string& error) {
+    std::string role, address, port, extra;
+    words.next(role);
+    error = "Use room host [code] [port] or room join IP:port|code [port].";
+    rwp_netplay_request request{};
+    if (role == "join" || role == "watch") {
+        request.joining = 1;
+        meet::Code code;
+        if (!words.next(address)) return false;
+        if (meet::parse_room_code(address, code)) {
+            std::snprintf(request.code, sizeof(request.code), "%s", meet::format_room_code(code).c_str());
+        } else {
+            if (address.find_first_not_of("0123456789.:") != std::string::npos) return false;
+            unsigned octets[4], remote;
+            char trailing;
+            if (std::sscanf(address.c_str(), "%3u.%3u.%3u.%3u:%5u%c", &octets[0], &octets[1],
+                            &octets[2], &octets[3], &remote, &trailing) != 5) return false;
+            for (unsigned octet : octets) {
+                if (octet > 255) return false;
+                request.host_ip = (request.host_ip << 8) | octet;
+            }
+            if (!request.host_ip || !remote || remote > 65535) return false;
+            request.host_port = remote;
+        }
+    } else if (role != "host") return false;
+    request.local_port = role == "host" ? 53790 : 53791;
+    bool more = words.next(port);
+    if (more && role == "host" && port == "code") {
+        std::strcpy(request.code, "code");
+        more = words.next(port);
+    }
+    if (more) {
+        if (port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos || words.next(extra)) return false;
+        const int number = std::atoi(port.c_str());
+        if (number < 1 || number > 65535) return false;
+        request.local_port = number;
+    }
+    error.clear();
+    request.size = sizeof(request);
+    request.crypto = RoomCrypto();
+    request.cube = cube;
+    request.revision = state.game_revision;
+    request.pause_frame = [] { usleep(10000); };
+    // The same mod fingerprint the Netplay page sends, so a console that
+    // opened its room from the menu accepts this one (CodeRabbit on #799).
+    NetPackList packs;
+    std::string unreadable;
+    if (!NetplayPackList(state, packs, unreadable)) {
+        error = "The pack XML " + unreadable + " can't be read.";
+        return false;
+    }
+    request.mods = net_pack_list_print(packs);
+    std::strcpy(request.nickname, role.c_str());
+    std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
+    std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+    // Test cards keep `online = off` so a script in the menu can't send
+    // anything. This command asks for the network by name, for itself.
+    const bool online = Settings().online;
+    Settings().online = true;
+    const int result = plugin::Launch("netplay", &request, sizeof(request), error);
+    Settings().online = online;
+    plugin::ShutdownAll("the autorun room closed");
+    if (result != RWP_LAUNCH_DONE || !request.start) {
+        if (error.empty()) error = "The room did not start the game.";
+        return false;
+    }
+    ArmNetplay();
+    logf("The room handed over its keys. Launching %s.\n", request.game);
+    return true;
+}
 
 std::string basename_of(const std::string& disc_path) {
     const auto slash = disc_path.find_last_of('/');
@@ -271,6 +348,7 @@ bool AutorunPresent() {
 void RunAutorun() {
     LogOpen(kAutorunLogPath);
     logf("RiftWii autorun: %s\n", kAutorunPath);
+    ImportNetplayWaits();
     {
         int probe_local = 0;
         logf("loader: stack near %p, arena1 %p-%p, arena2 %p-%p\n", static_cast<void*>(&probe_local),
@@ -324,6 +402,7 @@ void RunAutorun() {
         words.next(cmd);
         // A share's address can hold its password: never in the log.
         if (cmd == "netshare") logf("> netshare (address not shown)\n");
+        else if (cmd == "room") logf("> room (address not shown)\n");
         else logf("> %s\n", line.c_str());
         bool ok = true;
         if (cmd == "test_channel_layout") {
@@ -437,6 +516,11 @@ void RunAutorun() {
             logf("  %s\n", line.empty() ? "no RiiFS server configured" : line.c_str());
         } else if (cmd == "resync") {
             ForceNextSync();
+        } else if (cmd == "pastetest") {
+            // The problem-report paste sites, with made-up text. The command
+            // checks each site, so one that fails fails it.
+            ok = TestPasteSites();
+            if (!ok) error = "a paste site did not take the test text";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
@@ -595,7 +679,11 @@ void RunAutorun() {
             // channel app, which is the default.
             ForceCtgprNativeLaunch(true);
             logf("  the CTGP-R pack uses the native launch at the next launch\n");
-        } else if (cmd == "launch") {
+        } else if (cmd == "launch" || cmd == "room") {
+            // The menu's sound leaves the chip at 48 kHz, and this path never
+            // starts that sound. Games hung on it in netplay, from the menu
+            // only (set_sound_rate_for_netplay).
+            AUDIO_SetDSPSampleRate(AI_SAMPLERATE_48KHZ);
             // The GUI's path without the GUI: identify, scan, restore the
             // saved choices, compile and boot.
             FrontendState state;
@@ -641,6 +729,8 @@ void RunAutorun() {
                 logf("  out of memory reading the packs' folders\n");
                 ok = false;
                 error = "out of memory reading the packs' folders";
+            } else if (cmd == "room" && !StartRoom(words, state, source.game.gamecube, error)) {
+                ok = false;
             } else if (!needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))) {
                 logf("  nothing enabled and NAND saves selected: booting as is\n");
                 ok = mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
@@ -674,6 +764,9 @@ void RunAutorun() {
             options.savegame_dir = mods.savegame_dir;
             options.savegame_clone = mods.savegame_clone;
             options.dlc_dir = mods.dlc_dir;
+            options.netplay_packs = mods.netplay_packs;
+            options.netplay_files = mods.files_print;
+            options.netplay_media = mods.netplay_media;
             // As launch above: a network game takes no pack's files or patches
             // yet, whichever command compiled them.
             // banner_names is a fixed array of one name per language: a pack

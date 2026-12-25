@@ -1,11 +1,13 @@
 RiftWii {{VERSION}}
 ================
 
-RiftWii is a USB loader and a Riivolution replacement. It starts your
-games from a USB drive, the SD card or the disc, loads Riivolution-format
-mod packs into them, and can keep modded saves on the SD card, apart from
-your Wii saves. It was written from scratch and contains no Riivolution
-code. Thank you for trying it.
+RiftWii is an all-in-one gaming platform for your Wii. It plays Wii and
+GameCube games from a USB drive or the SD card, Wii games from the disc,
+and WiiWare and Virtual Console channels. RiftPlay lets you play them
+online with friends. It also has Riivolution-format mods, cheats, themes
+and the Rift Store for homebrew, and can keep modded saves on the SD
+card, apart from your Wii saves. It was written from scratch and
+contains no Riivolution code. Thank you for trying it.
 
 START HERE
 ----------
@@ -36,10 +38,9 @@ You need: a Wii or a Wii U in Wii mode with the Homebrew Channel and
 an SD card. Wii game images and GameCube games or packs on USB need a
 d2x cIOS, v11 or newer (v11 beta3 or newer recommended), normally in
 slot 249, 250 or 251. GameCube games and packs on SD need no cIOS.
-The SD card must be FAT32; a
-USB drive may be FAT32, NTFS or WBFS. Both need 512-byte sectors. RiftWii
-reads game images and packs without changing them. A virtual SD image
-on USB is writable: the game's replays, settings and other writes go
+The SD card must be FAT32. A USB drive may be FAT32, NTFS or WBFS.
+Both need 512-byte sectors. RiftWii reads game images and packs
+without changing them. A virtual SD image on USB is writable: the game's replays, settings and other writes go
 into that image.
 
 WHERE GAMES GO
@@ -64,28 +65,40 @@ WHERE GAMES GO
   sparse.
 - Plug in only one USB drive: d2x can use only one.
 
+RIFTPLAY: ONLINE WITH FRIENDS
+-----------------------------
+Play Wii and GameCube games together, each on your own Wii. Everyone
+needs this RiftWii version and their own copy of the same game.
+1. Open the game's page and pick RiftPlay.
+2. One player picks Host a room and gives the others its code.
+3. The others pick Join a room, then Room code.
+4. The host presses Start game.
+The games that work, and help:
+https://github.com/KakarottoCake/Riftwii/blob/main/docs/RIFTPLAY.md
+
 GAMECUBE GAMES
 --------------
 Put each game in its own folder in sd:/games or usb:/games, for example
 games/Luigi's Mansion/game.iso. ISO, GCM and RVZ work. For two-disc
-games keep both images in the same folder; RiftWii changes discs when
-the game asks. Saves use SD memory card images in riftwii/gc/cards.
+games keep both images in the same folder, and RiftWii changes discs
+when the game asks. Saves use SD memory card images in riftwii/gc/cards.
 The game's Saves page can copy saves from Dolphin or a real card in
 the Wii. Settings > Games > Bring your Nintendont saves imports those
 cards too. The real-card choice uses slot A on an
-original Wii; Wii U has no memory card slots.
-To leave, hold for two seconds: HOME with a Nunchuk, Classic Controller
-or Wii U Pro Controller; HOME and - on a Wii Remote alone; or L, R, Z
-and Start on a GameCube controller.
+original Wii. A Wii U has no memory card slots.
+To leave, hold one of these for two seconds:
+- HOME with a Nunchuk, Classic Controller or Wii U Pro Controller
+- HOME and - on a Wii Remote alone
+- L, R, Z and Start on a GameCube controller
 
 RVZ GAMES (EXPERIMENTAL)
 ------------------------
 If an RVZ game does not start or play, use a WBFS or ISO copy.
 .rvz files play straight from games, without turning them back into an
 ISO, and mods work on them too. RiftWii checks each one when you pick
-it: Zstandard or no compression with chunks of 32 to 128 KiB plays
-(most RVZs are made this way); 256 or 512 KiB chunks play after a
-warning (choose Play again); anything heavier is refused with the
+it. Zstandard or no compression with chunks of 32 to 128 KiB plays
+(most RVZs are made this way). 256 or 512 KiB chunks play after a
+warning (choose Play again). Anything heavier is refused with the
 reason. The SD card must be in the Wii even for an RVZ on the USB
 drive. For Wii RVZs, RiftWii keeps a small launch file in
 sd:/riftwii/rvz/.
@@ -114,7 +127,7 @@ WHERE MODS GO
 -------------
 - Mod packs go in sd:/riivolution, exactly as for Riivolution.
 - Packs can also go in usb:/riivolution on a FAT32 or NTFS USB drive
-  (experimental); they show with "@ USB". If one fails, copy it to the
+  (experimental). They show with "@ USB". If one fails, copy it to the
   SD card.
 - Code builds (Project+, REX) go on the SD card only: the build's folder
   at the top of the SD card, and the game on a USB drive or the disc,
@@ -134,12 +147,12 @@ USING IT
 2. The round button at the bottom left (or 1) steps through games with
    mods, all games, Homebrew, Recently played and Favourites. Recently
    played appears after playing a game, Favourites after starring one.
-   B jumps to the next
-   letter, A to Z; Minus and Plus turn the pages. The view you pick is remembered, and Home opens
-   on the last game you played.
+   B jumps to the next letter, A to Z. Minus and Plus turn the pages.
+   The view you pick is remembered, and Home opens on the last game
+   you played.
 3. Pick a game. Its page shows how often you played it.
    - Mods opens the packs made for this game. Each pack has an On/Off
-     switch; once it is on, its settings show under it. The arrow
+     switch. Once it is on, its settings show under it. The arrow
      buttons either side of a setting step it (- steps back too).
    - Saves keeps the Wii saving as usual, or keeps this game's saves on
      the SD card (copied once from the Wii's save, or started fresh).
@@ -152,13 +165,13 @@ USING IT
      instead (Cheat file), and Edit code under a cheat changes its
      numbers on the Wii.
    - Picture width, Deflicker and Black borders change how the game
-     draws its picture. 720 fills the TV from side to side; Deflicker
-     Off gives the sharpest picture. Black borders: Remove takes away
-     the bars at the sides; Remove all also the top and bottom
+     draws its picture. 720 fills the TV from side to side, and Deflicker
+     Off gives the sharpest picture. For Black borders, Remove takes away
+     the bars at the sides, and Remove all also the top and bottom
      (experimental: some games break with it).
    - Video mode picks the TV signal (NTSC, PAL 60, PAL 50, 480p).
    - Game language tells the game the console is set to another
-     language; pick one the game has.
+     language. Pick one the game has.
    - cIOS (SD and USB games) picks the d2x slot, 248 to 252.
    - Online server lets the game play online again (below).
    Default follows Settings, where the same rows apply to every game.
@@ -172,14 +185,14 @@ USING IT
    the Wii), the defaults for every game, Home tiles (covers, 3D covers,
    carousel, shelf, channels or names), whether game
    names, covers and cheats are downloaded, the GameCube adapter, Menu
-   IOS (IOS 58 or a d2x slot; pick the one with fakemote so a USB DS3
+   IOS (IOS 58 or a d2x slot, and pick the one with fakemote so a USB DS3
    or DS4 works as a Wii Remote), Menu sounds and Menu music, the Wii
    Menu button (Back to RiftWii or Wii Menu), network packs, Check for
    a new version, Look for games again and Leave RiftWii.
    Korean needs apps/riftwii/korean.ttf beside boot.dol, or the Wii
    Menu font on a Korean Wii.
 
-Homebrew lists apps in sd:/apps; pick one and confirm Start. To save a
+Homebrew lists apps in sd:/apps. Pick one and confirm Start. To save a
 mod setup as its own tile, use Mods > Make a Home tile with these mods
 on a game from SD or USB. Each tile keeps its own choices.
 Hold B (L on GameCube) and press A on a game to move it in a tile view:
@@ -200,8 +213,8 @@ Nintendo's Wi-Fi Connection closed in 2014. "Online server" points a
 game at a replacement: Wiimmfi (Mario Kart Wii gets Wiimmfi's own
 patch), WiiLink WFC (online communications credit to WiiLink WFC),
 AltWFC, RiftWii's own server (wfc.riftwii.com), or your own server
-(wfc_domain = <domain> in sd:/riftwii/settings.txt). Nothing changes while mod packs are on:
-Mario Kart Wii distributions bring their own online setup.
+(wfc_domain = <domain> in sd:/riftwii/settings.txt).
+Nothing changes while mod packs are on, because Mario Kart Wii distributions bring their own online setup.
 
 COVERS
 ------
@@ -225,7 +238,7 @@ with its switch on Wii U):
 "GameCube adapter" in Settings is Automatic at first: the adapter is
 used when it is plugged in as the game starts, and the game is left
 alone when it is not. On always sets it up, so it can be plugged in
-during the game; Off never does.
+during the game. Off never does.
 In games that support the GameCube controller (Mario Kart Wii, Super
 Smash Bros. Brawl and others) the adapter's controllers fill the ports
 that have no controller plugged in, rumble included. It needs the menu
@@ -236,8 +249,8 @@ read the controller hardware directly.
 On a Wii U it needs IOS 58 or d2x based on IOS 58 for every USB port.
 RiftWii prefers that d2x when it sees the adapter. Automatic leaves it
 off if d2x reads USB on another base, or reads SD on base 56 or older.
-On tries anyway, but can freeze a Wii U during launch: keep Automatic
-unless testing. Hold the power button if it freezes. Check each cIOS
+On tries anyway, but can freeze a Wii U during launch, so keep Automatic
+unless you are testing. Hold the power button if it freezes. Check each cIOS
 on the adapter's test page checks the installed slots and writes the
 results to sd:/riftwii/usbcheck.txt.
 
@@ -248,8 +261,8 @@ Riivolution. Put an XML in sd:/riivolution with
 <network protocol="riifs" address="192.168.1.20" port="1137"/>, or turn
 on "Find network packs" in Settings. Those packs show with "@ address"
 after their name. Before the game starts, RiftWii copies what it needs
-to sd:/riftwii/riifs/ (files missing or different in size; "Copy network packs again"
-copies everything), then plays from the SD card.
+to sd:/riftwii/riifs/ (files missing or different in size, while
+"Copy network packs again" copies everything), then plays from the SD card.
 
 GAME NAMES
 ----------
@@ -264,8 +277,8 @@ Wii Remote (pointer or D-pad), Classic Controller or GameCube pad.
 A Wii U Pro Controller works as a Classic Controller. The Wii U
 GamePad works in the menu.
 Button names match on all of them. The GameCube control stick and the
-Classic Controller's left stick move a pointer like a Wii Remote's;
-the D-pad moves the highlight. With no pointer on screen, only the
+Classic Controller's left stick move a pointer like a Wii Remote's,
+and the D-pad moves the highlight. With no pointer on screen, only the
 highlighted tile or row answers to A. HOME opens the HOME Menu: leave to
 the Homebrew Channel, the Wii Menu or Priiloader, or turn the Wii off.
 Close (or B, or HOME again) goes back.
@@ -279,8 +292,8 @@ RiftWii: it starts apps/riftwii/boot.dol from the SD card (or the USB
 drive), so RiftWii's own updates keep working and the channel
 usually needs no reinstall when RiftWii updates. If an older channel
 needs updating, RiftWii asks you to run the installer again.
-- Open it from RiftWii (Settings > RiftWii channel on the Wii Menu; the
-  first time, RiftWii also asks) or from the Homebrew Channel.
+- Open it from RiftWii (Settings > RiftWii channel on the Wii Menu) or
+  from the Homebrew Channel. RiftWii also asks the first time.
 - It needs a d2x cIOS in slot 249, 250 or 251. A to install or update,
   - (Y on a GameCube controller) to remove, HOME to go back.
 - It works on a Wii and on a Wii U (vWii): the installer puts the
@@ -290,7 +303,7 @@ needs updating, RiftWii asks you to run the installer again.
   sd:/riftwii/channel.log.
 - An in-app update brings the installer and built-in themes up to date
   when the new RiftWii first starts online. Themes you added and your
-  music.ogg are kept; edits to built-in themes can be replaced.
+  music.ogg are kept, but edits to built-in themes can be replaced.
 - With the channel installed, the Wii Menu button in a game's HOME Menu
   starts RiftWii again (Settings > Wii Menu button switches it back).
 - With Priiloader installed, Settings > Help > Start at power-on makes
@@ -304,7 +317,7 @@ UPDATES
 -------
 There is one kind of RiftWii release, and every RiftWii updates to
 the newest one (Settings > Check for a new version). Burned discs
-are at your own risk: they wear the Wii's drive more than
+are at your own risk, because they wear the Wii's drive more than
 Nintendo's discs.
 Experimental features (packs on the USB drive, RVZ games, the
 GameCube adapter in games, in-game screenshots, code builds, the
@@ -320,7 +333,7 @@ TROUBLESHOOTING
   drive works without one.
 - The USB drive isn't found: try a drive with its own power supply. If
   Menu IOS is set to a cIOS, it must be based on IOS 58 for USB drives
-  in the menu; otherwise set Menu IOS back to IOS 58.
+  in the menu. Otherwise set Menu IOS back to IOS 58.
 - A pack says "Broken": its XML has an error, shown under the pack.
   Fix the file on a computer.
 - A mod doesn't start: RiftWii never starts a game half patched. The
@@ -339,11 +352,12 @@ REPORTING PROBLEMS
 Start RiftWii again after a failed launch or crash and choose Send
 when it offers a report. For a freeze or another problem, open
 Settings > Help > Send a problem report. It uploads the logs and
-settings to dpaste.com (or paste.rs if needed) and shows a link and QR
+settings to dpaste.com (or mclo.gs or paste.c-net.org if needed) and
+shows a link and QR
 code. Send the link with what you did and what the screen showed:
 https://discord.gg/gGsTdjjQaK
 Anyone with the link can read the report. Nothing is sent unless you
-choose Send. A copy is saved as sd:/riftwii/report.txt; send that file
+choose Send. A copy is saved as sd:/riftwii/report.txt. Send that file
 if the upload fails.
 
 KNOWN LIMITS

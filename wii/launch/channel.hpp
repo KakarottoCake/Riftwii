@@ -14,18 +14,29 @@ namespace riftwii::wii {
 
 // Whether the channel is on this Wii, and its version (0 when it is not).
 bool ChannelInstalled(unsigned& version);
-// The channel version the installer in this release puts on
-// (tools/make_channel.py's TITLE_VERSION): an installed one older than
-// that is offered for reinstalling.
+// The channel version players are offered: an installed one older than that
+// is offered it until the player says Not now, on a Wii and on a Wii U.
+// Normally tools/make_channel.py's TITLE_VERSION, never higher. Raising it,
+// and when to require it instead: docs/CHANNEL.md, "Raising the version".
 // Version 15 keeps the banner/icon's shapes on 16:9 and centres their art,
 // and its start animation no longer tears.
 // Version 16 reads RiftWii while its start animation plays: about 0.9 s
 // sooner on a vWii.
-constexpr unsigned kChannelVersion = 16;
-// The oldest channel RiftWii runs with: 11 on a Wii (its L2 clear), and
-// on a Wii U the newest, kChannelVersion, so each new one is asked for
-// once (11 and 12 never started on a vWii).
+// Version 17 changes the line under the banner's logo.
+constexpr unsigned kChannelVersion = 17;
+// The oldest channel RiftWii runs with on this console
+// (channel_version_needed); an older one has to be updated first.
 unsigned ChannelVersionNeeded();
+// The installed channel (its version in `version`) works, and this release
+// has a newer one.
+bool ChannelUpdateAvailable(unsigned& version);
+// The newest version the player said Not now to, kept in
+// sd:/riftwii/channel_update_declined.txt (0: none).
+unsigned ChannelUpdateDeclined();
+void NoteChannelUpdateDeclined();
+// The player takes the update after all: were it to fail, the next start
+// offers it again.
+void ForgetChannelUpdateDeclined();
 // Retire stale attempts and distinguish an interrupted installer from a normal return.
 riftwii::ChannelUpdateState ChannelInstallerUpdateState();
 // Postpone only this start. The failed attempt's marker stays, so later

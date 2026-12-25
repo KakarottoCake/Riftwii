@@ -150,9 +150,19 @@ py -3.13 tools/app_list.py check <manifests>           # what a PR runs
 py -3.13 tools/app_list.py --check-tool build-host/app_list_check build <manifests> <site>
 ```
 
-`update` only moves pins forward for GitHub sources; the pull request it
-makes is the review. A file that changes behind an unchanged pin (a
-release whose file was replaced) fails `build`, so it is never published.
+`update` only moves pins forward for GitHub sources, never back. It skips
+releases whose tag names a place rather than a version ("latest",
+"nightly" and the like), because their files are rebuilt in place. When
+an author replaces the file inside the release an app is already pinned
+to, `update` pins the new file, since the old pin would fail every
+download. A problem with one app leaves that app on its pin and the rest
+still move.
+
+The Apps repository's daily job runs `update`, then the same check
+`publish` runs. New pins that pass go straight into the store, and one that
+fails is held on its `update/pins` branch for a maintainer, and the app
+gets an issue. A file that changes behind a pin before the next `update`
+fails `build`, so it is never published.
 
 ## The store on the Wii
 

@@ -59,6 +59,11 @@ bool apply_memory_patches(const std::vector<MemoryPatch>& patches, const std::ve
 // uncached views of the same RAM are one place).
 std::uint32_t memory_patch_target(const MemoryPatch& p);
 
+// How far past the end of a loaded region a search patch may write: a match
+// lies inside the region, but `value` may be longer than `original`. The most
+// of any search patch in `patches`; 0 when none writes more than it matched.
+std::uint32_t search_write_overrun(const std::vector<MemoryPatch>& patches);
+
 // What the plain patches will leave in memory, for a search that runs
 // before they are applied (RiftWii's PADRead search). In document order,
 // as apply_memory_patches goes: a later write wins over an earlier one,
@@ -112,8 +117,13 @@ constexpr std::uint64_t search_stride(std::uint64_t align) {
     return align == 0 ? 1 : align > 0x10000000 ? 0x10000000 : align;
 }
 
-// Largest `valuefile` a caller should read into `value`.
-constexpr std::size_t kMaxMemoryValueBytes = 1u << 20;
+// Largest `valuefile` a caller should read into `value`. A big mod's own
+// code comes this way as one file: Mario World Series (Mario Super Sluggers)
+// has 1,247,292 bytes of it, which the first limit of 1 MiB refused. The
+// file is held whole in the loader's memory until the game's is patched, so
+// it stays well under kMaxPlanMemoryBytes; one that doesn't fit in what is
+// free ends the launch with its own message.
+constexpr std::size_t kMaxMemoryValueBytes = std::size_t(4) << 20;
 
 // All the memory-patch bytes (values and originals) one launch may carry.
 // One XML holds at most 1 MiB of them, but each selection of a patch copies

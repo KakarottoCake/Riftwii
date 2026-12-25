@@ -328,6 +328,15 @@ void ProgressStage(const char* stage, int percent) {
     if (g_xfb && g_percent <= 60) GuiScriptLaunchShot(g_percent, g_xfb, g_stride * 2, g_screen_height);
 }
 
+void ProgressStage(const char* stage, const char* english, int percent) {
+    char drawn[sizeof(g_stage)];
+    // A failed conversion can stop part way: terminated here whatever
+    // happens, and empty when neither text can be drawn.
+    if (!ToConsoleFont(stage, drawn, sizeof(drawn)) && !ToConsoleFont(english, drawn, sizeof(drawn))) drawn[0] = '\0';
+    drawn[sizeof(drawn) - 1] = '\0';
+    ProgressStage(drawn, percent);
+}
+
 void ProgressNote(const char* note, const char* english) {
     if (!g_xfb || !ConsoleDeferred()) return;
     // The row above the label, inside the themed card under the box

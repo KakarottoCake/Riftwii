@@ -931,6 +931,7 @@ bool UsbDiscSource::file_offset(std::uint64_t disc_offset, std::uint64_t length,
 }
 
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes) {
+    if (sector_bytes == 0) return false;  // no size written: not an answer yet
     if (sectors == -1) {
         // Only the sizes whose sector 0 the caller can check: a hard drive's
         // 512 and a DVD drive's 2048. A 4K drive reaches -1 only past 16 TiB.
@@ -938,6 +939,17 @@ bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes
     }
     // Counts past 2^31 sectors are negative too; IOS errors stay near zero.
     return sectors > 0 || sectors < -0x100000;
+}
+
+std::string d2x_usb_start_problem(std::int32_t init, std::int32_t sectors, std::uint32_t sector_bytes,
+                                  bool other_port_starting) {
+    // A request that could not even be queued also leaves the size at zero.
+    // Keep its error rather than claiming d2x found an empty port.
+    const bool starting = init >= 0 && sectors > 0 && sector_bytes == 0;
+    // What d2x answers for a port without a drive (or one it hasn't listed yet).
+    constexpr std::int32_t kEmptyPort = -100;
+    if (starting || (other_port_starting && init == kEmptyPort)) return d2x_sector_size_problem(0, nullptr);
+    return "the USB drive did not start through d2x (" + std::to_string(init) + ", " + std::to_string(sectors) + ")";
 }
 
 std::string d2x_sector_size_problem(std::uint32_t sector_bytes, const char* needs) {

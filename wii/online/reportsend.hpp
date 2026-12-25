@@ -6,7 +6,8 @@
 
 // Problem reports (riftwii/problemreport.hpp) from the Wii: gathered from
 // the SD card and the console, saved to sd:/riftwii/report.txt and sent
-// to paste.rs, whose link (and a QR code of it) the menu shows. Nothing is
+// to a paste site (dpaste.com, mclo.gs or paste.c-net.org), whose link
+// (and a QR code of it) the menu shows. Nothing is
 // sent unless the player says so: after a crash the menu asks, and
 // Settings has "Send a problem report" for anything else.
 namespace riftwii::wii {
@@ -26,6 +27,7 @@ std::string DescribeControllers();
 // At startup, once the menu's IOS is up: a crash the game had last time
 // (wii/hooks/faulthook.hpp left it on the NAND) becomes sd:/riftwii/gamecrash.txt.
 void ImportGameCrash();
+void ImportNetplayWaits();
 // The same for the Wii Remote log (wii/hooks/wpadhook.hpp), which the game
 // saved when the player left through the HOME Menu: it becomes
 // sd:/riftwii/wpadlog.txt and goes into problem reports.
@@ -51,5 +53,13 @@ struct ReportOutcome {
 // ("RiftWii crashed", "sent from Settings"). Blocks for the upload (up to
 // half a minute); call it with the GUI running under a "please wait" box.
 ReportOutcome SendProblemReport(const std::string& reason);
+
+#ifdef RIFTWII_TEST_BUILD
+// Test build only (autorun "pastetest"): sends one line of made-up text to
+// each paste site through the Wii's own TLS and HTTP code and logs what each
+// answered, so a site that changed shows up without anyone's report.
+// True when every site took the text.
+bool TestPasteSites();
+#endif
 
 }  // namespace riftwii::wii

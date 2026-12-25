@@ -36,6 +36,7 @@
 #include "launchrun.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "autorun.hpp"
+#include "netplayarm.hpp"
 #endif
 #include "headless.hpp"
 #include "console.hpp"
@@ -648,6 +649,9 @@ int main() {
     // The Dolphin harness's test driver (make -f Makefile.wii TEST=1).
     riftwii::wii::startup::Mark(Step::Autorun);
     if (riftwii::wii::AutorunPresent()) {
+        // Offline test cards need only autorun.txt. A room launch still requires its settings.
+        struct stat settings;
+        if (stat("sd:/riftwii/netplay.txt", &settings) == 0) riftwii::wii::ArmNetplay();
         // As the menu does at start: copies a `channelboot` staged last
         // time go before the driver runs again.
         if (sd_mounted) riftwii::wii::UnstageMovedChannels();
@@ -708,9 +712,6 @@ int main() {
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
-    // Games copied to the Wii from the SD card for the last session go
-    // again, so they take no room on the Wii past the game they were for.
-    if (sd_mounted) riftwii::wii::UnstageMovedChannels();
     if (sd_mounted) riftwii::wii::ReserveUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
     const bool own_font_tried = !selected_wii_font;
@@ -777,6 +778,7 @@ int main() {
     // Settings > Check the GameCube adapter > Check each cIOS.
     if (restart.kind == riftwii::wii::RestartKind::UsbCheck) SetHomeNotice(riftwii::wii::RunUsbCheck(sd_mounted));
     if (sd_mounted) riftwii::wii::ImportGameCrash();
+    if (sd_mounted) riftwii::wii::ImportNetplayWaits();
     if (sd_mounted) riftwii::wii::ImportWpadLog();
     FrontendState state;
     // Where the start's time goes (the log's own clock does the rest).

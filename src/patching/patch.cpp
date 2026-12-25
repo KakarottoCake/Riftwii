@@ -458,6 +458,16 @@ bool AttrPresent(pugi::xml_node node, const char* name) {
     pugi::xml_attribute a = node.attribute(name);
     return a && a.as_string()[0] != '\0';
 }
+// RiftWii's own attributes go by `riftwii-controllers` and `riftwii-layout`;
+// packs written before that said `riftwii-gc-controllers` and
+// `riftwii-gc-layout`, which still work. The name the element uses, the new
+// one when it has both; nullptr when it has neither.
+const char* RiftAttrName(pugi::xml_node node, const char* name, const char* old_name) {
+    if (AttrPresent(node, name)) return name;
+    if (AttrPresent(node, old_name)) return old_name;
+    return nullptr;
+}
+
 std::string AttrValue(pugi::xml_node node, const char* name) {
     return std::string(node.attribute(name).as_string());
 }
@@ -769,7 +779,7 @@ bool ParseNetworkNode(pugi::xml_node n, Ctx& ctx, int depth, std::string& error)
     return true;
 }
 bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
-    static const char* const allowed[] = {"id", "root", nullptr};
+    static const char* const allowed[] = {"id", "root", "riftwii-layout", "riftwii-gc-layout", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "patch", error)) return false;
     if (!AttrPresent(n, "id")) { error = "patch missing id"; return false; }
     std::string id = AttrValue(n, "id");
@@ -786,6 +796,15 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
         std::string r = AttrValue(n, "root");
         if (HasControlChars(r)) { error = "invalid patch root"; return false; }
         p.root = r;
+    }
+    // A layout file for the choices that pick this patch, kept as written
+    // like the <wiidisc> one (see there); one that isn't a path is ignored.
+    if (const char* attr = RiftAttrName(n, "riftwii-layout", "riftwii-gc-layout")) {
+        const std::string file = AttrValue(n, attr);
+        if (!file.empty() && !HasBadPathChars(file))
+            p.gc_layout = file;
+        else
+            Warn(ctx, "patch '" + id + "': ignoring " + attr + " '" + file + "' (not a path)");
     }
     const std::string label = "patch '" + id + "'";
     for (auto c : n.children()) {
@@ -1272,6 +1291,80 @@ bool is_foreign_xml(const std::string& xml) {
     return root && std::string(root.name()) != "wiidisc";
 }
 
+namespace {
+
+// A quotation mark at `at`: '"' or '\'' for a plain or a curly one (what
+// phones and word processors type, U+2018 to U+201F in UTF-8), 0 for none.
+char QuoteAt(const std::string& xml, std::size_t at, std::size_t& bytes) {
+    bytes = 1;
+    if (at >= xml.size()) return 0;
+    if (xml[at] == '"' || xml[at] == '\'') return xml[at];
+    if (xml.compare(at, 2, "\xE2\x80") != 0 || at + 2 >= xml.size()) return 0;
+    const unsigned char last = static_cast<unsigned char>(xml[at + 2]);
+    if (last < 0x98 || last > 0x9F) return 0;
+    bytes = 3;
+    return last < 0x9C ? '\'' : '"';
+}
+
+// The file with its attributes written out properly: `port=1137`, a value in
+// curly quotes, or no space before the next name. People type these by hand,
+// a RiiFS.xml above all, and Riivolution reads such files. Only for a file
+// that didn't parse, and only what can mean one thing: false leaves it alone.
+bool MendAttributes(const std::string& xml, std::string& out) {
+    const std::string spaces = " \t\r\n";
+    if (!try_reserve(out, xml.size() + xml.size() / 2)) return false;
+    std::size_t at = 0;
+    while (at < xml.size()) {
+        const std::size_t tag = std::min(xml.find('<', at), xml.size());
+        out.append(xml, at, tag - at);
+        at = tag;
+        if (xml.compare(at, 2, "<!") == 0) {
+            const char* const closer = xml.compare(at, 4, "<!--") == 0 ? "-->" : xml.compare(at, 9, "<![CDATA[") == 0 ? "]]>" : ">";
+            const std::size_t end = xml.find(closer, at);
+            if (end == std::string::npos) return false;
+            out.append(xml, at, end - at);
+            at = end;
+        }
+        while (at < xml.size() && xml[at] != '>') {
+            out += xml[at];
+            if (xml[at++] != '=') continue;
+            at = std::min(xml.find_first_not_of(spaces, at), xml.size());
+            std::size_t bytes = 0;
+            char quote = QuoteAt(xml, at, bytes);
+            std::size_t end;
+            if (quote != 0) {
+                const std::size_t next_tag = std::min(xml.find('<', at), xml.size());
+                end = bytes == 1 ? xml.find(quote, at + 1) : std::string::npos;
+                at += bytes;
+                if (end >= next_tag) {
+                    for (end = at; end < next_tag && QuoteAt(xml, end, bytes) != quote; ++end) {
+                    }
+                    if (end >= next_tag) return false;
+                } else {
+                    bytes = 1;
+                }
+            } else {
+                for (end = at; end < xml.size() && spaces.find(xml[end]) == std::string::npos && xml[end] != '>' &&
+                               xml.compare(end, 2, "/>") != 0 && xml.compare(end, 2, "?>") != 0; ++end) {
+                    if (QuoteAt(xml, end, bytes) != 0 || xml[end] == '=' || xml[end] == '<') return false;
+                }
+                if (end == at) return false;
+                quote = '"';
+                bytes = 0;
+            }
+            out += quote;
+            out.append(xml, at, end - at);
+            out += quote;
+            at = end + bytes;
+            if (at < xml.size() && spaces.find(xml[at]) == std::string::npos && std::string("/?>").find(xml[at]) == std::string::npos)
+                out += ' ';
+        }
+    }
+    return out.size() <= kMaxXml;
+}
+
+}  // namespace
+
 bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
     // Anything after the last '>' (NUL padding, a stray line) is not
     // XML; Riivolution cuts it off too. The copy is as big as the pack's
@@ -1317,8 +1410,20 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     else duplicate_attr.clear();
     pugi::xml_document doc;
     pugi::xml_parse_result res = doc.load_buffer(xml.data(), xml.size(), pugi::parse_full);
+    std::string mended;
+    if (res.status == pugi::status_bad_attribute && MendAttributes(xml, mended)) {
+        pugi::xml_document again;
+        if (again.load_buffer(mended.data(), mended.size(), pugi::parse_full)) {
+            res = doc.load_buffer(mended.data(), mended.size(), pugi::parse_full);
+            if (!CheckDuplicateAttrs(mended, duplicate_attr)) duplicate_attr += " (the first is used)";
+            else duplicate_attr.clear();
+        }
+    }
     if (!res) {
-        error = std::string("xml parse error: ") + res.description();
+        const auto stopped = xml.begin() + std::min<std::ptrdiff_t>(res.offset, static_cast<std::ptrdiff_t>(xml.size()));
+        error = "xml parse error on line " + std::to_string(1 + std::count(xml.begin(), stopped, '\n')) + ": " +
+                res.description();
+        if (res.status == pugi::status_bad_attribute) error += " (a value needs \"quotation marks\")";
         return false;
     }
     bool seenDecl = false;
@@ -1368,7 +1473,15 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     Ctx ctx{tmp, 1, {}, false, {}};
     if (trimmed) Warn(ctx, "ignoring what follows the last '>'");
     if (!duplicate_attr.empty()) Warn(ctx, duplicate_attr);
-    static const char* const root_allowed[] = {"version", "root", "shiftfiles", "log", "riftwii-gc-controllers", nullptr};
+    static const char* const root_allowed[] = {"version",
+                                               "root",
+                                               "shiftfiles",
+                                               "log",
+                                               "riftwii-controllers",
+                                               "riftwii-layout",
+                                               "riftwii-gc-controllers",
+                                               "riftwii-gc-layout",
+                                               nullptr};
     if (!EnterElement(r, ctx, 1, root_allowed, "wiidisc", error)) return false;
     if (!AttrPresent(r, "version")) {
         error = "wiidisc missing version";
@@ -1393,12 +1506,24 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     if (!ReadBool(r, "shiftfiles", "wiidisc", tmp.shift_files, ctx, error)) return false;
     // The stand-in form the pack asks for; an unknown one is ignored, not
     // fatal (a newer form this RiftWii doesn't have).
-    if (AttrPresent(r, "riftwii-gc-controllers")) {
-        const std::string form = AttrValue(r, "riftwii-gc-controllers");
+    if (const char* attr = RiftAttrName(r, "riftwii-controllers", "riftwii-gc-controllers")) {
+        const std::string form = AttrValue(r, attr);
         if (form == "classic" || form == "nunchuk" || form == "sideways" || form == "pointing")
             tmp.gc_controllers = form;
         else
-            Warn(ctx, "wiidisc: ignoring riftwii-gc-controllers '" + form + "' (not a stand-in form this RiftWii has)");
+            Warn(ctx, std::string("wiidisc: ignoring ") + attr + " '" + form + "' (not a stand-in form this RiftWii has)");
+    }
+    // The pack's layout file, kept as written: the launch model resolves it
+    // against the folder the XML was read from (LaunchModel::pack_gc_layout),
+    // which the caller may not have passed here, so whether `..` climbs above
+    // the card's root is judged there. A path with characters no path can
+    // have is ignored here, not fatal.
+    if (const char* attr = RiftAttrName(r, "riftwii-layout", "riftwii-gc-layout")) {
+        const std::string file = AttrValue(r, attr);
+        if (!file.empty() && !HasBadPathChars(file))
+            tmp.gc_layout = file;
+        else
+            Warn(ctx, std::string("wiidisc: ignoring ") + attr + " '" + file + "' (not a path)");
     }
     bool seenId = false;
     bool seenOptions = false;
@@ -1651,6 +1776,34 @@ bool select_choice(Package& package, const std::string& option, const std::strin
     }
     o.selected = ci + 1;
     error.clear();
+    return true;
+}
+
+std::string chosen_gc_layout(const Package& package) {
+    for (const Option& o : package.options) {
+        if (o.selected == 0 || o.selected > o.choices.size()) continue;
+        for (const std::string& id : o.choices[o.selected - 1].patches) {
+            // Copies after the first are keyed id, '\x1f', 1, 2, ... (ParsePatchDef).
+            for (std::size_t copy = 0;; ++copy) {
+                const auto found = package.patches.find(copy == 0 ? id : id + '\x1f' + std::to_string(copy));
+                if (found == package.patches.end()) break;
+                if (!found->second.gc_layout.empty()) return found->second.gc_layout;
+            }
+        }
+    }
+    return package.gc_layout;
+}
+
+bool chosen_gc_layout_files(const Package& package, const std::string& pack_folder, std::string& layout,
+                            std::string& gestures_folder) {
+    layout.clear();
+    gestures_folder.clear();
+    const std::string named = chosen_gc_layout(package);
+    std::string resolved;
+    if (named.empty() || !resolve_path(pack_folder, named, resolved) || resolved.empty() || resolved == "/")
+        return false;
+    layout = resolved;
+    gestures_folder = resolved.substr(0, resolved.rfind('/') + 1) + "gestures";
     return true;
 }
 

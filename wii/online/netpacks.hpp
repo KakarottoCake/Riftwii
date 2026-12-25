@@ -21,7 +21,7 @@
 // other pack; saves stay in the cache.
 namespace riftwii::wii {
 
-constexpr const char* kNetCacheDir = "sd:/riftwii/riifs";
+constexpr const char* kNetCacheDir = kNetworkPackCache;
 
 // A pack XML's text, from the SD card or the USB drive ("usb:/...", read
 // through the menu's mount of it); empty when it cannot be read.
@@ -34,6 +34,13 @@ struct PackFile {
     bool text_cached = false;  // distinguishes an unreadable/empty file from an uncached one
 };
 constexpr std::size_t kPackTextCacheBytes = 2u << 20;
+// A pack folder ListPackFiles read every XML of, and the XMLs in it whose
+// text names a server (<network ...>, a pack's or a server-only XML's), for
+// RefreshNetworkPacks in the same look at the drives.
+struct NetworkXmlFolder {
+    std::string folder;              // as pack_folders names it: "sd:/riivolution"
+    std::vector<std::string> names;  // "server.xml"
+};
 // Every pack XML: sd:/riivolution and sd:/apps/riivolution first, then
 // usb:/riivolution and usb:/apps/riivolution (" @ USB"), then each
 // server's cached lists (the same two folders).
@@ -43,8 +50,11 @@ constexpr std::size_t kPackTextCacheBytes = 2u << 20;
 // `earlier`: the list the same look at the drives made a moment ago (the
 // SD card's part, before the USB drive was read). A pack of the card's two
 // folders whose text it kept is not read from the card a second time.
+// `network`: gets each pack folder whose XMLs were all read, with those
+// that name a server (a folder past `limit` is left out).
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text = false,
-                                    const std::vector<PackFile>* earlier = nullptr);
+                                    const std::vector<PackFile>* earlier = nullptr,
+                                    std::vector<NetworkXmlFolder>* network = nullptr);
 
 // The folder a pack XML's paths start from, as the pack sees it:
 // "/riivolution" or "/apps/riivolution" (for a network pack, the folder on
@@ -69,13 +79,19 @@ void ForceNextSync();
 // Menu scan: fetches each server's pack list into the cache. Returns a
 // line for the status bar, empty when no server is configured. `busy`
 // hears a status line before the network comes up (it takes seconds).
-std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy);
+// `known`: what ListPackFiles found a moment ago in the same look (the SD
+// card's part): of a folder it read whole, only the XMLs that named a
+// server are read again; with none, nothing of it is.
+std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
+                                const std::vector<NetworkXmlFolder>* known = nullptr);
 
 // Launch: copies what the chosen options of the network packs among
 // `packages` need, before the compile reads the card. A server that is
 // not reachable leaves the last copy in use, with a warning. The same
 // selection twice in a row (the menu's check, then the launch) copies
-// once.
+// once. When the launch's layout is a network pack's (the first pack that
+// applies and names one), it and its gestures go to kNetworkControlsCache,
+// apart from the patches; a failure there is only a warning.
 bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const DiscProbe& probe,
                          std::vector<std::string>& warnings, std::string& error);
 

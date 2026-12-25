@@ -66,6 +66,11 @@ void apply_gc_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, std:
 // A GameCube game's disc offsets are 32-bit.
 constexpr std::uint64_t kGcDiscLimit = 0x100000000ull;
 
+// A whole GameCube disc's size. A pack's files go past this even when the
+// image is a trimmed copy: in netplay the consoles compare the places their
+// games read from, and those must not depend on the image's padding.
+constexpr std::uint64_t kGcDiscBytes = 1459978240ull;
+
 // `boot` is the first 0x440 bytes of the image (boot.bin), `fst` its FST
 // as stored at boot.bin's 0x424, `image_size` the image file's size.
 bool plan_gc_overlay(const std::vector<std::uint8_t>& boot, const std::vector<std::uint8_t>& fst,

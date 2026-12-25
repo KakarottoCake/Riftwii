@@ -78,6 +78,10 @@ struct LoaderSettings {
     // up to 10 s for a drive, and nothing on a drive is used.
     std::string usb_games = "on";
     bool phone_probe = false;
+    // on, off: look for games at every start. Off: Home shows the games of
+    // the last look (riftwii/homelist.hpp) until the player looks again, and
+    // the USB drive is left alone until a game needs it.
+    std::string start_scan = "on";
     // Wii saves (#487). Where every game whose own page says "Default"
     // saves: nand (the Wii's own), emunand (the emulated NAND below).
     std::string saves_every_game = "nand";
@@ -302,6 +306,14 @@ VideoSettings effective_video(const GameSettings& game, const LoaderSettings& gl
 // The game language code (-1: the console's) and the cIOS slot (0: auto).
 int effective_game_language(const GameSettings& game, const LoaderSettings& global);
 int effective_game_cios(const GameSettings& game, const LoaderSettings& global);
+// The game's own cIOS option is Automatic while Settings names a slot: the
+// game doesn't take that slot, so its page counts the option as changed.
+bool automatic_cios_overrides(const GameSettings& game, const LoaderSettings& global);
+// Where a launch's cIOS choice comes from, for the log: the game's own
+// option, Settings, or the cIOS the menu runs under (`menu_slot`, 0: none).
+// Empty when all of them leave the choice to RiftWii.
+std::string cios_choice_note(const std::string& game_id, const GameSettings& game, const LoaderSettings& global,
+                             int menu_slot);
 // "auto" or a slot the loader offers: 248 ... 252.
 bool parse_cios_choice(const std::string& s, int& slot);
 // The online server a launch uses; Custom without a valid domain is Off.

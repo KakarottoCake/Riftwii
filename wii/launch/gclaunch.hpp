@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "usbcatalog.hpp"
 
@@ -46,11 +47,13 @@ struct GcImage {
     int screen_offset = 0;           // that position, -32 to 32 (the Wii's IPL.DH)
     std::uint32_t volume_boost_db = 0;  // its Volume boost: 0, 3 or 6 dB louder
     std::string lan_mode = "off";       // "off", "lan", "host" or "join" (the game's LAN play option)
-    std::string lan_host{};             // host IPv4 or host name (optional :port) for "join"
+    std::string lan_host{};             // host IPv4 or host name (optional :port), or a room code, for "join"
+    std::uint8_t disc_rev = 0;          // the header's revision byte, once the launch has read it
     // On the USB drive: the d2x slot picked for the game (0: RiftWii's
     // choice), and, once the launch has found them, the file's pieces in
     // the drive's sectors with its size (the request's usb_fragments).
     int cios_slot = 0;
+    std::string cios_note{};  // where cios_slot comes from, for the log (cios_choice_note)
     std::vector<Fragment> usb_fragments{};
     std::uint64_t usb_bytes = 0;
     // The launch reloaded into d2x and opened its USB device: for an image
@@ -75,6 +78,11 @@ struct GcImage {
     // The packs' <memory> patches, their valuefiles read (plan_gc_packs):
     // the plugin writes them into the game just before it starts.
     std::vector<MemoryPatch> pack_memory{};
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices this launch applies, each with its XML's fingerprint.
+    NetPackList netplay_packs{};
+    // And the patched files' paths and sizes (plan_gc_packs).
+    std::uint32_t netplay_files = 2166136261u;
     std::vector<Fragment> disc2_usb_fragments{};
     std::uint64_t disc2_usb_bytes = 0;
 };
@@ -105,8 +113,8 @@ void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, boo
 // Whether the image at `path` is an RVZ (by its name, as the scan lists it).
 bool GcImageIsRvz(const std::string& path);
 // The ID, revision, disc number and title in the header of the GameCube
-// image at `path` (sd:/ or usb:/), into `game`. False when it cannot be read
-// or is not a GameCube image.
+// image at `path` (sd:/ or usb:/), into `game`, and for an RVZ whether it
+// plays. False when it cannot be read or is not a GameCube image.
 bool ReadGcImageHeader(const std::string& path, ImageGame& game);
 
 // The disc of the GameCube image at `path` as its bytes: the file itself,

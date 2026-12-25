@@ -63,12 +63,29 @@ An already-open picked handle is not descriptor-probed.
 ten-second deadline, including the default reader's `isInserted()` calls.
 An empty or non-storage-only device list is retried within that same budget;
 a drive appearing later gets only the time remaining. A Wii with no drive
-waits the whole budget at every start; Settings > Drives > Games on a USB
+waits the whole budget at every start. Settings > Drives > Games on a USB
 drive set to *Don't look* (`usb_games = off`) skips the search, so Home's
 scan ends sooner. The GameCube adapter then starts as Home opens instead
 of waiting for the scan (the scan waits for its first look instead, so
-its start meets none of the card reads); the USB keyboard, mouse and pen
+its start meets none of the card reads). The USB keyboard, mouse and pen
 tablet still wait for the scan, which ends sooner.
+
+Settings > Drives > Look for games at start *Off* (`start_scan = off`,
+issue #862) keeps the drive for those who use it, but not at the start.
+Home shows `homelist.txt`'s games, and the scan thread reads only the SD
+card's packs and channels (`DriveLook::SavedList` in
+`wii/menu/homescan.hpp`). The drive is opened, with the same ten-second
+deadline, when a game's page or a Settings page needs it
+(`DriveLook::OpenUsb`): it is mounted and its packs are read, but its game
+folders are not. The picked game is then opened on its own
+(`check_image_game`). The GameCube adapter and USB controllers start
+as Home opens, as with *Don't look*. A drive with WADs or emulator games,
+which the list does not hold, and one with the menu's music are opened at
+the start (`DriveLook::SavedListAndUsb`). A drive that could not be read is
+looked for again at the next start, so one bad start does not lose its games.
+A full look that was asked for (Look for games again, another game folder, a
+drive turned on) is noted in `homelist-due.txt` until it ends, so leaving
+RiftWii or starting a game before then makes the next start look.
 Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,
 instead of being retried and relabeled as a drive failure.

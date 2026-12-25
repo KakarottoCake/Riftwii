@@ -20,6 +20,7 @@ DECLARE_ENTRIES(translate)
 #include "wpadhook.hpp"
 #include "wlog_images.hpp"
 #include "riftwii/hook.hpp"
+#include "stash.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -507,6 +508,13 @@ int main() {
 
 namespace riftwii::wii {
 void logf(const char*, ...) {}
+stash::LaunchBlob stash::GetLaunchBlob(const char* name) {
+    const std::string wanted = name;
+    if (wanted == "wlog.bin") return {riftwii_wlog_bin, riftwii_wlog_bin_size};
+    if (wanted == "wlog_trace.bin") return {riftwii_wlog_trace_bin, riftwii_wlog_trace_bin_size};
+    if (wanted == "wlog_translate.bin") return {riftwii_wlog_translate_bin, riftwii_wlog_translate_bin_size};
+    return {};
+}
 bool HidPadsConnected() { return false; }
 bool pro_translator_every_link() { return false; }
 }  // namespace riftwii::wii

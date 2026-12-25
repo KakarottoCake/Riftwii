@@ -64,7 +64,8 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     if (index) *index = PackIndex{};
     // Home's index admits 256 files; the game's option browser uses the
     // first 150. Preserve that difference when handing the snapshot over.
-    catalog.files = ListPackFiles(256, catalog.limited, true, earlier ? &earlier->files : nullptr);
+    catalog.files =
+        ListPackFiles(256, catalog.limited, true, earlier ? &earlier->files : nullptr, &catalog.network_xmls);
     // Code builds are on the SD card and in virtual SD cards, which can be on
     // the card or a USB drive. Listing them walks the card's top folders and
     // mounts each virtual SD card in turn: about 0.33 s on a vWii with four
@@ -88,9 +89,6 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
             // the USB drive's part then looks again.
             catalog.builds_reusable = !usb_mounted && listed_all;
         }
-    }
-    if (index) {
-        for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
     }
     std::size_t cached_bytes = 0;
     for (const PackFile& pack : catalog.files) cached_bytes += pack.text.size();
@@ -126,6 +124,12 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
             pack.text.swap(uncached_text);
             pack.text_cached = true;
         }
+    }
+    if (index) {
+        // Only now: the packs above decide which code builds are left. A
+        // cheat file in sd:/codes that codes.xml reads is none, and marking
+        // its game earlier showed a game without mods in the Mods view.
+        for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
     }
     catalog.ready = true;
     return catalog;

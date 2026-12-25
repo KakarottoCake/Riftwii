@@ -6,9 +6,11 @@
 // order (plugins before the DOL); and a file written by
 // tools/make_plugin.py read back by the C++ reader.
 #include "../plugins/common/rwptrack.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/plugin_api.h"
 #include "riftwii/plugin_mp3.h"
 #include "riftwii/pluginfile.hpp"
+#include "riftwii/gcrouter.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/update.hpp"
 
@@ -593,10 +595,12 @@ static void TestTables() {
     EXPECT_EQ(offsetof(rwp_host, sd_free_kib) + sizeof(void*), offsetof(rwp_host, ask_risky));
     EXPECT_EQ(offsetof(rwp_host, ask_risky) + sizeof(void*), offsetof(rwp_host, zstd_decompress_dict));
     EXPECT_EQ(offsetof(rwp_host, zstd_decompress_dict) + sizeof(void*), offsetof(rwp_host, ios_close));
-    EXPECT_EQ(offsetof(rwp_host, ios_close) + sizeof(void*), sizeof(rwp_host));
+    EXPECT_EQ(offsetof(rwp_host, ios_close) + sizeof(void*), offsetof(rwp_host, udp_open));
+    EXPECT_EQ(offsetof(rwp_host, milliseconds) + sizeof(void*), offsetof(rwp_host, net_resolve));
+    EXPECT_EQ(offsetof(rwp_host, net_resolve) + sizeof(void*), sizeof(rwp_host));
     // Every entry is one pointer, none skipped: on the Wii (4-byte
-    // pointers) the table is 2 words and 66 functions.
-    EXPECT_EQ(sizeof(rwp_host), 8u + 67u * sizeof(void*));
+    // pointers) the table is 2 words and 77 functions.
+    EXPECT_EQ(sizeof(rwp_host), 8u + 77u * sizeof(void*));
     EXPECT_TRUE(offsetof(rwp_plugin, probe) < offsetof(rwp_plugin, shutdown));
     EXPECT_TRUE(offsetof(rwp_plugin, shutdown) < offsetof(rwp_plugin, launch));
     EXPECT_EQ(offsetof(rwp_plugin, launch) + sizeof(void*), sizeof(rwp_plugin));
@@ -945,9 +949,97 @@ static void TestMp3PluginInterface() {
     EXPECT_EQ(rwp_mp3_scale_sample(static_cast<std::int32_t>(0x80000000u)), -32768); // INT32_MIN clips cleanly
 }
 
+// The plugin host's UDP sockets and mapping ticket: only a port an open
+// plugin socket is bound to can be opened, opening returns a ticket, and
+// only that ticket closes or detaches the claim (CodeRabbit's host-table
+// isolation findings).
+static void TestPortClaims() {
+    riftwii::PluginPortClaims claims;
+    EXPECT_FALSE(claims.port_bound(53790));
+    EXPECT_FALSE(claims.port_bound(0));
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);
+    EXPECT_FALSE(claims.socket_opened(-1, 53790));
+    EXPECT_FALSE(claims.socket_opened(7, 0));
+    EXPECT_TRUE(claims.socket_opened(7, 53790));
+    EXPECT_TRUE(claims.port_bound(53790));
+    EXPECT_FALSE(claims.port_bound(53791));
+    EXPECT_EQ(claims.mapping_opened(53791), 0u);  // no socket on that port
+    const std::uint32_t ticket = claims.mapping_opened(53790);
+    EXPECT_TRUE(ticket != 0u);
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);  // one claim at a time
+    EXPECT_FALSE(claims.mapping_closed(0));
+    EXPECT_FALSE(claims.mapping_closed(ticket + 1));
+    EXPECT_FALSE(claims.mapping_closed(12345));
+    EXPECT_TRUE(claims.mapping_closed(ticket));
+    EXPECT_FALSE(claims.mapping_closed(ticket));  // a closed ticket does not work again
+    const std::uint32_t second = claims.mapping_opened(53790);
+    EXPECT_TRUE(second != 0u && second != ticket);
+    EXPECT_TRUE(claims.mapping_closed(second));
+    claims.socket_closed(7);
+    EXPECT_FALSE(claims.port_bound(53790));
+    EXPECT_EQ(claims.mapping_opened(53790), 0u);
+    claims.socket_closed(7);  // closing again is harmless
+    // The table fits the room's main socket and discovery socket.
+    for (int s = 0; s < static_cast<int>(riftwii::PluginPortClaims::kMaxSockets); ++s)
+        EXPECT_TRUE(claims.socket_opened(s, static_cast<std::uint16_t>(53790 + s)));
+    EXPECT_FALSE(claims.socket_opened(99, 53792));
+}
+
+static void TestPluginArenaAvoidance() {
+    // No plugin loaded: ranges pass through unchanged.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x933D0000u, 0x10000u, 0u, 0u), 0x933D0000u);
+    std::uint32_t top_end = 0x933E0000u;
+    std::uint32_t floor = 0x92000000u;
+    riftwii::plugin_arena_top_bounds(top_end, floor, 0x91040000u, 0u, 0u);
+    EXPECT_EQ(top_end, 0x933E0000u);
+    EXPECT_EQ(floor, 0x92000000u);
+
+    // Plugin sits at [0x93380000, 0x933E0000) (the top 384 KiB of libogc's
+    // arena 2 on both Wii and Dolphin).
+    const std::uint32_t plugin_lo = 0x93380000u;
+    const std::uint32_t plugin_hi = 0x933E0000u;
+    const std::uint32_t loader_live_hi = 0x91040000u;
+
+    // Dolphin: 0x80003128 is 0x935E0000, leaving 2 MiB above the plugin.
+    // A small staged buffer fits strictly above plugin_hi: ceiling stays put.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x935E0000u, 0x20000u, plugin_lo, plugin_hi), 0x935E0000u);
+    // A buffer that would cross plugin_hi drops its ceiling to plugin_lo.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x935E0000u, 0x220000u, plugin_lo, plugin_hi), plugin_lo);
+    // Real Wii: top_end == plugin_hi, so any placement drops ceiling to plugin_lo.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x933E0000u, 0x10000u, plugin_lo, plugin_hi), plugin_lo);
+    // Already strictly below plugin_lo: ceiling stays put.
+    EXPECT_EQ(riftwii::avoid_plugin_arena(0x93300000u, 0x80000u, plugin_lo, plugin_hi), 0x93300000u);
+
+    // Top-of-MEM2 extra hooks (plan_game_extras):
+    // Dolphin (top_end > plugin_hi): keeps top_end and raises floor to plugin_hi.
+    top_end = 0x935C0000u;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, 0x935C0000u);
+    EXPECT_EQ(floor, plugin_hi);
+
+    // Real Wii (top_end == plugin_hi): caps top_end to plugin_lo and uses
+    // loader_live_hi as the floor instead of SYS_GetArena2Hi() (== plugin_lo).
+    top_end = plugin_hi;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, plugin_lo);
+    EXPECT_EQ(floor, loader_live_hi);
+
+    // Resident already dropped below plugin_lo (top_end < plugin_lo): keeps
+    // top_end below plugin_lo and switches floor to loader_live_hi.
+    top_end = 0x93300000u;
+    floor = plugin_lo;
+    riftwii::plugin_arena_top_bounds(top_end, floor, loader_live_hi, plugin_lo, plugin_hi);
+    EXPECT_EQ(top_end, 0x93300000u);
+    EXPECT_EQ(floor, loader_live_hi);
+}
+
 int main(int argc, char** argv) {
     TestRunningDolPath();
     TestMp3PluginInterface();
+    TestPortClaims();
+    TestPluginArenaAvoidance();
     TestSha256();
     TestGoodHeader();
     TestDamagedHeaders();

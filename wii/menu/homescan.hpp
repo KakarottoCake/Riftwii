@@ -15,15 +15,47 @@
 // seconds to list, and the menu used to answer no press until it had. The
 // SD card is read first and handed over as soon as it is done, so Home
 // shows its games (and the Wii's channels) while the USB drive is read;
-// the drive's games follow.
+// the drive's games follow. A start's first scan also removes the copies an
+// SD card channel game left on the Wii (UnstageMovedChannels), before it
+// lists the Wii's channels.
 //
 // The scan owns the drives' state in usbcatalog.cpp (the mounted volumes,
 // the title list) and the network while it runs: until DriveScanDone, the
 // menu reads no game image and starts no download.
 namespace riftwii::wii {
 
+// How much a look reads.
+enum class DriveLook {
+    Everything,
+    // Settings > Drives > Look for games at start off. The saved list's
+    // games are Home's, so no game folder is read: only the packs, the
+    // channels and the SD card's emulator games.
+    SavedList,
+    // The same, and the USB drive is opened too: it has something the
+    // saved list doesn't hold, or the menu's music.
+    SavedListAndUsb,
+    // Later, once something needs the USB drive a SavedList look left
+    // alone: only that drive is opened. There is no SD part.
+    OpenUsb,
+};
+
+struct DriveScanRequest {
+    DriveLook look = DriveLook::Everything;
+    // What the parts hand back as their catalogs (not for Everything).
+    ImageCatalog saved_sd, saved_usb;
+    // OpenUsb: list the drive's WADs and emulator games too.
+    bool usb_extras = false;
+    // SavedList: a USB drive is left for later, so what needs both drives
+    // (the packs' servers) waits for it.
+    bool usb_waits = false;
+};
+
 struct DriveScanPart {
+    DriveLook look = DriveLook::Everything;
     bool ok = false;       // the drive was read
+    // The WADs and emulator games are in this part: false when it left the
+    // ones Home has as they are (an OpenUsb look without usb_extras).
+    bool extras_listed = true;
     bool library_deferred = false;  // the pack snapshot is ready, but the USB library is not
     std::string error;     // why not, when it was not
     ImageCatalog catalog;
@@ -39,9 +71,9 @@ struct DriveScanPart {
     std::string network_note;
 };
 
-// Requests a look at both drives and clears the previous scan's parts at
+// Requests a look at the drives and clears the previous scan's parts at
 // once. A scan still running is waited for first. Menu thread only.
-void RequestDriveScan();
+void RequestDriveScan(DriveScanRequest request = DriveScanRequest{});
 // Something a requested scan waits for before its thread starts, as it
 // waits for the network's background job (null: nothing). The menu sets
 // it when the GameCube adapter may start before the scan: its start then
@@ -54,7 +86,8 @@ void SetDriveScanWait(bool (*ready)());
 // the menu thread only, so the GUI keeps answering while a job finishes.
 void StartDriveScan();
 // Finish mounting and checking all pack sources, but defer the rest of the
-// library listing. Menu thread only, after taking the SD part.
+// library listing. Menu thread only, after taking the SD part. Nothing for
+// a look that keeps the saved list: it has no such listing.
 void PrioritizeDriveScanForPlay();
 // What the scan is doing now, for Home's status line.
 std::string DriveScanStatus();

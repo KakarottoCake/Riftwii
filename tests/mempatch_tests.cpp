@@ -447,6 +447,86 @@ static void test_target() {
     EXPECT_EQ(riftwii::memory_patch_target(p), 0x90001000u);
 }
 
+// A search's value may be longer than what it matched, so it can end past the
+// region it was found in: what the launch keeps free there.
+void test_search_overrun() {
+    riftwii::MemoryPatch search;
+    search.search = true;
+    search.original = Bytes("ABCD");
+    search.value = std::vector<std::uint8_t>(32, 0x11);
+    riftwii::MemoryPatch shorter = search;
+    shorter.value = Bytes("A");
+    riftwii::MemoryPatch plain;
+    plain.has_offset = true;
+    plain.offset = 0x1800;
+    plain.value = std::vector<std::uint8_t>(64, 0x22);
+    EXPECT_EQ(riftwii::search_write_overrun({}), 0u);
+    EXPECT_EQ(riftwii::search_write_overrun({plain, shorter}), 0u);
+    EXPECT_EQ(riftwii::search_write_overrun({shorter, search, plain}), 28u);
+
+    // Matched in the region's last 4 bytes, it writes exactly that far.
+    FakeMemory memory;
+    memory.put(0x800021FC, "ABCD");
+    std::vector<std::string> notes;
+    std::string error;
+    EXPECT_TRUE(riftwii::apply_memory_patches({search}, {{0x80002100u, 0x100}}, {{FakeMemory::kMem1, FakeMemory::kMem1Size}},
+                                              memory, notes, error));
+    EXPECT_EQ(memory.word(0x80002200u + 28 - 4), 0x11111111u);
+    EXPECT_EQ(memory.word(0x80002200u + 28), 0u);
+}
+
+// Mario World Series (Mario Super Sluggers) writes its own code as one
+// 1,247,292-byte file at 0x807B7000, past the first limit of 1 MiB. Within
+// the limit, written whole, and nothing past its end touched.
+static void test_large_value() {
+    constexpr std::uint32_t kAt = 0x807B7000u;
+    constexpr std::size_t kCodeBytes = 1247292;
+    EXPECT_TRUE(kCodeBytes <= riftwii::kMaxMemoryValueBytes);
+    EXPECT_TRUE(riftwii::kMaxMemoryValueBytes < riftwii::kMaxPlanMemoryBytes);
+
+    class CodeArea final : public riftwii::MemoryAccess {
+    public:
+        std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(kCodeBytes + 32, 0xEE);
+        bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override {
+            if (address < kAt || address - kAt + length > bytes.size()) return false;
+            std::memcpy(out, bytes.data() + (address - kAt), length);
+            return true;
+        }
+        bool write(std::uint32_t address, const std::uint8_t* from, std::size_t length) override {
+            if (address < kAt || address - kAt + length > bytes.size()) return false;
+            std::memcpy(bytes.data() + (address - kAt), from, length);
+            return true;
+        }
+    } memory;
+
+    riftwii::MemoryPatch code;
+    code.offset = kAt;
+    code.has_offset = true;
+    code.valuefile = "/MarioWorldSeries/code-807B7000.bin";
+    code.value.resize(kCodeBytes);
+    for (std::size_t i = 0; i < kCodeBytes; ++i) code.value[i] = static_cast<std::uint8_t>(i % 251);
+
+    // MEM1 up to RiftWii's own program, as a launch allows it (boot.cpp).
+    const std::vector<riftwii::MemoryRegion> writable = {{0x80000000u, 0x00A00000u}};
+    std::vector<std::string> notes;
+    std::string error;
+    EXPECT_TRUE(riftwii::apply_memory_patches({code}, {}, writable, memory, notes, error));
+    EXPECT_EQ(error, std::string());
+    EXPECT_TRUE(std::equal(code.value.begin(), code.value.end(), memory.bytes.begin()));
+    EXPECT_EQ(int(memory.bytes[kCodeBytes]), 0xEE);
+
+    // The pads' preview reads the code where it will be, without a copy.
+    riftwii::PatchedCode preview;
+    const std::vector<riftwii::MemoryPatch> patches = {code};
+    EXPECT_TRUE(preview.build(patches, memory, error));
+    EXPECT_EQ(preview.ranges().size(), std::size_t(1));
+    if (preview.ranges().size() == 1) {
+        EXPECT_EQ(preview.ranges()[0].address, kAt);
+        EXPECT_EQ(preview.ranges()[0].size, kCodeBytes);
+        EXPECT_TRUE(preview.ranges()[0].bytes == patches[0].value.data());
+    }
+}
+
 int main() {
     test_subtract_regions();
     test_target();
@@ -454,6 +534,8 @@ int main() {
     test_plain_original_outside_writable();
     test_search();
     test_ocarina();
+    test_search_overrun();
+    test_large_value();
     if (g_failures == 0) {
         std::cout << "ALL MEMPATCH TESTS PASSED" << std::endl;
         return 0;

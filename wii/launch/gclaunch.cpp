@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gclaunch.hpp"
+#include "riftwii/gclan.hpp"
 
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
@@ -28,6 +29,7 @@
 #include "log.hpp"
 #include "disclight.hpp"
 #include "netpacks.hpp"
+#include "netplayarm.hpp"
 #include "riftwii/apply.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/expand.hpp"
@@ -180,6 +182,16 @@ bool read_gc_head(const std::string& path, GcHead& out) {
     }
     out.header_read = true;
     return be32(out.bytes + 0x1C) == 0xC2339F3Du;
+}
+
+// The image's format, and for an RVZ whether RiftWii plays it.
+void take_rvz_verdict(const GcHead& head, ImageGame& game) {
+    game.format = head.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
+    if (!head.rvz) return;
+    game.rvz_support = head.verdict.support;
+    game.rvz_reasons = head.verdict.reasons;
+    game.rvz_disc_bytes = head.disc_bytes;
+    game.rvz_chunk_bytes = head.chunk_bytes;
 }
 
 // The first 0x20 bytes say what the image is: its ID and the GameCube magic.
@@ -465,7 +477,9 @@ bool read_gc_memory_patches(const std::string& xml, const std::vector<MemoryPatc
 // The packs' files as overlay files, in the order the Wii path applies
 // them, and their memory patches in `memory`.
 bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t* boot, const Fst& fst,
-                GcProvider& provider, std::vector<GcFile>& out, std::vector<MemoryPatch>& memory, std::string& error) {
+                GcProvider& provider, std::vector<GcFile>& out, std::vector<MemoryPatch>& memory,
+                NetPackList& netplay_packs, std::string& error) {
+    netplay_packs = NetPackList{};
     std::size_t memory_bytes = 0;
     // <shift> patches, applied after every pack's files are laid out.
     std::vector<ShiftPatch> shifts;
@@ -482,6 +496,7 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             error = "cannot open " + xml;
             return false;
         }
+        net_pack_add(netplay_packs, pack, net_pack_hash(text));
         Package package;
         if (!parse_package(text, package, error, PackFolderOf(xml))) {
             error = xml + ": " + error;
@@ -701,13 +716,7 @@ void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vect
     ImageGame g;
     g.device = GcImageOnUsb(full) ? ImageDevice::Usb : ImageDevice::Sd;
     g.path = full;
-    g.format = found.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
-    if (found.rvz) {
-        g.rvz_support = found.verdict.support;
-        g.rvz_reasons = found.verdict.reasons;
-        g.rvz_disc_bytes = found.disc_bytes;
-        g.rvz_chunk_bytes = found.chunk_bytes;
-    }
+    take_rvz_verdict(found, g);
     g.id.assign(reinterpret_cast<const char*>(head), 6);
     if (!valid_gc_image_id(g.id)) {
         skipped.note(full, "its game ID cannot safely name a folder, so it is not listed");
@@ -986,6 +995,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     game.revision = head.bytes[7];
     game.title.assign(reinterpret_cast<const char*>(head.bytes + 0x20),
                       strnlen(reinterpret_cast<const char*>(head.bytes + 0x20), 0x40));
+    take_rvz_verdict(head, game);
     return true;
 }
 
@@ -1049,7 +1059,7 @@ void remember_exec_packs(const GcImage& image, const std::vector<PackageChoices>
 
 // The packs as a plan over the image (riftwii/gcoverlay.hpp): their files
 // read from the image and the card, laid out past the image's end.
-bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, GcOverlayPlan& plan,
+bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, bool netplay, GcOverlayPlan& plan,
                    UsbCheck& usb_check, std::string& error) {
     std::unique_ptr<ByteSource> disc;
     if (!OpenGcDisc(image.path, disc, error)) return false;
@@ -1080,8 +1090,24 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
     }
     GcProvider provider(iso, fst);
     std::vector<GcFile> files;
-    if (!plan_packs(packages, boot.data(), fst, provider, files, image.pack_memory, error)) return false;
-    if (!plan_gc_overlay(boot, fst_bytes, iso_size, files, plan, error)) return false;
+    if (!plan_packs(packages, boot.data(), fst, provider, files, image.pack_memory, image.netplay_packs, error))
+        return false;
+    // Each patched file's path and size, not where the new FST puts it:
+    // the window starts past the image, and a trimmed copy of the same
+    // game is shorter.
+    image.netplay_files = 2166136261u;
+    for (const GcFile& file : files) {
+        std::uint64_t size = 0;
+        for (const GcPiece& piece : file.pieces) size += piece.length;
+        image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(size) | (file.create ? 0x80000000u : 0u),
+                                                 net_pack_hash(file.disc_path, image.netplay_files));
+    }
+    const std::uint64_t window = netplay ? std::max<std::uint64_t>(iso_size, kGcDiscBytes) : iso_size;
+    if (!plan_gc_overlay(boot, fst_bytes, window, files, plan, error)) return false;
+    // An image with more than a disc's worth of padding still moves the
+    // files; the check before the start then tells the consoles apart.
+    if (netplay && !plan.entries.empty())
+        image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(plan.entries.front().vstart), image.netplay_files);
     usb_check = provider.usb_check();
     logf("GameCube: the packs change %u file(s); the new FST is %u bytes at 0x%llx\n",
          static_cast<unsigned>(files.size()), static_cast<unsigned>(plan.fst.size()),
@@ -1176,6 +1202,7 @@ bool ready_usb(GcImage& image, const UsbCheck& pack_check, std::string& error) {
     // Wii game.
     std::string first_error;
     std::vector<D2xSlotFailure> usb_failures;
+    if (!image.cios_note.empty()) logf("cIOS: %s\n", image.cios_note.c_str());
     const std::vector<int> cios_order = image_cios_order(game, image.cios_slot, true);
     std::string slots;
     for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);
@@ -1235,6 +1262,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         error = GameCubeRescanMessage();
         return false;
     }
+    image.disc_rev = head.bytes[7];
     if (head.rvz) {
         logf("GameCube: %s is an RVZ: %s\n", image.path.c_str(), head.describe.c_str());
         for (const std::string& r : head.verdict.reasons) logf("GameCube: %s\n", r.c_str());
@@ -1305,7 +1333,8 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         image.lan_host = lanFromPage ? extras.gc_lan_host : game.gc_lan_host;
         if (image.lan_mode != "off") {
             if (image.lan_mode == "join") {
-                logf("GameCube: LAN play set to join over the internet (host %s)\n", image.lan_host.c_str());
+                logf("GameCube: LAN play set to join over the internet (host %s)\n",
+                     riftwii::gc_lan_target_for_log(image.lan_host).c_str());
             } else {
                 logf("GameCube: LAN play set to %s\n", image.lan_mode.c_str());
             }
@@ -1347,7 +1376,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
     GcOverlayPlan plan;
     const bool has_packs = !packages.empty();
     UsbCheck usb_check;
-    if (has_packs && !plan_gc_packs(image, packages, plan, usb_check, error)) return false;
+    if (has_packs && !plan_gc_packs(image, packages, NetplayArmed(), plan, usb_check, error)) return false;
     const bool packs_on_usb = has_packs && gc_plan_uses_usb(plan);
     find_second_disc(image);
     if (!image.external_card_path.empty()) {

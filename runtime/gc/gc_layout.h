@@ -44,4 +44,24 @@
 #define GC_DI_SITES 48
 #define GC_DI_SLOT_WORDS 11
 
+/* Feature switches for the split GameCube plugins (docs/PLUGINS.md):
+ * gamecube builds with GC_NETPLAY=0 (no netplay); gcnet builds with
+ * GC_NETPLAY=1 (netplay on, and features netplay cannot use left out so
+ * the plugin fits with room to grow in the 384 KiB arena). */
+#ifndef GC_NETPLAY
+#define GC_NETPLAY 0
+#endif
+#ifndef GC_TRIFORCE
+#define GC_TRIFORCE (!GC_NETPLAY)
+#endif
+#ifndef GC_BBA
+#define GC_BBA (!GC_NETPLAY)
+#endif
+#ifndef GC_REAL_CARD
+#define GC_REAL_CARD (!GC_NETPLAY)
+#endif
+#ifndef GC_PROGRAMS
+#define GC_PROGRAMS (!GC_NETPLAY)
+#endif
+
 #endif

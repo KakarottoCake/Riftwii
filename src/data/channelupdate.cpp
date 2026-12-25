@@ -15,4 +15,10 @@ ChannelUpdateState channel_update_state(bool installed, unsigned version, unsign
     return state;
 }
 
+bool channel_update_available(bool installed, unsigned version, unsigned needed, unsigned newest) {
+    return installed && version >= needed && version < newest;
+}
+
+bool channel_update_asks(bool available, unsigned newest, unsigned declined) { return available && declined < newest; }
+
 }  // namespace riftwii

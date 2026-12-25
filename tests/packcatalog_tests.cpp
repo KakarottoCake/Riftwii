@@ -32,8 +32,10 @@ namespace riftwii::wii {
 void logf(const char*, ...) {}
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
-                                    const std::vector<PackFile>* earlier) {
+                                    const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
     expect(limit == 256 && keep_text, "Home's full index is retained with its already-read text");
+    expect(network != nullptr, "the folders read whole are kept for the network packs refresh");
+    if (network) network->push_back({"sd:/riivolution", {"server.xml"}});
     earlier_files_given = earlier;
     ++enumerations;
     limited = false;
@@ -178,6 +180,9 @@ int main() {
     PackageCatalog card = ReadPackageCatalog(&card_index);
     expect(earlier_files_given == nullptr, "a look's first catalog has no earlier one to take from");
     expect(card.packages.size() == 5, "the card's catalog lists every pack");
+    expect(card.network_xmls.size() == 1 && card.network_xmls[0].folder == "sd:/riivolution" &&
+               card.network_xmls[0].names == std::vector<std::string>{"server.xml"},
+           "the catalog keeps the folders the listing read whole, with their XMLs that name a server");
     for (CatalogPackage& package : card.packages) package.summary.detail = "taken over";
     files[1].text = xmls[0];              // the file changed since
     files[2].file = "apps/renamed.xml";   // the same path under another name
@@ -216,6 +221,23 @@ int main() {
     const PackageCatalog filtered = ReadPackageCatalog();
     expect(filtered.code_builds.size() == 1 && filtered.code_builds[0].picked,
            "folder checks ignore case and retain a code build chosen by hand");
+
+    // Riivolution's codes.xml has no game ID and reads the cheats in
+    // sd:/codes. Those files are no code builds, so a game that only has a
+    // cheat file there isn't a modded one on Home; a real code build is.
+    files = {{"codes.xml", "sd:/riivolution/codes.xml",
+              "<wiidisc version=\"1\"><options><section name=\"Cheats\"><option name=\"Ocarina\"><choice name=\"On\">"
+              "<patch id=\"codes\"/></choice></option></section></options><patch id=\"codes\">"
+              "<memory offset=\"0x800028B8\" valuefile=\"/codes/{$__gameid}{$__region}{$__maker}.gct\"/></patch></wiidisc>",
+              true}};
+    builds = {{"codes/GHQP7D.gct", "codes", "sd:/codes", "sd:/codes/GHQP7D.gct", "GHQP7D", false},
+              {"projectplus/RSBE01.gct", "projectplus", "sd:/projectplus", "sd:/projectplus/RSBE01.gct", "RSBE01", false}};
+    riftwii::PackIndex cheats_index;
+    const PackageCatalog cheats = ReadPackageCatalog(&cheats_index);
+    expect(cheats.code_builds.size() == 1 && cheats.code_builds[0].game_id == "RSBE01",
+           "a cheat file codes.xml reads is not listed as a code build");
+    expect(!cheats_index.has_packs("GHQP7D"), "a cheat file codes.xml reads does not mark its game as modded");
+    expect(cheats_index.has_packs("RSBE01"), "a code build in its own folder still marks its game");
 
     // The USB drive's part takes the code builds the card's part listed, as
     // they were before packs left any out, when no USB drive was mounted for

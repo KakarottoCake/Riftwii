@@ -44,6 +44,31 @@ void SetShelfFlying(const std::string& id);
 // GameTDB's full scan), flat at x, y, w x h on screen: the cover zoom of a
 // box turned round.
 void DrawMadeUpBoxBack(const u8* cover, GXColor hue, float x, float y, float w, float h, int alpha);
+// The game's box up close on its page (the cover close-up), in 3D: its
+// middle at (cx, cy) in menu units, `height` tall where its front would
+// stand facing you, turned `yaw` radians about its upright axis (0: the
+// front towards you, positive: turned to your right, pi: its back) and
+// tipped `pitch` radians (positive: its top towards you). `disc`, GameTDB's
+// picture of the game's disc (RGB5A3, discW x discH, round), slides out of
+// the case's open edge `discOut` of the way (0: inside, 1: out but for its
+// last part) and is turned `discTurn` radians. Drawn over everything, then
+// the 2D view back.
+struct BoxInspectPose {
+    std::string id;
+    std::string coverName;  // as ShelfFlight's
+    GXColor hue = {0, 0, 0, 255};
+    GXColor caseColour = {255, 255, 255, 255};
+    float cx = 320, cy = 240, height = 206, yaw = 0, pitch = 0;
+    const u8* disc = nullptr;
+    int discW = 0, discH = 0;
+    float discOut = 0, discTurn = 0;
+};
+void DrawBoxInspect(const BoxInspectPose& pose, int alpha);
+// How far to move the box's middle to your left so that it and its disc,
+// `discOut` of the way out, stay centred together: the disc comes out of
+// the open edge, which points right with the front towards you and left
+// with the back (negative: move right).
+float BoxInspectDiscShift(float yaw, float height, float discOut);
 
 struct GridItem {
     std::string title;  // the display name, fitted to the tile
