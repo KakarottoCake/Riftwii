@@ -329,6 +329,10 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
 }
 
 bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) {
+    // A mod's own tile may have been open before: its name and choices are
+    // not this channel's.
+    state.profile_key.clear();
+    state.profile_name.clear();
     state.has_compiled = false;
     state.compiled = CompiledMod{};
     if (index >= state.channels.size()) {
