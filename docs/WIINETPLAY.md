@@ -199,7 +199,9 @@ does no harm (two Dolphins, Mario Super Sluggers).
 **Disc reads on one console only.** When a read ended on this console alone
 (see the disc read hold below), the record says how many there were and where
 on the disc the first one began, in words from the start of the game's
-partition: the file table names the file. The number of failed reads beside it
+partition: the file table names the file. If the first one wasn't a disc read
+(finished loads and calls to the Wii's own memory are held the same way), the
+report says so instead. The number of failed reads beside it
 tells whether the SD card or USB drive had trouble. A game that ends with "a
 disc read took this console more than 5 seconds" is one of the few that wait
 for each read.

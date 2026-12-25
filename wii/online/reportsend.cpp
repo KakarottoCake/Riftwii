@@ -739,11 +739,19 @@ void ImportNetplayWaits() {
                      "%u TV refreshes given up, longest %u ms.\n",
                      static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
-            if (stats.extra_reads)
-                logf("Wii netplay: %u disc read(s) ended on this console only. The game got each one after 10 seconds and "
-                     "went on shared. The first, at update %u: %u bytes from word 0x%08x of the disc.\n",
-                     static_cast<unsigned>(stats.extra_reads), static_cast<unsigned>(stats.extra_frame),
-                     static_cast<unsigned>(stats.extra_bytes), static_cast<unsigned>(stats.extra_word));
+            if (stats.extra_reads) {
+                logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
+                     "went on shared.\n", static_cast<unsigned>(stats.extra_reads));
+                // Finished loads and calls to the Wii's own memory are held like
+                // disc reads, but have no size, and their place is an older read's.
+                if (stats.extra_bytes)
+                    logf("Wii netplay: the first, at update %u, was a disc read: %u bytes from word 0x%08x of the disc.\n",
+                         static_cast<unsigned>(stats.extra_frame), static_cast<unsigned>(stats.extra_bytes),
+                         static_cast<unsigned>(stats.extra_word));
+                else
+                    logf("Wii netplay: the first, at update %u, was not a disc read, but the end of a load or a call to "
+                         "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
+            }
             if (stats.failed_reads)
                 logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
                      static_cast<unsigned>(stats.failed_reads));
