@@ -594,6 +594,7 @@ void check_connection(u64 asked_since) {
             if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
                 DnsReply::NotAnswer) {
                 g_public_dns_failed_at[i] = 0;
+                g_public_dns_last = i;
                 return;
             }
             if (cancelled()) return;

@@ -5,6 +5,7 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstring>
@@ -187,7 +188,17 @@ std::time_t CertificateTime(bool can_stop) {
     }
     // Without the lock, another download may be asking right now: the
     // release's first day is the safe answer, with no shared state read.
-    if (g_clock_lock == LWP_MUTEX_NULL || LWP_MutexLock(g_clock_lock) != 0) return released;
+    if (g_clock_lock == LWP_MUTEX_NULL) return released;
+    if (can_stop) {
+        // Another download may hold it for as long as the servers take: a
+        // job told to stop does not wait that out.
+        while (LWP_MutexTryLock(g_clock_lock) != 0) {
+            if (NetCancelRequested()) return released;
+            usleep(20 * 1000);
+        }
+    } else if (LWP_MutexLock(g_clock_lock) != 0) {
+        return released;
+    }
     constexpr std::size_t kHosts = sizeof(kDateHosts) / sizeof(kDateHosts[0]);
     DateTries& tries = can_stop ? g_stoppable_date_tries : g_date_tries;
     // A host that gave the other downloads no date gives this one none.

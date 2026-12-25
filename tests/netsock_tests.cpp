@@ -718,6 +718,12 @@ void test_working_network_stays_open() {
     cleanup_calls.clear();
     ResolveServer("after.example", 80, found, error);
     expect(cleanup_calls.empty() && !NetDown(), "A public server that answers was not asked once more");
+    // It is the one that answered last now, and has the second chance.
+    lost_questions = 1;
+    asked.clear();
+    ResolveServer("list.example", 443, found, error, true);
+    expect(std::count(asked.begin(), asked.end(), kGoogleBackup) == 2 && cleanup_calls.empty() && !NetDown(),
+           "The server that answered the check had no second chance");
 
     answering = {kGoogle};
     fresh_network();
