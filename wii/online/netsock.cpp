@@ -542,7 +542,8 @@ void shut_down_stack() {
 // silent (0: there was none) are not asked again: a caller that waits a
 // few seconds only would otherwise leave before the answer is known. Only
 // the one that answered last gets a second chance: where the others are
-// blocked, one lost packet must not close a network that works.
+// blocked, one packet lost in that look-up must not close a network that
+// works. If it answers now, it is not left out of the next look-ups.
 void check_connection(u64 asked_since) {
     if (!g_up || !g_public_dns_answered || cancelled()) return;
     // Any name will do: an answer of any kind shows the link works.
@@ -550,13 +551,15 @@ void check_connection(u64 asked_since) {
     if (just_silent(g_public_dns_last)) {
         std::uint32_t ip = 0;
         if (ask_dns_server(kPublicDns[g_public_dns_last].ip, "gametdb.com", next_dns_id(), ip, kSecondChanceMs, 1) !=
-            DnsReply::NotAnswer)
+            DnsReply::NotAnswer) {
+            g_public_dns_failed_at[g_public_dns_last] = 0;
             return;
+        }
         if (cancelled()) return;
     }
     // The servers not left out are asked first (a network that blocks
     // Cloudflare's should not cost their waits on every failed
-    // connection), then the others. The skip marks are left alone.
+    // connection), then the others. Their skip marks are left alone.
     for (const bool skipped : {false, true}) {
         for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
             if (public_dns_skipped(i) != skipped) continue;

@@ -665,10 +665,17 @@ void test_lost_question_keeps_network() {
             std::string error;
             expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
             cleanup_calls.clear();
-            lost_questions = 1;
-            ResolveServer("list.example", 443, found, error, can_stop);
-            expect(lost_questions == 0, "No question was lost");
-            expect(cleanup_calls.empty() && !NetDown(), "One lost question closed a working network");
+            // Twice: a server that answered in the end is not left out of
+            // the next look-up, which has a second chance again.
+            for (int i = 0; i < 2; ++i) {
+                lost_questions = 1;
+                ResolveServer("list.example", 443, found, error, can_stop);
+                expect(lost_questions == 0, "No question was lost");
+                expect(cleanup_calls.empty() && !NetDown(), "One lost question closed a working network");
+            }
+            asked.clear();
+            expect(ResolveServer("list.example", 443, found, error, can_stop) && asked.size() == 1 && asked[0] == only,
+                   "The server that answered in the end was left out");
         }
     }
     NetStop();
