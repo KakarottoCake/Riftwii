@@ -371,8 +371,10 @@ bool Session::ensure_probe(std::string& error) {
         for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);
         logf("%s: %s will try cIOS slots in this order: %s\n",
              source.kind == LaunchSource::Kind::Usb ? "USB" : "SD", source.game.id.c_str(), slots.c_str());
+        D2xFragmentList rvz_map;
+        if (!prepare_image_launch(source.game, rvz_map, error)) return false;
         for (int slot : cios_order) {
-            if (activate_image_game(source.game, slot, frag_storage, frag_storage_bytes, log_path, error,
+            if (activate_image_game(source.game, rvz_map, slot, frag_storage, frag_storage_bytes, log_path, error,
                                     block_ios_reload)) { active=true; used_slot=slot; break; }
             if (reload_terminal_failure()) return false;
             if (d2x_usb_drive_failed()) {
