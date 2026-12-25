@@ -1023,8 +1023,9 @@ private:
             case AppState::Installed:
                 if (Host().ask_choice(tr("Remove {1}?", name).c_str(),
                                       tr("Its program goes. Its saves and settings stay until you say otherwise.").c_str(),
-                                      tr("Remove").c_str(), tr("Keep it").c_str()) == 1)
-                    store_.StartRemove(app_index_);
+                                      tr("Remove").c_str(), tr("Keep it").c_str()) == 1 &&
+                    !store_.StartRemove(app_index_))
+                    status_ = tr("Another app is being installed. Try again when it is done.");
                 return;
             case AppState::OnCard: {
                 // A mod's files (its XML and its folders, settings included)

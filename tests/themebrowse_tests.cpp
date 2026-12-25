@@ -244,6 +244,17 @@ int main() {
         EXPECT_TRUE(!theme_record_find(records, "Indigo", sha));
         EXPECT_TRUE(theme_record_find(records, "Other", sha));
         EXPECT_TRUE(!theme_record_find("../x " + std::string(64, 'a') + "\nbad line\n", "../x", sha));
+        // A folder's name may hold spaces: found again, replaced, removed.
+        records = theme_record_text(records, "Super Mario Night", kSha);
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(kSha));
+        EXPECT_TRUE(!theme_record_find(records, "Super", sha));
+        records = theme_record_text(records, "Super Mario Night", std::string(64, 'c'));
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(64, 'c'));
+        records = theme_record_without(records, "Super Mario Night");
+        EXPECT_TRUE(!theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_TRUE(theme_record_find(records, "Other", sha));
     }
 
     // ---- what the card has of a listed theme

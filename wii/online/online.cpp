@@ -153,26 +153,13 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     return parse_http_response(raw, response, error, head);
 }
 
+// Through a file of its own, closed without an error (the last bytes are
+// often only written then), and with the old file kept until the new one has
+// its name: a full card never leaves a cut file, or none.
 bool write_file(const std::string& path, const std::uint8_t* bytes, std::size_t size, std::string& error) {
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) {
-        error = "cannot write " + temp;
-        return false;
-    }
-    const bool ok = std::fwrite(bytes, 1, size, f) == size;
-    std::fclose(f);
-    if (!ok) {
-        std::remove(temp.c_str());
-        error = "cannot write " + temp + " (card full?)";
-        return false;
-    }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        error = "cannot rename " + temp;
-        return false;
-    }
-    return true;
+    if (ReplaceWholeFile(path, bytes, size)) return true;
+    error = "cannot write " + path + " (card full?)";
+    return false;
 }
 
 bool write_file(const std::string& path, const std::vector<std::uint8_t>& bytes, std::string& error) {
