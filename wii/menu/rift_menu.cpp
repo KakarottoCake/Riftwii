@@ -15438,7 +15438,9 @@ static bool PickGcLanRoom(const FrontendState& state, std::string& host)
 			if (codes[i] == code) return static_cast<int>(i);
 		return 0;
 	};
-	RunRowPage(tr("Join over the internet"), GameTitle(state), rows, note, act, nullptr, 0, 0, &skin::iconGear, tick);
+	// The setting's short name: "Join over the internet" runs into the
+	// game's name at the right of a 4:3 screen.
+	RunRowPage(tr("LAN play"), GameTitle(state), rows, note, act, nullptr, 0, 0, &skin::iconGear, tick);
 	return picked;
 }
 
