@@ -212,6 +212,13 @@ struct Sdk {
         return riftwii::find_gc_exi_functions(text.ranges(), game_id);
     }
 
+    // The search first: text.ranges() rebuilds the bytes it points into, so
+    // its result may not be held across another call.
+    riftwii::GcExiDecision decide(const std::string& game_id = {}) {
+        const auto found = find(game_id);
+        return riftwii::decide_gc_exi_hooks(found, text.ranges());
+    }
+
     void expect_found(const std::string& game_id = {}) {
         const auto found = find(game_id);
         EXPECT_EQ(found.blocks, table);
@@ -609,11 +616,10 @@ void test_cross_layout_partial() {
 void test_hook_decision() {
     using riftwii::GcExiVerdict;
     Sdk sdk(modern_shape());
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(sdk.find(), sdk.text.ranges()).verdict == GcExiVerdict::Hook);
+    EXPECT_TRUE(sdk.decide().verdict == GcExiVerdict::Hook);
 
     Sdk listed(no_probe_ex_shape());
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(listed.find("GHAE08"), listed.text.ranges()).verdict ==
-                GcExiVerdict::Hook);
+    EXPECT_TRUE(listed.decide("GHAE08").verdict == GcExiVerdict::Hook);
 
     // A function starting with a branch: everything found, nothing hooked.
     Sdk branching(modern_shape());
@@ -657,13 +663,11 @@ void test_hook_decision() {
     SdkShape second_shape = modern_shape();
     second_shape.table = kOtherBlocks;
     Sdk second(second_shape, shared);
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(first.find(), shared.ranges()).verdict ==
-                GcExiVerdict::SeveralTables);
+    EXPECT_TRUE(first.decide().verdict == GcExiVerdict::SeveralTables);
 
     Sdk missing(modern_shape());
     missing.text.put(missing.expected[GC_EXI_SELECT] + 16, kNop);
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(missing.find(), missing.text.ranges()).verdict ==
-                GcExiVerdict::NotAllFound);
+    EXPECT_TRUE(missing.decide().verdict == GcExiVerdict::NotAllFound);
 
     const auto empty = riftwii::find_gc_exi_functions({});
     EXPECT_EQ(empty.blocks, 0u);
