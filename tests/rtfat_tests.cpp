@@ -292,11 +292,18 @@ static void TestNames() {
     EXPECT_TRUE(rtfat_valid_name("a"));
     EXPECT_FALSE(rtfat_valid_name(""));
     EXPECT_FALSE(rtfat_valid_name("a/b"));
-    EXPECT_FALSE(rtfat_valid_name("a b"));
     EXPECT_FALSE(rtfat_valid_name("."));
     EXPECT_FALSE(rtfat_valid_name(".."));
     EXPECT_FALSE(rtfat_valid_name("a:b"));
     EXPECT_FALSE(rtfat_valid_name(nullptr));
+    EXPECT_FALSE(rtfat_valid_name("a "));
+    EXPECT_FALSE(rtfat_valid_name(" "));
+#ifndef RTFAT_REFERENCE
+    // A pack's own files may have spaces; the frozen engine refused them.
+    // Save files may not: rtfs_tests' "/bad name".
+    EXPECT_TRUE(rtfat_valid_name("a b"));
+    EXPECT_TRUE(rtfat_valid_name("My Pack.xml"));
+#endif
 
     std::uint8_t s[11];
     std::uint8_t flags = 0xFF;
@@ -856,8 +863,8 @@ static void TestDeleteRename(Low& low) {
 
     // Rename to a long name: same clusters and size, old entry gone.
     SetName(op.name, "banner.bin");
-    SetName(op.name2, "Banner O.bin");
-    EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_RENAME), RTFAT_EINVAL);  // a space is not allowed
+    SetName(op.name2, "Banner:O.bin");
+    EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_RENAME), RTFAT_EINVAL);  // a colon is not allowed
     SetName(op.name2, "Banner1.bin");  // mixed case: a long name with a short alias
     EXPECT_EQ(Run(fx.vol, op, fx.dev, RTFAT_OP_RENAME), RTFAT_OK);
     EXPECT_TRUE(fx.host_lookup("Banner1.bin", hf));

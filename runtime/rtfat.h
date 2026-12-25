@@ -268,7 +268,7 @@ void rtfat_begin(struct rtfat_op* op, uint32_t kind);
 int rtfat_step(struct rtfat_volume* vol, struct rtfat_op* op);
 
 /* Helpers exposed for the tests. */
-int rtfat_valid_name(const char* name); /* an ISFS name the engine can store */
+int rtfat_valid_name(const char* name); /* a name the engine can store; it may hold spaces, not at its end */
 /* Whether `name` is an 8.3 name storable without long entries; fills the
  * 11-byte short form and the NT case flags either way (the alias base
  * with "~1" when it is not). */

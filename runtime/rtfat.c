@@ -169,7 +169,8 @@ static int names_equal(const char* a, const char* b) {
     }
     return *a == 0 && *b == 0;
 }
-/* Characters a long name may hold (what ISFS names may hold too). */
+/* Characters a long name may hold. ISFS names hold the same but no space,
+ * which rtfs.c checks (path_type). */
 static int lfn_char_ok(int c) {
     if (c < 0x20 || c > 0x7E) return 0;
     switch (c) {
@@ -182,7 +183,6 @@ static int lfn_char_ok(int c) {
         case '?':
         case '\\':
         case '|':
-        case ' ':
             return 0;
         default:
             return 1;
@@ -240,7 +240,7 @@ int rtfat_valid_name(const char* name) {
         if (!lfn_char_ok((unsigned char)name[n])) return 0;
         if (++n > RTFAT_NAME_MAX) return 0;
     }
-    if (n == 0) return 0;
+    if (n == 0 || name[n - 1] == ' ') return 0; /* a PC drops a space at the end */
     if (name[0] == '.' && (n == 1 || (n == 2 && name[1] == '.'))) return 0;
     return 1;
 }
