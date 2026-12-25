@@ -36,11 +36,11 @@ void* (*pending_job)(void*) = nullptr;
 // What the last net_sendto sent, and to whom, for the DNS server to answer.
 std::vector<std::uint8_t> last_sent;
 std::uint32_t last_destination = 0;
+std::vector<std::uint32_t> to_answer;  // the DNS servers whose answer is on its way
 std::vector<std::uint32_t> asked;  // every DNS server asked, in order
 // The DNS servers that answer (Reply::Dns); the others stay quiet.
 std::vector<std::uint32_t> answering;
 unsigned lost_questions = 0;  // the next ones to get lost on the way
-bool question_lost = false;
 // Of those, the ones that answer "server failure", and the ones that
 // answer with an address on a private network (a captive portal).
 std::vector<std::uint32_t> failing;
@@ -189,13 +189,14 @@ int LWP_JoinThread(lwp_t, void**) {
 
 s32 net_close(s32) {
     ++closed;
+    to_answer.clear();
     return 0;
 }
 
 s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     // Stop the hostile stream eventually so the old code fails assertions
     // rather than hanging the test runner. A real sender need never stop.
-    const bool silent_dns = reply == Reply::Dns && (question_lost || !answers(last_destination));
+    const bool silent_dns = reply == Reply::Dns && to_answer.empty();
     if (reply != Reply::Quiet && !silent_dns && received < 10000) {
         ++netsock_test_time;
         sockets[0].revents = POLLIN;
@@ -208,12 +209,14 @@ s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
 
 s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* to, socklen_t) {
     ++sent;
-    question_lost = lost_questions > 0;
-    if (question_lost) --lost_questions;
     const auto* bytes = static_cast<const std::uint8_t*>(data);
     last_sent.assign(bytes, bytes + size);
     last_destination = ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr);
     if (reply == Reply::Dns || reply == Reply::DnsOtherSender) asked.push_back(last_destination);
+    if (lost_questions > 0)
+        --lost_questions;
+    else if (answers(last_destination))
+        to_answer.push_back(last_destination);
     return size;
 }
 
@@ -221,6 +224,10 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
     ++received;
     auto* from = reinterpret_cast<sockaddr_in*>(address);
     if (reply == Reply::Dns || reply == Reply::DnsOtherSender) {
+        if (!to_answer.empty()) {
+            last_destination = to_answer.front();
+            to_answer.erase(to_answer.begin());
+        }
         // The question sent, turned into an answer with one A record that
         // points back at the question's name.
         std::vector<std::uint8_t> answer = last_sent;
@@ -670,7 +677,44 @@ void test_working_network_stays_open() {
     cleanup_calls.clear();
     expect(ResolveServer("list.example", 443, found, error, true), "The router's answer was not taken");
     expect(cleanup_calls.empty() && !NetDown(), "A network whose router finds names was closed");
+
+    // The same for a server typed into the Wii's settings, also beside a
+    // router that answers without an address.
+    for (const bool router_fails : {false, true}) {
+        answering = {kCloudflare};
+        fresh_network();
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        nand_config = typed_dns_config();
+        answering = {kSavedDnsServer};
+        if (router_fails) answering.push_back(mock_gateway);
+        failing = {mock_gateway};
+        cleanup_calls.clear();
+        const u64 started = netsock_test_time;
+        expect(ResolveServer("list.example", 443, found, error, true), "The typed-in server's answer was not taken");
+        expect(cleanup_calls.empty() && !NetDown(), "A network whose typed-in server finds names was closed");
+        expect(netsock_test_time - started <= 7000, "The typed-in server was asked too late");
+        nand_config.clear();
+        failing.clear();
+    }
+
+    // Where the public servers never answered nothing is checked, so the
+    // router gets its full wait straight away.
+    answering = {mock_gateway};
+    fresh_network();
+    asked.clear();
+    expect(ResolveServer("list.example", 443, found, error, true) && asked.size() == 5, "The router was asked twice");
     mock_gateway = 0;
+
+    // A look-up with no short wait asks every public server once more, not
+    // only the one that answered last, unless all were just asked.
+    answering = {kGoogle};
+    fresh_network();  // marks Cloudflare's two
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    answering = {kGoogleBackup};
+    lost_questions = 2;  // to Google's two
+    cleanup_calls.clear();
+    ResolveServer("after.example", 80, found, error);
+    expect(cleanup_calls.empty() && !NetDown(), "A public server that answers was not asked once more");
 
     answering = {kGoogle};
     fresh_network();

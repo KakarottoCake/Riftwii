@@ -303,8 +303,9 @@ bool g_public_dns_answered = false;
 std::size_t g_public_dns_last = 0;  // the one that answered last
 // The wait for its second chance (see check_connection).
 constexpr int kSecondChanceMs = 800;
-// The router's, before a look-up that can be stopped runs that check.
-constexpr int kQuickRouterMs = 700;
+// The router's and the typed-in servers', all asked at once, before a
+// look-up that can be stopped runs that check.
+constexpr int kQuickOthersMs = 700;
 
 // Names found, kept for ten minutes: covers ask GameTDB's two names
 // hundreds of times a session, and each lookup is a round trip.
@@ -328,28 +329,33 @@ std::uint16_t next_dns_id() {
     return next_id;
 }
 
-// One question to one DNS server, over UDP. Datagrams that are not the
-// answer to this question, or that come from another address, are ignored
-// until the wait ends.
-DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::uint16_t id, std::uint32_t& ip,
-                        int wait_ms = kDnsAnswerWaitMs, int tries = kDnsTriesPerServer) {
+// One question to one or more DNS servers at once, over UDP: the first
+// address wins, and a server that answers without one leaves the others
+// their time. Datagrams that are not the answer to this question, or that
+// come from another address, are ignored until the wait ends.
+DnsReply ask_dns_servers(const std::vector<std::uint32_t>& servers, const std::string& host, std::uint16_t id,
+                         std::uint32_t& ip, int wait_ms, int tries) {
     std::uint8_t query[kDnsMaxMessage];
     const std::size_t query_size = build_dns_query(host, id, query, sizeof(query));
     if (query_size == 0) return DnsReply::NotAnswer;
 
     const s32 s = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (s < 0) return DnsReply::NotAnswer;
-    NetServer server;
-    server.ip = server_ip;
-    server.port = kDnsPort;
-    sockaddr_in to = address_of(server);
-
     DnsReply result = DnsReply::NotAnswer;
     for (int attempt = 0; attempt < tries && result == DnsReply::NotAnswer; ++attempt) {
-        if (net_sendto(s, query, static_cast<s32>(query_size), 0, reinterpret_cast<sockaddr*>(&to), kIosAddressSize) < 0)
-            break;
+        std::vector<std::uint32_t> waiting;
+        for (const std::uint32_t server_ip : servers) {
+            NetServer server;
+            server.ip = server_ip;
+            server.port = kDnsPort;
+            sockaddr_in to = address_of(server);
+            if (net_sendto(s, query, static_cast<s32>(query_size), 0, reinterpret_cast<sockaddr*>(&to),
+                           kIosAddressSize) >= 0)
+                waiting.push_back(server_ip);
+        }
+        if (waiting.empty()) break;
         const u64 started = gettime();
-        for (;;) {
+        while (!waiting.empty()) {
             const u64 elapsed = diff_msec(started, gettime());
             // Stray datagrams must not restart the wait (as in DiscoverServers).
             if (cancelled() || elapsed >= static_cast<u64>(wait_ms)) break;
@@ -360,15 +366,28 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
             const s32 got = net_recvfrom(s, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
             // The port is checked when IOS gives one (0: not filled in).
             const bool wrong_port = from.sin_port != 0 && ntohs(from.sin_port) != kDnsPort;
-            if (got <= 0 || ntohl(from.sin_addr.s_addr) != server_ip || wrong_port) continue;
+            const auto sender = std::find(waiting.begin(), waiting.end(), ntohl(from.sin_addr.s_addr));
+            if (got <= 0 || sender == waiting.end() || wrong_port) continue;
             const DnsReply parsed = parse_dns_reply(reply, static_cast<std::size_t>(got), host, id, ip);
             if (parsed == DnsReply::NotAnswer) continue;
             result = parsed;
-            break;
+            if (parsed == DnsReply::Address) break;
+            waiting.erase(sender);
         }
     }
     net_close(s);
     return result;
+}
+
+DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::uint16_t id, std::uint32_t& ip,
+                        int wait_ms = kDnsAnswerWaitMs, int tries = kDnsTriesPerServer) {
+    return ask_dns_servers({server_ip}, host, id, ip, wait_ms, tries);
+}
+
+// The router's address, 0 when the connection has none.
+std::uint32_t router_address() {
+    in_addr local{}, mask{}, router{};
+    return if_configex(&local, &mask, &router, true, 1) >= 0 ? ntohl(router.s_addr) : 0;
 }
 
 // IOS looks names up through the Wii's own resolver, and with DNS servers
@@ -561,7 +580,8 @@ void check_connection(u64 asked_since) {
     }
     // The servers not left out are asked first (a network that blocks
     // Cloudflare's should not cost their waits on every failed
-    // connection), then the others. Their skip marks are left alone.
+    // connection), then the others. One that answers is not left out of the
+    // next look-ups either.
     // Read once: a mark can run out during the waits, and its server would
     // then be in neither round.
     bool left_out[kPublicDnsCount];
@@ -572,8 +592,10 @@ void check_connection(u64 asked_since) {
             if (just_silent(i)) continue;
             std::uint32_t ip = 0;
             if (ask_dns_server(kPublicDns[i].ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) !=
-                DnsReply::NotAnswer)
+                DnsReply::NotAnswer) {
+                g_public_dns_failed_at[i] = 0;
                 return;
+            }
             if (cancelled()) return;
         }
     }
@@ -798,18 +820,23 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // this look-up did not get to are asked as well. Not under a
     // plugin's room (`keep_network`): it has sockets open, and the home
     // network they use can be up without the internet.
-    const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && !keep_network;
-    const auto ask_router = [&](int wait_ms, int tries) {
-        in_addr local{}, mask{}, router{};
-        return if_configex(&local, &mask, &router, true, 1) >= 0 && router.s_addr != 0 &&
-               ask_dns_server(ntohl(router.s_addr), address, next_dns_id(), found, wait_ms, tries) == DnsReply::Address;
-    };
-    // A look-up that can be stopped checks before the router gets its full
-    // wait: its caller waits a few seconds only, and the router's silence
-    // would use them up each time, so a lost connection would never be
-    // found out. A quick question first: a router that finds the name shows
-    // that only the public servers went silent.
-    if (maybe_lost && can_stop && !cancelled()) resolved = ask_router(kQuickRouterMs, 1);
+    const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && g_public_dns_answered && !keep_network;
+    // A look-up that can be stopped checks before the router and the
+    // typed-in servers get their full waits: its caller waits a few seconds
+    // only, and their silence would use them up each time, so a lost
+    // connection would never be found out. One quick question to all of
+    // them first: one that finds the name shows that only the public
+    // servers went silent.
+    if (maybe_lost && can_stop && !cancelled()) {
+        std::vector<std::uint8_t> config;
+        std::string why;
+        std::vector<std::uint32_t> others;
+        if (ReadSavedNetConfig(config, why)) others = saved_dns_servers(config.data(), config.size());
+        const std::uint32_t router = router_address();
+        if (router != 0 && std::find(others.begin(), others.end(), router) == others.end()) others.push_back(router);
+        resolved = !others.empty() &&
+                   ask_dns_servers(others, address, next_dns_id(), found, kQuickOthersMs, 1) == DnsReply::Address;
+    }
     if (maybe_lost && can_stop && !resolved) {
         check_connection(asked_since);
         if (!g_up) {
@@ -818,7 +845,8 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         }
     }
     if (!resolved && !cancelled() && can_stop) {
-        resolved = ask_router(kDnsAnswerWaitMs, kDnsTriesPerServer);
+        const std::uint32_t router = router_address();
+        resolved = router != 0 && ask_dns_server(router, address, next_dns_id(), found) == DnsReply::Address;
     } else if (!resolved && !cancelled()) {
         hostent* host = net_gethostbyname(address.c_str());
         if (host != nullptr && host->h_addr_list != nullptr && host->h_addr_list[0] != nullptr) {
@@ -839,7 +867,13 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         return true;
     }
     error = "cannot find the address of " + address;
-    if (maybe_lost && !can_stop) check_connection(asked_since);
+    // With no short wait to keep to, they are all asked once more, unless
+    // every one of them was just asked.
+    if (maybe_lost && !can_stop) {
+        const bool all_just_asked = std::all_of(std::begin(g_public_dns_failed_at), std::end(g_public_dns_failed_at),
+                                                [&](u64 failed_at) { return failed_at >= asked_since; });
+        check_connection(all_just_asked ? asked_since : 0);
+    }
     return false;
 }
 
