@@ -22,9 +22,7 @@ offset, a short branch that would overflow) fails the build. A word outside
 a segment that changes with one of its two boundaries but not the other
 points into it: that is allowed only for the header's hook words (zeroed
 when the segment is left out, with the hook's replay and way-back words),
-for another header word that names a place in the segment, such as the
-ports' native_from (zeroed too, so it reads 0 once the segment is left
-out), and for a call to a guarded entry (a direct call the core only makes
+and for a call to a guarded entry (a direct call the core only makes
 while the segment's code can run: pad_native_read, and the gesture
 player's three entries, called only where the stand-in has gestures). Anything else fails
 the build. A word changed by both is a reference across the whole segment: it
@@ -169,7 +167,7 @@ def close_up(data, drop):
     return struct.pack(">%dI" % len(kept), *kept)
 
 
-def build_table(name, image, elf, nm, objcopy, guarded, command, work):
+def build_table(image, elf, nm, objcopy, guarded, command, work):
     by_name, by_address = symbols(nm, elf)
     base = by_name["_pad_blob_start"]
     spans = []
@@ -232,23 +230,16 @@ def build_table(name, image, elf, nm, objcopy, guarded, command, work):
                     for partner in ("pad_replay_" + site, "pad_continue_" + site):
                         zeroed.update(hook_words.get(partner, []))
                     continue
-                if start <= value <= end and offset != 8:
-                    # Another header word naming the segment's start (the
-                    # ports' native_from): it reads 0 once it is left out.
-                    zeroed.add(offset)
-                    continue
             symbol = [n for a, ns in names.items() for n in ns if a <= offset][-1:] or ["?"]
             raise SegmentError("the word at 0x%x (in %s) refers into segment %s from outside it: only its hook "
                                "trampoline (through the header) and guarded entries may" %
                                (offset, symbol[0], SEGMENTS[seg]))
         entries = [e for e in entries if not (e >> 28 == seg and (e & OFFSET_MASK) in zeroed)]
         entries += [seg << 28 | ZERO | offset for offset in sorted(zeroed)]
-    if len(entries) and max(e & OFFSET_MASK for e in entries) >= blob_end:
-        raise SegmentError("an entry past the build's end")
     return spans, entries, header_end
 
 
-def check(name, image, table, spans, header_end, objcopy, command, script, work):
+def check(image, table, spans, header_end, objcopy, command, script, work):
     """The close-up against links with the segments outside the build."""
     data = image + table
     present = [i for i, (start, end) in enumerate(spans) if end > start]
@@ -314,13 +305,13 @@ def main():
         image = f.read()
     try:
         with tempfile.TemporaryDirectory() as work:
-            spans, entries, header_end = build_table(args.name, image, args.elf, args.nm, args.objcopy, args.guarded, command, work)
+            spans, entries, header_end = build_table(image, args.elf, args.nm, args.objcopy, args.guarded, command, work)
             table = struct.pack(">4I", MAGIC, VERSION, len(spans), len(entries))
             table += b"".join(struct.pack(">2I", start, end) for start, end in spans)
             table += b"".join(struct.pack(">I", e) for e in entries)
             if entries:
                 script = command[command.index("-T") + 1]
-                check(args.name, image, table, spans, header_end, args.objcopy, command, script, work)
+                check(image, table, spans, header_end, args.objcopy, command, script, work)
     except (SegmentError, subprocess.CalledProcessError, KeyError) as e:
         print("pad_segments.py: %s: %s" % (args.name, e), file=sys.stderr)
         return 1

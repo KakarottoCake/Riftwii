@@ -20,12 +20,9 @@
 
 #define FAT_MASK 0x0FFFFFFFu
 #define FAT_EOC 0x0FFFFFFFu
-#define FAT_BAD 0x0FFFFFF7u
 #define ENTRY_BYTES 32u
 #define ENTRIES_PER_SECTOR 16u
-#define ATTR_READ_ONLY 0x01u
 #define ATTR_HIDDEN 0x02u
-#define ATTR_SYSTEM 0x04u
 #define ATTR_LABEL 0x08u
 #define ATTR_DIRECTORY 0x10u
 #define ATTR_ARCHIVE 0x20u
@@ -169,7 +166,8 @@ static int names_equal(const char* a, const char* b) {
     }
     return *a == 0 && *b == 0;
 }
-/* Characters a long name may hold (what ISFS names may hold too). */
+/* Characters a long name may hold. ISFS names hold the same but no space,
+ * which rtfs.c checks (path_type). */
 static int lfn_char_ok(int c) {
     if (c < 0x20 || c > 0x7E) return 0;
     switch (c) {
@@ -182,7 +180,6 @@ static int lfn_char_ok(int c) {
         case '?':
         case '\\':
         case '|':
-        case ' ':
             return 0;
         default:
             return 1;
@@ -240,7 +237,7 @@ int rtfat_valid_name(const char* name) {
         if (!lfn_char_ok((unsigned char)name[n])) return 0;
         if (++n > RTFAT_NAME_MAX) return 0;
     }
-    if (n == 0) return 0;
+    if (n == 0 || name[n - 1] == ' ') return 0; /* a PC drops a space at the end */
     if (name[0] == '.' && (n == 1 || (n == 2 && name[1] == '.'))) return 0;
     return 1;
 }
@@ -1490,14 +1487,12 @@ void rtfat_begin(struct rtfat_op* op, uint32_t kind) {
     op->io_buffer = 0;
     op->io_status = 0;
     op->io_pending = 0;
-    op->io_transfers = 0;
 }
 
 int rtfat_step(struct rtfat_volume* vol, struct rtfat_op* op) {
     int r;
     if (op->io_pending) {
         op->io_pending = 0;
-        op->io_transfers++;
         if (op->io_status != 0) {
             op->fat_cached_lba = 0;
             if (recovery_state(op->state)) {

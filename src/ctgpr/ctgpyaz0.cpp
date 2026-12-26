@@ -226,6 +226,13 @@ private:
         }
     }
 
+    void open_group() {
+        if (bits_ != 0) return;
+        group_[0] = 0;
+        group_len_ = 1;
+        bits_ = 8;
+    }
+
     void close_group_item() {
         --bits_;
         if (bits_ == 0) {
@@ -235,20 +242,10 @@ private:
     }
 
     void emit_literal(std::uint8_t byte) {
-        if (bits_ == 0) {
-            group_[0] = 0x80;
-            group_[1] = byte;
-            group_len_ = 2;
-            bits_ = 7;
-            return;
-        }
+        open_group();
+        group_[0] |= static_cast<std::uint8_t>(1u << (bits_ - 1));
         group_[group_len_++] = byte;
-        --bits_;
-        group_[0] |= static_cast<std::uint8_t>(1u << bits_);
-        if (bits_ == 0) {
-            out_.insert(out_.end(), group_, group_ + group_len_);
-            group_len_ = 0;
-        }
+        close_group_item();
     }
 
     // Emits the running match in copies of at most 273 bytes; a tail of 1 or
@@ -257,11 +254,7 @@ private:
         if (prestart_)
             unsafe_ = true;
         do {
-            if (bits_ == 0) {
-                group_[0] = 0;
-                group_len_ = 1;
-                bits_ = 8;
-            }
+            open_group();
             const std::uint32_t len = pending_ > kMaxMatch ? kMaxMatch : pending_;
             if (len >= 0x12) {
                 group_[group_len_++] = static_cast<std::uint8_t>(dist_ >> 8);

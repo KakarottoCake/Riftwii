@@ -46,7 +46,7 @@ struct Packet {
     // Wii rooms: 1 when everyone, the host too, starts from a fresh save
     // instead of the host's (docs/WIINETPLAY.md, section 6).
     uint8_t fresh = 0;
-    uint8_t count = 1, recipient = 0, free = 3;
+    uint8_t count = 1, recipient = 0, reserved = 0;  // Older announcements used this byte for free seats.
     Member members[max_members]{};
     uint8_t public_key[32]{};  // Hello and Welcome only
 };

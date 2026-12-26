@@ -19,7 +19,7 @@
 // Ninja Revolution 3, Kamen Rider: Super Climax Heroes, Super Sentai
 // Battle: Ranger Cross, Tatsunoko vs. Capcom: Ultimate All-Stars and Star
 // Wars: The Force Unleashed II (SDKs from 2007 to 2010), with
-// tools/ipcscan.cpp: each match the function found by hand.
+// tools/finderscan.cpp: each match the function found by hand.
 namespace riftwii {
 
 // The controller read (KPADReadEx in newer SDKs; KPADRead there is a

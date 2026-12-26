@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -77,14 +77,7 @@ bool gc_real_dma_range(std::uintptr_t address, std::size_t bytes) {
 
 namespace riftwii::wii {
 bool is_wii_u() { return wii_u; }
-void logf(const char* format, ...) {
-    char line[512];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof(line), format, args);
-    va_end(args);
-    g_log += line;
-}
+DEFINE_TEST_LOGF(g_log, 512)
 }  // namespace riftwii::wii
 
 void* test_card_memalign(std::size_t alignment, std::size_t bytes) {

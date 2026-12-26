@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // DSA verification with CTGP-R's list-signing key (riftwii/ctgpdsa.hpp).
+#include "hex.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -14,15 +15,6 @@ static int g_failures = 0;
 
 using namespace riftwii;
 
-static std::vector<std::uint8_t> hex(const char* s) {
-    std::vector<std::uint8_t> out;
-    for (; s[0] && s[1]; s += 2) {
-        auto nib = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-        out.push_back(static_cast<std::uint8_t>(nib(s[0]) * 16 + nib(s[1])));
-    }
-    return out;
-}
-
 // The first 20 bytes of the headers of CTGPR.HSH and CORE.HSH from a real CTGP-R 1.03 card,
 // with the signatures that follow them.
 static const char* kZ1 = "4861683000005cf300000000a2c2582e1df3d144";
@@ -32,7 +24,7 @@ static const char* kS2 = "302d02145b0d089debee07f7c8ddc02c93b8cb53bd91f7c0021500
 
 int main() {
     const CtgpDsaKey& key = ctgp_signing_key();
-    const auto z1 = hex(kZ1), s1 = hex(kS1), z2 = hex(kZ2), s2 = hex(kS2);
+    const auto z1 = from_hex(kZ1), s1 = from_hex(kS1), z2 = from_hex(kZ2), s2 = from_hex(kS2);
     EXPECT_TRUE(ctgp_dsa_verify(key, z1.data(), z1.size(), s1.data(), s1.size()));
     EXPECT_TRUE(ctgp_dsa_verify(key, z2.data(), z2.size(), s2.data(), s2.size()));
     // each signature belongs to its own header only
@@ -60,7 +52,7 @@ int main() {
     EXPECT_TRUE(!ctgp_dsa_verify(key, z1.data(), z1.size(), nullptr, 0));
     EXPECT_TRUE(!ctgp_dsa_verify(key, z1.data(), 0, s1.data(), s1.size()));
     // r = 0
-    auto zero_r = hex("3006020100020101");
+    auto zero_r = from_hex("3006020100020101");
     EXPECT_TRUE(!ctgp_dsa_verify(key, z1.data(), z1.size(), zero_r.data(), zero_r.size()));
     // a different key fails
     CtgpDsaKey other = key;

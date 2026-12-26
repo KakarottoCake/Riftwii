@@ -68,7 +68,7 @@ headers, generated data and assets with the code that uses them.
 | Calibrating a GameCube controller | `GcCalibratePage` in `wii/menu/rift_menu.cpp` (Settings > Controllers), `src/data/padcal.cpp` (the file and the stretch, `tests/padcal_tests.cpp`), `wii/controllers/padcalstore.cpp`, `runtime/rtpadcal.h` (applied in games by `runtime/pad/pad_hook.c`, `runtime/rtgcad.c` and `runtime/gc/gc_rt.c`) |
 | USB keyboards, USB mice, pen tablets and the uDraw GameTablet in the menu | `wii/controllers/usbinput.cpp` (into player 1's controls, called from `UpdatePads` in `vendor-libgui/source/input.cpp`), `wii/controllers/usbkeyboard.cpp`, `wii/controllers/pentablet.c` and `tablethid.c` (USB tablets), `wii/controllers/udraw.c`; typing in `wii/menu/gui_searchkeys.cpp` |
 | The way back from a Wii game by a GameCube controller (L, R, Z and Start held; off with Settings > Games > Leaving a game on HOME only) | `runtime/rtleave.c` (when it goes: the hold, the save guard; `tests/padleave_tests.cpp`), `runtime/pad/` (the submit, OSSleepThread and OSSuspendThread hooks; SIProbe, `runtime/rtsiprobe.h`), `find_way_back` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `find_os_return_to_menu` in `src/patching/symsearch.cpp` |
-| The HOME Menu from a GameCube controller (the same combo, where the game allows it) | `runtime/rthome.c` (the stand-in Classic Controller: when it comes and goes, its channel, its buttons; `tests/padhome_tests.cpp`), `runtime/pad/` (the KPAD read, WPADProbe and HBMCalc hooks), `find_home_menu` in `wii/hooks/padhook.cpp`, `src/patching/hbmsearch.cpp` (`tests/hbmsearch_tests.cpp`; `tools/ipcscan.cpp` runs it on a dumped program) |
+| The HOME Menu from a GameCube controller (the same combo, where the game allows it) | `runtime/rthome.c` (the stand-in Classic Controller: when it comes and goes, its channel, its buttons; `tests/padhome_tests.cpp`), `runtime/pad/` (the KPAD read, WPADProbe and HBMCalc hooks), `find_home_menu` in `wii/hooks/padhook.cpp`, `src/patching/hbmsearch.cpp` (`tests/hbmsearch_tests.cpp`; `tools/finderscan.cpp` runs it on dumped programs) |
 | Cheat codes that run before the game: every word RiftWii wrote into the game's code (the adapter's, screenshots' and crash recorder's hooks, the MEM2 set-up rewrites) kept or taken back out after them | `src/patching/codeledger.cpp` (`include/riftwii/codeledger.hpp`, `tests/codeledger_tests.cpp`), `keep_pad_after_codes` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `install_shot_hook` in `wii/hooks/shothook.cpp`, `install_fault_hook` in `wii/hooks/faulthook.cpp`; the controller code's parts that ride on hooks of their own (the Classic Controllers' reading, the HOME Menu by the controller), each switched off after them where a code took one of its hooks: `src/patching/padfeatures.cpp` (`include/riftwii/padfeatures.hpp`, `tests/padfeatures_tests.cpp`); where the in-game blobs' hooks and saved state go when a game keeps the top of MEM1 or the bottom of MEM2 for itself (Twilight Princess, Resident Evil 4, 007): `include/riftwii/blobstate.hpp` |
 | Screenshots | `wii/menu/screenshot.cpp`, `runtime/shot/`, `wii/hooks/shothook.cpp`, `src/data/shotfile.cpp`, `src/art/pngencode.cpp` |
 | Problem reports and the QR code | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp` |
@@ -107,7 +107,7 @@ headers, generated data and assets with the code that uses them.
 | `Makefile.wii` | The Wii app (`riftwii.dol`); builds the runtime blobs and BearSSL first and embeds them |
 | `Makefile.runtime` | The in-game blobs (resident runtime, RVZ runtime, adapter, screenshot, crash and virtual SD card), each checked position independent |
 | `Makefile.plugin` | The plugins (`plugins/<name>/`), run by `Makefile.wii` with the DOL's version and build stamp; each linked at two bases and checked relocatable |
-| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `selftest/` (stage (a)'s test plugin, loaded only by the test switch), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
+| `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
@@ -326,7 +326,6 @@ reader helpers stay beside their source.
 | Name | What |
 | --- | --- |
 | `patch` | Riivolution XML: parsing, and a plan for one disc (choices, params, placeholders) |
-| `patchstream` | `read_package` from a `std::istream`, for the host tests only (left out of the Wii build so no stream code is linked) |
 | `apply`, `overlay`, `source` | Composing replaced files from byte sources |
 | `expand` | Folder patches into file patches against the disc's file table |
 | `redirect` | The table of where each replaced file's bytes come from |
@@ -405,7 +404,7 @@ reader helpers stay beside their source.
 | `gccard_text`, `sjis_table.inc` | A card's save names and comments as UTF-8 (Shift-JIS through the table `tools/make_sjis_table.py` makes, or Windows-1252) |
 | `gcimport` | Importing GameCube saves from Dolphin folders and Nintendont card images |
 | `sdhotplug` | Debounced SD insertion/removal decisions; mounting stays on the Wii side |
-| `zipread`, `zipstream` | Bounded ZIP readers: entries from memory, or a streamed database with size/CRC checks |
+| `zipread` | Bounded ZIP reader: entries from memory or a file, with size/CRC checks |
 | `sdwrite` | The SD card write probe's decisions: which error means full, locked or faulty, probed once per start |
 
 ### `src/net/`: HTTP, RiiFS, the update check, RiiTag
@@ -418,7 +417,7 @@ reader helpers stay beside their source.
 | `appcatalog` | The app store's categories, install state, search and install plan, and a zip read piece by piece from the card |
 | `httpchunk` | A chunked HTTP body decoded as it arrives (streamed downloads) |
 | `riifs`, `riifs_sync` | The RiiFS client and its mirror |
-| `netshare`, `netshare_client`, `netshare_socket` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
+| `netshare`, `netshare_client` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
 | `gclan` | GameCube LAN play internet target validation and `host[:port]` parsing (`tests/gclan_tests.cpp`) |
@@ -476,7 +475,7 @@ reader helpers stay beside their source.
 | `nandchannel` | WiiWare and Virtual Console titles: which titles are games, a stored TMD's contents, the content RiftWii loads, their cheats' code |
 | `channelchecks` | `sd:/riftwii/channelchecks.txt`: what was decided for each unlisted channel, kept while its TMD is the same |
 | `musiclist` | The player's own menu music (`music_file`): which files are songs (`.ogg`, `.mp3`) or playlists (`.m3u`), playlist lines as PC players write them, a folder's songs and the shuffle |
-| `textlines` | Lines and words split from a text file by the rules of `std::getline` and `>>`, without the streams (which bring close to 500 KiB of libstdc++'s locale code into the DOL) |
+| `textlines` | The shared text helpers: trimming, comparing without regard to case, hexadecimal and UTF-8, and lines and words split from a text file by the rules of `std::getline` and `>>`, without the streams (which bring close to 500 KiB of libstdc++'s locale code into the DOL) |
 | `pluginfile` | A plugin file (`.rwp`): its header and every refusal, its relocations and file names |
 | `channelupdate` | Deciding whether the installed RiftWii channel needs an update and tracking installer attempts |
 | `d2xversion` | Reading a cIOS's d2x identity, accepted versions and update reminders |
@@ -501,7 +500,8 @@ between drive probes; `homeinput.hpp` handles Home's controller paging;
 button against a pair, the search button's hold, what each screen change
 leaves behind);
 `startupnote.hpp` records start-up progress; `artmath.hpp` is the painted
-art's square root (the CPU's estimate, refined, on the Wii). `plugin_api.h` and
+art's square root (the CPU's estimate, refined, on the Wii); `makefolders.hpp`
+makes a folder and the ones above it. `plugin_api.h` and
 `plugin_gamecube.h` define the loader/plugin boundary and GameCube request.
 
 ## `runtime/`: code that runs inside the game
@@ -518,6 +518,8 @@ shared C parts (`runtime/*.c`) are also built into the host tests.
 | `rtrvz.c` | Unpacking RVZ groups |
 | `gc/gc_netplay.c`, `gc/gc_netplay.h` | Two-player input packets, frame readiness and state checks (`tests/gcnetplay_tests.cpp`, [NETPLAY.md](NETPLAY.md)) |
 | `gc/` | The GameCube blob: `gc_rt.c` (disc reads, sound, the way back, the crash screen), `gc_bt.c` (Wii Remotes) with `gc_ports.h` (their ports), `gc_gcad.c` (the GameCube controller adapter for Wii U, driving `runtime/rtgcad.c`; its port filling and rumble are host-tested in `tests/gcgcad_tests.cpp`) and `gc_controls.h` (what their buttons and a shake press) and `gc_pro.h` (a Wii U Pro Controller's reports), all three also built into the host tests, `gc_video.h` (the mode VIConfigure gets, also built into the host tests), `gc_disc.h` (a two-disc game's disc change, also built into the host tests), `gc_card.c` (memory card), `gc_bba.c` with `gc_bba.h` (GameCube Broadband Adapter model, host-tested in `tests/gcbba_tests.cpp`), `gc_bbanet.c` with `gc_bbanet.h` (UDP wrapping, hello/hub routing, recovery state and MAC-to-IP peer table for BBA LAN/internet play, host-tested in `tests/gcbbanet_tests.cpp`), `gc_bbadhcp.c` with `gc_bbadhcp.h` (local `169.254.x.y/16` DHCP responder, host-tested in `tests/gcbbadhcp_tests.cpp`), `gc_volume.h` (the Volume boost's scaling of each sound buffer, also built into the host tests), `gc_tri.c` with `gc_tri.h` (a Triforce arcade game's boards: the AM baseboard, its backup memory, the media board and the JVS I/O board fed from the controller; also built into the host tests in `tests/gctri_tests.cpp`), `gc_storage.h` with `gc_usb_write.h` (its SD and USB requests to IOS, compared with the old code in `tests/gcstorage_tests.cpp`), `gc_entry.S`, `gc.ld`; its RVZ build adds `gc_rvz.c` (the disc from an RVZ, also built into the host tests) and links with `gc_rvz.ld` |
+| `rtbytes.h` | Big-endian words and byte copies and fills inside the game |
+| `rtppc.h` | Wii memory ranges, time stamps, interrupts and cache operations shared by the blobs |
 | `pad/`, `rtgcad.c`, `rtleave.c`, `rthome.c` | The GameCube adapter blob and its WUP-028 driver (also used by the menu); with the way back, its hooks on the SDK's IPC submit routine and OSSleepThread, and `rtleave.c`'s decisions (host-tested in `tests/padleave_tests.cpp`); with the HOME Menu, its hooks on the KPAD read, WPADProbe and HBMCalc, and `rthome.c`'s decisions (`tests/padhome_tests.cpp`) |
 | `rtrestart.c` | The Reset's request as the pad blob writes it (one sector of the card, a CMD25 or d2x's write), host-tested in `tests/rtrestart_tests.cpp` |
 | `shot/`, `rtshot.c` | The in-game screenshot blob |
@@ -537,7 +539,10 @@ each one is the matching `wii/*hook.cpp`.
 
 One suite per area, `tests/<name>_tests.cpp`, registered in
 `CMakeLists.txt` and run with `ctest`. `fat32_image.hpp` builds FAT32
-images in memory, `zipbuild.hpp` builds small zip files, `fixtures/` holds XML and RVZ inputs (and
+images in memory, `zipbuild.hpp` small zip files, `wadbuild.hpp` WAD files and `u8build.hpp` U8
+archives; the other `.hpp` files are helpers two or more suites share (game code as words in
+`ppctext.hpp`, GameCube controller states in `gcwii_pads.hpp`, memory below 4 GiB in
+`lowbuffer.hpp`, a `logf` that keeps its lines in `logcapture.hpp`). `fixtures/` holds XML and RVZ inputs (and
 `plugin_selftest.rwp`, a plugin file `tools/make_plugin.py` wrote, which
 `plugin_tests.cpp` reads back), `qrcode_ref.inc`
 is reference data from python-qrcode. `hook_tests.cpp` and
@@ -595,14 +600,15 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
 | `make_release_zip.py`, `make_update_pack.py`, `release_notes.py` | A release: the zip, the in-app update's pack, the notes and the Discord message (run by `.github/workflows/release.yml`) |
 | `size_report.py` | CI's size table: the DOL's sections, its program end and the stash's end, the room the DOL has left to grow, the runtime blobs, the plugins' share of their arena |
-| `menusound_list.cpp` | Lists a NAND content copy's U8 files and BRSAR names/types, optionally validates a named sound in memory; never extracts audio |
-| `ipcscan.cpp`, `rvzstub.cpp` | Host tools: the IPC search on a game's DOL; an RVZ's stub disc for Dolphin |
+| `menusound_list.cpp` | Lists a NAND content copy's U8 files and BRSAR names/types; never extracts audio |
+| `ipcscan.cpp`, `finderscan.cpp`, `rvzstub.cpp` | Host tools: the IPC search on a game's DOL; every search the controller hooks use, a line per program, to compare before and after a change (both read the program with `programfile.hpp`); an RVZ's stub disc for Dolphin |
 | `theme_kit.cpp`, `make_theme_kit.py` | The theme kit zip: template pictures, a starter theme.ini, the guide |
 | `app_list.py`, `app_list_check.cpp` | The app store's list: pins each app's release, checks its download and writes apps.json; reads it back as the Wii does |
 | `mod_list.py` | The Riivolution mods list: finds GameBanana mods that really are Riivolution packs and writes mods.json and their icons (docs/MODS.md) |
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
 | `dolphin/` | Dolphin test harness: `run.sh`, the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
+| `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
 | `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
@@ -613,7 +619,8 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `gx_kirby_table.py` | Generating the Kirby game-fix table |
 | `gc_exi_scan.cpp`, `gc_trace.py` | Inspecting GameCube EXI routines and decoding a game's trace records |
 | `gcnet_peer.py` | Host UDP peer and optional ARP responder (`--echo-arp`) for testing GameCube BBA LAN traffic on port 53780 |
-| `gc_card_load_test.py`, `gc_dol_load_test.py`, `gc_fst_read_test.py` | Isolated checks of the actual GameCube loader's card, executable and file-table reads |
+| `gc_card_load_test.py`, `gc_dol_load_test.py`, `gc_fst_read_test.py` | `ctest` uses the host C++ compiler to check the GameCube loader's card, executable and file-table reads |
+| `test_save_list.py` | Offline checks of the save list builders, run by `ctest` with the Python suites in `tests/` |
 | `gc_io_emutest.py`, `wlog_boundary_emutest.py` | Executing built PowerPC code against simulated I/O and memory boundaries |
 | `gc_hooks_emutest.py` | The GameCube blob's hook trampolines run against their old version (`tests/fixtures/gc-legacy/`) in Unicorn: same calls, same registers |
 | `timesong/` | Artwork cutout and original audio generation scripts |

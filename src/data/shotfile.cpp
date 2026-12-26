@@ -5,19 +5,17 @@
 #include <cstdio>
 #include <vector>
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
 namespace {
-
-std::uint32_t Be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 std::uint8_t Clamp(int v) { return static_cast<std::uint8_t>(v < 0 ? 0 : v > 255 ? 255 : v); }
 
 }  // namespace
 
 bool is_motion_file(const std::uint8_t* bytes, std::size_t size) {
-    return size >= kMotionHeaderBytes && Be32(bytes) == kMotionMagic;
+    return size >= kMotionHeaderBytes && be32(bytes) == kMotionMagic;
 }
 
 bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text, std::string& game_id,
@@ -28,12 +26,12 @@ bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text
         error = "not a RiftWii motion file";
         return false;
     }
-    if (Be32(b + 4) != kMotionVersion) {
-        error = "motion file version " + std::to_string(Be32(b + 4));
+    if (be32(b + 4) != kMotionVersion) {
+        error = "motion file version " + std::to_string(be32(b + 4));
         return false;
     }
-    const std::uint32_t count = Be32(b + 8);
-    const std::uint32_t ticks = Be32(b + 12);
+    const std::uint32_t count = be32(b + 8);
+    const std::uint32_t ticks = be32(b + 12);
     if (count > kMotionMaxSamples || size < kMotionHeaderBytes + std::size_t(count) * kMotionSampleBytes) {
         error = "a motion file cut short";
         return false;
@@ -45,7 +43,7 @@ bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) break;
         game_id += c;
     }
-    const std::uint32_t calibrated = Be32(b + 24);
+    const std::uint32_t calibrated = be32(b + 24);
     char line[96];
     text = "riftwii-motion 1\n";
     text += "# from RiftWii's recording build: the Wii Remotes' last " + std::to_string(count) +
@@ -68,7 +66,7 @@ bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text
     std::uint32_t first_time = 0;
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::uint8_t* s = b + kMotionHeaderBytes + std::size_t(i) * kMotionSampleBytes;
-        const std::uint32_t t = Be32(s);
+        const std::uint32_t t = be32(s);
         if (i == 0) first_time = t;
         const unsigned x = (unsigned(s[4]) << 8) | s[5], y = (unsigned(s[6]) << 8) | s[7], z = (unsigned(s[8]) << 8) | s[9];
         std::snprintf(line, sizeof(line), "%u %lu %u %u %u\n", static_cast<unsigned>(s[10]),
@@ -80,18 +78,18 @@ bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text
 
 bool parse_shot_header(const std::uint8_t* h, std::size_t file_size, ShotInfo& out, std::string& error) {
     out = ShotInfo{};
-    if (file_size < kShotHeaderBytes || Be32(h) != kShotMagic) {
+    if (file_size < kShotHeaderBytes || be32(h) != kShotMagic) {
         error = "not a RiftWii screenshot";
         return false;
     }
-    if (Be32(h + 4) != kShotVersion) {
-        error = "screenshot version " + std::to_string(Be32(h + 4));
+    if (be32(h + 4) != kShotVersion) {
+        error = "screenshot version " + std::to_string(be32(h + 4));
         return false;
     }
-    out.width = Be32(h + 8);
-    out.lines = Be32(h + 12);
-    out.flags = Be32(h + 16);
-    out.index = Be32(h + 28);
+    out.width = be32(h + 8);
+    out.lines = be32(h + 12);
+    out.flags = be32(h + 16);
+    out.index = be32(h + 28);
     if (out.width == 0 || out.width % 2 || out.width > kShotMaxWidth || out.lines == 0 || out.lines > kShotMaxLines) {
         error = "screenshot size " + std::to_string(out.width) + "x" + std::to_string(out.lines);
         return false;

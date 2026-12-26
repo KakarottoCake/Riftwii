@@ -3,6 +3,7 @@
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/coverart.hpp"
+#include "riftwii/picturepick.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -74,11 +75,11 @@ void sources() {
         EXPECT(emulator_banner_local_path(name, "game").empty());
         EXPECT(emulator_banner_local_path("Dreamcast", name).empty());
     }
-    EXPECT(libretro_title_url("Sega - Dreamcast", "Power Stone (USA).png") ==
+    EXPECT(picture_libretro_url(PictureSource::Title, "Sega - Dreamcast", "Power Stone (USA).png") ==
            "https://thumbnails.libretro.com/Sega%20-%20Dreamcast/Named_Titles/Power%20Stone%20%28USA%29.png");
-    EXPECT(libretro_title_url("../private").empty());
-    EXPECT(libretro_title_url("Dreamcast", "../private.png").empty());
-    EXPECT(libretro_title_url("Sega - Dreamcast") ==
+    EXPECT(picture_libretro_url(PictureSource::Title, "../private").empty());
+    EXPECT(picture_libretro_url(PictureSource::Title, "Dreamcast", "../private.png").empty());
+    EXPECT(picture_libretro_url(PictureSource::Title, "Sega - Dreamcast") ==
            "https://thumbnails.libretro.com/Sega%20-%20Dreamcast/Named_Titles/");
     EXPECT(steamgrid_banner_path(123) == "/api/v2/grids/game/123?dimensions=460x215,920x430&mimes=image/png");
     EXPECT(steamgrid_banner_path(0).empty());

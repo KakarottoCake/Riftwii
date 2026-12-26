@@ -67,8 +67,6 @@ public:
     // entries are equally close and not exact.
     std::string match(const std::string& meta_name, const std::string& folder_name) const;
 
-    bool empty() const { return keys_.empty(); }
-
 private:
     // How many of each letter, digit and other character a key has.
     static constexpr std::size_t kSymbols = 26 + 10 + 1;

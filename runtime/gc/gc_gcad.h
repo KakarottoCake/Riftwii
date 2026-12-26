@@ -96,6 +96,7 @@ void gc_gcad_motor(struct gc_gcad* ad, uint32_t chan, uint32_t command);
 /* Reply delivery and timer work, shared with the host tests. The caller
  * serializes entry and ensures the IPC send handshake is free. */
 void gc_gcad_service(struct gc_gcad* ad, uint32_t now);
+/* Return 1 for an adapter reply marked done for the next poll. */
 int gc_gcad_on_reply(struct gc_gcad* ad, uint32_t reply);
 void gc_gcad_event(struct gc_gcad* ad, gcad* g, uint32_t code, uint32_t a, int32_t b);
 const struct gc_gcad_diagnostic* gc_gcad_next_diagnostic(const struct gc_gcad* ad);
@@ -109,8 +110,6 @@ struct gc_rt_context;
 /* From PADRead and the heartbeat alarm: replies handed to the driver,
  * then its tick. Neither caller may interrupt an active send handshake. */
 void gc_gcad_poll(struct gc_rt_context* ctx, struct gc_gcad* ad);
-/* A reply from IOS: 1 when it is one of the adapter's, marked done for the
- * next poll. */
 #else
 /* The host tests' clock, in the driver's ticks (the Wii's is the timebase). */
 uint32_t gc_gcad_host_now(void);

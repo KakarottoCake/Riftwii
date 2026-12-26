@@ -7,33 +7,20 @@
 #include <iterator>
 
 #include "pugixml.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
 namespace {
 
 bool is_custom_id(const std::string& id) {
-    if (id.size() != 6) return false;
-    for (const char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return id.size() == 6 && game_id_characters(id);
 }
 
-// A title as the file keeps it: tabs, line breaks and other control
-// characters made spaces, the ends trimmed, cut on a whole UTF-8 character.
 std::string clean_title(const std::string& in) {
-    std::string out;
-    for (const char c : in) out += static_cast<unsigned char>(c) < 32 ? ' ' : c;
-    const std::size_t first = out.find_first_not_of(' ');
-    if (first == std::string::npos) return {};
-    out = out.substr(first, out.find_last_not_of(' ') - first + 1);
-    if (out.size() > kMaxCustomTitleBytes) {
-        std::size_t cut = kMaxCustomTitleBytes;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
-        out.resize(cut);
-    }
-    return out;
+    return single_line_title(in, kMaxCustomTitleBytes);
 }
 
 }  // namespace
@@ -77,22 +64,16 @@ constexpr const char kMadeForLine[] = "# for:";
 
 // What custom_prefix gives: four capital letters and digits.
 bool is_custom_prefix(const std::string& prefix) {
-    if (prefix.size() != 4) return false;
-    for (const char c : prefix)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return prefix.size() == 4 && game_id_characters(prefix);
 }
 
 }  // namespace
 
 bool custom_games_made_for(const std::string& text, std::set<std::string>& out) {
     out.clear();
-    std::size_t at = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        std::string line = text.substr(at, end - at);
-        at = end + 1;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         if (line[0] != '#') return false;  // the comments come first
@@ -145,12 +126,9 @@ std::string serialize_custom_games(const std::vector<CustomGame>& games, std::si
 std::vector<CustomGame> parse_custom_games(const std::string& text, bool* damaged) {
     std::vector<CustomGame> out;
     if (damaged) *damaged = false;
-    std::size_t at = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        std::string line = text.substr(at, end - at);
-        at = end + 1;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         const std::size_t tab = line.find('\t');
@@ -242,10 +220,7 @@ bool is_tile_art_name(const std::string& name) {
 
 bool valid_art_name(const std::string& name) {
     if (name.find('@') != std::string::npos) return is_tile_art_name(name);
-    if (name.size() != 6 && name.size() != 4) return false;
-    for (const char c : name)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return loader_file_id(name);
 }
 
 std::string art_download_id(const std::string& name, const std::string& tile_match) {
@@ -302,11 +277,6 @@ void PageBoxAsks::tile_matched(const std::string& name, const std::string& key) 
     std::string& last = tile_keys_[name];
     if (!last.empty() && last != key) retry_tile(name);
     last = key;
-}
-
-bool PageBoxAsks::back_from_mods(const std::string& name, bool match_changed) {
-    if (match_changed) retry_tile(name);
-    return match_changed;
 }
 
 void PageBoxAsks::retry_tile(const std::string& name) {

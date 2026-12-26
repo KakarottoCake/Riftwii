@@ -8,23 +8,14 @@
 
 #include "rtgcad.h"
 #include "rthome.h"
-
-/* Ticks since a time noted with its low bit set (so 0 can mean "none"). */
-static uint32_t rtshape_elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
+#include "rtppc.h"
 
 /* A Wii Remote + Nunchuk's buttons in KPADStatus.hold. */
-#define RTSHAPE_WR_LEFT 0x0001u
-#define RTSHAPE_WR_RIGHT 0x0002u
-#define RTSHAPE_WR_DOWN 0x0004u
-#define RTSHAPE_WR_UP 0x0008u
 #define RTSHAPE_WR_PLUS 0x0010u
 #define RTSHAPE_WR_2 0x0100u
 #define RTSHAPE_WR_1 0x0200u
-#define RTSHAPE_WR_B 0x0400u
-#define RTSHAPE_WR_A 0x0800u
 #define RTSHAPE_WR_MINUS 0x1000u
 #define RTSHAPE_NC_Z 0x2000u
-#define RTSHAPE_WR_HOME 0x8000u
 #define RTSHAPE_NC_C 0x4000u
 /* Of 255: an analog L or R pushed about a fifth of the way counts as
  * pressed. A GameCube controller's trigger, measured from where it rests,
@@ -75,40 +66,40 @@ uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) {
 
 /* The Wii Remote forms: a USB pad's - and HOME as the Wii Remote's own. */
 static uint32_t rtshape_remote_extras(const struct rtsrc_sample* p) {
-    return (p->extra & GCAD_EXTRA_MINUS ? RTSHAPE_WR_MINUS : 0u) | (p->extra & GCAD_EXTRA_HOME ? RTSHAPE_WR_HOME : 0u);
+    return (p->extra & GCAD_EXTRA_MINUS ? RTSHAPE_WR_MINUS : 0u) | (p->extra & GCAD_EXTRA_HOME ? RTHOME_WR_HOME : 0u);
 }
 
 uint32_t rtshape_nunchuk_buttons(const struct rtsrc_sample* p) {
     uint32_t b = rtshape_held(p), h = 0;
     if (p->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
     if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
-    if (b & RTSRC_A) h |= RTSHAPE_WR_A;
-    if (b & RTSRC_B) h |= RTSHAPE_WR_B;
+    if (b & RTSRC_A) h |= RTHOME_WR_A;
+    if (b & RTSRC_B) h |= RTHOME_WR_B;
     if (b & RTSRC_Y) h |= RTSHAPE_WR_2;
     if (b & RTSRC_Z) h |= RTSHAPE_WR_MINUS;
     if (b & RTSRC_START) h |= RTSHAPE_WR_PLUS;
     if (b & RTSRC_L) h |= RTSHAPE_NC_Z;
     if (b & RTSRC_R) h |= RTSHAPE_NC_C;
-    if (b & RTSRC_LEFT) h |= RTSHAPE_WR_LEFT;
-    if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_RIGHT;
-    if (b & RTSRC_UP) h |= RTSHAPE_WR_UP;
-    if (b & RTSRC_DOWN) h |= RTSHAPE_WR_DOWN;
+    if (b & RTSRC_LEFT) h |= RTHOME_WR_LEFT;
+    if (b & RTSRC_RIGHT) h |= RTHOME_WR_RIGHT;
+    if (b & RTSRC_UP) h |= RTHOME_WR_UP;
+    if (b & RTSRC_DOWN) h |= RTHOME_WR_DOWN;
     return h | rtshape_remote_extras(p);
 }
 
 uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p) {
     const uint32_t b = rtshape_held(p);
     uint32_t h = 0;
-    if (b & RTSRC_A) h |= RTSHAPE_WR_A;
-    if (b & RTSRC_B) h |= RTSHAPE_WR_B;
+    if (b & RTSRC_A) h |= RTHOME_WR_A;
+    if (b & RTSRC_B) h |= RTHOME_WR_B;
     if (b & RTSRC_X) h |= RTSHAPE_WR_1;
     if (b & RTSRC_Y) h |= RTSHAPE_WR_2;
     if (b & RTSRC_Z) h |= RTSHAPE_WR_MINUS;
     if (b & RTSRC_START) h |= RTSHAPE_WR_PLUS;
-    if (b & RTSRC_LEFT) h |= RTSHAPE_WR_LEFT;
-    if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_RIGHT;
-    if (b & RTSRC_UP) h |= RTSHAPE_WR_UP;
-    if (b & RTSRC_DOWN) h |= RTSHAPE_WR_DOWN;
+    if (b & RTSRC_LEFT) h |= RTHOME_WR_LEFT;
+    if (b & RTSRC_RIGHT) h |= RTHOME_WR_RIGHT;
+    if (b & RTSRC_UP) h |= RTHOME_WR_UP;
+    if (b & RTSRC_DOWN) h |= RTHOME_WR_DOWN;
     return h | rtshape_remote_extras(p);
 }
 
@@ -120,15 +111,15 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
     if (p->axes[1] <= -RTSHAPE_STICK_PRESS) b |= RTSRC_DOWN;
     if (b & RTSRC_A) h |= RTSHAPE_WR_2;
     if (b & RTSRC_B) h |= RTSHAPE_WR_1;
-    if (b & RTSRC_X) h |= RTSHAPE_WR_A;
-    if (b & RTSRC_Y) h |= RTSHAPE_WR_B;
+    if (b & RTSRC_X) h |= RTHOME_WR_A;
+    if (b & RTSRC_Y) h |= RTHOME_WR_B;
     if (b & RTSRC_Z) h |= RTSHAPE_WR_MINUS;
     if (b & RTSRC_START) h |= RTSHAPE_WR_PLUS;
     /* Held sideways, D-pad on the left: the remote's Up points left. */
-    if (b & RTSRC_LEFT) h |= RTSHAPE_WR_UP;
-    if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_DOWN;
-    if (b & RTSRC_UP) h |= RTSHAPE_WR_RIGHT;
-    if (b & RTSRC_DOWN) h |= RTSHAPE_WR_LEFT;
+    if (b & RTSRC_LEFT) h |= RTHOME_WR_UP;
+    if (b & RTSRC_RIGHT) h |= RTHOME_WR_DOWN;
+    if (b & RTSRC_UP) h |= RTHOME_WR_RIGHT;
+    if (b & RTSRC_DOWN) h |= RTHOME_WR_LEFT;
     return h | rtshape_remote_extras(p);
 }
 
@@ -138,13 +129,13 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
 
 /* The GameCube buttons a layout reads from a sample, in its button word:
  * the buttons, with what this form's built-in layout counts too (the analog
- * L and R pulled past a third with a Nunchuk; held sideways, the control
+ * L and R pulled past a fifth with a Nunchuk; held sideways, the control
  * stick past half way as the D-pad and the analog R; pointing, the analog
  * R), so a layout that names nothing presses what the built-in one does. */
 static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
     /* The player's own buttons (rtshape_held): an Xbox 360 pad's Guide holds
      * the whole combo in the GameCube status, which a layout must not read
-     * as L, R, Z and Start pressed (CodeRabbit CLI). */
+     * as L, R, Z and Start pressed. */
     uint32_t b = rtshape_held(p);
 #if defined(RT_PAD_FORM_NUNCHUK)
     if (p->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
@@ -161,8 +152,6 @@ static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
     return b;
 }
 
-/* The table that plays on `port`: the plain layout's, or its context's
- * (rtshape_pick). */
 /* The context that plays on `port`, 0 for the plain layout. */
 static const struct rtshape_context* rtshape_playing(const struct rtshape* sh, uint32_t port) {
     const uint32_t a = port < RTSHAPE_PORTS ? sh->active[port] : 0u;
@@ -235,7 +224,7 @@ static int rtshape_holds(const struct rtshape_context* c, const struct rtsrc_sam
     uint32_t v = 0, address = c->address;
     if (kind == RTSHAPE_WHEN_HELD) {
         /* The player's own buttons, as the layout reads them (rtshape_held:
-         * an Xbox 360 pad's Guide holds no context; CodeRabbit CLI). */
+         * an Xbox 360 pad's Guide holds no context). */
         uint32_t b = rtshape_held(raw);
         if (raw->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
         if (raw->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
@@ -251,7 +240,7 @@ static int rtshape_holds(const struct rtshape_context* c, const struct rtsrc_sam
         uint32_t pointer = 0;
         /* A pointer of 0 (the game hasn't made the thing yet) or one outside
          * memory: no match, even where the offset would carry it back in
-         * (0x7FFFFFFC + 4); nor where adding the offset wraps (CodeRabbit CLI). */
+         * (0x7FFFFFFC + 4); nor where adding the offset wraps. */
         if (!rtshape_peek(address, 4, &pointer) || !rtshape_in_memory(pointer, 1u)) return 0;
         if (pointer + c->offset < pointer) return 0;
         address = pointer + c->offset;
@@ -289,14 +278,14 @@ uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct r
     if (sh->layout_on) {
         /* A layout names GameCube buttons only: a USB pad's - and HOME,
          * which a GameCube controller hasn't got, stay its own, so the
-         * HOME Menu still opens with a layout on (CodeRabbit CLI). */
+         * HOME Menu still opens with a layout on. */
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
         return (rtshape_layout_map(sh, port, p, 0) & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE)) |
                rtshape_remote_extras(p);
 #else
         /* Its four shoulders, where known, stay its own too, as in the
          * built-in layout (rtshape_classic_buttons): the GameCube has three,
-         * and its top L none at all, which a layout lost (CodeRabbit CLI). */
+         * and its top L none at all, which a layout lost. */
         const uint32_t mapped = rtshape_layout_map(sh, port, p, rtshape_usb_shoulders(p));
         return (mapped & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE)) | rtshape_classic_extras(p->extra);
 #endif
@@ -343,7 +332,7 @@ static uint32_t rtshape_shaking(const struct rtshape* sh, uint32_t port, const s
 }
 
 /* A burst begins on slot `i` at `now`: from the swing's first count (its
- * count restarts even where no sample saw the rest, CodeRabbit CLI), the
+ * count restarts even where no sample saw the rest), the
  * other way round from the last. */
 static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
     const uint32_t bit = 1u << i;
@@ -362,10 +351,9 @@ static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
  * starting the other way round (shake_sign). A button let go during a burst
  * (burst_up) and pressed again is a new press: its burst begins as soon as
  * the last one ends, with no rest, even where it was let go again before
- * then (burst_again: a second tap inside the first's burst; CodeRabbit CLI).
+ * then (burst_again: a second tap inside the first's burst).
  * At most that one press waits: more taps inside the same burst add nothing,
- * so mashing the button never queues a chain of shakes (GitHub CodeRabbit on
- * fork #30 asked about a third; one shake per move is what the burst is for). */
+ * so mashing the button never queues a chain of shakes: one shake per move. */
 static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uint32_t now) {
     const uint32_t bit = 1u << i;
     uint32_t length, rest, since;
@@ -379,7 +367,7 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
     }
     if (!held) sh->burst_up |= bit;
     else if (sh->burst_up & bit) sh->burst_again |= bit;
-    since = rtshape_elapsed(now, sh->burst_from[i]);
+    since = rt_elapsed(now, sh->burst_from[i]);
     if (since < length) return 1;
     if (!held && !(sh->burst_again & bit)) {
         sh->burst_from[i] = 0;  /* let go after the burst: the next press starts one at once */
@@ -389,30 +377,28 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
     if (!(sh->burst_again & bit) && !(sh->burst_up & bit) && since < length + rest) return 0;
     rtshape_burst_begin(sh, i, now);  /* pressed again, or still held after the rest: the next burst */
     /* A waiting tap's burst begins with the button up already: a press
-     * during it waits in its turn (GitHub CodeRabbit on fork #30). */
+     * during it waits in its turn. */
     if (!held) sh->burst_up |= bit;
     return 1;
 }
 
 /* The shake's count at a sample: by time (every shake_flip ticks a step),
  * else by samples; shake_jump notes a step until a read (rtshape_nunchuk,
- * rtshape_sideways) takes it, so samples between two reads can't lose it
- * (CodeRabbit CLI, #610). */
+ * rtshape_sideways) takes it, so samples between two reads can't lose it. */
 static void rtshape_count_shake(struct rtshape* sh, uint32_t i, uint32_t held, uint32_t now) {
     const uint32_t bit = 1u << i;
     const uint32_t shaking = rtshape_burst(sh, i, held, now);
     uint32_t quarter;
     if (!shaking) {
         /* A step no read has taken yet stays (shake_jump): the next read
-         * still gets its jump in speed (CodeRabbit, fork #23). */
+         * still gets its jump in speed. */
         sh->shake[i] = 0;
         sh->shake_from[i] = 0;
         return;
     }
     if (sh->shake_flip == 0) {
         /* Every count is a step a read takes, the first too: a press of one
-         * sample let go before a read still gives that read its speed
-         * (CodeRabbit CLI, #610). */
+         * sample let go before a read still gives that read its speed. */
         ++sh->shake[i];
         sh->shake_jump |= bit;
         return;
@@ -423,7 +409,7 @@ static void rtshape_count_shake(struct rtshape* sh, uint32_t i, uint32_t held, u
     quarter = sh->shake_flip / RTSHAPE_SHAKE_FLIP;
     if (quarter == 0) quarter = 1;
     {
-        const uint32_t count = rtshape_elapsed(now, sh->shake_from[i]) / quarter + 1u;
+        const uint32_t count = rt_elapsed(now, sh->shake_from[i]) / quarter + 1u;
         if (count != sh->shake[i]) sh->shake_jump |= bit;
         sh->shake[i] = count;
     }
@@ -457,7 +443,7 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
         dt = RTSHAPE_TICKS_PER_FRAME;
         at = now - dt;
     } else {
-        dt = rtshape_elapsed(now, at);
+        dt = rt_elapsed(now, at);
         if (dt > gap) {
             dt = gap;
             at = now - gap;
@@ -547,7 +533,7 @@ RTSHAPE_GESTURE_CODE static void rtshape_gesture_keep(struct rtshape* sh, uint32
 RTSHAPE_GESTURE_CODE static void rtshape_gesture_forget(struct rtshape* sh, uint32_t i, uint32_t now) {
     const struct rtshape_gesture* g = rtshape_gesture_numbered(sh, sh->gesture_ended[i]);
     if (sh->gesture_ended[i] == 0) return;
-    if (g == 0 || rtshape_elapsed(now, sh->gesture_ended_from[i]) >=
+    if (g == 0 || rt_elapsed(now, sh->gesture_ended_from[i]) >=
                       RTSHAPE_GESTURE_KEPT_FRAMES * RTSHAPE_TICKS_PER_FRAME + sh->gesture_ended_rounds[i] * g->moments * g->ticks)
         sh->gesture_ended[i] = 0;
 }
@@ -572,8 +558,8 @@ RTSHAPE_GESTURE_ENTRY static void rtshape_gesture_step(struct rtshape* sh, uint3
         if (((word >> k) & 1u) && n == sh->gesture_play[i]) held = 1;
     }
     if (start != 0) {
-        /* The one playing, cut short, stays for raw samples from before now
-         * (CodeRabbit CLI); else the one that ended keeps its place. */
+        /* The one playing, cut short, stays for raw samples from before now;
+         * else the one that ended keeps its place. */
         if (sh->gesture_play[i] != 0) rtshape_gesture_keep(sh, i);
         sh->gesture_play[i] = start;
         sh->gesture_from[i] = now | 1u;
@@ -588,7 +574,7 @@ RTSHAPE_GESTURE_ENTRY static void rtshape_gesture_step(struct rtshape* sh, uint3
     if (sh->gesture_play[i] == 0) return;
     g = &sh->gesture[sh->gesture_play[i] - 1u];
     duration = g->moments * g->ticks;
-    since = rtshape_elapsed(now, sh->gesture_from[i]);
+    since = rt_elapsed(now, sh->gesture_from[i]);
     /* A looping one held at the end of its rounds: another round. */
     if ((g->flags & RTSHAPE_GESTURE_LOOP) && held && since >= sh->gesture_rounds[i] * duration)
         sh->gesture_rounds[i] = since / duration + 1u;
@@ -599,7 +585,7 @@ RTSHAPE_GESTURE_ENTRY static void rtshape_gesture_step(struct rtshape* sh, uint3
     }
     /* A long loop: its start moves on by whole rounds, keeping enough of
      * them for the raw samples' past (RTSHAPE_GESTURE_KEPT_FRAMES; one
-     * round of a short gesture can be shorter than that, CodeRabbit CLI),
+     * round of a short gesture can be shorter than that),
      * so the time base's wrap (about 70 s) never reaches it. */
     keep = (RTSHAPE_GESTURE_KEPT_FRAMES * RTSHAPE_TICKS_PER_FRAME) / duration + 2u;
     if (since >= RTSHAPE_GESTURE_REBASE && since / duration > keep) {
@@ -634,17 +620,17 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     if (!((sh->camera >> i) & 1u)) {
         /* Camera off: L's tap counts for nothing (no half-pressed switch
          * waits for the camera; an L still down when it comes back on
-         * counts only once let go and pressed again, CodeRabbit on #651),
+         * counts only once let go and pressed again),
          * and an old C-stick move's mark still expires, so it can't read as
          * recent once the time base wraps and show the pointer when the
-         * camera comes back on (CodeRabbit CLI). */
+         * camera comes back on. */
         if (rtshape_l_down(s)) {
             sh->pointer_l |= 1u << i;
             sh->pointer_l_spoiled |= 1u << i;
         } else {
             sh->pointer_l &= ~(1u << i);
         }
-        if (sh->pointer_moved[i] != 0 && rtshape_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show)
+        if (sh->pointer_moved[i] != 0 && rt_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show)
             sh->pointer_moved[i] = 0;
         return;
     }
@@ -660,7 +646,7 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     }
     if (aim[0] != 0 || aim[1] != 0) {
         sh->pointer_moved[i] = now | 1u;
-    } else if (sh->pointer_moved[i] != 0 && rtshape_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show) {
+    } else if (sh->pointer_moved[i] != 0 && rt_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show) {
         /* Hidden for good until the C-stick moves again: the time base
          * wraps (about every 70 s), and an old mark would read as recent. */
         sh->pointer_moved[i] = 0;
@@ -697,9 +683,7 @@ void rtshape_arrived(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* 
         sh->pointer_l |= 1u << i;
         sh->pointer_l_spoiled |= 1u << i;
     }
-#elif defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_POINTING)
-    (void)s;
-#else
+#elif !defined(RT_PAD_FORM_NUNCHUK) && !defined(RT_PAD_FORM_POINTING)
     (void)sh;
     (void)i;
     (void)s;
@@ -732,9 +716,6 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->pointer_l_spoiled &= ~(1u << i);
     sh->ab_down &= ~(3u << (i * 2u));
     sh->ab_menu &= ~(3u << (i * 2u));
-#else
-    (void)sh;
-    (void)i;
 #endif
 }
 
@@ -754,7 +735,7 @@ uint32_t rtshape_sideways_menu(struct rtshape* sh, uint32_t i, uint32_t h) {
             sh->ab_down |= bit;
             if (sh->menu) sh->ab_menu |= bit;
         }
-        if (sh->ab_menu & bit) h = (h & ~game) | (k ? RTSHAPE_WR_B : RTSHAPE_WR_A);
+        if (sh->ab_menu & bit) h = (h & ~game) | (k ? RTHOME_WR_B : RTHOME_WR_A);
     }
     return h;
 }
@@ -772,7 +753,7 @@ void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode) {
         sh->camera |= 1u << port;
     } else {
         /* Turned off: an L hold under way counts for nothing, even if the
-         * camera is back on before the next report (CodeRabbit on #651). */
+         * camera is back on before the next report. */
         if ((sh->camera >> port) & 1u) sh->pointer_l_spoiled |= sh->pointer_l & (1u << port);
         sh->camera &= ~(1u << port);
     }
@@ -807,7 +788,7 @@ void rtshape_rest(struct rtshape_out* out) {
 
 /* The speed of one ramp step at the layout's peak (shake_peak), else at
  * RTSHAPE_SHAKE_G: a step let go before a read took it gives that read the
- * same speed as the steps before it (CodeRabbit CLI). */
+ * same speed as the steps before it. */
 static int32_t rtshape_shake_speed(const struct rtshape* sh) {
     return sh->shake_peak != 0 ? RTSHAPE_SHAKE_SPEED * (int32_t)sh->shake_peak / RTSHAPE_SHAKE_G : RTSHAPE_SHAKE_SPEED;
 }
@@ -843,7 +824,7 @@ static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shak
          * above 0 (RTSHAPE_TILT_SIN), so it never reaches 0. With F 256 and
          * the tilt at most RTSHAPE_TILT_SIN (210), each numerator stays
          * under 327,000 times |v|, and |v| is at most 5 g (1,280): under
-         * 2^31 (CodeRabbit CLI asked). */
+         * 2^31. */
         const int32_t ux = -acc[0], uy = -acc[1], uz = -acc[2];
         const int32_t d = RTHOME_AXIS_FULL + uy, fd = RTHOME_AXIS_FULL * d;
         acc[0] = v * (fd + ux * d + ux * (uz - ux)) / fd;
@@ -866,21 +847,8 @@ static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shak
     *speed = rtshape_shake_speed(sh);
 }
 
-/* The integer square root of `v` (rounded down). */
-static int32_t rtshape_isqrt(int32_t v) {
-    int32_t r = 0, bit = 1 << 30;
-    if (v <= 0) return 0;
-    while (bit > v) bit >>= 2;
-    while (bit != 0) {
-        if (v >= r + bit) {
-            v -= r + bit;
-            r = (r >> 1) + bit;
-        } else {
-            r >>= 1;
-        }
-        bit >>= 2;
-    }
-    return r;
+static int32_t rtshape_isqrt(int32_t value) {
+    return value > 0 ? (int32_t)rtsrc_isqrt((uint32_t)value) : 0;
 }
 
 /* KPAD's acc_vertical from the Wii Remote's acc as it stands (the tilt, before
@@ -913,7 +881,7 @@ void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc
     out->pointer[0] = sh->pointer[port][0];
     out->pointer[1] = sh->pointer[port][1];
     out->pointer_shown = ((sh->camera >> port) & 1u) ||
-                         (sh->pointer_moved[port] != 0 && rtshape_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
+                         (sh->pointer_moved[port] != 0 && rt_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
     shake = sh->shake[port];
     if (shake != 0) {
         /* Both hands: Donkey Kong Country Returns' Nunchuk play starts a
@@ -941,7 +909,7 @@ void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsr
         out->pointer[1] = sh->pointer[port][1];
         out->pointer_shown =
             ((sh->pointer_on >> port) & 1u) ||
-            (sh->pointer_moved[port] != 0 && rtshape_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
+            (sh->pointer_moved[port] != 0 && rt_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
     } else {
         /* Tilt: the C-stick held right steers right, gravity turning from
          * -Y towards -Z, its length staying 1 g. */
@@ -974,7 +942,7 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
     r2 = x * x + z * z;
     if (r2 > RTSHAPE_TILT_SIN * RTSHAPE_TILT_SIN) {
         /* Rounded up, so the result stays within the limit (a floor root
-         * can leave it a little over; CodeRabbit, fork #23). */
+         * can leave it a little over). */
         r = rtshape_isqrt(r2);
         if (r * r < r2) ++r;
         x = x * RTSHAPE_TILT_SIN / r;
@@ -1001,7 +969,7 @@ int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint
     uint32_t since, quarter;
     int32_t value, speed;
     if (port >= RTSHAPE_PORTS || sh->shake[port] == 0 || sh->shake_flip == 0 || sh->shake_from[port] == 0) return 0;
-    since = rtshape_elapsed(now, sh->shake_from[port]);
+    since = rt_elapsed(now, sh->shake_from[port]);
     /* Before the shake began: the tilt `acc` came in with. */
     if (ago > since) return 1;
     /* The count as rtshape_count_shake keeps it, at that moment. */
@@ -1051,8 +1019,7 @@ RTSHAPE_GESTURE_ENTRY void rtshape_gesture_motion(const struct rtshape* sh, uint
     if (g->flags & RTSHAPE_GESTURE_REMOTE) {
         rtshape_gesture_put(g, sh->gesture_at[port], 0, out->acc, &out->acc_value, &out->acc_speed);
         /* KPAD's tilt reading from that acceleration, where it's near 1 g
-         * (KPAD skips the samples far from it, as rtshape_vertical says;
-         * CodeRabbit CLI). */
+         * (KPAD skips the samples far from it, as rtshape_vertical says). */
         if (out->acc_value >= RTHOME_AXIS_FULL - RTSHAPE_GESTURE_STILL && out->acc_value <= RTHOME_AXIS_FULL + RTSHAPE_GESTURE_STILL)
             rtshape_vertical(out);
     }
@@ -1069,19 +1036,19 @@ RTSHAPE_GESTURE_ENTRY uint32_t rtshape_gesture_at(const struct rtshape* sh, uint
     /* The one playing, from its start; a sample from before that (or with
      * none playing) gets the one before, where it covers it. */
     g = rtshape_gesture_numbered(sh, sh->gesture_play[port]);
-    since = g != 0 ? rtshape_elapsed(now, sh->gesture_from[port]) : 0u;
+    since = g != 0 ? rt_elapsed(now, sh->gesture_from[port]) : 0u;
     rounds = sh->gesture_rounds[port];
     if (g == 0 || ago > since) {
         const struct rtshape_gesture* before = rtshape_gesture_numbered(sh, sh->gesture_ended[port]);
-        if (before != 0 && ago <= rtshape_elapsed(now, sh->gesture_ended_from[port])) {
+        if (before != 0 && ago <= rt_elapsed(now, sh->gesture_ended_from[port])) {
             g = before;
-            since = rtshape_elapsed(now, sh->gesture_ended_from[port]);
+            since = rt_elapsed(now, sh->gesture_ended_from[port]);
             rounds = sh->gesture_ended_rounds[port];
         }
     }
     /* Before it began, or after its end: the form's own motion, or the
      * shake held then (KPAD's raw samples start from the form's own motion
-     * without the gesture, rtgcwii_unified; CodeRabbit CLI: a sample from
+     * without the gesture, rtgcwii_unified; a sample from
      * before had been put at rest, over a shake held then). */
     if (g == 0 || ago > since || since - ago >= rounds * g->moments * g->ticks) return 0;
     {

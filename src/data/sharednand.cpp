@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/sharednand.hpp"
 
+#include "riftwii/textlines.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -11,11 +13,7 @@ bool blank(char c) {
 
 // Spaces, tabs and line ends off both ends.
 std::string trimmed(const std::string& text) {
-    std::size_t begin = 0;
-    while (begin < text.size() && blank(text[begin])) ++begin;
-    std::size_t end = text.size();
-    while (end > begin && blank(text[end - 1])) --end;
-    return text.substr(begin, end - begin);
+    return trim_text(text, " \t\r\n");
 }
 
 // The line without a UTF-8 byte order mark, which an editor may put at
@@ -24,10 +22,6 @@ std::string without_bom(const std::string& line) {
     if (line.compare(0, 3, "\xEF\xBB\xBF") == 0) return line.substr(3);
     return line;
 }
-
-}  // namespace
-
-namespace {
 
 // "<key> = <value>" as GXGlobal.cfg writes it.
 bool global_value(const std::string& raw_line, const char* key, std::string& path) {

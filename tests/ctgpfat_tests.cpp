@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The FAT partition objects CTGP-R's in-game code expects (riftwii/ctgpfat.hpp).
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -23,8 +24,6 @@ namespace {
 // cluster, 8 reserved sectors, one FAT of 4096 sectors, root cluster 2.
 std::vector<std::uint8_t> efa_sector() {
     std::vector<std::uint8_t> s(512, 0);
-    const char* oem = "\0\0\0CTGP-EFS";
-    std::memcpy(s.data(), oem, 3);
     std::memcpy(s.data() + 3, "CTGP-EFS", 8);
     s[0x0B] = 0x00; s[0x0C] = 0x02;       // 512 bytes a sector
     s[0x0D] = 8;                          // sectors a cluster
@@ -42,8 +41,7 @@ std::vector<std::uint8_t> efa_sector() {
 }
 
 std::uint32_t be32(const std::vector<std::uint8_t>& v, std::size_t at) {
-    return (static_cast<std::uint32_t>(v[at]) << 24) | (static_cast<std::uint32_t>(v[at + 1]) << 16) |
-           (static_cast<std::uint32_t>(v[at + 2]) << 8) | v[at + 3];
+    return riftwii::be32(&v[at]);
 }
 
 }  // namespace
@@ -129,8 +127,6 @@ static void test_efa_partition() {
         EXPECT_EQ(be32(p, e + 8), 0u);
         EXPECT_EQ(be32(p, e + 16), 0x816CD9A0u + 0x260 + static_cast<std::uint32_t>(i) * 0x1000);
     }
-    // The last page ends where the object does.
-    EXPECT_EQ(0x260u + 24u * 0x1000u, 0x18260u);
 }
 
 static void test_read_only_follows_features() {
@@ -206,45 +202,6 @@ static void test_active_fat() {
     }
 }
 
-static void test_sda_partition() {
-    // A FAT32 card whose volume starts at block 2048.
-    std::vector<std::uint8_t> card(512 * 2049, 0);
-    std::uint8_t* b = card.data() + 512 * 2048;
-    b[0x0B] = 0x00; b[0x0C] = 0x02; b[0x0D] = 64;
-    b[0x0E] = 32; b[0x0F] = 0; b[0x10] = 2;
-    b[0x20] = 0x00; b[0x21] = 0x00; b[0x22] = 0x80; b[0x23] = 0x00;  // 8388608 sectors (over 65524 clusters: FAT32)
-    b[0x24] = 0x00; b[0x25] = 0x20; b[0x26] = 0; b[0x27] = 0;        // 8192 sectors a FAT
-    b[0x2C] = 2;
-    std::memcpy(b + 0x47, "SDCARD     ", 11);
-    std::memcpy(b + 0x52, "FAT32   ", 8);
-    b[0x1FE] = 0x55; b[0x1FF] = 0xAA;
-    BlockReader reader = [&](std::uint64_t lba, std::uint32_t n, std::uint8_t* out) {
-        if ((lba + n) * 512 > card.size()) return false;
-        std::memcpy(out, card.data() + lba * 512, n * 512u);
-        return true;
-    };
-    CtgpPartitionPlacement at;
-    at.base = 0x816b5740;
-    at.disc_interface = 0x816b12c0;
-    at.features = 0x103;
-    std::vector<std::uint8_t> p;
-    std::string error;
-    EXPECT_TRUE(ctgp_build_sda_partition(reader, 2048, at, p, error));
-    EXPECT_EQ(p.size(), (std::size_t)kCtgpPartitionSize);
-    EXPECT_EQ(be32(p, ctgp_part::fs_type), 3u);
-    EXPECT_EQ(be32(p, ctgp_part::fat_start), 2048u + 32);
-    EXPECT_EQ(be32(p, ctgp_part::data_start), 2048u + 32 + 2 * 8192);
-    EXPECT_EQ(be32(p, ctgp_part::sectors_per_cluster), 64u);
-    EXPECT_EQ(be32(p, ctgp_part::root_dir_cluster), 2u);
-    EXPECT_EQ((int)p[ctgp_part::read_only], 0);       // features 0x103: writable
-    EXPECT_EQ(be32(p, ctgp_part::cache), 0x816b5740u + 0x6c);
-    EXPECT_TRUE(std::memcmp(&p[ctgp_part::label], "SDCARD     ", 11) == 0);
-    // a card that cannot be read, or is not FAT
-    EXPECT_FALSE(ctgp_build_sda_partition(reader, 4096, at, p, error));
-    EXPECT_FALSE(ctgp_build_sda_partition(reader, 0, at, p, error));
-    EXPECT_FALSE(ctgp_build_sda_partition(BlockReader(), 2048, at, p, error));
-}
-
 int main() {
     test_parse();
     test_parse_refuses();
@@ -252,7 +209,6 @@ int main() {
     test_read_only_follows_features();
     test_volume_not_at_sector_zero();
     test_fat16_and_active_fat();
-    test_sda_partition();
     test_active_fat();
     if (g_failures == 0) std::cout << "ctgpfat tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;

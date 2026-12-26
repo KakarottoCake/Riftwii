@@ -4,6 +4,7 @@
 // "Bk" header past the encrypted banner parts, which contents follow, each
 // decrypted with the console's key, and a BootMii keys.bin. The keys are
 // made up here: RiftWii carries no Nintendo key, and these tests need none.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/contentbin.hpp"
 
 #include <algorithm>
@@ -19,17 +20,9 @@ using namespace riftwii;
 
 namespace {
 
-void put16(std::uint8_t* p, std::uint16_t v) {
-    p[0] = std::uint8_t(v >> 8);
-    p[1] = std::uint8_t(v);
-}
-void put32(std::uint8_t* p, std::uint32_t v) {
-    put16(p, std::uint16_t(v >> 16));
-    put16(p + 2, std::uint16_t(v));
-}
 void put64(std::uint8_t* p, std::uint64_t v) {
-    put32(p, std::uint32_t(v >> 32));
-    put32(p + 4, std::uint32_t(v));
+    riftwii::put_be32(p, std::uint32_t(v >> 32));
+    riftwii::put_be32(p + 4, std::uint32_t(v));
 }
 void pad_to_64(std::vector<std::uint8_t>& v) { v.resize((v.size() + 63) & ~std::size_t(63), 0); }
 
@@ -57,13 +50,13 @@ Built build_content_bin(std::size_t icon_bytes) {
 
     std::vector<std::uint8_t> tmd(0x1E4 + 3 * 36, 0);
     put64(tmd.data() + 0x18C, kTitle);
-    put16(tmd.data() + 0x1DE, 3);
-    put16(tmd.data() + 0x1E0, 2);
+    riftwii::put_be16(tmd.data() + 0x1DE, 3);
+    riftwii::put_be16(tmd.data() + 0x1E0, 2);
     for (std::size_t i = 0; i < 3; ++i) {
         std::uint8_t* r = tmd.data() + 0x1E4 + i * 36;
-        put32(r, static_cast<std::uint32_t>(0x10 + i));
-        put16(r + 4, static_cast<std::uint16_t>(i));
-        put16(r + 6, types[i]);
+        riftwii::put_be32(r, static_cast<std::uint32_t>(0x10 + i));
+        riftwii::put_be16(r + 4, static_cast<std::uint16_t>(i));
+        riftwii::put_be16(r + 6, types[i]);
         put64(r + 8, b.plain[i].size());
         const Sha1Digest h = sha1(b.plain[i].data(), b.plain[i].size());
         std::memcpy(r + 16, h.data(), 20);
@@ -75,7 +68,7 @@ Built build_content_bin(std::size_t icon_bytes) {
         std::vector<std::uint8_t> c = b.plain[i];
         c.resize((c.size() + 15) & ~std::size_t(15), 0);
         std::uint8_t iv[16] = {};
-        put16(iv, static_cast<std::uint16_t>(i));
+        riftwii::put_be16(iv, static_cast<std::uint16_t>(i));
         Aes128(kPrngKey).cbc_encrypt(iv, c.data(), c.data(), c.size());
         data.insert(data.end(), c.begin(), c.end());
         pad_to_64(data);
@@ -91,18 +84,18 @@ Built build_content_bin(std::size_t icon_bytes) {
 
     std::vector<std::uint8_t> certs(0x340, 0xCE);
     std::vector<std::uint8_t> bk(0x80, 0);
-    put32(bk.data(), 0x70);
+    riftwii::put_be32(bk.data(), 0x70);
     bk[4] = 'B';
     bk[5] = 'k';
-    put16(bk.data() + 6, 1);
-    put32(bk.data() + 0x08, kConsoleId);
-    put32(bk.data() + 0x14, static_cast<std::uint32_t>(tmd.size()));
-    put32(bk.data() + 0x18, static_cast<std::uint32_t>(data.size()));
+    riftwii::put_be16(bk.data() + 6, 1);
+    riftwii::put_be32(bk.data() + 0x08, kConsoleId);
+    riftwii::put_be32(bk.data() + 0x14, static_cast<std::uint32_t>(tmd.size()));
+    riftwii::put_be32(bk.data() + 0x18, static_cast<std::uint32_t>(data.size()));
     // Records 0 and 2 are in the file; the shared one (1) is not.
     bk[0x20] = 0x05;
     std::vector<std::uint8_t> padded_tmd = tmd;
     pad_to_64(padded_tmd);
-    put32(bk.data() + 0x1C, static_cast<std::uint32_t>(bk.size() + padded_tmd.size() + data.size() + certs.size()));
+    riftwii::put_be32(bk.data() + 0x1C, static_cast<std::uint32_t>(bk.size() + padded_tmd.size() + data.size() + certs.size()));
 
     for (const auto* part : {&parts_ab, &bk, &padded_tmd, &data, &certs})
         b.file.insert(b.file.end(), part->begin(), part->end());
@@ -234,8 +227,8 @@ void test_search_in_pieces() {
         std::uint8_t* fake = bad.file.data() + decoy;
         const std::uint8_t magic[8] = {0, 0, 0, 0x70, 'B', 'k', 0, 1};
         std::memcpy(fake, magic, sizeof magic);
-        put32(fake + 0x14, 0x10);  // no TMD is this small
-        put32(fake + 0x1C, static_cast<std::uint32_t>(bad.file.size() - decoy));
+        riftwii::put_be32(fake + 0x14, 0x10);  // no TMD is this small
+        riftwii::put_be32(fake + 0x1C, static_cast<std::uint32_t>(bad.file.size() - decoy));
         EXPECT_TRUE(!find_content_bin_layout(bad.file.data(), bad.file.size(), bad.file.size(), layout, error));
         const std::string whole_error = error;
         for (const std::size_t piece : piece_sizes) {
@@ -253,7 +246,7 @@ void test_bootmii_keys() {
     std::vector<std::uint8_t> keys(0x400, 0);
     const char header[] = "BackupMii v1, ConsoleID: 0403ac68\n";
     std::memcpy(keys.data(), header, sizeof header - 1);
-    put32(keys.data() + 0x100 + 0x24, kConsoleId);
+    riftwii::put_be32(keys.data() + 0x100 + 0x24, kConsoleId);
     std::memcpy(keys.data() + 0x100 + 0x68, kPrngKey, 16);
     BackupKey key;
     EXPECT_TRUE(parse_bootmii_keys(keys.data(), keys.size(), key));
@@ -266,7 +259,7 @@ void test_bootmii_keys() {
     // Dolphin's default console: a real console ID with an all-zero PRNG key.
     std::vector<std::uint8_t> dolphin(0x400, 0);
     std::memcpy(dolphin.data(), header, sizeof header - 1);
-    put32(dolphin.data() + 0x100 + 0x24, kConsoleId);
+    riftwii::put_be32(dolphin.data() + 0x100 + 0x24, kConsoleId);
     BackupKey zero_key;
     EXPECT_TRUE(parse_bootmii_keys(dolphin.data(), dolphin.size(), zero_key));
     EXPECT_EQ(zero_key.console_id, kConsoleId);
@@ -398,7 +391,6 @@ void test_card_check_notes() {
     other_title[7] = '9';  // not a channel's title type
     EXPECT_TRUE(!parse_staged_card_check(other_title, back));
 
-    // A field that does not fit, or a path staging never writes, gives no line.
     // The key check tells keys apart. FIPS-197's AES-128 example: the
     // all-zero key encrypts a zero block to 66e94bd4ef8a2c3b...
     const std::uint8_t zero_key[16] = {};
@@ -407,6 +399,7 @@ void test_card_check_notes() {
     other_key[15] = 1;
     EXPECT_TRUE(content_key_check(other_key) != content_key_check(zero_key));
 
+    // A field that does not fit, or a path staging never writes, gives no line.
     StagedCardCheck far = check;
     far.offset = 0x100000000ull;
     EXPECT_TRUE(format_staged_card_check(far).empty());

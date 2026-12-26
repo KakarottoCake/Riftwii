@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <map>
-#include <iosfwd>
 #include <string>
 #include <vector>
 
@@ -98,7 +97,7 @@ struct ShiftPatch {
 
 enum class PatchKind { File, Folder, Memory, Savegame, Dlc, Shift };
 
-// Document order across the per-kind vectors below, so later runtime work
+// Document order across the per-kind vectors below, so expansion
 // can honour "first entry wins / last entry wins" rules exactly as written.
 struct PatchStep {
     PatchKind kind = PatchKind::File;
@@ -155,11 +154,6 @@ struct Package {
     // Where external paths start: the wiidisc root, taken from the XML's
     // folder when relative, or the folder itself when there is none.
     std::string root = "/riivolution";
-    // Parsed from wiidisc shiftfiles but intentionally unused: every resized
-    // or created file is relocated into the virtual window and the FST is
-    // rewritten to point there, so on-disc shifting is never needed and a
-    // package that forbids it still applies. Newer SMBW 1.30 sets it.
-    bool shift_files = false;
     std::vector<Option> options;
     std::map<std::string, Patch> patches;
     std::vector<NetworkServer> networks;
@@ -196,14 +190,11 @@ struct Package {
 // is not allowed makes plan_package() fail with a message naming the option,
 // choice, patch and feature - a mod is never launched partially applied.
 struct PlanOptions {
-    bool allow_folders = false;
-    bool allow_memory = false;
     bool allow_savegames = false;
     // <dlc> needs a runtime that serves that folder: the resident runtime
     // does for an SD or disc launch, which sets this. Off, a pack that
     // selects it is refused (src/patching/patch.cpp), as for a network pack.
     bool allow_dlc = false;
-    bool allow_filename_targets = false;
 };
 
 struct Plan {
@@ -228,10 +219,6 @@ constexpr std::size_t kMaxPackageXml = 1048576;
 // the root when the XML names none.
 bool parse_package(const std::string& xml, Package& output, std::string& error,
                    const std::string& folder = "/riivolution");
-// The same from a stream, read up to kMaxPackageXml. Host only
-// (src/patching/patchstream.cpp): the Wii build has no streams.
-bool read_package(std::istream& input, Package& output, std::string& error,
-                  const std::string& folder = "/riivolution");
 // Well-formed XML whose root is not <wiidisc>: not a Riivolution pack at
 // all (a Homebrew Channel meta.xml left in the folder, say). Riivolution
 // skips those; the pack lists do too, rather than show them as broken.

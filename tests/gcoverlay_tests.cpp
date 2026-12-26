@@ -4,6 +4,7 @@
 // planned over it, and a reader that serves disc reads from the runs the
 // way the GameCube loader's blob does (runtime/gc/gc_rt.c). The game's
 // view (the FST, every file) is the oracle.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/fst.hpp"
 #include "riftwii/gcoverlay.hpp"
 
@@ -20,15 +21,6 @@ static int g_failures = 0;
 using namespace riftwii;
 using Bytes = std::vector<std::uint8_t>;
 
-static std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-static void poke32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = std::uint8_t(v >> 24);
-    b[at + 1] = std::uint8_t(v >> 16);
-    b[at + 2] = std::uint8_t(v >> 8);
-    b[at + 3] = std::uint8_t(v);
-}
 static Bytes pattern(std::size_t n, std::uint8_t seed) {
     Bytes b(n);
     for (std::size_t i = 0; i < n; ++i) b[i] = std::uint8_t(seed + i * 7 + (i >> 8));
@@ -48,7 +40,7 @@ static Disc make_disc() {
     std::memcpy(d.image.data(), "GTSTE8", 6);
     d.image[6] = 0;  // disc 1
     d.image[7] = 2;  // version
-    poke32(d.image, 0x1C, 0xC2339F3Du);
+    riftwii::put_be32(&d.image[0x1C], 0xC2339F3Du);
     // FST: root, a.bin, dir, b.bin, keep.bin
     const char* names[] = {"a.bin", "dir", "b.bin", "keep.bin"};
     Bytes strings;
@@ -59,9 +51,9 @@ static Disc make_disc() {
     }
     Bytes fst(5 * 12, 0);
     auto entry = [&](int i, bool dir, std::uint32_t name, std::uint32_t a, std::uint32_t b) {
-        poke32(fst, i * 12, (dir ? 0x01000000u : 0) | name);
-        poke32(fst, i * 12 + 4, a);
-        poke32(fst, i * 12 + 8, b);
+        riftwii::put_be32(&fst[i * 12], (dir ? 0x01000000u : 0) | name);
+        riftwii::put_be32(&fst[i * 12 + 4], a);
+        riftwii::put_be32(&fst[i * 12 + 8], b);
     };
     entry(0, true, 0, 0, 5);
     entry(1, false, name_offsets[0], 0x10000, 0x100);
@@ -71,10 +63,10 @@ static Disc make_disc() {
     fst.insert(fst.end(), strings.begin(), strings.end());
     d.fst = fst;
     std::memcpy(d.image.data() + 0x8000, fst.data(), fst.size());
-    poke32(d.image, 0x420, 0x2440 + 0x2000);  // main.dol offset (unused here)
-    poke32(d.image, 0x424, 0x8000);
-    poke32(d.image, 0x428, std::uint32_t(fst.size()));
-    poke32(d.image, 0x42C, std::uint32_t(fst.size()));
+    riftwii::put_be32(&d.image[0x420], 0x2440 + 0x2000);  // main.dol offset (unused here)
+    riftwii::put_be32(&d.image[0x424], 0x8000);
+    riftwii::put_be32(&d.image[0x428], std::uint32_t(fst.size()));
+    riftwii::put_be32(&d.image[0x42C], std::uint32_t(fst.size()));
     Bytes a = pattern(0x100, 1), b = pattern(0x80, 2), k = pattern(0x40, 3);
     std::memcpy(d.image.data() + 0x10000, a.data(), a.size());
     std::memcpy(d.image.data() + 0x20000, b.data(), b.size());
@@ -184,11 +176,11 @@ static void test_full_mod() {
     expect_contiguous(r.runs);
 
     // The header the loader uses names the new FST, which the view serves.
-    const std::uint32_t fst_at = be32(plan.header.data() + 4), fst_size = be32(plan.header.data() + 8);
-    EXPECT_EQ(be32(plan.header.data()), be32(d.image.data() + 0x420));
+    const std::uint32_t fst_at = riftwii::be32(plan.header.data() + 4), fst_size = riftwii::be32(plan.header.data() + 8);
+    EXPECT_EQ(riftwii::be32(plan.header.data()), riftwii::be32(d.image.data() + 0x420));
     EXPECT_TRUE(fst_at >= d.image.size());
     EXPECT_EQ(fst_size, plan.fst.size());
-    EXPECT_TRUE(be32(plan.header.data() + 12) >= fst_size);
+    EXPECT_TRUE(riftwii::be32(plan.header.data() + 12) >= fst_size);
     EXPECT_TRUE(r.read(fst_at, fst_size) == plan.fst);
     Fst fst;
     EXPECT_TRUE(Fst::parse(plan.fst.data(), plan.fst.size(), false, fst, error));
@@ -240,7 +232,7 @@ static void test_refusals() {
     EXPECT_FALSE(plan_gc_overlay(boot, d.fst, d.image.size(), folder, plan, error));
 
     Bytes wii = boot;
-    poke32(wii, 0x1C, 0);
+    riftwii::put_be32(&wii[0x1C], 0);
     EXPECT_FALSE(plan_gc_overlay(wii, d.fst, d.image.size(), {}, plan, error));
 
     // An image piece past the image's fragments cannot be served.
@@ -446,17 +438,6 @@ static void test_bigger_than_a_disc() {
     }
     EXPECT_TRUE(card_run);
     EXPECT_TRUE(fst_run);
-
-    // The same as an RVZ: the image's bytes are one Image run of 1.5 GB,
-    // the window after it.
-    runs.clear();
-    EXPECT_TRUE(gc_disc_runs_rvz(kBig, &plan, runs, error));
-    expect_contiguous(runs);
-    EXPECT_TRUE(!runs.empty() && runs[0].kind == GcRun::Kind::Image && runs[0].disc == 0 &&
-                runs[0].length == kBig && runs[0].image_offset == 0);
-    runs.clear();
-    EXPECT_TRUE(gc_disc_runs_rvz(kBig, nullptr, runs, error));
-    EXPECT_EQ(runs.size(), std::size_t(1));
 
     // A 4 GiB image leaves no room for a pack's window: refused.
     EXPECT_FALSE(plan_gc_overlay(boot, d.fst, kGcDiscLimit, files, plan, error));

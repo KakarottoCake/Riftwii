@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The unusable ghost-signing key the launcher hands to CTGP-R (riftwii/ctgpsign.hpp):
 // layout and a fixed negative DSA verification sample; no in-game signer runs here.
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -66,17 +67,14 @@ int main() {
     // The BIGNUM pointers, and p's BIGNUM: 16 words from 0x816ff5d4.
     EXPECT_TRUE(m[0x816ff538] == 0x816ff570 && m[0x816ff548] == 0x816ff5c0);
     EXPECT_TRUE(m[0x816ff570] == 0x816ff5d4 && m[0x816ff574] == 16 && m[0x816ff578] == 16 && m[0x816ff580] == 1);
-    auto be = [](const std::uint8_t* b) {
-        return std::uint32_t(b[0]) << 24 | std::uint32_t(b[1]) << 16 | std::uint32_t(b[2]) << 8 | b[3];
-    };
-    EXPECT_TRUE(m[0x816ff5d4] == be(k.p + 60));  // p's least significant word first
+    EXPECT_TRUE(m[0x816ff5d4] == riftwii::be32(k.p + 60));  // p's least significant word first
     // q: 5 words after p's 16; g: one word (2); y: 16; x: 5, masked.
     EXPECT_TRUE(m[0x816ff584] == 0x816ff5d4 + 4 * 16 && m[0x816ff588] == 5);
     EXPECT_TRUE(m[0x816ff598] == 0x816ff5d4 + 4 * 21 && m[0x816ff59c] == 1 && m[0x816ff5d4 + 4 * 21] == 2);
     EXPECT_TRUE(m[0x816ff5ac] == 0x816ff5d4 + 4 * 22 && m[0x816ff5b0] == 16);
     EXPECT_TRUE(m[0x816ff5c0] == 0x816ff5d4 + 4 * 38 && m[0x816ff5c4] == 5);
-    EXPECT_TRUE(m[0x816ff5d4 + 4 * 38] == (be(k.x + 16) ^ ~0u));
-    EXPECT_TRUE(m[0x816ff5d4 + 4 * 39] == (be(k.x + 12) ^ ~1u));
+    EXPECT_TRUE(m[0x816ff5d4 + 4 * 38] == (riftwii::be32(k.x + 16) ^ ~0u));
+    EXPECT_TRUE(m[0x816ff5d4 + 4 * 39] == (riftwii::be32(k.x + 12) ^ ~1u));
     // Everything stays inside the loader block's key area.
     for (const auto& [address, value] : m) EXPECT_TRUE(address >= 0x816ff4e8 && address < 0x816ff9d4);
 

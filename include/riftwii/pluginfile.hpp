@@ -22,7 +22,7 @@
 //   80   u32 .bss bytes (cleared by the loader, right after the image)
 //   84   u32 relocation count
 //   88   u32 state bytes the plugin asks for (after the .bss)
-//   92   u32 flags (RWP_FLAG_*)
+//   92   u32 flags (reserved)
 //   96   u8[32] SHA-256 of the whole file with this field zeroed
 //   128  the image, linked at 0
 //   then the relocations, 12 bytes each: u32 offset in the image, u32
@@ -39,8 +39,8 @@ constexpr std::size_t kPluginNameBytes = 16;
 constexpr std::size_t kPluginStampBytes = 32;
 constexpr std::size_t kPluginHashOffset = 96;
 constexpr std::size_t kPluginRelocBytes = 12;
-// The rwp_plugin table of API 2 as the Wii lays it out (plugin_api.h):
-// size, API version, version, flags, then the probe, shutdown and launch
+// The rwp_plugin table of API 3 as the Wii lays it out (plugin_api.h):
+// size, API version, version, flags, a reserved word, then shutdown and launch
 // pointers, 32 bits each. Every byte of it the loader reads must be inside
 // the image; wii/core/plugins.cpp checks it against sizeof(rwp_plugin).
 constexpr std::uint32_t kPluginTableBytes = 28;
@@ -125,8 +125,8 @@ bool plugin_relocate(std::uint8_t* image, const PluginHeader& header, const std:
 
 // The plugin's rwp_plugin table in an image relocated to `base` (the
 // header already put all kPluginTableBytes of it inside the image): its
-// size covers the table, its API is `api_version`, its probe and launch
-// are each NULL or code inside the image, and its shutdown is the header's (both none, or
+// size covers the table, its API is `api_version`, its launch
+// is NULL or code inside the image, and its shutdown is the header's (both none, or
 // the same address). Damaged with `why` otherwise, before any of its code
 // runs.
 PluginRefusal plugin_check_table(const std::uint8_t* image, const PluginHeader& header, std::uint32_t base,
@@ -140,7 +140,7 @@ std::string plugin_file_name(const std::string& name, const std::string& version
 bool plugin_file_parse(const std::string& file, std::string& name, std::string& version);
 
 // For the clean-up after an update: whether `file` is a plugin file of
-// another version ("selftest.2610-12.rwp" while `version` is 2610-13).
+// another version ("gamecube.2610-12.rwp" while `version` is 2610-13).
 // `name` comes back with the plugin's name.
 bool plugin_file_of_other_version(const std::string& file, const std::string& version, std::string& name);
 

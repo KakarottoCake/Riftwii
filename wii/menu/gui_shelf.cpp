@@ -27,6 +27,7 @@
 #include <string>
 
 #include "boxart.hpp"
+#include "gui_motion.hpp"
 #include "mem1tail.h"
 #include "madecover.hpp"
 #include "transition.hpp"
@@ -47,6 +48,10 @@
 
 namespace skin = riftwii::wii::skin;
 
+using riftwii::wii::AnyPointer;
+using riftwii::wii::PressedA;
+using riftwii::wii::PressedPage;
+
 namespace {
 
 // World units are screen pixels on the plane z = 0, y down; the eye looks
@@ -54,7 +59,6 @@ namespace {
 constexpr float kEye = 600.0f;
 constexpr float kFovY = 43.6028f;  // 2 * atan(240 / kEye), in degrees
 
-// A Wii case, to scale: 190 tall, 135 wide, 14 thick (mm).
 constexpr float kBoxH = 164.0f;
 // A Wii case's shape: a DVD keep case, 190 x 135 x 14 mm.
 constexpr float kBoxW = kBoxH * 135.0f / 190.0f;  // spine to front edge, along z
@@ -285,12 +289,6 @@ std::vector<RingEntry> RingEntries(int count, float position) {
     return entries;
 }
 
-bool PressedPage(GuiTrigger* t, int delta) {
-    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS) : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
-    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
-}
-
 // + or - held: -1, +1, or 0 for neither.
 int HeldStep(GuiTrigger* t) {
     const u32 minus = WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, plus = WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS;
@@ -299,17 +297,6 @@ int HeldStep(GuiTrigger* t) {
     if ((held & minus) || (drc & WIIDRC_BUTTON_MINUS)) return -1;
     if ((held & plus) || (drc & WIIDRC_BUTTON_PLUS)) return 1;
     return 0;
-}
-
-bool PressedA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_d & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
-}
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
 }
 
 // One face of a box: four corners (clockwise as seen from outside, top
@@ -427,36 +414,25 @@ void DrawMadeUpBack(const Face& f, float light, u8 a) {
         const V3 whole[4] = {at(0, 0), at(1, 0), at(1, 1), at(0, 1)};
         Quad(whole, lit(white), full, skin::blankBack.data, skin::blankBack.w, skin::blankBack.h, 0, 1, 0, 1, true, false,
              true);
-        if (f.art) {
-            // The cover's middle as the big picture: on a made-up cover,
-            // its name, set as the back's title.
-            rect(0.08f, 0.14f, 0.92f, 0.47f, white, f.art, 0.0f, 1.0f, 0.22f, 0.62f);
-            // Two crops of real box art as screenshots; a made-up cover's
-            // would be cut-off words, so the theme's own picture stays.
-            if (!riftwii::wii::IsMadeUpCover(f.art)) {
-                rect(0.08f, 0.51f, 0.48f, 0.66f, white, f.art, 0.05f, 0.50f, 0.58f, 0.86f);
-                rect(0.52f, 0.51f, 0.92f, 0.66f, white, f.art, 0.50f, 0.95f, 0.30f, 0.58f);
-            }
-        }
-        return;
+    } else {
+        rect(0.0f, 0.0f, 1.0f, 0.085f, {206, 208, 212, 255});  // the Wii band
+        rect(0.0f, 0.085f, 1.0f, 0.095f, f.accent);
     }
-    rect(0.0f, 0.0f, 1.0f, 0.085f, {206, 208, 212, 255});  // the Wii band
-    rect(0.0f, 0.085f, 1.0f, 0.095f, f.accent);
-    if (f.art && !riftwii::wii::IsMadeUpCover(f.art)) {
+    // The middle of a made-up cover puts its name in the title position.
+    if (f.art)
         rect(0.08f, 0.14f, 0.92f, 0.47f, white, f.art, 0.0f, 1.0f, 0.22f, 0.62f);
+    else if (!skin::blankBack.data)
+        rect(0.08f, 0.14f, 0.92f, 0.47f, f.accent);
+    // Cropping a made-up cover would cut off words. Keep the theme's own
+    // screenshots in that case, or leave plain places on the painted back.
+    if (f.art && !riftwii::wii::IsMadeUpCover(f.art)) {
         rect(0.08f, 0.51f, 0.48f, 0.66f, white, f.art, 0.05f, 0.50f, 0.58f, 0.86f);
         rect(0.52f, 0.51f, 0.92f, 0.66f, white, f.art, 0.50f, 0.95f, 0.30f, 0.58f);
-    } else if (f.art) {
-        // A made-up cover: its name as the big picture, plain places for
-        // the screenshots (its crops would be cut-off words).
-        rect(0.08f, 0.14f, 0.92f, 0.47f, white, f.art, 0.0f, 1.0f, 0.22f, 0.62f);
-        rect(0.08f, 0.51f, 0.48f, 0.66f, {150, 154, 160, 255});
-        rect(0.52f, 0.51f, 0.92f, 0.66f, {150, 154, 160, 255});
-    } else {
-        rect(0.08f, 0.14f, 0.92f, 0.47f, f.accent);
+    } else if (!skin::blankBack.data) {
         rect(0.08f, 0.51f, 0.48f, 0.66f, {150, 154, 160, 255});
         rect(0.52f, 0.51f, 0.92f, 0.66f, {150, 154, 160, 255});
     }
+    if (skin::blankBack.data) return;
     const GXColor ink = {176, 178, 182, 255};
     rect(0.08f, 0.71f, 0.92f, 0.725f, ink);
     rect(0.08f, 0.745f, 0.92f, 0.76f, ink);
@@ -716,41 +692,32 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
     // The paper (a scan or a cover) through plain white: through the
     // plastic's off-white, every picture came out a little grey.
     constexpr GXColor kPaper = {255, 255, 255, 255};
+    const auto picture = [&](int index, const u8* data, int width, int height, float left = 0,
+                             float right = 1, bool rgba8 = false) {
+        Face& target = faces[index];
+        target.tex = data;
+        target.texW = width;
+        target.texH = height;
+        target.u0 = left;
+        target.u1 = right;
+        target.rgba8 = rgba8;
+    };
     if (art) {
         faces[0].color = faces[1].color = faces[2].color = kPaper;
-        faces[0].tex = art;
-        faces[0].texW = riftwii::kBoxWidth;
-        faces[0].texH = riftwii::kBoxHeight;
-        faces[0].u0 = kSpineWrapU;
-        faces[0].u1 = kSpineU - kSpineWrapU;
+        picture(0, art, riftwii::kBoxWidth, riftwii::kBoxHeight, kSpineWrapU, kSpineU - kSpineWrapU);
         // The spine's paper stops at the lip above and below it too.
         faces[0].rimTop = faces[0].rimBottom = kSpineRimHeight;
-        faces[1].tex = art;
-        faces[1].texW = riftwii::kBoxWidth;
-        faces[1].texH = riftwii::kBoxHeight;
-        faces[1].u0 = kSpineU;
-        faces[1].u1 = kBackU;
-        // The back cover, its spine edge (+z) on the right as you face it.
-        faces[2].tex = art;
-        faces[2].texW = riftwii::kBoxWidth;
-        faces[2].texH = riftwii::kBoxHeight;
-        faces[2].u0 = kBackU;
-        faces[2].u1 = 1;
+        picture(1, art, riftwii::kBoxWidth, riftwii::kBoxHeight, kSpineU, kBackU);
+        picture(2, art, riftwii::kBoxWidth, riftwii::kBoxHeight, kBackU, 1);
     } else if (cover) {
         faces[1].color = kPaper;
-        faces[1].tex = cover;
-        faces[1].texW = riftwii::kCoverWidth;
-        faces[1].texH = riftwii::kCoverHeight;
+        picture(1, cover, riftwii::kCoverWidth, riftwii::kCoverHeight);
         faces[1].opaque = true;
     } else if (id.empty() && skin::discCase.data) {
         // The disc drive: its own box on the front and the back, the spine
         // in its pale blue.
-        for (const int k : {1, 2}) {
-            faces[k].tex = skin::discCase.data;
-            faces[k].texW = skin::discCase.w;
-            faces[k].texH = skin::discCase.h;
-            faces[k].rgba8 = true;
-        }
+        for (const int side : {1, 2})
+            picture(side, skin::discCase.data, skin::discCase.w, skin::discCase.h, 0, 1, true);
         faces[0].color = {214, 228, 244, 255};
         return;
     }
@@ -759,12 +726,7 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
     // (bare plastic if the theme has no blank cover).
     if (!art) {
         if (skin::blankCover.data) {
-            faces[0].tex = skin::blankCover.data;
-            faces[0].texW = skin::blankCover.w;
-            faces[0].texH = skin::blankCover.h;
-            faces[0].rgba8 = true;
-            faces[0].u0 = kPaperSpineU0;
-            faces[0].u1 = kPaperSpineU1;
+            picture(0, skin::blankCover.data, skin::blankCover.w, skin::blankCover.h, kPaperSpineU0, kPaperSpineU1, true);
             faces[0].color = {255, 255, 255, 255};
             // Solid, as paper is: the picture's colours as they are, so the
             // name's ink (MadeUpSpineInk, judged from those colours) shows
@@ -796,8 +758,6 @@ void LoadFlat() {
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
 }
 
-V3 Lerp(V3 a, V3 b, float t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t}; }
-
 void Dim(Face& f, float k) {
     f.color.r = static_cast<u8>(f.color.r * k);
     f.color.g = static_cast<u8>(f.color.g * k);
@@ -818,8 +778,8 @@ void DrawReflection(const Face (&faces)[5], float k, int alpha) {
         // Corners: 0, 1 the top edge, 3, 2 the bottom (on the plank).
         r.c[0] = mirror(f.c[3]);
         r.c[1] = mirror(f.c[2]);
-        r.c[2] = mirror(Lerp(f.c[2], f.c[1], kReflectPart));
-        r.c[3] = mirror(Lerp(f.c[3], f.c[0], kReflectPart));
+        r.c[2] = mirror(Mix(f.c[2], f.c[1], kReflectPart));
+        r.c[3] = mirror(Mix(f.c[3], f.c[0], kReflectPart));
         r.normal = {f.normal.x, -f.normal.y, f.normal.z};
         if (!FacesEye(r)) continue;
         r.v0 = f.v1;
@@ -873,11 +833,7 @@ void DrawSheen(const Face& f, float phase, int alpha) {
     if (!FacesEye(f)) return;
     Face g = f;
     g.rimLeft = g.rimRight = g.rimTop = g.rimBottom = 0;  // the sleeve covers the lip too
-    for (V3& c : g.c) {
-        c.x += f.normal.x * 0.5f;
-        c.y += f.normal.y * 0.5f;
-        c.z += f.normal.z * 0.5f;
-    }
+    for (V3& corner : g.c) corner = Add(corner, Scale(f.normal, 0.5f));
     g.tex = nullptr;
     g.color = {255, 255, 255, 62};
     const float m = 0.75f + 0.25f * phase;
@@ -898,10 +854,7 @@ void DrawFocusRim(const Face& face, int alpha) {
         // Astride the face's edge, half over the lip's moulded edge and half
         // outside it: wholly outside, it stood off the box with the case's
         // top showing through the gap; wholly inside, it hid the lip.
-        V3 edge = face.c[corner];
-        edge.x += face.normal.x * 0.7f;
-        edge.y += face.normal.y * 0.7f;
-        edge.z += face.normal.z * 0.7f;
+        const V3 edge = Add(face.c[corner], Scale(face.normal, 0.7f));
         inner[corner] = Mix(edge, centre, 0.009f);
         outer[corner] = Mix(edge, centre, -0.009f);
     }
@@ -1079,6 +1032,26 @@ struct ShelfArt {
 };
 std::vector<ShelfArt> g_shelfArt;
 
+// Use the tile's own cover (#384, #385) before the game's box, then the
+// made-up cover it already showed. Never generate art during a flight.
+ShelfArt BoxPictures(const std::string& id, const std::string& coverName) {
+    const std::string& key = coverName.empty() ? id : coverName;
+    const u8* front = riftwii::wii::CoverTexture(key);
+    const u8* art = riftwii::wii::TileBoxTexture(key, id, front);
+    if (art) return {art, nullptr};
+    return {nullptr, front ? front : riftwii::wii::MadeUpCoverMade(key)};
+}
+
+// A flying box has five faces; the close-up adds the bottom.
+void DrawBoxFaces(const Face* faces, int count, int alpha) {
+    int order[6] = {0, 1, 2, 3, 4, 5};
+    const auto depth = [&](int index) { return (faces[index].c[0].z + faces[index].c[2].z) / 2; };
+    std::sort(order, order + count, [&](int left, int right) { return depth(left) < depth(right); });
+    for (int index = 0; index < count; ++index) {
+        const Face& face = faces[order[index]];
+        if (FacesEye(face)) DrawFace(face, alpha);
+    }
+}
 }  // namespace
 
 std::vector<int> GuiGameGrid::ShelfWanted() const {
@@ -1140,17 +1113,24 @@ int GuiGameGrid::ShelfHit(int x, int y) const {
     return -1;
 }
 
-void GuiGameGrid::DrawShelf(int alpha) {
-    if (ring) {
-        DrawRing(alpha);
-        return;
+// Dragged right: the shelf moves right, the focus left.
+void GuiGameGrid::StepShelfPixels(float& pixels) {
+    while (pixels >= kDragStep) {
+        ShelfStep(-1);
+        pixels -= kDragStep;
     }
-    if (static_cast<int>(poses.size()) != Count()) poses.assign(Count(), BoxPose{});
+    while (pixels <= -kDragStep) {
+        ShelfStep(1);
+        pixels += kDragStep;
+    }
+}
+
+void GuiGameGrid::AdvanceShelf() {
     const float elapsedFrames = riftwii::wii::transition::FrameMilliseconds() * (60.0f / 1000.0f);
     shelfClock = std::fmod(shelfClock + elapsedFrames, kSwayCycle);
     if (shelfFlipFor != focus) {
         shelfFlipFor = focus;
-        shelfFlip = false;
+        if (!ring) shelfFlip = false;
         shelfStill = 0;
     } else if (shelfStill < 100000) {
         shelfStill += elapsedFrames;
@@ -1158,16 +1138,18 @@ void GuiGameGrid::DrawShelf(int alpha) {
     // A flick's glide: steps while it slows down.
     if (!dragging && glide != 0.0f) {
         glideAccum += riftwii::wii::transition::Coast(glide, 130.0f);
-        while (glideAccum >= kDragStep) {
-            ShelfStep(-1);
-            glideAccum -= kDragStep;
-        }
-        while (glideAccum <= -kDragStep) {
-            ShelfStep(1);
-            glideAccum += kDragStep;
-        }
+        StepShelfPixels(glideAccum);
         if (std::fabs(glide) < 0.8f) glide = glideAccum = 0.0f;
     }
+}
+
+void GuiGameGrid::DrawShelf(int alpha) {
+    if (ring) {
+        DrawRing(alpha);
+        return;
+    }
+    if (static_cast<int>(poses.size()) != Count()) poses.assign(Count(), BoxPose{});
+    AdvanceShelf();
     // The sway fades in once the focus has rested a moment.
     const float settle = std::clamp((shelfStill - 40) / 60.0f, 0.0f, 1.0f);
     const float swing = std::sin(shelfClock * 0.03f);
@@ -1394,16 +1376,13 @@ void GuiGameGrid::DrawShelf(int alpha) {
             const bool paper = faces[0].tex != nullptr;
             Face band = faces[0];
             band.rimTop = band.rimBottom = 0;
-            const auto along = [&](V3 top, V3 bottom, float t) {
-                return V3{top.x + (bottom.x - top.x) * t, top.y + (bottom.y - top.y) * t, top.z + (bottom.z - top.z) * t};
-            };
             const V3 tl = faces[0].c[0], tr = faces[0].c[1], br = faces[0].c[2], bl = faces[0].c[3];
             const float bandTop = paper ? kPaperStripeTop : 0.80f;
             const float bandBottom = paper ? kPaperStripeBottom : 0.93f;
-            band.c[0] = along(tl, bl, bandTop);
-            band.c[1] = along(tr, br, bandTop);
-            band.c[2] = along(tr, br, bandBottom);
-            band.c[3] = along(tl, bl, bandBottom);
+            band.c[0] = Mix(tl, bl, bandTop);
+            band.c[1] = Mix(tr, br, bandTop);
+            band.c[2] = Mix(tr, br, bandBottom);
+            band.c[3] = Mix(tl, bl, bandBottom);
             band.color = item.badge == "DISC" ? GXColor{52, 108, 196, 255} : item.hue;
             band.color.a = 255;
             band.tex = nullptr;
@@ -1412,10 +1391,10 @@ void GuiGameGrid::DrawShelf(int alpha) {
             const float labelEnd = paper ? kPaperLabelPart : kSpineLabelPart;
             float leftTopX, leftTopY, rightTopX, rightTopY;
             float leftBottomX, leftBottomY, rightBottomX, rightBottomY;
-            Project(along(tl, bl, labelStart), leftTopX, leftTopY);
-            Project(along(tr, br, labelStart), rightTopX, rightTopY);
-            Project(along(tl, bl, labelEnd), leftBottomX, leftBottomY);
-            Project(along(tr, br, labelEnd), rightBottomX, rightBottomY);
+            Project(Mix(tl, bl, labelStart), leftTopX, leftTopY);
+            Project(Mix(tr, br, labelStart), rightTopX, rightTopY);
+            Project(Mix(tl, bl, labelEnd), leftBottomX, leftBottomY);
+            Project(Mix(tr, br, labelEnd), rightBottomX, rightBottomY);
             // Use the space inside both edges: perspective can put their
             // tops and bottoms at slightly different screen positions.
             const float labelLeft = std::max(leftTopX, leftBottomX);
@@ -1433,14 +1412,11 @@ void GuiGameGrid::DrawShelf(int alpha) {
             // (as on the grid), square in the middle of the front.
             const Face& fr = faces[1];
             const auto at = [&](float u, float v) {
-                const V3 t{fr.c[0].x + (fr.c[1].x - fr.c[0].x) * u, fr.c[0].y + (fr.c[1].y - fr.c[0].y) * u,
-                           fr.c[0].z + (fr.c[1].z - fr.c[0].z) * u};
-                const V3 b{fr.c[3].x + (fr.c[2].x - fr.c[3].x) * u, fr.c[3].y + (fr.c[2].y - fr.c[3].y) * u,
-                           fr.c[3].z + (fr.c[2].z - fr.c[3].z) * u};
-                return V3{t.x + (b.x - t.x) * v, t.y + (b.y - t.y) * v, t.z + (b.z - t.z) * v};
+                return Mix(Mix(fr.c[0], fr.c[1], u), Mix(fr.c[3], fr.c[2], u), v);
             };
-            const auto len = [](V3 a, V3 b) {
-                return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+            const auto len = [](V3 first, V3 second) {
+                const V3 delta = Sub(first, second);
+                return std::sqrt(Dot(delta, delta));
             };
             const float wide = len(fr.c[0], fr.c[1]), tall = len(fr.c[0], fr.c[3]);
             const float su = 0.6f, sv = tall > 0 ? su * wide / tall : su;
@@ -1452,11 +1428,7 @@ void GuiGameGrid::DrawShelf(int alpha) {
             disc.c[2] = at(0.8f, v0 + sv);
             disc.c[3] = at(0.2f, v0 + sv);
             // A little in front of the cover, so the depth test keeps it.
-            for (V3& c : disc.c) {
-                c.x += fr.normal.x * 0.6f;
-                c.y += fr.normal.y * 0.6f;
-                c.z += fr.normal.z * 0.6f;
-            }
+            for (V3& corner : disc.c) corner = Add(corner, Scale(fr.normal, 0.6f));
             disc.tex = skin::iconDisc.data;
             disc.texW = skin::iconDisc.w;
             disc.texH = skin::iconDisc.h;
@@ -1570,27 +1542,7 @@ void GuiGameGrid::DrawRing(int alpha) {
     const int n = Count();
     if (n <= 0) return;
     if (static_cast<int>(poses.size()) != n) poses.assign(n, BoxPose{});
-    const float elapsedFrames = riftwii::wii::transition::FrameMilliseconds() * (60.0f / 1000.0f);
-    shelfClock = std::fmod(shelfClock + elapsedFrames, kSwayCycle);
-    if (shelfFlipFor != focus) {
-        shelfFlipFor = focus;
-        shelfStill = 0;
-    } else if (shelfStill < 100000) {
-        shelfStill += elapsedFrames;
-    }
-    // A flick's glide, as on the shelf.
-    if (!dragging && glide != 0.0f) {
-        glideAccum += riftwii::wii::transition::Coast(glide, 130.0f);
-        while (glideAccum >= kDragStep) {
-            ShelfStep(-1);
-            glideAccum -= kDragStep;
-        }
-        while (glideAccum <= -kDragStep) {
-            ShelfStep(1);
-            glideAccum += kDragStep;
-        }
-        if (std::fabs(glide) < 0.8f) glide = glideAccum = 0.0f;
-    }
+    AdvanceShelf();
     // Turn the wheel towards the focus: the short way across the wrap when
     // it goes round (RingWraps), else straight along the row.
     if (!ringPlaced) {
@@ -1734,26 +1686,11 @@ void DrawShelfFlight(const ShelfFlight& from, float toX, float toY, float toW, f
     const float arc = std::sin(e * static_cast<float>(M_PI)) * 40.0f;
     const Box box = MakeBox(a.x + (b.x - a.x) * e, a.z + (b.z - a.z) * e, a.turn + (b.turn - a.turn) * e,
                             a.lift + (b.lift - a.lift) * e + arc);
-    // As the shelf drew it: by the tile's cover name, the player's own cover
-    // (#384) or a mod tile's own (#385) before the game's box, then the
-    // made-up cover its tile showed, if it has one.
-    const std::string& coverName = from.coverName.empty() ? from.id : from.coverName;
-    const u8* front = riftwii::wii::CoverTexture(coverName);
-    const u8* art = riftwii::wii::TileBoxTexture(coverName, from.id, front);
-    const u8* cover = art ? nullptr : front;
-    if (!art && !cover) cover = riftwii::wii::MadeUpCoverMade(coverName);
+    const ShelfArt pictures = BoxPictures(from.id, from.coverName);
     Face faces[5];
-    BoxFaces(from.id, box, art, cover, from.hue, from.caseColour, faces);
+    BoxFaces(from.id, box, pictures.art, pictures.front, from.hue, from.caseColour, faces);
     LoadPerspective();
-    // Back to front by distance from the eye: the faces of one box.
-    int order[5] = {0, 1, 2, 3, 4};
-    const auto depth = [&](int i) {
-        const Face& f = faces[i];
-        return (f.c[0].z + f.c[2].z) / 2;
-    };
-    std::sort(order, order + 5, [&](int x, int y) { return depth(x) < depth(y); });
-    for (const int i : order)
-        if (FacesEye(faces[i])) DrawFace(faces[i], alpha);
+    DrawBoxFaces(faces, 5, alpha);
     LoadFlat();
 }
 
@@ -1922,15 +1859,10 @@ void DrawBoxInspect(const BoxInspectPose& pose, int alpha) {
         box.p[i] = frame.Place(lx, ly, lz);
     }
     box.centre = frame.Place(0.0f, 0.0f, 0.0f);
-    // The art as the page and the shelf pick it.
-    const std::string& coverName = pose.coverName.empty() ? pose.id : pose.coverName;
-    const u8* front = riftwii::wii::CoverTexture(coverName);
-    const u8* art = riftwii::wii::TileBoxTexture(coverName, pose.id, front);
-    const u8* cover = art ? nullptr : front;
-    if (!art && !cover) cover = riftwii::wii::MadeUpCoverMade(coverName);
+    const ShelfArt pictures = BoxPictures(pose.id, pose.coverName);
     Face faces[6];
     Face five[5];
-    BoxFaces(pose.id, box, art, cover, pose.hue, pose.caseColour, five);
+    BoxFaces(pose.id, box, pictures.art, pictures.front, pose.hue, pose.caseColour, five);
     for (int i = 0; i < 5; ++i) faces[i] = five[i];
     // Tipped, the bottom shows too: the case's plastic, as its top.
     Face& bottom = faces[5];
@@ -1946,14 +1878,7 @@ void DrawBoxInspect(const BoxInspectPose& pose, int alpha) {
     // part next to it.
     const bool discInFront = FacesEye(faces[4]);
     if (!discInFront) DrawInspectDisc(pose, frame, alpha);
-    int order[6] = {0, 1, 2, 3, 4, 5};
-    const auto depth = [&](int i) {
-        const Face& f = faces[i];
-        return (f.c[0].z + f.c[2].z) / 2;
-    };
-    std::sort(order, order + 6, [&](int x, int y) { return depth(x) < depth(y); });
-    for (const int i : order)
-        if (FacesEye(faces[i])) DrawFace(faces[i], alpha);
+    DrawBoxFaces(faces, 6, alpha);
     if (discInFront) DrawInspectDisc(pose, frame, alpha);
     LoadFlat();
 }
@@ -1975,6 +1900,18 @@ void DrawMadeUpBoxBack(const u8* cover, GXColor hue, float x, float y, float w, 
     Quad(f.c, GXColor{244, 244, 242, a}, f.fade, nullptr, 0, 0, 0, 1, 0, 1, false, false);
     DrawMadeUpBack(f, 1.0f, a);
     LoadFlat();
+}
+
+void GuiGameGrid::ChooseShelfBox(int index) {
+    // A box on the shelf is pulled out first; A again opens it.
+    if (index == focus) {
+        clicked = focus;
+    } else {
+        focus = index;
+        page = focus / kPerPage;
+        shelfHover = -1;
+    }
+    riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Tile);
 }
 
 void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
@@ -2051,15 +1988,7 @@ void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
                     const float velocity = dx * (1000.0f / 60.0f) / frameMs;
                     dragSpeed = riftwii::wii::transition::Follow(dragSpeed, velocity, 24.0f);
                 }
-                // Dragged right: the shelf moves right, the focus left.
-                while (dragAccum >= kDragStep) {
-                    ShelfStep(-1);
-                    dragAccum -= kDragStep;
-                }
-                while (dragAccum <= -kDragStep) {
-                    ShelfStep(1);
-                    dragAccum += kDragStep;
-                }
+                StepShelfPixels(dragAccum);
             }
         } else if (dragArmed) {
             dragArmed = false;
@@ -2068,28 +1997,11 @@ void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
                 glide = std::clamp(dragSpeed, -24.0f, 24.0f);
                 glideAccum = dragAccum;
             } else if (dragPress >= 0) {
-                if (dragPress == focus) {
-                    clicked = focus;
-                    riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Tile);
-                } else {
-                    // A box on the shelf is pulled out first; A again opens it.
-                    focus = dragPress;
-                    page = focus / kPerPage;
-                    shelfHover = -1;
-                    riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Tile);
-                }
+                ChooseShelfBox(dragPress);
             }
         } else if (PressedA(t) && hit >= 0) {
             // A Classic Controller's or a GameCube controller's A while pointing.
-            if (hit == focus) {
-                clicked = focus;
-                riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Tile);
-            } else {
-                focus = hit;
-                page = focus / kPerPage;
-                shelfHover = -1;
-                riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Tile);
-            }
+            ChooseShelfBox(hit);
         }
         return;
     }

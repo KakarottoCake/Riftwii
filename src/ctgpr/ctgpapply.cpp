@@ -73,8 +73,7 @@ constexpr std::uint32_t kBlr = 0x4E800020;
 
 }  // namespace
 
-CtgpSettings ctgp_settings_from_ini(const std::string& config_ini, const std::vector<CtgpPackage>& packages,
-                                    CtgpRegion region) {
+CtgpSettings ctgp_settings_from_ini(const std::string& config_ini, const std::vector<CtgpPackage>& packages) {
     const auto ini = ctgp_parse_ini(config_ini);
     auto text = [&](const char* key) -> std::string {
         const auto it = ini.find(key);
@@ -124,7 +123,6 @@ CtgpSettings ctgp_settings_from_ini(const std::string& config_ini, const std::ve
     s.ghost_saving_mode = std::clamp(num("ghost_saving_mode", 0), 0, 2);
     s.ctgpr_package_version = ctgp_package_version(packages, "CTGPR");
     s.core_package_version = ctgp_package_version(packages, "CORE");
-    s.region = static_cast<std::uint32_t>(region);
     return s;
 }
 
@@ -172,12 +170,13 @@ std::vector<CtgpOp> ctgp_apply_settings(const CtgpSettings& s) {
     Ops o;
     o.w32(0x816ff518, s.ctgpr_enabled ? 1 : 0);
     o.w32(kCtgpLayoutCount, 0);
-    std::uint32_t fa14 = 0, fa18 = 0;  // 0x816ffa14 / 0x816ffa18
+    // The channel's unnamed settings at r13 + 0x754, 0x494, 0x760, 0x7d0,
+    // 0x8b1 and 0x8bc keep their zero defaults. With +0x754 zero the
+    // channel never replaces the word at 0x816ffa18 from +0x494.
     if (!s.ctgpr_enabled) {
         o.w8(0x80000a46, 3);
-        fa14 = fa18 = static_cast<std::uint32_t>(s.opt_754);
-        o.w32(0x816ffa18, fa18);
-        o.w32(0x816ffa14, fa14);
+        o.w32(0x816ffa18, 0);
+        o.w32(0x816ffa14, 0);
     } else {
         o.words(kCtgpCourseTable, kCourseHead, 4);
         o.words(kCtgpCourseTable + 16, kCourseTail, 28);
@@ -190,16 +189,14 @@ std::vector<CtgpOp> ctgp_apply_settings(const CtgpSettings& s) {
         o.w32(kCtgpLayoutCount, groups + 8);
 
         if (s.core_package_version > 0x1030041)
-            o.w8(0x816ffab4, (s.opt_8b1 && s.my_stuff != 0) ? 1 : 0);
+            o.w8(0x816ffab4, 0);
         o.w32(0x80000a40, s.ctgpr_package_version);
         o.w8(0x80000a44, static_cast<std::uint32_t>(s.room_engine_class));
         o.w8(0x80000a46, static_cast<std::uint32_t>(s.room_race_count));
         o.w8(0x80000a47, static_cast<std::uint32_t>(s.room_disable_tc_autofire));
         o.w8(0x80000a48, static_cast<std::uint32_t>(s.room_tc_effect_mega));
         o.w8(0x80000a49, static_cast<std::uint32_t>(s.room_encryption));
-        fa14 = static_cast<std::uint32_t>(s.opt_754);
-        if (s.room_encryption != 0) fa14 = 2;
-        o.w32(0x816ffa14, fa14);
+        o.w32(0x816ffa14, s.room_encryption != 0 ? 2 : 0);
         std::uint32_t t = static_cast<std::uint32_t>(s.room_track_availability) & 0xFF;
         if (t == 0) t = 2; else if (t == 1) t = 0; else if (t == 2) t = 1;
         o.w8(0x80000a4a, t);
@@ -212,10 +209,9 @@ std::vector<CtgpOp> ctgp_apply_settings(const CtgpSettings& s) {
             o.w8(0x80000a83, 0);
         }
         o.w8(0x816ffadd, s.minimap_mii_heads == 1 ? 1 : 0);
-        fa18 = static_cast<std::uint32_t>(s.opt_754);
         if (s.show_race_rules == 2) { o.w8(0x80000a00, 1); o.w8(0x80000a86, 1); }
         else if (s.show_race_rules == 1) { o.w8(0x80000a86, 1); }
-        o.w32(0x816ffa18, fa18);
+        o.w32(0x816ffa18, 0);
     }
 
     // Online play is off for every launch from RiftWii, whether or not CTGP-R's custom tracks are
@@ -240,12 +236,11 @@ std::vector<CtgpOp> ctgp_apply_settings(const CtgpSettings& s) {
     o.row_store(kCtgpRowStub2, 0x3e8, kBlr);
 
     // common tail
-    if (fa18 != 0) o.w32(0x816ffa18, static_cast<std::uint32_t>(s.opt_494));
-    o.w32(0x816ffaac, static_cast<std::uint32_t>(s.opt_760));
+    o.w32(0x816ffaac, 0);
     if (s.anti_cheat != 0) o.w32(0x816ff524, 1);
     if (s.anti_cheat_fr_strength > 0) o.w32(0x816ff528, 1);
     o.w8(0x816ffa38, 0);  // use_upnp: online only, off
-    o.w8(0x816ffa28, static_cast<std::uint32_t>(s.opt_8bc));
+    o.w8(0x816ffa28, 0);
     o.w32(0x816ffa6c, static_cast<std::uint32_t>(s.use_country_id_for_region_id));
     o.w32(0x816ffa78, static_cast<std::uint32_t>(s.knockout_bonus_type));
     o.w32(0x816ffa7c, static_cast<std::uint32_t>(s.knockout_bonus_stockpile_max));
@@ -254,10 +249,8 @@ std::vector<CtgpOp> ctgp_apply_settings(const CtgpSettings& s) {
     o.w32(0x816ffa84, static_cast<std::uint32_t>(s.knockout_players_eliminated_1));
     o.w32(0x816ffa8c, static_cast<std::uint32_t>(s.knockout_players_eliminated_2));
     o.w32(0x816ffa74, static_cast<std::uint32_t>(s.knockout_type));
-    if (s.opt_7d0 == 0) {
-        o.w32(0x816ffa2c, 12);
-        o.w32(0x816ffa30, 12);
-    }
+    o.w32(0x816ffa2c, 12);
+    o.w32(0x816ffa30, 12);
     // code patches in the game
     // memmove(row + 0x14, row + 0x0c, 0x24): the code shifts forward 8 bytes to
     // make room for the two instructions stored at +0x0c and +0x10.

@@ -29,7 +29,7 @@ bool ctgp_parse_row_table(const std::uint8_t* data, std::size_t size, CtgpRowTab
     const std::uint32_t count = (std::uint32_t(data[4]) << 24) | (std::uint32_t(data[5]) << 16) |
                                 (std::uint32_t(data[6]) << 8) | data[7];
     const std::size_t rows_end = 8 + std::size_t(count) * 12;
-    if (count < kCtgpRowCount || count > 0x10000 || (size != rows_end && size != rows_end + 54 * 4)) {
+    if (count < kCtgpRowCount || count > 0x10000 || size != rows_end + 54 * 4) {
         error = "row table has the wrong size";
         return false;
     }
@@ -39,12 +39,10 @@ bool ctgp_parse_row_table(const std::uint8_t* data, std::size_t size, CtgpRowTab
         const std::uint8_t* p = data + 8 + i * 4;
         t.words[i] = (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
     }
-    if (size == rows_end + 54 * 4) {
-        t.low.resize(54);
-        for (std::size_t i = 0; i < 54; ++i) {
-            const std::uint8_t* p = data + rows_end + i * 4;
-            t.low[i] = (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-        }
+    t.low.resize(54);
+    for (std::size_t i = 0; i < 54; ++i) {
+        const std::uint8_t* p = data + rows_end + i * 4;
+        t.low[i] = (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
     }
     out = std::move(t);
     return true;
@@ -150,8 +148,6 @@ bool ctgp_build_image(const CtgpBytes& boot_bin, const CtgpBytes& boat_bin, cons
     add(img.hooks, 2567, 0x816228A8, static_cast<std::uint32_t>(-0x208), true);
     add(img.hooks, 2567, 0x816228AC, static_cast<std::uint32_t>(-0x210), true);
     for (std::uint32_t d : {0x194u, 0x1BCu, 0x1E4u}) add(img.hooks, 2567, 0x816228B0, d, true);
-    add(img.optional_hooks, 2568, 0x81622890, 0, false);
-    add(img.optional_hooks, 2569, 0x81622894, 0, false);
     if (!ok) {
         error = "a hook cannot reach its destination";
         return false;

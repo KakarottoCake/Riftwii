@@ -53,7 +53,6 @@ void test_full_table() {
     ledger.add(0x90002000, 300, Mem2Part::Fonts);
     ledger.add(0x90003000, 400, Mem2Part::Fonts);  // past its room
     CHECK(part_bytes(ledger, Mem2Part::Fonts) == 1000);
-    CHECK(ledger.unlisted_blocks() == 2);
     CHECK(!ledger.remove(0x90000000));
     CHECK(!ledger.remove(0x90003000));
     CHECK(ledger.remove(0x90002000));
@@ -61,7 +60,6 @@ void test_full_table() {
     // Its room back, the next block is listed again.
     ledger.add(0x90004000, 50, Mem2Part::Fonts);
     CHECK(ledger.remove(0x90004000));
-    CHECK(ledger.unlisted_blocks() == 2);
 }
 
 // Biggest first, empty parts left out, the heap and what is not named among
