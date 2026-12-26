@@ -272,6 +272,39 @@ void TestMountBeforeTheDriveIsKnown() {
     EXPECT(reopened == Reopened::No && port.closes == 0);
 }
 
+// A device change between the scan opening the drive and its first read.
+void TestRememberOpensTheDriveAfresh() {
+    Drive first = make_drive(512, 'a');
+    Port port;
+    port.swap(&first);
+    port.reopen();
+    port.replug(&first);
+    MountedUsbDrive drive;
+    std::array<std::uint8_t, MountedUsbDrive::kCheckBytes> check{};
+    drive.use_buffer(check.data());
+    EXPECT(drive.remember(port));
+    EXPECT(port.closes == 1 && !drive.read_only());
+    std::array<std::uint8_t, 512> sector{};
+    EXPECT(drive.write(port, 5, 1, sector.data()));
+}
+
+void TestUnknownDriveIsNotClosed() {
+    Drive first = make_drive(512, 'a');
+    Port port;
+    port.swap(&first);
+    port.reopen();
+    MountedUsbDrive drive;  // its sector 0 was never read
+    port.swap(nullptr);
+    std::array<std::uint8_t, 512> sector{};
+    Reopened reopened = Reopened::No;
+    EXPECT(!drive.read(port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Gone);
+    port.swap(&first);
+    EXPECT(!drive.read(port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Unchecked);
+    EXPECT(port.closes == 0 && !drive.read_only());
+}
+
 void TestReplugWithAnotherDrive() {
     Drive first = make_drive(512, 'a');
     Drive other_content = make_drive(512, 'b');
@@ -399,6 +432,8 @@ int main() {
     TestWriteFirstAfterAnotherDrive();
     TestAnotherDriveAfterGone();
     TestMountBeforeTheDriveIsKnown();
+    TestRememberOpensTheDriveAfresh();
+    TestUnknownDriveIsNotClosed();
     TestReplugWithAnotherDrive();
     TestFullReopenFails();
     TestStillUnreadableAfterFullReopen();

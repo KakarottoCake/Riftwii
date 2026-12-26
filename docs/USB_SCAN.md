@@ -263,9 +263,13 @@ What is kept about the drive (folder listings, libfat's view of it) is not
 read again after this, and its files may have been changed on a computer in
 the meantime. A write placed by the old list could land in another file. So a
 drive that was closed and opened again is only read from until the next scan.
-Until then the menu can't save to it, and a launch that has to write to the
-drive first (an emulated NAND folder on it, a channel disc's header) can't do
-that part either.
+Until then the menu can't save to it, a GameCube game whose memory card file is
+on it does not start (it would save by the old list), and a launch that has to
+write to the drive first (an emulated NAND folder on it, a channel disc's
+header) can't do that part either. A file on `usb:/` opened for writing through
+the libfat mount from before the unplug is a known limit: libfat keeps the
+write that was refused and tries it again before some of its later reads, so
+those can fail until the next scan. Later mounts are read-only from the start.
 
 libogc also asks a drive for its sector size again after a minute without
 reads, inside its own read and write calls. `usbscanlimit.cpp` sees every

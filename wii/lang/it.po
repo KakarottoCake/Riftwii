@@ -4062,6 +4062,9 @@ msgstr "Impossibile copiare la scheda. Il gioco non è stato avviato."
 msgid "This memory card needs a FAT32 drive so the game can save to it."
 msgstr "Questa scheda richiede un'unità FAT32 per salvare il gioco."
 
+msgid "RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first."
+msgstr "RiftWii ha perso per un momento l'unità USB e l'ha riaperta. Per salvarci, usa prima Cerca di nuovo i giochi."
+
 msgid "Cheat file"
 msgstr "File dei trucchi"
 

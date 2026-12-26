@@ -8164,6 +8164,16 @@ FR.update({
     'This memory card needs a FAT32 drive so the game can save to it.': 'Cette carte nécessite un support FAT32 pour sauvegarder le jeu.',
 })
 
+T.update({
+    "RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.": (
+        "RiftWii perdió la unidad USB por un momento y la abrió de nuevo. Para guardar en ella, usa antes Buscar juegos de nuevo.",
+        "USBドライブとの接続が一度切れたため、開き直しました。このドライブに保存するには、先に「ゲームをもう一度探す」を使ってください。",
+        "O RiftWii perdeu a unidade USB por um momento e a abriu de novo. Para salvar nela, use antes Procurar jogos de novo.",
+        "RiftWii ha perso per un momento l'unità USB e l'ha riaperta. Per salvarci, usa prima Cerca di nuovo i giochi."),
+})
+KO.update({"RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.": "USB 드라이브 연결이 잠시 끊겨 다시 열었습니다. 이 드라이브에 저장하려면 먼저 '다시 게임을 찾아보기'를 사용하세요."})
+FR.update({"RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.": "RiftWii a perdu le support USB un instant et l'a rouvert. Pour y sauvegarder, utilisez d'abord Rechercher à nouveau les jeux."})
+
 T.update({"Cheat file": ("Archivo de trucos", "チートファイル", "Arquivo de códigos", "File dei trucchi")})
 KO.update({"Cheat file": "치트 파일"})
 FR.update({"Cheat file": "Fichier de codes"})

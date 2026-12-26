@@ -30,9 +30,10 @@ void MountedUsbDrive::forget() {
 bool MountedUsbDrive::remember(UsbDriveIo& io) {
     forget();
     // Nothing has been taken from the drive yet, so one that went away in
-    // between (a USB network adapter starting) may simply be opened again.
+    // between (a USB network adapter starting) may simply be closed and
+    // opened again, and still be written to.
     for (int attempt = 0; attempt < 2; ++attempt) {
-        if (attempt > 0 && !io.reopen()) return false;
+        if (attempt > 0 && !io.close_and_reopen()) return false;
         const std::uint32_t bytes = io.sector_bytes();
         if (!buffer_ || bytes == 0 || bytes > kCheckBytes) return false;
         if (!io.read(0, 1, buffer_)) continue;
@@ -62,14 +63,14 @@ MountedUsbDrive::Reopened MountedUsbDrive::compare(UsbDriveIo& io) {
 }
 
 MountedUsbDrive::Reopened MountedUsbDrive::open_again(UsbDriveIo& io) {
-    if (!gone_) {
+    // Without a remembered sector 0, opening it afresh proves nothing.
+    if (!gone_ || !known_) {
         if (!io.reopen()) {
             gone_ = true;
             unchecked_ = true;
             return Reopened::Gone;
         }
         const Reopened found = compare(io);
-        // Without a remembered sector 0, opening it afresh proves nothing.
         if (found != Reopened::Unchecked || !known_) return found;
     }
     // libogc finds a drive that was unplugged and plugged back in by its

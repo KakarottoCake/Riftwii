@@ -371,25 +371,25 @@ bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
 }
 bool usb_write_sectors(sec_t sector, sec_t count, const void* in) {
     UsbLocked locked;
-    if (g_mounted_usb.write(g_menu_usb_io, sector, count, in)) return true;
-    logf("USB: a write to sector %lu failed%s\n", static_cast<unsigned long>(sector),
-         g_mounted_usb.read_only() ? "; the drive was closed and opened again, so nothing is written to it until the next scan" : "");
-    return false;
+    return g_mounted_usb.write(g_menu_usb_io, sector, count, in);
 }
+// libfat's usb: goes through the same retry and the same check.
+DISC_INTERFACE g_usb_io;
 // libfat asks this at every mount, and libogc's answer may open a drive.
 bool usb_drive_inserted() {
     UsbLocked locked;
-    if (g_picked.open) return true;
     MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
-    const bool inserted = g_mounted_usb.same_drive_inserted(g_menu_usb_io, reopened);
+    const bool inserted = g_picked.open || g_mounted_usb.same_drive_inserted(g_menu_usb_io, reopened);
     // Same is the ordinary answer here, and nothing needs saying about it.
     if (reopened != MountedUsbDrive::Reopened::No && reopened != MountedUsbDrive::Reopened::Same) {
         logf("USB: mounting a partition; the drive %s\n", found_again(reopened));
     }
+    // libfat keeps a write that failed and tries it again before some later
+    // reads, which then fail too. On a mount without this feature it turns
+    // writes away before they start.
+    if (g_mounted_usb.read_only()) g_usb_io.features &= ~FEATURE_MEDIUM_CANWRITE;
     return inserted;
 }
-// libfat's usb: goes through the same retry and the same check.
-DISC_INTERFACE g_usb_io;
 
 bool usb_read(std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
     return sector <= 0xFFFFFFFFull && usb_read_sectors(static_cast<sec_t>(sector), count, out);
@@ -2635,8 +2635,16 @@ bool write_usb_file_range(const std::string& path, std::uint64_t offset, const s
 
 bool usb_file_writable(const std::string& path) {
     UsbLocked locked;
+    // Also for a game that saves to the file's sectors itself: they come from
+    // the list read before the drive was closed and opened again.
+    if (g_mounted_usb.read_only()) return false;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
     return volume && std::strcmp(volume->kind(), "FAT32") == 0;
+}
+
+bool usb_drive_read_only() {
+    UsbLocked locked;
+    return g_mounted_usb.read_only();
 }
 
 bool usb_file_lookup(const std::string& usb_path, VolumeFile& out, std::string& error) {
