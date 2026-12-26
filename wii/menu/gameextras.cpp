@@ -419,7 +419,7 @@ void ForgetCardHistoryAndOrder() {
     g_app_order = SavedOrder{g_app_order.path, {}};
 }
 
-void SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
+bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
     HomeOrder(list);
     SavedOrder& saved = OrderFor(list);
     const char* path = saved.path;
@@ -428,16 +428,17 @@ void SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
     // would lose every place it holds.
     if (saved.unreadable) {
         logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", path);
-        return;
+        return false;
     }
     mkdir("sd:/riftwii", 0777);
     const std::string text = serialize_home_order(order);
     if (!ReplaceWholeFile(path, text.data(), text.size())) {
         logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", path);
-        return;
+        return false;
     }
     logf("Home order: wrote %u tiles to %s.\n", static_cast<unsigned>(std::min(order.size(), kHomeOrderMaxGames)),
          path);
+    return true;
 }
 
 std::string PlayNote(const std::string& game_id, bool compact) {

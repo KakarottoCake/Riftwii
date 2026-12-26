@@ -5619,6 +5619,9 @@ msgstr "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mo
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "El Canal Disco siempre va primero. Mueve otra ficha."
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii."
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Elige cuándo se apaga la música del menú al iniciar un juego."
 

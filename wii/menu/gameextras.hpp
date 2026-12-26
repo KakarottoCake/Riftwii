@@ -92,6 +92,8 @@ const CaseColourOverrides& PlayerCaseColours();
 // card, so the next use reads them again (the card was taken out, maybe
 // swapped).
 void ForgetCardHistoryAndOrder();
-void SaveHomeOrder(const std::vector<std::string>& order, OrderList list = OrderList::Home);
+// False when the order isn't on the card afterwards (a file that couldn't
+// be read is kept, or the write failed): it lasts until RiftWii closes.
+bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list = OrderList::Home);
 
 }  // namespace riftwii::wii

@@ -5619,6 +5619,9 @@ msgstr "Este layout não tem grade. Use Capas, Canais ou Nomes para mover os blo
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "O Canal Disco fica sempre em primeiro. Mova outro bloco."
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "Não foi possível salvar a ordem do Início no cartão SD. Ela vale até você fechar o RiftWii."
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Escolha quando a música do menu diminui ao iniciar um jogo."
 

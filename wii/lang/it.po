@@ -5619,6 +5619,9 @@ msgstr "Qui non c’è una griglia. Usa Copertine, Canali o Nomi per spostare i 
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "Il Canale Disco resta al primo posto. Sposta un altro riquadro."
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "Impossibile salvare l'ordine della Home sulla scheda SD. Resta fino alla chiusura di RiftWii."
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Scegli quando la musica del menu sfuma all’avvio di un gioco."
 

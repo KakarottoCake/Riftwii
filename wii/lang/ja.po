@@ -5619,6 +5619,9 @@ msgstr "この表示ではタイルを動かせません。パッケージ、チ
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "ディスクチャンネルは先頭のままです。他のタイルを動かしてください。"
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "ホームの並び順をSDカードに保存できませんでした。RiftWiiを閉じるまで有効です。"
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。"
 

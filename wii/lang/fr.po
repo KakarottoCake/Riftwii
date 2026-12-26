@@ -5619,6 +5619,9 @@ msgstr "Cette disposition n’a pas de grille. Pour déplacer les tuiles, passez
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "La chaîne disque reste en premier. Déplacez une autre tuile."
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "Impossible d'enregistrer l'ordre de l'accueil sur la carte SD. Il dure jusqu'à la fermeture de RiftWii."
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Choisissez quand la musique du menu s’arrête au lancement d’un jeu."
 

@@ -11035,6 +11035,11 @@ T.update({
         "ディスクチャンネルは先頭のままです。他のタイルを動かしてください。",
         "O Canal Disco fica sempre em primeiro. Mova outro bloco.",
         "Il Canale Disco resta al primo posto. Sposta un altro riquadro."),
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.": (
+        "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii.",
+        "ホームの並び順をSDカードに保存できませんでした。RiftWiiを閉じるまで有効です。",
+        "Não foi possível salvar a ordem do Início no cartão SD. Ela vale até você fechar o RiftWii.",
+        "Impossibile salvare l'ordine della Home sulla scheda SD. Resta fino alla chiusura di RiftWii."),
     "Choose when the menu music fades out as you start a game.": (
         "Elige cuándo se apaga la música del menú al iniciar un juego.",
         "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。",
@@ -11752,6 +11757,8 @@ KO.update({
         "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요.",
     "The Disc Channel stays first. Move another tile instead.":
         "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요.",
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.":
+        "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요.",
     "Choose when the menu music fades out as you start a game.":
         "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
@@ -12178,6 +12185,8 @@ FR.update({
         "Cette disposition n’a pas de grille. Pour déplacer les tuiles, passez à Jaquettes, Chaînes ou Noms.",
     "The Disc Channel stays first. Move another tile instead.":
         "La chaîne disque reste en premier. Déplacez une autre tuile.",
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.":
+        "Impossible d'enregistrer l'ordre de l'accueil sur la carte SD. Il dure jusqu'à la fermeture de RiftWii.",
     "Choose when the menu music fades out as you start a game.":
         "Choisissez quand la musique du menu s’arrête au lancement d’un jeu.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":

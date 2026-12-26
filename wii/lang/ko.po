@@ -5619,6 +5619,9 @@ msgstr "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채
 msgid "The Disc Channel stays first. Move another tile instead."
 msgstr "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요."
 
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요."
+
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요."
 
