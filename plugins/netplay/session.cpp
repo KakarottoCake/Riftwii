@@ -19,11 +19,13 @@ static_assert(sizeof(Packet) > meet::kMaxDatagram);
 // Before a host without a code asks for one again.
 constexpr uint32_t ask_again_ms = 30000;
 
-// Time since `then`, 0 when it is after `now`: a stamp can be taken later
-// than the frame it is compared in.
+// Time since `then`, 0 when it is after `now`: a stamp can be taken a little
+// later than the frame it is compared in. Only a little: the milliseconds
+// follow the Wii's clock over their whole range, so for half of all dates a
+// timer still at 0 looks weeks ahead, and it is long due.
 uint32_t since(uint32_t now, uint32_t then) {
-    const auto passed = static_cast<int32_t>(now - then);
-    return passed > 0 ? static_cast<uint32_t>(passed) : 0;
+    constexpr uint32_t most_ahead_ms = 60000;
+    return then - now < most_ahead_ms ? 0 : now - then;
 }
 
 std::string with_number(const char* text, unsigned number) {
@@ -350,8 +352,9 @@ bool Session::open(bool create, bool watch) {
     self.seats = watch ? 0 : 1;
     self.ip.set(host().net_local_ip());
     self.port.set(port);
-    self.token.set((host().milliseconds() ^ self.ip.get() ^ port) | 1u);
-    last_send = 0;
+    const uint32_t now = host().milliseconds();
+    self.token.set((now ^ self.ip.get() ^ port) | 1u);
+    last_send = now - 1000;
     if (create) {
         room = Room{};
         room.roster = identity;
