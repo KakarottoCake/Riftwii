@@ -105,7 +105,8 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
 // `ciso` when given (the same walk, so the card is not read twice).
 // `card`: the SD scan's view of the card (scan_sd_games), whose folder
 // listings it reuses when it is the same volume.
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, const ImageVolume* card = nullptr);
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, const ImageVolume* card = nullptr,
+                  bool (*stop)() = nullptr);
 
 // The same on the USB drive, through the menu's
 // view of the drive (usbcatalog.hpp): listed beside its Wii games.

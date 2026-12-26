@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "boot.hpp"
+#include "i18n.hpp"
 #include "ios_reload.hpp"
 #include "log.hpp"
 #include "movedchannels.hpp"
@@ -377,7 +378,30 @@ bool write_emu_file(const std::string& destination, const std::vector<u8>& bytes
 
 }  // namespace
 
-bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games) {
+// A channel Home had already, with the name GameTDB's list gives it now: the
+// list may have been downloaded since. The rest are named by their banners.
+static NandChannel known_channel(const NandChannel& known) {
+    NandChannel channel = known;
+    std::string listed;
+    if (!channel.non_game && channel.kind.kind != ChannelKind::Wfs && channel.kind.kind != ChannelKind::Other &&
+        GameTitleListed(channel.code, listed) && !listed.empty())
+        channel.listed_name = std::move(listed);
+    return channel;
+}
+
+// The Wii's own channel as Home has it. One whose program was missing, or
+// is on the SD card, is read again: those files change without the title.
+static const NandChannel* known_wii_channel(const ChannelLook& look, std::uint64_t title_id) {
+    if (!look.known) return nullptr;
+    for (const NandChannel& channel : *look.known) {
+        if (channel.title_id == title_id && channel.emu_nand.empty() && channel.wad_path.empty())
+            return channel.playable && channel.content_bin.empty() ? &channel : nullptr;
+    }
+    return nullptr;
+}
+
+bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games,
+                        const ChannelLook& look) {
     out.clear();
     if (NandOpen() < 0) {
         status = "The Wii's memory could not be read (ISFS).";
@@ -395,11 +419,11 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     }
     const u64* titles = reinterpret_cast<const u64*>(ids.get());
     NandAccess access;
-    unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0;
+    unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0, kept = 0;
     ChannelChecks checks;
     std::string checks_text;
     bool old_file_left = false;  // judged afresh, but the old file could not be deleted
-    if (g_rejudge_channels.exchange(false)) {
+    if (look.only == 0 && g_rejudge_channels.exchange(false)) {
         // The old decisions go first, so a failed write below does not
         // leave them to be used again.
         struct stat st;
@@ -412,6 +436,19 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     if (!checks_text.empty() && !parse_channel_checks(checks_text, checks.before))
         logf("Wii channels: %s could not be read, so every unlisted channel is judged\n", kChannelChecksPath);
     for (u32 i = 0; i < count; ++i) {
+        if (look.only != 0 && titles[i] != look.only) continue;
+        if (look.stopped()) {
+            status = "The look at the Wii's channels was stopped.";
+            return true;
+        }
+        if (const NandChannel* known = known_wii_channel(look, titles[i])) {
+            // What was decided about it stays in the file, as for one read.
+            for (const ChannelCheckEntry& entry : checks.before)
+                if (entry.title_id == titles[i]) (void)try_push_back(checks.now, entry);
+            out.push_back(known_channel(*known));
+            ++kept;
+            continue;
+        }
         NandChannel channel;
         channel.title_id = titles[i];
         channel.kind = classify_channel(channel.title_id);
@@ -514,6 +551,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         if (channel.playable && !channel.content_bin.empty()) ++on_card;
         out.push_back(std::move(channel));
     }
+    if (look.only != 0) return true;
     // Written only when a decision was added, changed or dropped (a list
     // with none left is a file too, "end 0"), so a start with nothing new
     // writes nothing to the card; with no file and nothing to keep, none
@@ -541,6 +579,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
                  "and judges the other unlisted channels again\n",
                  kChannelChecksPath);
     }
+    if (kept != 0) logf("Wii channels: %u of the Wii's own were in Home's list already and were not read again\n", kept);
     if (checks.reused != 0)
         logf("Wii channels: %u unlisted channel(s) judged as at the last start (their TMDs are the same), not read "
              "again\n",
@@ -564,11 +603,23 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
 namespace {
 
 struct EmuTotals {
-    unsigned unreadable = 0, unlisted = 0, twice = 0, instead = 0;
+    unsigned unreadable = 0, unlisted = 0, twice = 0, instead = 0, kept = 0;
 };
 
+// The title as Home has it, when it lists the copy in this folder. Its
+// folder's name is all that is looked at then: opening the game reads the
+// title itself.
+const NandChannel* known_emu_channel(const ChannelLook& look, const std::string& folder, std::uint64_t title_id) {
+    if (!look.known) return nullptr;
+    for (const NandChannel& channel : *look.known) {
+        if (channel.title_id == title_id && channel.wad_path.empty() && channel.emu_nand == folder)
+            return channel.playable ? &channel : nullptr;
+    }
+    return nullptr;
+}
+
 bool scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::vector<NandChannel>& out,
-                         bool include_non_games, EmuTotals& totals) {
+                         bool include_non_games, EmuTotals& totals, const ChannelLook& look) {
     char type[9];
     std::snprintf(type, sizeof(type), "%08x", static_cast<unsigned>(upper));
     const std::string titles = folder + "/title/" + type;
@@ -577,9 +628,23 @@ bool scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::ve
     while (const dirent* entry = readdir(dir)) {
         const std::string name = entry->d_name;
         if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+        if (look.stopped()) break;
         NandChannel channel;
         channel.emu_nand = folder;
         channel.title_id = (std::uint64_t(upper) << 32) | std::strtoul(name.c_str(), nullptr, 16);
+        if (look.only != 0 && channel.title_id != look.only) continue;
+        if (const NandChannel* known = known_emu_channel(look, folder, channel.title_id)) {
+            const auto wii_copy = std::find_if(out.begin(), out.end(),
+                                               [&](const NandChannel& c) { return c.title_id == channel.title_id; });
+            if (wii_copy == out.end()) out.push_back(known_channel(*known));
+            else if (wii_copy->playable) ++totals.twice;
+            else {
+                *wii_copy = known_channel(*known);
+                ++totals.instead;
+            }
+            ++totals.kept;
+            continue;
+        }
         if (wad_managed_title(folder, channel.title_id)) continue;
         channel.kind = classify_channel(channel.title_id);
         channel.non_game = channel.kind.kind == ChannelKind::None && include_non_games &&
@@ -671,12 +736,13 @@ void RejudgeUnlistedChannels() {
 }
 
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
-                       bool include_non_games) {
+                       bool include_non_games, const ChannelLook& look) {
     EmuTotals totals;
     bool opened = false;
     for (const std::uint32_t upper : kChannelTitleTypes) {
-        if (scan_emu_title_type(folder, upper, out, include_non_games, totals)) opened = true;
+        if (scan_emu_title_type(folder, upper, out, include_non_games, totals, look)) opened = true;
     }
+    if (look.only != 0 || look.stopped()) return opened;
     if (!opened) {
         status = "No channels in " + folder + ".";
         logf("Wii channels: %s\n", status.c_str());
@@ -694,9 +760,41 @@ bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out,
                   " shown from here instead of the Wii's copy, whose game data was removed";
     if (totals.unlisted) status += "; " + std::to_string(totals.unlisted) + " unlisted channel(s) left out";
     if (totals.unreadable) status += "; " + std::to_string(totals.unreadable) + " unreadable title(s) left out";
+    if (totals.kept) status += "; " + std::to_string(totals.kept) + " were in Home's list already and were not read again";
     status += ".";
     logf("Wii channels: %s\n", status.c_str());
     return !out.empty();
+}
+
+bool open_saved_channel(NandChannel& channel, std::string& error) {
+    if (!channel.from_saved_list) return true;
+    const std::string where = !channel.wad_path.empty() ? channel.wad_path
+                            : !channel.emu_nand.empty() ? channel.emu_nand : std::string("the Wii");
+    std::vector<NandChannel> found;
+    std::string status;
+    ChannelLook look;
+    look.only = channel.title_id;
+    if (!channel.wad_path.empty()) {
+        read_wad_channel(channel.wad_path, found);
+    } else if (!channel.emu_nand.empty()) {
+        list_emu_channels(channel.emu_nand, found, status, true, look);
+    } else {
+        list_nand_channels(found, status, true, look);
+    }
+    if (found.empty() || found.front().title_id != channel.title_id) {
+        logf("Wii channels: %s was in the saved list and is not in %s any more, or can't be read\n",
+             channel.code.c_str(), where.c_str());
+        error = is_usb_path(channel.wad_path) && !usb_volume_ready()
+            ? tr("The USB drive isn't connected or can't be read. Check it, then open the game again.")
+            : tr("This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.");
+        return false;
+    }
+    logf("Wii channels: %s was read from %s, as it was opened from the saved list\n", channel.code.c_str(), where.c_str());
+    // A WAD that is no longer the one listed is read again at the next look.
+    found.front().wad_size = channel.wad_size;
+    found.front().wad_modified = channel.wad_modified;
+    channel = std::move(found.front());
+    return true;
 }
 
 bool emu_channel_program_present(const std::string& folder, std::uint64_t title_id) {
@@ -1036,6 +1134,12 @@ bool copy_return_channel_to_emu_nand(const std::string& folder, std::uint64_t ti
 bool read_nand_channel_banner(const NandChannel& channel, std::vector<std::uint8_t>& out, std::string& error) {
     // A banner with its sound is a few hundred KB; past this it is not one.
     constexpr u32 kMaxBannerBytes = 4u << 20;
+    // A WAD's or a moved game's banner is found through its TMD, which the
+    // saved list doesn't have.
+    if (channel.from_saved_list && (!channel.wad_path.empty() || !channel.content_bin.empty())) {
+        NandChannel opened = channel;
+        return open_saved_channel(opened, error) && read_nand_channel_banner(opened, out, error);
+    }
     if (!channel.wad_path.empty()) {
         const TmdContent* banner = tmd_content_by_index(channel.tmd, 0);
         if (banner && !channel.wad_banner_cache.empty() &&

@@ -955,7 +955,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     return true;
 }
 
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card) {
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card, bool (*stop)()) {
     forget_sd_layout();
     const u64 started = gettime();
     // The folders through the SD scan's view of the card when it is the
@@ -978,8 +978,8 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolum
         card = nullptr;
     }
     GcScanCounts counts;
-    scan_gc_images("sd", out, ciso, counts, nullptr, card);
-    finish_gc_scan(ImageDevice::Sd, out, counts, started);
+    scan_gc_images("sd", out, ciso, counts, stop, card);
+    if (!stop || !stop()) finish_gc_scan(ImageDevice::Sd, out, counts, started, stop);
 }
 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {

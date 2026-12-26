@@ -30,6 +30,13 @@ constexpr std::uint64_t kTitle = 0x0001000157413445ull;
 const std::uint8_t kCommonKey[16] = {1, 2, 3};
 const std::uint8_t kTitleKey[16] = {4, 5, 6};
 std::map<std::string, std::vector<std::uint8_t>> usb_files;
+// When each file was last written, as its folder gives it. The SD card's
+// change with every write(); the USB drive's are all this one.
+std::map<std::string, std::uint16_t> card_times;
+std::uint16_t next_card_time = 1;
+std::uint64_t usb_modified = 5;
+// A card RiftWii's own reader can't list (FAT16): libfat lists it.
+bool card_reader_fails = false;
 // USB Loader GX's channel folder, as GXGlobal.cfg's NandEmuChanPath gives it.
 std::string channel_nand_folder = "sd:/nands/01";
 unsigned usb_banner_reads = 0;
@@ -59,6 +66,7 @@ void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     CHECK(file.good());
+    card_times[path] = next_card_time++;
 }
 
 std::vector<std::uint8_t> read(const std::string& path) {
@@ -213,6 +221,119 @@ void test_stale_cache_is_replaced() {
     CHECK(key_reads == keys_after);  // and cached again
 }
 
+// A look that has Home's channels opens only the WADs whose size or date
+// changed. What it did not open is shown by filling the file with nonsense
+// behind its back.
+void test_unchanged_wads_are_not_opened() {
+    for (const bool usb : {false, true}) {
+        fs::remove_all("sd:");
+        usb_files.clear();
+        const std::string path = std::string(usb ? "usb" : "sd") + ":/wiiware/game.wad";
+        const auto put = [&](const std::vector<std::uint8_t>& bytes, bool noticed) {
+            const std::uint16_t before = card_times[path];
+            if (usb) usb_files[path] = bytes;
+            else write(path, bytes);
+            if (usb && noticed) ++usb_modified;
+            if (!usb && !noticed) card_times[path] = before;
+        };
+        const std::vector<std::uint8_t> wad = make_wad(20);
+        put(wad, true);
+        std::vector<NandChannel> home;
+        list_wad_channels(usb, home);
+        CHECK(home.size() == 1);
+        if (home.empty()) return;
+        CHECK(home[0].wad_size == wad.size() && home[0].wad_modified != 0);
+        // As from the saved list, which has a name and no banner names.
+        home[0].from_saved_list = true;
+        home[0].listed_name = "Kept";
+        home[0].emu_nand = "sd:/nands/01";
+        ChannelLook look;
+        look.known = &home;
+
+        put(std::vector<std::uint8_t>(wad.size(), 0x77), false);
+        channel_nand_folder = "sd:/nands/gx";
+        std::vector<NandChannel> channels;
+        CHECK(list_wad_channels(usb, channels, look) == 0);
+        CHECK(channels.size() == 1 && channels[0].listed_name == "Kept" && channels[0].from_saved_list);
+        // The folder it is prepared in is this look's.
+        CHECK(channels.size() == 1 && channels[0].emu_nand == "sd:/nands/gx");
+        channel_nand_folder = "sd:/nands/01";
+
+        // The same file with another date: opened, and found to be no WAD.
+        put(std::vector<std::uint8_t>(wad.size(), 0x77), true);
+        channels.clear();
+        CHECK(list_wad_channels(usb, channels, look) == 1);
+        CHECK(channels.empty());
+        // Another size.
+        put(make_wad(60), true);
+        list_wad_channels(usb, channels, look);
+        CHECK(channels.size() == 1 && !channels[0].from_saved_list && channels[0].names[kBnrEnglish] == "Test Game");
+
+        // Gone: not listed, though Home still has it.
+        if (usb) usb_files.clear();
+        else fs::remove(path);
+        channels.clear();
+        list_wad_channels(usb, channels, look);
+        CHECK(channels.empty());
+        CHECK(home.size() == 1);
+
+        // A look that is stopped gives nothing.
+        put(wad, true);
+        look.stop = [] { return true; };
+        CHECK(list_wad_channels(usb, channels, look) == 0);
+        CHECK(channels.empty());
+    }
+    usb_files.clear();
+    // A second WAD of the same game, and one of a game the Wii has: neither
+    // is on Home, and neither is opened again once it is known.
+    const std::vector<std::uint8_t> wad = make_wad(20);
+    write("sd:/wiiware/a.wad", wad);
+    write("sd:/wiiware/b.wad", wad);
+    std::vector<NandChannel> shown, hidden;
+    list_wad_channels(false, shown, ChannelLook{}, &hidden);
+    CHECK(shown.size() == 1 && shown[0].wad_path == "sd:/wiiware/a.wad");
+    CHECK(hidden.size() == 1 && hidden[0].wad_path == "sd:/wiiware/b.wad");
+    std::vector<NandChannel> both = shown;
+    both.insert(both.end(), hidden.begin(), hidden.end());
+    ChannelLook known_both;
+    known_both.known = &both;
+    const std::uint16_t time_b = card_times["sd:/wiiware/b.wad"];
+    write("sd:/wiiware/b.wad", std::vector<std::uint8_t>(wad.size(), 0x77));
+    card_times["sd:/wiiware/b.wad"] = time_b;
+    shown.clear();
+    hidden.clear();
+    CHECK(list_wad_channels(false, shown, known_both, &hidden) == 0);
+    CHECK(shown.size() == 1 && hidden.size() == 1);
+    // The one on Home goes: the other takes its place.
+    fs::remove("sd:/wiiware/a.wad");
+    shown.clear();
+    hidden.clear();
+    list_wad_channels(false, shown, known_both, &hidden);
+    CHECK(shown.size() == 1 && shown[0].wad_path == "sd:/wiiware/b.wad" && hidden.empty());
+    fs::remove_all("sd:/wiiware");
+    // A card only libfat can list has no dates to go by: its WADs are opened.
+    card_reader_fails = true;
+    write("sd:/wiiware/game.wad", make_wad(20));
+    std::vector<NandChannel> home;
+    list_wad_channels(false, home);
+    CHECK(home.size() == 1 && home[0].wad_modified == 0);
+    ChannelLook look;
+    look.known = &home;
+    write("sd:/wiiware/game.wad", {1, 2, 3});
+    std::vector<NandChannel> channels;
+    CHECK(list_wad_channels(false, channels, look) == 1);
+    card_reader_fails = false;
+
+    // One WAD opened from the saved list.
+    write("sd:/wiiware/game.wad", make_wad(20));
+    channels.clear();
+    read_wad_channel("sd:/wiiware/game.wad", channels);
+    CHECK(channels.size() == 1 && channels[0].title_id == kTitle && channels[0].wad_path == "sd:/wiiware/game.wad");
+    channels.clear();
+    read_wad_channel("sd:/wiiware/gone.wad", channels);
+    CHECK(channels.empty());
+}
+
 void test_channel_nand_on_usb() {
     // A tester's USB Loader GX keeps its channels in usb1:/nands/01: a WAD
     // can only be prepared on the SD card, so it goes to sd:/nands/01.
@@ -362,6 +483,28 @@ bool read_usb_range(const std::string& path, std::uint64_t offset, std::uint8_t*
     if (length) std::memcpy(out, bytes.data() + offset, length);
     return true;
 }
+void forget_sd_layout() {}
+bool list_sd_directory(const std::string& path, std::vector<Fat32Entry>& out, bool& missing, std::string& error) {
+    missing = false;
+    if (card_reader_fails) {
+        error = "not a FAT32 card";
+        return false;
+    }
+    if (!fs::is_directory(path)) {
+        missing = true;
+        return false;
+    }
+    for (const auto& found : fs::directory_iterator(path)) {
+        Fat32Entry entry;
+        entry.name = found.path().filename().string();
+        entry.is_directory = found.is_directory();
+        if (!entry.is_directory) entry.size = static_cast<std::uint32_t>(found.file_size());
+        entry.write_date = 0x5999;
+        entry.write_time = card_times[path + "/" + entry.name];
+        out.push_back(entry);
+    }
+    return true;
+}
 bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std::string*) {
     std::map<std::string, VolumeEntry> entries;
     const std::string prefix = path + "/";
@@ -370,7 +513,7 @@ bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std
         const std::string rest = file.first.substr(prefix.size());
         const auto slash = rest.find('/');
         const std::string name = rest.substr(0, slash);
-        entries[name] = {name, slash != std::string::npos, file.second.size()};
+        entries[name] = {name, slash != std::string::npos, file.second.size(), usb_modified};
     }
     for (const auto& entry : entries) out.push_back(entry.second);
     return true;
@@ -383,6 +526,7 @@ int main() {
     test_verified_installer_sources();
     test_drop_play_and_cache();
     test_stale_cache_is_replaced();
+    test_unchanged_wads_are_not_opened();
     test_channel_nand_on_usb();
     test_usb_partitions_and_merge();
     test_game_folders();
