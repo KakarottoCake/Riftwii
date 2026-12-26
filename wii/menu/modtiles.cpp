@@ -34,13 +34,6 @@ bool SaveProfiles(std::string& error) {
     return ok;
 }
 
-// A change that could not be saved: the list is read from the card again,
-// so what Home shows stays what the card holds.
-void ForgetUnsaved() {
-    g_profiles = ProfileList();
-    g_profilesRead = false;
-}
-
 // The picture of the first mod turned on that has one.
 std::string FirstModPicture(const FrontendState& state) {
     for (const LaunchPackage& p : state.model.packages) {
@@ -64,6 +57,8 @@ ProfileList& Profiles() {
     return g_profiles;
 }
 
+// A change that could not be saved: the list is read from the card again,
+// so what Home shows stays what the card holds.
 void ForgetProfiles() {
     g_profiles = ProfileList{};
     g_profilesRead = false;
@@ -118,7 +113,7 @@ bool RenameProfile(FrontendState& state, const std::string& name, std::string& e
         return false;
     }
     if (!SaveProfiles(error)) {
-        ForgetUnsaved();
+        ForgetProfiles();
         return false;
     }
     state.profile_name = Profiles().find(state.profile_key)->name;
@@ -133,7 +128,7 @@ bool SetProfileGameTdbEntry(FrontendState& state, const std::string& id, const s
         return false;
     }
     if (!SaveProfiles(error)) {
-        ForgetUnsaved();
+        ForgetProfiles();
         return false;
     }
     state.profile_name = Profiles().find(state.profile_key)->name;
@@ -149,7 +144,7 @@ bool RemoveProfile(FrontendState& state, std::string& error) {
         return false;
     }
     if (!SaveProfiles(error)) {
-        ForgetUnsaved();
+        ForgetProfiles();
         return false;
     }
     std::remove(state.choices_path.c_str());

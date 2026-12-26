@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "themesounds.hpp"
 
-#include <asndlib.h>
 #include <gccore.h>
 
 #include <cstdio>
@@ -96,13 +95,6 @@ bool Load(Slot& slot, const std::string& path, std::string& why) {
 }
 
 bool g_loaded = false;
-
-void StopVoicesUsing(const u8* pcm) {
-    if (!pcm) return;
-    for (s32 voice = 0; voice < 16; ++voice) {
-        if (ASND_TestPointer(voice, const_cast<u8*>(pcm)) != 0) ASND_StopVoice(voice);
-    }
-}
 
 }  // namespace
 

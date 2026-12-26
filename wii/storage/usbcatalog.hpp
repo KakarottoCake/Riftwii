@@ -78,6 +78,12 @@ struct ImageGame {
     std::shared_ptr<const netshare::Game> share;
 };
 
+// The name Home shows, including while it waits for the scan.
+inline std::string ImageGameName(const ImageGame& game) {
+    if (!game.display.empty()) return game.display;
+    return game.title.empty() ? game.id : game.title;
+}
+
 struct ImageCatalog {
     ImageDevice device = ImageDevice::Usb;
     std::vector<ImageGame> games;

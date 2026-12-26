@@ -103,8 +103,7 @@ bool ReadHeaders(const std::uint8_t* buffer, std::size_t used, Headers& h, std::
             }
         } else if (NameIs(line, size, "transfer-encoding")) {
             // Transfer codings are case-insensitive ("Chunked").
-            std::string coding(line + 18, size - 18);
-            for (char& c : coding) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+            const std::string coding = path_fold_case(std::string(line + 18, size - 18));
             h.chunked = coding.find("chunked") != std::string::npos;
         } else if (NameIs(line, size, "location")) {
             std::size_t from = 9;

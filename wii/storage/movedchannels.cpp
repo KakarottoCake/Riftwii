@@ -20,6 +20,7 @@
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
 #include "otpkey.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/zipread.hpp"
@@ -349,15 +350,10 @@ bool read_staged(std::vector<std::string>& paths) {
     return read && closed;
 }
 
-bool file_exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
 // The .ready file survives a failed rename or a power cut after the list was removed.
 bool publish_staged() {
-    if (!file_exists(kStagedReady)) return true;
-    if (file_exists(kStagedList) && std::remove(kStagedList) != 0) return false;
+    if (!PathExists(kStagedReady)) return true;
+    if (PathExists(kStagedList) && std::remove(kStagedList) != 0) return false;
     return std::rename(kStagedReady, kStagedList) == 0;
 }
 

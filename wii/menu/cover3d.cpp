@@ -14,14 +14,10 @@
 #include <new>
 #include <set>
 #include <unordered_map>
-#include <vector>
 
 #include "artfolder.hpp"
-#include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
-#include "netsock.hpp"
-#include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/coverart.hpp"
 #include "riftwii/modcover.hpp"
@@ -70,125 +66,12 @@ bool ValidId(const std::string& id) { return valid_art_name(id); }
 // The GameTDB entry a mod tile matches now; "" for a game, or a tile GameTDB doesn't list.
 std::string TileMatch(const std::string& id) { return is_tile_art_name(id) ? ModTileCoverId(id) : std::string(); }
 
-bool WriteAll(const std::string& path, const std::vector<std::uint8_t>& bytes) {
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    bool ok = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
-    ok = std::fclose(f) == 0 && ok;
-    // The old file goes only once the new one is whole: a full card used
-    // to cost the picture that was already there (BUG-13). FAT's rename
-    // does not replace a file, so the old one is removed first.
-    if (!ok) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    return true;
-}
-
-// A mod tile's "GameTDB has none", as its flat cover's (#394): a picture
-// stored for an earlier match goes, and the miss counts only with the
-// entry's name beside it. A tile whose miss can't be written would be
-// asked for again at once: a failure, counted as one. NotFound when noted.
-CoverFetch NoteTileMiss(const std::string& key, const std::string& art_of, bool missed, std::string& error) {
-    if (!missed) {
-        error = "cannot write " + MissPath(key) + " (card full?)";
-        return CoverFetch::Failed;
-    }
-    // The earlier match's picture must be gone first: left there, the note
-    // below would make it look like the new entry's.
-    struct stat st;
-    if (std::remove(StorePath(key).c_str()) != 0 && stat(StorePath(key).c_str(), &st) == 0) {
-        std::remove(MissPath(key).c_str());
-        error = "cannot remove " + StorePath(key) + " (card write-protected?)";
-        return CoverFetch::Failed;
-    }
-    if (!WriteTileArtFrom(FromPath(key), art_of)) {
-        std::remove(MissPath(key).c_str());
-        error = "cannot write " + FromPath(key) + " (card full?)";
-        return CoverFetch::Failed;
-    }
-    return CoverFetch::NotFound;
-}
-
-CoverFetch FetchNow(const std::string& game_id, std::string& error) {
-    // A mod tile: the picture of the mod's own GameTDB entry, kept under
-    // the tile's key; none when GameTDB doesn't list the mod.
-    const bool tile = is_tile_art_name(game_id);
-    const std::string art_of = art_download_id(game_id, TileMatch(game_id));
-    if (art_of.empty()) return CoverFetch::NotFound;
-    mkdir("sd:/riftwii", 0777);
-    mkdir(kDir, 0777);
-    for (const std::string& art_id : gametdb_art_ids(art_of)) {
-        for (const std::string& region : cover_regions(art_of, MenuLanguage())) {
-            std::vector<std::uint8_t> png;
-            std::string why;
-            if (!HttpGet(gametdb_url("cover3D", region, art_id), png, why, kMaxPng, 15000)) {
-                // A refusal means none in this region (the covers' rule,
-                // riftwii/coverart.hpp); anything else is no answer at all.
-                if (cover_answer_means_missing(http_answered_status(why))) continue;
-                error = why;
-                return CoverFetch::NoAnswer;
-            }
-            std::vector<std::uint8_t> rgba;
-            int w = 0, h = 0;
-            if (!DecodePngRgba(png, rgba, w, h, why)) {
-                // No room is not "no cover": RunBackgroundFetch says so, and
-                // no miss is noted.
-                if (took_out_of_memory()) return CoverFetch::NotFound;
-                logf("3D covers: GameTDB's %s 3D cover of %s: %s\n", region.c_str(), game_id.c_str(), why.c_str());
-                continue;
-            }
-            const std::vector<std::uint8_t> file = make_cover3d_file(rgba.data(), w, h);
-            if (file.empty()) {
-                if (took_out_of_memory()) return CoverFetch::Failed;
-                logf("3D covers: GameTDB's %s 3D cover of %s is an unusable %dx%d\n", region.c_str(), game_id.c_str(), w, h);
-                continue;
-            }
-            if (!WriteAll(StorePath(game_id), file)) {
-                error = "cannot write " + StorePath(game_id) + " (card full?)";
-                return CoverFetch::Failed;
-            }
-            std::remove(MissPath(game_id).c_str());
-            // Without its entry's name beside it, the tile's picture would
-            // be wanted again on every pass, and never drawn.
-            if (tile && !WriteTileArtFrom(FromPath(game_id), art_of)) {
-                std::remove(StorePath(game_id).c_str());
-                error = "cannot write " + FromPath(game_id) + " (card full?)";
-                return CoverFetch::Failed;
-            }
-            if (tile)
-                logf("3D covers: %s stored, GameTDB's %s (%s, %dx%d)\n", game_id.c_str(), art_id.c_str(),
-                     region.c_str(), w, h);
-            else
-                logf("3D covers: %s stored (%s, %dx%d)\n", game_id.c_str(), region.c_str(), w, h);
-            return CoverFetch::Stored;
-        }
-    }
-    const bool missed = WriteAll(MissPath(game_id), {});
-    if (tile) {
-        const CoverFetch noted = NoteTileMiss(game_id, art_of, missed, error);
-        if (noted != CoverFetch::NotFound) return noted;
-    }
-    logf("3D covers: GameTDB has no 3D cover of %s\n", game_id.c_str());
-    return CoverFetch::NotFound;
-}
-
-struct Background {
-    std::string id;
-    CoverFetch got = CoverFetch::Failed;
-    std::string error;
-};
-Background g_background;
+constexpr ArtDownload kDownload{ArtKind::Cover3d, kDir, "cover3D", kMaxPng, StorePath, MissPath, FromPath};
+ArtJob g_background;
 
 void RunBackgroundFetch() {
     OutOfMemoryScope out_of_memory;
-    g_background.got = FetchNow(g_background.id, g_background.error);
+    g_background.got = kDownload.Fetch(g_background.id, TileMatch(g_background.id), g_background.error);
     if (g_background.got != CoverFetch::Stored && out_of_memory.failed()) {
         // NoAnswer, not Failed: a memory shortage must not turn 3D covers off.
         g_background.got = CoverFetch::NoAnswer;
@@ -301,101 +184,13 @@ const u8* LoadIntoSlot(const std::string& key, PathOf path_of, bool* could_pass 
     return victim->data;
 }
 
-// The note of which PNG a cut copy came from (riftwii::own_art_stamp), or
-// "" when there is none.
-std::string ReadSourceNote(const std::string& path) {
-    char line[48] = {};
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return std::string();
-    const std::size_t got = std::fread(line, 1, sizeof line - 1, f);
-    std::fclose(f);
-    std::string note(line, got);
-    while (!note.empty() && (note.back() == '\n' || note.back() == '\r')) note.pop_back();
-    return note;
-}
-
-// What a try at the player's own picture came to. Retry: a failure that
-// may pass (no memory, the card full or refusing a read or write): tried
-// again some seconds later, a few times, rather than given up on until
-// RiftWii starts again.
-enum class OwnCut { Ready, None, Retry };
-constexpr u32 kOwnRetryFrames = 600;  // about ten seconds
-constexpr int kOwnTries = 3;
-struct OwnRetry {
-    u32 after = 0;
-    int tries = 0;
-};
 std::unordered_map<std::string, OwnRetry> g_ownRetry;
 // Names whose PNG was found, so a picture waiting for a slot or a retry
 // doesn't look on the card again every frame.
 std::set<std::string> g_ownFound;
 
-// Cuts the player's PNG into a 3D cover when there is no cut one yet or it
-// was cut from another PNG, as a downloaded one is. Ready when a cut one
-// is there to read. Kept, so a picture is decoded once, not every visit; a PNG
-// taken away takes its cut copy with it.
-OwnCut CutOwnCover3d(const std::string& id) {
-    const std::string png_path = OwnPngPath(id);
-    if (png_path.empty()) return OwnCut::None;
-    const std::string cut_path = OwnStorePath(id);
-    const std::string note_path = OwnSourcePath(id);
-    struct stat png_info {};
-    struct stat cut_info {};
-    const bool png_found = stat(png_path.c_str(), &png_info) == 0;
-    // A card that won't answer is not a PNG taken away: keep the cut copy and try again later.
-    if (!png_found && errno != ENOENT && errno != ENOTDIR) return OwnCut::Retry;
-    const bool png_there = png_found && S_ISREG(png_info.st_mode) && png_info.st_size > 0;
-    // A cut copy counts only when it is whole: one cut short (the card pulled
-    // out while it was written) is cut again, whatever its note says.
-    const bool cut_there = stat(cut_path.c_str(), &cut_info) == 0 && S_ISREG(cut_info.st_mode) &&
-                           static_cast<std::size_t>(cut_info.st_size) == kCover3dHeaderSize + kCover3dPixelBytes;
-    if (!png_there) {
-        if (cut_there) std::remove(cut_path.c_str());
-        std::remove(note_path.c_str());
-        return OwnCut::None;
-    }
-    const std::string png_stamp = own_art_stamp(static_cast<long long>(png_info.st_size),
-                                                static_cast<long long>(png_info.st_mtime));
-    if (!own_art_needs_cut(png_there, png_stamp, cut_there, cut_there ? ReadSourceNote(note_path) : std::string()))
-        return OwnCut::Ready;
-    if (static_cast<std::uint64_t>(png_info.st_size) > kOwnPngMax) {
-        logf("3D covers: your 3D cover %s is %lld bytes, more than the %u MB one may be\n", png_path.c_str(),
-             static_cast<long long>(png_info.st_size), static_cast<unsigned>(kOwnPngMax >> 20));
-        return OwnCut::None;
-    }
-    OutOfMemoryScope out_of_memory;
-    std::vector<std::uint8_t> png;
-    FILE* f = std::fopen(png_path.c_str(), "rb");
-    const bool read = f && try_resize(png, static_cast<std::size_t>(png_info.st_size)) &&
-                      std::fread(png.data(), 1, png.size(), f) == png.size();
-    if (f) std::fclose(f);
-    std::vector<std::uint8_t> rgba;
-    int w = 0, h = 0;
-    std::string why;
-    if (!read || !DecodePngRgba(png, rgba, w, h, why)) {
-        if (out_of_memory.failed()) why = "out of memory";
-        logf("3D covers: your 3D cover %s can't be read: %s\n", png_path.c_str(),
-             read ? why.c_str() : "the card refused it");
-        return !read || out_of_memory.failed() ? OwnCut::Retry : OwnCut::None;
-    }
-    std::vector<std::uint8_t>().swap(png);
-    const std::vector<std::uint8_t> file = make_cover3d_file(rgba.data(), w, h);
-    if (file.empty()) {
-        if (out_of_memory.failed())
-            logf("3D covers: no room to cut your 3D cover %s (%dx%d)\n", png_path.c_str(), w, h);
-        else
-            logf("3D covers: your 3D cover %s (%dx%d) can't be used: it should be a picture of the case as "
-                 "GameTDB's 3D covers are\n", png_path.c_str(), w, h);
-        return out_of_memory.failed() ? OwnCut::Retry : OwnCut::None;
-    }
-    const std::string note = png_stamp + "\n";
-    if (!WriteAll(cut_path, file) || !WriteAll(note_path, std::vector<std::uint8_t>(note.begin(), note.end()))) {
-        logf("3D covers: no room on the SD card for the 3D cover cut from %s\n", png_path.c_str());
-        return OwnCut::Retry;
-    }
-    logf("3D covers: your own 3D cover for %s, cut from %s (%dx%d)\n", id.c_str(), png_path.c_str(), w, h);
-    return OwnCut::Ready;
-}
+constexpr OwnArt kOwn{ArtKind::Cover3d, kOwnPngMax, kCover3dHeaderSize + kCover3dPixelBytes,
+                      OwnPngPath, OwnStorePath, OwnSourcePath};
 
 // The player's own 3D cover for `id` (a game's ID or a mod tile's key), cut
 // from their PNG the first time it is wanted; nullptr when there is none.
@@ -426,7 +221,7 @@ const u8* OwnCover3dTexture(const std::string& id) {
     if (waiting != g_ownRetry.end() && static_cast<s32>(FrameTimer - waiting->second.after) < 0) return nullptr;
     OwnCut cut = OwnCut::None;
     const u8* picture = LoadIntoSlot(key, [&] {
-        cut = CutOwnCover3d(id);
+        cut = kOwn.Cut(id);
         return cut == OwnCut::Ready ? OwnStorePath(id) : std::string();
     });
     if (picture) {
@@ -465,24 +260,13 @@ bool Cover3dWanted(const std::string& game_id) {
 }
 
 bool StartCover3dFetch(const std::string& game_id) {
-    if (!g_background.id.empty() || NetBackgroundBusy()) return false;
-    g_background = Background{};
-    g_background.id = game_id;
-    if (NetRunInBackground(RunBackgroundFetch)) return true;
-    g_background.id.clear();
-    return false;
+    return g_background.Prepare(game_id) && g_background.Launch(RunBackgroundFetch);
 }
 
 const std::string& Cover3dFetchGame() { return g_background.id; }
 
 bool TakeCover3dFetch(std::string& game_id, CoverFetch& got, std::string& error) {
-    if (g_background.id.empty() || NetBackgroundBusy()) return false;
-    NetWaitForBackground();
-    game_id = g_background.id;
-    got = g_background.got;
-    error = g_background.error;
-    g_background.id.clear();
-    return true;
+    return g_background.Take(game_id, got, error);
 }
 
 const u8* Cover3dTexture(const std::string& game_id) {

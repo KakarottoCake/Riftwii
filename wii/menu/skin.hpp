@@ -14,7 +14,13 @@
 // the menu ships no artwork files and the GPU only blits. A theme
 // (wii/menu/menutheme.hpp, docs/THEMES.md) changes the colours below and may
 // replace any painted picture with its own PNG.
+namespace riftwii { struct QrCode; }
+
 namespace riftwii::wii::skin {
+
+void DrawTitleBand(int height, int alpha = 255);
+void DrawControlsBand(int alpha = 255);
+void DrawQr(const QrCode& code, float left, float top, int module, int alpha = 255);
 
 // So callers can write skin::Mem2Part::Covers.
 using riftwii::Mem2Part;
@@ -131,6 +137,16 @@ extern Tex backgroundWide, barWide;
 u8* Mem2Alloc(std::size_t bytes, Mem2Part part = Mem2Part::NotNamed);
 // Return a live Mem2Alloc block with its original size, in any order.
 bool Mem2Release(u8* block, std::size_t bytes);
+
+// A page keeps its block between visits if the arena cannot take it back.
+struct PageBlock {
+    u8* data = nullptr;
+    std::size_t bytes = 0;
+
+    bool Ensure(std::size_t need, Mem2Part part);
+    std::size_t GiveBack();
+};
+
 // How much of MEM2 each part holds now (the memory log's "MEM2 by part").
 Mem2PartBytes Mem2Parts();
 // For the memory log, sampled with interrupts off alongside the arena ends.
@@ -166,6 +182,8 @@ void Draw(const Tex& t, float x, float y, int alpha = 255, float scale = 1.0f);
 // `t` stretched to w x h at (x, y), its `corner`-wide edges kept as they are.
 void DrawNine(const Tex& t, float x, float y, float w, float h, float corner, int alpha = 255);
 GXColor WithAlpha(GXColor c, int alpha);
+enum class QuadTransform { Scale, Turn };
+void DrawCentredQuad(float x, float y, float width, float height, int alpha, QuadTransform transform, float value);
 // A w x h RGB5A3 texture (a cover, wii/menu/covers.hpp), like Draw.
 void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha = 255, float scale = 1.0f);
 // Columns u0..u1 (0 to 1) of a w x h RGB5A3 texture, drawn smoothed into

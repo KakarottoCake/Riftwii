@@ -117,6 +117,8 @@ private:
     std::vector<DiscFilter> filters_;
 };
 
+bool is_controller_form(const std::string& choice);
+
 // Loader settings for one game besides its packs. "global" means the
 // Settings screen's default.
 struct GameSettings {

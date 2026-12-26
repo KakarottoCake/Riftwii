@@ -18,6 +18,7 @@
 #include "menutheme.hpp"
 #include "riftwii/coverart.hpp"
 #include "riftwii/emulatorart.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "skin.hpp"
@@ -36,6 +37,12 @@ const u8* MadeUpCoverFor(const GridItem& item, int textBottom) {
     const std::string id = app || riftwii::emulator_cover_id(item.id) ? std::string() : item.id;
     return riftwii::wii::MadeUpCover(CoverName(item), item.title, id, textBottom);
 }
+
+using riftwii::wii::AnyPointer;
+using riftwii::wii::HeldA;
+using riftwii::wii::PressedA;
+using riftwii::wii::PressedB;
+using riftwii::wii::PressedPage;
 
 namespace {
 
@@ -132,38 +139,11 @@ constexpr float kSlideFrom = 150.0f;
 // of their alpha, more while the pointer is on them (that page's arrow).
 constexpr float kPeekDim = 0.5f, kPeekLit = 0.8f;
 
-bool PressedPage(GuiTrigger* t, int delta) {
-    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS) : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
-    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
-}
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool PressedA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_d & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
-}
-
-bool HeldA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_h & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_h & WIIDRC_BUTTON_A);
-}
-
 // B as the grid's letters take it: L on a GameCube controller, whose B
 // has no place beside A for holding both.
 bool HeldLetterB(GuiTrigger* t) {
     return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_h & PAD_TRIGGER_L) ||
            (t->wiidrcdata.btns_h & WIIDRC_BUTTON_B);
-}
-
-bool PressedB(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_d & PAD_BUTTON_B) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_B);
 }
 
 // Home's search button answers a GameCube controller's B and a Classic
@@ -230,13 +210,6 @@ GuiText* MakeText(GuiElement* parent, int size, GXColor color) {
     t->SetParent(parent);
     t->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
     return t;
-}
-
-// A cut at byte `n` moved back to the start of a UTF-8 character, so a
-// name is never split inside one.
-std::size_t CharBoundary(const std::string& s, std::size_t n) {
-    while (n > 0 && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
-    return n;
 }
 
 // A GameCube game's badge in the GameCube's indigo, so it stands out
@@ -590,18 +563,40 @@ std::string GuiGameGrid::Fit(const std::string& text, int widthLimit) {
     };
     if (text.empty() || width_of(text) <= widthLimit) return text;
     std::string cut = text;
-    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(CharBoundary(cut, cut.size() - 1));
+    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(riftwii::utf8_cut(cut, cut.size() - 1));
     while (!cut.empty() && cut.back() == ' ') cut.pop_back();
     return cut + "...";
 }
 
-// Greedy word wrap, at spaces and after hyphens; a name without either
-// (Japanese) is cut by characters.
-std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
-    const auto width_of = [&](const std::string& s) {
-        measure->SetText(s.c_str());
-        return measure->GetTextWidth();
+std::string riftwii::wii::TakeTitleLine(GuiText& measure, std::string& rest, int widthLimit, bool* split) {
+    const auto width_of = [&](const std::string& text) {
+        measure.SetText(text.c_str());
+        return measure.GetTextWidth();
     };
+    std::string line;
+    std::size_t at = 0;
+    while (at < rest.size()) {
+        std::size_t next = rest.find_first_of(" -", at);
+        if (next == std::string::npos) next = rest.size();
+        else if (rest[next] == '-') ++next;  // the hyphen stays on the line
+        const std::string candidate = rest.substr(0, next);
+        if (width_of(candidate) > widthLimit) break;
+        line = candidate;
+        at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
+    }
+    if (line.empty()) {
+        // One long word: cut it by characters.
+        std::size_t n = rest.size();
+        while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = riftwii::utf8_cut(rest, n - 1);
+        line = rest.substr(0, n);
+        at = n;
+        if (split) *split = n < rest.size() && rest[n] != ' ';
+    }
+    rest = at < rest.size() ? rest.substr(at) : "";
+    return line;
+}
+
+std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
     std::vector<std::string> out;
     std::string rest = text;
     wrapCut = false;
@@ -615,28 +610,7 @@ std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLim
             out.push_back(fitted);
             break;
         }
-        // Words onto the line while they fit.
-        std::string line;
-        std::size_t at = 0;
-        while (at < rest.size()) {
-            std::size_t next = rest.find_first_of(" -", at);
-            if (next == std::string::npos) next = rest.size();
-            else if (rest[next] == '-') ++next;  // the hyphen stays on the line
-            const std::string candidate = rest.substr(0, next);
-            if (width_of(candidate) > widthLimit) break;
-            line = candidate;
-            at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
-        }
-        if (line.empty()) {
-            // One long word: cut it by characters.
-            std::size_t n = rest.size();
-            while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = CharBoundary(rest, n - 1);
-            line = rest.substr(0, n);
-            at = n;
-            wrapSplit = n < rest.size() && rest[n] != ' ';
-        }
-        out.push_back(line);
-        rest = at < rest.size() ? rest.substr(at) : "";
+        out.push_back(riftwii::wii::TakeTitleLine(*measure, rest, widthLimit, &wrapSplit));
     }
     return out;
 }
@@ -696,7 +670,7 @@ void GuiGameGrid::Layout() {
         // An emulator author names the system; a long name must stay
         // inside its tile just as the short built-in source badges do.
         while (!badge.empty() && s.badge->GetTextWidth() > textWidth - 10) {
-            badge.resize(CharBoundary(badge, badge.size() - 1));
+            badge.resize(riftwii::utf8_cut(badge, badge.size() - 1));
             s.badge->SetText(badge.c_str());
         }
         s.badge->SetColor(ReadableOn(BadgeColor(item)));
@@ -914,11 +888,7 @@ bool GuiGameGrid::DrawChannelTile(int index, float x, float y, float scale, bool
         box.y = SnapY(box.y);
     }
     box.alpha = alpha;
-    if (channel_backdrop) {
-        const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-        skin::DrawNine(skin::channelCard9, cx - tileW / 2 - m, cy - tileH / 2 - m, tileW + 2 * m,
-                       tileH + 2 * m, riftwii::kChannelFrameCorner, alpha);
-    }
+    if (channel_backdrop) frame(skin::channelCard9);
     if (iconDrawer(index, box)) {
         rim();
         return true;
@@ -1242,8 +1212,7 @@ void GuiGameGrid::ReadAllCovers() {
 
 // An empty place in the grid (past the last game, or where a game held
 // by the pointer would land), at the slot's own place.
-void GuiGameGrid::DrawEmptyPlace(int i, int alpha) const {
-    const float x = static_cast<float>(BaseX(i)) + slide, y = static_cast<float>(BaseY(i));
+void GuiGameGrid::DrawEmptyPlace(float x, float y, int alpha) const {
     const float tileW = static_cast<float>(Geo().tileW), tileH = static_cast<float>(Geo().tileH);
     if (channels && iconDrawer && skin::channelCard9.data) {
         // As the Wii Menu's empty channel: the very box a channel's
@@ -1350,28 +1319,12 @@ void GuiGameGrid::Draw() {
     // Empty places first, then tiles, the lit one last so it sits on top.
     for (int i = 0; i < kPerPage; ++i) {
         if (page * kPerPage + i < Count()) continue;
-        if (channels && iconDrawer && skin::channelCard9.data) {
-            // As the Wii Menu's empty channel: the very box a channel's
-            // icon fills (its size, place and rim), faded and blank. The
-            // Names view's empty tile, smaller and rounder, stood out
-            // beside the icons.
-            const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-            const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-            skin::DrawNine(skin::channelCard9, TileX(i) - m, TileY(i) - m, Geo().tileW + 2 * m, Geo().tileH + 2 * m,
-                           riftwii::kChannelFrameCorner, a * 110 / 255);
-            continue;
-        }
-        if (covers) {
-            const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-            skin::Draw(skin::coverTile, TileX(i) + Geo().tileW / 2.0f - skin::coverTile.w / 2.0f,
-                       TileY(i) + Geo().tileH / 2.0f - skin::coverTile.h / 2.0f, a * 70 / 255, CoverScale());
-        } else {
-            DrawTilePicture(skin::tileEmpty.data ? skin::tileEmpty : skin::tile, TileX(i), TileY(i),
-                            skin::tileEmpty.data ? tileAlpha : tileAlpha * 70 / 255, 1.0f);
-        }
+        const bool fade = peek && (covers || (channels && iconDrawer && skin::channelCard9.data));
+        DrawEmptyPlace(TileX(i), TileY(i), fade ? PeekAlpha(TileX(i), alpha) : tileAlpha);
     }
     // Where a game held by the pointer would land: an empty place there.
-    if (carrySlot >= 0 && carryPointer) DrawEmptyPlace(carrySlot, tileAlpha);
+    if (carrySlot >= 0 && carryPointer)
+        DrawEmptyPlace(BaseX(carrySlot) + slide, BaseY(carrySlot), tileAlpha);
     const auto draw_tile_body = [&](int i) {
         Slot& s = slots[i];
         const bool on = i == lit;

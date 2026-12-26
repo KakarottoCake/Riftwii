@@ -13,6 +13,9 @@
 
 namespace skin = riftwii::wii::skin;
 
+using riftwii::wii::AnyPointer;
+using riftwii::wii::Pressed;
+
 namespace {
 
 constexpr int kShadow = 8;       // the tile textures' margin around the card
@@ -23,16 +26,6 @@ constexpr int kIcon = 28;
 constexpr float kStackedIconScale = 1.4f;
 constexpr int kStackedIconTop = 9;
 constexpr u32 kWpadA = WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A;
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool Pressed(GuiTrigger* t, u32 wpad, u16 pad, u16 drc) {
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->pad.btns_d & pad) || (t->wiidrcdata.btns_d & drc);
-}
 
 // A tall tile has its icon at the top and its texts at the bottom; a low
 // one has them side by side.

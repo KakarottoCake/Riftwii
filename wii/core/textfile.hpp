@@ -6,10 +6,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 namespace riftwii::wii {
 
+// Unlike FileExists, a directory also counts.
+inline bool PathExists(const char* path) {
+    struct stat info;
+    return stat(path, &info) == 0;
+}
+
+inline bool PathExists(const std::string& path) { return PathExists(path.c_str()); }
 bool FileExists(const std::string& path);
 
 // A regular file, including an empty one. A short read or a failed close is an error.
@@ -57,6 +65,10 @@ inline bool WriteWholeFile(const std::string& path, const void* data, std::size_
 // only `path.bak`, which ReadReplacedFile reads. With no `path`, a .bak left
 // by an earlier cut-off save stays until this save has succeeded.
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size);
+
+// ReplaceWholeFile for a picture or a picture site's key: it leaves a folder
+// of that name alone, and a failed save leaves no .part (it may hold the key).
+bool ReplacePictureFile(const std::string& path, const void* data, std::size_t size);
 
 FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size);
 

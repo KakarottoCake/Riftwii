@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "emulatorcovers.hpp"
+#include "emupicture.hpp"
 
 #include <ogc/mutex.h>
 #include <sys/stat.h>
@@ -253,6 +254,7 @@ bool ArtFileThere(const std::string& path) {
     return stat(path.c_str(), &info) == 0;
 }
 bool ArtFileStat(const std::string& path, struct stat& info) { return stat(path.c_str(), &info) == 0; }
+bool NetCancelRequested() { return false; }
 CardWriteHold::CardWriteHold() = default;
 CardWriteHold::~CardWriteHold() = default;
 std::uint64_t usb_mount_generation() { return 1; }
@@ -360,6 +362,37 @@ bool HttpSteamGridGet(const std::string& path, const std::string& request_key,
 }
 }  // namespace riftwii::wii
 
+// The picker's save moves the picture before it aside as .bak. Cut off right
+// then, the player's own picture is only there, and must neither count as
+// missing nor be deleted by the next save without a question.
+void cut_off_picture() {
+    const std::string path = "sd:/riftwii/covers/Cut Off.png";
+    const std::string backup = path + ".bak";
+    const std::string hand = "a picture the player made", older = "an older copy";
+    const auto text_of = [](const std::string& file) {
+        std::string text;
+        return ReadTextFile(file, text) ? text : "(none)";
+    };
+    fs::create_directories("sd:/riftwii/covers");
+    EXPECT(OwnPictureState(path) == OwnPicture::Missing);
+    EXPECT(WriteWholeFile(backup, hand.data(), hand.size()));
+    EXPECT(OwnPictureState(path) == OwnPicture::Hand);
+    EXPECT(text_of(path) == hand && !fs::exists(backup));
+
+    // A picture in its place is the one that counts.
+    EXPECT(WriteWholeFile(backup, older.data(), older.size()));
+    EXPECT(OwnPictureState(path) == OwnPicture::Hand);
+    EXPECT(text_of(path) == hand && text_of(backup) == older);
+
+    // The picker's own picture is still known as such after a cut-off save.
+    EXPECT(SavePickedPicture(path, picture));
+    EXPECT(OwnPictureState(path) == OwnPicture::Picker && !fs::exists(backup));
+    fs::rename(path, backup);
+    EXPECT(OwnPictureState(path) == OwnPicture::Picker && !fs::exists(backup));
+    EXPECT(RemovePickedPicture(path));
+    EXPECT(OwnPictureState(path) == OwnPicture::Missing);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
     configure();
@@ -369,6 +402,7 @@ int main(int argc, char** argv) {
     if (std::string(argv[1]) == "prepare") {
         prepare();
         prepare_mirror();
+        cut_off_picture();
     } else if (std::string(argv[1]) == "restart") {
         restart();
         restart_mirror();

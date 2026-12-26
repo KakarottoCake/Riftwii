@@ -1625,10 +1625,7 @@ BannerDownload DownloadGameCubeBanner(const std::string& game_id, bool regional_
 // Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
 // the SD card, including a start from the USB drive.
 std::string SelfDolPath() {
-    return running_dol_path(ReadArgv0(), [](const std::string& path) {
-        struct stat st;
-        return stat(path.c_str(), &st) == 0;
-    });
+    return running_dol_path(ReadArgv0(), [](const std::string& path) { return PathExists(path); });
 }
 
 void EnsureMetaAhbAccess() {

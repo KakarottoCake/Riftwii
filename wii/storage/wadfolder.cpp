@@ -140,8 +140,7 @@ bool installed_contents(const NandChannel& channel, const WadMetadata& metadata)
 }  // namespace
 
 bool wad_managed_title(const std::string& folder, std::uint64_t title_id) {
-    struct stat info;
-    return stat((title_folder(folder, title_id) + "/content/.riftwii-wad").c_str(), &info) == 0;
+    return PathExists(title_folder(folder, title_id) + "/content/.riftwii-wad");
 }
 
 void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>& found) {

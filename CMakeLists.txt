@@ -559,7 +559,7 @@ if(BUILD_TESTING)
     # The production picture worker against real card files and counted
     # HTTP calls. Separate processes prove caches survive a restart.
     add_executable(emulatorcovers_io_tests tests/emulatorcovers_io_tests.cpp
-        wii/menu/emulatorcovers.cpp wii/core/textfile.cpp)
+        wii/menu/emulatorcovers.cpp wii/menu/emupicture.cpp wii/core/textfile.cpp)
     target_include_directories(emulatorcovers_io_tests PRIVATE
         tests/movedchannels_mock tests/wii_mock wii/menu wii/core wii/storage
         wii/launch wii/online runtime runtime/resident)

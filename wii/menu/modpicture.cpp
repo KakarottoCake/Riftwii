@@ -13,6 +13,7 @@
 #include "covers.hpp"
 #include "log.hpp"
 #include "riftwii/canvas.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/modart.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "skin.hpp"
@@ -44,27 +45,6 @@ std::vector<std::string> candidates(const LaunchPackage& p) {
     return mod_art_paths(p.code_build() ? std::string() : p.path, p.gct_path, image_location(p));
 }
 
-// The whole file, from the SD card or the menu's view of the USB drive.
-bool read_picture(const std::string& path, std::vector<std::uint8_t>& out) {
-    if (riftwii::is_usb_path(path)) {
-        std::uint64_t size = 0;
-        std::uint8_t probe;
-        if (!usb_volume_ready() || !read_usb_range(path, 0, &probe, 0, size) || size == 0 ||
-            size > static_cast<std::uint64_t>(kMaxPng))
-            return false;
-        out.resize(static_cast<std::size_t>(size));
-        return read_usb_range(path, 0, out.data(), out.size(), size);
-    }
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0 || S_ISDIR(st.st_mode) || st.st_size <= 0 || st.st_size > kMaxPng) return false;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    out.resize(static_cast<std::size_t>(st.st_size));
-    const bool ok = std::fread(out.data(), 1, out.size(), f) == out.size();
-    std::fclose(f);
-    return ok;
-}
-
 bool exists(const std::string& path) {
     if (riftwii::is_usb_path(path)) {
         std::uint64_t size = 0;
@@ -81,7 +61,7 @@ bool load_fitted(const std::string& path, int bw, int bh, u8* out, const char* w
     std::vector<std::uint8_t> png, rgba;
     int w = 0, h = 0;
     std::string error;
-    if (!read_picture(path, png)) {
+    if (!ReadPicture(path, kMaxPng, png)) {
         logf("%s: %s can't be read (a PNG of 2 MB at most)\n", what, path.c_str());
         return false;
     }
@@ -100,11 +80,56 @@ bool load_fitted(const std::string& path, int bw, int bh, u8* out, const char* w
 
 // The profiles' pictures, by profile key: a page of tiles' worth.
 constexpr int kProfileSlots = 12;
-constexpr std::size_t kProfileSlotBytes = static_cast<std::size_t>(kProfilePicture) * kProfilePicture * 4;
 Slot g_profileSlots[kProfileSlots];
 std::set<std::string> g_profileNone;
 
+// Profiles check the key before touching the card; mods first resolve a path
+// that several mods may share. A miss leaves the oldest slot for loading.
+Slot& picture_slot(Slot* slots, int count, const std::string& key) {
+    Slot* victim = slots;
+    for (int index = 0; index < count; ++index) {
+        Slot& slot = slots[index];
+        if (slot.data && slot.path == key) {
+            slot.used = ++g_clock;
+            return slot;
+        }
+        if (slot.used < victim->used) victim = &slot;
+    }
+    return *victim;
+}
+
+const u8* fill_slot(Slot& slot, const std::string& key, const std::string& path, int width, int height, const char* what) {
+    const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
+    if (!slot.data) slot.data = skin::Mem2Alloc(bytes, skin::Mem2Part::ModPictures);
+    slot.path.clear();
+    if (!slot.data || !load_fitted(path, width, height, slot.data, what)) return nullptr;
+    slot.path = key;
+    slot.used = ++g_clock;
+    return slot.data;
+}
+
 }  // namespace
+
+// The whole file, from the SD card or the menu's view of the USB drive.
+bool ReadPicture(const std::string& path, long limit, std::vector<std::uint8_t>& out) {
+    if (riftwii::is_usb_path(path)) {
+        std::uint64_t size = 0;
+        std::uint8_t probe;
+        if (!usb_volume_ready() || !read_usb_range(path, 0, &probe, 0, size) || size == 0 ||
+            size > static_cast<std::uint64_t>(limit))
+            return false;
+        if (!try_resize(out, static_cast<std::size_t>(size))) return false;
+        return read_usb_range(path, 0, out.data(), out.size(), size);
+    }
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || S_ISDIR(st.st_mode) || st.st_size <= 0 || st.st_size > limit) return false;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    const bool allocated = try_resize(out, static_cast<std::size_t>(st.st_size));
+    const bool ok = allocated && std::fread(out.data(), 1, out.size(), f) == out.size();
+    std::fclose(f);
+    return ok;
+}
 
 std::string ModPicturePath(const LaunchPackage& p) {
     for (const std::string& c : candidates(p))
@@ -114,14 +139,8 @@ std::string ModPicturePath(const LaunchPackage& p) {
 
 const u8* ProfilePicture(const std::string& key, const std::string& art) {
     if (key.empty() || g_profileNone.count(key)) return nullptr;
-    Slot* victim = &g_profileSlots[0];
-    for (Slot& s : g_profileSlots) {
-        if (s.data && s.path == key) {
-            s.used = ++g_clock;
-            return s.data;
-        }
-        if (s.used < victim->used) victim = &s;
-    }
+    Slot& slot = picture_slot(g_profileSlots, kProfileSlots, key);
+    if (slot.data && slot.path == key) return slot.data;
     // The player's own picture first, then the pack's.
     std::string path = std::string(kProfilePictureDir) + "/" + key + ".png";
     if (!exists(path)) path = art;
@@ -129,15 +148,9 @@ const u8* ProfilePicture(const std::string& key, const std::string& art) {
         g_profileNone.insert(key);
         return nullptr;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kProfileSlotBytes, skin::Mem2Part::ModPictures);
-    victim->path.clear();
-    if (!victim->data || !load_fitted(path, kProfilePicture, kProfilePicture, victim->data, "Home tile")) {
-        g_profileNone.insert(key);
-        return nullptr;
-    }
-    victim->path = key;
-    victim->used = ++g_clock;
-    return victim->data;
+    const u8* data = fill_slot(slot, key, path, kProfilePicture, kProfilePicture, "Home tile");
+    if (!data) g_profileNone.insert(key);
+    return data;
 }
 
 const u8* ProfilePictureIfRead(const std::string& key) {
@@ -168,33 +181,16 @@ void ForgetProfilePictures() {
 const u8* ModPicture(const LaunchPackage& p) {
     const std::string key = p.file + "\n" + p.path + "\n" + p.gct_path;
     if (g_none.count(key)) return nullptr;
-    std::string path;
-    for (const std::string& c : candidates(p))
-        if (exists(c)) {
-            path = c;
-            break;
-        }
+    const std::string path = ModPicturePath(p);
     if (path.empty()) {
         g_none.insert(key);
         return nullptr;
     }
-    Slot* victim = &g_slots[0];
-    for (Slot& s : g_slots) {
-        if (s.data && s.path == path) {
-            s.used = ++g_clock;
-            return s.data;
-        }
-        if (s.used < victim->used) victim = &s;
-    }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kSlotBytes, skin::Mem2Part::ModPictures);
-    victim->path.clear();
-    if (!victim->data || !load_fitted(path, kModPictureW, kModPictureH, victim->data, "Mods")) {
-        g_none.insert(key);
-        return nullptr;
-    }
-    victim->path = path;
-    victim->used = ++g_clock;
-    return victim->data;
+    Slot& slot = picture_slot(g_slots, kSlots, path);
+    if (slot.data && slot.path == path) return slot.data;
+    const u8* data = fill_slot(slot, path, path, kModPictureW, kModPictureH, "Mods");
+    if (!data) g_none.insert(key);
+    return data;
 }
 
 void ForgetModPictures() {

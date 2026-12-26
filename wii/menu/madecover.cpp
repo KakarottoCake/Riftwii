@@ -9,10 +9,12 @@
 #include <cstddef>
 #include <vector>
 
+#include "gui_gamegrid.hpp"
 #include "libwiigui/gui.h"
 #include "drawtrace.hpp"
 #include "log.hpp"
 #include "riftwii/coverart.hpp"
+#include "riftwii/textlines.hpp"
 #include "skin.hpp"
 #include "video.h"
 
@@ -153,36 +155,15 @@ std::vector<std::string> WrapName(const std::string& text, int widthLimit, int l
         g_text->SetText(s.c_str());
         return g_text->GetTextWidth();
     };
-    const auto boundary = [](const std::string& s, std::size_t n) {
-        while (n > 0 && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
-        return n;
-    };
     std::vector<std::string> out;
     std::string rest = text;
     for (int l = 0; l < lines; ++l) {
         while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
         if (rest.empty()) break;
-        std::string line;
-        std::size_t at = 0;
-        while (at < rest.size()) {
-            std::size_t next = rest.find_first_of(" -", at);
-            if (next == std::string::npos) next = rest.size();
-            else if (rest[next] == '-') ++next;  // the hyphen stays on the line
-            const std::string candidate = rest.substr(0, next);
-            if (width_of(candidate) > widthLimit) break;
-            line = candidate;
-            at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
-        }
-        if (line.empty()) {
-            std::size_t n = rest.size();
-            while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = boundary(rest, n - 1);
-            line = rest.substr(0, n);
-            at = n;
-        }
-        rest = at < rest.size() ? rest.substr(at) : "";
+        std::string line = TakeTitleLine(*g_text, rest, widthLimit);
         const bool last = l == lines - 1;
         if (last && !rest.empty()) {
-            while (line.size() > 1 && width_of(line + "...") > widthLimit) line.resize(boundary(line, line.size() - 1));
+            while (line.size() > 1 && width_of(line + "...") > widthLimit) line.resize(utf8_cut(line, line.size() - 1));
             while (!line.empty() && line.back() == ' ') line.pop_back();
             line += "...";
             if (cut) *cut = true;
@@ -467,33 +448,7 @@ void DrawMadeUpCover(const u8* cover, float x, float y, int alpha, float scale) 
     GX_SetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_APREV, GX_CA_TEXA, GX_CA_ZERO);
     GX_SetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // Scaled about the centre in libgui's 2D view, as skin::DrawRgb5a3.
-    Mtx view;
-    guMtxIdentity(view);
-    guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    const f32 hw = w / 2.0f, hh = h / 2.0f;
-    Mtx m, mv;
-    guMtxIdentity(m);
-    guMtxScaleApply(m, m, scale, scale, 1.0f);
-    guMtxTransApply(m, m, x + hw, y + hh, 0);
-    guMtxConcat(view, m, mv);
-    GX_LoadPosMtxImm(mv, GX_PNMTX0);
-    const u8 a = static_cast<u8>(alpha > 255 ? 255 : alpha);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(-hw, -hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(0, 0);
-    GX_Position3f32(hw, -hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(1, 0);
-    GX_Position3f32(hw, hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(1, 1);
-    GX_Position3f32(-hw, hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(0, 1);
-    GX_End();
-    GX_LoadPosMtxImm(view, GX_PNMTX0);
+    skin::DrawCentredQuad(x, y, w, h, alpha, skin::QuadTransform::Scale, scale);
     GX_SetNumTevStages(1);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);

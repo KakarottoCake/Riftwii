@@ -4,7 +4,6 @@
 
 #include <dirent.h>
 #include <strings.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -56,11 +55,6 @@ private:
     File file_;
     std::uint64_t size_;
 };
-
-bool exists(const std::string& path) {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0;
-}
 
 // These are private staging/content folders, never the title's data folder.
 // Do not recurse into any unexpected subfolder.
@@ -129,11 +123,11 @@ struct Replacement {
 
 bool publish(Replacement& replacement, std::string& error) {
     const std::string backup = replacement.target + ".riftwii-old";
-    if (exists(backup)) {
+    if (PathExists(backup)) {
         error = "an interrupted WAD preparation needs its .riftwii-old backup checked before trying again";
         return false;
     }
-    replacement.had_previous = exists(replacement.target);
+    replacement.had_previous = PathExists(replacement.target);
     if (replacement.had_previous && std::rename(replacement.target.c_str(), backup.c_str()) != 0) {
         error = "the SD card could not keep the previous game files safe";
         return false;
@@ -259,7 +253,7 @@ bool install_wad(const std::string& path, const std::string& folder,
     const std::string title_dir = folder + save_title_dir(metadata.tmd.title_id);
     const std::string stage = title_dir + "/.riftwii-stage";
     const std::string stage_content = stage + "/content";
-    const bool new_title = !exists(title_dir + "/content");
+    const bool new_title = !PathExists(title_dir + "/content");
     // A power loss before publication can leave staging files. They are
     // private to this title and never include its data/save directory.
     clear_content_folder(stage_content);
@@ -272,7 +266,7 @@ bool install_wad(const std::string& path, const std::string& folder,
     const std::string map_path = folder + "/shared1/content.map";
     std::vector<std::uint8_t> map_bytes;
     File map(std::fopen(map_path.c_str(), "rb"));
-    if (!map && exists(map_path)) {
+    if (!map && PathExists(map_path)) {
         error = "the emulated NAND's shared-content list could not be opened";
     }
     if (map) {
@@ -332,7 +326,7 @@ bool install_wad(const std::string& path, const std::string& folder,
     // Publish its update with the ticket and content, never separately.
     std::vector<std::uint8_t> uid_bytes;
     const std::string uid_path = folder + "/sys/uid.sys";
-    if (error.empty() && exists(uid_path)) {
+    if (error.empty() && PathExists(uid_path)) {
         File uid(std::fopen(uid_path.c_str(), "rb"));
         const bool sought = uid && std::fseek(uid.get(), 0, SEEK_END) == 0;
         const long size = sought ? std::ftell(uid.get()) : -1;

@@ -4,8 +4,15 @@
 
 #include "homebrew.hpp"
 #include "riftwii/emulatorfile.hpp"
+#include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
+
+inline std::string digest_key(const std::string& text) {
+    const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    return hex_bytes(digest.data(), digest.size());
+}
 
 struct EmulatorAddon {
     EmulatorFile file;

@@ -40,14 +40,9 @@ bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::s
     }
     // No packs, profile or compiled mods from a game picked before: a
     // network game starts as it is (packs for it are later work).
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     state.model = LaunchModel{};
-    state.launch_warning.clear();
-    state.warning_shown = false;
-    state.rvz_note_hideable = false;
+    ResetGameWarning(state);
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = false;

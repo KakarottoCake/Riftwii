@@ -148,11 +148,6 @@ CardRead read_card(const char* path, Bytes& out) {
     return read == out.size ? CardRead::Read : CardRead::Failed;
 }
 
-bool card_file_exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
 // Whether the unfinished mark is on the card. Absent only when the card
 // says there is no such file: any other answer could hide a mark, and a
 // hidden mark would let a copy still needed be saved over or deleted.
@@ -248,7 +243,7 @@ bool save_backup_choice(int choice) {
     // An earlier swap cut short before its rename left autoboot.new as the
     // only choice: it takes autoboot.txt's name first, so a failed write
     // below can't lose it.
-    if (!card_file_exists(kBackupChoice) && card_file_exists(kBackupChoiceNew) &&
+    if (!PathExists(kBackupChoice) && PathExists(kBackupChoiceNew) &&
         std::rename(kBackupChoiceNew, kBackupChoice) != 0) {
         return false;
     }
@@ -260,7 +255,7 @@ bool save_backup_choice(int choice) {
     }
     // libfat won't rename onto an existing file: the old one goes first.
     // Cut short between the two, read_saved_choice takes the new file.
-    if (card_file_exists(kBackupChoice) && std::remove(kBackupChoice) != 0) {
+    if (PathExists(kBackupChoice) && std::remove(kBackupChoice) != 0) {
         std::remove(kBackupChoiceNew);
         return false;
     }
@@ -316,7 +311,7 @@ PowerOnError turn_on(PriiloaderNow& now) {
     Bytes installer;
     if (read_card(kInstallerPath, installer) != CardRead::Read) {
         logf("Start at power-on: %s could not be read.\n", kInstallerPath);
-        return card_file_exists(kInstallerPath) ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
+        return PathExists(kInstallerPath) ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
     }
     std::size_t offset = 0;
     std::size_t length = 0;

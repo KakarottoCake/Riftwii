@@ -23,6 +23,7 @@
 #include "netconfig.hpp"
 #include "riftwii/dnsquery.hpp"
 #include "riftwii/gcrouter.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -432,8 +433,7 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
 // to the router (and the Wii's own DNS settings), never to the public
 // servers, which cannot know it and need not hear it.
 bool home_network_name(const std::string& host) {
-    std::string lower;
-    for (const char c : host) lower += static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    std::string lower = path_fold_case(host);
     // "nas." is "nas": DNS drops the final dot.
     while (!lower.empty() && lower.back() == '.') lower.pop_back();
     if (lower.find('.') == std::string::npos) return true;
