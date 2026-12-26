@@ -11073,11 +11073,31 @@ T.update({
         "ホームを最初のページか、前に遊んだゲームのページから開きます。",
         "Abra a tela inicial na primeira página ou na do último jogo.",
         "Apri la Home sulla prima pagina o su quella dell’ultimo gioco."),
-    "Choose the order on Home. To move a game in your own order, hold B and press A.": (
-        "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego.",
-        "ホームの並び順を選べます。自分で並べるときはBを押しながらAでゲームを動かします。",
-        "Escolha a ordem da tela inicial. Na sua própria ordem, segure B e aperte A para mover um jogo.",
-        "Scegli l’ordine della Home. Nel tuo ordine, tieni B e premi A per spostare un gioco."),
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.": (
+        "Elige el orden de Inicio. Cuando veas B+A: mover, mantén B y pulsa A sobre una ficha.",
+        "ホームの並び順を選びます。「B+A: 動かす」と出たら、タイルの上でBを押しながらAを押します。",
+        "Escolha a ordem da tela inicial. Quando vir B+A: mover, segure B e aperte A sobre um bloco.",
+        "Scegli l’ordine della Home. Quando vedi B+A: sposta, tieni B e premi A su un riquadro."),
+    "Clear the search to move tiles.": (
+        "Borra la búsqueda para mover fichas.",
+        "タイルを動かすには検索を解除してください。",
+        "Limpe a busca para mover os blocos.",
+        "Cancella la ricerca per spostare i riquadri."),
+    "Recently played shows the latest first. Switch views to move tiles.": (
+        "Jugados hace poco muestra primero lo más reciente. Cambia de vista para mover fichas.",
+        "最近遊んだゲームは新しい順です。タイルを動かすには表示を変えてください。",
+        "Jogados recentemente mostra os mais recentes primeiro. Mude de visualização para mover os blocos.",
+        "Giocati di recente mostra prima gli ultimi giochi. Cambia vista per spostare i riquadri."),
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.": (
+        "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mover fichas.",
+        "この表示ではタイルを動かせません。パッケージ、チャンネル、名前に変えてください。",
+        "Este layout não tem grade. Use Capas, Canais ou Nomes para mover os blocos.",
+        "Qui non c’è una griglia. Usa Copertine, Canali o Nomi per spostare i riquadri."),
+    "The Disc Channel stays first. Move another tile instead.": (
+        "El Canal Disco siempre va primero. Mueve otra ficha.",
+        "ディスクチャンネルは先頭のままです。他のタイルを動かしてください。",
+        "O Canal Disco fica sempre em primeiro. Mova outro bloco.",
+        "Il Canale Disco resta al primo posto. Sposta un altro riquadro."),
     "Choose when the menu music fades out as you start a game.": (
         "Elige cuándo se apaga la música del menú al iniciar un juego.",
         "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。",
@@ -11796,8 +11816,16 @@ KO.update({
         "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적용됩니다.",
     "Open Home on the first page or the page with your last game.":
         "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요.",
-    "Choose the order on Home. To move a game in your own order, hold B and press A.":
-        "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요.",
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.":
+        "홈 순서를 정해요. B+A: 이동이 보이면 타일에서 B를 누른 채 A를 누르세요.",
+    "Clear the search to move tiles.":
+        "타일을 옮기려면 검색을 지우세요.",
+    "Recently played shows the latest first. Switch views to move tiles.":
+        "최근 플레이한 게임은 최신순으로 표시돼요. 타일을 옮기려면 보기를 바꾸세요.",
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.":
+        "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요.",
+    "The Disc Channel stays first. Move another tile instead.":
+        "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요.",
     "Choose when the menu music fades out as you start a game.":
         "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
@@ -12222,8 +12250,16 @@ FR.update({
         "Affiche les jeux que vous avez cachés. Le contrôle parental reste actif.",
     "Open Home on the first page or the page with your last game.":
         "Ouvrez l’accueil sur la première page ou sur celle du dernier jeu.",
-    "Choose the order on Home. To move a game in your own order, hold B and press A.":
-        "Choisissez l’ordre des jeux à l’accueil. Dans votre ordre, maintenez B et appuyez sur A pour déplacer un jeu.",
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.":
+        "Choisissez l’ordre de l’accueil. Quand B+A : déplacer apparaît, maintenez B et appuyez sur A sur une tuile.",
+    "Clear the search to move tiles.":
+        "Effacez la recherche pour déplacer les tuiles.",
+    "Recently played shows the latest first. Switch views to move tiles.":
+        "Les jeux récents apparaissent en premier. Changez de vue pour déplacer les tuiles.",
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.":
+        "Cette disposition n’a pas de grille. Pour déplacer les tuiles, passez à Jaquettes, Chaînes ou Noms.",
+    "The Disc Channel stays first. Move another tile instead.":
+        "La chaîne disque reste en premier. Déplacez une autre tuile.",
     "Choose when the menu music fades out as you start a game.":
         "Choisissez quand la musique du menu s’arrête au lancement d’un jeu.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":

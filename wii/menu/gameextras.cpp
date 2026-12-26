@@ -39,10 +39,20 @@ bool g_totals_loaded = false;
 bool g_totals_blocked = false;  // there, but not read: never written over
 bool g_totals_from_backup = false;  // read from the .bak: kept until a new file is in
 bool g_history_loaded = false;
-constexpr const char* kHomeOrderPath = "sd:/riftwii/order.txt";
-std::vector<std::string> g_home_order;
-bool g_home_order_loaded = false;
-bool g_home_order_unreadable = false;  // there, but not read: never written over
+
+struct SavedOrder {
+    const char* path;
+    std::vector<std::string> keys;
+    bool loaded = false;
+    bool unreadable = false;  // there, but not read: never written over
+};
+SavedOrder g_home_order{"sd:/riftwii/order.txt", {}};
+SavedOrder g_app_order{"sd:/riftwii/homebrew-order.txt", {}};
+
+SavedOrder& OrderFor(OrderList list) {
+    return list == OrderList::Homebrew ? g_app_order : g_home_order;
+}
+
 constexpr const char* kCaseColoursPath = "sd:/riftwii/case_colors.txt";
 CaseColourOverrides g_case_colours;
 bool g_case_colours_loaded = false;
@@ -346,10 +356,10 @@ namespace {
 // Reads at most kHomeOrderMaxBytes of the order file, however large it
 // is: a file grown past that still gives its first games, cut back to
 // its last whole line. False when it is there but cannot be read.
-bool ReadHomeOrderFile(std::vector<std::string>& order) {
+bool ReadHomeOrderFile(const char* path, std::vector<std::string>& order) {
     struct stat st;
-    if (stat(kHomeOrderPath, &st) != 0) return true;  // no file yet: nothing listed
-    FILE* f = std::fopen(kHomeOrderPath, "rb");
+    if (stat(path, &st) != 0) return true;  // no file yet: nothing listed
+    FILE* f = std::fopen(path, "rb");
     if (!f) return false;
     std::string head(kHomeOrderMaxBytes, '\0');
     const std::size_t got = std::fread(&head[0], 1, head.size(), f);
@@ -360,7 +370,7 @@ bool ReadHomeOrderFile(std::vector<std::string>& order) {
     if (failed) return false;
     head.resize(got);
     if (cut)
-        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", kHomeOrderPath,
+        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", path,
              static_cast<unsigned>(kHomeOrderMaxBytes >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
     order = parse_home_order(home_order_whole_lines(head, cut));
     return true;
@@ -368,16 +378,18 @@ bool ReadHomeOrderFile(std::vector<std::string>& order) {
 
 }  // namespace
 
-const std::vector<std::string>& HomeOrder() {
-    if (!g_home_order_loaded) {
-        g_home_order_loaded = true;
-        g_home_order_unreadable = !ReadHomeOrderFile(g_home_order);
-        if (g_home_order_unreadable)
-            logf("Home order: %s is there but could not be read, so moves are not saved over it\n", kHomeOrderPath);
+const std::vector<std::string>& HomeOrder(OrderList list) {
+    SavedOrder& saved = OrderFor(list);
+    const char* path = saved.path;
+    if (!saved.loaded) {
+        saved.loaded = true;
+        saved.unreadable = !ReadHomeOrderFile(path, saved.keys);
+        if (saved.unreadable)
+            logf("Home order: %s is there but could not be read, so moves are not saved over it\n", path);
         else
-            logf("Home order: %u game(s) in %s\n", static_cast<unsigned>(g_home_order.size()), kHomeOrderPath);
+            logf("Home order: read %u tiles from %s.\n", static_cast<unsigned>(saved.keys.size()), path);
     }
-    return g_home_order;
+    return saved.keys;
 }
 
 const CaseColourOverrides& PlayerCaseColours() {
@@ -404,24 +416,25 @@ void ForgetCardHistoryAndOrder() {
     g_totals = PlayTotals{};
     g_totals_loaded = false;
     g_totals_blocked = false;
-    g_home_order.clear();
-    g_home_order_loaded = false;
-    g_home_order_unreadable = false;
+    g_home_order = SavedOrder{g_home_order.path, {}};
+    g_app_order = SavedOrder{g_app_order.path, {}};
 }
 
-void SaveHomeOrder(const std::vector<std::string>& order) {
-    HomeOrder();
-    g_home_order = order;
+void SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
+    HomeOrder(list);
+    SavedOrder& saved = OrderFor(list);
+    const char* path = saved.path;
+    saved.keys = order;
     // A file that could not be read is kept: writing the moves over it
     // would lose every place it holds.
-    if (g_home_order_unreadable) {
-        logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", kHomeOrderPath);
+    if (saved.unreadable) {
+        logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", path);
         return;
     }
     mkdir("sd:/riftwii", 0777);
     // Written beside it and renamed over it, so a card pulled mid-write
     // leaves the old order whole (as settings.txt is written).
-    const std::string temp = std::string(kHomeOrderPath) + ".part";
+    const std::string temp = std::string(path) + ".part";
     const std::string text = serialize_home_order(order);
     FILE* f = std::fopen(temp.c_str(), "wb");
     bool ok = f != nullptr;
@@ -430,16 +443,16 @@ void SaveHomeOrder(const std::vector<std::string>& order) {
         ok = std::fclose(f) == 0 && ok;
     }
     if (ok) {
-        std::remove(kHomeOrderPath);
-        ok = std::rename(temp.c_str(), kHomeOrderPath) == 0;
+        std::remove(path);
+        ok = std::rename(temp.c_str(), path) == 0;
     }
     if (!ok) {
         std::remove(temp.c_str());
-        logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", kHomeOrderPath);
+        logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", path);
         return;
     }
-    logf("Home order: %u game(s) written to %s\n", static_cast<unsigned>(std::min(order.size(), kHomeOrderMaxGames)),
-         kHomeOrderPath);
+    logf("Home order: wrote %u tiles to %s.\n", static_cast<unsigned>(std::min(order.size(), kHomeOrderMaxGames)),
+         path);
 }
 
 std::string PlayNote(const std::string& game_id, bool compact) {

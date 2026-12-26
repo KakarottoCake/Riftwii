@@ -5622,8 +5622,20 @@ msgstr "Mostra i giochi che hai nascosto. Il controllo parentale resta attivo."
 msgid "Open Home on the first page or the page with your last game."
 msgstr "Apri la Home sulla prima pagina o su quella dell’ultimo gioco."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "Scegli l’ordine della Home. Nel tuo ordine, tieni B e premi A per spostare un gioco."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "Scegli l’ordine della Home. Quando vedi B+A: sposta, tieni B e premi A su un riquadro."
+
+msgid "Clear the search to move tiles."
+msgstr "Cancella la ricerca per spostare i riquadri."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "Giocati di recente mostra prima gli ultimi giochi. Cambia vista per spostare i riquadri."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "Qui non c’è una griglia. Usa Copertine, Canali o Nomi per spostare i riquadri."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "Il Canale Disco resta al primo posto. Sposta un altro riquadro."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Scegli quando la musica del menu sfuma all’avvio di un gioco."

@@ -75,9 +75,9 @@ bool ForgetPlays(const std::string& game_id);
 // `compact` leaves the date out (the page line is too wide).
 std::string PlayNote(const std::string& game_id, bool compact = false);
 
-// Home's own order (sd:/riftwii/order.txt, riftwii/homeorder.hpp), read
-// once; and written back after the player moves a game.
-const std::vector<std::string>& HomeOrder();
+// Homebrew has its own order so moving an app there cannot rearrange Favorites.
+enum class OrderList { Home, Homebrew };
+const std::vector<std::string>& HomeOrder(OrderList list = OrderList::Home);
 // The player's own case colours (sd:/riftwii/case_colors.txt,
 // riftwii/casecolour.hpp), read once; none when there is no file.
 const CaseColourOverrides& PlayerCaseColours();
@@ -86,6 +86,6 @@ const CaseColourOverrides& PlayerCaseColours();
 // card, so the next use reads them again (the card was taken out, maybe
 // swapped).
 void ForgetCardHistoryAndOrder();
-void SaveHomeOrder(const std::vector<std::string>& order);
+void SaveHomeOrder(const std::vector<std::string>& order, OrderList list = OrderList::Home);
 
 }  // namespace riftwii::wii
