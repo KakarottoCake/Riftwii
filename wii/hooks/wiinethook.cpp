@@ -98,8 +98,9 @@ struct SetupPacket {
 // and movies a pack renamed (their places are compared in the setup check's
 // echo word, which nothing else uses there), 10 for what a guest's report says
 // about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
-// loads and movies.
-constexpr std::uint8_t kSetupVersion = 11;
+// loads and movies, 12 for a game's own random numbers in the check beside
+// the library's, and for tunes that stop at once (both Wii Party).
+constexpr std::uint8_t kSetupVersion = 12;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1157,7 +1158,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
-            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movie files.\n");
+            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -1393,15 +1394,17 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
-// The instructions the changes at the controllers' start and in the movie
-// player replace, as one number (FNV-1a). They are found before a pack's
-// memory patches go in and replaced after, so a patch in between shows.
+// The instructions the changes at the controllers' start, in the movie player
+// and in the look at a stopped tune replace, as one number (FNV-1a). They are
+// found before a pack's memory patches go in and replaced after, so a patch
+// in between shows.
 static std::uint32_t words_to_replace(const WiinetHook& hook) {
     std::uint32_t sum = 2166136261u;
     const auto add = [&sum](std::uint32_t address, std::size_t words) {
         for (std::size_t i = 0; i < words; ++i)
             sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
     };
+    if (hook.tune_gone.address != 0) add(hook.tune_gone.address, TuneGone::kWords);
     if (hook.start_wait == 0) return sum;
     add(hook.start_wait, 1);
     add(hook.start_wait + kRetraceWorkAddress, 2);
@@ -1585,8 +1588,15 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
                                      : "Wii netplay: the game's movie player was not found (0x%08x), so movies can end "
                                        "at different times.\n",
                                  out.movies.pace);
-        out.replaced_words = words_to_replace(out);
     }
+
+    // Wii Party's scripts wait until a tune has stopped, and how long that
+    // takes depends on how far each console had read the music.
+    out.tune_gone = find_tune_gone(text);
+    if (out.tune_gone.address != 0)
+        wiinet_services->logf_fn("Wii netplay: a tune the game waits for stops at once (0x%08x), so the game goes on at "
+                                 "the same update on every console.\n", out.tune_gone.address);
+    out.replaced_words = words_to_replace(out);
 
     out.code_bytes = align_up(h.size);
     // Music and movie reads are left out of the shared read count, so each
@@ -1627,6 +1637,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         out.stream_print = net_pack_hash_word(span.start_word, out.stream_print);
         out.stream_print = net_pack_hash_word(span.bytes, out.stream_print);
     }
+    // A console whose tunes stop at once and one whose tunes fade would go on
+    // at different updates, so the room compares this change too.
+    if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
     if (streams_full)
         wiinet_services->logf_fn("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
     std::string no_motion;
@@ -1737,7 +1750,10 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->clock_seed_hi = session.clock_seed_hi;
     ctx->clock_seed_lo = session.clock_seed_lo;
     for (int i = 0; i < 4; ++i) ctx->rng_addrs[i] = session.rng_addrs[i];
-    if (ctx->rng_addrs[0] == 0u && wsyms.rng_seed != 0u) ctx->rng_addrs[0] = wsyms.rng_seed;
+    if (ctx->rng_addrs[0] == 0u && wsyms.rng_seed != 0u) {
+        ctx->rng_addrs[0] = wsyms.rng_seed;
+        if (ctx->rng_addrs[1] == 0u) ctx->rng_addrs[1] = wsyms.rng_other;
+    }
     ctx->fault_type = session.fault_type;
     ctx->fault_frame = session.fault_frame;
     ctx->complete_net = out.code_base + h.complete_net;
@@ -1857,8 +1873,9 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         hook.active = false;
         return false;
     }
-    if (hook.start_wait != 0 && words_to_replace(hook) != hook.replaced_words) {
-        why = "a memory patch changed the game's controller start or its movie player, which RiftPlay changes too";
+    if (words_to_replace(hook) != hook.replaced_words) {
+        why = "a memory patch changed the game's controller start, its movie player or its music, which RiftPlay "
+              "changes too";
         hook.active = false;
         return false;
     }
@@ -1960,6 +1977,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     }
 
     sync_code(hook.code_base, hook.code_bytes);
+    if (hook.tune_gone.address != 0) {
+        store_words(hook.tune_gone.address, hook.tune_gone.words, TuneGone::kWords);
+        sync_code(hook.tune_gone.address, TuneGone::kWords * 4);
+    }
     if (hook.start_wait != 0) {
         const std::uint32_t no_wait = 0x38000000u;  // li r0, 0
         store_words(hook.start_wait, &no_wait, 1);
