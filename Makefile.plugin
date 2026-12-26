@@ -76,7 +76,7 @@ gcnet_ASFLAGS := -DGC_NETPLAY=1
 ctgpr_SRC := src/ctgpr/ctgpapply.cpp src/ctgpr/ctgpdsa.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpfat.cpp src/ctgpr/ctgpfields.cpp src/ctgpr/ctgpfiles.cpp \
              src/ctgpr/ctgphash.cpp src/ctgpr/ctgpimage.cpp src/ctgpr/ctgplaunch.cpp src/ctgpr/ctgpmmu.cpp src/ctgpr/ctgppackages.cpp src/ctgpr/ctgprowdata.cpp \
              src/ctgpr/ctgpsign.cpp src/ctgpr/ctgpstage2.cpp src/ctgpr/ctgptables.cpp \
-             src/fs/fat32.cpp src/fs/fragments.cpp src/disc/fst.cpp src/data/sha1.cpp
+             src/fs/fat32.cpp src/fs/fragments.cpp src/disc/fst.cpp src/disc/wiicrypt.cpp src/data/sha1.cpp
 ctgpr_CXX := yes
 ctgpr_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 # std::unordered_map's out-of-line parts (the package lists' record table and

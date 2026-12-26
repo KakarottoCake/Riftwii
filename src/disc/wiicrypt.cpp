@@ -69,18 +69,14 @@ void add_key(std::uint8_t st[16], const std::uint8_t k[16]) {
 }
 
 // The state is column-major: byte 4 * c + r is row r of column c.
-void shift_rows(std::uint8_t st[16], bool inverse) {
+void shift_rows(std::uint8_t st[16]) {
     std::uint8_t t[16];
     for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r) {
-            const int from = inverse ? (c - r + 4) % 4 : (c + r) % 4;
-            t[4 * c + r] = st[4 * from + r];
-        }
+        for (int r = 0; r < 4; ++r) t[4 * c + r] = st[4 * ((c + r) & 3) + r];
     std::memcpy(st, t, 16);
 }
 
-void mix_columns(std::uint8_t st[16], bool inverse) {
-    const Boxes& b = boxes();
+void mix_columns(const Boxes& b, std::uint8_t st[16], bool inverse) {
     for (int c = 0; c < 4; ++c) {
         std::uint8_t* col = st + 4 * c;
         const std::uint8_t a0 = col[0], a1 = col[1], a2 = col[2], a3 = col[3];
@@ -129,8 +125,8 @@ void Aes128::encrypt_block(const std::uint8_t in[16], std::uint8_t out[16]) cons
     add_key(st, round_keys_[0]);
     for (int r = 1; r <= 10; ++r) {
         for (std::uint8_t& v : st) v = b.s[v];
-        shift_rows(st, false);
-        if (r != 10) mix_columns(st, false);
+        shift_rows(st);
+        if (r != 10) mix_columns(b, st, false);
         add_key(st, round_keys_[r]);
     }
     std::memcpy(out, st, 16);
@@ -141,11 +137,15 @@ void Aes128::decrypt_block(const std::uint8_t in[16], std::uint8_t out[16]) cons
     std::uint8_t st[16];
     std::memcpy(st, in, 16);
     add_key(st, round_keys_[10]);
-    for (int r = 9; r >= 0; --r) {
-        shift_rows(st, true);
-        for (std::uint8_t& v : st) v = b.inv[v];
-        add_key(st, round_keys_[r]);
-        if (r != 0) mix_columns(st, true);
+    for (int round = 9; round >= 0; --round) {
+        // The rows shifted back and the inverse S-box in one pass: CTGP-R's
+        // package disk is decrypted 32 KiB at a time while it starts.
+        std::uint8_t next[16];
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r) next[4 * ((c + r) & 3) + r] = b.inv[st[4 * c + r]];
+        add_key(next, round_keys_[round]);
+        if (round != 0) mix_columns(b, next, true);
+        std::memcpy(st, next, 16);
     }
     std::memcpy(out, st, 16);
 }

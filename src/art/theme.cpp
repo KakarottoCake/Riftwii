@@ -38,75 +38,14 @@ bool parse_boolean(const std::string& key, const std::string& value, bool fallba
     return fallback;
 }
 
-bool parse_decimal(const std::string& s, float& out) {
-    if (s.empty()) return false;
-    std::size_t i = 0;
-    bool neg = false;
-    if (s[i] == '-') {
-        neg = true;
-        ++i;
-    } else if (s[i] == '+') {
-        ++i;
-    }
-    if (i >= s.size()) return false;
-
-    const std::size_t start_digits = i;
-    double integer_part = 0.0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-        integer_part = integer_part * 10.0 + (s[i] - '0');
-        ++i;
-    }
-    const bool has_int_digits = (i > start_digits);
-
-    double frac_num = 0.0;
-    double divisor = 1.0;
-    bool has_frac_digits = false;
-    bool has_dot = false;
-
-    if (i < s.size() && s[i] == '.') {
-        has_dot = true;
-        ++i;
-        const std::size_t start_frac = i;
-        while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-            frac_num = frac_num * 10.0 + (s[i] - '0');
-            divisor *= 10.0;
-            ++i;
-        }
-        has_frac_digits = (i > start_frac);
-    }
-
-    if (i != s.size()) return false;
-    if (!has_int_digits && !has_frac_digits) return false;
-    if (has_dot && !has_frac_digits) return false;
-
-    double result = integer_part + (frac_num / divisor);
-    if (neg) result = -result;
-    out = static_cast<float>(result);
-    return true;
-}
-
-// A whole number, for the keys that count frames or steps a second.
-bool parse_int(const std::string& s, int& out) {
-    if (s.empty()) return false;
-    std::size_t i = 0;
-    bool neg = false;
-    if (s[i] == '-') {
-        neg = true;
-        ++i;
-    } else if (s[i] == '+') {
-        ++i;
-    }
-    if (i >= s.size()) return false;
-
-    const std::size_t start = i;
-    int value = 0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-        // Far past every range a key has: stopping here still clamps right.
-        if (value < 1000000) value = value * 10 + (s[i] - '0');
-        ++i;
-    }
-    if (i == start || i != s.size()) return false;
-    out = neg ? -value : value;
+// The whole of `text` as one number, with nothing after it.
+template <typename Number>
+bool parse_number(const std::string& text, Number& out) {
+    WordReader reader(text);
+    Number value;
+    std::string after;
+    if (!reader.next(value) || reader.next(after)) return false;
+    out = value;
     return true;
 }
 
@@ -285,7 +224,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
         } else if (section == Section::Shape) {
             if (key == "corners") {
                 float corners_val = 0.0f;
-                if (!parse_decimal(val, corners_val)) {
+                if (!parse_number(val, corners_val)) {
                     theme.corners = 1.0f;
                     add_note(notes, line_num, "corners: \"" + val + "\" is not a number; the default 1.0 stays");
                 } else if (corners_val < 0.0f) {
@@ -320,7 +259,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                 theme.stripes = parse_boolean(key, val, true, notes, line_num);
             } else if (key == "frames") {
                 int value = 0;
-                if (!parse_int(val, value)) {
+                if (!parse_number(val, value)) {
                     theme.loop_frames = 0;
                     add_note(notes, line_num, "frames: \"" + val + "\" is not a number; the default 0 stays");
                 } else if (value < 0) {
@@ -337,7 +276,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                 }
             } else if (key == "fps") {
                 int value = 0;
-                if (!parse_int(val, value)) {
+                if (!parse_number(val, value)) {
                     theme.loop_fps = 12;
                     add_note(notes, line_num, "fps: \"" + val + "\" is not a number; the default 12 stays");
                 } else if (value < 1) {
