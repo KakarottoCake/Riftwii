@@ -284,6 +284,29 @@ int main() {
         put32(log.bytes, 4, 4);
         EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
     }
+    // Answers and events about an address keep its last byte only: the
+    // Wii's own (Read BD_ADDR) and a controller's.
+    {
+        LogFile log;
+        log.pro(1, 1);
+        log.pro(9, 4);
+        for (const unsigned command : {0x1009u, 0x0408u, 0x040Bu, 0x040Cu, 0x040Du, 0x040Eu, 0x041Au}) {
+            log.packet(0.5, RTWLOG_BT_EVENT, 0, 0, 0,
+                       {0x0E, 0x0A, 0x01, static_cast<std::uint8_t>(command), static_cast<std::uint8_t>(command >> 8), 0x00, 0x93,
+                        0x11, 0x22, 0x33, 0x44, 0x55});
+        }
+        log.packet(0.6, RTWLOG_BT_EVENT, 0, 0, 0, {0x20, 0x07, 0x94, 0x11, 0x22, 0x33, 0x44, 0x55, 0x01});
+        // No address in these: left as they are, also one cut short.
+        log.packet(0.7, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00});
+        log.packet(0.8, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x01});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_FALSE(has(text, "11 22"));
+        EXPECT_TRUE(has(text, "0e 0a 01 09 10 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "0e 0a 01 0b 04 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "20 07 94 xx xx xx xx xx 01"));
+        EXPECT_TRUE(has(text, "0e 04 01 03 0c 00"));
+    }
     // A Pro Controller recognised late: what the translator did around the
     // game's reporting mode requests, and the extension's data format.
     {

@@ -510,6 +510,10 @@ void MenuMusicForgetPick() {
     // The block's bytes may be from a card that is gone, at the same path as
     // a file on this one: read again. The callers stop the music first.
     g_loaded.clear();
+    // RiftWii's own music is looked for again too: the theme and the card it
+    // was found on may be others now.
+    g_tried = false;
+    g_default_path.clear();
 }
 
 bool MenuMusicRetryFailedPick() {

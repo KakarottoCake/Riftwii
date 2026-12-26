@@ -1070,6 +1070,50 @@ void TestFileDeviceLongListing(Low& low) {
     EXPECT_EQ(dirs, 1);
 }
 
+#ifndef RTFAT_REFERENCE
+// Folders and files with spaces in their names, as packs have them. The
+// reference engine refuses them, so this runs with the transcript paused.
+void TestFileDeviceSpaces(Low& low) {
+    std::FILE* const transcript = fs_trace::output;
+    const std::uint64_t transfers = fs_trace::transfers;
+    fs_trace::output = nullptr;
+    RiivoFixture fx;
+    RiivoBufs b(low);
+    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/My Pack")), RTFAT_OK);
+    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/my pack")), RTFAT_OK);
+    EXPECT_EQ(Be32(b.stats + 20), RTFS_RIIVO_MODE_DIR);
+    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/My Pack/Save File 1.bin")), RTFAT_OK);
+    // Written, closed, opened again and read back.
+    int fd = OpenR(fx, low, b, "file/pulsar/My Pack/Save File 1.bin", 2);
+    EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
+    for (int i = 0; i < 40; ++i) b.bytes[i] = static_cast<std::uint8_t>(i * 3);
+    rtfs_ipc write{};
+    write.command = RTFS_CMD_WRITE;
+    write.fd = fd;
+    write.args.readwrite.data = Addr(b.bytes);
+    write.args.readwrite.length = 40;
+    EXPECT_EQ(RunR(fx, low, write), 40);
+    EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
+    std::memset(b.bytes, 0, 40);
+    fd = OpenR(fx, low, b, "file/pulsar/My Pack/Save File 1.bin", 0);
+    EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
+    rtfs_ipc read = write;
+    read.command = RTFS_CMD_READ;
+    read.fd = fd;
+    EXPECT_EQ(RunR(fx, low, read), 40);
+    EXPECT_EQ(b.bytes[39], 117);
+    EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
+    // The listing gives the name back as it was written.
+    *b.handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/My Pack"));
+    EXPECT_EQ(NextDir(fx, low, b), RTFAT_OK);
+    EXPECT_EQ(std::string(reinterpret_cast<char*>(b.name)), std::string("Save File 1.bin"));
+    // A name that ends in a space is one a PC could not keep.
+    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/ends ")), RTFS_RIIVO_ERROR);
+    fs_trace::output = transcript;
+    fs_trace::transfers = transfers;
+}
+#endif
+
 // Off unless the loader turns it on: "file" is then someone else's.
 void TestFileDeviceOff(Low& low) {
     RiivoFixture fx(false);
@@ -1194,6 +1238,9 @@ int main(int argc, char** argv) {
     TestFileDeviceRead(low);
     TestFileDeviceWrite(low);
     TestFileDeviceLongListing(low);
+#ifndef RTFAT_REFERENCE
+    TestFileDeviceSpaces(low);
+#endif
     TestFileDeviceOff(low);
     if (g_failures == 0) std::cout << "rtfs tests passed" << std::endl;
     fs_trace::Close();

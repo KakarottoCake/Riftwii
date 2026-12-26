@@ -4264,19 +4264,44 @@ static int ShowPopupSafeFirst(const std::string& title, const std::string& body,
 	return box.Wait();
 }
 
+// One turn of a loop that waits for the player with the GUI running, 20 ms.
+// The tick says the menu still answers: without it MenuWatchdog takes a wait
+// of over 4 seconds for a frozen menu, and RESET or HOME for the way out of
+// it, to the Wii Menu. Only a new frame counts: with the GUI thread stuck, no
+// button reaches what is waited for, and the watchdog is the only way out.
+static void WaitForPlayer()
+{
+	static u32 frameSeen = 0;
+	usleep(20000);
+	if (FrameTimer != frameSeen) {
+		frameSeen = FrameTimer;
+		g_menuTick = gettime();
+	}
+	RestartIfOutOfMemory();
+}
+
+// Shows an on-screen keyboard until it is closed: more than 0 when the
+// player finished with its OK key, less for Cancel. Called and returns with
+// the GUI halted.
+static int AskKeys(GuiSearchKeys& keys)
+{
+	mainWindow->SetState(STATE::DISABLED);
+	mainWindow->Append(&keys);
+	keys.SetState(STATE::DEFAULT);
+	ResumeGui();
+	while (keys.Result() == 0) WaitForPlayer();
+	HaltGui();
+	mainWindow->Remove(&keys);
+	mainWindow->SetState(STATE::DEFAULT);
+	return keys.Result();
+}
+
 // The PIN pad (GuiSearchKeys' PIN mode) until it is closed: the four
 // digits typed, or "" for Cancel or B. Called and returns with the GUI halted.
 static std::string TypePin(const std::string& title, const std::string& note)
 {
 	GuiSearchKeys keys(GuiSearchKeys::Pin{}, title, note);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	return keys.Result() > 0 ? keys.Text() : std::string();
 }
 
@@ -7194,8 +7219,7 @@ static bool AskSearch(std::string& text,
 	ResumeGui();
 	std::string last = text;
 	while (keys.Result() == 0) {
-		usleep(20000);
-		RestartIfOutOfMemory();
+		WaitForPlayer();
 		if (keys.Text() == last) continue;
 		HaltGui();
 		last = keys.Text();
@@ -7364,16 +7388,7 @@ static void ShareSettingsError(const std::string& error)
 static bool AskShareField(std::string& text, const std::string& title, std::size_t limit, bool masked = false)
 {
 	GuiSearchKeys keys(GuiSearchKeys::Network{masked}, text, title, limit);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	ResumeGui();
-	while (keys.Result() == 0) {
-		usleep(20000);
-		RestartIfOutOfMemory();
-	}
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	text = keys.Text();
 	return true;
@@ -13708,14 +13723,7 @@ static std::vector<std::string> ListNamedGcCards(bool shiftJis)
 static bool AskGcCardName(std::string& name)
 {
 	GuiSearchKeys keys(std::string(), tr("Name the new card"), riftwii::kGcCardNameMax);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	name = keys.Text();
 	return true;
@@ -15537,14 +15545,7 @@ static std::string GameTitle(const FrontendState& state);
 static bool AskTileName(const std::string& title, std::string& name, std::size_t limit = riftwii::kMaxProfileName)
 {
 	GuiSearchKeys keys(riftwii::clean_profile_name(name), title, limit);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	name = keys.Text();
 	return true;
@@ -15554,14 +15555,7 @@ static bool AskSteamGridKey(std::string& key)
 {
 	// Start empty: replacing a saved key never reveals it on the keyboard.
 	GuiSearchKeys keys(GuiSearchKeys::Secret{}, tr("SteamGridDB key"));
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	key = keys.Text();
 	return true;
@@ -17094,14 +17088,7 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 		const std::string title = tr("{1}: {2} ({3} digits)",
 			{FlatCapped(c.name, 22), std::string(1, f.letter), std::to_string(f.digits)});
 		GuiSearchKeys keys(f.value, title, FlatCappedChars(notes, kCheatNoteChars), f.digits);
-		mainWindow->SetState(STATE::DISABLED);
-		mainWindow->Append(&keys);
-		keys.SetState(STATE::DEFAULT);
-		ResumeGui();
-		while (keys.Result() == 0) usleep(20000);
-		HaltGui();
-		mainWindow->Remove(&keys);
-		mainWindow->SetState(STATE::DEFAULT);
+		AskKeys(keys);
 		if (keys.Result() < 0) return false;
 		f.value = keys.Text();
 	}
@@ -17210,13 +17197,7 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 			}
 			GuiSearchKeys keys(digits, rows[static_cast<std::size_t>(row)].label,
 				FlatCappedChars(notes, kCheatNoteChars), 16);
-			mainWindow->SetState(STATE::DISABLED);
-			mainWindow->Append(&keys);
-			ResumeGui();
-			while (keys.Result() == 0) usleep(20000);
-			HaltGui();
-			mainWindow->Remove(&keys);
-			mainWindow->SetState(STATE::DEFAULT);
+			AskKeys(keys);
 			if (keys.Result() > 0) {
 				digits = keys.Text();
 				digits.insert(0, 16 - digits.size(), '0');
@@ -17620,11 +17601,12 @@ static void MenuCheats(FrontendState& state)
 			}
 			if (changed) {
 				std::string error;
-				if (!saveChoices(error)) say(error);
+				const bool saved = saveChoices(error);
+				if (!saved) say(error);
 				build();
 				list.Refresh();
 				list.Select(acted);
-				shownRow = -1;
+				shownRow = saved ? -1 : acted;  // why it was not saved stays up
 			}
 		}
 		if (backBtn.Clicked()) done = true;
@@ -18607,7 +18589,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 		}
 		if (acted >= 0 && static_cast<std::size_t>(acted) < refs.size()) {
 			const RowRef ref = refs[static_cast<std::size_t>(acted)];
-			bool changed = false, ctgprSaid = false;
+			bool changed = false, said = false;
 			if (ref.what == RowRef::What::Pack) {
 				riftwii::LaunchPackage& p = state.model.packages[ref.pkg];
 				const std::size_t ctgprPack = riftwii::wii::CtgprPackOn(state);
@@ -18630,8 +18612,11 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 						state.model.set_enabled(i, false);
 						others = true;
 					}
-					if (others) say(mine.empty() ? "Turned off the code builds in .raw images: the game gets the SD card."
-								      : "Turned off the other code builds: the game gets " + mine + " as its SD card.");
+					if (others) {
+						said = true;
+						say(mine.empty() ? "Turned off the code builds in .raw images: the game gets the SD card."
+								 : "Turned off the other code builds: the game gets " + mine + " as its SD card.");
+					}
 				}
 			} else if (ref.what == RowRef::What::Option) {
 				changed = state.model.cycle(ref.pkg, ref.opt, direction);
@@ -18801,15 +18786,18 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				// Options can turn CTGP-R back on too, not just the pack switch.
 				state.ctgpr_cache.valid = false;
 				if (riftwii::wii::ApplyCtgprPrecedence(state)) {
-					ctgprSaid = true;
+					said = true;
 					say(tr("CTGP-R is on, so cheats and other mods were turned off. They can't be enabled while it is on."));
 				}
 				std::string error;
-				if (!SaveChoices(state, error)) say(error);
+				if (!SaveChoices(state, error)) {
+					said = true;
+					say(error);
+				}
 				BuildModRows(state, scanStatus, rows, refs);
 				list.Refresh();
 				list.Select(acted);
-				shownRow = ctgprSaid ? acted : -1;  // the answer stays up
+				shownRow = said ? acted : -1;  // the answer stays up
 			}
 		}
 		if (backBtn.Clicked()) done = true;
@@ -19988,6 +19976,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			if (changed) {
 				std::string error;
+				bool notSaved = false;
 				if (!SaveChoices(state, error)) {
 					if (ref.what == RowRef::What::ResetOptions) {
 						// A reset the card does not keep would still be used by the
@@ -20007,11 +19996,14 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
 					} else {
 						say(error);
+						notSaved = true;
 					}
 				}
 				refreshRows();
 				list.Select(acted);
-				shownRow = ref.what == RowRef::What::GcCard && riftwii::wii::is_wii_u() ? acted : -1;
+				// What was just said stays up until the focus moves on.
+				const bool said = notSaved || (ref.what == RowRef::What::GcCard && riftwii::wii::is_wii_u());
+				shownRow = said ? acted : -1;
 			}
 		}
 		if (backBtn.Clicked()) done = true;
@@ -20569,12 +20561,14 @@ static int MenuHome(FrontendState& state)
 	Place(statusTxt, page.left, 366);
 	statusTxt.SetWrap(true, page.Width(), 2);
 	statusTxt.SetScroll(SCROLL::VERTICAL);
+#ifdef RIFTWII_TEST_BUILD
 	// Dump (a development aid) has no button: the Wii Remote's 2 or a
-	// GameCube pad's Z.
+	// GameCube pad's Z. Test build only: it leaves the menu for good.
 	GuiTrigger trigDump;
 	trigDump.SetButtonOnlyTrigger(-1, WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z);
 	GuiButton dumpBtn(0, 0);
 	dumpBtn.SetTrigger(&trigDump);
+#endif
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -20588,7 +20582,9 @@ static int MenuHome(FrontendState& state)
 	w.Append(&backBtn.button);
 	w.Append(&startBtn.button);
 	w.Append(&prompts);
+#ifdef RIFTWII_TEST_BUILD
 	w.Append(&dumpBtn);
+#endif
 	w.Append(&reportBtn.button);
 	// Start on the banner screen: this page's Start, pressed for the player,
 	// so its checks and warnings still stand (the page stays when one does).
@@ -21025,9 +21021,9 @@ static int MenuHome(FrontendState& state)
 				shownTile = -1;
 			} else if (tile == GameTile::Saves && state.use_channel) {
 				CycleChannelNand(state);
-				saveOrSay();
+				const bool saved = saveOrSay();
 				rebuildTiles();
-				say(ChannelBootNote(state));
+				if (saved) say(ChannelBootNote(state));  // else why not stays up
 			} else if (tile == GameTile::Saves) {
 				transition::Hold(transition::Kind::SlideForward);
 				mainWindow->Remove(&w);
@@ -21308,9 +21304,12 @@ static int MenuHome(FrontendState& state)
 		} else if (reportBtn.Clicked()) {
 			reportBtn.button.ResetState();
 			ShowCompatReport(state);
-		} else if (dumpBtn.GetState() == STATE::CLICKED) {
+		}
+#ifdef RIFTWII_TEST_BUILD
+		else if (dumpBtn.GetState() == STATE::CLICKED) {
 			menu = MENU_DUMP;
 		}
+#endif
 		// A room that started a launch which was then called off (the mods
 		// could not be prepared, the player went back) leaves nothing armed
 		// for a later launch.
@@ -21584,6 +21583,7 @@ static void GcAdapterTestPage()
 	ResumeGui();
 
 	bool done = false;
+	bool reading = started;  // the lines below follow the adapter
 	while (!done)
 	{
 		usleep(20000);
@@ -21608,9 +21608,10 @@ static void GcAdapterTestPage()
 				logf("Settings: USB check for the adapter (%s port); restarting\n", front ? "front" : "back");
 				riftwii::wii::WarmRestart(riftwii::wii::RestartKind::UsbCheck, tr("Checking the USB ports"));
 				statusTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
+				reading = false;  // the adapter may be stopped, and this stays up
 			}
 		}
-		if (started) {
+		if (reading) {
 			riftwii::wii::GcAdapterView v;
 			riftwii::wii::GcAdapterPoll(v);
 			statusTxt.SetText(AdapterStatus(v).c_str());

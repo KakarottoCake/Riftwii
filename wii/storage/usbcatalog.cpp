@@ -428,8 +428,9 @@ bool reopen_picked() {
 // one used to win, and d2x could then read the other at launch.
 enum class PickDriveResult { Ready, NotReady, Unsuitable, SetupFailed };
 
+// `wiiu_drive_seen` is set when one of the drives is a Wii U's own.
 PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDiagnosis& diagnosis,
-                           std::string& error) {
+                           bool& wiiu_drive_seen, std::string& error) {
     if (!g_picked.bounce) g_picked.bounce = skin::Mem2Alloc(kPickedBounce, skin::Mem2Part::UsbDrives);
     if (!g_picked.bounce) {
         error = "no MEM2 left for the USB buffer";
@@ -566,11 +567,7 @@ PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDi
         if (!kept) USBStorage_Close(&h);
     }
     if (readable.empty()) {
-        if (saw_wiiu) {
-            g_usb_wiiu_drive = true;
-            error = kWiiUDriveError;
-            return PickDriveResult::Unsuitable;
-        }
+        if (saw_wiiu) wiiu_drive_seen = true;
         error = "none of the USB drives plugged in has a FAT32 or NTFS volume RiftWii can read (a Wii U-formatted "
                 "drive cannot be read: the games need a drive formatted FAT32 or NTFS on a computer)";
         // A readable but unformatted disk must not stop a second disk from
@@ -747,13 +744,20 @@ bool ensure_usb(std::string& error) {
     bool ready = g_picked.open;
     if (drives > 1) {
         logf("USB: %u drives plugged in; looking for the one with the games\n", static_cast<unsigned>(drives));
+        bool wiiu_drive_seen = false;
         while (!ready && !ready_limit->expired()) {
-            const PickDriveResult result = pick_drive(devices, drives, diagnosis, error);
+            const PickDriveResult result = pick_drive(devices, drives, diagnosis, wiiu_drive_seen, error);
             if (result == PickDriveResult::SetupFailed) return false;
             ready = result == PickDriveResult::Ready;
-            if (g_usb_wiiu_drive) return false;
             if (UsbScanExhausted() || result == PickDriveResult::Unsuitable) break;
             if (!ready) usleep(250000);
+        }
+        // Said only once no other drive can still become ready: a games
+        // drive beside the Wii U's own may need a few seconds to start up.
+        if (!ready && wiiu_drive_seen) {
+            g_usb_wiiu_drive = true;
+            error = kWiiUDriveError;
+            return false;
         }
     } else {
         logf("USB: starting storage\n");

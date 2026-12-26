@@ -808,8 +808,10 @@ private:
             return tr("{1} of {2} files", std::to_string(p.done), std::to_string(p.total));
         return "";
     }
-    // Whether Stop is still taken: until the files start moving in.
+    // Whether Stop is still taken: while it waits for another download to
+    // end, and until the files start moving in.
     bool CanStop() const {
+        if (store_.Waiting()) return true;
         const InstallStage stage = store_.progress.Read().stage;
         return stage == InstallStage::Download || stage == InstallStage::Check || stage == InstallStage::Unpack;
     }
@@ -1023,8 +1025,9 @@ private:
             case AppState::Installed:
                 if (Host().ask_choice(tr("Remove {1}?", name).c_str(),
                                       tr("Its program goes. Its saves and settings stay until you say otherwise.").c_str(),
-                                      tr("Remove").c_str(), tr("Keep it").c_str()) == 1)
-                    store_.StartRemove(app_index_);
+                                      tr("Remove").c_str(), tr("Keep it").c_str()) == 1 &&
+                    !store_.StartRemove(app_index_))
+                    status_ = tr("Another app is being installed. Try again when it is done.");
                 return;
             case AppState::OnCard: {
                 // A mod's files (its XML and its folders, settings included)

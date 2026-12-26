@@ -341,6 +341,10 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
                 }
             }
         }
+        // The menu hands these over before every launch. Here nothing did,
+        // so a game that switches to another program on its disc, or one
+        // another loader starts, lost the controllers on the adapter.
+        PrepareGcPadSettings();
         return LaunchGcGame(gc, packs, error);
     }
     if (h.gc_exec || h.gc_tgc != 0) {

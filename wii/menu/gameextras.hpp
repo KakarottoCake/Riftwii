@@ -37,6 +37,10 @@ std::string BorderNote(const std::string& game_id);
 // A headless launch (wii/launch/headless.hpp) passes what the other loader
 // chose: its cheat file, custom server domain and return-to title.
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless = nullptr);
+// Only Settings > Controllers of the above (the GameCube adapter, rumble and
+// calibrated sticks), for a GameCube game started without the menu, which
+// has no game page to take the rest from.
+void PrepareGcPadSettings();
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error);

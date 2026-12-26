@@ -221,9 +221,10 @@ bool parse_theme_list(const char* text, std::size_t text_size, ThemeListing* out
 
 namespace {
 
-// One line of the records: "<folder> <sha256>".
+// One line of the records: "<folder> <sha256>". The folder's name may hold
+// spaces itself, the checksum never does: the last space parts them.
 bool record_line(const std::string& line, std::string& folder, std::string& sha256) {
-    const std::size_t space = line.find(' ');
+    const std::size_t space = line.rfind(' ');
     if (space == std::string::npos) return false;
     folder = line.substr(0, space);
     sha256 = line.substr(space + 1);

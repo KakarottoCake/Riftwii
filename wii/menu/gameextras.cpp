@@ -599,6 +599,24 @@ bool UsbClassicOnDefault(const FrontendState& state) {
            !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
 }
 
+// Settings > Controllers, the same for every game: the GameCube adapter,
+// GameCube controllers' rumble and their calibrated sticks.
+static void AddGcPadSettings(LaunchExtras& extras) {
+    const std::string& adapter = Settings().gc_adapter;
+    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
+                        : adapter == "demo" ? GcAdapterMode::Demo
+                        : adapter == "off"  ? GcAdapterMode::Off
+                                            : GcAdapterMode::Auto;
+    extras.gc_rumble_off = Settings().gc_rumble == "off";
+    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
+}
+
+void PrepareGcPadSettings() {
+    LaunchExtras extras = CurrentLaunchExtras();
+    AddGcPadSettings(extras);
+    SetLaunchExtras(std::move(extras));
+}
+
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless) {
     LaunchExtras extras;
     extras.game_id = state.game_id;
@@ -658,13 +676,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
-    const std::string& adapter = Settings().gc_adapter;
-    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
-                        : adapter == "demo" ? GcAdapterMode::Demo
-                        : adapter == "off"  ? GcAdapterMode::Off
-                                            : GcAdapterMode::Auto;
-    extras.gc_rumble_off = Settings().gc_rumble == "off";
-    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
+    AddGcPadSettings(extras);
     extras.screenshots = Settings().screenshots == "on" || Settings().screenshots == "demo";
     extras.screenshots_demo = Settings().screenshots == "demo";
     extras.cheat_gct = CheatGct(state, extras.cheat_count, true);

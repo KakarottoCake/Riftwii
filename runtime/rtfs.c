@@ -58,7 +58,7 @@ static int path_type(const struct rtfs_context* ctx, const char* path, char* nam
     if (n - ctx->prefix_len - 1u > RTFAT_NAME_MAX) return PATH_BAD;
     for (i = 0; i < n - ctx->prefix_len - 1u; ++i) {
         const char c = path[ctx->prefix_len + 1u + i];
-        if (c == '/' || c == '\\') return PATH_BAD;
+        if (c == '/' || c == '\\' || c == ' ') return PATH_BAD; /* ISFS has no names with spaces */
         name[i] = c;
     }
     name[i] = 0;
@@ -234,7 +234,7 @@ static int next_component(struct rtfs_request* r, int* last) {
     }
     for (k = r->path_at; r->path[k] == '/'; ++k) {}
     *last = r->path[k] == 0;
-    return rtfat_valid_name(r->fat.name) ? 1 : -1;
+    return rtfat_valid_name(r->fat.name) ? 1 : -1; /* spaces too: a pack's folder may be "My Pack" */
 }
 
 static struct rtfs_dir* dir_of(struct rtfs_context* ctx, int32_t handle, uint32_t* slot) {

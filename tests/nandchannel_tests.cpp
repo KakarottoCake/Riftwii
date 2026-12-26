@@ -241,6 +241,13 @@ void test_program_compression() {
     }
     EXPECT_TRUE(!channel_program_compressed(nullptr, 0));
 
+    // A size there is no memory for is an error, not the end of RiftWii:
+    // 1 GiB, past what checkedalloc.hpp lets one request ask for.
+    std::vector<std::uint8_t> huge = {0x10, 0, 0, 0, 0, 0, 0, 0x40, 0, 'D', 'O', 'L'};
+    error.clear();
+    EXPECT_TRUE(!unpack_channel_program(huge, error, static_cast<std::size_t>(-1)));
+    EXPECT_TRUE(error.find("not enough memory") != std::string::npos);
+
     TmdContents tmd;
     tmd.boot_index = 1;
     tmd.contents = {{1, 1, 1, 0x1000}, {2, 2, 1, 0x3000}};

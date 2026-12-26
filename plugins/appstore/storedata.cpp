@@ -388,10 +388,9 @@ void Store::Start(Job job, std::size_t index) {
 void Store::Pump(std::uint32_t frame) {
     if (job_ != Job::None && !Host().background_running()) Finish();
     if (job_ != Job::None || shutting_down_) return;
-    if (queued_install_ != kNone) {
-        const std::size_t index = queued_install_;
-        Start(Job::Install, index);
-        if (job_ == Job::Install) queued_install_ = kNone;  // else the network thread is busy: next frame
+    if (queued_job_ != Job::None) {
+        Start(queued_job_, queued_index_);
+        if (job_ != Job::None) queued_job_ = Job::None;  // else the network thread is busy: next frame
         return;
     }
     if (want_list_) {
@@ -532,41 +531,47 @@ std::size_t Store::UpdateCount() const {
     return count;
 }
 
-bool Store::StartInstall(std::size_t index) {
-    if (index >= apps.size() || !app_installable(*apps[index].listing)) return false;
+bool Store::StartOrQueue(Job job, std::size_t index) {
     // Another install or a removal runs: one at a time, the player waits.
-    if (job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData || queued_install_ != kNone) return false;
-    progress.Set(InstallStage::Download, 0, apps[index].listing->size);
+    if (job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData || queued_job_ != Job::None) return false;
+    // A removal has no steps to count, and an earlier install's last one
+    // must not be taken for how this went.
+    if (job == Job::Install) progress.Set(InstallStage::Download, 0, apps[index].listing->size);
+    else progress.SetStage(InstallStage::Finish);
     // An icon or the list may still be downloading (or RiftWii's own
-    // network work): the install waits for it and starts next (Pump).
-    queued_install_ = index;
+    // network work): this waits for it and starts next (Pump).
+    queued_job_ = job;
+    queued_index_ = index;
     Pump(0);
     return true;
 }
 
+bool Store::StartInstall(std::size_t index) {
+    if (index >= apps.size() || !app_installable(*apps[index].listing)) return false;
+    return StartOrQueue(Job::Install, index);
+}
+
 bool Store::StartRemove(std::size_t index) {
     // RiftWii's own entry: removing it would delete the running RiftWii.
-    if (job_ != Job::None || index >= apps.size() || apps[index].listing->riftwii) return false;
-    Start(Job::Remove, index);
-    return job_ == Job::Remove;
+    if (index >= apps.size() || apps[index].listing->riftwii) return false;
+    return StartOrQueue(Job::Remove, index);
 }
 
 bool Store::StartRemoveData(std::size_t index) {
-    if (job_ != Job::None || index >= apps.size() || apps[index].listing->riftwii) return false;
-    Start(Job::RemoveData, index);
-    return job_ == Job::RemoveData;
+    if (index >= apps.size() || apps[index].listing->riftwii) return false;
+    return StartOrQueue(Job::RemoveData, index);
 }
 
 void Store::CancelInstall() {
-    if (queued_install_ != kNone) {
+    if (queued_job_ != Job::None) {
         // Not begun: nothing to stop but the wait.
-        finished_index = queued_install_;
+        finished_index = queued_index_;
         finished_ok = false;
         finished_remove = false;
         finished_error = "stopped";
         finished_pending_ = true;
         progress.SetStage(InstallStage::Cancelled);
-        queued_install_ = kNone;
+        queued_job_ = Job::None;
         return;
     }
     if (job_ != Job::Install) return;

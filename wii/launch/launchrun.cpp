@@ -936,17 +936,17 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     // the runtime would read the card that d2x's emulation holds, and the
     // emulation cannot be turned off once the game's partition is open.
     // The launch stops (the session gives d2x's card back) rather than put
-    // two drivers on the card.
-    if (s.d2x_saves && entries_need_sd(mod.entries)) {
+    // two drivers on the card. Saves d2x keeps on the USB drive leave the
+    // card to RiftWii (#487), so only saves on the card stop the launch.
+    const bool d2x_has_the_card = s.d2x_saves && !s.own_saves_on_usb;
+    if (d2x_has_the_card && entries_need_sd(mod.entries)) {
         error = "a pack on the USB drive has files on the SD card, which d2x's NAND emulation keeps to itself while "
                 "the game runs: move the pack's files to the USB drive, or pick another Saves choice for the game";
         return false;
     }
     // The same for a pack's <dlc>: its folder is read from the SD card only,
-    // which is only known once the packs are compiled. Saves d2x keeps on
-    // the USB drive leave the card to RiftWii, so only saves on the card
-    // stop the launch.
-    if (s.d2x_saves && !s.own_saves_on_usb && !mod.dlc_dir.empty()) {
+    // which is only known once the packs are compiled.
+    if (d2x_has_the_card && !mod.dlc_dir.empty()) {
         error = "a pack on the USB drive has downloadable content, which RiftWii reads from the SD card while the "
                 "game runs, and d2x's NAND emulation keeps the card to itself: pick another Saves choice for the game";
         return false;
