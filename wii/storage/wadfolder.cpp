@@ -21,6 +21,7 @@
 #include "riftwii/netsavekeep.hpp"
 #include "riftwii/settingsfile.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wadfile.hpp"
 
@@ -237,7 +238,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         if (kind.kind == ChannelKind::None) continue;
         const std::uint64_t modified = modified_time(path);
         const auto digest = sha1(reinterpret_cast<const std::uint8_t*>(path.data()), path.size());
-        const std::string cache = std::string(kCache) + "/" + digest_hex(digest.data(), digest.size());
+        const std::string cache = std::string(kCache) + "/" + hex_bytes(digest.data(), digest.size());
         std::vector<std::uint8_t> bytes;
         WadCacheRecord record;
         bool cached = read_file(cache + ".meta", 0x800, bytes) && decode_wad_cache(bytes.data(), bytes.size(), record) &&

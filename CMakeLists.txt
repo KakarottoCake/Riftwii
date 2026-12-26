@@ -189,7 +189,7 @@ if(BUILD_TESTING)
     target_include_directories(spinetext_tests PRIVATE wii/menu)
     target_compile_options(spinetext_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME spinetext COMMAND spinetext_tests)
-    add_executable(emunandio_tests tests/emunandio_tests.cpp wii/storage/emunandmanage.cpp)
+    add_executable(emunandio_tests tests/emunandio_tests.cpp wii/storage/emunandmanage.cpp wii/storage/sharednandfind.cpp)
     target_include_directories(emunandio_tests PRIVATE
         tests/emunand_mock tests/movedchannels_mock wii/storage wii/core wii/launch)
     target_link_libraries(emunandio_tests PRIVATE riftwii)

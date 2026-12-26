@@ -35,6 +35,7 @@
 #include "online.hpp"
 #include "plugins.hpp"
 #include "restart.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gamefault.hpp"
 #include "riftwii/gccrash.hpp"
@@ -42,6 +43,7 @@
 #include "riftwii/problemreport.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wpadlog.hpp"
 #include "riftwii/timetext.hpp"
 #include "rtwlog.h"
@@ -554,19 +556,12 @@ void CopyNewDiagnostic(const char* source, const std::string& folder, const char
     if (!read_text(source, contents) || contents.size() != static_cast<std::size_t>(info.st_size)) return;
     const Sha256Digest digest = sha256(reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size());
     std::string fingerprint = std::to_string(static_cast<long long>(info.st_mtime)) + " ";
-    fingerprint += digest_hex(digest.data(), digest.size());
+    fingerprint += hex_bytes(digest.data(), digest.size());
     const std::string marker = std::string(kLogDir) + "/" + name + ".last";
     std::string previous;
     if (read_text(marker, previous) && previous == fingerprint) return;
     if (!CopyFile(source, folder + "/" + name)) return;
-    const std::string temp = marker + ".part";
-    FILE* file = std::fopen(temp.c_str(), "wb");
-    if (!file) return;
-    bool ok = std::fwrite(fingerprint.data(), 1, fingerprint.size(), file) == fingerprint.size();
-    if (std::fflush(file) != 0 || fsync(fileno(file)) != 0) ok = false;
-    if (std::fclose(file) != 0) ok = false;
-    if (ok) PublishFile(temp, marker);
-    std::remove(temp.c_str());
+    ReplaceWholeFile(marker, fingerprint.data(), fingerprint.size());
 }
 
 }  // namespace

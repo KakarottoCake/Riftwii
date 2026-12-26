@@ -15,6 +15,7 @@
 #include "riftwii/usbgame.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wiiflowplugin.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "textfile.hpp"
@@ -32,7 +33,7 @@ constexpr unsigned kMaxDepth = 4;
 
 std::string digest_key(const std::string& text) {
     const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    return digest_hex(digest.data(), digest.size());
+    return hex_bytes(digest.data(), digest.size());
 }
 
 std::string values_path(const EmulatorAddon& addon, const std::string& game) {
@@ -41,15 +42,8 @@ std::string values_path(const EmulatorAddon& addon, const std::string& game) {
 }
 
 bool read_manifest(const std::string& path, std::string& text) {
-    if (!riftwii::is_usb_path(path)) return ReadTextFile(path, text, kEmulatorFileMax);
-    std::uint64_t bytes = 0;
-    if (!read_usb_range(path, 0, nullptr, 0, bytes)) return false;
-    if (bytes == 0 || bytes > kEmulatorFileMax) {
-        logf("Emulators: %s was refused because its size is outside 1 to 16384 bytes.\n", path.c_str());
-        return false;
-    }
-    if (!try_resize(text, static_cast<std::size_t>(bytes))) return false;
-    return read_usb_range(path, 0, reinterpret_cast<std::uint8_t*>(&text[0]), text.size(), bytes);
+    return riftwii::is_usb_path(path) ? read_usb_text(path, text, kEmulatorFileMax)
+                                      : ReadTextFile(path, text, kEmulatorFileMax);
 }
 
 // stdio on SD, RiftWii's FAT/NTFS reader on USB. Symlinks are never

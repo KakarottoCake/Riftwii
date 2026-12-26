@@ -26,14 +26,10 @@ constexpr std::size_t kLineBytes = 20 * 1024;
 // A settings file bigger than this is not read past it.
 constexpr long kMaxFileBytes = 4L * 1024 * 1024;
 
-// NoDrive: the path names a drive that isn't mounted (yet): no file to
-// read, like Missing, but one may be there once the drive is read.
-enum class SettingsRead { Missing, NoDrive, Read, Unreadable };
+}  // namespace
 
-// Only a missing file permits a fallback. An unreadable file may name a
-// different save folder, so continuing could put the player's saves elsewhere.
-template <typename Take>
-SettingsRead each_line(const std::string& path, Take take, std::string& error) {
+SettingsRead read_settings_lines(const std::string& path, const std::function<bool(const std::string&)>& take,
+                                 std::string& error) {
     errno = 0;
     FILE* file = std::fopen(path.c_str(), "rb");
     if (file == nullptr) {
@@ -66,7 +62,14 @@ SettingsRead each_line(const std::string& path, Take take, std::string& error) {
         read += static_cast<long>(length);
         const bool whole_line_start = at_line_start;
         at_line_start = length > 0 && line[length - 1] == '\n';
-        if (whole_line_start && take(std::string(line.get(), length))) {
+        // The file's last line may end without a newline.
+        bool whole_line_end = at_line_start || std::feof(file) != 0;
+        if (!whole_line_end) {
+            const int next = std::fgetc(file);
+            whole_line_end = next == EOF && std::ferror(file) == 0;
+            if (next != EOF) std::ungetc(next, file);
+        }
+        if (whole_line_start && whole_line_end && take(std::string(line.get(), length))) {
             matched = true;
             break;
         }
@@ -87,6 +90,8 @@ SettingsRead each_line(const std::string& path, Take take, std::string& error) {
     return SettingsRead::Read;
 }
 
+namespace {
+
 SharedNandLookup unreadable_settings(const std::string& path, const std::string& error) {
     SharedNandLookup found;
     found.from = path;
@@ -103,7 +108,7 @@ SharedNandLookup lookup_settings(const std::string* game_id) {
         const std::string global = std::string(settings) + "GXGlobal.cfg";
         std::string global_path;
         std::string error;
-        const SettingsRead result = each_line(global, [&](const std::string& line) {
+        const SettingsRead result = read_settings_lines(global, [&](const std::string& line) {
             if (!game_id) return shared_nand_channels_line(line, global_path);
             return shared_nand_global_line(line, global_path);
         }, error);
@@ -119,7 +124,7 @@ SharedNandLookup lookup_settings(const std::string* game_id) {
         // A game's own folder wins over the global one.
         const std::string games = std::string(settings) + "GXGameSettings.cfg";
         std::string game_path;
-        const SettingsRead game_result = each_line(games, [&](const std::string& line) {
+        const SettingsRead game_result = read_settings_lines(games, [&](const std::string& line) {
             return shared_nand_game_line(line, *game_id, game_path);
         }, error);
         if (game_result == SettingsRead::Unreadable) return unreadable_settings(games, error);

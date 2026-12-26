@@ -195,31 +195,16 @@ SlowNet& TestSlowNet() {
     read = true;
     FILE* f = std::fopen("sd:/riftwii/test_slow_net.txt", "r");
     if (!f) return slow;
-    // "name value" pairs, read a character at a time without fscanf: the
-    // scan engine and the locale tables it brings take about 25 KiB of
-    // MEM1, which the release build doesn't have either
-    // (wii/core/notimezone.c). No line buffer, so no line is too long.
-    const auto is_blank = [](int c) { return c == ' ' || c == '\t'; };
-    const auto is_line_end = [](int c) { return c == '\r' || c == '\n'; };
-    int c = std::fgetc(f);
-    for (;;) {
-        while (is_blank(c) || is_line_end(c)) c = std::fgetc(f);
-        if (c == EOF) break;
-        std::string key;
-        while (c != EOF && !is_blank(c) && !is_line_end(c)) {
-            if (key.size() < 32) key += static_cast<char>(c);
-            c = std::fgetc(f);
-        }
-        while (is_blank(c)) c = std::fgetc(f);
-        // As fscanf did: a name without a number ends the file.
-        if (c < '0' || c > '9') break;
-        unsigned long long parsed = 0;
-        while (c >= '0' && c <= '9') {
-            if (parsed <= 0xFFFFFFFFull) parsed = parsed * 10 + static_cast<unsigned>(c - '0');
-            c = std::fgetc(f);
-        }
-        while (c != EOF && !is_line_end(c)) c = std::fgetc(f);  // the rest of the line
-        const unsigned value = parsed > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<unsigned>(parsed);
+    // fgets and strtoul rather than fscanf: the scan engine and the locale
+    // tables it brings take about 25 KiB of MEM1, which the release build
+    // doesn't have either (wii/core/notimezone.c).
+    char line[128];
+    while (std::fgets(line, sizeof line, f) != nullptr) {
+        const std::string text = line;
+        const std::size_t blank = text.find_first_of(" \t");
+        if (blank == std::string::npos) continue;
+        const std::string key = text.substr(0, blank);
+        const unsigned value = static_cast<unsigned>(std::strtoul(line + blank, nullptr, 10));
         if (key == "rate_kbps") slow.rate_kbps = value;
         else if (key == "latency_ms") slow.latency_ms = value;
         else if (key == "stall_every") slow.stall_every = value;
@@ -528,28 +513,23 @@ bool AddAhbAccess(std::string& text) {
     return true;
 }
 
-// meta.xml's <version> next to the DOL, so the Homebrew Channel shows the
-// new one. Best effort: the DOL is what counts.
-void UpdateMetaVersion(const std::string& dol_path, const std::string& latest) {
+// The meta.xml beside `dol_path`: the Homebrew Channel shows its <version>
+// and gives RiftWii the hardware access it asks for from the next start.
+void UpdateMeta(const std::string& dol_path, const std::string& version) {
     const std::string meta = dol_path.substr(0, dol_path.rfind('/') + 1) + "meta.xml";
     std::string text;
     if (!ReadTextFile(meta, text, 64u << 10)) return;
-    const std::size_t open = text.find("<version>");
-    const std::size_t close = text.find("</version>");
-    if (open == std::string::npos || close == std::string::npos || close < open) return;
-    // The releases' own spelling: "v2610-123" becomes "2610-123" (and an
-    // older "v2.0.3-beta", "2.0.3 Beta").
-    std::string version = !latest.empty() && (latest[0] == 'v' || latest[0] == 'V') ? latest.substr(1) : latest;
-    const std::size_t dash = version.find('-');
-    if (dash != std::string::npos && dash + 1 < version.size() &&
-        !std::isdigit(static_cast<unsigned char>(version[dash + 1]))) {
-        version[dash] = ' ';
-        version[dash + 1] = static_cast<char>(std::toupper(static_cast<unsigned char>(version[dash + 1])));
+    bool changed = AddAhbAccess(text);
+    if (changed) logf("meta.xml: hardware access asked of the Homebrew Channel from the next start (%s)\n", meta.c_str());
+    const std::size_t open = text.find("<version>"), close = text.find("</version>");
+    if (open != std::string::npos && close != std::string::npos && close > open &&
+        text.compare(open + 9, close - open - 9, version) != 0) {
+        text.replace(open + 9, close - open - 9, version);
+        changed = true;
     }
-    text.replace(open + 9, close - open - 9, version);
-    AddAhbAccess(text);
+    if (!changed) return;
     std::string error;
-    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("Update: meta.xml: %s\n", error.c_str());
+    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("meta.xml: %s\n", error.c_str());
 }
 
 // Every RiftWii follows GitHub's latest release. There used to be a
@@ -1344,7 +1324,8 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
         return false;
     }
     remove_fresh.keep = true;
-    UpdateMetaVersion(where, latest);
+    // The release "v2610-123" is version 2610-123.
+    UpdateMeta(where, latest[0] == 'v' || latest[0] == 'V' ? latest.substr(1) : latest);
     note.installed = latest;
     WriteUpdateNote(note);
     logf("Update: %s installed in %s (%u bytes, SHA-256 checked)\n", latest.c_str(), where.c_str(),
@@ -1652,23 +1633,7 @@ std::string SelfDolPath() {
 
 void EnsureMetaAhbAccess() {
     const std::string dol = SelfDolPath();
-    if (dol.empty()) return;
-    const std::string meta = dol.substr(0, dol.rfind('/') + 1) + "meta.xml";
-    std::string text;
-    if (!ReadTextFile(meta, text, 64u << 10)) return;
-    bool changed = AddAhbAccess(text);
-    if (changed) logf("meta.xml: hardware access asked of the Homebrew Channel from the next start (%s)\n", meta.c_str());
-    // The Homebrew Channel shows <version>: this build's (an older RiftWii's
-    // update wrote "2610 123" for 2610-123).
-    const std::size_t open = text.find("<version>"), close = text.find("</version>");
-    if (open != std::string::npos && close != std::string::npos && close > open &&
-        text.compare(open + 9, close - open - 9, RIFTWII_VERSION) != 0) {
-        text.replace(open + 9, close - open - 9, RIFTWII_VERSION);
-        changed = true;
-    }
-    if (!changed) return;
-    std::string error;
-    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("meta.xml: %s\n", error.c_str());
+    if (!dol.empty()) UpdateMeta(dol, RIFTWII_VERSION);
 }
 
 }  // namespace riftwii::wii

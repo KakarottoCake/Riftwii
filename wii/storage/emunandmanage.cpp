@@ -1076,47 +1076,21 @@ std::vector<std::string> emunand_manager_folders() {
                 add(std::string(drive) + "/nands/" + name, false);
         }
     }
-    // A per-game folder can be outside /nands. Read only bounded whole lines
-    // of the same settings file the launch lookup uses.
+    // A per-game folder can be outside /nands: the settings file the launch
+    // lookup uses names it.
     // Collected first, checked after the file is closed: checking a USB
     // folder mounts its partition again, which would pull the drive out
     // from under the settings file still open on it.
     std::vector<std::string> per_game;
     for (const char* config : {"sd:/apps/usbloader_gx/GXGameSettings.cfg", "usb:/apps/usbloader_gx/GXGameSettings.cfg"}) {
-        FILE* file = std::fopen(config, "rb");
-        if (!file) continue;
-        constexpr std::size_t kLine = 20 * 1024;
-        std::unique_ptr<char[]> buffer(new (std::nothrow) char[kLine]);
-        if (!buffer) {
-            std::fclose(file);
-            continue;
-        }
-        char* line = buffer.get();
-        std::size_t total = 0;
-        bool start = true;
-        while (total < 4 * 1024 * 1024 && std::fgets(line, static_cast<int>(kLine), file)) {
-            const std::size_t length = std::strlen(line);
-            const bool whole_start = start;
-            start = length > 0 && line[length - 1] == '\n';
-            total += length;
-            // Only a whole record: one that ends here (or at the file's
-            // end) and started at a line's start. A longer one, cut by the
-            // buffer, could give a shorter folder name than it has.
-            bool whole_end = start || std::feof(file);
-            if (!whole_end) {
-                // A full buffer and no newline: the file may end right here.
-                const int next = std::fgetc(file);
-                // EOF also means a read error: only a real end counts.
-                whole_end = next == EOF && std::feof(file) && !std::ferror(file);
-                if (next != EOF) std::ungetc(next, file);
-            }
-            if (!whole_start || !whole_end || std::ferror(file)) continue;
+        std::string error;
+        read_settings_lines(config, [&](const std::string& line) {
             // As the launch reads it (shared_nand_game_line): a UTF-8 BOM
             // and leading blanks before "game:" are allowed.
-            const char* at = line;
+            const char* at = line.c_str();
             if (std::strncmp(at, "\xEF\xBB\xBF", 3) == 0) at += 3;
             while (*at == ' ' || *at == '\t') ++at;
-            if (std::strncmp(at, "game:", 5) != 0 || std::strlen(at) < 11) continue;
+            if (std::strncmp(at, "game:", 5) != 0 || std::strlen(at) < 11) return false;
             std::string path;
             std::string checked;
             // Many games share a folder: each folder counts once, compared
@@ -1124,8 +1098,8 @@ std::vector<std::string> emunand_manager_folders() {
             if (shared_nand_game_line(line, std::string(at + 5, 6), path) && emunand_root(path, checked) &&
                 per_game.size() < kMaxFolders && std::find(per_game.begin(), per_game.end(), checked) == per_game.end())
                 try_push_back(per_game, checked);
-        }
-        std::fclose(file);
+            return false;
+        }, error);
     }
     for (const std::string& path : per_game) add(path, true);
     return folders;

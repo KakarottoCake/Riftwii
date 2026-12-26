@@ -2514,10 +2514,15 @@ bool restart_test_keep() {
     return it != Settings().other.end() && it->second == "on";
 }
 
-// What the game's own Reset keeps or loses, for the log: its packs where the
-// resident runtime takes it, the GameCube adapter and USB controllers where
-// the pad hook does (#458, a launch with no runtime).
-const char* g_reset_loses = "its packs";
+// What the game's own Reset loses when RiftWii can't take it: its packs where
+// the resident runtime would, the GameCube adapter and USB controllers where
+// the pad hook would (#458, a launch with no runtime).
+constexpr const char* kResetLosesPacks = "its packs";
+constexpr const char* kResetLosesPads = "the GameCube adapter and USB controllers";
+
+void log_reset_lost(const char* loses, const std::string& why) {
+    logf("Reset: the game's own Reset restarts it without %s: %s\n", loses, why.c_str());
+}
 
 struct RestartRequest {
     std::uint32_t lba = 0;             // 0: the Reset is left alone
@@ -2530,7 +2535,7 @@ RestartRequest g_restart_request;
 // whenever a request was made but cannot be kept; says nothing when none was.
 void prepare_restart_request(const BootOptions& options) {
     g_restart_request = RestartRequest{};
-    g_reset_loses = "its packs";
+    const char* loses = kResetLosesPacks;
     if (g_extras.restart_args.empty()) return;
     if (!options.install_resident) {
         // No runtime to take the Reset: the pad hook does, where the adapter
@@ -2558,15 +2563,14 @@ void prepare_restart_request(const BootOptions& options) {
             }
             return;
         }
-        g_reset_loses = "the GameCube adapter and USB controllers";
+        loses = kResetLosesPads;
     }
     if (debug_off("reset")) {
         logf("Reset: debug_off: the game's own Reset is left to the game\n");
         return;
     }
     if (ChannelTitle() == 0 && !restart_test_keep()) {
-        logf("Reset: the game's own Reset restarts it without %s: the RiftWii channel is not installed, and it "
-             "is what starts RiftWii again\n", g_reset_loses);
+        log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
         return;
     }
     // The restart starts without the menu, so the cIOS this launch runs on
@@ -2582,7 +2586,7 @@ void prepare_restart_request(const BootOptions& options) {
     RestartCios cios = RestartCios::Unchanged;
     if (!restart_request_sectors(g_extras.restart_args, launch_ios, kRestartSector, request.armed, request.idle, cios,
                                  why)) {
-        logf("Reset: the game's own Reset restarts it without %s: %s\n", g_reset_loses, why.c_str());
+        log_reset_lost(loses, why);
         return;
     }
     if (cios == RestartCios::Pinned) {
@@ -2597,7 +2601,7 @@ void prepare_restart_request(const BootOptions& options) {
     // The close is what flushes the sector to the card, so a failed close is a failed write.
     if (file != nullptr) written = std::fclose(file) == 0 && written;
     if (!written) {
-        logf("Reset: the game's own Reset restarts it without %s: %s could not be made\n", g_reset_loses, kRestartFile);
+        log_reset_lost(loses, std::string(kRestartFile) + " could not be made");
         return;
     }
     forget_sd_layout();
@@ -2605,8 +2609,8 @@ void prepare_restart_request(const BootOptions& options) {
     if (!resolve_sd_file(kRestartFile, placed, why) || placed.fragments.empty() ||
         placed.fragments.front().sector_count == 0 || placed.fragments.front().sector == 0 ||
         placed.fragments.front().sector > 0xFFFFFFFFu) {
-        logf("Reset: the game's own Reset restarts it without %s: %s has no sector to write (%s)\n", g_reset_loses,
-             kRestartFile, why.empty() ? "not on the card" : why.c_str());
+        log_reset_lost(loses, std::string(kRestartFile) + " has no sector to write (" +
+                                  (why.empty() ? "not on the card" : why) + ")");
         return;
     }
     request.lba = static_cast<std::uint32_t>(placed.fragments.front().sector);
@@ -2633,29 +2637,27 @@ void plan_restart(const DolHeader& dol, bool game_checks_its_code, bool runtime_
     out = RestartOptions{};
     if (g_restart_request.lba == 0) return;
     if (game_checks_its_code) {
-        logf("Reset: the game's own Reset restarts it without its packs: the game checks its own code, and the hook "
-             "on OSRestart would change it\n");
+        log_reset_lost(kResetLosesPacks, "the game checks its own code, and the hook on OSRestart would change it");
         return;
     }
     if (runtime_in_mem2) {
-        logf("Reset: the game's own Reset restarts it without its packs: the runtime's code is in MEM2, out of a "
-             "branch's reach from OSRestart\n");
+        log_reset_lost(kResetLosesPacks, "the runtime's code is in MEM2, out of a branch's reach from OSRestart");
         return;
     }
     if (!card_for_runtime) {
-        logf("Reset: the game's own Reset restarts it without its packs: the runtime does not hold the SD card in "
-             "this launch (nothing of the packs or saves is read from it), and the request is written there\n");
+        log_reset_lost(kResetLosesPacks, "the runtime does not hold the SD card in this launch (nothing of the packs "
+                                         "or saves is read from it), and the request is written there");
         return;
     }
     const auto text = loaded_ranges(dol, DolRanges::Text);
     const std::uint32_t os_restart = find_os_restart(text);
     if (os_restart == 0) {
-        logf("Reset: the game's own Reset restarts it without its packs: its OSRestart was not found\n");
+        log_reset_lost(kResetLosesPacks, "its OSRestart was not found");
         return;
     }
     std::string why;
     if (!resident_can_hook_restart(dol, os_restart, why)) {
-        logf("Reset: the game's own Reset restarts it without its packs: %s\n", why.c_str());
+        log_reset_lost(kResetLosesPacks, why);
         return;
     }
     u64 title = ChannelTitle();
@@ -2668,7 +2670,7 @@ void plan_restart(const DolHeader& dol, bool game_checks_its_code, bool runtime_
              static_cast<u32>(title >> 32), static_cast<u32>(title));
         out.keep = true;
     } else if (ES_GetNumTicketViews(title, &views) < 0 || views == 0 || ES_GetTicketViews(title, &view, 1) < 0) {
-        logf("Reset: the game's own Reset restarts it without its packs: the RiftWii channel has no ticket\n");
+        log_reset_lost(kResetLosesPacks, "the RiftWii channel has no ticket");
         return;
     }
     out.os_restart = os_restart;
@@ -2709,36 +2711,33 @@ struct PadRestart {
 // there. Every outcome is logged here, while boot.log is open.
 bool plan_pad_restart(const DolHeader& dol, bool game_checks_its_code, bool return_ok, PadRestart& out) {
     out = PadRestart{};
-    const char* const loses = "the GameCube adapter and USB controllers";
     if (g_restart_request.lba == 0) return false;
     if (game_checks_its_code) {
-        logf("Reset: the game's own Reset restarts it without %s: the game checks its own code, and the hook on "
-             "OSRestart would change it\n", loses);
+        log_reset_lost(kResetLosesPads, "the game checks its own code, and the hook on OSRestart would change it");
         return false;
     }
     if (!return_ok) {
-        logf("Reset: the game's own Reset restarts it without %s: it leaves through OSReturnToMenu, and Return to "
-             "RiftWii does not point that at the RiftWii channel in this launch\n", loses);
+        log_reset_lost(kResetLosesPads, "it leaves through OSReturnToMenu, and Return to RiftWii does not point that "
+                                        "at the RiftWii channel in this launch");
         return false;
     }
     const auto text = loaded_ranges(dol, DolRanges::Text);
     const auto all = loaded_ranges(dol, DolRanges::All);
     const std::uint32_t os_restart = find_os_restart(text);
     if (os_restart == 0) {
-        logf("Reset: the game's own Reset restarts it without %s: its OSRestart was not found\n", loses);
+        log_reset_lost(kResetLosesPads, "its OSRestart was not found");
         return false;
     }
     std::string why;
     const std::uint32_t first = *reinterpret_cast<const volatile std::uint32_t*>(os_restart);
     if (!displaceable(first, 12, why)) {
-        logf("Reset: the game's own Reset restarts it without %s: OSRestart cannot be hooked (its first word %s)\n",
-             loses, why.c_str());
+        log_reset_lost(kResetLosesPads, "OSRestart cannot be hooked (its first word " + why + ")");
         return false;
     }
     std::string menu_error;
     std::uint32_t return_to_menu = 0;
     if (!find_os_return_to_menu(text, all, return_to_menu, menu_error)) {
-        logf("Reset: the game's own Reset restarts it without %s: %s\n", loses, menu_error.c_str());
+        log_reset_lost(kResetLosesPads, menu_error);
         return false;
     }
     IpcSymbols symbols;
@@ -2746,7 +2745,7 @@ bool plan_pad_restart(const DolHeader& dol, bool game_checks_its_code, bool retu
     std::string search_error;
     if (!find_ipc_symbols(text, symbols, search_error) || !find_ipc_api(text, symbols, api, search_error) ||
         api.sync[kIpcIoctlvCmd] == 0) {
-        logf("Reset: the game's own Reset restarts it without %s: the game's IOS_Ioctlv was not found\n", loses);
+        log_reset_lost(kResetLosesPads, "the game's IOS_Ioctlv was not found");
         return false;
     }
     out.os_restart = os_restart;
@@ -3627,16 +3626,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     bool pad_reset = false;
     if (!options.install_resident && g_restart_request.lba != 0) {
         if (!gc_adapter) {
-            logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the "
-                 "adapter's hook is not in this game\n");
+            log_reset_lost(kResetLosesPads, "the adapter's hook is not in this game");
         } else if (g_vsd.enabled) {
-            logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: a virtual "
-                 "SD card holds the card\n");
+            log_reset_lost(kResetLosesPads, "a virtual SD card holds the card");
         } else if (pad_place == PadPlace::Mem2Top && pad_slim) {
             // As in a code build: the pad code there takes only what was
             // plugged in at the start (plan_pad_hook leaves the Reset out).
-            logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: %s\n",
-                 whole_mem1_why);
+            log_reset_lost(kResetLosesPads, whole_mem1_why);
         } else {
             const bool return_ok = !debug_off("returnto") && !code_build &&
                                    gx_patch_allowed(probe.header.game_id, GamePatchKind::ReturnTo) &&
@@ -3772,8 +3768,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         std::string open_error;
         if (!sdio::open_card(card, open_error)) {
             // Past the end of boot.log: on screen only.
-            logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the SD "
-                 "card, where the request is written, could not be opened (%s)\n", open_error.c_str());
+            log_reset_lost(kResetLosesPads,
+                           "the SD card, where the request is written, could not be opened (" + open_error + ")");
             sdio::close_card(card);  // a half-opened card is not handed on
             card = sdio::Card{};
             pad_reset = false;
@@ -4004,8 +4000,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // The game reaches for its SD card (Album, stage builder), and the
         // card held for the Reset could not be shared: the game keeps its
         // card and its own Reset.
-        logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the game uses "
-             "its SD card, which could not be shared with the request's\n");
+        log_reset_lost(kResetLosesPads, "the game uses its SD card, which could not be shared with the request's");
         sdio::close_card(card);
         card = sdio::Card{};
         pad_reset = false;
@@ -4096,8 +4091,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         return false;
     }
     if (pad_reset && (!extras.pad.active || extras.pad.restart_os == 0)) {
-        logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the adapter's "
-             "hook could not take it\n");
+        log_reset_lost(kResetLosesPads, "the adapter's hook could not take it");
         pad_reset = false;
         // A game with no SD driver has no use for the card held for the request. One with a pass-through keeps
         // it: the pass-through is installed below and drives this handle.
@@ -4407,8 +4401,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             // (the Reset may already be off, when the adapter's hook could not be planned): the game starts
             // as it did before, and a Reset restarts it as it always does.
             if (pad_reset) {
-                logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the "
-                     "SD card could not be shared with the game (%s)\n", why.c_str());
+                log_reset_lost(kResetLosesPads, "the SD card could not be shared with the game (" + why + ")");
             }
             pad_reset = false;
             // The pass-through is not in, so the game opens its own card again: this handle must not be

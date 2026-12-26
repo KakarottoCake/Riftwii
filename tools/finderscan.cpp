@@ -10,56 +10,25 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
-#include <sstream>
 #include <string>
 #include <vector>
 
-#include "riftwii/dol.hpp"
+#include "programfile.hpp"
 #include "riftwii/hbmsearch.hpp"
-#include "riftwii/nandchannel.hpp"
 #include "riftwii/osrestart.hpp"
-#include "riftwii/symsearch.hpp"
 #include "riftwii/wiinetsearch.hpp"
 
 namespace {
 
-bool inside_file(const riftwii::DolSection& sec, std::size_t file_size) {
-    return std::uint64_t{sec.offset} + sec.size <= file_size;
-}
-
 // One program's line: its path, then each finder's answer (0: not found).
 bool scan(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    const std::string file = ss.str();
-    std::vector<std::uint8_t> program(file.begin(), file.end());
-    riftwii::DolHeader dol;
-    std::string error, format = "DOL";
-    if (riftwii::channel_program_compressed(program.data(), program.size()) &&
-        !riftwii::unpack_channel_program(program, error)) {
-        std::printf("%s | cannot unpack: %s\n", path.c_str(), error.c_str());
+    ProgramFile program;
+    std::string error;
+    if (!load_program(path, program, error)) {
+        std::printf("%s | %s\n", path.c_str(), error.c_str());
         return false;
     }
-    if (!in || (!riftwii::parse_dol_header(program.data(), program.size(), dol, error) &&
-                !riftwii::parse_channel_program(program.data(), program.size(), dol, format, error))) {
-        std::printf("%s | unreadable: %s\n", path.c_str(), error.c_str());
-        return false;
-    }
-    std::vector<riftwii::CodeRange> text, all;
-    for (std::size_t s = 0; s < riftwii::kDolSections; ++s) {
-        const riftwii::DolSection& sec = dol.sections[s];
-        if (!sec.used()) continue;
-        if (!inside_file(sec, program.size())) {
-            // A section the file cuts short: the finders would miss code, so
-            // the program counts as not scanned (CodeRabbit CLI).
-            std::printf("%s | section %u runs past the end of the file\n", path.c_str(), static_cast<unsigned>(s));
-            return false;
-        }
-        const riftwii::CodeRange range{sec.address, program.data() + sec.offset, sec.size};
-        all.push_back(range);
-        if (s < riftwii::kDolTextSections) text.push_back(range);
-    }
+    const std::vector<riftwii::CodeRange>&text = program.text, &all = program.all;
     const riftwii::KpadRead kpad = riftwii::find_kpad_read(text);
     const std::uint32_t probe = riftwii::find_wpad_probe(text);
     const riftwii::KpadUnified unified = riftwii::find_kpad_unified(text);
@@ -69,13 +38,13 @@ bool scan(const std::string& path) {
     const riftwii::WpadConnect2006 slot = c2006.table != 0 ? c2006 : later;
     const riftwii::WpadConnect2006 ext = riftwii::find_wpad_extension(text, slot);
     const riftwii::KpadDpd dpd = riftwii::find_kpad_enable_dpd(text);
-    const std::uint32_t small_data = riftwii::find_small_data_base(all, dol.entry);
+    const std::uint32_t small_data = riftwii::find_small_data_base(all, program.dol.entry);
     const riftwii::HbmFunctions hbm = riftwii::find_hbm_functions(text, all, small_data);
     riftwii::PadSymbols pad;
     std::string pad_error;
     const bool pad_found = riftwii::find_pad_symbols(text, pad, pad_error);
     const riftwii::WpadMotor motor = riftwii::find_wpad_control_motor(text);
-    const riftwii::WiinetGameSymbols netplay = riftwii::find_wiinet_game_symbols(text, all, dol.entry);
+    const riftwii::WiinetGameSymbols netplay = riftwii::find_wiinet_game_symbols(text, all, program.dol.entry);
     std::printf("%s | kpad %08x/%u/%d | probe %08x | unified %08x/%u | connect %08x %08x/%u+%u | info %08x | "
                 "infolater %08x | c2006 %08x+%u | later %08x+%u | ext %08x+%u | read %08x | fmt %08x | "
                 "dpd %08x %08x/%u+%u | idle %08x | sleep %08x | r13 %08x | hbm %08x %08x %08x%s | pad %s %08x/%u %08x %08x | infoblock %08x | "
