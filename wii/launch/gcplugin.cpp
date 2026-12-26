@@ -755,6 +755,48 @@ void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t loc
     ProgressNote(message.c_str(), english.c_str());
 }
 
+void set_bba_mac(rwp_gc_launch& request, const uint8_t* override_mac) {
+    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    u32 device_id = 0;
+    const s32 id_rc = ES_GetDeviceID(&device_id);
+    if (id_rc >= 0) {
+        request.bba_mac[0] = 0x00;
+        request.bba_mac[1] = 0x09;
+        request.bba_mac[2] = 0xBF;
+        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
+        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
+        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
+    } else {
+        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
+             "read (%d).\n",
+             static_cast<int>(id_rc));
+    }
+    if (override_mac) {
+        std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
+             override_mac[0], override_mac[1], override_mac[2], override_mac[3], override_mac[4], override_mac[5]);
+    }
+    request.bba_mac_set = 1;
+}
+
+u32 bba_broadcast_ip(s32 cfg_rc, const in_addr& netmask, u32 host_ip) {
+    u32 broadcast_ip = 0xFFFFFFFFu;
+    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
+        const u32 mask = ntohl(netmask.s_addr);
+        broadcast_ip = (host_ip & mask) | ~mask;
+        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
+             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
+             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
+    } else {
+        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
+             static_cast<int>(cfg_rc));
+    }
+    return broadcast_ip;
+}
+
 // Netplay (sd:/riftwii/netplay.txt): brings the Wii's network back up after
 // NetStopForLaunch, opens a nonblocking UDP socket on the file's port and an
 // IOS /dev/net/ip/top handle for the in-game worker, and asks the router to
@@ -775,29 +817,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return session;
     };
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
-    if (test_settings.mac_set) {
-        std::memcpy(request.bba_mac, test_settings.mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
-             test_settings.mac[0], test_settings.mac[1], test_settings.mac[2], test_settings.mac[3],
-             test_settings.mac[4], test_settings.mac[5]);
-    }
-    request.bba_mac_set = 1;
+    set_bba_mac(request, test_settings.mac_set ? test_settings.mac : nullptr);
 
     std::string net_error;
     if (!NetStart(net_error, true)) {
@@ -819,19 +839,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return;
     }
 
-    u32 broadcast_ip = 0xFFFFFFFFu;
-    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
-        const u32 mask = ntohl(netmask.s_addr);
-        broadcast_ip = (host_ip & mask) | ~mask;
-        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
-             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
-             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
-    } else {
-        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
-             static_cast<int>(cfg_rc));
-    }
+    bba_broadcast_ip(cfg_rc, netmask, host_ip);
 
     const s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock < 0) {
@@ -1014,28 +1022,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         }
     }
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
-    if (custom_mac) {
-        std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
-             override_mac[0], override_mac[1], override_mac[2], override_mac[3], override_mac[4], override_mac[5]);
-    }
-    request.bba_mac_set = 1;
+    set_bba_mac(request, custom_mac ? override_mac : nullptr);
 
     std::string net_error;
     if (!NetStart(net_error, true)) {
@@ -1056,19 +1043,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("The Wii did not get an IP address. Check your network connection and try again."));
     }
 
-    u32 broadcast_ip = 0xFFFFFFFFu;
-    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
-        const u32 mask = ntohl(netmask.s_addr);
-        broadcast_ip = (host_ip & mask) | ~mask;
-        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
-             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
-             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
-    } else {
-        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
-             static_cast<int>(cfg_rc));
-    }
+    const u32 broadcast_ip = bba_broadcast_ip(cfg_rc, netmask, host_ip);
 
     if (mode == RWP_GC_LAN_JOIN && !join_target.is_room_code) {
         if (join_target.is_ipv4) {
