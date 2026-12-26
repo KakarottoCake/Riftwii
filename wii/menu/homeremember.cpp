@@ -74,6 +74,7 @@ RememberedChannel Remembered(const NandChannel& channel) {
         remembered.path = channel.wad_path;
         remembered.size = channel.wad_size;
         remembered.modified = channel.wad_modified;
+        if (channel.emu_nand_installed) remembered.folder = channel.emu_nand;
         return remembered;
     }
     remembered.banner = channel.banner_path;
@@ -107,10 +108,12 @@ NandChannel ChannelFrom(RememberedChannel&& remembered) {
             channel.wad_path = std::move(remembered.path);
             channel.wad_size = remembered.size;
             channel.wad_modified = remembered.modified;
-            // Where WADs go unless another loader's settings say otherwise,
-            // which are read when the game is opened.
-            channel.emu_nand = "sd:/nands/01";
-            channel.emu_nand_recheck = true;
+            // With an installed copy's save, or else where WADs go unless
+            // another loader's settings say otherwise, which are read when
+            // the game is opened.
+            channel.emu_nand_installed = !remembered.folder.empty();
+            channel.emu_nand_recheck = !channel.emu_nand_installed;
+            channel.emu_nand = channel.emu_nand_installed ? std::move(remembered.folder) : std::string("sd:/nands/01");
             break;
     }
     return channel;
@@ -242,8 +245,9 @@ void MarkLookDue() {
 void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
                    const std::vector<NandChannel>& channels, const std::vector<NandChannel>& hidden_channels,
                    const EmulatorCatalog& emulators,
-                   const std::string& language, RememberedUsb usb_drive) {
+                   const std::string& language, RememberedUsb usb_drive, bool whole) {
     RememberedHome home;
+    home.complete = whole;
     home.language = language;
     // Not looked for now: the list says nothing of the drive, so it is
     // looked at once games on a USB drive are turned on again.

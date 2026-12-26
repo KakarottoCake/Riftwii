@@ -48,11 +48,12 @@ RememberedUsb UsbAfterLook(bool read);
 void MarkLookDue();
 
 // What Home lists now, written to the card when it differs from the list
-// there. `hidden_channels`: list_wad_channels' ones. `language`: the one the channels were named in. Ends what
+// there. `whole`: false when a place could not be read, so that the next
+// start looks at everything again. `hidden_channels`: list_wad_channels' ones. `language`: the one the channels were named in. Ends what
 // MarkLookDue noted. Menu thread, once the scan has let go of the drives.
 void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
                    const std::vector<NandChannel>& channels, const std::vector<NandChannel>& hidden_channels,
                    const EmulatorCatalog& emulators,
-                   const std::string& language, RememberedUsb usb_drive);
+                   const std::string& language, RememberedUsb usb_drive, bool whole);
 
 }  // namespace riftwii::wii

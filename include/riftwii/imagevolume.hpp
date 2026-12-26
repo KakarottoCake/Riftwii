@@ -114,6 +114,9 @@ std::string usb_volume_prefix(const MountedImageVolume& volume);  // includes :/
 bool usb_path_partition(const std::string& path, unsigned& partition);
 bool is_usb_path(const std::string& path);
 std::string usb_path_device(const std::string& path);  // usb: or usb2:, empty if invalid
+// Whether `error`, from ImageVolume::list, says that there is no such folder
+// (or a file has its name), as opposed to one that can't be read.
+bool volume_folder_missing(const std::string& error);
 std::string image_volume_path(const std::string& path);  // /games/... without the device
 const ImageVolume* find_image_volume(const std::vector<MountedImageVolume>& volumes, const std::string& path);
 

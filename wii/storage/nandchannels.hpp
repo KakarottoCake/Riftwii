@@ -46,6 +46,9 @@ struct NandChannel {
     // other loader's settings naming another folder: prepare_wad_channel
     // looks it up again first.
     bool emu_nand_recheck = false;
+    // A WAD whose emu_nand is an installed copy's folder, with its save
+    // (merge_wad_channels): no settings change where it goes.
+    bool emu_nand_installed = false;
     std::string wad_banner_cache;  // its decrypted banner on SD, never a key
     Sha1Digest wad_stamp{};
     // The WAD's size and date as its folder lists them (VolumeEntry), to
@@ -70,8 +73,14 @@ struct ChannelLook {
     bool (*stop)() = nullptr;
     // Only this title (0: all), for open_saved_channel.
     std::uint64_t only = 0;
+    // Set when a place that may hold channels could not be read, as opposed
+    // to not being there: the listing may lack some then.
+    bool* unread = nullptr;
 
     bool stopped() const { return stop && stop(); }
+    void could_not_read() const {
+        if (unread) *unread = true;
+    }
 };
 
 // The WiiWare and Virtual Console games installed on this Wii, sorted by
@@ -83,6 +92,7 @@ struct ChannelLook {
 // What was decided for each channel GameTDB's list does not name is kept
 // in sd:/riftwii/channelchecks.txt and used again while its TMD is the same
 // (riftwii/channelchecks.hpp).
+// False when the Wii's titles could not be read.
 bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false,
                         const ChannelLook& look = ChannelLook{});
 

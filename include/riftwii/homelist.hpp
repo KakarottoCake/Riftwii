@@ -25,9 +25,10 @@
 // One entry a line, its fields separated by tabs:
 //
 //     homelist 4
+//     library <tab> whole
 //     usb-drive <tab> games
 //     names <tab> en
-//     channel <tab> 0001000157424d45 <tab> WBME01 <tab> p <tab> wad <tab> A WiiWare game <tab> sd:/wiiware/game.wad <tab> <tab> 41943040 <tab> 1503238553
+//     channel <tab> 0001000157424d45 <tab> WBME01 <tab> p <tab> wad <tab> A WiiWare game <tab> sd:/wiiware/game.wad <tab> <tab> <tab> 41943040 <tab> 1503238553
 //     emulator <tab> app <tab> sd:/apps/rift64 <tab> sd:/apps/rift64/boot.dol <tab> name = Rift64\nsystem = N64
 //     rom <tab> 0 <tab> sd:/rift64/roms/A game.z64
 //     usb <tab> RMCE01 <tab> 0 <tab> m <tab> Mario Kart Wii <tab> usb:/wbfs/Mario Kart Wii [RMCE01]/RMCE01.wbfs <tab> <tab> 0 <tab> MarioKart Wii
@@ -41,11 +42,15 @@
 // A channel: its title ID, tile ID, marks ("p" it can start, "n" not a game,
 // "w" its game is on a WFS drive, "h" another copy of the game is shown),
 // where it is, its name, the path that
-// goes with the place, its banner's path in the NAND, and a WAD's size and
-// date. An emulator: where its description came from, its folder, its
+// goes with the place, its banner's path in the NAND, and for a WAD the
+// folder of the installed copy it goes into (empty: the settings decide),
+// its size and its date. An emulator: where its description came from, its folder, its
 // program and the description itself; its games name it by its place among
 // the emulators above them. "names" is the language the names are in.
 //
+// "library" says whether that is everything ("whole"), or something could not
+// be read or written ("part"): then the next start looks at the drives in
+// full, whatever the USB drive's line says.
 // Versions 1 to 3 had no installed channels and no emulator games, and
 // their WADs no path: they still fill Home, but not as a whole library.
 // The last line counts all entries: a file cut short by a full card or a
@@ -87,6 +92,9 @@ struct RememberedChannel {
     std::string name;
     std::string path;    // empty for the Wii's own, and in a list before version 4
     std::string banner;  // its banner's path in the NAND; empty without one
+    // A WAD of a game that is installed too: that copy's emulated NAND
+    // folder, where its save is. Empty otherwise.
+    std::string folder;
     // A WAD file's, to tell whether it changed: only compared with the
     // folder's own entry for it (VolumeEntry).
     std::uint64_t size = 0;
@@ -123,7 +131,7 @@ struct RememberedHome {
     std::vector<RememberedRom> roms;
     std::string language;  // the names' ("en"); empty in an older list
     RememberedUsb usb = RememberedUsb::Unread;
-    // Everything Home lists is in it (version 4).
+    // Everything Home lists is in it. Never for a list before version 4.
     bool complete = false;
 };
 
@@ -157,9 +165,8 @@ bool remembered_emulator_valid(const RememberedEmulator& emulator);
 RememberedUsb remembered_usb_after_look(bool off, bool read, bool disc, const RememberedHome* before);
 
 // Always written as version 4. Invalid entries are left out; the count and
-// byte limits above apply. A list that lost an entry that way says the
-// drives are to be looked at again (RememberedUsb::Unread), as it is not
-// the whole library.
+// byte limits above apply. A list that lost an entry that way is not
+// `complete`.
 std::string serialize_home_list(const RememberedHome& home);
 
 // A bad record, a missing or wrong count, or a file past the limits

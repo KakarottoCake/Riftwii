@@ -67,6 +67,7 @@ static RememberedHome Home(const Games& games) {
     RememberedHome home;
     home.games = games;
     home.usb = RememberedUsb::Games;
+    home.complete = true;
     return home;
 }
 
@@ -156,10 +157,12 @@ static void TestRefusedFiles() {
         {"homelist 1", kGameLine, "end 1", kGameLine},          // games after the count
         {"homelist 1", kGameLine, "end 1", "end 1"},
         {"homelist 5", kGameLine, "end 1"},                     // another version's file
-        {"homelist 4", "usb-drive\tgames", kWholeGameLine, "end 1"},  // no names line
-        {"homelist 4", "usb-drive\tgames", "end 0"},
-        {"homelist 4", "usb-drive\tgames", "names\t../x", "end 0"},
-        {"homelist 4", "names\ten", "usb-drive\tgames", "end 0"},
+        {"homelist 4", "library\twhole", "usb-drive\tgames", kWholeGameLine, "end 1"},  // no names line
+        {"homelist 4", "library\twhole", "usb-drive\tgames", "end 0"},
+        {"homelist 4", "library\twhole", "usb-drive\tgames", "names\t../x", "end 0"},
+        {"homelist 4", "library\twhole", "names\ten", "usb-drive\tgames", "end 0"},
+        {"homelist 4", "usb-drive\tgames", "names\ten", "end 0"},                      // no library line
+        {"homelist 4", "library\tmost", "usb-drive\tgames", "names\ten", "end 0"},
         {"homelist 3", kWholeGameLine, "end 1"},                // no USB drive line
         {"homelist 3", "end 0"},
         {"homelist 3", "usb-drive\tmaybe", kWholeGameLine, "end 1"},
@@ -271,13 +274,20 @@ static void TestUsbDrive() {
     EXPECT_TRUE(read.usb == RememberedUsb::Games);
     EXPECT_TRUE(read.games.size() == home.games.size() && read.games.front().title.empty());
 
-    // A list without all its games is not the library: look again.
+    // A list that lost a game is not the whole library. What it says of the
+    // USB drive stands: with games on USB turned off, that line is not looked
+    // at, and the loss must still be seen.
     home.games.push_back(Game(true, "RMCE01", "Tab\tin its name", "usb:/wbfs/RMCE01.wbfs"));
     EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
-    EXPECT_TRUE(read.usb == RememberedUsb::Unread);
+    EXPECT_TRUE(!read.complete && read.usb == RememberedUsb::Games);
     home.games.assign(riftwii::kHomeListMaxGames + 1, Library().front());
     EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
-    EXPECT_TRUE(read.usb == RememberedUsb::Unread);
+    EXPECT_TRUE(!read.complete && read.usb == RememberedUsb::Games);
+    // One that was not whole to begin with (a place could not be read).
+    home = Home(Library());
+    home.complete = false;
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
+    EXPECT_TRUE(!read.complete && read.games.size() == home.games.size());
 
     const auto after = riftwii::remembered_usb_after_look;
     const RememberedHome nothing;
@@ -300,7 +310,7 @@ static void TestUsbDrive() {
 
 static bool SameChannel(const RememberedChannel& a, const RememberedChannel& b) {
     return a.title_id == b.title_id && a.game_id == b.game_id && a.playable == b.playable && a.non_game == b.non_game &&
-           a.wfs == b.wfs && a.hidden == b.hidden && a.place == b.place && a.name == b.name && a.path == b.path && a.banner == b.banner &&
+           a.wfs == b.wfs && a.hidden == b.hidden && a.place == b.place && a.name == b.name && a.path == b.path && a.banner == b.banner && a.folder == b.folder &&
            a.size == b.size && a.modified == b.modified;
 }
 
@@ -321,6 +331,7 @@ static std::vector<RememberedChannel> Channels() {
     channels.push_back(Channel(ChannelPlace::Wad, "sd:/wiiware/game.wad"));
     channels.back().size = UINT64_MAX;
     channels.back().modified = 0x59991234;
+    channels.back().folder = "sd:/nands/gx";
     channels.push_back(Channel(ChannelPlace::Wad, "usb2:/wiiware/other.wad"));
     channels.back().hidden = true;
     channels.push_back(Channel(ChannelPlace::EmuNand, "sd:/nands/01"));
@@ -349,7 +360,7 @@ static void TestChannels() {
     EXPECT_EQ(riftwii::serialize_home_list(read), text);
 
     // One that can't be written: the list says it is not the whole library.
-    std::vector<RememberedChannel> bad(9, Channel(ChannelPlace::Wad, "sd:/wiiware/game.wad"));
+    std::vector<RememberedChannel> bad(11, Channel(ChannelPlace::Wad, "sd:/wiiware/game.wad"));
     bad[0].path.clear();
     bad[1].path = "/wiiware/game.wad";
     bad[2].path = "sd:/wiiware/a\tb.wad";
@@ -359,34 +370,40 @@ static void TestChannels() {
     bad[6] = Channel(ChannelPlace::Wii, "sd:/nands/01");
     bad[7] = Channel(ChannelPlace::EmuNand, "usb:/nands/01");
     bad[8].banner = "title/00010001";
+    bad[9].folder = "usb:/nands/01";
+    bad[10] = Channel(ChannelPlace::EmuNand, "sd:/nands/01");
+    bad[10].folder = "sd:/nands/01";
     for (const RememberedChannel& channel : bad) {
         EXPECT_FALSE(riftwii::remembered_channel_valid(channel));
         RememberedHome lost = mixed;
         lost.channels.push_back(channel);
         EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(lost), read));
-        EXPECT_TRUE(read.usb == RememberedUsb::Unread && read.channels.size() == mixed.channels.size());
+        EXPECT_TRUE(!read.complete && read.channels.size() == mixed.channels.size());
     }
 
     const std::string head = "channel\t0001000157424d45\tWBME01\t";
     const std::vector<std::string> refused = {
-        head + "p\twad\tName\tsd:/a.wad\t\t1",             // nine fields
-        head + "p\twad\tName\tsd:/a.wad\t\t1\t2\t3",       // eleven
-        head + "\twad\tName\tsd:/a.wad\t\t1\t2",            // no marks
-        head + "pp\twad\tName\tsd:/a.wad\t\t1\t2",          // a mark twice
-        head + "x\twad\tName\tsd:/a.wad\t\t1\t2",           // an unknown one
-        head + "p\tdisc\tName\tsd:/a.wad\t\t1\t2",          // no such place
-        head + "p\twad\tName\tsd:/a.wad\t\t-1\t2",
-        head + "p\twad\tName\tsd:/a.wad\t\t1\t",
+        head + "p\twad\tName\tsd:/a.wad\t\t\t1",             // ten fields
+        head + "p\twad\tName\tsd:/a.wad\t\t\t1\t2\t3",       // twelve
+        head + "\twad\tName\tsd:/a.wad\t\t\t1\t2",            // no marks
+        head + "pp\twad\tName\tsd:/a.wad\t\t\t1\t2",          // a mark twice
+        head + "x\twad\tName\tsd:/a.wad\t\t\t1\t2",           // an unknown one
+        head + "p\tdisc\tName\tsd:/a.wad\t\t\t1\t2",          // no such place
+        head + "p\twad\tName\tsd:/a.wad\t\t\t-1\t2",
+        head + "p\twad\tName\tsd:/a.wad\t\t\t1\t",
         "wad\t0001000157424d45\tWBME01\tAn older line",
     };
     for (const std::string& line : refused) {
         read = mixed;
-        EXPECT_FALSE(riftwii::parse_home_list(Lines({"homelist 4", "usb-drive\tgames", "names\ten", line, "end 1"}), read));
+        EXPECT_FALSE(riftwii::parse_home_list(Lines({"homelist 4", "library\twhole", "usb-drive\tgames", "names\ten", line, "end 1"}), read));
         EXPECT_TRUE(read.games.empty() && read.channels.empty() && !read.complete);
     }
+    // The line those are made from is a good one.
+    EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 4", "library\twhole", "usb-drive\tgames", "names\ten",
+                                                head + "p\twad\tName\tsd:/a.wad\t\t\t1\t2", "end 1"}), read));
     mixed.channels.assign(riftwii::kHomeListMaxChannels + 1, Channels()[1]);
     EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(mixed), read));
-    EXPECT_TRUE(read.channels.size() == riftwii::kHomeListMaxChannels && read.usb == RememberedUsb::Unread);
+    EXPECT_TRUE(read.channels.size() == riftwii::kHomeListMaxChannels && !read.complete);
 }
 
 static void TestEmulators() {
@@ -399,7 +416,7 @@ static void TestEmulators() {
     home.roms = {{0, "sd:/rift64/roms/A.z64"}, {2, "usb:/roms/B.sfc"}, {1, "usb:/roms/C.sfc"}, {7, "sd:/roms/D.sfc"}};
     RememberedHome read;
     EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
-    EXPECT_TRUE(read.usb == RememberedUsb::Unread);
+    EXPECT_TRUE(!read.complete);
     EXPECT_TRUE(read.emulators.size() == 2 && read.roms.size() == 2);
     if (read.emulators.size() == 2 && read.roms.size() == 2) {
         EXPECT_TRUE(!read.emulators[0].wiiflow && read.emulators[1].wiiflow);
@@ -417,7 +434,7 @@ static void TestEmulators() {
     home.emulators = {{false, "sd:/apps/x", "sd:/apps/x/boot.dol", std::string(riftwii::kHomeListMaxDescription, '\1')}};
     home.roms.clear();
     EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(home), read));
-    EXPECT_TRUE(read.usb == RememberedUsb::Games && read.emulators.size() == 1);
+    EXPECT_TRUE(read.complete && read.emulators.size() == 1);
 
     const std::string emulator = "emulator\tapp\tsd:/apps/x\tsd:/apps/x/boot.dol\t";
     const std::vector<std::vector<std::string>> refused = {
@@ -431,7 +448,7 @@ static void TestEmulators() {
         {"emulator\tother\tsd:/apps/x\tsd:/apps/x/boot.dol\ta", "end 1"},
     };
     for (std::vector<std::string> lines : refused) {
-        lines.insert(lines.begin(), {"homelist 4", "usb-drive\tgames", "names\t"});
+        lines.insert(lines.begin(), {"homelist 4", "library\twhole", "usb-drive\tgames", "names\t"});
         EXPECT_FALSE(riftwii::parse_home_list(Lines(lines), read));
     }
 }

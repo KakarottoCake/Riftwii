@@ -32,13 +32,16 @@ struct EmulatorGame {
 struct EmulatorCatalog {
     std::vector<EmulatorAddon> addons;
     std::vector<EmulatorGame> games;
+    // A folder that is there could not be read, so games may be missing.
+    bool unread = false;
 };
 
 // Called by the drive scan once both volumes have been mounted. The menu
 // receives a finished snapshot, never a list being changed on that thread.
 void ScanEmulators(EmulatorCatalog& out, bool (*stop)() = nullptr);
 // An emulator of the saved list, without reading a drive. `program`: the
-// DOL its plugin file was found to start. False when it can't be used.
+// DOL its plugin file was found to start, which must be one of those that
+// file names. False when it can't be used.
 bool restore_emulator(EmulatorCatalog& out, bool wiiflow, const std::string& description, const std::string& folder,
                       const std::string& program);
 // One of the games of `out.addons[emulator]`. False without the memory.

@@ -94,6 +94,10 @@ struct DriveScanPart {
     std::vector<NandChannel> channels;
     std::vector<NandChannel> hidden_channels;  // list_wad_channels
     unsigned unreadable_wads = 0;
+    // A place that may hold channels, WADs or emulator games could not be
+    // read: what was listed is not the whole library, so the next start
+    // looks at everything again.
+    bool place_unread = false;
     std::string network_note;
 };
 

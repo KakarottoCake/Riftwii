@@ -139,6 +139,7 @@ bool usb_search_was_stopped = false;
 std::size_t known_channels_seen = 0;
 bool channels_were_known = false;
 int emu_lists = 0, card_wad_lists = 0;
+bool wii_titles_fail = false, emulator_folder_fails = false;
 
 void SetUsbSearchStop(bool (*stop)()) { usb_search_stop = stop; }
 bool usb_search_stopped() { return usb_search_was_stopped; }
@@ -230,7 +231,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string&, bool, const
     EXPECT(cleanups == (leaving ? 0 : 1));
     EXPECT(write_holds == 0);
     ++channel_lists;
-    return true;
+    return !wii_titles_fail;
 }
 bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool, const ChannelLook&) {
     ++emu_lists;
@@ -254,7 +255,8 @@ PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
     }
     return catalog;
 }
-void ScanEmulators(EmulatorCatalog&, bool (*stop)()) {
+void ScanEmulators(EmulatorCatalog& out, bool (*stop)()) {
+    out.unread = emulator_folder_fails;
     EXPECT(!saved_look && stop && !stop());
     EXPECT(usb_limit_depth == 0);
     ++emulators_listed;
@@ -628,5 +630,24 @@ int main(int argc, char** argv) {
     EXPECT(!channels_were_known);
     EXPECT(TakeSdScan(part) && !part.library_deferred && part.catalog.games.size() == 1);
     EXPECT(TakeUsbScan(part) && part.library_deferred);
+
+    // A place that could not be read is told apart from an empty one, so
+    // that Home does not keep a list without its games for good.
+    RequestDriveScan();
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && !part.place_unread);
+    EXPECT(TakeUsbScan(part) && !part.place_unread);
+    wii_titles_fail = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    wii_titles_fail = false;
+    EXPECT(TakeSdScan(part) && part.place_unread && part.ok);
+    EXPECT(TakeUsbScan(part) && !part.place_unread);
+    emulator_folder_fails = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    emulator_folder_fails = false;
+    EXPECT(TakeSdScan(part) && !part.place_unread);
+    EXPECT(TakeUsbScan(part) && part.place_unread);
     return failures == 0 ? 0 : 1;
 }

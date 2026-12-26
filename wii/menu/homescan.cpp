@@ -68,8 +68,9 @@ bool LeaveUsbSearch() {
 // The SD card's listing is only left when Home has all of it already.
 bool LeaveSdListing() { return g_request.stoppable && DeferLibraryListing(); }
 
-ChannelLook LookAtChannels(bool (*stop)()) {
+ChannelLook LookAtChannels(bool (*stop)(), DriveScanPart& part) {
     ChannelLook look;
+    look.unread = &part.place_unread;
     look.known = g_request.channels_known ? &g_request.channels : nullptr;
     look.stop = stop;
     return look;
@@ -119,9 +120,12 @@ void RemoveLastSessionsCopies() {
 // The channels on the Wii, in the emulated NAND on the card that WADs go
 // into, and the card's WADs.
 void ListCardChannels(DriveScanPart& part) {
-    const ChannelLook look = LookAtChannels(LeaveSdListing);
+    const ChannelLook look = LookAtChannels(LeaveSdListing, part);
     std::string channelStatus;
-    list_nand_channels(part.channels, channelStatus, true, look);
+    if (!list_nand_channels(part.channels, channelStatus, true, look)) {
+        logf("Wii channels: %s They are looked for again at the next start.\n", channelStatus.c_str());
+        part.place_unread = true;
+    }
     if (look.stopped()) return;
     // The emulated NAND: USB Loader GX's channel folder when it is on the
     // card, else sd:/nands/01 (one on the USB drive can't be played from,
@@ -134,6 +138,7 @@ void ListCardChannels(DriveScanPart& part) {
     } else {
         logf("Wii channels: the emulated NAND's channels were left out because %s couldn't be read (%s).\n",
              emu.from.c_str(), emu.error.c_str());
+        part.place_unread = true;
     }
     if (look.stopped()) return;
     part.unreadable_wads = list_wad_channels(false, part.channels, look, &part.hidden_channels);
@@ -217,10 +222,11 @@ void ReadUsbDrive(DriveScanPart& part, const PackageCatalog* card_packs) {
     }
     if (!DeferLibraryListing())
         part.unreadable_wads =
-            list_wad_channels(true, part.channels, LookAtChannels(DeferLibraryListing), &part.hidden_channels);
+            list_wad_channels(true, part.channels, LookAtChannels(DeferLibraryListing, part), &part.hidden_channels);
     // Both drives are now available, including ROM folders on the other
     // drive from the emulator. Publish this only with the final scan part.
     if (!DeferLibraryListing()) ScanEmulators(part.emulators, DeferLibraryListing);
+    part.place_unread = part.place_unread || part.emulators.unread;
     mem::CheckHeap("after the USB scan");
     part.library_deferred = DeferLibraryListing();
     if (part.library_deferred) {

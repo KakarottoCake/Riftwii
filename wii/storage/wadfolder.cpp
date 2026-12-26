@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -97,18 +98,26 @@ bool list_card_folder(const std::string& folder, std::vector<VolumeEntry>& entri
 // `listed` holds the paths found so far (path_fold_case): a WAD two of a
 // drive's folders reach is added once, before it counts toward kMaxWads.
 void scan_folder(const std::string& folder, bool nested, std::vector<WadFile>& files, std::size_t& visited,
-                 std::set<std::string>& listed, bool (*stop)()) {
-    if ((stop && stop()) || files.size() >= kMaxWads || visited >= kMaxEntries) return;
+                 std::set<std::string>& listed, const ChannelLook& look) {
+    if (look.stopped() || files.size() >= kMaxWads || visited >= kMaxEntries) return;
     std::vector<VolumeEntry> entries;
     bool missing = false;
     bool counted = false;  // `visited` has these entries already
     if (is_usb_path(folder)) {
-        if (!list_usb_folder(folder, entries)) return;
+        std::string error;
+        if (!list_usb_folder(folder, entries, &error)) {
+            if (!volume_folder_missing(error)) look.could_not_read();
+            return;
+        }
     } else if (!list_card_folder(folder, entries, missing)) {
         if (missing) return;
         counted = true;
+        errno = 0;
         DIR* directory = opendir(folder.c_str());
-        if (!directory) return;
+        if (!directory) {
+            if (errno != ENOENT && errno != ENOTDIR) look.could_not_read();
+            return;
+        }
         while (const dirent* entry = readdir(directory)) {
             if (++visited > kMaxEntries) break;
             const std::string name = entry->d_name;
@@ -124,13 +133,13 @@ void scan_folder(const std::string& folder, bool nested, std::vector<WadFile>& f
         closedir(directory);
     }
     for (const VolumeEntry& entry : entries) {
-        if (stop && stop()) return;
+        if (look.stopped()) return;
         if (files.size() >= kMaxWads) break;
         if (!counted && ++visited > kMaxEntries) break;
         if (!safe_entry(entry.name)) continue;
         const std::string path = folder + "/" + entry.name;
         if (entry.is_directory) {
-            if (!nested) scan_folder(path, true, files, visited, listed, stop);
+            if (!nested) scan_folder(path, true, files, visited, listed, look);
         } else if (entry.name.size() > 4 && strcasecmp(entry.name.c_str() + entry.name.size() - 4, ".wad") == 0) {
             if (!listed.insert(path_fold_case(path)).second) continue;
             if (!try_push_back(files, WadFile{path, entry.size, entry.modified})) break;
@@ -188,6 +197,7 @@ void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>&
             if (existing->emu_nand.compare(0, 4, "sd:/") == 0) {
                 channel.emu_nand = existing->emu_nand;
                 channel.emu_nand_recheck = false;
+                channel.emu_nand_installed = true;
             }
             *existing = std::move(channel);
         }
@@ -206,11 +216,11 @@ namespace {
 // player's game folders (wad_folders_on). A WAD two folders reach, such as
 // a game folder inside wiiware, is listed once.
 void scan_drive_folders(const std::string& device, std::vector<WadFile>& files, std::size_t& visited,
-                        bool (*stop)()) {
+                        const ChannelLook& look) {
     std::set<std::string> listed;
     for (const std::string& folder : wad_folders_on(Settings(), device)) {
-        if (stop && stop()) return;
-        scan_folder(device + ":" + folder, false, files, visited, listed, stop);
+        if (look.stopped()) return;
+        scan_folder(device + ":" + folder, false, files, visited, listed, look);
     }
 }
 
@@ -237,6 +247,7 @@ unsigned read_wads(const std::vector<WadFile>& files, const SharedNandLookup& na
             NandChannel channel = *known;
             channel.emu_nand = folder;
             channel.emu_nand_recheck = nand.drive_unchecked;
+            channel.emu_nand_installed = false;  // the merge says so again
             if (!try_push_back(found, std::move(channel))) break;
             ++kept;
             continue;
@@ -317,12 +328,12 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, const Channe
             const std::size_t colon = root.find(':');
             if (colon != std::string::npos) root.erase(colon);
             if (look.stopped()) return 0;
-            scan_drive_folders(root, files, visited, look.stop);
+            scan_drive_folders(root, files, visited, look);
         }
     } else {
         // A folder listing kept from before may lack what libfat wrote since.
         forget_sd_layout();
-        scan_drive_folders("sd", files, visited, look.stop);
+        scan_drive_folders("sd", files, visited, look);
     }
     if (look.stopped()) return 0;
     // No WADs: the emulated NAND they would go into is not looked up (its
@@ -336,6 +347,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, const Channe
         // Left out rather than listed for a folder the settings may not name.
         logf("WiiWare folder: %u WADs were left out because %s couldn't be read (%s).\n",
              static_cast<unsigned>(files.size()), nand.from.c_str(), nand.error.c_str());
+        look.could_not_read();
         return static_cast<unsigned>(files.size());
     }
     if (nand.usable && folder != nand.folder)

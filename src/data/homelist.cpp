@@ -20,6 +20,8 @@ constexpr const char* kGamesOnlyFirstLine = "homelist 1";
 constexpr const char* kNoUsbLineFirstLine = "homelist 2";
 constexpr const char* kNoChannelsFirstLine = "homelist 3";
 constexpr const char* kFirstLine = "homelist 4";
+constexpr const char* kWholeLine = "library\twhole";
+constexpr const char* kPartLine = "library\tpart";
 constexpr const char* kUsbLineStart = "usb-drive\t";
 constexpr const char* kNamesLineStart = "names\t";
 constexpr const char* kEmulatorLineStart = "emulator\t";
@@ -142,7 +144,7 @@ bool parse_wad_line(const std::string& line, RememberedChannel& wad) {
 }
 
 bool parse_channel_line(const std::string& line, RememberedChannel& channel) {
-    std::string fields[10];
+    std::string fields[11];
     if (!split_tab_fields(line, fields) || !parse_title_id(fields[1], channel.title_id)) return false;
     channel.game_id = std::move(fields[2]);
     channel.playable = false;
@@ -159,8 +161,9 @@ bool parse_channel_line(const std::string& line, RememberedChannel& channel) {
     channel.name = std::move(fields[5]);
     channel.path = std::move(fields[6]);
     channel.banner = std::move(fields[7]);
-    return parse_cache_number(fields[8], UINT64_MAX, channel.size) &&
-           parse_cache_number(fields[9], UINT64_MAX, channel.modified) && remembered_channel_valid(channel);
+    channel.folder = std::move(fields[8]);
+    return parse_cache_number(fields[9], UINT64_MAX, channel.size) &&
+           parse_cache_number(fields[10], UINT64_MAX, channel.modified) && remembered_channel_valid(channel);
 }
 
 std::string channel_line(const RememberedChannel& channel) {
@@ -173,7 +176,7 @@ std::string channel_line(const RememberedChannel& channel) {
     std::string line = "channel\t";
     append_hex(line, channel.title_id, 16);
     for (const std::string& field : {channel.game_id, marks, std::string(place_name(channel.place)), channel.name,
-                                     channel.path, channel.banner, std::to_string(channel.size),
+                                     channel.path, channel.banner, channel.folder, std::to_string(channel.size),
                                      std::to_string(channel.modified)}) {
         line += '\t';
         line += field;
@@ -302,6 +305,9 @@ bool remembered_game_valid(const RememberedGame& game) {
 bool remembered_channel_valid(const RememberedChannel& channel) {
     if (!valid_channel_names(channel)) return false;
     if (!channel.banner.empty() && (channel.banner[0] != '/' || !valid_path(channel.banner))) return false;
+    if (!channel.folder.empty() &&
+        (channel.place != ChannelPlace::Wad || !valid_path(channel.folder) || !path_on_sd(channel.folder)))
+        return false;
     switch (channel.place) {
         case ChannelPlace::Wii: return channel.path.empty();
         case ChannelPlace::Wad: return on_a_drive(channel.path);
@@ -350,12 +356,13 @@ std::string serialize_home_list(const RememberedHome& home) {
         "# next start and checks the drives behind it. Safe to delete.\n";
     text += kFirstLine;
     text += '\n';
+    // Changed below when an entry is left out: "part" is the shorter.
+    const std::size_t library_at = text.size();
+    const std::string library_line = home.complete ? kWholeLine : kPartLine;
+    text += library_line;
+    text += '\n';
     text += kUsbLineStart;
-    // Changed below when an entry is left out ("unread" may be longer than
-    // what is written here: kFooterRoom has the room for it).
-    const std::size_t usb_name_at = text.size();
-    const std::string usb_written = usb_name(home.usb);
-    text += usb_written;
+    text += usb_name(home.usb);
     text += '\n';
     text += kNamesLineStart;
     if (valid_language(home.language)) text += home.language;
@@ -401,7 +408,7 @@ std::string serialize_home_list(const RememberedHome& home) {
         const bool valid = games_written < kHomeListMaxGames && remembered_game_valid(game);
         if (add(valid, valid ? game_line(game) : std::string())) ++games_written;
     }
-    if (lost) text.replace(usb_name_at, usb_written.size(), usb_name(RememberedUsb::Unread));
+    if (lost) text.replace(library_at, library_line.size(), kPartLine);
     text += kLastLineStart;
     text += std::to_string(written);
     text += '\n';
@@ -418,6 +425,7 @@ bool parse_home_list(const std::string& text, RememberedHome& out) {
     constexpr std::size_t kLongestEmulatorLine = kLongestLine + 4 * kHomeListMaxDescription;
     RememberedHome home;
     int version = 0;
+    bool library_line_seen = false;
     bool usb_line_seen = false;
     bool names_line_seen = false;
     bool last_line_seen = false;
@@ -448,6 +456,12 @@ bool parse_home_list(const std::string& text, RememberedHome& out) {
                 home.games.size() + home.channels.size() + home.emulators.size() + home.roms.size();
             if (!parse_cache_number(line.substr(4), kMostEntries, counted, 9) || counted != read) return false;
             last_line_seen = true;
+            continue;
+        }
+        if (version == 4 && !library_line_seen) {
+            home.complete = line == kWholeLine;
+            if (!home.complete && line != kPartLine) return false;
+            library_line_seen = true;
             continue;
         }
         if (version >= 3 && !usb_line_seen) {
@@ -486,7 +500,6 @@ bool parse_home_list(const std::string& text, RememberedHome& out) {
         }
     }
     if (!last_line_seen || (version >= 3 && !usb_line_seen) || (version == 4 && !names_line_seen)) return false;
-    home.complete = version == 4;
     out = std::move(home);
     return true;
 }

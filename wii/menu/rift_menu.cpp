@@ -6617,6 +6617,9 @@ static std::vector<riftwii::wii::NandChannel> g_cardChannels;
 // WADs that are not on Home because another copy of the game is
 // (list_wad_channels): kept so that a check need not open them again.
 static std::vector<riftwii::wii::NandChannel> g_hiddenChannels, g_cardHiddenChannels;
+// The last look could not read a place that may hold channels or emulator
+// games (DriveScanPart::place_unread), and the running one's SD part.
+static bool g_placeUnread = false, g_cardPlaceUnread = false;
 // A look has ended, and Home has not done yet what follows one (its
 // questions, the covers).
 static bool g_lookEnded = false;
@@ -6817,7 +6820,7 @@ static void RememberLibrary(const FrontendState& state)
 	// A check left before its end changes nothing here: Home still lists what
 	// it did, and the check goes on from it.
 	riftwii::wii::RememberGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels, g_hiddenChannels,
-		state.emulators, g_channelNamesIn, g_rememberedUsb);
+		state.emulators, g_channelNamesIn, g_rememberedUsb, !g_placeUnread);
 }
 
 // What Home's tiles are made of, as one number: a check that found nothing
@@ -6834,6 +6837,7 @@ static std::uint64_t LibraryPrint(const FrontendState& state)
 			add(game.path);
 			add(game.id);
 			add(riftwii::wii::ImageGameName(game));
+			add(game.gamecube ? "g" : "");
 			add(g_packs.has_packs(game.id) ? "m" : "");
 		}
 		add("/");
@@ -6844,7 +6848,10 @@ static std::uint64_t LibraryPrint(const FrontendState& state)
 		add(channel.wad_path);
 		add(channel.emu_nand.empty() ? "wii" : channel.playable ? "sd" : "");
 	}
-	for (const riftwii::wii::EmulatorGame& game : state.emulators.games) add(game.key);
+	for (const riftwii::wii::EmulatorGame& game : state.emulators.games) {
+		add(game.key);
+		add(state.emulators.addons[game.emulator].file.system);  // its badge, and a word a search finds
+	}
 	return print;
 }
 
@@ -6918,6 +6925,7 @@ static void TakeSdScanPart(FrontendState& state, riftwii::wii::DriveScanPart& pa
 			if (riftwii::is_usb_path(channel.wad_path)) driveWads.push_back(std::move(channel));
 		g_cardChannels = part.channels;
 		g_cardHiddenChannels = std::move(part.hidden_channels);
+		g_cardPlaceUnread = part.place_unread;
 		state.channels = std::move(part.channels);
 		riftwii::wii::merge_wad_channels(state.channels, driveWads);
 	}
@@ -7037,7 +7045,8 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	if (part.look == DriveLook::Everything) {
 		g_rememberedUsb = riftwii::wii::UsbAfterLook(part.ok);
 		g_channelNamesIn = g_lookLanguage;
-		g_wholeLibrary = g_rememberedUsb != riftwii::RememberedUsb::Unread;
+		g_placeUnread = g_cardPlaceUnread || part.place_unread;
+		g_wholeLibrary = g_rememberedUsb != riftwii::RememberedUsb::Unread && !g_placeUnread;
 		RememberLibrary(state);
 	} else if (renamed) {
 		RememberLibrary(state);
@@ -9308,6 +9317,7 @@ static int MenuSource(FrontendState& state)
 			remembered = shown.games;
 			g_wholeLibrary = shown.whole && !shown.look_due && shown.usb != riftwii::RememberedUsb::Unread;
 			g_rememberedUsb = shown.usb;
+			g_placeUnread = !shown.whole;
 			g_channelNamesIn = shown.language;
 			const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
 			if (settings.start_scan == "off" && g_wholeLibrary) {
@@ -11073,6 +11083,9 @@ static int MenuSource(FrontendState& state)
 	if (menu == MENU_OPTIONS) {
 		g_openWhenScanned.clear();
 		g_startWhenScanned = false;
+		// A check of the library is left for later, but not its search for a
+		// USB drive: a page in Settings may be about one.
+		if (g_scanning && g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay(true);
 	}
 	// The full game page needs the pack snapshot, and a launch needs the
 	// worker joined. An early SD page gets here only after those reads end.

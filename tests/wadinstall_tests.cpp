@@ -37,6 +37,8 @@ std::uint16_t next_card_time = 1;
 std::uint64_t usb_modified = 5;
 // A card RiftWii's own reader can't list (FAT16): libfat lists it.
 bool card_reader_fails = false;
+// Why the USB drive's folders can't be listed; empty: they can.
+std::string usb_folder_error;
 // USB Loader GX's channel folder, as GXGlobal.cfg's NandEmuChanPath gives it.
 std::string channel_nand_folder = "sd:/nands/01";
 unsigned usb_banner_reads = 0;
@@ -311,6 +313,24 @@ void test_unchanged_wads_are_not_opened() {
     list_wad_channels(false, shown, known_both, &hidden);
     CHECK(shown.size() == 1 && shown[0].wad_path == "sd:/wiiware/b.wad" && hidden.empty());
     fs::remove_all("sd:/wiiware");
+    // A folder that isn't there holds nothing. One that can't be read may.
+    bool unread = false;
+    ChannelLook asked;
+    asked.unread = &unread;
+    usb_folder_error = "no such directory 'wiiware' in '/wiiware'";
+    list_wad_channels(true, shown, asked);
+    CHECK(!unread);
+    usb_folder_error = "'wiiware' is not a directory in '/wiiware'";
+    list_wad_channels(true, shown, asked);
+    CHECK(!unread);
+    usb_folder_error = "NTFS root directory record is not a directory";
+    list_wad_channels(true, shown, asked);
+    CHECK(unread);
+    unread = false;
+    usb_folder_error = "read error in the directory";
+    list_wad_channels(true, shown, asked);
+    CHECK(unread);
+    usb_folder_error.clear();
     // A card only libfat can list has no dates to go by: its WADs are opened.
     card_reader_fails = true;
     write("sd:/wiiware/game.wad", make_wad(20));
@@ -388,7 +408,14 @@ void test_usb_partitions_and_merge() {
     for (auto& channel : channels) channel.emu_nand_recheck = true;
     merge_wad_channels(real, channels);
     CHECK(real.size() == 1 && real[0].emu_nand == "sd:/nands/old" && !real[0].wad_path.empty());
-    CHECK(!real[0].emu_nand_recheck);
+    CHECK(!real[0].emu_nand_recheck && real[0].emu_nand_installed);
+    // Known at the next look, it goes where the settings say until the
+    // merge finds the installed copy again.
+    ChannelLook known;
+    known.known = &real;
+    std::vector<NandChannel> again;
+    list_wad_channels(true, again, known);
+    CHECK(again.size() == 1 && again[0].emu_nand == "sd:/nands/01" && !again[0].emu_nand_installed);
     // An installed copy in an emulated NAND on the USB drive (USB Loader
     // GX's channel folder there): the WAD stays prepared on the SD card.
     channels.clear();
@@ -505,7 +532,11 @@ bool list_sd_directory(const std::string& path, std::vector<Fat32Entry>& out, bo
     }
     return true;
 }
-bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std::string*) {
+bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std::string* error) {
+    if (!usb_folder_error.empty()) {
+        if (error) *error = usb_folder_error;
+        return false;
+    }
     std::map<std::string, VolumeEntry> entries;
     const std::string prefix = path + "/";
     for (const auto& file : usb_files) {

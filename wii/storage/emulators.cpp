@@ -42,9 +42,15 @@ bool read_manifest(const std::string& path, std::string& text) {
 
 // stdio on SD, RiftWii's FAT/NTFS reader on USB. Symlinks are never
 // followed on host test cards; a folder cannot escape its declared root.
-bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
+// `unread` is set for a folder that is there and can't be read.
+bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries, bool& unread) {
     entries.clear();
-    if (riftwii::is_usb_path(path)) return list_usb_folder(path, entries);
+    if (riftwii::is_usb_path(path)) {
+        std::string error;
+        if (list_usb_folder(path, entries, &error)) return true;
+        if (!volume_folder_missing(error)) unread = true;
+        return false;
+    }
     // The card's folder read once. A stat for each name, as below, walks the
     // whole folder again every time, which a folder of a thousand games
     // turned into many seconds. libfat lists a card this reader can't (FAT16).
@@ -62,8 +68,12 @@ bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
         return true;
     }
     if (missing) return false;
+    errno = 0;
     DIR* dir = opendir(path.c_str());
-    if (!dir) return false;
+    if (!dir) {
+        if (errno != ENOENT && errno != ENOTDIR) unread = true;
+        return false;
+    }
     std::size_t examined = 0;
     while (dirent* entry = readdir(dir)) {
         if (++examined > kMaxEntries) {
@@ -88,7 +98,7 @@ bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
 void discover(EmulatorCatalog& out, const std::string& root, bool (*stop)()) {
     if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
-    if (!list_folder(root, entries)) return;
+    if (!list_folder(root, entries, out.unread)) return;
     std::size_t count = 0;
     for (const auto& entry : entries) {
         if (stop && stop()) return;
@@ -200,7 +210,7 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop
     if (stop && stop()) return;
     const std::string loader = riftwii_dol();
     std::vector<VolumeEntry> entries;
-    if (!list_folder(root, entries)) return;
+    if (!list_folder(root, entries, out.unread)) return;
     std::size_t files = 0;
     bool limited = false;
     // Past 512 entries or 48 emulators the rest is left out, and said so.
@@ -217,7 +227,7 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop
             continue;
         }
         std::vector<VolumeEntry> inner;
-        if (!list_folder(path, inner)) continue;
+        if (!list_folder(path, inner, out.unread)) continue;
         for (const auto& file : inner) {
             if (stop && stop()) return;
             if (full()) break;
@@ -249,7 +259,7 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
     }
     ++budget.folders;
     std::vector<VolumeEntry> entries;
-    if (!list_folder(folder, entries)) return;
+    if (!list_folder(folder, entries, out.unread)) return;
     for (const auto& entry : entries) {
         if (stop && stop()) return;
         if (++budget.entries > kMaxEntries || out.games.size() >= kMaxGames) {
@@ -295,8 +305,15 @@ bool restore_emulator(EmulatorCatalog& out, bool wiiflow, const std::string& des
         WiiflowPlugin plugin;
         if (parse_wiiflow_plugin(description, folder, riftwii_dol(), plugin, error) != WiiflowPluginResult::Emulator)
             return false;
+        // Where it was found then: at one of the places the file names, the
+        // last of them on any USB partition (add_wiiflow_plugin).
+        const auto& places = plugin.dol_candidates;
+        const bool named = std::find(places.begin(), places.end(), program) != places.end() ||
+                           (!places.empty() && places.back().rfind("usb:/", 0) == 0 && is_usb_path(program) &&
+                            image_volume_path(program) == image_volume_path(places.back()));
+        if (!named) return false;
         addon.file = std::move(plugin.file);
-        // Where it was found then: the identity below is made with it.
+        // The identity below is made with it.
         addon.file.dol = program;
         addon.plugin_identity = wiiflow_plugin_identity(addon.file);
         addon.folder = program.substr(0, program.find_last_of('/'));
