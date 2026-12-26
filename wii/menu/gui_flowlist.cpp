@@ -16,6 +16,9 @@
 namespace skin = riftwii::wii::skin;
 namespace motion = riftwii::wii::transition;
 
+using riftwii::wii::AnyPointer;
+using riftwii::wii::Pressed;
+
 namespace {
 
 constexpr int kPad = 14;
@@ -61,16 +64,6 @@ constexpr int kBadgeRoom = kBadgeSide + kBadgeGap;
 constexpr int kCardGap = 3;         // above and below each card, inside its row
 constexpr int kCardShadow = 8;      // skin::tile9's margin
 constexpr u32 kWpadA = WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A;
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool Pressed(GuiTrigger* t, u32 wpad, u16 pad, u16 drc) {
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->pad.btns_d & pad) || (t->wiidrcdata.btns_d & drc);
-}
 
 // An Action with no value of its own that leads somewhere: just its ">".
 bool OpensScreen(const FlowRow& r) {

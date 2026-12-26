@@ -27,6 +27,7 @@
 #include <string>
 
 #include "boxart.hpp"
+#include "gui_motion.hpp"
 #include "mem1tail.h"
 #include "madecover.hpp"
 #include "transition.hpp"
@@ -46,6 +47,10 @@
 #include "wiimenusounds.hpp"
 
 namespace skin = riftwii::wii::skin;
+
+using riftwii::wii::AnyPointer;
+using riftwii::wii::PressedA;
+using riftwii::wii::PressedPage;
 
 namespace {
 
@@ -284,12 +289,6 @@ std::vector<RingEntry> RingEntries(int count, float position) {
     return entries;
 }
 
-bool PressedPage(GuiTrigger* t, int delta) {
-    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS) : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
-    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
-}
-
 // + or - held: -1, +1, or 0 for neither.
 int HeldStep(GuiTrigger* t) {
     const u32 minus = WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS, plus = WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS;
@@ -298,17 +297,6 @@ int HeldStep(GuiTrigger* t) {
     if ((held & minus) || (drc & WIIDRC_BUTTON_MINUS)) return -1;
     if ((held & plus) || (drc & WIIDRC_BUTTON_PLUS)) return 1;
     return 0;
-}
-
-bool PressedA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_d & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
-}
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
 }
 
 // One face of a box: four corners (clockwise as seen from outside, top

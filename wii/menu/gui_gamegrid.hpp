@@ -318,7 +318,7 @@ private:
     void EaseShifts();
     int BaseX(int slot) const;  // a slot's place, without the slide or the glide
     int BaseY(int slot) const;
-    void DrawEmptyPlace(int slot, int alpha) const;
+    void DrawEmptyPlace(float x, float y, int alpha) const;
     int ArrowAt(int x, int y) const;  // -1 left, +1 right, 0 none
     void DrawNameTile(int index, Slot& s, float x, float y, bool on, int alpha);
     // Channels: the game's icon (or the disc drive's disc) in its channel

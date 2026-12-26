@@ -113,6 +113,16 @@ struct FrontendState {
     mutable CtgprPackCache ctgpr_cache;
 };
 
+// The save and GameCube pages prefer SD; banner and space checks prefer USB.
+inline const ImageGame* SelectedImage(const FrontendState& state, ImageDevice first = ImageDevice::Usb) {
+    const auto& sd = state.sd_catalog.games;
+    const auto& usb = state.usb_catalog.games;
+    const bool sdSelected = state.use_sd && state.sd_index < sd.size();
+    if (sdSelected && first == ImageDevice::Sd) return &sd[state.sd_index];
+    if (state.use_usb && state.usb_index < usb.size()) return &usb[state.usb_index];
+    return sdSelected ? &sd[state.sd_index] : nullptr;
+}
+
 // Initializes source labels only. It performs no storage enumeration or DI I/O
 // so the source screen appears before a slow/broken device is touched.
 void InitializeFrontend(FrontendState& state);

@@ -37,6 +37,12 @@ const u8* MadeUpCoverFor(const GridItem& item, int textBottom) {
     return riftwii::wii::MadeUpCover(CoverName(item), item.title, id, textBottom);
 }
 
+using riftwii::wii::AnyPointer;
+using riftwii::wii::HeldA;
+using riftwii::wii::PressedA;
+using riftwii::wii::PressedB;
+using riftwii::wii::PressedPage;
+
 namespace {
 
 // Whether this controller's input of the frame is the player acting: any
@@ -132,38 +138,11 @@ constexpr float kSlideFrom = 150.0f;
 // of their alpha, more while the pointer is on them (that page's arrow).
 constexpr float kPeekDim = 0.5f, kPeekLit = 0.8f;
 
-bool PressedPage(GuiTrigger* t, int delta) {
-    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS) : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
-    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
-}
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool PressedA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_d & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
-}
-
-bool HeldA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_h & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_h & WIIDRC_BUTTON_A);
-}
-
 // B as the grid's letters take it: L on a GameCube controller, whose B
 // has no place beside A for holding both.
 bool HeldLetterB(GuiTrigger* t) {
     return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_h & PAD_TRIGGER_L) ||
            (t->wiidrcdata.btns_h & WIIDRC_BUTTON_B);
-}
-
-bool PressedB(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_d & PAD_BUTTON_B) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_B);
 }
 
 // Home's search button answers a GameCube controller's B and a Classic
@@ -914,11 +893,7 @@ bool GuiGameGrid::DrawChannelTile(int index, float x, float y, float scale, bool
         box.y = SnapY(box.y);
     }
     box.alpha = alpha;
-    if (channel_backdrop) {
-        const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-        skin::DrawNine(skin::channelCard9, cx - tileW / 2 - m, cy - tileH / 2 - m, tileW + 2 * m,
-                       tileH + 2 * m, riftwii::kChannelFrameCorner, alpha);
-    }
+    if (channel_backdrop) frame(skin::channelCard9);
     if (iconDrawer(index, box)) {
         rim();
         return true;
@@ -1242,8 +1217,7 @@ void GuiGameGrid::ReadAllCovers() {
 
 // An empty place in the grid (past the last game, or where a game held
 // by the pointer would land), at the slot's own place.
-void GuiGameGrid::DrawEmptyPlace(int i, int alpha) const {
-    const float x = static_cast<float>(BaseX(i)) + slide, y = static_cast<float>(BaseY(i));
+void GuiGameGrid::DrawEmptyPlace(float x, float y, int alpha) const {
     const float tileW = static_cast<float>(Geo().tileW), tileH = static_cast<float>(Geo().tileH);
     if (channels && iconDrawer && skin::channelCard9.data) {
         // As the Wii Menu's empty channel: the very box a channel's
@@ -1350,28 +1324,12 @@ void GuiGameGrid::Draw() {
     // Empty places first, then tiles, the lit one last so it sits on top.
     for (int i = 0; i < kPerPage; ++i) {
         if (page * kPerPage + i < Count()) continue;
-        if (channels && iconDrawer && skin::channelCard9.data) {
-            // As the Wii Menu's empty channel: the very box a channel's
-            // icon fills (its size, place and rim), faded and blank. The
-            // Names view's empty tile, smaller and rounder, stood out
-            // beside the icons.
-            const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-            const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-            skin::DrawNine(skin::channelCard9, TileX(i) - m, TileY(i) - m, Geo().tileW + 2 * m, Geo().tileH + 2 * m,
-                           riftwii::kChannelFrameCorner, a * 110 / 255);
-            continue;
-        }
-        if (covers) {
-            const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-            skin::Draw(skin::coverTile, TileX(i) + Geo().tileW / 2.0f - skin::coverTile.w / 2.0f,
-                       TileY(i) + Geo().tileH / 2.0f - skin::coverTile.h / 2.0f, a * 70 / 255, CoverScale());
-        } else {
-            DrawTilePicture(skin::tileEmpty.data ? skin::tileEmpty : skin::tile, TileX(i), TileY(i),
-                            skin::tileEmpty.data ? tileAlpha : tileAlpha * 70 / 255, 1.0f);
-        }
+        const bool fade = peek && (covers || (channels && iconDrawer && skin::channelCard9.data));
+        DrawEmptyPlace(TileX(i), TileY(i), fade ? PeekAlpha(TileX(i), alpha) : tileAlpha);
     }
     // Where a game held by the pointer would land: an empty place there.
-    if (carrySlot >= 0 && carryPointer) DrawEmptyPlace(carrySlot, tileAlpha);
+    if (carrySlot >= 0 && carryPointer)
+        DrawEmptyPlace(BaseX(carrySlot) + slide, BaseY(carrySlot), tileAlpha);
     const auto draw_tile_body = [&](int i) {
         Slot& s = slots[i];
         const bool on = i == lit;
