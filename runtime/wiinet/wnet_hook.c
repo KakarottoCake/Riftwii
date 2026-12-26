@@ -61,7 +61,6 @@ int32_t wnet_on_ipc(struct rt_wnet_context* c, uint32_t* request, uint32_t callb
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args);
 int32_t wnet_after_ioctl(struct rt_wnet_context* c, int32_t slot, int32_t result);
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer, uint32_t caller);
-int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 int32_t wnet_on_scfind(struct rt_wnet_context* c, uint8_t* dst, uint32_t len, uint32_t id);
 uint32_t wnet_on_async_end(struct rt_wnet_context* c, uint32_t done, uint32_t name);
 uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t finish);
@@ -357,18 +356,18 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
      * flight and reports a false mismatch. */
     const uint32_t agreed_reads = sl == 0 ? 0u : wnet_agreed_reads(sl->local_reads, sl->remote_reads);
     out->frame = frame;
-    for (i = 0u; i < WNET_CKPT_WORDS; ++i) out->words[i] = 0u;
-    for (i = 0u; i < 4u; ++i) {
+    for (i = 0u; i < WNET_CKPT_WORDS; ++i) {
         const uint32_t addr = c->rng_addrs[i];
-        if (addr != 0u && wnet_in_ram(addr)) {
-            uint32_t val = *(const volatile uint32_t*)(uintptr_t)addr;
+        uint32_t val = 0u;
+        if (wnet_in_ram(addr)) { /* 0 stands for none */
+            val = *(const volatile uint32_t*)(uintptr_t)addr;
             if (c->fault_type == 1u && !st->fault_injected && frame >= c->fault_frame && i == 0u) {
                 val ^= 0x00010001u;
                 st->fault_injected = 1u;
             }
-            out->words[i] = val;
             h = wnet_hash_mix(h, val);
         }
+        out->words[i] = val;
     }
     if (c->rng_addrs[0] == 0u) {
         /* Generic deterministic fingerprint fallback when no game RNG address is supplied. */
@@ -424,8 +423,11 @@ static void wnet_hand_over(struct rt_wnet_state* st, struct rt_wnet_di_slot* ds)
 
 /* Hand back, oldest first, the reads every console has finished (the count
  * in the inputs), so a load ends at the same update everywhere. A read that
- * another console still hasn't finished after 10 seconds ends netplay: given
- * back here alone, it would let this game run ahead of the others unseen. */
+ * another console still hasn't finished after 10 seconds goes back here
+ * alone (wnet_note_extra_read). In a game whose random numbers are known the
+ * checks tell whether that let it run ahead; the report names the read in
+ * any. It used to end netplay: two testers' Mario Super Sluggers lost each
+ * other's Wii Remotes in the middle of a match. */
 static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_completed) {
     for (;;) {
         struct rt_wnet_di_slot* pick = 0;
@@ -436,7 +438,10 @@ static void wnet_release_di_reads(struct rt_wnet_state* st, uint32_t min_complet
             if (ds->state == 2u && (pick == 0 || (int32_t)(ds->seq - pick->seq) < 0)) pick = ds;
         }
         if (pick == 0 || st->reads_released >= min_completed) {
-            if (pick != 0 && (uint32_t)(st->cur_frame - pick->done_frame) >= 600u) st->stopped = 1u;
+            if (pick != 0 && (uint32_t)(st->cur_frame - pick->done_frame) >= 600u) {
+                wnet_note_extra_read(st, pick);
+                wnet_hand_over(st, pick);
+            }
             wnet_irq_restore(msr);
             return;
         }
@@ -918,6 +923,7 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
          * that no longer answers. */
         if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
             st->stopped = 1u;
+            st->stats.reason = WNET_END_DISC;
             break;
         }
         if (!st->initialized || !st->in_wnet) continue; /* no network yet, or not here */
@@ -1067,7 +1073,7 @@ static void wnet_record_gate(const struct rt_wnet_context* context, struct rt_wn
         history->mode[index] = wnet_motion_row(&state->sync, frame)[index].mode;
         const uint32_t flag = work + index * motion->channel_bytes + motion->measuring_offset;
         history->measuring[index] = 255u;
-        if (motion->measuring_offset && wnet_in_ram(work) && wnet_in_ram(flag))
+        if (motion->measuring_offset && wnet_in_ram(flag)) /* nor with no work area yet */
             history->measuring[index] = *(const volatile uint8_t*)(uintptr_t)flag;
     }
 }
@@ -1143,6 +1149,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         if ((uint32_t)(now_tb - wait_start_tb) > (15u * WNET_TICKS_PER_SEC)) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_NO_ANSWER;
+            wnet_note_network(st);
             break;
         }
     }
@@ -1535,6 +1542,7 @@ static uint32_t wnet_take_di_slot(struct rt_wnet_state* st, uint32_t cb, uint32_
             ds->cb = cb;
             ds->arg = arg;
             ds->result = 0;
+            ds->bytes = 0u;
             if (state < WNET_DI_EARLY) ds->seq = st->reads_started++;
             break;
         }
@@ -1567,6 +1575,8 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (wnet_music_read(st, start_word, args[5])) return -1;
     i = wnet_take_di_slot(st, args[6], args[7], st->gate_started ? 1u : WNET_DI_EARLY);
     if (i < RT_WNET_DI_SLOTS) {
+        st->di_slots[i].word = start_word;
+        st->di_slots[i].bytes = args[5];
         args[6] = c->complete_di;
         args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
         return (int32_t)i;
@@ -1616,7 +1626,9 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     struct rt_wnet_state* st = wnet_st(c);
     struct rt_wnet_di_slot* ds = (struct rt_wnet_di_slot*)arg;
     if (st == 0) return;
-    if (ds->state >= WNET_DI_EARLY) {
+    const int failed = wnet_read_failed(ds, result);
+    if (failed) ++st->stats.failed_reads;
+    if (failed || ds->state >= WNET_DI_EARLY) {
         const wnet_di_cb_fn cb = (wnet_di_cb_fn)(uintptr_t)ds->cb;
         ds->state = 0u;
         cb(result, ds->arg);
@@ -1775,13 +1787,16 @@ static int wnet_clock_value(struct rt_wnet_context* c, uint64_t* out, uint32_t o
     return 1;
 }
 
+/* `caller` is where the read returns to, 0 for OSGetTick, which returns only
+ * the low word, in the register of the high one. */
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out, uint32_t outer, uint32_t caller) {
     uint64_t t;
     /* Before anything else: an update or a disc read handed over here would
      * run while the graphics chip is held in reset. */
     if (wnet_clock_reset_read(c, caller) || wnet_clock_ipc_read(c, caller)) return 0;
-    if (out == 0 || !wnet_clock_value(c, &t, outer)) return 0;
-    *out = wnet_clock_seed(c) + t;
+    if (!wnet_clock_value(c, &t, outer)) return 0;
+    t += wnet_clock_seed(c);
+    *out = caller != 0u ? t : t << 32;
     return 1;
 }
 
@@ -1834,13 +1849,6 @@ uint32_t wnet_on_load_done(struct rt_wnet_context* c, uint32_t command, uint32_t
         wnet_irq_restore(msr);
     }
     return 1u;
-}
-
-int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
-    uint64_t t;
-    if (out == 0 || !wnet_clock_value(c, &t, 0u)) return 0;
-    *out = c->clock_seed_lo + (uint32_t)t;
-    return 1;
 }
 
 /* Games that seed gameplay, such as New Super Mario Bros. Wii's random
