@@ -5887,12 +5887,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"RiftPlay: play Wii and GameCube games with friends online",
-	"GameCube LAN games over the internet with a room code",
-	"Cheats work together with mods like Newer Super Mario Bros.",
-	"Wii U Pro Controller in Project+ and other Brawl mods",
-	"The menu shows sooner after you start RiftWii",
-	"Controls packs: a button layout of its own for a game",
+	"RiftPlay: GameCube and USB controllers play as Wii Remotes",
+	"RiftPlay: fixes for Wii Party and Mario Super Sluggers",
+	"See a game's box in 3D, and take the disc out",
+	"GameCube LAN play: pick a public room from a list",
+	"Move homebrew apps on Home: hold B and press A",
+	"Settings > Drives: turn off the game search at start",
 };
 
 static std::string WhatsNewText()

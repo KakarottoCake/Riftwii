@@ -6610,28 +6610,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: play Wii and GameCube games with friends online": ("RiftPlay: juega a Wii y GameCube en línea con amigos", "RiftPlay: Wiiとゲームキューブのゲームをフレンドとオンラインで", "RiftPlay: jogue Wii e GameCube online com amigos", "RiftPlay: gioca a Wii e GameCube online con gli amici"),
-    "GameCube LAN games over the internet with a room code": ("Juegos LAN de GameCube por internet con código de sala", "ゲームキューブのLAN対応ゲームをルームコードでネット対戦", "Jogos LAN de GameCube pela internet com código de sala", "Giochi LAN GameCube via internet con un codice stanza"),
-    "Cheats work together with mods like Newer Super Mario Bros.": ("Los trucos funcionan con mods como Newer Super Mario Bros.", "Newer Super Mario Bros.などのMODとチートを同時に使える", "Truques funcionam com mods como Newer Super Mario Bros.", "I trucchi vanno con mod come Newer Super Mario Bros."),
-    "Wii U Pro Controller in Project+ and other Brawl mods": ("Mando Pro de Wii U en Project+ y otros mods de Brawl", "Project+などのBrawlのMODでWii U PROコントローラが使える", "Controle Pro do Wii U no Project+ e outros mods de Brawl", "Wii U Pro Controller in Project+ e altre mod di Brawl"),
-    "The menu shows sooner after you start RiftWii": ("El menú aparece antes al iniciar RiftWii", "RiftWiiの起動後、メニューが早く表示される", "O menu aparece mais rápido ao iniciar o RiftWii", "Il menu compare prima all'avvio di RiftWii"),
-    "Controls packs: a button layout of its own for a game": ("Packs de controles: una asignación propia para un juego", "操作パック: ゲームごとのボタン配置", "Pacotes de controles: botões próprios para um jogo", "Pacchetti di comandi: tasti su misura per un gioco"),
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": ("RiftPlay: mandos de GameCube y USB como mandos de Wii", "RiftPlay: ゲームキューブやUSBのコントローラをWiiリモコンとして", "RiftPlay: controles de GameCube e USB como Wii Remote", "RiftPlay: controller GameCube e USB come Telecomando Wii"),
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": ("RiftPlay: arreglos para Wii Party y Mario Super Sluggers", "RiftPlay: Wii PartyとMario Super Sluggersを修正", "RiftPlay: correções para Wii Party e Mario Super Sluggers", "RiftPlay: correzioni per Wii Party e Mario Super Sluggers"),
+    "See a game's box in 3D, and take the disc out": ("Mira la caja de un juego en 3D y saca el disco", "ゲームのケースを3Dで見て、ディスクを取り出せる", "Veja a caixa do jogo em 3D e tire o disco", "Guarda la custodia del gioco in 3D ed estrai il disco"),
+    "GameCube LAN play: pick a public room from a list": ("Juego en LAN de GameCube: elige una sala pública", "ゲームキューブのLANプレイ: 公開ルームを一覧から選べる", "Jogo em LAN do GameCube: escolha uma sala pública", "Gioco in LAN GameCube: scegli una stanza pubblica"),
+    "Move homebrew apps on Home: hold B and press A": ("Mueve las apps de Homebrew en Inicio: mantén B y pulsa A", "ホームでHomebrewのアプリを移動: Bを押しながらA", "Mova apps do Homebrew no Início: segure B e aperte A", "Sposta le app Homebrew nella Home: tieni B e premi A"),
+    "Settings > Drives: turn off the game search at start": ("Ajustes > Unidades: no buscar juegos al iniciar", "設定 > ドライブ: 起動時のゲーム検索をオフにできる", "Configurações > Unidades: sem busca de jogos ao iniciar", "Impostazioni > Unità: niente ricerca all'avvio"),
 })
 KO.update({
-    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로",
-    "GameCube LAN games over the internet with a room code": "게임큐브 LAN 게임을 방 코드로 인터넷에서",
-    "Cheats work together with mods like Newer Super Mario Bros.": "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용",
-    "Wii U Pro Controller in Project+ and other Brawl mods": "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용",
-    "The menu shows sooner after you start RiftWii": "RiftWii를 시작하면 메뉴가 더 빨리 표시됨",
-    "Controls packs: a button layout of its own for a game": "조작 팩: 게임별 전용 버튼 배치",
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로",
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay: Wii Party와 Mario Super Sluggers 수정",
+    "See a game's box in 3D, and take the disc out": "게임 케이스를 3D로 보고 디스크를 꺼내기",
+    "GameCube LAN play: pick a public room from a list": "게임큐브 LAN 플레이: 목록에서 공개 방 선택",
+    "Move homebrew apps on Home: hold B and press A": "홈에서 홈브류 앱 이동: B를 누른 채 A",
+    "Settings > Drives: turn off the game search at start": "설정 > 드라이브: 시작할 때 게임 찾기 끄기",
 })
 FR.update({
-    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay : jouez à la Wii et à la GameCube en ligne",
-    "GameCube LAN games over the internet with a room code": "Jeux LAN GameCube par internet avec un code de salon",
-    "Cheats work together with mods like Newer Super Mario Bros.": "Triches avec des mods comme Newer Super Mario Bros.",
-    "Wii U Pro Controller in Project+ and other Brawl mods": "Manette Pro Wii U dans Project+ et d'autres mods Brawl",
-    "The menu shows sooner after you start RiftWii": "Le menu s'affiche plus vite au démarrage de RiftWii",
-    "Controls packs: a button layout of its own for a game": "Packs de commandes : des touches propres à un jeu",
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay : manettes GameCube et USB comme Wiimote",
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay : Wii Party et Mario Super Sluggers corrigés",
+    "See a game's box in 3D, and take the disc out": "Voyez le boîtier d'un jeu en 3D et sortez le disque",
+    "GameCube LAN play: pick a public room from a list": "Jeu en LAN GameCube : choisissez un salon public",
+    "Move homebrew apps on Home: hold B and press A": "Déplacez les applis Homebrew sur l'Accueil : B et A",
+    "Settings > Drives: turn off the game search at start": "Paramètres > Supports : pas de recherche au démarrage",
 })
 
 T.update({

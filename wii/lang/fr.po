@@ -3339,23 +3339,23 @@ msgstr "Les auteurs des parties de RiftWii et sa licence."
 msgid "Your SteamGridDB key."
 msgstr "Votre clé SteamGridDB."
 
-msgid "RiftPlay: play Wii and GameCube games with friends online"
-msgstr "RiftPlay : jouez à la Wii et à la GameCube en ligne"
+msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
+msgstr "RiftPlay : manettes GameCube et USB comme Wiimote"
 
-msgid "GameCube LAN games over the internet with a room code"
-msgstr "Jeux LAN GameCube par internet avec un code de salon"
+msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
+msgstr "RiftPlay : Wii Party et Mario Super Sluggers corrigés"
 
-msgid "Cheats work together with mods like Newer Super Mario Bros."
-msgstr "Triches avec des mods comme Newer Super Mario Bros."
+msgid "See a game's box in 3D, and take the disc out"
+msgstr "Voyez le boîtier d'un jeu en 3D et sortez le disque"
 
-msgid "Wii U Pro Controller in Project+ and other Brawl mods"
-msgstr "Manette Pro Wii U dans Project+ et d'autres mods Brawl"
+msgid "GameCube LAN play: pick a public room from a list"
+msgstr "Jeu en LAN GameCube : choisissez un salon public"
 
-msgid "The menu shows sooner after you start RiftWii"
-msgstr "Le menu s'affiche plus vite au démarrage de RiftWii"
+msgid "Move homebrew apps on Home: hold B and press A"
+msgstr "Déplacez les applis Homebrew sur l'Accueil : B et A"
 
-msgid "Controls packs: a button layout of its own for a game"
-msgstr "Packs de commandes : des touches propres à un jeu"
+msgid "Settings > Drives: turn off the game search at start"
+msgstr "Paramètres > Supports : pas de recherche au démarrage"
 
 msgid "RVZ note before a game starts"
 msgstr "Avis RVZ avant le début d'un jeu"
