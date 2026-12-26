@@ -3372,6 +3372,12 @@ msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表
 msgid "The RVZ note comes before RVZ games again."
 msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
 
+msgid "this SMB server requires signing, which playing a game from a share does not support yet"
+msgstr "このSMBサーバーは署名を必要とします。共有からのゲームのプレイはまだ署名に対応していません"
+
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "このSMBサーバーは先ほどは署名が必要でしたが、今は使っていないため、ゲームは起動しませんでした"
+
 msgid "Channel background"
 msgstr "チャンネルの背景"
 
@@ -6078,8 +6084,14 @@ msgstr "shares.txtが64 KiBを超えています。パソコンでファイル�
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "shares.txtを保存できませんでした。SDカードの空き容量と書き込みができるかを確認してください。"
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。"
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "サーバーがSMBを拒否したか、非対応の設定を要求しています。暗号化を必須にせず、SMB 3.0を許可する必要があります。署名を必須にするサーバーでは、ユーザー名とパスワードも必要です。"
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "サーバーの署名付き応答を確認できませんでした。session.logを確認してください。"
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "このサーバーのログインに必要な乱数をWiiが取得できませんでした。session.logを確認してください。"
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。"

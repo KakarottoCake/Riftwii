@@ -261,6 +261,8 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
 bool serve_disc_from_rvz(const std::string& sd_path, std::string& error);
 // A Wii RVZ on a network share as an image game: connects, reads its
 // headers and what check_rvz says, as a scan does for one on a drive.
+// The first step of a Play from a share, so what an earlier Play needed of
+// its connections (signing, #751) is forgotten here and nowhere later.
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error);
 // Just before the game starts: closes the loader's own connection to the
 // share of an RVZ read over the network (the runtime keeps its own), which

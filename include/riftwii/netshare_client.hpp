@@ -14,6 +14,8 @@ namespace riftwii::netshare {
 enum class ConnectFailure {
     None, AddressNotFound, Connection, LoginRefused, ShareNotFound,
     ShareAccessDenied, UnsupportedSecurity, Protocol, NfsPath,
+    Signing,  // SMB signing's replies could not be checked (#715)
+    RandomSource,  // the login's key exchange had no random numbers (#715)
 };
 
 // One TCP connection. send/receive transfer exactly length bytes within
@@ -33,6 +35,14 @@ public:
     // Gives the connected socket up: close() no longer closes it, and its
     // number is returned (-1 when this transport has no socket to give).
     virtual std::int32_t release_socket() { return -1; }
+    // `length` unpredictable bytes (the SMB login's random session key,
+    // [MS-NLMP] 3.1.5.1.2). False when there is no good source: a login
+    // whose server asks for key exchange then fails.
+    virtual bool random_bytes(std::uint8_t* out, std::size_t length) {
+        (void)out;
+        (void)length;
+        return false;
+    }
 };
 
 // What the in-game runtime needs to go on reading one file over the
@@ -43,6 +53,10 @@ struct StreamHandle {
     Protocol protocol = Protocol::Smb2;
     std::int32_t socket = -1;
     std::uint64_t size = 0;
+    // The file's version when it was opened for the game (Entry's): checked
+    // against the loader's own stat with same_file before the hand-off.
+    std::uint64_t write_time = 0;
+    std::uint64_t change_time = 0;
     // The biggest READ the runtime may send: a multiple of 512, at most
     // 64 KiB, and for SMB no more than the server's MaxReadSize.
     std::uint32_t max_read = 0x10000;
@@ -51,12 +65,22 @@ struct StreamHandle {
     std::uint64_t session_id = 0;
     std::uint32_t tree_id = 0;
     std::array<std::uint8_t, 16> file_id{};
+    // SMB signing (#715): whether every request must be signed and every
+    // reply checked, with this SMB 3.0 signing key ([MS-SMB2] 3.1.4.2,
+    // AES-CMAC). hand_off refuses such a connection until the runtime
+    // can sign; the fields are filled for that second part.
+    bool signing = false;
+    std::array<std::uint8_t, 16> signing_key{};
     // NFSv4.0
     std::uint32_t next_xid = 0;
     std::uint32_t uid = 0;
     std::uint32_t gid = 0;
     std::vector<std::uint8_t> file_handle;
 };
+
+inline bool same_file(const Entry& opened, const StreamHandle& now) {
+    return same_file(opened, now.size, now.write_time, now.change_time);
+}
 
 // Owns the protocol contexts, borrows the transport. Use each instance on
 // one thread only. Up to four clients can be connected at once.
@@ -75,6 +99,18 @@ public:
     bool read(const std::string& path, std::uint64_t offset, void* buffer,
               std::size_t length, std::string& error) override;
     void disconnect() override;
+    bool signing_failed() const override;
+    // Whether this connection signs its requests (SMB signing, #715): the
+    // loader's session, which a launch must not hand over unsigned.
+    bool signing_active() const;
+    // Whether the last connect's login signed, also when that connection
+    // has failed or been closed since (a share the server then denied, say).
+    bool signed_session() const;
+    // Whether the next connection of the same Play must sign (#751): the
+    // last one did, or one of the signing checks stopped it
+    // (signing_failed). Not for a server that only wanted encryption, nor
+    // for a guest login the server refused: a guest has no key to sign with.
+    bool next_must_sign() const;
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this

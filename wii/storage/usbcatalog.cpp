@@ -146,6 +146,15 @@ std::unique_ptr<RvzImage> g_rvz;
 // still the same one.
 std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
+// And whether a share session of this Play signed, or a reply's signature
+// was wrong: the game must not then be read over an unsigned one, after the
+// reload or when another cIOS slot is tried (#751). Only a new Play clears
+// it (open_share_game).
+bool g_play_signed = false;
+std::string signing_lost_error() {
+    return std::string("RVZ: ") +
+           tr("this SMB server needed signing earlier but does not use it now, so the game was not started");
+}
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
 VolumeFile g_rvz_volume_file;
@@ -166,26 +175,46 @@ public:
             return false;
         }
         netshare::Entry entry;
-        if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
+        const bool connected = client_->connect(game_.share, error);
+        note_signing();
+        if (!connected) return false;
+        if (!client_->stat(game_.path, entry, error)) {
+            note_signing();
+            return false;
+        }
         size_ = entry.size;
+        entry_ = entry;
         return true;
     }
+
+    // Whether the loader's own session signs (SMB signing, #715).
+    bool signing() const { return client_ && client_->signing_active(); }
+    // Whether reconnect found the server no longer signing after it had.
+    bool signing_lost() const { return signing_lost_; }
 
     // For after the network was stopped under the connection: its socket is
     // gone, and its number may already be a new socket's, so it is
     // forgotten rather than closed.
     // The file must still be the one the image's header and group table
-    // were read from: a share reports only names and sizes, so a file that
-    // changed size since is refused (the same size is the best this check
-    // can see).
+    // were read from: one whose size or write or change time (SMB's
+    // LastWriteTime and ChangeTime, NFS's time_modify) differs from the
+    // first stat's is refused (netshare::same_file).
     bool reconnect(std::string& error) {
-        const std::uint64_t opened_size = size_;
+        const netshare::Entry opened = entry_;
         if (transport_) transport_->release_socket();
         client_.reset();
         transport_.reset();
         if (!NetStart(error, true) || !connect(error)) return false;
-        if (size_ != opened_size) {
+        if (!netshare::same_file(opened, entry_)) {
             error = "the file changed on the share since it was opened";
+            return false;
+        }
+        // The image's header and group table came over a signing session, or a
+        // reply since was signed wrongly: an unsigned replacement must not
+        // stand in for it.
+        if (signed_once_ && !signing()) {
+            signing_lost_ = true;
+            error = "the share's new connection is not signed, and this game's has to be";
             return false;
         }
         return true;
@@ -197,16 +226,33 @@ public:
         if (!client_) return false;
         std::string error;
         if (client_->read(game_.path, offset, destination, length, error)) return true;
+        note_signing();
         logf("Network share: reading %s at 0x%llx failed (%s)\n", game_.path.c_str(),
              static_cast<unsigned long long>(offset), error.c_str());
         return false;
     }
 
     const netshare::Game& game() const { return game_; }
+    // The file as the loader's stat found it (its size and times).
+    const netshare::Entry& opened() const { return entry_; }
 
 private:
+    // Kept across reconnect, as the group table and header were read over a
+    // signed session, and for the whole Play, whose next cIOS slot opens the
+    // file anew (#751 review). Noted when a connection is made, and again
+    // when a stat or a read fails: a reply's signature can be wrong at any
+    // point, on a session that had not needed signing too.
+    void note_signing() const {
+        if (!client_->next_must_sign()) return;
+        signed_once_ = true;
+        g_play_signed = true;
+    }
+
     netshare::Game game_;
     std::uint64_t size_ = 0;
+    netshare::Entry entry_;
+    mutable bool signed_once_ = false;  // a session of this image signed, or stopped over signing
+    bool signing_lost_ = false;         // and reconnect found a session that did not
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
 };
@@ -1086,11 +1132,19 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
 
 // The same for an RVZ, ISO or WBFS on a network share: the loader reads it
 // over its own connection, which starts the network if it is not up.
-bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
+// `must_sign`: this Play already read the game over a session that signed,
+// so one that does not is refused before anything of the image is read.
+bool open_share_rvz_reads(const netshare::Game& game, std::string& error, bool must_sign = false) {
     close_rvz_reads();
     auto source = std::make_shared<ShareFileSource>(game);
-    if (!NetStart(error, true) || !source->connect(error)) {
+    const bool connected = NetStart(error, true) && source->connect(error);
+    if (!connected) {
         error = game.share.label() + ": " + error;
+        return false;
+    }
+    if (must_sign && !source->signing()) {
+        error = signing_lost_error();
+        logf("%s\n", error.c_str());
         return false;
     }
     g_rvz_share = source;
@@ -1112,9 +1166,9 @@ bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
     return true;
 }
 
-// An RVZ game's reads, opened from wherever it is.
+// An RVZ game's reads for its launch, opened from wherever it is.
 bool open_game_rvz_reads(const ImageGame& game, const ImageVolume* volume, std::string& error) {
-    if (game.share) return open_share_rvz_reads(*game.share, error);
+    if (game.share) return open_share_rvz_reads(*game.share, error, g_play_signed);
     return open_rvz_reads(volume, game.path, error);
 }
 
@@ -2598,6 +2652,8 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
 
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
     out = ImageGame{};
+    // Every Play of a share's game starts here, before its first connection.
+    g_play_signed = false;
     if (!open_share_rvz_reads(share_game, error)) return false;
     const RvzHead head = g_rvz->head();
     const std::uint64_t file_bytes = g_rvz_file->size();
@@ -2663,6 +2719,10 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
 // opened again for the group table and the apploader's reads.
 bool share_reconnect_for_launch(std::string& error) {
     if (g_rvz_share->reconnect(error)) return true;
+    if (g_rvz_share->signing_lost()) {
+        error = signing_lost_error();
+        return false;
+    }
     error = "RVZ: the network share could not be reached again: " + error;
     return false;
 }
@@ -2672,6 +2732,15 @@ bool share_reconnect_for_launch(std::string& error) {
 // failure after it only has this connection to give back.
 bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     const netshare::Game& game = g_rvz_share->game();
+    // The game's connection must follow the loader's: a server that
+    // required signing for the loader's reads does not get an unsigned
+    // game connection because the second login happened to negotiate none.
+    // The runtime cannot sign its reads yet (#715's second part).
+    if (g_rvz_share->signing()) {
+        error = std::string("RVZ: ") +
+                tr("this SMB server requires signing, which playing a game from a share does not support yet");
+        return false;
+    }
     std::unique_ptr<netshare::Transport> transport = NetShareTransport();
     if (!transport) {
         error = "RVZ: out of memory for the game's share connection";
@@ -2683,8 +2752,8 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
         return false;
     }
     // As reconnect: the file the game reads must still be the one the group
-    // table was made from.
-    if (out.net.size != g_rvz_share->size()) {
+    // table was made from, by its size and its times.
+    if (!netshare::same_file(g_rvz_share->opened(), out.net)) {
         error = "RVZ: the file changed on the network share since it was opened";
         net_close(out.net.socket);
         out.net = netshare::StreamHandle{};
