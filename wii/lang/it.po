@@ -2106,9 +2106,6 @@ msgstr "{1}: {2}. È attivo."
 msgid "Your cIOS is out of date"
 msgstr "Il tuo cIOS non è aggiornato"
 
-msgid "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}"
-msgstr "IOS{1} è {2}. Stai usando un cIOS non aggiornato, e questo rende più difficile capire quale bug causa cosa: aggiorna al cIOS più recente (d2x v11 beta3). Segui questa guida: {3}"
-
 msgid "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download."
 msgstr "Nessun file di trucchi e la rete non è attiva. Controlla le impostazioni Internet della Wii, poi scegli Scarica."
 
@@ -6779,3 +6776,24 @@ msgstr "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, 
 
 msgid "I've forwarded it"
 msgstr "L'ho inoltrata"
+
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "In attesa delle altre console ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Connesso alle altre console"
+
+msgid "empty"
+msgstr "vuoto"
+
+msgid "not d2x"
+msgstr "non è d2x"
+
+msgid "Your cIOS installation is incomplete"
+msgstr "L'installazione dei cIOS è incompleta"
+
+msgid "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}"
+msgstr "Solo alcuni dei tuoi slot cIOS hanno il cIOS più recente (d2x v11 beta3). Giochi diversi usano slot diversi, quindi serve anche a questi: {1}. Segui questa guida: {2}"
+
+msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
+msgstr "Questi slot cIOS hanno bisogno del cIOS più recente (d2x v11 beta3): {1}. Con un cIOS non aggiornato è più difficile trovare la causa dei bug. Segui questa guida: {2}"

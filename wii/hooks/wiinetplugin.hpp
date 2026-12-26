@@ -35,6 +35,8 @@ namespace riftwii::wii {
 struct WiinetServices {
     decltype(&logf) logf_fn;
     decltype(&ProgressNote) ProgressNote_fn;
+    // ProgressStage's translated form (stage, its English, percent).
+    void (*ProgressStage_fn)(const char*, const char*, int);
     decltype(&NetStart) NetStart_fn;
     decltype(&RoomSend) RoomSend_fn;
     decltype(&RoomOpenWays) RoomOpenWays_fn;

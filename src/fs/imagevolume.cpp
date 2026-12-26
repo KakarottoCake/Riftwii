@@ -327,6 +327,12 @@ std::string usb_path_device(const std::string& path) {
     return path.substr(0, path.find(':') + 1);
 }
 
+bool volume_folder_missing(const std::string& error) {
+    // Fat32Volume's and NtfsVolume's words. The quote ends the folder's name:
+    // NTFS says "is not a directory" of its own damaged root too.
+    return error.rfind("no such ", 0) == 0 || error.find("' is not a directory") != std::string::npos;
+}
+
 std::string image_volume_path(const std::string& path) {
     const std::size_t colon = path.find(':');
     return colon == std::string::npos ? path : path.substr(colon + 1);

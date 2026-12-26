@@ -336,6 +336,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
         error = "no such channel";
         return false;
     }
+    if (!open_saved_channel(state.channels[index], error)) return false;
     const NandChannel& channel = state.channels[index];
     if (!channel.playable) {
         error = tr("This game's data was removed from the Wii, so it can't start.");
