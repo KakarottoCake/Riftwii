@@ -238,6 +238,9 @@ std::string GameCubeRescanMessage();
 // still opens an RVZ for its playability verdict.
 void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified);
 bool usb_file_writable(const std::string& path);
+// The drive had to be closed and opened again (it was unplugged, say), so
+// nothing is written to it until the next scan (docs/USB_SCAN.md).
+bool usb_drive_read_only();
 // Replace through a temporary file and backup on this exact FAT32
 // partition, then refresh the readers so they see its new allocation.
 // `written` (when given) says whether the new bytes reached the drive, so

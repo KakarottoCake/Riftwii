@@ -1355,7 +1355,9 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         std::uint64_t mapped_bytes = 0;
         const bool card_usb = GcImageOnUsb(image.external_card_path);
         if (card_usb && !usb_file_writable(image.external_card_path)) {
-            error = tr("This memory card needs a FAT32 drive so the game can save to it.");
+            error = usb_drive_read_only()
+                ? tr("RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.")
+                : tr("This memory card needs a FAT32 drive so the game can save to it.");
             return false;
         }
         const bool mapped = card_usb

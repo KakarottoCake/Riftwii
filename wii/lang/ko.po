@@ -4062,6 +4062,9 @@ msgstr "메모리 카드를 백업할 수 없습니다. 게임을 시작하지 �
 msgid "This memory card needs a FAT32 drive so the game can save to it."
 msgstr "게임을 저장하려면 이 메모리 카드에 FAT32 드라이브가 필요합니다."
 
+msgid "RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first."
+msgstr "USB 드라이브 연결이 잠시 끊겨 다시 열었습니다. 이 드라이브에 저장하려면 먼저 '다시 게임을 찾아보기'를 사용하세요."
+
 msgid "Cheat file"
 msgstr "치트 파일"
 

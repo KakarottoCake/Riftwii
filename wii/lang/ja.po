@@ -4062,6 +4062,9 @@ msgstr "メモリーカードをバックアップできませんでした。ゲ
 msgid "This memory card needs a FAT32 drive so the game can save to it."
 msgstr "このメモリーカードでセーブするにはFAT32のドライブが必要です。"
 
+msgid "RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first."
+msgstr "USBドライブとの接続が一度切れたため、開き直しました。このドライブに保存するには、先に「ゲームをもう一度探す」を使ってください。"
+
 msgid "Cheat file"
 msgstr "チートファイル"
 
