@@ -19,8 +19,12 @@ public:
     virtual bool read(std::uint32_t sector, std::uint32_t count, void* out) = 0;
     virtual bool write(std::uint32_t sector, std::uint32_t count, const void* in) = 0;
     // Looks for the drive again after a failure. True when one is open,
-    // which need not be the one that was open before.
+    // which need not be the one that was open before, and which may still be
+    // read through the connection from before the failure.
     virtual bool reopen() = 0;
+    // Closes the driver's connection to the drive completely, then opens
+    // whichever drive is plugged in, once. True when one is open.
+    virtual bool close_and_reopen() = 0;
 };
 
 // The drive the menu mounted. Everything the menu keeps about it (where the
@@ -35,7 +39,8 @@ public:
 
     enum class Reopened {
         No,         // the drive answered at once, or is already refused
-        Same,       // opened again, and the same drive
+        Same,       // found again, and the same drive
+        SameAfterClose,  // the same drive, readable only once it was closed and opened again
         Gone,       // no drive answered
         Unchecked,  // one answered, but it could not be compared
         Different,  // another drive: refused from here on
@@ -50,22 +55,26 @@ public:
     // Its bytes are then in the buffer.
     bool remember(UsbDriveIo& io);
 
-    // A failed read looks for the drive once and is tried again if it is
-    // still the one remembered.
+    // A failed read looks for the drive once, closes it and opens it again
+    // at most once if it still can't be read, and is tried again if it is
+    // the one remembered.
     bool read(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, void* out, Reopened& reopened);
     // Never retried, but never sent to a drive that was not compared.
     bool write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, const void* in);
-    // For a driver call that may have opened a drive by itself.
-    bool same_drive_inserted(UsbDriveIo& io);
+    // For a driver call that may have opened a drive by itself. Recovers a
+    // drive that was unplugged as a failed read does.
+    bool same_drive_inserted(UsbDriveIo& io, Reopened& reopened);
 
 private:
     Reopened compare(UsbDriveIo& io);
+    Reopened open_again(UsbDriveIo& io);
 
     std::uint8_t* buffer_ = nullptr;
     std::uint32_t sector_bytes_ = 0;
     std::uint64_t sector0_hash_ = 0;
     bool known_ = false;
     bool unchecked_ = false;  // opened again since it was last compared
+    bool gone_ = false;       // no drive was open after the last look for it
     bool refused_ = false;
 };
 

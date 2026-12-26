@@ -238,6 +238,11 @@ struct PickedDrive {
     bool known = false;
 };
 PickedDrive g_picked;
+// The mounted drive is the picked one. Still true while it is unplugged and
+// g_picked.open is not, so that it is looked for as the picked drive again.
+bool g_mounted_is_picked = false;
+// How long finding a drive and getting it ready may take (UsbScanLimit).
+constexpr std::uint32_t kUsbReadyLimitMs = 10000;
 constexpr u32 kPickedBounce = 32 * 1024;
 
 bool reopen_picked();
@@ -286,15 +291,40 @@ const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | 
 class MenuUsbDriveIo final : public UsbDriveIo {
 public:
     std::uint32_t sector_bytes() override {
-        return g_picked.open ? g_picked.sector_bytes : __io_usbstorage_sector_size;
+        return picked() ? g_picked.sector_bytes : __io_usbstorage_sector_size;
     }
     bool read(std::uint32_t sector, std::uint32_t count, void* out) override {
-        return g_picked.open ? picked_read_once(sector, count, out) : __io_usbstorage.readSectors(sector, count, out);
+        return picked() ? picked_read_once(sector, count, out) : __io_usbstorage.readSectors(sector, count, out);
     }
     bool write(std::uint32_t sector, std::uint32_t count, const void* in) override {
-        return g_picked.open ? picked_write(sector, count, in) : __io_usbstorage.writeSectors(sector, count, in);
+        return picked() ? picked_write(sector, count, in) : __io_usbstorage.writeSectors(sector, count, in);
     }
-    bool reopen() override { return g_picked.open ? reopen_picked() : __io_usbstorage.isInserted(); }
+    bool reopen() override { return picked() ? reopen_picked() : __io_usbstorage.isInserted(); }
+    // Bounded like a scan's wait for the drive: a drive that is listed but
+    // doesn't answer must not hold the menu any longer than that.
+    bool close_and_reopen() override {
+        UsbScanLimit ready_limit(kUsbReadyLimitMs);
+        if (picked()) {
+            if (!reopen_picked()) return false;  // closes it first
+            if (!UsbScanPending(g_picked.handle.usb_fd)) return true;
+            picked_shutdown();
+            return false;
+        }
+        // Let go of for a launch (release_usb_driver): not opened again.
+        if (!g_usb_started) return false;
+        // shutdown() also clears the ids libogc would find the old
+        // connection by, so isInserted() has to open the drive.
+        __io_usbstorage.shutdown();
+        if (!__io_usbstorage.startup() || !__io_usbstorage.isInserted()) return false;
+        // As in ensure_usb: no ordinary read on a drive that still owes an
+        // answer.
+        if (!UsbScanPending()) return true;
+        __io_usbstorage.shutdown();
+        return false;
+    }
+
+private:
+    static bool picked() { return g_mounted_is_picked || g_picked.open; }
 };
 MenuUsbDriveIo g_menu_usb_io;
 MountedUsbDrive g_mounted_usb;
@@ -304,8 +334,9 @@ std::uint8_t* g_usb_check_sector = nullptr;  // MEM2, 32-byte aligned
 // the drive's removal and fails every read from then on: bringing up the
 // network of a USB LAN adapter does that on IOS 58. isInserted() finds
 // the drive again (opened under its new device id), so a failed read does
-// that once and is tried again. isInserted() opens any drive that is plugged
-// in by then, so MountedUsbDrive checks that it is still the mounted one.
+// that once and is tried again. After a real unplug that is not enough, and
+// the drive is closed and opened again. Either may open any drive that is
+// plugged in by then, so MountedUsbDrive checks that it is the mounted one.
 bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     UsbLocked locked;
     MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
@@ -316,6 +347,7 @@ bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
         case MountedUsbDrive::Reopened::Same:
             found = "was opened again (a USB device change, such as a network adapter starting?)";
             break;
+        case MountedUsbDrive::Reopened::SameAfterClose: found = "was closed and opened again"; break;
         case MountedUsbDrive::Reopened::Gone: found = "is gone"; break;
         case MountedUsbDrive::Reopened::Unchecked:
             found = "answers again, but its first sector could not be read to check that it is the same one";
@@ -335,7 +367,12 @@ bool usb_write_sectors(sec_t sector, sec_t count, const void* in) {
 bool usb_drive_inserted() {
     UsbLocked locked;
     if (g_picked.open) return true;
-    return g_mounted_usb.same_drive_inserted(g_menu_usb_io);
+    MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
+    const bool inserted = g_mounted_usb.same_drive_inserted(g_menu_usb_io, reopened);
+    if (reopened == MountedUsbDrive::Reopened::SameAfterClose) {
+        logf("USB: the drive could not be read before mounting a partition; it was closed and opened again\n");
+    }
+    return inserted;
 }
 // libfat's usb: goes through the same retry and the same check.
 DISC_INTERFACE g_usb_io;
@@ -719,7 +756,7 @@ bool ensure_usb(std::string& error) {
     // nothing after: mounting a big drive can take seconds on its own (a
     // tester's 326-game WBFS hard drive spent 7 s in libfat's attempt), and
     // a spinning-up disk must not leave it less time than it had before.
-    std::optional<UsbScanLimit> ready_limit(std::in_place, 10000);
+    std::optional<UsbScanLimit> ready_limit(std::in_place, kUsbReadyLimitMs);
     struct CloseFailedMount {
         ~CloseFailedMount() {
             if (g_raw_mounted) g_usb_unreadable_devices.clear();
@@ -840,6 +877,7 @@ bool ensure_usb(std::string& error) {
     g_usb_read_failure = UsbReadFailure::Unspecified;
     // From here on, a transfer whose size does not fit these sectors is
     // refused, and a drive opened again must be this one.
+    g_mounted_is_picked = g_picked.open;
     UsbExpectSectorBytes(g_menu_usb_io.sector_bytes());
     const bool remembered = g_mounted_usb.remember(g_menu_usb_io);
     if (!remembered) logf("USB: the drive's first sector could not be read; the drive is not opened again if it goes away\n");
@@ -3449,6 +3487,7 @@ void release_usb_driver() {
     if (g_picked.open) picked_shutdown();
     else if (g_usb_started) __io_usbstorage.shutdown();
     g_usb_started = false;
+    g_mounted_is_picked = false;
 }
 
 namespace {

@@ -5,6 +5,11 @@
 #include <cstring>
 
 namespace riftwii {
+namespace {
+bool is_same(MountedUsbDrive::Reopened reopened) {
+    return reopened == MountedUsbDrive::Reopened::Same || reopened == MountedUsbDrive::Reopened::SameAfterClose;
+}
+}  // namespace
 
 std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes) {
     std::uint64_t h = 1469598103934665603ull;  // FNV-1a
@@ -17,6 +22,7 @@ void MountedUsbDrive::forget() {
     sector0_hash_ = 0;
     known_ = false;
     unchecked_ = false;
+    gone_ = false;
     refused_ = false;
 }
 
@@ -54,21 +60,39 @@ MountedUsbDrive::Reopened MountedUsbDrive::compare(UsbDriveIo& io) {
     return Reopened::Same;
 }
 
+MountedUsbDrive::Reopened MountedUsbDrive::open_again(UsbDriveIo& io) {
+    if (!gone_) {
+        if (!io.reopen()) {
+            gone_ = true;
+            unchecked_ = true;
+            return Reopened::Gone;
+        }
+        const Reopened found = compare(io);
+        // Without a remembered sector 0, opening it afresh proves nothing.
+        if (found != Reopened::Unchecked || !known_) return found;
+    }
+    // libogc finds a drive that was unplugged and plugged back in by its
+    // ids alone, and goes on using the connection from before the unplug,
+    // on which every read fails. Only closing it first opens the drive afresh.
+    gone_ = !io.close_and_reopen();
+    if (gone_) return Reopened::Gone;
+    const Reopened found = compare(io);
+    return found == Reopened::Same ? Reopened::SameAfterClose : found;
+}
+
 bool MountedUsbDrive::read(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, void* out,
                            Reopened& reopened) {
     reopened = Reopened::No;
     if (refused_) return false;
     if (!unchecked_ && io.read(sector, count, out)) return true;
-    if (!io.reopen()) {
-        reopened = Reopened::Gone;
-        return false;
-    }
-    reopened = compare(io);
-    return reopened == Reopened::Same && io.read(sector, count, out);
+    reopened = open_again(io);
+    return is_same(reopened) && io.read(sector, count, out);
 }
 
 bool MountedUsbDrive::write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, const void* in) {
-    if (refused_ || (unchecked_ && compare(io) != Reopened::Same)) return false;
+    // With no drive open there is nothing to compare: a read looks for it.
+    if (refused_ || gone_) return false;
+    if (unchecked_ && compare(io) != Reopened::Same) return false;
     if (!io.write(sector, count, in)) return false;
     // Our own write to sector 0 does not make it another drive.
     if (known_ && sector == 0 && count > 0) {
@@ -77,10 +101,13 @@ bool MountedUsbDrive::write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t 
     return true;
 }
 
-bool MountedUsbDrive::same_drive_inserted(UsbDriveIo& io) {
-    if (refused_ || !io.reopen()) return false;
+bool MountedUsbDrive::same_drive_inserted(UsbDriveIo& io, Reopened& reopened) {
+    reopened = Reopened::No;
+    if (refused_) return false;
     // While the drive is first being mounted there is nothing to compare.
-    return !known_ || compare(io) == Reopened::Same;
+    if (!known_) return io.reopen();
+    reopened = open_again(io);
+    return is_same(reopened);
 }
 
 bool usb_transfer_size_changed(const std::uint8_t* command, std::size_t length, std::uint32_t sector_bytes) {

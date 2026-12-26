@@ -243,6 +243,23 @@ writes until the next scan, which `session.log` says once. The check runs
 too when libfat mounts a partition of the drive, since that can open a drive
 as well. It costs one 4 KiB buffer in MEM2, kept for the session.
 
+A drive that was unplugged and plugged back in needs more than that. libogc
+finds it again by its vendor and product ids and says it is there, but keeps
+using the connection from before the unplug, on which every read fails
+(`__usbstorage_IsInserted`). So when the driver says the drive is back and
+its sector 0 still can't be read, the drive is closed completely and opened
+again, at most once for each failed read, and then compared as above. A
+failed read whose sector 0 can still be read (a bad sector) does not close
+anything. Opening it again has the scan's limits: ten seconds in all, two for
+one transfer, and a drive that still owes an answer is closed again. The
+reads that compare the drive keep libogc's own limits, as after a scan. When
+no drive could be opened, the next read tries again the same way. A drive
+RiftWii picked among several is looked for by its own ids and sector 0.
+
+What is kept about the drive (folder listings, libfat's view of it) is not
+read again after this. A drive whose files were changed on a computer in the
+meantime needs a new scan.
+
 libogc also asks a drive for its sector size again after a minute without
 reads, inside its own read and write calls. `usbscanlimit.cpp` sees every
 command on its way out. One that asks for a different number of bytes than
