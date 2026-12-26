@@ -85,6 +85,15 @@ bool FindEmulatorPictures(const std::string& system, const std::string& game, bo
 
 OwnPicture OwnPictureState(const std::string& path) {
     if (!picture_save_path_valid(path)) return OwnPicture::Missing;
+    // SavePickedPicture moves the picture before it aside as .bak. A save cut
+    // off right then left the player's picture only there: it goes back
+    // first, or the next save would delete it without a question.
+    const std::string backup = path + ".bak";
+    if (!PathExists(path) && FileExists(backup)) {
+        CardWriteHold hold;
+        if (std::rename(backup.c_str(), path.c_str()) != 0) return OwnPicture::Hand;
+        logf("Picture picker: a save was cut off earlier; the picture before it is back at %s.\n", path.c_str());
+    }
     struct stat info {};
     if (lstat(path.c_str(), &info) != 0) return errno == ENOENT ? OwnPicture::Missing : OwnPicture::Hand;
     std::vector<std::uint8_t> png;
