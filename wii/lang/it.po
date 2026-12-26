@@ -2217,6 +2217,15 @@ msgstr "{1} di {2}: {3}"
 msgid "Installed {1} of {2}. They are on Home now."
 msgstr "Installati {1} di {2}. Ora sono nella Home."
 
+msgid "Install {1} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed."
+msgstr "Installare {1} file WAD di contenuti aggiuntivi in sd:/private/wii/data? La Wii stessa non cambia."
+
+msgid "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed."
+msgstr "Installare {1} file WAD in {2} e {3} file WAD di contenuti aggiuntivi in sd:/private/wii/data? La Wii stessa non cambia."
+
+msgid "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own."
+msgstr "Installati {1} file WAD di contenuti aggiuntivi. Vengono offerti al loro gioco quando parte da RiftWii, salvo che un pacchetto di mod porti i propri."
+
 msgid "Not installed: {1}. The reasons are in sd:/riftwii/session.log."
 msgstr "Non installati: {1}. I motivi sono in sd:/riftwii/session.log."
 

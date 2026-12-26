@@ -285,6 +285,7 @@ The build compiles every folder into one, so no two files share a name.
 | `sharednandfind.cpp` | The Saves choice "Emulated NAND": the folder Settings names or the other loader's settings files give; the folder its channels are in |
 | `usbnand.hpp` | An emulated NAND on the USB drive (#487): d2x's partition for it, its FAT32 partition mounted to prepare the save, libfat handed to d2x and back (in `usbcatalog.cpp`) |
 | `wadinstall.cpp` | Settings > Games > Manage emulated NAND > Install WAD files: `.wad` files from `sd:/wad` into the emulated NAND the channels are listed from |
+| `dlcinstall.cpp` | Install WAD files for a game's downloadable content: decrypted into `sd:/private/wii/data/<code>` (staged, then renamed whole), and the installed folders a launch serves with no pack |
 | `disccopy.cpp`, `disccopy.hpp` | Settings > Copy a game disc: the Wii disc in the drive to a split `.wbfs` file in `wbfs/` on a FAT32 USB drive or the SD card, every partition kept; restarts the menu under d2x first when needed |
 | `nandchannels.cpp` | WiiWare and Virtual Console games on the Wii and in an emulated NAND on the card: listing them, their banners, the files a start needs |
 | `poweronboot.cpp`, `poweronboot.hpp` | Settings > Help > Start at power-on: the RiftWii channel's forwarder written as Priiloader's installed file and Priiloader set to start it, with Priiloader's own file and choice kept in `sd:/riftwii/priiloader/` and put back when turned off |

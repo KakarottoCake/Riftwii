@@ -2217,6 +2217,15 @@ msgstr "{2}개 중 {1}번째: {3}"
 msgid "Installed {1} of {2}. They are on Home now."
 msgstr "{2}개 중 {1}개를 설치했습니다. 이제 홈에 있습니다."
 
+msgid "Install {1} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed."
+msgstr "추가 콘텐츠 WAD 파일 {1}개를 sd:/private/wii/data에 설치할까요? Wii 본체는 바뀌지 않습니다."
+
+msgid "Install {1} WAD file(s) into {2}, and {3} downloadable content WAD file(s) to sd:/private/wii/data? The Wii itself is not changed."
+msgstr "WAD 파일 {1}개를 {2}에, 추가 콘텐츠 WAD 파일 {3}개를 sd:/private/wii/data에 설치할까요? Wii 본체는 바뀌지 않습니다."
+
+msgid "Installed {1} downloadable content WAD file(s). They are offered to their game when it starts from RiftWii, unless a mod pack brings its own."
+msgstr "추가 콘텐츠 WAD 파일 {1}개를 설치했습니다. RiftWii에서 게임을 시작하면 게임에 제공됩니다(모드 팩에 자체 콘텐츠가 있으면 제외)."
+
 msgid "Not installed: {1}. The reasons are in sd:/riftwii/session.log."
 msgstr "설치되지 않음: {1}. 이유는 sd:/riftwii/session.log에 있습니다."
 

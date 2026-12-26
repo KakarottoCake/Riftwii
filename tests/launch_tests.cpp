@@ -390,8 +390,8 @@ static void test_saves() {
     EXPECT_EQ(riftwii::effective_save_mode("global", "bogus"), std::string("nand"));
     EXPECT_EQ(riftwii::effective_save_mode("nand", "emunand"), std::string("nand"));
     EXPECT_EQ(riftwii::effective_save_mode("fresh", "emunand"), std::string("fresh"));
-    EXPECT_FALSE(riftwii::needs_launch_pipeline(false, riftwii::effective_save_mode("global", "nand")));
-    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, riftwii::effective_save_mode("global", "emunand")));
+    EXPECT_FALSE(riftwii::needs_launch_pipeline(false, riftwii::effective_save_mode("global", "nand"), false));
+    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, riftwii::effective_save_mode("global", "emunand"), false));
     // The game page's GX preferences round-trip; defaults write nothing.
     EXPECT_TRUE(model.save().find("aspect") == std::string::npos);
     model.game.aspect = "16:9";
@@ -873,10 +873,14 @@ static void test_saves() {
     // mode supplies a directory; the Wii menu routes this case through
     // preflight/RunLaunch rather than the no-op plain-boot path.
     EXPECT_TRUE(riftwii::LaunchModel{}.selections().empty());
-    EXPECT_FALSE(riftwii::needs_launch_pipeline(false, "nand"));
-    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "separate"));
-    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "fresh"));
-    EXPECT_TRUE(riftwii::needs_launch_pipeline(true, "nand"));
+    EXPECT_FALSE(riftwii::needs_launch_pipeline(false, "nand", false));
+    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "separate", false));
+    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "fresh", false));
+    EXPECT_TRUE(riftwii::needs_launch_pipeline(true, "nand", false));
+    // Downloadable content installed for the game (Install WAD files): a
+    // plain launch with no pack and the console's saves still goes through
+    // the launch that serves it.
+    EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "nand", true));
     o = riftwii::resolve_save_override("nand", "", "RMCE01");
     EXPECT_TRUE(o.dir.empty());
     o = riftwii::resolve_save_override("bogus", "", "RMCE01");

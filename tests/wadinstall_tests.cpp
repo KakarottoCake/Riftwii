@@ -5,6 +5,8 @@
 #include "wadfolder.hpp"
 #include "loadersettings.hpp"
 #include "wadinstall.hpp"
+#include "dlcinstall.hpp"
+#include "riftwii/dlcfiles.hpp"
 #include "sharednandfind.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/settingsfile.hpp"
@@ -332,6 +334,232 @@ extern "C" int __wrap_rename(const char* from, const char* to) {
 }
 #endif
 
+// A made-up downloadable-content WAD (title 00010005 "aBJE", TMD version
+// `version`): `count` contents of type 0x4001 from index `first`, no
+// program. Index n holds 0x45 + n bytes of seed + n.
+constexpr std::uint64_t kDlcTitle = 0x0001000561424A45ull;
+void put(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t value, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) bytes[at + count - 1 - i] = static_cast<std::uint8_t>(value >> (8 * i));
+}
+
+std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count, unsigned first = 0, unsigned version = 0) {
+    std::vector<std::uint8_t> ticket(kTicketBytes);
+    put(ticket, 0, 0x10001, 4);
+    put(ticket, 0x1DC, kDlcTitle, 8);
+    std::uint8_t iv[16] = {};
+    std::memcpy(iv, ticket.data() + 0x1DC, 8);
+    Aes128(kCommonKey).cbc_encrypt(iv, kTitleKey, ticket.data() + 0x1BF, 16);
+    std::vector<std::uint8_t> tmd(0x1E4 + count * 36);
+    put(tmd, 0, 0x10001, 4);
+    put(tmd, 0x18C, kDlcTitle, 8);
+    put(tmd, 0x1DE, count, 2);
+    put(tmd, 0x1DC, version, 2);
+    put(tmd, 0x1E0, 0xFFFF, 2);
+    std::vector<std::uint8_t> data;
+    for (unsigned n = 0; n < count; ++n) {
+        const unsigned i = first + n;
+        std::vector<std::uint8_t> content(0x45 + i, static_cast<std::uint8_t>(seed + i));
+        const std::size_t at = 0x1E4 + n * 36;
+        put(tmd, at, 0x200 + i, 4);
+        put(tmd, at + 4, i, 2);
+        put(tmd, at + 6, 0x4001, 2);
+        put(tmd, at + 8, content.size(), 8);
+        const auto hash = sha1(content.data(), content.size());
+        std::copy(hash.begin(), hash.end(), tmd.begin() + at + 16);
+        content.resize((content.size() + 15) & ~std::size_t(15));
+        std::memset(iv, 0, sizeof iv);
+        iv[0] = static_cast<std::uint8_t>(i >> 8);
+        iv[1] = static_cast<std::uint8_t>(i);
+        Aes128(kTitleKey).cbc_encrypt(iv, content.data(), content.data(), content.size());
+        data.insert(data.end(), content.begin(), content.end());
+        data.resize((data.size() + 63) & ~std::size_t(63));
+    }
+    std::vector<std::uint8_t> header(0x20);
+    put(header, 0, 0x20, 4);
+    header[4] = 'I';
+    header[5] = 's';
+    put(header, 0x10, ticket.size(), 4);
+    put(header, 0x14, tmd.size(), 4);
+    put(header, 0x18, data.size(), 4);
+    std::vector<std::uint8_t> wad;
+    for (const auto* part : {&header, &ticket, &tmd, &data}) {
+        wad.insert(wad.end(), part->begin(), part->end());
+        wad.resize((wad.size() + 63) & ~std::size_t(63));
+    }
+    return wad;
+}
+
+void test_dlc_install() {
+    fs::remove_all("sd:");
+    const std::string folder = "sd:/private/wii/data/aBJE";
+    const auto plenty = [](std::uint64_t& bytes) {
+        bytes = 1ull << 30;
+        return true;
+    };
+    write("sd:/wad/songs.wad", make_dlc_wad(10, 3));
+    CHECK(wad_file_is_dlc("sd:/wad/songs.wad"));
+    std::string code, error;
+    // The channel installer leaves it alone.
+    CHECK(!install_wad("sd:/wad/songs.wad", "sd:/nands/01", {}, code, error));
+    CHECK(!fs::exists("sd:/nands/01/title/00010005"));
+    double last = 0;
+    CHECK(install_dlc_wad("sd:/wad/songs.wad", kCommonKey, [&](double done) { last = done; }, code, error, plenty));
+    CHECK(code == "aBJE");
+    CHECK(last == 1.0);
+    // The <dlc> layout: <NNN>.bin unencrypted, the WAD's TMD, the marker.
+    for (unsigned i = 0; i < 3; ++i) {
+        char name[16];
+        std::snprintf(name, sizeof name, "/%03u.bin", i);
+        CHECK(read(folder + name) == std::vector<std::uint8_t>(0x45 + i, static_cast<std::uint8_t>(10 + i)));
+    }
+    const auto wad = make_dlc_wad(10, 3);
+    const std::size_t tmd_at = 0x40 + ((kTicketBytes + 63) & ~std::size_t(63));
+    CHECK(read(folder + "/title.tmd") == std::vector<std::uint8_t>(wad.begin() + tmd_at, wad.begin() + tmd_at + 0x1E4 + 3 * 36));
+    CHECK(fs::exists(folder + "/" + kInstalledDlcMarker));
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(std::distance(fs::directory_iterator(folder), fs::directory_iterator()) == 5);
+    // The launch finds it for its game, and only then.
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    CHECK(find_installed_dlc("ABJE") == std::vector<std::string>({"aBJE"}));
+    CHECK(find_installed_dlc("ABCP01").empty());
+    CHECK(find_installed_dlc("XYZE01").empty());
+
+    // A content that fails its hash: the earlier install stays, whole,
+    // and nothing half-made is left beside it.
+    const auto first = read(folder + "/001.bin");
+    auto broken = make_dlc_wad(50, 3);
+    broken[broken.size() - 64] ^= 1;  // the last content
+    write("sd:/wad/songs.wad", broken);
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/001.bin") == first);
+    CHECK(fs::exists(folder + "/" + kInstalledDlcMarker));
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    // With no earlier install, a failed one leaves no folder at all.
+    fs::remove_all(folder);
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(!fs::exists(folder));
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(find_installed_dlc("ABCE01").empty());
+
+    // Songs come as many WADs for one title: a second one adds to the
+    // first, both sets stay, and the TMD lists them all.
+    const auto bytes_of = [](unsigned index, std::uint8_t seed) {
+        return std::vector<std::uint8_t>(0x45 + index, static_cast<std::uint8_t>(seed + index));
+    };
+    const auto listed = [&](unsigned expected) {
+        const auto tmd = read(folder + "/title.tmd");
+        return tmd.size() == 0x1E4 + expected * 36 && ((tmd[0x1DE] << 8) | tmd[0x1DF]) == static_cast<int>(expected);
+    };
+    write("sd:/wad/songs.wad", make_dlc_wad(10, 3));
+    CHECK(install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    write("sd:/wad/more.wad", make_dlc_wad(10, 2, 5));  // indexes 5 and 6
+    CHECK(install_dlc_wad("sd:/wad/more.wad", kCommonKey, {}, code, error, plenty));
+    for (unsigned i : {0u, 1u, 2u, 5u, 6u}) {
+        char name[16];
+        std::snprintf(name, sizeof name, "/%03u.bin", i);
+        CHECK(read(folder + name) == bytes_of(i, 10));
+    }
+    CHECK(listed(5));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    // The same WAD again changes nothing, its TMD stays byte for byte.
+    const auto merged_tmd = read(folder + "/title.tmd");
+    CHECK(install_dlc_wad("sd:/wad/more.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/title.tmd") == merged_tmd);
+    CHECK(std::distance(fs::directory_iterator(folder), fs::directory_iterator()) == 7);
+    // One with the same version and other bytes for an index already
+    // there does not replace it (the installed TMD lists more).
+    write("sd:/wad/other.wad", make_dlc_wad(70, 2));
+    CHECK(install_dlc_wad("sd:/wad/other.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 10));
+    CHECK(listed(5));
+    // A newer version does, and what it doesn't list stays.
+    write("sd:/wad/other.wad", make_dlc_wad(70, 2, 0, 1));
+    CHECK(install_dlc_wad("sd:/wad/other.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 70));
+    CHECK(read(folder + "/002.bin") == bytes_of(2, 10));
+    CHECK(read(folder + "/006.bin") == bytes_of(6, 10));
+    CHECK(listed(5));
+    {
+        const auto tmd = read(folder + "/title.tmd");
+        CHECK(tmd[0x1DD] == 1);  // the newer TMD leads
+    }
+    // A failed second install leaves the first as it was. (Its damaged
+    // content must be one the merge uses: new indexes.)
+    auto broken_more = make_dlc_wad(10, 2, 8);
+    broken_more[broken_more.size() - 64] ^= 1;
+    write("sd:/wad/songs.wad", broken_more);
+    const auto before = read(folder + "/title.tmd");
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/title.tmd") == before);
+    CHECK(read(folder + "/005.bin") == bytes_of(5, 10));
+
+    // A power cut between the renames: the earlier copy was set aside and
+    // some of its files had moved into the unfinished stage. The launch's
+    // lookup puts it back, files and all.
+    fs::rename(folder, folder + ".riftwii-old");
+    fs::create_directories(folder + ".riftwii-stage");
+    fs::rename(folder + ".riftwii-old/005.bin", folder + ".riftwii-stage/005.bin");
+    write(folder + ".riftwii-stage/007.bin", {1, 2, 3});
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    CHECK(read(folder + "/005.bin") == bytes_of(5, 10));
+    CHECK(!fs::exists(folder + "/007.bin"));
+    CHECK(read(folder + "/title.tmd") == before);
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    // Cut after the stage was whole (it has the marker): it is finished.
+    fs::rename(folder, folder + ".riftwii-stage");
+    write(folder + ".riftwii-old/000.bin", {4});
+    write(folder + ".riftwii-old/" + kInstalledDlcMarker, {4});
+    CHECK(find_installed_dlc("ABCE01") == std::vector<std::string>({"aBJE"}));
+    CHECK(read(folder + "/000.bin") == bytes_of(0, 70));
+    CHECK(!fs::exists(folder + ".riftwii-old"));
+    // A set-aside folder without RiftWii's marker is never brought back.
+    fs::remove_all(folder);
+    write(folder + ".riftwii-old/000.bin", {4});
+    CHECK(find_installed_dlc("ABCE01").empty());
+    CHECK(!fs::exists(folder));
+    fs::remove_all(folder + ".riftwii-old");
+
+    // Not enough room: nothing is written.
+    fs::remove_all(folder);
+    fs::remove_all(folder + ".riftwii-stage");
+    write("sd:/wad/songs.wad", make_dlc_wad(10, 3));
+    const auto tight = [](std::uint64_t& bytes) {
+        bytes = 1024;
+        return true;
+    };
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, tight));
+    CHECK(error.find("free") != std::string::npos);
+    CHECK(!fs::exists(folder));
+    CHECK(!fs::exists(folder + ".riftwii-stage"));
+
+    // A folder RiftWii did not make (the game's own backups) is never touched.
+    write(folder + "/000.bin", {9, 9});
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", kCommonKey, {}, code, error, plenty));
+    CHECK(read(folder + "/000.bin") == std::vector<std::uint8_t>({9, 9}));
+    CHECK(find_installed_dlc("ABCE01").empty());
+    fs::remove_all(folder);
+
+    // This Wii's keys: the same sources as a channel's.
+    key_choices = {-1, 1, -1};
+    CHECK(install_dlc_wad("sd:/wad/songs.wad", nullptr, {}, code, error, plenty));
+    key_choices = {0, 0, 0};
+    fs::remove_all(folder);
+    CHECK(!install_dlc_wad("sd:/wad/songs.wad", nullptr, {}, code, error, plenty));
+    CHECK(!fs::exists(folder));
+    key_choices = {1, -1, -1};
+
+    // In the WiiWare folder it is no game: no Home entry.
+    fs::remove_all("sd:");
+    write("sd:/wiiware/songs.wad", make_dlc_wad(10, 3));
+    std::vector<NandChannel> channels;
+    CHECK(list_wad_channels(false, channels) == 0);
+    CHECK(channels.empty());
+}
+
 namespace riftwii::wii {
 void logf(const char*, ...) {}
 LoaderSettings& Settings() { return settings; }
@@ -386,6 +614,7 @@ int main() {
     test_channel_nand_on_usb();
     test_usb_partitions_and_merge();
     test_game_folders();
+    test_dlc_install();
     fs::remove_all("sd:");
     return failures == 0 ? 0 : 1;
 }

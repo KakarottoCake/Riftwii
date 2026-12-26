@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "headless.hpp"
+#include "dlcinstall.hpp"
 #include "riitagsend.hpp"
 
 #include <gccore.h>
@@ -412,7 +413,8 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     const LaunchSource source = SelectedSource(state);
     const std::vector<PackageChoices> selections = state.model.selections();
     const bool booted = mem::GuardLaunchMemory(error, [&] {
-        return needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))
+        return needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state),
+                                     !source.game.gamecube && !find_installed_dlc(state.game_id).empty())
                    ? RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id)
                    : RunBoot(true, error, source);
     });

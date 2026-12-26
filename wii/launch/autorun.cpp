@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "autorun.hpp"
+#include "dlcinstall.hpp"
 #include "launchrun.hpp"
 #include "launchsession.hpp"
 #include "riftwii/meet.hpp"
@@ -439,7 +440,8 @@ void RunAutorun() {
                 error = "out of memory reading the packs' folders";
             } else if (cmd == "room" && !StartRoom(words, state, source.game.gamecube, error)) {
                 ok = false;
-            } else if (!needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))) {
+            } else if (!needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state),
+                                              !source.game.gamecube && !find_installed_dlc(state.game_id).empty())) {
                 logf("  nothing enabled and NAND saves selected: booting as is\n");
                 ok = mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
                 if (reload_terminal_failure()) halt_after_terminal_reload();

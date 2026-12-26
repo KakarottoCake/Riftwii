@@ -195,6 +195,8 @@ const char* key_source_name(WadKeySource source) {
     return "this Wii's OTP";
 }
 
+}  // namespace
+
 bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
                                   std::uint8_t title_key[16], std::string& error) {
     WadKeySource selected = WadKeySource::Otp;
@@ -208,8 +210,6 @@ bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& m
     }
     return read;
 }
-
-}  // namespace
 
 bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metadata,
                               std::uint8_t title_key[16], std::vector<std::uint8_t>& banner,
@@ -239,6 +239,13 @@ bool install_wad(const std::string& path, const std::string& folder,
     const auto wad = open_wad_source(path, error);
     WadMetadata metadata;
     if (!wad || !read_wad_metadata(*wad, metadata, error)) return false;
+    // Downloadable content has no place in a channel NAND: install_dlc_wad
+    // (dlcinstall.hpp) puts it where RiftWii serves it from.
+    if (wad_is_dlc(metadata)) {
+        error = "the WAD is a game's downloadable content, which goes to the SD card's private/wii/data folder, "
+                "not into an emulated NAND";
+        return false;
+    }
     if (expected_title != 0 && metadata.tmd.title_id != expected_title) {
         error = "the WAD changed to a different game; read the drives again";
         return false;
