@@ -349,9 +349,12 @@ To put games in your own order in a tile view, hold **B** (**L** on a
 GameCube controller) and press **A** on a game. With the pointer, drag it
 and release A to put it down; hold it at a side to turn the page. Without
 the pointer, move it with the D-pad, press A to put it down, or B to cancel.
-**Settings > Home > Home order > Your order** keeps that order. Moving
-games is unavailable on the shelf, carousel and 3D ring, in searches,
-Recently played or Homebrew.
+**Settings > Home > Home order > Your order** keeps that order. Homebrew
+apps move the same way. They keep an order of their own, so moving one
+doesn't move apps in Favorites. Moving a tile while Home is in another
+order switches it to Your order. Moving is unavailable on the shelf,
+carousel and 3D ring, in searches and in Recently played, and the Disc
+Channel stays first. Pressing B and A there shows a note that says why.
 
 With Screen Burn-In Reduction on in the Wii's own settings, the menu dims
 after five minutes without input, as the Wii Menu does. Any button, or

@@ -1883,7 +1883,8 @@ static HomeMoveResult MoveHomeGame(const FrontendState& state, std::vector<GridI
 		logf("Home order: was %s, now the player's own, %s\n", settings.home_sort.c_str(),
 			app ? "with the games in their saved order" : "starting from the order shown");
 		settings.home_sort = "custom";
-		riftwii::wii::SaveSettings();
+		// Without it the next start is back in the old order.
+		if (!riftwii::wii::SaveSettings()) result.saved = false;
 	}
 	result.switched = switched;
 	return result;
