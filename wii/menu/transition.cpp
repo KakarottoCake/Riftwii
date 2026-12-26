@@ -29,7 +29,6 @@ bool g_have = false;     // a frame was kept
 
 // Asked for (any thread, the GUI halted), started by the next frame.
 volatile bool g_pending = false;
-volatile bool g_pendingAsked = false;  // by Begin: BeginAuto leaves it
 Kind g_pendingKind = Kind::Fade;
 Rect g_pendingFrom;
 
@@ -153,7 +152,7 @@ void Pose(const Running& r, Affine& live, Affine& old, float& oldAlpha, float& b
     }
     case Kind::SlideForward:
     case Kind::SlideBack: {
-        const float e = EaseOut(t);
+        const float e = menumotion::ease_out(t);
         const float dir = r.kind == Kind::SlideForward ? 1.0f : -1.0f;
         constexpr float kDistance = 120.0f;
         live.tx = dir * kDistance * (1 - e);
@@ -164,7 +163,7 @@ void Pose(const Running& r, Affine& live, Affine& old, float& oldAlpha, float& b
     case Kind::PageForward:
     case Kind::PageBack: {
         // Only the old page moves (the grid slides the new one in itself).
-        const float e = EaseOut(t);
+        const float e = menumotion::ease_out(t);
         old.tx = (r.kind == Kind::PageForward ? -1.0f : 1.0f) * 150.0f * e;
         oldAlpha = 1 - Smooth(0.0f, 0.6f, t);
         break;
@@ -299,7 +298,7 @@ float PressScale(float& elapsedMs) {
     const float elapsed = elapsedMs;
     elapsedMs += g_frameMs;
     if (elapsed < 80.0f) return 0.95f;
-    if (elapsed < 260.0f) return 0.95f + 0.05f * EaseBack((elapsed - 80.0f) / 180.0f);
+    if (elapsed < 260.0f) return 0.95f + 0.05f * menumotion::ease_back((elapsed - 80.0f) / 180.0f);
     elapsedMs = -1;
     return 1;
 }
@@ -313,8 +312,6 @@ float Coast(float& velocity, float responseMs) {
 }
 
 float Ease(float t) { return menumotion::ease(t); }
-float EaseOut(float t) { return menumotion::ease_out(t); }
-float EaseBack(float t) { return menumotion::ease_back(t); }
 
 void Init() {
     g_w = Menu_XfbWidth();
@@ -334,7 +331,6 @@ void Init() {
 void Begin(Kind kind, Rect from) {
     g_pendingKind = kind;
     g_pendingFrom = from;
-    g_pendingAsked = true;
     g_pending = true;
 }
 
@@ -342,7 +338,6 @@ void BeginAuto() {
     if (g_pending) return;
     g_pendingKind = g_hold ? g_holdKind : Kind::Fade;
     g_pendingFrom = g_hold ? g_holdFrom : Rect{};
-    g_pendingAsked = false;
     g_pending = true;
 }
 

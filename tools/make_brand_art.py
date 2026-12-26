@@ -9,8 +9,8 @@ numbers) and numpy.
 
 It is the logo of the Wii Menu channel's banner (tools/make_channel.py's
 scene_banner: the same font, colours, ring, rift and places, at rest), drawn
-large instead of from the channel's small textures. Change the logo there
-and here together.
+large instead of from the channel's small textures. The ring and sky share their drawing
+code; keep the two layouts in step.
 """
 import math
 import os
@@ -20,7 +20,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from make_channel_art import FONT, WORD, glow, smooth_noise, sparkle, streak
+from make_channel_art import FONT, WORD, glow, grid, nebula_rgb, ring, smooth_noise, sparkle, streak
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "docs", "images", "brand")
@@ -93,29 +93,9 @@ def round_glow(width, height):
     return np.asarray(small.resize((max(2, round(width)), max(2, round(height))), Image.BICUBIC), np.float64) / 65535
 
 
-def ring(size, seed):
-    """make_channel_art's energy ring (the same arcs), on a larger square so
-    that its glow fades out instead of ending at the edge."""
-    room = 1.35
-    side = round(size * room)
-    y, x = np.mgrid[0:side, 0:side]
-    x = ((x + 0.5) / side * 2 - 1) * room
-    y = ((y + 0.5) / side * 2 - 1) * room
-    distance = np.sqrt(x * x + y * y)
-    angle = np.arctan2(y, x)
-    band = np.exp(-((distance - 0.86) / 0.035) ** 2) + 0.35 * np.exp(-((distance - 0.86) / 0.11) ** 2)
-    rng = np.random.default_rng(seed)
-    arcs = np.zeros_like(angle)
-    for _ in range(5):
-        middle, width = rng.uniform(-math.pi, math.pi), rng.uniform(0.35, 0.9)
-        away = np.angle(np.exp(1j * (angle - middle)))
-        arcs = np.maximum(arcs, np.clip(1 - np.abs(away) / width, 0, 1) ** 0.6)
-    return np.clip(band * (0.25 + 0.75 * arcs), 0, 1)
-
-
 def tilted_ring(size, flatten, seed, degrees):
     """The ring seen from the side."""
-    pixels = Image.fromarray((ring(max(8, round(size)), seed) * 255).astype(np.uint8))
+    pixels = Image.fromarray((ring(max(8, round(size)), seed, room=1.35) * 255).astype(np.uint8))
     size = pixels.width
     flat = pixels.resize((size, max(4, round(size * flatten))), Image.LANCZOS)
     return np.asarray(flat.rotate(-degrees, Image.BICUBIC, expand=True), np.float64) / 255
@@ -163,9 +143,7 @@ def rift(width, height, seed=42):
     near = np.asarray(body.resize((width, height), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.03 * width)),
                       np.float64) / 255
     hot = np.asarray(line(0.03).resize((width, height), Image.LANCZOS), np.float64) / 255
-    y, x = np.mgrid[0:height, 0:width]
-    x = (x + 0.5) / width * 2 - 1
-    y = (y + 0.5) / height * 2 - 1
+    x, y = grid(width, height)
     edge = np.clip((1 - np.abs(x)) * 3, 0, 1) * np.clip((1 - np.abs(y)) * 8, 0, 1)
     return np.clip(core * 0.8 + near * 0.7 + soft * 1.9, 0, 1) * edge, hot * edge
 
@@ -173,21 +151,13 @@ def rift(width, height, seed=42):
 def sky(canvas):
     """make_channel_art's nebula over the whole picture, and the banner's two clouds."""
     width, height = canvas.width, canvas.height
-    y, x = np.mgrid[0:height, 0:width]
-    x = (x + 0.5) / width * 2 - 1
-    y = (y + 0.5) / height * 2 - 1
+    x, y = grid(width, height)
     # Square noise, cut to the picture: stretched to a wide one it smears sideways.
     side = max(width, height)
     cut = (slice((side - height) // 2, (side - height) // 2 + height), slice(0, width))
     first = smooth_noise(side, side, 4, 11)[cut]
     second = smooth_noise(side, side, 3, 23)[cut]
-    down = (y + 1) / 2
-    base = np.stack([10 + 12 * (1 - down), 12 + 10 * (1 - down), 34 + 30 * (1 - down)], -1)
-    violet = np.clip((first - 0.45) * 2.4, 0, 1)[..., None] * np.array([70, 26, 110])
-    cyan = np.clip((second - 0.5) * 2.4, 0, 1)[..., None] * np.array([10, 70, 110])
-    centre = np.exp(-(x * x * 1.6 + y * y * 2.2))[..., None] * np.array([18, 40, 70])
-    vignette = (1 - 0.55 * np.clip(x * x * 0.7 + y * y, 0, 1))[..., None]
-    canvas.rgb[:] = np.clip((base + violet + cyan + centre) * vignette, 0, 255)
+    canvas.rgb[:] = nebula_rgb(x, y, first, second)
     reach = min(width, height * 1.9)
     for color, at_x, at_y, size, turn, opacity in ((VIOLET, -0.24, 0.13, 0.76, 0, 0.35),
                                                    (CYAN, 0.27, -0.15, 0.69, 140, 0.24)):

@@ -32,18 +32,6 @@
     </linearGradient>
     <filter id="blur4" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
     <filter id="blur10" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>
-    <filter id="blur24" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="24"/></filter>
-    <!-- For thin shapes: a region in page units, so the blur is never cut to their narrow box. -->
-    <linearGradient id="boltLight" x1="0" y1="0" x2="0.25" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="0.45" stop-color="#d4f8ff"/>
-      <stop offset="1" stop-color="#55cbff"/>
-    </linearGradient>
-    <linearGradient id="boltDeep" x1="0" y1="0" x2="0.25" y2="1">
-      <stop offset="0" stop-color="#8ff0ff"/>
-      <stop offset="0.5" stop-color="#3cb2ff"/>
-      <stop offset="1" stop-color="#2b5fe8"/>
-    </linearGradient>
     <radialGradient id="beam" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0" stop-color="#6fd8ff" stop-opacity="0.55"/>
       <stop offset="0.4" stop-color="#4a8dff" stop-opacity="0.2"/>
@@ -55,51 +43,11 @@
     <filter id="glowWide" filterUnits="userSpaceOnUse" x="-2000" y="-2000" width="6000" height="6000"><feGaussianBlur stdDeviation="12"/></filter>
 
     <!-- ===== The mark: 512 units ===== -->
-    <linearGradient id="tile" x1="0.1" y1="0" x2="0.5" y2="1">
-      <stop offset="0" stop-color="#6b4cf0"/>
-      <stop offset="0.45" stop-color="#3424b8"/>
-      <stop offset="1" stop-color="#0a1048"/>
-    </linearGradient>
     <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0" stop-color="#3fa8ff" stop-opacity="0.45"/>
       <stop offset="0.55" stop-color="#5a46e0" stop-opacity="0.18"/>
       <stop offset="1" stop-color="#5a46e0" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="tileCore" cx="0.5" cy="0.62" r="0.55">
-      <stop offset="0" stop-color="#2fb8ff" stop-opacity="0.7"/>
-      <stop offset="0.5" stop-color="#3a52e8" stop-opacity="0.25"/>
-      <stop offset="1" stop-color="#3a52e8" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="tileGloss" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="tileRim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e0d8ff" stop-opacity="0.95"/>
-      <stop offset="0.5" stop-color="#8c7dff" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#3ab8ff" stop-opacity="0.7"/>
-    </linearGradient>
-    <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="170%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="18"/>
-      <feOffset dy="20"/>
-      <feComponentTransfer><feFuncA type="linear" slope="0.6"/></feComponentTransfer>
-      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <clipPath id="tileClip"><rect x="24" y="24" width="464" height="464" rx="116"/></clipPath>
-    <!-- The bag's faces. -->
-    <linearGradient id="front" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="0.7" stop-color="#e3edff"/>
-      <stop offset="1" stop-color="#b9cdfb"/>
-    </linearGradient>
-    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0.4">
-      <stop offset="0" stop-color="#a9bdf4"/>
-      <stop offset="1" stop-color="#7f95e2"/>
-    </linearGradient>
-    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0b1460"/>
-      <stop offset="1" stop-color="#1d2a92"/>
-    </linearGradient>
     <radialGradient id="portal" cx="0.5" cy="0.6" r="0.6">
       <stop offset="0" stop-color="#ffffff"/>
       <stop offset="0.25" stop-color="#9af2ff"/>
@@ -110,25 +58,11 @@
       <stop offset="0" stop-color="#bff6ff" stop-opacity="0.75"/>
       <stop offset="1" stop-color="#bff6ff" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="cord" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#c8d8ff"/>
-    </linearGradient>
-    <!-- App tiles rising out of the bag. -->
-    <linearGradient id="appA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cf0ff"/><stop offset="1" stop-color="#2b7bff"/></linearGradient>
-    <linearGradient id="appB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9ae0"/><stop offset="1" stop-color="#b54dff"/></linearGradient>
-    <linearGradient id="appC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b6ff8f"/><stop offset="1" stop-color="#22c48a"/></linearGradient>
-    <linearGradient id="appD" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe082"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
     <filter id="appShadow" x="-50%" y="-50%" width="200%" height="200%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dy="4"/>
       <feComponentTransfer><feFuncA type="linear" slope="0.45"/></feComponentTransfer>
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
-    <g id="appTile">
-      <rect x="-1" y="-1" width="2" height="2" rx="0.5" filter="url(#appShadow)"/>
-      <rect x="-1" y="-1" width="2" height="0.95" rx="0.5" fill="#fff" opacity="0.28"/>
-      <rect x="-0.98" y="-0.98" width="1.96" height="1.96" rx="0.48" fill="none" stroke="#fff" stroke-opacity="0.6" stroke-width="0.05"/>
-    </g>
 
     <!-- The bag's paper and fittings. -->
     <mask id="bagTear" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">

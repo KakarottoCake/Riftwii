@@ -40,18 +40,16 @@ riftwii::LoaderSettings settings;
 
 bool Lit() { return (gpio & 0x20) != 0; }
 
-void Tick() {
-    CHECK(timer_running);
-    const u32 level = LockInterrupts();
-    pulse(17, nullptr);
-    RestoreInterrupts(level);
-    CHECK((gpio & ~0x20u) == kOtherPins);
-}
-
 void Tick_cios() {
     const u32 level = LockInterrupts();
     pulse(17, nullptr);
     RestoreInterrupts(level);
+}
+
+void Tick() {
+    CHECK(timer_running);
+    Tick_cios();
+    CHECK((gpio & ~0x20u) == kOtherPins);
 }
 
 bool FailedOperation() {
@@ -139,15 +137,12 @@ int main(int argc, char** argv) {
     CHECK(!settings.disc_light);
     settings.parse("disc_light = invalid\n");
     CHECK(!settings.disc_light);
-    riftwii::LoaderSettings restored;
-    restored.parse(settings.serialize());
-    CHECK(!restored.disc_light);
     CHECK(!riftwii::settings_after_reset(settings).disc_light);
     {
         DiscLightActivity disabled;
         CHECK(creates == 0 && schedules == 0);
         CHECK(!Lit());
-        DiscLightIosReloaded();  // setting off: no GPIO access at all
+        StopDiscLight();  // setting off: no GPIO access at all
         StopDiscLight();
         CHECK(gpio_writes == 0 && gpio == kOtherPins);
     }
@@ -181,9 +176,7 @@ int main(int argc, char** argv) {
             StopDiscLight();
             CHECK(!Lit() && !timer_running);
             // Even a queued callback must not relight after the handoff.
-            const u32 level = LockInterrupts();
-            pulse(17, nullptr);
-            RestoreInterrupts(level);
+            Tick_cios();
             CHECK(!Lit());
             transferring.Restart();
             CHECK(Lit() && timer_running);
@@ -210,12 +203,10 @@ int main(int argc, char** argv) {
         {
             DiscLightActivity launch;
             CHECK(Lit() && timer_running);
-            DiscLightIosReloaded();
+            StopDiscLight();
             ios_version = 249;  // d2x came up
             CHECK(!Lit() && !timer_running);
-            const u32 level = LockInterrupts();  // a queued pulse stays dark
-            pulse(17, nullptr);
-            RestoreInterrupts(level);
+            Tick_cios();  // a queued pulse stays dark
             CHECK(!Lit());
             {
                 DiscLightActivity scopeA;  // the failed launch ends scope A...
@@ -256,9 +247,7 @@ int main(int argc, char** argv) {
             ios_version = 249;
             Tick_cios();
             CHECK(!Lit() && !timer_running);
-            const u32 level = LockInterrupts();
-            pulse(17, nullptr);
-            RestoreInterrupts(level);
+            Tick_cios();
             CHECK(!Lit());
             ios_version = 58;
         }

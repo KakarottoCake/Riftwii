@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 
+#include "codescan.hpp"
 #include "gc_tri.h"
 
 namespace riftwii {
@@ -13,23 +14,15 @@ namespace {
 
 constexpr std::uint32_t kBlr = 0x4E800020;
 
-struct Text {
-    const std::vector<CodeRange>& ranges;
+using codescan::bl_target;
 
-    bool has(std::uint32_t a) const {
-        for (const CodeRange& r : ranges)
-            if (a >= r.address && a - r.address + 4 <= r.size && (a & 3) == 0) return true;
-        return false;
+struct Text : codescan::Words {
+    using Words::Words;
+
+    bool has(std::uint32_t address) const {
+        return (address & 3) == 0 && Words::has(address);
     }
-    std::uint32_t at(std::uint32_t a) const {
-        for (const CodeRange& r : ranges) {
-            if (a >= r.address && a - r.address + 4 <= r.size) {
-                const std::uint8_t* p = r.bytes + (a - r.address);
-                return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-            }
-        }
-        return 0;
-    }
+
     // The word after the previous blr, within 4 KiB.
     std::uint32_t function_start(std::uint32_t a) const {
         for (std::uint32_t b = a - 4; has(b) && a - b < 0x1000; b -= 4)
@@ -38,21 +31,12 @@ struct Text {
     }
 };
 
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if ((w & 0xFC000003u) != 0x48000001u) return 0;
-    std::uint32_t d = w & 0x03FFFFFCu;
-    if (d & 0x02000000u) d |= 0xFC000000u;
-    return at + d;
-}
-
 // Every bl in the text: its target, then the places calling it.
 std::map<std::uint32_t, std::vector<std::uint32_t>> all_calls(const Text& text) {
     std::map<std::uint32_t, std::vector<std::uint32_t>> calls;
-    for (const CodeRange& r : text.ranges)
-        for (std::uint32_t off = 0; off + 4 <= r.size; off += 4) {
-            const std::uint32_t a = r.address + off;
-            if (const std::uint32_t t = bl_target(a, text.at(a))) calls[t].push_back(a);
-        }
+    text.each([&](std::uint32_t address, std::uint32_t word) {
+        if (const auto target = bl_target(address, word)) calls[target].push_back(address);
+    });
     return calls;
 }
 

@@ -118,6 +118,8 @@ struct rt_wnet_di_slot {
     uint32_t arg;
     uint32_t done_frame;
     uint32_t seq; /* start order: reads go back oldest first */
+    uint32_t word;  /* where a disc read begins, in words */
+    uint32_t bytes; /* its size; 0 for anything else */
 };
 
 /* A read begun before the first update. There is no agreed count to hold it
@@ -185,14 +187,6 @@ static inline int wnet_at_rest(const struct rt_wnet_di_slot* slots, uint32_t run
     return *waits > 3u;
 }
 
-static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
-    uint32_t i;
-    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state >= WNET_DI_EARLY) return 1;
-    }
-    return 0;
-}
-
 /* A busy wait on the clock with clock sync on: the game's clock is frame
  * time and moves only at an update, and Excite Truck's loading screen waits
  * for it to move without reading the controllers, so it waited forever. Once
@@ -227,7 +221,7 @@ static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
  * done instead of losing it when the players clear their marks. */
 #define WNET_ASYNC_SLOTS 8u
 #define WNET_ASYNC_WATCH_SHIFT 8u
-static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
                                          int local_done, uint32_t agreed_mask, int watcher) {
     uint32_t i, slot = WNET_ASYNC_SLOTS, bit, watch_bits;
     if (name == 0u) return local_done;
@@ -253,18 +247,8 @@ static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint3
     return 1;
 }
 
-static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                    int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 0);
-}
-
-static inline int wnet_async_answer_watch(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                          int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 1);
-}
-
 /* A clock read with interrupts off that must stay real: the clock wrapper
- * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * (outer, the SDK's __OSGetSystemTime, which calls OSGetTime and is what the
  * alarm code calls), and the plain read the wrapper makes next, which *inner
  * marks. */
 static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
@@ -404,7 +388,6 @@ struct rt_wnet_state {
     struct wnet_frame_slot cur_slot;
     struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
 
-    uint32_t initialized;
     uint32_t gate_started;
     volatile uint32_t stopped;
     uint32_t desynced;
@@ -571,7 +554,7 @@ static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t
 }
 
 /* Seed the cleared state before handoff so the game doesn't need to
- * carry the one-time setup code in its 24 KiB. */
+ * carry the one-time setup code in its 32 KiB. */
 static inline int wnet_prepare_state(const struct rt_wnet_context* context, struct rt_wnet_state* state,
                                      uint32_t ticks_per_sec) {
     struct wnet_seat_map map;
@@ -599,7 +582,6 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->lower_after = WNET_LOWER_AFTER;
     for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
     state->rx.done = 1u;
-    state->initialized = 1u;
     return 1;
 }
 
@@ -656,6 +638,45 @@ static inline void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t fram
         }
         break;
     }
+}
+
+/* Another console went silent. Saves what was sent to the first other one and
+ * what came from it: beside that console's own record it shows whose packets
+ * got lost, and whether IOS still took and answered them. (Two testers' Mario
+ * Super Sluggers ended this way after 2 and 21 minutes, and nothing told
+ * why.) A send IOS never answered keeps the -1 of wnet_submit. */
+static inline void wnet_note_network(struct rt_wnet_state* st) {
+    const struct net_link* const link = &st->endpoints[0].link;
+    st->stats.own_words[0] = link->sent;
+    st->stats.own_words[1] = (uint32_t)st->sends[0].request.result;
+    st->stats.other_words[0] = link->received;
+    st->stats.other_words[1] = (uint32_t)st->rx.result;
+    st->stats.other_words[2] = link->rejected;
+}
+
+/* A disc read that failed (1 is the drive's "transfer complete"). The game's
+ * disc library asks for it again and tells nobody, so it goes back at once and
+ * only the one that works counts. Counted like the others, a single failed
+ * read on one console left its game a read behind for good: in Mario Super
+ * Sluggers it waited in a loading screen that the other had left, and netplay
+ * ended 10 seconds later. */
+static inline int wnet_read_failed(const struct rt_wnet_di_slot* slot, int32_t result) {
+    return slot->bytes != 0u && result != 1;
+}
+
+/* `slot` is held for a read that no other console finished in 10 seconds: this
+ * console's game made one more. It is about to go back to the game here
+ * alone. Taken out of both counts, the next read ends at the same update
+ * everywhere again; left in this console's, the others would get theirs
+ * before this one has it. If theirs was only slow, they do the same later.
+ * Interrupts are off. */
+static inline void wnet_note_extra_read(struct rt_wnet_state* st, const struct rt_wnet_di_slot* slot) {
+    --st->local_reads_completed;
+    --st->reads_released; /* wnet_hand_over counts it */
+    if (st->stats.extra_reads++ != 0u) return;
+    st->stats.extra_frame = st->cur_frame;
+    st->stats.extra_word = slot->word;
+    st->stats.extra_bytes = slot->bytes;
 }
 
 /* Another console stopped. If it was the first to see that they are out of
@@ -1038,12 +1059,6 @@ static inline uint64_t wnet_game_time(uint64_t startup, uint64_t elapsed, uint32
 static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_port, uint32_t from_ip,
                                              uint16_t from_port) {
     return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
-}
-
-/* A watcher acknowledgement with source port 0 names its port inside the
- * packet instead. */
-static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
-    return src_port != 0u ? src_port : ack_port;
 }
 
 /* WPADInfo: five flags in words (camera, speaker, attachment, battery low,

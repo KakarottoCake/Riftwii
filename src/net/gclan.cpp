@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gclan.hpp"
 
+#include "riftwii/gcrouter.hpp"
 #include "riftwii/meet.hpp"
 
 namespace riftwii {
@@ -23,6 +24,8 @@ bool parse_port(const std::string& text, std::uint16_t& port) {
     port = static_cast<std::uint16_t>(value);
     return true;
 }
+
+}  // namespace
 
 bool validate_host(const std::string& host, bool& is_ipv4, std::uint32_t& ipv4) {
     is_ipv4 = false;
@@ -47,30 +50,9 @@ bool validate_host(const std::string& host, bool& is_ipv4, std::uint32_t& ipv4) 
     if (label_len == 0 || label_len > 63 || prev == '-') return false;
     if (!numeric) return true;
 
-    unsigned parts = 0;
-    std::uint32_t addr = 0;
-    std::size_t start = 0;
-    while (start < host.size()) {
-        const std::size_t dot = host.find('.', start);
-        const std::size_t len = (dot == std::string::npos ? host.size() : dot) - start;
-        if (len == 0 || len > 3) return false;
-        unsigned octet = 0;
-        for (std::size_t i = 0; i < len; ++i) {
-            octet = octet * 10u + static_cast<unsigned>(host[start + i] - '0');
-        }
-        if (octet > 255u) return false;
-        addr = (addr << 8) | octet;
-        ++parts;
-        if (dot == std::string::npos) break;
-        start = dot + 1;
-    }
-    if (parts != 4 || addr == 0u || addr == 0xFFFFFFFFu) return false;
-    is_ipv4 = true;
-    ipv4 = addr;
-    return true;
+    is_ipv4 = gcrouter::parse_dotted_ipv4(host, ipv4);
+    return is_ipv4;
 }
-
-}  // namespace
 
 bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& error) {
     out = {};
@@ -105,7 +87,10 @@ bool parse_gc_lan_host(const std::string& text, GcLanTarget& out, std::string& e
         out.has_port = true;
         host = text.substr(0, colon);
     }
-    if (!validate_host(host, out.is_ipv4, out.ipv4)) {
+    if (!validate_host(host, out.is_ipv4, out.ipv4) ||
+        (out.is_ipv4 && (out.ipv4 == 0 || out.ipv4 == 0xFFFFFFFFu))) {
+        out.is_ipv4 = false;
+        out.ipv4 = 0;
         error = "Invalid host address. Use an IP address or name, with an optional :port.";
         return false;
     }

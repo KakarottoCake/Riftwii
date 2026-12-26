@@ -666,6 +666,8 @@ USB drive: choose another Saves option on its page.
   on the SD card gets a base from 56 to 60), then 249, 250 and 251,
   then other installed d2x slots. With no slot fixed, a Wii U with the
   GameCube adapter tries a d2x based on IOS 58 first so every USB port can work.
+  A game's own *Automatic* also wins over the slot in Settings > **Game cIOS**;
+  choose *Default* to follow Settings. `boot.log` says where the choice came from.
 - **Online server** lets the game play online again (below).
 
   *Default* follows Settings, where the same rows apply to every game.
@@ -2141,7 +2143,7 @@ RiftWii reads the whole documented Riivolution patch format
 (<https://riivolution.github.io/wiki/Patch_Format/>): `<file>` (with
 `offset`, `fileoffset`, `length`, `resize` and `create`), `<folder>`,
 `<memory>` (plain, `search` and `ocarina`, `value` or `valuefile`),
-`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, `shiftfiles`, and the
+`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, and the
 `{$__gameid}`, `{$__region}`, `{$__maker}`, `{$__ngid}` and param
 placeholders. Unknown attributes and elements are tolerated and noted in
 the log. Packs match a game by its `<id>` (game ID, revision and disc

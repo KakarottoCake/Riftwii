@@ -21,22 +21,9 @@ namespace {
 constexpr const char* kListPath = "sd:/riftwii/homelist.txt";
 constexpr const char* kLookDuePath = "sd:/riftwii/homelist-due.txt";
 
-bool OnCard(const char* path) {
-    struct stat info;
-    return stat(path, &info) == 0;
-}
-
 // The list on the card is the last look's: none is due any more.
 void EndLookDue() {
-    if (OnCard(kLookDuePath)) std::remove(kLookDuePath);
-}
-
-// The name the game's tile shows: the title list's, else the disc's own,
-// else its ID (as Home names it).
-std::string ShownName(const ImageGame& game) {
-    if (!game.display.empty()) return game.display;
-    if (!game.title.empty()) return game.title;
-    return game.id;
+    if (PathExists(kLookDuePath)) std::remove(kLookDuePath);
 }
 
 // False without the memory for the list: nothing is written then.
@@ -48,7 +35,7 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
         remembered.disc_number = game.disc_number;
         remembered.gamecube = game.gamecube;
         remembered.has_mods = packs.has_packs(game.id);
-        remembered.name = ShownName(game);
+        remembered.name = ImageGameName(game);
         remembered.path = game.path;
         remembered.patch_source = game.gc_patch_source;
         remembered.revision = game.revision;
@@ -63,7 +50,7 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
 ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
                               std::vector<NandChannel>& channels) {
     ShownList shown;
-    shown.look_due = OnCard(kLookDuePath);
+    shown.look_due = PathExists(kLookDuePath);
     std::string text;
     if (!ReadTextFile(kListPath, text, kHomeListMaxBytes)) return shown;
     RememberedHome home;
@@ -114,11 +101,9 @@ ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& pa
         prepare_saved_game(game);
         // Up to kHomeListMaxGames, from a file on the card: a heap that
         // cannot hold them starts with Home empty, as without a list.
-        if (!try_push_back((remembered.usb ? remembered_usb : remembered_sd).games, std::move(game))) {
-            logf("Home: there is not enough memory to show the games found at the last start\n");
-            return shown;
-        }
-        if (remembered.has_mods && !remembered_packs.add_game(remembered.id)) {
+        auto& games = remembered.usb ? remembered_usb.games : remembered_sd.games;
+        if (!try_push_back(games, std::move(game)) ||
+            (remembered.has_mods && !remembered_packs.add_game(remembered.id))) {
             logf("Home: there is not enough memory to show the games found at the last start\n");
             return shown;
         }
@@ -150,7 +135,7 @@ RememberedUsb UsbAfterLook(bool read, bool extras) {
 }
 
 void MarkLookDue() {
-    if (OnCard(kLookDuePath)) return;
+    if (PathExists(kLookDuePath)) return;
     static const char kText[] = "RiftWii was asked to look for games and has not finished. Safe to delete.\n";
     mkdir("sd:/riftwii", 0777);
     if (!WriteWholeFile(kLookDuePath, kText, sizeof(kText) - 1))
@@ -184,7 +169,7 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         // No games on either drive (a disc-only setup): no list to keep,
         // and an old one must not bring games back at the next start. With
         // the look at the start off, the empty list is what skips it.
-        if (OnCard(kListPath)) std::remove(kListPath);
+        if (PathExists(kListPath)) std::remove(kListPath);
         EndLookDue();
         return;
     }

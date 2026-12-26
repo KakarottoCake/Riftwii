@@ -15,15 +15,9 @@
 // after its line:
 //
 //     RIFTWII THEMES 1
-//     retire Linen Bookshelf background.png theme.ini
 //     file Bookshelf/theme.ini 1234
 //     <1234 bytes>
 //     end
-//
-// "retire" names a theme RiftWii no longer comes with, the theme that
-// takes its place for a player using it (- for the default look), and the
-// files it came with: only those are removed, so what a player added to
-// its folder stays.
 //
 // The apps part has the same layout under "RIFTWII APPS 1": the files
 // of sd:/apps the release zip has besides RiftWii's own boot.dol (the
@@ -40,15 +34,8 @@ struct ThemePackFile {
     std::size_t size = 0;
 };
 
-struct RetiredTheme {
-    std::string name;
-    std::string replacement;  // empty for the default look
-    std::vector<std::string> files;
-};
-
 struct ThemePack {
     std::vector<ThemePackFile> files;
-    std::vector<RetiredTheme> retired;
 };
 
 // False (and `error` says why) for anything that is not a whole pack, or

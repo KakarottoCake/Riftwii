@@ -3,10 +3,10 @@
 #include "riftwii/padplace.hpp"
 
 #include <algorithm>
-#include <cstdio>
 
 #include "riftwii/blobstate.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/hook.hpp"
 
 namespace riftwii {
 
@@ -16,12 +16,6 @@ std::uint32_t align_up(std::uint32_t n) { return (n + 31u) & ~31u; }
 
 bool overlaps(std::uint32_t a, std::uint32_t a_end, std::uint32_t b, std::uint32_t b_end) {
     return a < b_end && b < a_end;
-}
-
-std::string hex(std::uint32_t n) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "0x%08x", static_cast<unsigned>(n));
-    return buf;
 }
 
 // The BAT registers' SPR numbers (Broadway: IBAT4-7 and DBAT4-7 with HID4's
@@ -201,8 +195,8 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         return in.loader_mem2_hi > in.loader_mem2_lo && overlaps(lo, hi, in.loader_mem2_lo, in.loader_mem2_hi);
     };
     // The words the MEM1 placement's refusal always had.
-    const std::string arenas = "MEM1 arena top " + hex(in.arena1_hi) + ", floor " + hex(in.mem1_floor) +
-                               "; MEM2 arena " + hex(in.arena2_lo) + "-" + hex(in.arena2_end);
+    const std::string arenas = "MEM1 arena top " + hex32(in.arena1_hi) + ", floor " + hex32(in.mem1_floor) +
+                               "; MEM2 arena " + hex32(in.arena2_lo) + "-" + hex32(in.arena2_end);
     if (in.place == PadPlace::Off) {
         why = "the game clears the top of MEM1 and runs no code from MEM2";
         return false;
@@ -239,13 +233,13 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         const std::uint32_t veneer = in.arena1_hi >= kPadVeneerRoom ? (in.arena1_hi - kPadVeneerRoom) & ~31u : 0;
         std::string reason;
         if (end > in.arena2_end) {
-            reason = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) + ")";
+            reason = "no room in the MEM2 arena (" + hex32(in.arena2_lo) + "-" + hex32(in.arena2_end) + ")";
         } else if (in_loader(base, static_cast<std::uint32_t>(end))) {
-            reason = "the MEM2 arena's start is this loader's memory (" + hex(in.loader_mem2_lo) + "-" +
-                     hex(in.loader_mem2_hi) + ")";
+            reason = "the MEM2 arena's start is this loader's memory (" + hex32(in.loader_mem2_lo) + "-" +
+                     hex32(in.loader_mem2_hi) + ")";
         } else if (veneer == 0 || veneer < in.mem1_floor) {
-            reason = "no room for its jumps at the MEM1 arena's top (" + hex(in.arena1_hi) + ", floor " +
-                     hex(in.mem1_floor) + ")";
+            reason = "no room for its jumps at the MEM1 arena's top (" + hex32(in.arena1_hi) + ", floor " +
+                     hex32(in.mem1_floor) + ")";
         }
         if (reason.empty()) {
             out.place = PadPlace::Mem2;
@@ -288,8 +282,8 @@ bool lay_out_mem2_top_blob(std::uint32_t arena2_lo, std::uint32_t arena2_end, st
     const std::uint64_t bytes = static_cast<std::uint64_t>(code_bytes) + state_bytes;
     BlobStatePlacement placed;
     if (!plan_blob_top(arena2_lo, arena2_end, bytes, loader_mem2_hi, placed)) {
-        why = "no room in the MEM2 arena (" + hex(arena2_lo) + "-" + hex(arena2_end) +
-              ", this loader's memory ends at " + hex(loader_mem2_hi) + ")";
+        why = "no room in the MEM2 arena (" + hex32(arena2_lo) + "-" + hex32(arena2_end) +
+              ", this loader's memory ends at " + hex32(loader_mem2_hi) + ")";
         return false;
     }
     out.code_base = placed.base;

@@ -27,7 +27,6 @@ struct WiinetPeer {
     std::uint32_t ip = 0;
     std::uint16_t port = 0;
     std::uint8_t seats = 0;
-    std::uint32_t rtt_ms = 0;
 };
 
 struct WiinetSession {
@@ -51,7 +50,6 @@ struct WiinetSession {
     WiinetPeer peers[kMaxWiinetPeers]{};
     std::uint32_t clock_seed_hi = 0;
     std::uint32_t clock_seed_lo = 0;
-    std::uint32_t rtt_ms = 0;
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;
@@ -144,8 +142,7 @@ struct WiinetHook {
     std::uint32_t stream_print = 0;
 };
 
-// One per hook site (install_wiinet_hook's list), should netplay ever be
-// placed through veneers.
+// One veneer per hook site in install_wiinet_hook.
 constexpr std::uint32_t kWiinetVeneerCount = 23;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and

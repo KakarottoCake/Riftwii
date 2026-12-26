@@ -37,7 +37,6 @@ int g_pad_press_frames = 0;
 u32 g_held = 0, g_held_new = 0;
 float g_from_x = 0, g_from_y = 0, g_to_x = 0, g_to_y = 0;
 int g_glide = 0, g_glide_frames = 0;
-std::string g_final_shot;
 
 u32 ButtonNamed(const std::string& name) {
     if (name == "A") return WPAD_BUTTON_A;
@@ -166,8 +165,6 @@ void Advance(const void* xfb, int width, int height) {
         } else if (cmd == "crash") {
             logf("guiscript: crashing on purpose\n");
             asm volatile("trap");  // a program exception, in Dolphin too
-        } else if (cmd == "finalshot") {
-            words.next(g_final_shot);
         } else if (cmd == "mem") {
             std::string label;
             words.next(label);
@@ -253,12 +250,6 @@ void GuiScriptApply() {
         userInput[0].pad.btns_h |= g_pad_press;
         --g_pad_press_frames;
     }
-}
-
-void GuiScriptFinalShot(const void* xfb, int width, int height) {
-    if (g_final_shot.empty() || !xfb) return;
-    Shot(g_final_shot, xfb, width, height);
-    g_final_shot.clear();
 }
 
 void GuiScriptAfterFrame(const void* xfb, int width, int height) {

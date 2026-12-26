@@ -44,10 +44,6 @@ private:
     bool own_;
 };
 
-// The whole image (`rgb` rows of width * 3 bytes) into `out`.
-bool encode_png_rgb(const std::uint8_t* rgb, std::uint32_t width, std::uint32_t height,
-                    std::vector<std::uint8_t>& out);
-// The same with `rgba` rows of width * 4 bytes, alpha kept.
 bool encode_png_rgba(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
                      std::vector<std::uint8_t>& out);
 

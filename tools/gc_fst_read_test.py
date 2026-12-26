@@ -77,8 +77,6 @@ bool plugin_read(std::array<std::uint8_t, 0x440>& boot, std::string& error) {
     const RvzDisc* rvz_disc = &rvz;
     struct Pack { TrackedBytes fst; };
     const Pack* pack = nullptr;
-    const std::uint32_t tgc_offset = 0;
-    TrackedBytes tgc_fst;
     allocations.clear();
     // PLUGIN_CODE
     (void)fst_max;
@@ -214,11 +212,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default="g++")
     args = parser.parse_args()
-    plugin_source = (ROOT / "plugins/gamecube/gcnative.cpp").read_text()
-    plugin_start = "    const auto fail_read = [&]() {"
-    if plugin_start not in plugin_source:
-        plugin_start = "    const std::uint32_t fst_size = be32(&boot[0x428]);"
-    plugin = read_block("plugins/gamecube/gcnative.cpp", plugin_start,
+    plugin = read_block("plugins/gamecube/gcnative.cpp", "    const auto fail_read = [&]() {",
                         "    // A two-disc game's second disc.")
     menu = read_block("wii/launch/gclaunch.cpp",
                       "    if (!iso.read(0, boot.data(), boot.size())) {", "    Fst fst;")

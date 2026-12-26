@@ -47,11 +47,6 @@ enum class NandParse { Ok, Bad, NoRoom };
 NandParse parse_nand_list_checked(const char* list, std::size_t list_bytes, std::uint32_t asked, std::uint32_t got,
                                   std::vector<std::string>& names);
 
-// True when the checked parse finds Ok. Kept so the old callers compile
-// unchanged.
-bool parse_nand_list(const char* list, std::size_t list_bytes, std::uint32_t asked, std::uint32_t got,
-                     std::vector<std::string>& names);
-
 using NandReadDir = std::int32_t (*)(void* ctx, char* list, std::uint32_t* count);  // list nullptr: ask the count
 using NandAlloc = void* (*)(std::size_t bytes);  // 32-byte aligned on the Wii
 using NandFree = void (*)(void* block);

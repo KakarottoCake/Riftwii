@@ -3,12 +3,10 @@
 #include "wiifont.hpp"
 
 #include <gccore.h>
-#include <malloc.h>
 
 #include <sys/stat.h>
 
 #include <cstdio>
-#include <cstdlib>
 
 #include "FreeTypeGX.h"
 #include "loadersettings.hpp"
@@ -17,6 +15,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sysfont.hpp"
 #include "skin.hpp"
+#include "textfile.hpp"
 #include "wiimenucontent.hpp"
 
 namespace riftwii::wii {
@@ -68,17 +67,9 @@ u8* read_cache(const char* path, std::size_t& size) {
 // then renamed, so a start that stops halfway leaves no broken copy.
 void save_cache(const char* path, const u8* data, std::size_t size) {
     mkdir(kCacheDir, 0777);
-    const std::string temp = std::string(path) + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return;
-    const bool ok = std::fwrite(data, 1, size, f) == size;
-    if (std::fclose(f) != 0 || !ok) {
-        std::remove(temp.c_str());
-        logf("Menu font: %s could not be written\n", path);
-        return;
-    }
-    std::remove(path);
-    if (std::rename(temp.c_str(), path) == 0) logf("Menu font: copied to %s\n", path);
+    const FileResult result = ReplaceFileResult(path, data, size);
+    if (result == FileResult::WriteFailed) logf("Menu font: %s could not be written\n", path);
+    if (result == FileResult::Ok) logf("Menu font: copied to %s\n", path);
 }
 
 void drop_cache() {

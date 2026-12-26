@@ -71,15 +71,12 @@ public:
     bool remove(std::uint32_t address);
 
     const Mem2PartBytes& bytes() const { return totals_; }
-    // Blocks counted that the table could not hold.
-    std::uint32_t unlisted_blocks() const { return unlisted_; }
 
 private:
     Mem2PartBytes totals_{};
     Mem2Block* table_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t count_ = 0;
-    std::uint32_t unlisted_ = 0;
 };
 
 // One log line's worth: "heap 9216 KiB, covers 2520 KiB, ..., not named

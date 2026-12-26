@@ -221,18 +221,7 @@ void test_refused_starts() {
 // The writer fed in pieces gives the same bytes as the one-shot encoder, and
 // refuses input of the wrong length.
 void test_writer_pieces() {
-    std::vector<std::uint8_t> input;
-    std::uint32_t seed = 99;
-    for (int i = 0; i < 150000; ++i) {
-        seed = seed * 1103515245u + 12345u;
-        if ((seed >> 20) % 4 == 0 && input.size() > 300) {
-            const std::size_t back = 1 + (seed >> 8) % 4000 % input.size();
-            const std::size_t len = 3 + (seed >> 4) % 300;
-            for (std::size_t k = 0; k < len; ++k) input.push_back(input[input.size() - back]);
-        } else {
-            input.push_back(std::uint8_t('a' + (seed >> 27)));
-        }
-    }
+    const auto input = mixed_bytes(5823911, 99);
     std::vector<std::uint8_t> whole;
     std::string error;
     EXPECT_TRUE(ctgp_yaz0_encode_exact(input.data(), input.size(), whole, error));

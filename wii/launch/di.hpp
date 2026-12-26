@@ -103,12 +103,8 @@ class SystemAreaSource final : public ByteSource {
 public:
     static constexpr std::uint64_t kReadableBytes = 0x50000;
     static constexpr std::uint64_t kDualLayerBytes = 0x1FB4E0000ull;
-    explicit SystemAreaSource(std::uint64_t disc_bytes = kDualLayerBytes) : bytes_(disc_bytes) {}
-    std::uint64_t size() const override { return bytes_; }
+    std::uint64_t size() const override { return kDualLayerBytes; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override;
-
-private:
-    std::uint64_t bytes_;
 };
 
 // ByteSource over the whole raw disc, its encrypted partitions included,
@@ -128,12 +124,8 @@ public:
 // ByteSource over the decrypted data of the open partition.
 class PartitionSource final : public ByteSource {
 public:
-    explicit PartitionSource(std::uint64_t bytes = 0xFFFFFFFFull << 2) : bytes_(bytes) {}
-    std::uint64_t size() const override { return bytes_; }
+    std::uint64_t size() const override { return 0xFFFFFFFFull << 2; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override;
-
-private:
-    std::uint64_t bytes_;
 };
 
 }  // namespace riftwii::di

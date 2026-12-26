@@ -30,12 +30,10 @@ static const rwp_host* g_host;
 static void* g_dict;
 static uint32_t g_dict_bytes;
 
-int32_t rwp_init(const rwp_host* host);
-void rwp_shutdown(void);
 static int32_t pads_launch(const void* request, uint32_t request_bytes);
 
 const rwp_plugin rwp_exports = {
-    sizeof(rwp_plugin), RWP_API_VERSION, PADS_VERSION, 0, 0, rwp_shutdown, pads_launch,
+    sizeof(rwp_plugin), RWP_API_VERSION, PADS_VERSION, 0, 0, 0, pads_launch,
 };
 
 int32_t rwp_init(const rwp_host* host) {
@@ -47,8 +45,6 @@ int32_t rwp_init(const rwp_host* host) {
     g_host = host;
     return 0;
 }
-
-void rwp_shutdown(void) {}
 
 static void say(rwp_pads_request* r, const char* text) {
     uint32_t i = 0;

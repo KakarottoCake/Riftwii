@@ -6,6 +6,7 @@
 // Windows-1252 otherwise. The bytes are the card's, untrusted: anything
 // that is not a character shows as '?', and nothing reads past the string.
 #include "riftwii/gccard.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstddef>
 
@@ -25,19 +26,6 @@ const std::uint16_t kCp1252High[32] = {
     0x20AC, 0,      0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
     0,      0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
 };
-
-void put_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
 
 bool sjis_lead(unsigned b) { return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC); }
 
@@ -70,11 +58,11 @@ std::string gc_card_text_utf8(const std::string& raw, bool shift_jis) {
         if (!shift_jis) {
             const std::uint32_t cp = b < 0xA0 ? kCp1252High[b - 0x80] : b;
             if (cp == 0) out += '?';
-            else put_utf8(out, cp);
+            else append_utf8(out, cp);
             continue;
         }
         if (b >= 0xA1 && b <= 0xDF) {  // JIS X 0201's half-width katakana
-            put_utf8(out, 0xFF61 + (b - 0xA1));
+            append_utf8(out, 0xFF61 + (b - 0xA1));
             continue;
         }
         if (!sjis_lead(b) || i + 1 >= raw.size()) {
@@ -91,7 +79,7 @@ std::string gc_card_text_utf8(const std::string& raw, bool shift_jis) {
         const int row = sjis_row(b);
         const std::uint16_t cp = row < 0 ? 0 : kSjisRows[row * kSjisTrails + column];
         if (cp == 0) out += '?';
-        else put_utf8(out, cp);
+        else append_utf8(out, cp);
     }
     return out;
 }

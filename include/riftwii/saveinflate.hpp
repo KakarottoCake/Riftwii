@@ -8,7 +8,7 @@
 
 namespace riftwii {
 
-// Streaming raw deflate for downloaded saves, shared with the host tests.
+// Streaming raw deflate for downloaded saves and apps.
 // Only a fixed output chunk and zlib's bounded state/window are allocated.
 class SaveZipInflater final : public ZipInflateStream {
 public:

@@ -6,7 +6,10 @@
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
 
+#include "riftwii/textlines.hpp"
+
 #include "log.hpp"
+#include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -43,9 +46,8 @@ bool ReadCodeModsFile(CodeModAnswers& answers, riftwii::CodeModCrashLogs& crash_
     if (cut)
         logf("Code mods: %s is larger than %u bytes, so only its first %u are read\n", kCodeModsPath,
              static_cast<unsigned>(kCodeModsMaxBytes), static_cast<unsigned>(kCodeModsMaxBytes));
-    const std::string whole = code_mods_whole_lines(head, cut);
-    answers = parse_code_mods(whole);
-    crash_logs = parse_code_mod_crash_logs(whole);
+    const std::string whole = whole_lines(head, cut);
+    answers = parse_code_mods(whole, &crash_logs);
     return true;
 }
 
@@ -75,12 +77,7 @@ bool Save() {
     const std::string temp = std::string(kCodeModsPath) + ".part";
     const std::string old = std::string(kCodeModsPath) + ".old";
     const std::string text = serialize_code_mods(g_answers, g_crash_logs);
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    bool ok = f != nullptr;
-    if (f) {
-        ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        ok = std::fclose(f) == 0 && ok;
-    }
+    bool ok = WriteWholeFile(temp, text.data(), text.size());
     struct stat st;
     const bool had = stat(kCodeModsPath, &st) == 0;
     if (ok && had) {

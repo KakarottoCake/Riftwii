@@ -10,7 +10,6 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <utility>
@@ -19,8 +18,11 @@
 #include "log.hpp"
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/netplaysave.hpp"
+#include "riftwii/netsavekeep.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -186,11 +188,6 @@ void log_packed(const char* from, const std::string& where, const std::vector<st
          static_cast<unsigned>(bundle.size()), static_cast<unsigned>(net_save_print(bundle)));
 }
 
-bool is_dir(const std::string& path) {
-    struct stat st = {};
-    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
 // Whether `path` is there. False when the card didn't answer: then nobody
 // knows, and nothing may be moved, removed or written on a guess.
 bool look_for(const std::string& path, bool& there, std::string& why) {
@@ -199,25 +196,6 @@ bool look_for(const std::string& path, bool& there, std::string& why) {
     if (there || errno == ENOENT || errno == ENOTDIR) return true;
     why = path + " could not be read on the SD card";
     return false;
-}
-
-// mkdir -p, from the first folder after "sd:/".
-bool make_dirs(const std::string& path) {
-    const std::size_t root = path.find(":/");
-    if (root == std::string::npos) return false;
-    for (std::size_t at = path.find('/', root + 2);; at = path.find('/', at + 1)) {
-        const std::string part = at == std::string::npos ? path : path.substr(0, at);
-        if (!is_dir(part) && mkdir(part.c_str(), 0777) != 0 && !is_dir(part)) return false;
-        if (at == std::string::npos) return true;
-    }
-}
-
-bool write_whole(const std::string& path, const std::uint8_t* data, std::size_t size) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (f == nullptr) return false;
-    const bool wrote = size == 0 || std::fwrite(data, 1, size, f) == size;
-    const bool closed = std::fclose(f) == 0;
-    return wrote && closed;
 }
 
 }  // namespace
@@ -230,16 +208,12 @@ bool PackSdSave(const std::string& data_dir, std::vector<std::uint8_t>& bundle, 
 }
 
 bool PackNandSave(std::uint64_t title_id, std::vector<std::uint8_t>& bundle, std::string& why) {
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         why = "the Wii's save could not be read (ISFS)";
         return false;
     }
-    struct NandUse {
-        ~NandUse() { NandClose(); }
-    } nand_use;  // closed after the source and the permissions below
-    char root[48];
-    std::snprintf(root, sizeof(root), "/title/%08x/%08x/data", static_cast<unsigned>(title_id >> 32),
-                  static_cast<unsigned>(title_id & 0xFFFFFFFFu));
+    const std::string root = save_title_dir(title_id) + "/data";
     NandPermissionSession permissions("Netplay save");
     NandSource source(root, permissions.IsOpen());
     if (!net_save_pack(source, bundle, why)) return false;
@@ -274,7 +248,7 @@ bool write_entries(const std::uint8_t* bundle, std::size_t size, const std::stri
             }
             continue;
         }
-        if (!write_whole(target, entry.data, entry.size)) {
+        if (!WriteWholeFile(target, entry.data, entry.size)) {
             why = "the file " + target + " could not be written (is the SD card full?)";
             return false;
         }
@@ -357,7 +331,7 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
         }
         had_old = false;
     }
-    if (!remove_save_tree(fresh) || !remove_save_tree(old) || !make_dirs(fresh_data)) {
+    if (!remove_save_tree(fresh) || !remove_save_tree(old) || !make_folders(fresh_data)) {
         why = "the RiftPlay save folder " + fresh_data + " could not be made";
         return false;
     }
@@ -391,7 +365,7 @@ bool UnpackNetSave(const std::uint8_t* bundle, std::size_t size, const std::stri
 
 bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::string& data_dir, std::string& why) {
     if (!net_save_check(bundle, size, why) || !room_for(bundle, size, why)) return false;
-    if (!make_dirs(data_dir)) {
+    if (!make_folders(data_dir)) {
         why = "the save folder " + data_dir + " could not be made";
         return false;
     }

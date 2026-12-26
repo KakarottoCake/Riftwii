@@ -57,6 +57,8 @@ void check_body(const std::string& headers, const std::string& wire_body, const 
 void test_body_limits() {
     for (std::size_t piece : {std::size_t(1), std::size_t(7), std::size_t(4096)}) {
         read_size = piece;
+        // A marker inside the payload is not the end of the response.
+        check_body("Transfer-Encoding: chunked\r\n", "5\r\n0\r\n\r\n\r\n0\r\nX: y\r\n\r\n", "0\r\n\r\n", 5, true);
         check_body("Content-Length: 4\r\n", "test", "test", 4, true);
         check_body("Content-Length: 5\r\n", "tests", "", 4, false);
         check_body("", "test", "test", 4, true);
@@ -75,6 +77,21 @@ void test_body_limits() {
     // Transfer-Encoding determines the body framing when both are present.
     check_body("Transfer-Encoding: chunked\r\nContent-Length: 0\r\n", "4\r\ntest\r\n0\r\n\r\n", "test", 4, true);
     check_body("Transfer-Encoding: chunked\r\nContent-Length: 999\r\n", "4\r\ntest\r\n0\r\n\r\n", "test", 4, true);
+}
+
+void test_broken_chunks() {
+    for (const char* body : {"1\r\naXX0\r\n\r\n", "1\r\na\r\n0\r\n", "0\r\nX: y\r\n"}) {
+        response = std::string("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n") + body;
+        received = 0;
+        read_size = 1;
+        std::uint8_t buffer[256];
+        riftwii::wii::MemoryGet get;
+        get.buffer = buffer;
+        get.capacity = sizeof buffer;
+        std::string error;
+        expect(!riftwii::wii::HttpGetInMemory("http://example.com/file", get, error), "Accepted broken chunks");
+        expect(error == "example.com sent a body that did not arrive whole", "Wrong chunk error");
+    }
 }
 
 void test_release_redirects() {
@@ -229,6 +246,7 @@ int TlsStream::last_error() const { return 0; }
 
 int main() {
     test_body_limits();
+    test_broken_chunks();
     test_release_redirects();
     test_response_storage();
     test_download_to_file();

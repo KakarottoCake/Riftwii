@@ -45,7 +45,7 @@ struct Parsed {
 Parsed parse(const std::string& text, std::size_t max = 500) {
     Parsed p;
     p.themes.resize(max);
-    p.ok = parse_theme_list(text, p.themes.data(), max, p.count, p.skipped, p.error);
+    p.ok = parse_theme_list(text.data(), text.size(), p.themes.data(), max, p.count, p.skipped, p.error);
     return p;
 }
 
@@ -171,7 +171,6 @@ int main() {
         json.replace(json.find(kSha), 64, std::string(64, 'G'));
         EXPECT_EQ(parse(list_json(json)).count, 0u);
         std::string upper = theme_json("Indigo");
-        upper.replace(upper.find(kSha), 1, "8", 1);
         upper[upper.find("8cf9")] = 'C';
         EXPECT_EQ(parse(list_json(upper)).count, 0u);  // upper case is not what the list says
         std::string longname = theme_json("Indigo");
@@ -244,6 +243,17 @@ int main() {
         EXPECT_TRUE(!theme_record_find(records, "Indigo", sha));
         EXPECT_TRUE(theme_record_find(records, "Other", sha));
         EXPECT_TRUE(!theme_record_find("../x " + std::string(64, 'a') + "\nbad line\n", "../x", sha));
+        // A folder's name may hold spaces: found again, replaced, removed.
+        records = theme_record_text(records, "Super Mario Night", kSha);
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(kSha));
+        EXPECT_TRUE(!theme_record_find(records, "Super", sha));
+        records = theme_record_text(records, "Super Mario Night", std::string(64, 'c'));
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(64, 'c'));
+        records = theme_record_without(records, "Super Mario Night");
+        EXPECT_TRUE(!theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_TRUE(theme_record_find(records, "Other", sha));
     }
 
     // ---- what the card has of a listed theme

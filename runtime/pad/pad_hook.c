@@ -5,6 +5,7 @@
  * in, the driver's IPC through the game's own IOS functions out. */
 #include "pad_hook.h"
 
+#include "../rtppc.h"
 #include "rtgcad.h"
 #include "rtpadcal.h"
 #ifdef RT_PAD_STANDIN
@@ -15,7 +16,7 @@
 #include "rtsiprobe.h"
 #include "rtnative.h"
 
-/* Built twice (Makefile.runtime): with the HOME Menu by the controller
+/* Built in several forms (Makefile.runtime): with the HOME Menu by the controller
  * (#387), for ordinary Wii games; and with RT_PAD_NO_HOME, without it and
  * with the context as small as before it, for code builds and with
  * Settings > Leaving a game on HOME only, which leave every byte to the
@@ -68,6 +69,7 @@ int32_t pad_info_first(struct rt_pad_context* c, int32_t chan);
 int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result);
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c);
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan);
 void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result, uint32_t asked);
@@ -75,11 +77,8 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
     defined(RT_PAD_FORM_POINTING)
 uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t format);
-#endif
 /* The builds that read Classic Controllers (#658): the GameCube controller
  * choice and the Wii Remote choices. */
-#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
-    defined(RT_PAD_FORM_POINTING)
 #define RT_PAD_CLASSIC_SOURCE 1
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w);
 static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w);
@@ -87,15 +86,8 @@ int32_t pad_replay_format(int32_t chan, uint32_t format);
 #ifdef RT_PAD_FORM_GAMECUBE
 int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_t result, uint32_t asked,
                                   uint32_t game);
-#endif
-#endif
-#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
-#endif
-#ifdef RT_PAD_FORM_GAMECUBE
 void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status);
 #endif
-#ifdef RT_PAD_CLASSIC_SOURCE
 void pad_replay_wread(int32_t chan, void* status);
 static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan);
 #endif
@@ -110,24 +102,6 @@ static void pad_motor_checks(struct rt_pad_context* c, struct rtgcwii* w, uint32
 #endif
 #endif
 #endif
-
-/* External interrupts off around the driver: PADRead runs on game
- * threads (some from the SI sampling callback), the replies in the IPC
- * interrupt. */
-static uint32_t interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-
-static void interrupts_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
-
-static uint32_t now(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
-}
 
 /* The game's IOS_IoctlAsync (fd, ioctl, in, in length, out, out length,
  * callback, user data) and IOS_IoctlvAsync (fd, ioctl, in count, io
@@ -183,21 +157,15 @@ uint32_t gcad_env_address(gcad* g, void* p) {
 }
 
 void gcad_env_flush(gcad* g, void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
     (void)g;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
+    rt_flush(p, len);
 }
 
 void gcad_env_invalidate(gcad* g, void* p, uint32_t len) {
     /* Only ever on whole buffers of whole lines that the CPU did not
      * write since they went to IOS. */
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
     (void)g;
-    for (; line < end; line += 32u) __asm__ volatile("dcbi 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
+    rt_invalidate(p, len);
 }
 
 void gcad_env_event(gcad* g, uint32_t code, uint32_t a, int32_t b) {
@@ -270,18 +238,18 @@ void pad_on_submit(struct rt_pad_context* c, const uint32_t* block) {
     uint32_t msr;
     uint32_t t;
     if (!rtleave_save_request(block, pad_cached(block[3]), pad_cached(block[4]))) return;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     /* Memory holds the command from now on, before the submit routine's
      * own flush: a read from memory can't see what the block held before. */
     if (in_game_memory) {
         __asm__ volatile("dcbst 0, %0" : : "r"(block) : "memory");
         __asm__ volatile("sync" : : : "memory");
     }
-    t = now();
+    t = rt_ticks();
     rtleave_note_save(&c->leave, t);
     /* Anywhere else it can't be read back: counted as overflow instead. */
     rtleave_note_pending(&c->leave, t, in_game_memory ? address : 0, block[0]);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 
 /* A word of the game's memory as memory holds it, not as the CPU's cache
@@ -327,16 +295,16 @@ static void pad_resident_write(const struct rt_pad_context* c, int* wrote, uint3
     }
 }
 
+#ifndef RT_PAD_NO_HOME
+static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint32_t t);
+#endif
+
 /* At each PADRead, the pads as the game will see them (the adapter's
  * filled in): the combo held long enough, with no save being written,
  * asks for the way back. Letting go before a sleep has left takes the
  * ask back, and the hold starts over. The ask notes the thread this
  * PADRead runs on, the one a game whose main thread never sleeps leaves
  * from (rtleave_sleep_leaves). */
-#ifndef RT_PAD_NO_HOME
-static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint32_t t);
-#endif
-
 static void pad_leave_check(struct rt_pad_context* c, const uint8_t* status, uint32_t t) {
     int resident_wrote;
     uint32_t resident_last_write;
@@ -396,7 +364,7 @@ static int pad_can_tell(const struct rt_pad_context* c) {
 }
 /* Whether the game's sleeps read the pads for it (pad_on_sleep): where its
  * callback is KPAD's or the 2006 WPAD's; where it's the later WPAD's, only
- * while the game is quiet (rtgcwii_quiet_due: a game that reads WPAD every
+ * while the game is quiet (rtslot_quiet_due: a game that reads WPAD every
  * frame never is, and LEGO Star Wars: The Complete Saga stopped at start-up
  * when its sleeps read them, Dolphin 22 Nov; Mario Strikers Charged reads
  * nothing until its callback hears of a controller). */
@@ -407,9 +375,9 @@ static int pad_reads_at_sleep(struct rt_pad_context* c) {
     if (c->kpad_connect != 0) return 1;
     if (c->gcwii == 0 || !pad_can_tell(c)) return 0;
     if (!w->wpad_connect_later) return 1;
-    msr = interrupts_off();
-    due = rtgcwii_quiet_due(w, now(), c->ticks_per_ms);
-    interrupts_restore(msr);
+    msr = rt_interrupts_off();
+    due = rtslot_quiet_due(&w->slot, rt_ticks(), c->ticks_per_ms);
+    rt_interrupts_restore(msr);
     return due;
 }
 /* The game read a Wii controller itself (a hooked KPAD read, WPADProbe or
@@ -417,17 +385,32 @@ static int pad_reads_at_sleep(struct rt_pad_context* c) {
 static void pad_gcwii_wii_read(struct rt_pad_context* c) {
     uint32_t msr;
     if (!c->gcwii) return;
-    msr = interrupts_off();
-    rtgcwii_wii_read((struct rtgcwii*)(uintptr_t)c->gcwii, now());
-    interrupts_restore(msr);
+    msr = rt_interrupts_off();
+    rtslot_wii_read(&((struct rtgcwii*)(uintptr_t)c->gcwii)->slot, rt_ticks());
+    rt_interrupts_restore(msr);
 }
 #endif
+
+/* Both callers hold interrupts off through the last check for a save. */
+static uint32_t pad_leave_if_quiet(struct rt_pad_context* c, uint32_t t, uint32_t msr) {
+    int resident_wrote, quiet;
+    uint32_t resident_last_write;
+    pad_check_pending(c, t);
+    pad_resident_write(c, &resident_wrote, &resident_last_write);
+    quiet = rtleave_quiet(&c->leave, t, resident_wrote, resident_last_write);
+    c->leave_asked = quiet ? RT_PAD_LEAVE_GONE : 0;
+    if (!quiet) {
+        c->leave_thread = 0;
+        c->leave_asked_at = 0;
+    }
+    rt_interrupts_restore(msr);
+    return quiet ? c->return_to_menu : 0;
+}
 
 uint32_t pad_on_sleep(struct rt_pad_context* c) {
     const uint32_t running = *(volatile uint32_t*)(uintptr_t)0x800000E4u;
     const uint32_t main_thread = *(volatile uint32_t*)(uintptr_t)0x800000DCu;
-    int resident_wrote, quiet;
-    uint32_t resident_last_write, msr, t;
+    uint32_t msr, t;
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME)
     /* A game that reads nothing until its connect callback hears of a
      * controller (Donkey Kong Country Returns: no PADRead, KPAD read or
@@ -452,31 +435,22 @@ uint32_t pad_on_sleep(struct rt_pad_context* c) {
 #endif
 #endif
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every sleep: the quick way out */
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     /* Again with interrupts off: a PADRead in between (another thread's, or
      * the SI callback's) may have taken the ask back, the combo let go. */
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
-    t = now();
+    t = rt_ticks();
     if (!rtleave_sleep_leaves(running, main_thread, c->leave_thread, c->leave_asked_at, t,
                               RT_PAD_LEAVE_FALLBACK_MS * c->ticks_per_ms)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
     /* A save this very thread is waiting for sleeps it here: its request
      * is still pending, so this sleep doesn't leave. */
-    pad_check_pending(c, t);
-    pad_resident_write(c, &resident_wrote, &resident_last_write);
-    quiet = rtleave_quiet(&c->leave, t, resident_wrote, resident_last_write);
-    c->leave_asked = quiet ? RT_PAD_LEAVE_GONE : 0;
-    if (!quiet) {
-        c->leave_thread = 0;
-        c->leave_asked_at = 0;
-    }
-    interrupts_restore(msr);
-    return quiet ? c->return_to_menu : 0;
+    return pad_leave_if_quiet(c, t, msr);
 }
 
 /* OSSuspendThread(thread): the thread that read the pads at the ask,
@@ -498,8 +472,8 @@ uint32_t pad_on_suspend(struct rt_pad_context* c, uint32_t thread) {
  * sleep, a call from the game's own code, where OSReturnToMenu can take
  * over. The same quiet-save rule as pad_on_sleep's. */
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
-    int resident_wrote, quiet, from_thread;
-    uint32_t resident_last_write, msr, t, running;
+    int from_thread;
+    uint32_t msr, t, running;
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every read: the quick way out */
     /* A fresh sample first, when one is due: a combo let go while the game
      * wasn't polling cancels the ask there (pad_leave_check) before this
@@ -509,8 +483,8 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
      * and connect callbacks, which expect them on (CodeRabbit CLI, #616). */
     __asm__ volatile("mfmsr %0" : "=r"(msr));
     if (c->gcwii && (msr & 0x8000u) != 0) pad_gcwii_read_pads(c);
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     /* Interrupts off is fine in the thread's own code: Donkey Kong Country
      * Returns reads its Wii Remotes inside OSDisableInterrupts, and its main
      * thread never sleeps, so this is its only way back (console 28 Nov). */
@@ -524,19 +498,10 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
     if (c->leave_asked != RT_PAD_LEAVE_ASKED ||
         !rtleave_read_leaves(running, c->leave_thread, c->leave_asked_at, t, RT_PAD_LEAVE_FALLBACK_MS * c->ticks_per_ms,
                              from_thread)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
-    pad_check_pending(c, t);
-    pad_resident_write(c, &resident_wrote, &resident_last_write);
-    quiet = rtleave_quiet(&c->leave, t, resident_wrote, resident_last_write);
-    c->leave_asked = quiet ? RT_PAD_LEAVE_GONE : 0;
-    if (!quiet) {
-        c->leave_thread = 0;
-        c->leave_asked_at = 0;
-    }
-    interrupts_restore(msr);
-    return quiet ? c->return_to_menu : 0;
+    return pad_leave_if_quiet(c, t, msr);
 }
 #endif
 
@@ -553,30 +518,23 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
 typedef int32_t (*pad_ioctlv_sync_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t io_count,
                                       struct rtrestart_vector* vec);
 
-static void pad_flush(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
 /* One sector of the card, from `sector` (a line-aligned 512 bytes of the
  * block), through the game's own synchronous IOS_Ioctlv. */
 static int32_t pad_restart_write(struct rtrestart_block* blk, const uint8_t* sector) {
     const struct rtrestart_state* st = &blk->state;
     struct rtrestart_call call;
     rtrestart_prepare_write(blk, st->sdio_mode, st->lba, sector, &call);
-    pad_flush(&blk->request, sizeof(blk->request));
-    pad_flush(blk->response, sizeof(blk->response));
-    pad_flush(blk->vec, sizeof(blk->vec));
-    pad_flush(sector, RTRESTART_SECTOR);
+    rt_flush(&blk->request, sizeof(blk->request));
+    rt_flush(blk->response, sizeof(blk->response));
+    rt_flush(blk->vec, sizeof(blk->vec));
+    rt_flush(sector, RTRESTART_SECTOR);
     return ((pad_ioctlv_sync_fn)(uintptr_t)st->ioctlv)((int32_t)st->sdio_fd, call.ioctl, call.in_count,
                                                        call.out_count, blk->vec);
 }
 
 static void pad_restart_settle(void) {
-    const uint32_t start = now();
-    while (now() - start < PAD_RESTART_SETTLE_TICKS) {
+    const uint32_t start = rt_ticks();
+    while (rt_ticks() - start < PAD_RESTART_SETTLE_TICKS) {
     }
 }
 
@@ -619,8 +577,7 @@ uint32_t pad_on_restart(struct rt_pad_context* c) {
 
 /* The game's own memory, where it keeps its KPAD buffers and its answers. */
 static int pad_in_ram(const void* p) {
-    const uint32_t a = (uint32_t)(uintptr_t)p;
-    return (a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x94000000u);
+    return rt_in_ram((uint32_t)(uintptr_t)p);
 }
 
 /* Whether `p`, a KPAD read's buffer, lies on the running thread's stack.
@@ -719,55 +676,6 @@ static uint8_t* pad_ex(uint32_t status_bytes, uint8_t* status) {
 /* KPAD's "both of the pointer's points seen". */
 #define PAD_DPD_SEEN 2u
 
-#ifndef RT_PAD_STANDIN
-/* The stand-in's status into the game's buffer: a Classic Controller on a
- * Wii Remote, no error. The Remote's own buttons carry the same presses
- * (rthome_remote), and while the HOME Menu is open its pointer is on the
- * screen, for games that look only at the Remote (Bomberman Blast).
- * Interrupts off, at its callers. */
-static void pad_home_status(struct rt_pad_context* c, uint8_t* status, uint32_t t) {
-    uint32_t hold, trig, release, remote_hold, remote_trig, remote_release, i;
-    int32_t axes[6], pointer[2];
-    const int menu_open = rthome_menu_open(&c->home);
-    rthome_classic(&c->home, t, &hold, &trig, &release, axes);
-    rthome_remote(&c->home, &remote_hold, &remote_trig, &remote_release, pointer);
-    /* Every field the stand-in doesn't set is 0, as for a still Remote: on
-     * its channel the real read found no controller and left the buffer
-     * as it was, and Brawl, Mario Kart Wii and NASCAR Kart Racing pass a
-     * stack buffer, whose old words would read as motion (CodeRabbit). The
-     * status's whole size, as the KPAD read takes it (132 to 240 bytes). */
-    for (i = 0; i + 4 <= c->kpad_status_bytes; i += 4) pad_put32(status + i, 0);
-    pad_put32(status + PAD_KPAD_HOLD, remote_hold);
-    pad_put32(status + PAD_KPAD_TRIG, remote_trig);
-    pad_put32(status + PAD_KPAD_RELEASE, remote_release);
-    /* The pointer as KPAD gives it, -1 to 1 across the screen (float bits
-     * take numerators over RTHOME_AXIS_FULL). */
-    pad_put32(status + PAD_KPAD_POS_X, rthome_float_bits(pointer[0] * RTHOME_AXIS_FULL / RTHOME_POINTER_FULL));
-    pad_put32(status + PAD_KPAD_POS_Y, rthome_float_bits(pointer[1] * RTHOME_AXIS_FULL / RTHOME_POINTER_FULL));
-    /* The Wii Remote lying still, as KPAD reports a real one with a Classic
-     * Controller (Mario Kart Wii, Dolphin): gravity along -Y, acceleration
-     * 1.0, the horizon and the vertical level. */
-    pad_put32(status + PAD_KPAD_ACC_Y, PAD_FLOAT_MINUS_ONE);
-    pad_put32(status + PAD_KPAD_ACC_VALUE, PAD_FLOAT_ONE);
-    pad_put32(status + PAD_KPAD_HORIZON_X, PAD_FLOAT_ONE);
-    pad_put32(status + PAD_KPAD_VERTICAL_Y, PAD_FLOAT_ONE);
-    status[PAD_KPAD_DEV_TYPE] = PAD_DEV_CLASSIC;
-    status[PAD_KPAD_WPAD_ERR] = 0;
-    status[PAD_KPAD_DPD_VALID] = (uint8_t)(menu_open ? PAD_DPD_SEEN : 0u);
-    status[PAD_KPAD_DATA_FORMAT] = (uint8_t)(menu_open ? PAD_FORMAT_CLASSIC_POINTER : PAD_FORMAT_CLASSIC);
-    status = pad_ex(c->kpad_status_bytes, status);
-    pad_put32(status + PAD_KPAD_CL_HOLD, hold);
-    pad_put32(status + PAD_KPAD_CL_HOLD + 4, trig);
-    pad_put32(status + PAD_KPAD_CL_HOLD + 8, release);
-    for (i = 0; i < 6; ++i) pad_put32(status + PAD_KPAD_CL_AXES + 4 * i, rthome_float_bits(axes[i]));
-    ++c->home_writes;
-}
-#else
-/* The stand-in's status into the game's buffer: a Classic Controller on a
- * Wii Remote, no error. The Remote's own buttons carry the same presses
- * (rthome_remote), and while the HOME Menu is open its pointer is on the
- * screen, for games that look only at the Remote (Bomberman Blast).
- * Interrupts off, at its callers. */
 /* A Classic Controller on a still Wii Remote into the game's KPAD status:
  * the Classic's words and axes, the Remote's own words and pointer. */
 struct pad_classic {
@@ -791,12 +699,16 @@ static void pad_classic_status(const struct rt_pad_context* c, uint8_t* status, 
 #define PAD_KPAD_2006_WPAD_ERR 0x85u
 static void pad_put_device(const struct rt_pad_context* c, uint8_t* status, uint32_t dev, uint32_t dpd_valid,
                            uint32_t format) {
+#ifdef RT_PAD_STANDIN
     if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) {
         pad_put32(status + PAD_KPAD_DEV_TYPE, dev);
         status[PAD_KPAD_2006_WPAD_ERR] = 0;
         status[PAD_KPAD_2006_DPD_VALID] = (uint8_t)dpd_valid;
         return;
     }
+#else
+    (void)c;
+#endif
     status[PAD_KPAD_DEV_TYPE] = (uint8_t)dev;
     status[PAD_KPAD_WPAD_ERR] = 0;
     status[PAD_KPAD_DPD_VALID] = (uint8_t)dpd_valid;
@@ -810,8 +722,6 @@ static void pad_put_dpd_valid(const struct rt_pad_context* c, uint8_t* status, u
     status[c->kpad_status_bytes == PAD_KPAD_2006_BYTES ? PAD_KPAD_2006_DPD_VALID : PAD_KPAD_DPD_VALID] =
         (uint8_t)dpd_valid;
 }
-#endif
-#ifdef RT_PAD_FORM_REMOTE
 static void pad_gcwii_home_status(struct rt_pad_context* c, uint8_t* status, const struct pad_classic* p);
 /* Whether the HOME Menu's stand-in on `chan` keeps this stand-in's shape:
  * as it was when the stand-in took the channel (w->slot.home_shaped), not as
@@ -819,7 +729,7 @@ static void pad_gcwii_home_status(struct rt_pad_context* c, uint8_t* status, con
  * while the HOME Menu is open doesn't turn its Classic Controller into a
  * Wii Remote with no disconnect between (Cake's review of #610). */
 static int pad_home_keeps_shape(const struct rt_pad_context* c, uint32_t chan) {
-    return c->gcwii && rtgcwii_home_keeps_shape((const struct rtgcwii*)(uintptr_t)c->gcwii, chan);
+    return c->gcwii && rtslot_home_keeps_shape(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot, chan);
 }
 
 /* The channel the game last heard the HOME Menu's stand-in on, by its own
@@ -830,13 +740,18 @@ static uint32_t pad_home_told(const struct rt_pad_context* c) {
 }
 #endif
 
+/* The stand-in's status into the game's buffer: a Classic Controller on a
+ * Wii Remote, no error. The Remote's own buttons carry the same presses
+ * (rthome_remote), and while the HOME Menu is open its pointer is on the
+ * screen, for games that look only at the Remote (Bomberman Blast).
+ * Interrupts off, at its callers. */
 static void pad_home_status(struct rt_pad_context* c, uint8_t* status, uint32_t t) {
     struct pad_classic p;
     p.menu_open = rthome_menu_open(&c->home);
     rthome_classic(&c->home, t, &p.hold, &p.trig, &p.release, p.axes);
     rthome_remote(&c->home, &p.remote_hold, &p.remote_trig, &p.remote_release, p.pointer);
 #ifdef RT_PAD_FORM_REMOTE
-    /* On its own player's channel (rthome_pads_own) the game knows a Wii
+    /* On its own player's channel (rthome_pads_map) the game knows a Wii
      * Remote with a Nunchuk there: the same shape, not a Classic Controller. */
     if (pad_home_keeps_shape(c, c->home.channel)) {
         pad_gcwii_home_status(c, status, &p);
@@ -848,22 +763,15 @@ static void pad_home_status(struct rt_pad_context* c, uint8_t* status, uint32_t 
     ++c->home_writes;
 }
 
+#ifdef RT_PAD_STANDIN
 /* The channels a GameCube controller stands in on as a Classic Controller
  * (no real controller there): the HOME Menu's stand-in starts on its own
- * player's and takes no other player's (rthome_pads_own). */
+ * player's and takes no other player's (rthome_pads_map). */
 static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     return c->gcwii ? rtslot_standin_slots(&w->slot) : 0u;
 }
 
-/* At a KPAD read or WPADProbe, at most every 8 ms (about once a frame): the
- * game's PADRead (through its hook, so the adapter fills it) when the game
- * hasn't called it itself within 50 ms, which a game that reads only KPAD
- * never does (Kamen Rider: Dragon Knight, whose pack did the same; its save
- * screens read no channel 0, so any channel and WPADProbe count), and at
- * the game's sleeps (pad_on_sleep). Interrupts as the caller had them: on
- * at a KPAD read or WPADProbe, off at the sleep VIWaitForRetrace makes
- * (PADRead and WPADProbe turn them off themselves anyway). */
 /* The Wii's own GameCube ports, read as the SDK's PAD library would, for a
  * game with no PADRead (rtnative.h). The serial interface sits at
  * 0xCD006400 in Wii mode. Each port is asked directly, one transfer at a
@@ -908,22 +816,22 @@ PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, u
      * __si_transfer does, so nothing else's transfer starts in between
      * (CodeRabbit CLI). A game with native.on has no PADRead and no other
      * serial interface code: the pad code is the only one using it. */
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     if (*csr & PAD_SI_COMCSR_TSTART) {  /* one still running (an earlier one late) */
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return RTNATIVE_NOT_ASKED;
     }
     *sr = *sr & PAD_SI_SR_ERRORS(chan);
     io[0] = command;
     *csr = (*csr & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT | PAD_SI_COMCSR_READ | (chan << 1) | PAD_SI_COMCSR_TSTART;
-    interrupts_restore(msr);
-    begun = now();
+    rt_interrupts_restore(msr);
+    begun = rt_ticks();
     while (*csr & PAD_SI_COMCSR_TSTART) {
         /* A transfer takes a fraction of a millisecond; one still going
          * after two is left to finish, its answer unused: the next read
          * finds it done (or skips that port while it isn't) and asks
          * again, for the controller as it is by then. */
-        if (now() - begun > 2u * c->ticks_per_ms) return RTNATIVE_NOT_ASKED;
+        if (rt_ticks() - begun > 2u * c->ticks_per_ms) return RTNATIVE_NOT_ASKED;
     }
     v = *csr;
     *csr = (v & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT;
@@ -941,7 +849,7 @@ PAD_NATIVE_CODE static void pad_native_read(struct rt_pad_context* c, struct rtg
     struct rtnative* n = &w->native;
     uint32_t i;
     int moved = 0;
-    const uint32_t t = now();
+    const uint32_t t = rt_ticks();
     if (!n->polling) {
         *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL_OFF;
         n->polling = 1;
@@ -968,6 +876,14 @@ PAD_NATIVE_CODE static void pad_native_read(struct rt_pad_context* c, struct rtg
     if (moved) keep_screen_lit(c);
 }
 
+/* At a KPAD read or WPADProbe, at most every 8 ms (about once a frame): the
+ * game's PADRead (through its hook, so the adapter fills it) when the game
+ * hasn't called it itself within 50 ms, which a game that reads only KPAD
+ * never does (Kamen Rider: Dragon Knight, whose pack did the same; its save
+ * screens read no channel 0, so any channel and WPADProbe count), and at
+ * the game's sleeps (pad_on_sleep). Interrupts as the caller had them: on
+ * at a KPAD read or WPADProbe, off at the sleep VIWaitForRetrace makes
+ * (PADRead and WPADProbe turn them off themselves anyway). */
 static void pad_gcwii_read_pads(struct rt_pad_context* c) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr, i;
@@ -976,29 +892,29 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
      * the game's own WPADProbe (its original, through the hook's replay),
      * so one that turned off gives the channel back even in a game that
      * stops reading a channel its library reported gone, whose hooked
-     * reads and probes then never come (rtgcwii_real_check_due). At a
+     * reads and probes then never come (rtslot_real_check_due). At a
      * sleep too, with interrupts off: a game that stops reading controllers
      * altogether leaves only its sleeps (CodeRabbit on #609), and WPADProbe
      * turns interrupts off itself and puts them back as they were, with no
      * wait (the SDK's: OSDisableInterrupts, the channel's state,
      * OSRestoreInterrupts), so it may run with them off. */
-    msr = interrupts_off();
-    read = rtgcwii_real_check_due(w, now(), c->ticks_per_ms);
-    interrupts_restore(msr);
+    msr = rt_interrupts_off();
+    read = rtslot_real_check_due(&w->slot, rt_ticks(), c->ticks_per_ms);
+    rt_interrupts_restore(msr);
     if (read) {
         for (i = 0; i < RTGCWII_CHANNELS; ++i) {
             uint32_t type = 0;
             int32_t result;
             uint32_t begun;
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
             if (rtslot_owner(&w->slot, i, RTSLOT_NO_SLOT) != RTSLOT_REAL) {
-                interrupts_restore(msr);
+                rt_interrupts_restore(msr);
                 continue;
             }
             begun = rtslot_recheck_begin(&w->slot, i);
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             result = pad_replay_probe((int32_t)i, &type);
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
             /* A Wii Remote whose Classic Controller has since turned up,
              * hiding it from the game, is no real Wii Remote of the game's
@@ -1007,13 +923,13 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
             if (result == 0 && pad_classic_hidden(c, w, i)) result = -1; /* WPAD_ERR_NO_CONTROLLER */
 #endif
             rtslot_rechecked(&w->slot, i, result, begun);
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
         }
     }
-    msr = interrupts_off();
-    read = rtgcwii_should_read(w, now(), c->ticks_per_ms);
+    msr = rt_interrupts_off();
+    read = rtgcwii_should_read(w, rt_ticks(), c->ticks_per_ms);
     if (read) w->reading = 1;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     if (!read) return;
     if (c->pad_read != 0) {
         ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
@@ -1045,14 +961,6 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
 #define PAD_KPAD_FS_ACC_SPEED 0x78u
 #define PAD_DIST_AT_REST 498  /* 1.947 over RTHOME_AXIS_FULL, as Dolphin's emulated Remote gives it */
 
-/* The permanent stand-in's status on `chan`: a Wii Remote with a Nunchuk
- * (rtgcwii_nunchuk), its stick, both accelerometers (still, or the Wii
- * Remote shaking while X is held) and the pointer, shown while the game
- * has the camera on (or has no switch for it) and for a while after the
- * C-stick moves it; or a sideways Wii Remote (rtgcwii_sideways), tilted or
- * shaking, with the camera on its pointer, shown while L's switch has it
- * on or just after the C-stick moved it. Every other field 0, as
- * pad_classic_status. */
 /* KPAD's camera switch for `chan`, as the game set it, noted in the
  * stand-in (rtgcwii_camera): before the KPAD status and the raw status
  * alike, so their format doesn't depend on which the game reads first
@@ -1086,19 +994,27 @@ static void pad_gcwii_camera_now(struct rt_pad_context* c, uint32_t chan) {
 #endif
 }
 
+/* The permanent stand-in's status on `chan`: a Wii Remote with a Nunchuk
+ * (rtshape_nunchuk), its stick, both accelerometers (still, or the Wii
+ * Remote shaking while X is held) and the pointer, shown while the game
+ * has the camera on (or has no switch for it) and for a while after the
+ * C-stick moves it; or a sideways Wii Remote (rtshape_sideways), tilted or
+ * shaking, with the camera on its pointer, shown while L's switch has it
+ * on or just after the C-stick moved it. Every other field 0, as
+ * pad_classic_status. */
 static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* status, uint32_t takes) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     struct rtshape_out f;
     uint32_t i;
     pad_gcwii_camera_now(c, chan);
-    rtgcwii_wii_remote(w, chan, now(), &f, takes);
+    rtgcwii_wii_remote(w, chan, rt_ticks(), &f, takes);
     for (i = 0; i + 4 <= c->kpad_status_bytes; i += 4) pad_put32(status + i, 0);
     pad_put32(status + PAD_KPAD_HOLD, f.hold);
     pad_put32(status + PAD_KPAD_TRIG, f.trig);
     pad_put32(status + PAD_KPAD_RELEASE, f.release);
-    for (i = 0; i < 3; ++i) pad_put32(status + PAD_KPAD_ACC_X + 4 * i, rtgcwii_float_bits(f.acc[i]));
-    pad_put32(status + PAD_KPAD_ACC_VALUE, rtgcwii_float_bits(f.acc_value));
-    pad_put32(status + PAD_KPAD_ACC_SPEED, rtgcwii_float_bits(f.acc_speed));
+    for (i = 0; i < 3; ++i) pad_put32(status + PAD_KPAD_ACC_X + 4 * i, rtdeliver_float_bits(f.acc[i]));
+    pad_put32(status + PAD_KPAD_ACC_VALUE, rtdeliver_float_bits(f.acc_value));
+    pad_put32(status + PAD_KPAD_ACC_SPEED, rtdeliver_float_bits(f.acc_speed));
     pad_put32(status + PAD_KPAD_POS_X, rthome_float_bits(f.pointer[0] * RTHOME_AXIS_FULL / RTHOME_POINTER_FULL));
     pad_put32(status + PAD_KPAD_POS_Y, rthome_float_bits(f.pointer[1] * RTHOME_AXIS_FULL / RTHOME_POINTER_FULL));
 #ifdef RT_PAD_FORM_POINTING
@@ -1108,7 +1024,7 @@ static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* s
 #else
     pad_put32(status + PAD_KPAD_HORIZON_X, PAD_FLOAT_ONE);
 #endif
-    pad_put32(status + PAD_KPAD_DIST, rtgcwii_float_bits(PAD_DIST_AT_REST));
+    pad_put32(status + PAD_KPAD_DIST, rtdeliver_float_bits(PAD_DIST_AT_REST));
     if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) {
         /* The 2006 status has no acc_vertical (its games read acc: Excite
          * Truck's steering); its word here stays as before. */
@@ -1129,9 +1045,9 @@ static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* s
     status = pad_ex(c->kpad_status_bytes, status);
     pad_put32(status + PAD_KPAD_FS_STICK, rthome_float_bits(f.stick[0]));
     pad_put32(status + PAD_KPAD_FS_STICK + 4, rthome_float_bits(f.stick[1]));
-    for (i = 0; i < 3; ++i) pad_put32(status + PAD_KPAD_FS_ACC + 4 * i, rtgcwii_float_bits(f.fs_acc[i]));
-    pad_put32(status + PAD_KPAD_FS_ACC_VALUE, rtgcwii_float_bits(f.fs_acc_value));
-    pad_put32(status + PAD_KPAD_FS_ACC_SPEED, rtgcwii_float_bits(f.fs_acc_speed));
+    for (i = 0; i < 3; ++i) pad_put32(status + PAD_KPAD_FS_ACC + 4 * i, rtdeliver_float_bits(f.fs_acc[i]));
+    pad_put32(status + PAD_KPAD_FS_ACC_VALUE, rtdeliver_float_bits(f.fs_acc_value));
+    pad_put32(status + PAD_KPAD_FS_ACC_SPEED, rtdeliver_float_bits(f.fs_acc_speed));
 #endif
 }
 
@@ -1192,6 +1108,8 @@ static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* s
 }
 #endif
 
+#endif
+
 static void pad_classic_status(const struct rt_pad_context* c, uint8_t* status, const struct pad_classic* p) {
     uint32_t i;
     /* Every field the stand-in doesn't set is 0, as for a still Remote: on
@@ -1222,7 +1140,6 @@ static void pad_classic_status(const struct rt_pad_context* c, uint8_t* status, 
     pad_put32(status + PAD_KPAD_CL_HOLD + 8, p->release);
     for (i = 0; i < 6; ++i) pad_put32(status + PAD_KPAD_CL_AXES + 4 * i, rthome_float_bits(p->axes[i]));
 }
-#endif
 
 #ifdef RT_PAD_STANDIN
 /* Channels the combo's stand-in may not take: a real Wii Remote's, and in
@@ -1328,9 +1245,9 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
         c->home_judged = PAD_JUDGE_COMBO;
 #ifdef RT_PAD_FORM_REMOTE
         /* The shape it takes the channel in stays its own until it next
-         * takes one (rtgcwii_home_took: the channels the game knows as this
-         * stand-in's, rtgcwii_shaped, held now or told of and not yet told gone). */
-        if (c->gcwii) rtgcwii_home_took((struct rtgcwii*)(uintptr_t)c->gcwii, c->home.channel);
+         * takes one (rtslot_home_took: the channels the game knows as this
+         * stand-in's, rtslot_shaped, held now or told of and not yet told gone). */
+        if (c->gcwii) rtslot_home_took(&((struct rtgcwii*)(uintptr_t)c->gcwii)->slot, c->home.channel);
 #endif
     }
 }
@@ -1341,19 +1258,19 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
 int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t result, int32_t* error) {
     uint32_t msr, t, stand_in;
     if (!c->home_on) return result;
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     stand_in = rthome_stand_in(&c->home, t);
     if (stand_in == RTHOME_NO_CHANNEL || (uint32_t)chan != stand_in || !pad_in_ram(status) ||
         c->kpad_status_bytes < PAD_KPAD_END) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return result;
     }
     pad_home_status(c, status, t);
     c->home_buffer = pad_on_running_stack(status) ? 0u : (uint32_t)(uintptr_t)status;
     c->home_fresh = 1;
     if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 1;
 }
 #else
@@ -1520,8 +1437,8 @@ static int pad_classic_home_up(const struct rt_pad_context* c, const struct rtgc
  * Classic Controller as the GameCube controller it plays as (its port's
  * status). Its stand-in is on this channel in the GameCube controller
  * choice; in the Wii Remote choices on the number it plays as, in that
- * stand-in's shape (rtgcwii_home_took), as a GameCube controller's combo
- * starts it on its own player's (rthome_pads_own), so the HOME Menu runs
+ * stand-in's shape (rtslot_home_took), as a GameCube controller's combo
+ * starts it on its own player's (rthome_pads_map), so the HOME Menu runs
  * the same way for both, the pointer on the control stick (the Classic
  * Controller's left stick), not the stand-in's own (Grant, 5 Dec: the
  * sideways form's was on the right stick). HOME, held, plays as Start there
@@ -1554,7 +1471,7 @@ static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32
     c->home_fresh = 0;
     c->home_judged = PAD_JUDGE_CLASSIC;
 #ifdef RT_PAD_FORM_REMOTE
-    rtgcwii_home_took(w, on);
+    rtslot_home_took(&w->slot, on);
 #endif
 }
 
@@ -1574,7 +1491,7 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
      * since its last report is taken off, so the game's GameCube
      * controller isn't pulled out and put back. */
     if (found < 0 && ((w->classic.present >> chan) & 1u) &&
-        t - (w->classic.seen[chan] & ~1u) < PAD_CLASSIC_GONE_MS * c->ticks_per_ms)
+        rt_elapsed(t, w->classic.seen[chan]) < PAD_CLASSIC_GONE_MS * c->ticks_per_ms)
         found = 0;
     (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? sample : 0, t);
     /* Gone: no buttons held, and a format of RiftWii's there no longer
@@ -1619,7 +1536,7 @@ static int pad_classic_plays(const struct rtgcwii* w, uint32_t chan) {
 }
 
 /* What a KPAD read on a channel found (`result` statuses, newest first, in
- * `status`, with `err` its error output, RTGCWII_NO_ERROR: none), as
+ * `status`, with `err` its error output, RTSLOT_NO_ERROR: none), as
  * rtsrc_classic_read takes it, and with a Classic Controller its sample and
  * buttons. A Classic Controller with an error in its sample (a dropped
  * report) keeps its last sample; a bare Wii Remote or one with a Nunchuk
@@ -1727,7 +1644,7 @@ static uint32_t pad_classic_home_port(const struct rt_pad_context* c, const stru
         /* A HOME from a sample past its grace (reports lost since) isn't
          * held any more. */
         *home = (w->classic.hold[chan] & RTHOME_CL_HOME) != 0 &&
-                now() - (w->classic.seen[chan] & ~1u) < PAD_CLASSIC_GRACE_MS * c->ticks_per_ms;
+                rt_elapsed(rt_ticks(), w->classic.seen[chan]) < PAD_CLASSIC_GRACE_MS * c->ticks_per_ms;
         return port;
     }
     return RTSRC_PORTS;
@@ -1771,7 +1688,7 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
         /* Only where it plays as a number: one hidden with none still holds
          * the saved port of a number since taken (CodeRabbit on #670). */
         if (!pad_classic_plays(w, chan) || !pad_classic_hidden(c, w, chan) || w->classic.port[chan] == 0) continue;
-        if (t - (w->classic.seen[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS * c->ticks_per_ms) continue;
+        if (rt_elapsed(t, w->classic.seen[chan]) >= PAD_CLASSIC_GRACE_MS * c->ticks_per_ms) continue;
         port = w->classic.port[chan] - 1u;
         if ((hold & RTHOME_CL_HOME) && !c->home_on) w->hold[port] |= PAD_WR_HOME;
         if (hold & RTHOME_CL_MINUS) w->hold[port] |= PAD_WR_MINUS;
@@ -1804,7 +1721,7 @@ PAD_SEGMENT(wread) int32_t pad_classic_keeps_read(struct rt_pad_context* c, int3
      * their format, and the game's formats aren't noted (its
      * WPADSetDataFormat may not be hooked): the original as it is. */
     if (!w || !pad_classic_on(w) || chan < 0 || !pad_in_ram(status) || !pad_in_ram(status + PAD_RAW_ERR)) return 0;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     /* Only a hidden channel reads as no controller. One the game is shown
      * gets its own report, within the game's format's size, also while it
      * still reports in a Classic Controller's larger format RiftWii set
@@ -1814,7 +1731,7 @@ PAD_SEGMENT(wread) int32_t pad_classic_keeps_read(struct rt_pad_context* c, int3
      * (CodeRabbit CLI on #670). */
     hidden = pad_classic_hidden(c, w, (uint32_t)chan);
     bytes = rtslot_game_bytes(&w->classic_wpad, (uint32_t)chan);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     if (!hidden && bytes == 0) return 0;
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     /* The whole report of the format the read started with (the game's
@@ -1827,7 +1744,7 @@ PAD_SEGMENT(wread) int32_t pad_classic_keeps_read(struct rt_pad_context* c, int3
     {
         const uint32_t room = rtslot_report_bytes(sized_for);
         if (room != 0) bytes = room;
-        if (bytes < RTGCWII_WPAD_CORE_BYTES) bytes = RTGCWII_WPAD_CORE_BYTES;
+        if (bytes < RTDELIVER_WPAD_CORE_BYTES) bytes = RTDELIVER_WPAD_CORE_BYTES;
     }
     if (hidden) {
         raw[PAD_RAW_DEV] = PAD_DEV_NONE;
@@ -1835,7 +1752,7 @@ PAD_SEGMENT(wread) int32_t pad_classic_keeps_read(struct rt_pad_context* c, int3
     } else {
         pad_replay_wread(chan, report);
     }
-    if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
+    if (!pad_in_ram(status + bytes - 1u)) bytes = RTDELIVER_WPAD_CORE_BYTES;
     for (k = 0; k < bytes; ++k) status[k] = raw[k];
     return 1;
 }
@@ -1866,9 +1783,9 @@ static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii
  * (rtslot_own_format_result); one refused is asked again by a later poll. */
 static void pad_classic_ask_format(struct rtgcwii* w, uint32_t chan, uint32_t ask) {
     const int32_t result = pad_replay_format((int32_t)chan, ask);
-    const uint32_t msr = interrupts_off();
+    const uint32_t msr = rt_interrupts_off();
     rtslot_own_format_result(&w->classic_wpad, chan, ask, result);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 
 /* Each channel's data format brought to what it should be
@@ -1885,11 +1802,12 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         uint32_t ask;
         int classic, hold;
-        uint32_t msr = interrupts_off();
+        uint32_t msr = rt_interrupts_off();
         classic = ((w->classic.present >> chan) & 1u) && pad_classic_asks(c, w, chan);
-        hold = pad_classic_menu_runs(c, now());
-        ask = rtslot_reconcile(&w->classic_wpad, chan, classic, hold, PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
-        interrupts_restore(msr);
+        hold = pad_classic_menu_runs(c, rt_ticks());
+        ask = rtslot_reconcile(&w->classic_wpad, chan, classic, hold,
+                               PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, rt_ticks());
+        rt_interrupts_restore(msr);
         if (ask != RTSLOT_NO_FORMAT) pad_classic_ask_format(w, chan, ask);
     }
 }
@@ -1902,17 +1820,9 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
 static void pad_classic_format_taken(struct rtgcwii* w, int32_t chan, uint32_t game, uint32_t asked, int32_t result) {
     uint32_t msr;
     if (chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return;
-    msr = interrupts_off();
-    rtslot_game_format_result(&w->classic_wpad, (uint32_t)chan, game, asked, result, now());
-    interrupts_restore(msr);
-}
-
-/* The data format a KPAD status shows for `chan` noted as the channel's
- * (for the polls' asks; rtslot_format_seen: not a bare one just after a
- * Classic Controller's was taken). Interrupts off. */
-static void pad_classic_kpad_format(const struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan,
-                                    uint8_t format, uint32_t t) {
-    rtslot_format_seen(&w->classic_wpad, chan, format, PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
+    msr = rt_interrupts_off();
+    rtslot_game_format_result(&w->classic_wpad, (uint32_t)chan, game, asked, result, rt_ticks());
+    rt_interrupts_restore(msr);
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -1946,18 +1856,18 @@ PAD_SEGMENT(wread) void pad_classic_wread(struct rt_pad_context* c, int32_t chan
     uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
-    uint32_t k, bytes = RTGCWII_WPAD_CORE_BYTES, msr;
+    uint32_t k, bytes = RTDELIVER_WPAD_CORE_BYTES, msr;
     enum rtslot_read how;
     int empty, present, menu;
     /* Where the pad code doesn't read Classic Controllers, it never asks for
      * their format, and the game's formats aren't noted (its
      * WPADSetDataFormat may not be hooked): the original as it is. */
     if (!w || !pad_classic_on(w) || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
-        !pad_in_ram(status + RTGCWII_WPAD_CORE_BYTES - 1u)) {
+        !pad_in_ram(status + RTDELIVER_WPAD_CORE_BYTES - 1u)) {
         pad_replay_wread(chan, status);
         return;
     }
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     empty = pad_classic_hidden(c, w, (uint32_t)chan) && !pad_classic_own_read(w);
     present = ((w->classic.present >> chan) & 1u) != 0;
     /* Slot ownership says how, and how much at most: the game's format's
@@ -1968,14 +1878,14 @@ PAD_SEGMENT(wread) void pad_classic_wread(struct rt_pad_context* c, int32_t chan
     /* While the game's HOME Menu runs it sees the Classic Controller, as at
      * the KPAD read (pad_classic_hide_kpad): the report as it is, within
      * the game's format's size (CodeRabbit on #680). */
-    menu = pad_classic_menu_runs(c, now());
+    menu = pad_classic_menu_runs(c, rt_ticks());
     if (how == RTSLOT_READ_AS_REMOTE && menu) how = RTSLOT_READ_COPY;
     /* An empty channel's report is the game's format's whole size, zeroed
      * past the empty core (KakarottoCake on #670). */
     if (how == RTSLOT_READ_EMPTY) bytes = rtslot_game_bytes(&w->classic_wpad, (uint32_t)chan);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     if (how == RTSLOT_READ_EMPTY) {
-        if (bytes < RTGCWII_WPAD_CORE_BYTES || !pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
+        if (bytes < RTDELIVER_WPAD_CORE_BYTES || !pad_in_ram(status + bytes - 1u)) bytes = RTDELIVER_WPAD_CORE_BYTES;
         for (k = 0; k < bytes; ++k) status[k] = 0;
         status[PAD_RAW_DEV] = PAD_DEV_NONE;
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
@@ -1989,7 +1899,7 @@ PAD_SEGMENT(wread) void pad_classic_wread(struct rt_pad_context* c, int32_t chan
     pad_replay_wread(chan, report);
     /* Never past the end of RAM (a buffer there has at least WPAD's
      * smallest report, checked above; CodeRabbit CLI). */
-    if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
+    if (!pad_in_ram(status + bytes - 1u)) bytes = RTDELIVER_WPAD_CORE_BYTES;
     /* Only a Classic Controller's report becomes a bare Wii Remote's: any
      * other device's (a real Nunchuk's while the format is unknown) is
      * copied as it is, its extension bytes kept (CodeRabbit on #680). */
@@ -1997,14 +1907,12 @@ PAD_SEGMENT(wread) void pad_classic_wread(struct rt_pad_context* c, int32_t chan
         for (k = 0; k < bytes; ++k) status[k] = raw[k];
         return;
     }
-    for (k = 0; k < bytes; ++k) status[k] = k < RTGCWII_WPAD_CORE_BYTES ? raw[k] : 0u;
+    for (k = 0; k < bytes; ++k) status[k] = k < RTDELIVER_WPAD_CORE_BYTES ? raw[k] : 0u;
     status[PAD_RAW_DEV] = PAD_DEV_CORE;
     if (((((uint32_t)raw[PAD_RAW_CL_FIRST] << 8) | raw[PAD_RAW_CL_FIRST + 1]) & RTHOME_CL_HOME) != 0)
         status[0] = (uint8_t)(status[0] | (RTHOME_WR_HOME >> 8));
 }
-#endif
 
-#ifdef RT_PAD_FORM_GAMECUBE
 /* The KPAD read's Classic Controller statuses on `chan` (`result` of them,
  * room for `count`) as a bare Wii Remote's, where its Classic Controller
  * plays in a port as a GameCube controller (one with none is the game's
@@ -2027,7 +1935,7 @@ static void pad_classic_hide_kpad(const struct rt_pad_context* c, const struct r
 
 /* The game's KPAD read on `chan` brought `result` statuses, newest first,
  * into `status` (room for `count`), with `err` its error output
- * (RTGCWII_NO_ERROR: none): where WPADRead wasn't found
+ * (RTSLOT_NO_ERROR: none): where WPADRead wasn't found
  * (pad_classic_poll), the newest Classic Controller sample is the
  * source's. Interrupts off. The 2006 KPAD knows no Classic Controller.
  * The format the newest status shows is noted for the polls
@@ -2045,7 +1953,9 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
     /* What the channel reports in now (a Classic Controller in a bare Wii
      * Remote's format brings no buttons or sticks: the polls ask for its
      * own). */
-    if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
+    if (found >= 0 && result > 0)
+        rtslot_format_seen(&w->classic_wpad, chan, status[PAD_KPAD_DATA_FORMAT],
+                           PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
     /* In every form: the pad code's own read of this channel, begun before
      * this one, doesn't overwrite it (pad_classic_kpad_poll). */
     w->classic_game_kpad[chan] = t | 1u;
@@ -2077,27 +1987,27 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
     if (!w->classic_kpad || c->kpad_status_bytes > sizeof(w->classic_kpad_status) ||
         c->kpad_status_bytes < PAD_KPAD_END || c->kpad_status_bytes == PAD_KPAD_2006_BYTES)
         return;
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     if (w->classic_kpad_busy ||
-        (w->classic_kpad_at != 0 && t - (w->classic_kpad_at & ~1u) < PAD_CLASSIC_KPAD_MS * c->ticks_per_ms)) {
-        interrupts_restore(msr);
+        (w->classic_kpad_at != 0 && rt_elapsed(t, w->classic_kpad_at) < PAD_CLASSIC_KPAD_MS * c->ticks_per_ms)) {
+        rt_interrupts_restore(msr);
         return;
     }
     w->classic_kpad_busy = *(volatile uint32_t*)(uintptr_t)0x800000E4u;  /* this thread */
     w->classic_kpad_at = t | 1u;
     discover = w->classic_discover_at == 0 ||
-               t - (w->classic_discover_at & ~1u) >= PAD_CLASSIC_DISCOVER_MS * c->ticks_per_ms;
+               rt_elapsed(t, w->classic_discover_at) >= PAD_CLASSIC_DISCOVER_MS * c->ticks_per_ms;
     if (discover) w->classic_discover_at = t | 1u;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         struct rtsrc_sample sample;
         uint32_t hold = 0;
-        int32_t err = RTGCWII_NO_ERROR, result;
+        int32_t err = RTSLOT_NO_ERROR, result;
         int found, hidden, looking;
         uint32_t game_read, seen;
-        msr = interrupts_off();
-        t = now();
+        msr = rt_interrupts_off();
+        t = rt_ticks();
         hidden = pad_classic_hidden(c, w, chan);
 #ifdef RT_PAD_FORM_GAMECUBE
         /* One playing in a port the game is shown its Wii Remote on (the
@@ -2119,10 +2029,10 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * a probe finding it gone clears. */
         game_read = w->classic_game_kpad[chan];
         seen = w->classic.seen[chan];
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         if (!hidden && !looking) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);
-        msr = interrupts_off();
+        msr = rt_interrupts_off();
         /* The read runs with interrupts on, so another thread's KPAD read
          * of the game's may have come in meanwhile (pad_classic_take): its
          * sample is newer than this one, which then isn't kept (CodeRabbit
@@ -2133,20 +2043,22 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * meantime: this older one would put it back, stale buttons and
          * all, until the grace ran out again (CodeRabbit on #670). */
         if (w->classic_game_kpad[chan] != game_read || w->classic.seen[chan] != seen) {
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             continue;
         }
         found = pad_classic_kpad_found(c->kpad_status_bytes, w->classic_kpad_status, result,
-                                       c->kpad_takes_error ? err : RTGCWII_NO_ERROR, &sample, &hold);
+                                       c->kpad_takes_error ? err : RTSLOT_NO_ERROR, &sample, &hold);
         if (looking && found <= 0) {
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             continue;
         }
-        t = now();
+        t = rt_ticks();
         pad_classic_sample(c, w, chan, found, &sample, hold, t);
         /* The format the report shows, for the polls' asks. */
-        if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], t);
-        interrupts_restore(msr);
+        if (found >= 0 && result > 0)
+            rtslot_format_seen(&w->classic_wpad, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT],
+                               PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
+        rt_interrupts_restore(msr);
     }
     w->classic_kpad_busy = 0;
 }
@@ -2164,9 +2076,9 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     uint32_t msr;
     int classic;
     if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return format;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
 #ifdef RT_PAD_FORM_GAMECUBE
-    classic = pad_classic_plays(w, (uint32_t)chan) && !pad_classic_menu_runs(c, now());
+    classic = pad_classic_plays(w, (uint32_t)chan) && !pad_classic_menu_runs(c, rt_ticks());
 #else
     /* The stand-in plays there, the HOME Menu's time included: the Wii
      * Remote keeps the Classic Controller's data (the game's ask, for the
@@ -2182,8 +2094,19 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
      * call is under way, and the format becomes the channel's only once
      * WPAD takes it (pad_classic_format_taken). */
     format = rtslot_game_asks(&((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad, (uint32_t)chan, format, classic);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return format;
+}
+
+static void pad_empty_raw(const struct rt_pad_context* c, uint8_t* status, int32_t count) {
+    int32_t i;
+    uint32_t k;
+    for (i = 0; i < count; ++i) {
+        uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
+        for (k = 0; k < c->kpad_unified_bytes; ++k) entry[k] = 0;
+        entry[PAD_RAW_DEV] = PAD_DEV_NONE;
+        entry[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
+    }
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -2211,12 +2134,7 @@ static void pad_classic_unified(const struct rt_pad_context* c, uint32_t chan, u
     uint32_t k;
     if (!pad_classic_on((const struct rtgcwii*)(uintptr_t)c->gcwii)) return;
     if (pad_classic_hidden(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, chan)) {
-        for (i = 0; i < count; ++i) {
-            uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
-            for (k = 0; k < c->kpad_unified_bytes; ++k) entry[k] = 0;
-            entry[PAD_RAW_DEV] = PAD_DEV_NONE;
-            entry[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
-        }
+        pad_empty_raw(c, status, count);
         return;
     }
     /* One with no port to play in is the game's own (pad_classic_plays). */
@@ -2245,15 +2163,8 @@ static void pad_classic_unified(const struct rt_pad_context* c, uint32_t chan, u
  * as this one): an empty channel's statuses, not the real Wii Remote's
  * with its Classic Controller (CodeRabbit CLI). */
 static void pad_classic_unified_empty(const struct rt_pad_context* c, uint32_t chan, uint8_t* status, int32_t count) {
-    int32_t i;
-    uint32_t k;
     if (!pad_classic_hidden(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, chan)) return;
-    for (i = 0; i < count; ++i) {
-        uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
-        for (k = 0; k < c->kpad_unified_bytes; ++k) entry[k] = 0;
-        entry[PAD_RAW_DEV] = PAD_DEV_NONE;
-        entry[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
-    }
+    pad_empty_raw(c, status, count);
 }
 #endif
 
@@ -2303,26 +2214,26 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * back), before the blob's PADRead, whose connect callbacks may
          * note something newer. */
         struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
-        const int32_t err = c->kpad_takes_error && pad_in_ram(error) ? *error : RTGCWII_NO_ERROR;
-        msr = interrupts_off();
+        const int32_t err = c->kpad_takes_error && pad_in_ram(error) ? *error : RTSLOT_NO_ERROR;
+        msr = rt_interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
         /* The Classic Controller's sample, before the blob's PADRead below
          * (which may give it to the game at once). Where the
          * game is shown nothing on the channel (pad_classic_hidden), the
          * read found no controller for the slots too, so the HOME Menu's
          * stand-in may take the channel. */
-        pad_classic_take(c, w, (uint32_t)chan, status, result, err, now());
+        pad_classic_take(c, w, (uint32_t)chan, status, result, err, rt_ticks());
         /* (The Wii Remote choices: the stand-in, below, where a Classic
          * Controller plays.) What the game itself is given is settled after
          * the refresh below, which may move the Classic Controller
          * (CodeRabbit on #670). */
         hidden = pad_classic_hidden(c, w, (uint32_t)chan);
         const int32_t told = hidden ? 0 : result;
-        rtgcwii_kpad_read(w, (uint32_t)chan, told, hidden ? PAD_WPAD_NO_CONTROLLER : err, now());
+        rtslot_kpad_read(&w->slot, (uint32_t)chan, told, hidden ? PAD_WPAD_NO_CONTROLLER : err, rt_ticks());
         probes = rtslot_probe_count(&w->slot, (uint32_t)chan);
 #else
         const int32_t told = result;
-        rtgcwii_kpad_read(w, (uint32_t)chan, told, err, now());
+        rtslot_kpad_read(&w->slot, (uint32_t)chan, told, err, rt_ticks());
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* Connected only: a read that brought the pack's samples on a slot
@@ -2331,9 +2242,9 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * until the next read). */
         if (w->slot.inputless && told > 0 && (uint32_t)chan < RTGCWII_CHANNELS &&
             rtslot_on(&w->slot, (uint32_t)chan) && ((w->slot.told >> chan) & 1u))
-            rtgcwii_heard(w, (uint32_t)chan);
+            rtslot_heard(&w->slot, (uint32_t)chan);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
 #ifdef RT_PAD_CLASSIC_SOURCE
         /* The Classic Controllers' data formats, through the game's
          * WPADSetDataFormat (interrupts on, as the game calls it): a
@@ -2349,10 +2260,10 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
              * the callback makes is the newer word; before the blob's
              * PADRead, so this read's stand-in hears of it. */
             uint32_t callback;
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
             callback = w->info_callback[chan];
             w->info_callback[chan] = 0;
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             if (callback != 0) ((void (*)(int32_t, int32_t))(uintptr_t)callback)(chan, 0);
         }
         pad_gcwii_wii_read(c);
@@ -2375,20 +2286,20 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * game gets them below, even after a probe while it was hidden. */
         if (result >= 0) {
             const int hidden_before = hidden;
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
             if (hidden_before != hidden &&
                 (hidden || result > 0 || rtslot_probe_count(&w->slot, (uint32_t)chan) == probes))
-                rtgcwii_kpad_read(w, (uint32_t)chan, hidden ? 0 : result, hidden ? PAD_WPAD_NO_CONTROLLER : err,
-                                  now());
+                rtslot_kpad_read(&w->slot, (uint32_t)chan, hidden ? 0 : result, hidden ? PAD_WPAD_NO_CONTROLLER : err,
+                                  rt_ticks());
 #ifdef RT_PAD_FORM_GAMECUBE
             /* Not hidden (the HOME Menu by the controller off) but playing
              * in a port: its statuses as a bare Wii Remote's, so its input
              * reaches the game only through the port; one without a port
              * keeps its own (pad_classic_hide_kpad). */
-            if (!hidden) pad_classic_hide_kpad(c, w, (uint32_t)chan, status, result, count, now());
+            if (!hidden) pad_classic_hide_kpad(c, w, (uint32_t)chan, status, result, count, rt_ticks());
 #endif
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             if (hidden) result = 0;
         }
 #endif
@@ -2399,18 +2310,18 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * above, before the poll). */
         if (result > 0) return result;
     }
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     owner = pad_owner(c, (uint32_t)chan, t);
     if (owner != RTSLOT_HOME) {
         /* The permanent stand-in's channel, where no real controller is. */
         if (owner == RTSLOT_STANDIN) {
             pad_gcwii_status(c, (uint32_t)chan, status, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
 #ifdef RT_PAD_FORM_REMOTE
-            rtgcwii_heard((struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan);
+            rtslot_heard(&((struct rtgcwii*)(uintptr_t)c->gcwii)->slot, (uint32_t)chan);
 #endif
             if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             return 1;
         }
 #ifdef RT_PAD_CLASSIC_SOURCE
@@ -2419,17 +2330,48 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
             if (c->kpad_takes_error && pad_in_ram(error)) *error = PAD_WPAD_NO_CONTROLLER;
         }
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return result;
     }
     pad_home_status(c, status, t);
     c->home_buffer = pad_on_running_stack(status) ? 0u : (uint32_t)(uintptr_t)status;
     c->home_fresh = 1;
     if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 1;
 }
 #endif
+
+static void pad_probe_read(struct rt_pad_context* c, int32_t chan) {
+    uint32_t msr, t, stand_in;
+    /* Interrupts off for the state, as everywhere (the SI callback's
+     * PADRead changes it too), then on again for the game's PADRead. The
+     * time is read with them off: read before, a PADRead in the SI callback
+     * could note a later one, and the stand-in's elapsed time would wrap. */
+    msr = rt_interrupts_off();
+    t = rt_ticks();
+    stand_in = rthome_stand_in(&c->home, t);
+    rt_interrupts_restore(msr);
+    /* Only while a stand-in is up or a HOME Menu runs (rthome_reads_pads),
+     * in a game that reads its pads but has stopped: a Virtual Console
+     * game's emulator stops while its HOME Menu is open, and the combo, let
+     * go there, would never arm again. Never in a game that has not called
+     * PADRead at all (it never set the pads up). */
+    /* Once a round of probes: on the stand-in's channel, else on channel 0. */
+    const uint32_t read_on = stand_in != RTHOME_NO_CHANNEL ? stand_in : 0u;
+    /* The time since the game's last PADRead, signed and with the noted
+     * time's marker bit cleared (as rthome.c's elapsed): that PADRead may
+     * have run in the SI callback after `t` was read, as interrupts came
+     * back on, and a plain difference would wrap to "long stopped". */
+    if ((uint32_t)chan == read_on && c->pad_read != 0 && c->last_pad_read != 0 &&
+        (int32_t)(rt_elapsed(t, c->last_pad_read)) > (int32_t)(50u * c->ticks_per_ms) &&
+        rthome_reads_pads(&c->home, t, 100u * c->ticks_per_ms)) {
+        /* The game's PADRead, through the hook, so the adapter fills it and
+         * the stand-in keeps up with the pad. Interrupts on, as a game
+         * thread calls it. */
+        ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
+    }
+}
 
 /* WPADProbe: the stand-in's channel has a Classic Controller. The HOME
  * Menu probes every channel each of its frames, and some games stop their
@@ -2443,39 +2385,13 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
 int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int32_t result) {
     uint32_t msr, t, stand_in;
     if (!c->home_on) return result;
-    /* Interrupts off for the state, as everywhere (the SI callback's
-     * PADRead changes it too), then on again for the game's PADRead. The
-     * time is read with them off: read before, a PADRead in the SI callback
-     * could note a later one, and the stand-in's elapsed time would wrap. */
-    msr = interrupts_off();
-    t = now();
-    stand_in = rthome_stand_in(&c->home, t);
-    interrupts_restore(msr);
-    /* Only while a stand-in is up or a HOME Menu runs (rthome_reads_pads),
-     * in a game that reads its pads but has stopped: a Virtual Console
-     * game's emulator stops while its HOME Menu is open, and the combo, let
-     * go there, would never arm again. Never in a game that has not called
-     * PADRead at all (it never set the pads up). */
-    /* Once a round of probes: on the stand-in's channel, else on channel 0. */
-    const uint32_t read_on = stand_in != RTHOME_NO_CHANNEL ? stand_in : 0u;
-    /* The time since the game's last PADRead, signed and with the noted
-     * time's marker bit cleared (as rthome.c's elapsed): that PADRead may
-     * have run in the SI callback after `t` was read, as interrupts came
-     * back on, and a plain difference would wrap to "long stopped". */
-    if ((uint32_t)chan == read_on && c->pad_read != 0 && c->last_pad_read != 0 &&
-        (int32_t)(t - (c->last_pad_read & ~1u)) > (int32_t)(50u * c->ticks_per_ms) &&
-        rthome_reads_pads(&c->home, t, 100u * c->ticks_per_ms)) {
-        /* The game's PADRead, through the hook, so the adapter fills it and
-         * the stand-in keeps up with the pad. Interrupts on, as a game
-         * thread calls it. */
-        ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
-    }
-    msr = interrupts_off();
-    t = now();  /* again: that PADRead may have noted a later time */
+    pad_probe_read(c, chan);
+    msr = rt_interrupts_off();
+    t = rt_ticks();  /* again: that PADRead may have noted a later time */
     stand_in = rthome_stand_in(&c->home, t);
     if (stand_in == RTHOME_NO_CHANNEL || (uint32_t)chan != stand_in) {
         if (chan >= 0) rthome_probed(&c->home, (uint32_t)chan, result);
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return result;
     }
     if (pad_in_ram(type)) *type = PAD_DEV_CLASSIC;
@@ -2485,19 +2401,19 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     if (!c->home_fresh && pad_in_ram((const void*)(uintptr_t)c->home_buffer))
         pad_home_status(c, (uint8_t*)(uintptr_t)c->home_buffer, t);
     c->home_fresh = 0;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 0;
 }
 #else
 int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int32_t result) {
-    uint32_t msr, t, stand_in;
+    uint32_t msr, t;
     enum rtslot_owner owner;
     if (c->gcwii && chan >= 0) {
         struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
 #ifdef RT_PAD_CLASSIC_SOURCE
         int hidden;
 #endif
-        msr = interrupts_off();
+        msr = rt_interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
         /* A channel the game is shown nothing on (pad_classic_hidden) is
          * empty, for the slots and the HOME Menu's stand-in too, which
@@ -2510,7 +2426,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * "gone"), freeing its port; a KPAD read without an error output
          * that brings no status never says so (CodeRabbit). */
         if (result == PAD_WPAD_NO_CONTROLLER && (uint32_t)chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u))
-            pad_classic_sample(c, w, (uint32_t)chan, -1, 0, 0, now());
+            pad_classic_sample(c, w, (uint32_t)chan, -1, 0, 0, rt_ticks());
         hidden = pad_classic_hidden(c, w, (uint32_t)chan);
         /* The slots see it empty (inside RiftWii's own KPAD read too);
          * the game's answer waits for the refresh below, which may move
@@ -2519,7 +2435,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
 #else
         rtslot_probed(&w->slot, (uint32_t)chan, result);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
 #ifdef RT_PAD_CLASSIC_SOURCE
         pad_classic_formats(c, w);
         pad_classic_kpad_poll(c, w);
@@ -2538,7 +2454,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * #670). One the refresh just hid (its first probe) is empty for
          * the slots too, so the real Wii Remote this probe found doesn't
          * keep the channel from the stand-in (CodeRabbit CLI). */
-        msr = interrupts_off();
+        msr = rt_interrupts_off();
         const int hidden_now = pad_classic_hidden(c, w, (uint32_t)chan);
         if (hidden_now && !hidden && result == 0) rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
         if (hidden && !hidden_now) rtslot_probed(&w->slot, (uint32_t)chan, result);
@@ -2546,7 +2462,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
             result = PAD_WPAD_NO_CONTROLLER;
             if (pad_in_ram(type)) *type = PAD_DEV_NONE;
         }
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
 #endif
     }
     /* Where the game's own WPADProbe found a real controller, its answer
@@ -2559,52 +2475,26 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         }
 #ifdef RT_PAD_FORM_GAMECUBE
         if (c->gcwii && !pad_classic_own_read((const struct rtgcwii*)(uintptr_t)c->gcwii))
-            pad_classic_probe(c, chan, type, result, now());
+            pad_classic_probe(c, chan, type, result, rt_ticks());
 #endif
         return result;
     }
-    /* Interrupts off for the state, as everywhere (the SI callback's
-     * PADRead changes it too), then on again for the game's PADRead. The
-     * time is read with them off: read before, a PADRead in the SI callback
-     * could note a later one, and the stand-in's elapsed time would wrap. */
-    msr = interrupts_off();
-    t = now();
-    stand_in = rthome_stand_in(&c->home, t);
-    interrupts_restore(msr);
-    /* Only while a stand-in is up or a HOME Menu runs (rthome_reads_pads),
-     * in a game that reads its pads but has stopped: a Virtual Console
-     * game's emulator stops while its HOME Menu is open, and the combo, let
-     * go there, would never arm again. Never in a game that has not called
-     * PADRead at all (it never set the pads up). */
-    /* Once a round of probes: on the stand-in's channel, else on channel 0. */
-    const uint32_t read_on = stand_in != RTHOME_NO_CHANNEL ? stand_in : 0u;
-    /* The time since the game's last PADRead, signed and with the noted
-     * time's marker bit cleared (as rthome.c's elapsed): that PADRead may
-     * have run in the SI callback after `t` was read, as interrupts came
-     * back on, and a plain difference would wrap to "long stopped". */
-    if ((uint32_t)chan == read_on && c->pad_read != 0 && c->last_pad_read != 0 &&
-        (int32_t)(t - (c->last_pad_read & ~1u)) > (int32_t)(50u * c->ticks_per_ms) &&
-        rthome_reads_pads(&c->home, t, 100u * c->ticks_per_ms)) {
-        /* The game's PADRead, through the hook, so the adapter fills it and
-         * the stand-in keeps up with the pad. Interrupts on, as a game
-         * thread calls it. */
-        ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
-    }
-    msr = interrupts_off();
-    t = now();  /* again: that PADRead may have noted a later time */
+    pad_probe_read(c, chan);
+    msr = rt_interrupts_off();
+    t = rt_ticks();  /* again: that PADRead may have noted a later time */
     owner = chan >= 0 ? pad_owner(c, (uint32_t)chan, t) : RTSLOT_NOBODY;
     if (owner != RTSLOT_HOME) {
         if (chan >= 0) rthome_probed(&c->home, (uint32_t)chan, result);
         if (owner == RTSLOT_STANDIN && result != 0) {
             if (pad_in_ram(type)) *type = PAD_DEV_STANDIN;
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             return 0;
         }
 #ifdef RT_PAD_FORM_GAMECUBE
         if (c->gcwii && !pad_classic_own_read((const struct rtgcwii*)(uintptr_t)c->gcwii))
             pad_classic_probe(c, chan, type, result, t);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return result;
     }
     if (result == 0) {
@@ -2613,7 +2503,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * one go): its answer and type stand, and the HOME Menu's stand-in
          * hears of it as on any other channel (CodeRabbit on #650). */
         rthome_probed(&c->home, (uint32_t)chan, result);
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return result;
     }
 
@@ -2630,16 +2520,16 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     if (!c->home_fresh && pad_in_ram((const void*)(uintptr_t)c->home_buffer))
         pad_home_status(c, (uint8_t*)(uintptr_t)c->home_buffer, t);
     c->home_fresh = 0;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 0;
 }
 #endif
 
 /* HBMCalc: the HOME Menu runs this frame. */
 void pad_on_menu(struct rt_pad_context* c) {
-    const uint32_t msr = interrupts_off();
-    if (c->home_on) rthome_menu_frame(&c->home, now());
-    interrupts_restore(msr);
+    const uint32_t msr = rt_interrupts_off();
+    if (c->home_on) rthome_menu_frame(&c->home, rt_ticks());
+    rt_interrupts_restore(msr);
 }
 
 #ifdef RT_PAD_STANDIN
@@ -2657,9 +2547,9 @@ int32_t pad_on_menu_result(struct rt_pad_context* c, int32_t result) {
 int32_t pad_on_select(struct rt_pad_context* c, int32_t result) {
     uint32_t msr;
     if (result == -1) return result;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     if (c->home_on) rthome_selected(&c->home, result);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return result;
 }
 
@@ -2675,18 +2565,18 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     int32_t axes[6], pointer[2], i;
     if (!c->home_on || c->kpad_unified_bytes < RTHOME_WPAD_STATUS_BYTES || count <= 0) return;
     if (count > 16) count = 16;
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     stand_in = rthome_stand_in(&c->home, t);
     if (stand_in == RTHOME_NO_CHANNEL || (uint32_t)chan != stand_in || !pad_in_ram(status) ||
         !pad_in_ram(status + (uint32_t)count * c->kpad_unified_bytes - 1)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return;
     }
     rthome_classic(&c->home, t, &hold, &trig, &release, axes);
     rthome_remote(&c->home, &remote_hold, &remote_trig, &remote_release, pointer);
     for (i = 0; i < count; ++i) rthome_wpad_status(status + (uint32_t)i * c->kpad_unified_bytes, remote_hold, hold);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 #else
 #ifdef RT_PAD_FORM_REMOTE
@@ -2768,8 +2658,8 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
         return;
     if (count > 16) count = 16;
     if (!pad_in_ram(status) || !pad_in_ram(status + (uint32_t)count * c->kpad_unified_bytes - 1)) return;
-    msr = interrupts_off();
-    t = now();
+    msr = rt_interrupts_off();
+    t = rt_ticks();
     owner = pad_owner(c, (uint32_t)chan, t);
     if (owner != RTSLOT_HOME) {
         /* The permanent stand-in's raw status, in its form's shape. */
@@ -2851,7 +2741,7 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
 #elif defined(RT_PAD_CLASSIC_SOURCE)
         if (c->gcwii && owner != RTSLOT_STANDIN) pad_classic_unified_empty(c, (uint32_t)chan, status, count);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return;
     }
     rthome_classic(&c->home, t, &hold, &trig, &release, axes);
@@ -2901,7 +2791,7 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
             if (at_unseen) status[(uint32_t)i * c->kpad_unified_bytes + RTHOME_WPAD_STATUS_BYTES - 2u] = PAD_FORMAT_STANDIN_DPD;
             pad_unified_format(c, status + (uint32_t)i * c->kpad_unified_bytes);
         }
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return;
     }
 #endif
@@ -2909,7 +2799,7 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
         rthome_wpad_status(status + (uint32_t)i * c->kpad_unified_bytes, remote_hold, hold);
         pad_unified_format(c, status + (uint32_t)i * c->kpad_unified_bytes);
     }
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 #endif
 
@@ -2953,7 +2843,7 @@ PAD_SEGMENT(info) int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, ui
      * two requests on a channel can't both be taken: one answer at a time,
      * as WPAD has; a request before the last one's callback is told is busy
      * (the game asks again). */
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     /* The permanent stand-in's own answer, whether or not the HOME Menu's
      * stand-in has its slot for now. */
     on = rtslot_on(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot, (uint32_t)chan);
@@ -2962,7 +2852,7 @@ PAD_SEGMENT(info) int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, ui
      * a WPADGetInfo already asleep (rtgcwii.info_answers). */
     if (((const struct rtgcwii*)(uintptr_t)c->gcwii)->info_answers != RTGCWII_INFO_ANSWER) pending = 1;
     if (!on || pending) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return on ? PAD_INFO_BUSY : result;
     }
     for (i = 0; i < PAD_INFO_BYTES; ++i) info[i] = 0;
@@ -2974,11 +2864,11 @@ PAD_SEGMENT(info) int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, ui
 #endif
     info[PAD_INFO_BATTERY] = PAD_INFO_BATTERY_FULL;
     info[PAD_INFO_LED] = (uint8_t)(1u << (uint32_t)chan);
-    /* Told at the game's next KPAD read (pad_gcwii_info_told): the game
+    /* Told at the game's next KPAD read: the game
      * notes it is waiting once this call returns. */
     if (callback != 0 && pad_in_ram((const void*)(uintptr_t)callback))
         ((struct rtgcwii*)(uintptr_t)c->gcwii)->info_callback[chan] = callback;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 0;
 }
 
@@ -2988,25 +2878,25 @@ PAD_SEGMENT(info) int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, ui
  * Wii Remote there) becomes the stand-in's (rtgcwii_wpad_status), with the
  * pads read first as at a KPAD read, in `sized_for`, the format
  * pad_wread_format took as the call started. The game reading it there has
- * heard of the stand-in (rtgcwii_heard). */
+ * heard of the stand-in (rtslot_heard). */
 PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
     int camera = 0, real = 0;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS || !pad_in_ram(status) ||
-        !pad_in_ram(status + RTGCWII_WPAD_FS_BYTES - 1))
+        !pad_in_ram(status + RTDELIVER_WPAD_FS_BYTES - 1))
         return;
     pad_gcwii_wii_read(c);
     /* Connected only: a report with no error is the pack's own, left as it
      * is, never taken for a real Wii Remote. It was read before the poll
      * below, so it acknowledges what was told before; the poll may tell
      * something newer, which then waits for the next read. */
-    if (w->slot.inputless && (int8_t)status[RTGCWII_WPAD_ERR] == 0 && rtslot_on(&w->slot, (uint32_t)chan)) {
+    if (w->slot.inputless && (int8_t)status[RTDELIVER_WPAD_ERR] == 0 && rtslot_on(&w->slot, (uint32_t)chan)) {
         /* (Only on the stand-in's own slot: a report on any other slot is a
          * real Wii Remote's, noted as usual below; CodeRabbit CLI.) */
-        msr = interrupts_off();
-        rtgcwii_heard(w, (uint32_t)chan);
-        interrupts_restore(msr);
+        msr = rt_interrupts_off();
+        rtslot_heard(&w->slot, (uint32_t)chan);
+        rt_interrupts_restore(msr);
         pad_gcwii_read_pads(c);
         return;
     }
@@ -3017,10 +2907,10 @@ PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan,
         /* What the game's own read says about a real Wii Remote there
          * (rtslot_wpad_read decides, the blank-report rule included). */
         uint32_t i, any = 0;
-        for (i = 0; i < RTGCWII_WPAD_ERR; ++i) any |= status[i];
-        msr = interrupts_off();
-        real = rtslot_wpad_read(&w->slot, (uint32_t)chan, (int8_t)status[RTGCWII_WPAD_ERR], any == 0);
-        interrupts_restore(msr);
+        for (i = 0; i < RTDELIVER_WPAD_ERR; ++i) any |= status[i];
+        msr = rt_interrupts_off();
+        real = rtslot_wpad_read(&w->slot, (uint32_t)chan, (int8_t)status[RTDELIVER_WPAD_ERR], any == 0);
+        rt_interrupts_restore(msr);
     }
     /* The pads, whatever the report: a game that reads only WPAD
      * (Punch-Out!!) polls the adapter through here for every channel. */
@@ -3041,19 +2931,19 @@ PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan,
             (const uint8_t*)(uintptr_t)(w->kpad_dpd + (uint32_t)chan * w->kpad_dpd_stride + w->kpad_dpd_offset);
         if (pad_in_ram(wants)) camera = *(const volatile uint8_t*)wants != 0;
     }
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     /* The HOME Menu's stand-in holding the channel in another shape (a
      * Classic Controller, on a channel it took free before a GameCube
      * controller came to that port): WPADProbe and the KPAD read answer in
      * its shape, so this form's report isn't given here either, and the
      * game's own report stays (CodeRabbit on #616). */
-    const enum rtslot_owner owner = pad_owner(c, (uint32_t)chan, now());
+    const enum rtslot_owner owner = pad_owner(c, (uint32_t)chan, rt_ticks());
     if (owner == RTSLOT_HOME && !pad_home_keeps_shape(c, (uint32_t)chan)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return;
     }
-    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera, sized_for) != 0) {
-        rtgcwii_heard(w, (uint32_t)chan);
+    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, rt_ticks(), camera, sized_for) != 0) {
+        rtslot_heard(&w->slot, (uint32_t)chan);
         if (owner == RTSLOT_HOME) {
             /* Under the HOME Menu's stand-in, its buttons (HOME among
              * them), as the KPAD read gives them (pad_gcwii_home_status):
@@ -3067,7 +2957,7 @@ PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan,
             status[1] = (uint8_t)hold;
         }
     }
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 
 /* WPADRead(chan, status) is starting (WPAD's own runs next, then
@@ -3084,9 +2974,9 @@ PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan,
 PAD_SEGMENT(wread) uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan) {
     uint32_t msr, format;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return 0;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     format = rtgcwii_read_format((const struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return format;
 }
 
@@ -3100,7 +2990,7 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return result;
     /* One step, interrupts off: no read of the game's sees WPAD's refusal
      * noted without the stand-in's taking it (CodeRabbit CLI on #670). */
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
     pad_classic_format_taken(w, chan, format, asked, result);
 #else
@@ -3117,7 +3007,7 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
         rtslot_game_format_shown(&w->classic_wpad, (uint32_t)chan, format);
 #endif
     }
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return on ? 0 : result;
 }
 #endif
@@ -3126,16 +3016,6 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
 /* The game's connect callback for channel `chan`, told `reason` (0:
  * connected, -1: no controller, as WPAD reports them). Interrupts as the
  * game's PADRead had them: the game's code runs here. */
-#ifndef RT_PAD_STANDIN
-static void pad_tell_connect(const struct rt_pad_context* c, uint32_t chan, int32_t reason) {
-    const uint32_t stride = c->kpad_connect_info & 0xFFFFu;
-    uint32_t callback;
-    if (chan >= RTHOME_CHANNELS || c->kpad_connect == 0) return;
-    callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + chan * stride);
-    if (callback == 0 || !pad_in_ram((const void*)(uintptr_t)callback)) return;
-    ((void (*)(int32_t, int32_t))(uintptr_t)callback)((int32_t)chan, reason);
-}
-#else
 static int pad_tell_connect(const struct rt_pad_context* c, uint32_t chan, int32_t reason) {
     const uint32_t stride = c->kpad_connect_info & 0xFFFFu;
     uint32_t callback;
@@ -3143,6 +3023,7 @@ static int pad_tell_connect(const struct rt_pad_context* c, uint32_t chan, int32
     if (c->kpad_connect != 0) {
         callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + chan * stride);
     } else {
+#ifdef RT_PAD_STANDIN
         /* The 2006 WPAD's callback, in the channel's control block. */
         const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
         uint32_t block;
@@ -3150,12 +3031,14 @@ static int pad_tell_connect(const struct rt_pad_context* c, uint32_t chan, int32
         block = *(const volatile uint32_t*)(uintptr_t)(w->wpad_connect_table + chan * 4u);
         if (!pad_in_ram((const void*)(uintptr_t)block)) return 0;
         callback = *(const volatile uint32_t*)(uintptr_t)(block + w->wpad_connect_offset);
+#else
+        return 0;
+#endif
     }
     if (callback == 0 || !pad_in_ram((const void*)(uintptr_t)callback)) return 0;
     ((void (*)(int32_t, int32_t))(uintptr_t)callback)((int32_t)chan, reason);
     return 1;
 }
-#endif
 
 #endif
 
@@ -3192,9 +3075,9 @@ static void pad_tell_extension(const struct rt_pad_context* c, uint32_t chan) {
          * with interrupts back on) may have found a real Wii Remote there.
          * A change after this check and before the callback runs isn't
          * caught; that window is left (CodeRabbit on #650). */
-        const uint32_t msr = interrupts_off();
+        const uint32_t msr = rt_interrupts_off();
         const int holds = rtslot_on(&w->slot, chan) && ((w->slot.told >> chan) & 1u);
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         if (!holds) return;
     }
     ((void (*)(int32_t, int32_t))(uintptr_t)callback)((int32_t)chan, PAD_EXTENSION_TYPE);
@@ -3205,25 +3088,23 @@ static void pad_tell_extension(const struct rt_pad_context* c, uint32_t chan) {
 }
 
 /* The game's connect callback hears of the permanent stand-ins coming and
- * going, one change at a time from what is true now (rtgcwii_next_change),
+ * going, one change at a time from what is true now (rtslot_next_change),
  * with interrupts on for the game's code. A PADRead nested in this one (an
  * SI callback's) leaves the telling to it, which picks its change up. A
  * game that sets its callback after the first PADRead hears of the
  * controller at the next one. */
 static void pad_gcwii_tell(struct rt_pad_context* c) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
-    uint32_t msr = interrupts_off(), chan;
+    uint32_t msr = rt_interrupts_off(), chan;
     int32_t reason;
     if (rtslot_tell_busy(&w->slot)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return;
     }
     rtslot_tell_take(&w->slot);
     /* The HOME Menu's stand-in's channel stays connected while it is up
      * (a GameCube controller unplugged with its HOME Menu open); the gone
      * comes once the stand-in has ended. */
-    /* Looked at again before each change: a callback (and the PADReads
-     * it may make) can start or end the HOME Menu's stand-in. */
     uint32_t home_channel;
     /* A channel whose callback isn't set yet is passed over for the rest
      * of this pass (each channel tried once), not left blocking the others;
@@ -3241,7 +3122,7 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
          * included); the slot is looked at again before each change: a
          * callback (and the PADReads it may make) can start or end the HOME
          * Menu's stand-in. */
-        home_channel = c->home_on ? rthome_stand_in(&c->home, now()) : RTHOME_NO_CHANNEL;
+        home_channel = c->home_on ? rthome_stand_in(&c->home, rt_ticks()) : RTHOME_NO_CHANNEL;
 #ifdef RT_PAD_FORM_REMOTE
         /* The HOME Menu's stand-in has ended but its "gone" isn't told yet
          * (it ended in a PADRead nested in this telling, which leaves the
@@ -3251,22 +3132,22 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
         if (home_channel == RTHOME_NO_CHANNEL) home_channel = pad_home_told(c);
 #endif
         if (!rtslot_next_tell(&w->slot, home_channel, remote_shapes, skip, &chan, &reason)) break;
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         told = pad_tell_connect(c, chan, reason);
-        msr = interrupts_off();
+        msr = rt_interrupts_off();
         after = rtslot_told(&w->slot, chan, reason, told);
         skip |= 1u << chan;
         if (after == RTSLOT_AFTER_EXTENSION) {
             /* What is plugged into it, as WPAD tells it once it has read the
              * Wii Remote's extension. */
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             pad_tell_extension(c, chan);
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
         } else if (after == RTSLOT_AFTER_CONNECTED) {
             int corrected;
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             corrected = pad_tell_connect(c, chan, 0);
-            msr = interrupts_off();
+            msr = rt_interrupts_off();
             /* Not delivered (the game took its callback away): the game's
              * last word is still "gone", so a GameCube controller there
              * later is announced (CodeRabbit, fork #22). */
@@ -3274,7 +3155,7 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
         }
     }
     rtslot_tell_give(&w->slot);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 #endif
 
@@ -3291,9 +3172,7 @@ static uint32_t pad_gcwii_hidden_ports(const struct rtgcwii* w) {
 #endif
     return hidden;
 }
-#endif
 
-#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
 /* Once the stand-in has the ports (rtgcwii_pads) and the HOME check has
  * seen them: each port whose GameCube controller plays as a Wii controller
  * is shown to the game's PADRead as empty, so a game that reads both kinds
@@ -3316,9 +3195,7 @@ static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, u
     }
     return motor;
 }
-#endif
 
-#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
 /* In-game screenshots (L and R held, then Down) on the ports the stand-ins
  * play, in `pads`, the ports as the stand-in reads them: its GameCube
  * controllers and USB controllers (hidden from the game's PADRead, and
@@ -3335,11 +3212,11 @@ static void pad_shot_combo(struct rt_pad_context* c, const struct rtgcwii* w, ui
 #endif
 
 uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) {
-    const uint32_t msr = interrupts_off();
+    const uint32_t msr = rt_interrupts_off();
 #ifndef RT_PAD_NO_HOME
     uint32_t leave = RTHOME_NO_CHANNEL, join = RTHOME_NO_CHANNEL;
 #endif
-    const uint32_t t = now();
+    const uint32_t t = rt_ticks();
     gcad* g = state(c);
     uint32_t i, mask = 0;
     gcad_pad usb_pads[GCAD_PORTS];
@@ -3427,7 +3304,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
             c->last[i] = pad;
         }
     }
-#if defined(RT_PAD_FORM_REMOTE)
+#ifdef RT_PAD_CLASSIC_SOURCE
     /* The Classic Controllers (#658), read before the stand-in takes the
      * ports (pad_classic_place, below). */
     if (c->gcwii && ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad_read != 0)
@@ -3437,9 +3314,6 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     /* The Classic Controllers (#658), after the console's ports and the
      * adapter's: a GameCube controller in a port comes first. Counted in
      * the mask, so SIProbe answers a controller there too (#510). */
-    /* Read from WPAD itself first, where WPADRead was found (pad_classic_poll). */
-    if (c->gcwii && ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad_read != 0)
-        pad_classic_poll(c, (struct rtgcwii*)(uintptr_t)c->gcwii, t);
     if (c->gcwii) {
         mask |= rtsrc_classic_fill(&((struct rtgcwii*)(uintptr_t)c->gcwii)->classic, status,
                                    PAD_CLASSIC_GRACE_MS * c->ticks_per_ms, t, 0, 0u);
@@ -3512,7 +3386,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* Only the Wii Remote forms hook WPADRead (retell_ticks stays 0 in the others). */
-        rtgcwii_retell(w, t);
+        rtslot_retell(&w->slot, t);
 #endif
 #ifdef RT_PAD_RUMBLE
         /* With who holds each slot as it is now: a rumble whose controller
@@ -3665,7 +3539,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #endif
     }
 #endif
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 #ifndef RT_PAD_NO_HOME
 #ifdef RT_PAD_STANDIN
     if (leave != RTHOME_NO_CHANNEL || join != RTHOME_NO_CHANNEL) {
@@ -3680,7 +3554,6 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * whichever ends first takes off only its own share. */
         struct rtgcwii* gw = c->gcwii ? (struct rtgcwii*)(uintptr_t)c->gcwii : 0;
         uint32_t flags;
-        /* (The count was taken with the change, above.) */
         if (leave != RTHOME_NO_CHANNEL) {
             const int left = pad_tell_connect(c, leave, -1);
             /* Not delivered (the game cleared its callback as the HOME
@@ -3695,11 +3568,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
              * meanwhile is left as it is. */
             if (!left) {
                 uint32_t now_byte;
-                flags = interrupts_off();
+                flags = rt_interrupts_off();
                 now_byte = (c->kpad_connect_info >> 16) & 0xFFu;
                 if (now_byte == 0u || (join != RTHOME_NO_CHANNEL && now_byte == join + 1u))
                     c->kpad_connect_info = (c->kpad_connect_info & 0xFFFFu) | ((leave + 1u) << 16);
-                interrupts_restore(flags);
+                rt_interrupts_restore(flags);
                 join = RTHOME_NO_CHANNEL;
             }
             /* A real Wii Remote that took the channel while "gone" was on
@@ -3709,13 +3582,13 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
              * (CodeRabbit on #609). Checked while the count is held. */
             if (left && gw) {
                 int after;
-                flags = interrupts_off();
+                flags = rt_interrupts_off();
                 after = rtslot_told(&gw->slot, leave, -1, 1) == RTSLOT_AFTER_CONNECTED;
-                interrupts_restore(flags);
+                rt_interrupts_restore(flags);
                 if (after && pad_tell_connect(c, leave, 0)) {
-                    flags = interrupts_off();
+                    flags = rt_interrupts_off();
                     rtslot_corrected(&gw->slot, leave);
-                    interrupts_restore(flags);
+                    rt_interrupts_restore(flags);
                 }
             }
         }
@@ -3724,14 +3597,14 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * game has a callback, instead of the game never hearing of the
          * channel (CodeRabbit on #650). A newer record is left as it is. */
         if (join != RTHOME_NO_CHANNEL && !pad_tell_connect(c, join, 0)) {
-            flags = interrupts_off();
+            flags = rt_interrupts_off();
             if (((c->kpad_connect_info >> 16) & 0xFFu) == join + 1u) c->kpad_connect_info &= 0xFFFFu;
-            interrupts_restore(flags);
+            rt_interrupts_restore(flags);
         }
         if (gw) {
-            flags = interrupts_off();
+            flags = rt_interrupts_off();
             rtslot_tell_give(&gw->slot);
-            interrupts_restore(flags);
+            rt_interrupts_restore(flags);
         }
     }
     if (c->gcwii && pad_can_tell(c)) pad_gcwii_tell(c);
@@ -3747,8 +3620,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
  * last PADRead filled answers as a GameCube controller while nothing of
  * the console's own answers there, so a game that reads only the ports
  * SIProbe calls a controller takes the adapter's (#510). Before the first
- * filled read the game's own answer stands. No counter of its calls: the
- * context of the blob without the HOME Menu has no word left (256 bytes). */
+ * filled read the game's own answer stands. */
 uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type) {
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
     /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) is
@@ -3764,16 +3636,15 @@ uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type)
 void pad_on_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
     uint32_t msr;
     if (chan < 0 || chan >= (int32_t)GCAD_PORTS || !c->inited || (c->flags & RT_PAD_FLAG_NO_USB)) return;
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     gcad_rumble((gcad*)(uintptr_t)c->state, (uint32_t)chan, (c->overlay_mask >> chan) & 1u ? command : 0u);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 
 #ifdef RT_PAD_RUMBLE
 /* The console's rumble setting (WPAD's own word, rtgcwii.rumble_setting):
- * nonzero while rumble is on. The loader hooks WPADControlMotor only where
- * it found that word, so 0 never reaches here in a launch; it reads as on
- * only so a state without it can't fault. */
+ * nonzero while rumble is on. PADRead checks it even when the loader
+ * found no setting, in which case rumble is allowed. */
 static int pad_rumble_allowed(const struct rtgcwii* w) {
     return w->rumble_setting == 0 || *(volatile const uint32_t*)(uintptr_t)w->rumble_setting != 0;
 }
@@ -3795,10 +3666,10 @@ static void pad_motor_set(struct rt_pad_context* c, struct rtgcwii* w, uint32_t 
         if (w->pad_control_motor != 0) {
             ((void (*)(int32_t, uint32_t))(uintptr_t)w->pad_control_motor)((int32_t)port, on);
         } else if (w->native.on) {
-            const uint32_t msr = interrupts_off();
+            const uint32_t msr = rt_interrupts_off();
             if (on) w->native.motor |= 1u << port;
             else w->native.motor &= ~(1u << port);
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
         }
         return;
     }
@@ -3821,8 +3692,8 @@ int32_t pad_on_wpad_motor(struct rt_pad_context* c, int32_t chan, uint32_t comma
     int hidden = 0;
     uint32_t msr;
     if (!w || chan < 0 || (uint32_t)chan >= RTGCWII_CHANNELS) return 0;
-    msr = interrupts_off();
-    owner = pad_owner(c, (uint32_t)chan, now());
+    msr = rt_interrupts_off();
+    owner = pad_owner(c, (uint32_t)chan, rt_ticks());
 #ifdef RT_PAD_CLASSIC_SOURCE
     hidden = pad_classic_hidden(c, w, (uint32_t)chan);
 #endif
@@ -3834,7 +3705,7 @@ int32_t pad_on_wpad_motor(struct rt_pad_context* c, int32_t chan, uint32_t comma
      * the game rumbles that player again (review, #29). */
     if (m.stop) pad_motor_set(c, w, m.stop, 0);
     if (m.start) pad_motor_set(c, w, m.start, 1);
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return owner == RTSLOT_STANDIN || owner == RTSLOT_HOME || hidden;
 }
 
@@ -3854,8 +3725,7 @@ static void pad_motor_checks(struct rt_pad_context* c, struct rtgcwii* w, uint32
 #endif
 
 void pad_on_complete(struct rt_pad_context* c, int32_t result, uint32_t tag) {
-    const uint32_t msr = interrupts_off();
-    ++c->replies;
-    if (c->inited) gcad_on_reply((gcad*)(uintptr_t)c->state, tag, result, now());
-    interrupts_restore(msr);
+    const uint32_t msr = rt_interrupts_off();
+    if (c->inited) gcad_on_reply((gcad*)(uintptr_t)c->state, tag, result, rt_ticks());
+    rt_interrupts_restore(msr);
 }
