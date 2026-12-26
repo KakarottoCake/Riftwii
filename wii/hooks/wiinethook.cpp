@@ -1935,15 +1935,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t target = 0;
         std::string reason;
         if (is_plain_branch(first, s.function, target)) {
-            if (encode_branch(hook.code_base + s.replay, target, replay[0])) {
-                s.chained_word = replay[0];
-                s.chained_words = 1;
-            } else if (hook.veneer != 0) {
-                const auto jump = encode_absolute_jump(kScratchRegister, target);
-                for (int i = 0; i < 4; ++i) replay[i] = jump[i];
-                s.chained_word = replay[0];
-                s.chained_words = 4;
-            } else {
+            if (!chain_hook(hook.code_base + s.replay, target, hook.veneer != 0, replay,
+                            s.chained_word, s.chained_words)) {
                 if (s.required) {
                     why = std::string(s.name) + " hook is out of branch reach";
                     hook.active = false;

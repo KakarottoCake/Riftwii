@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "riftwii/blobstate.hpp"
+#include "riftwii/hook.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/patch.hpp"
 
@@ -33,6 +34,24 @@ inline bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t&
     std::int32_t delta = static_cast<std::int32_t>(word & 0x03FFFFFCu);
     if (delta & 0x02000000) delta -= 0x04000000;
     target = at + static_cast<std::uint32_t>(delta);
+    return true;
+}
+
+// Replay the existing hook's branch. From MEM2, reaching MEM1 may take
+// all four replay words and the same scratch register (r12) as the jump back.
+inline bool chain_hook(std::uint32_t at, std::uint32_t target, bool has_veneer, std::uint32_t (&replay)[4],
+                       std::uint32_t& chained_word, std::uint8_t& chained_words) {
+    if (encode_branch(at, target, replay[0])) {
+        chained_word = replay[0];
+        chained_words = 1;
+    } else if (has_veneer) {
+        const auto jump = encode_absolute_jump(12, target);
+        std::copy(jump.begin(), jump.end(), replay);
+        chained_word = replay[0];
+        chained_words = 4;
+    } else {
+        return false;
+    }
     return true;
 }
 
