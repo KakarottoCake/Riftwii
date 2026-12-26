@@ -3348,23 +3348,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "RiftPlay: play Wii and GameCube games with friends online"
-msgstr "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로"
+msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
+msgstr "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로"
 
-msgid "GameCube LAN games over the internet with a room code"
-msgstr "게임큐브 LAN 게임을 방 코드로 인터넷에서"
+msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
+msgstr "RiftPlay: Wii Party와 Mario Super Sluggers 수정"
 
-msgid "Cheats work together with mods like Newer Super Mario Bros."
-msgstr "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용"
+msgid "See a game's box in 3D, and take the disc out"
+msgstr "게임 케이스를 3D로 보고 디스크를 꺼내기"
 
-msgid "Wii U Pro Controller in Project+ and other Brawl mods"
-msgstr "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용"
+msgid "GameCube LAN play: pick a public room from a list"
+msgstr "게임큐브 LAN 플레이: 목록에서 공개 방 선택"
 
-msgid "The menu shows sooner after you start RiftWii"
-msgstr "RiftWii를 시작하면 메뉴가 더 빨리 표시됨"
+msgid "Move homebrew apps on Home: hold B and press A"
+msgstr "홈에서 홈브류 앱 이동: B를 누른 채 A"
 
-msgid "Controls packs: a button layout of its own for a game"
-msgstr "조작 팩: 게임별 전용 버튼 배치"
+msgid "Settings > Drives: turn off the game search at start"
+msgstr "설정 > 드라이브: 시작할 때 게임 찾기 끄기"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"
@@ -5613,8 +5613,23 @@ msgstr "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적�
 msgid "Open Home on the first page or the page with your last game."
 msgstr "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "홈 순서를 정해요. B+A: 이동이 보이면 타일에서 B를 누른 채 A를 누르세요."
+
+msgid "Clear the search to move tiles."
+msgstr "타일을 옮기려면 검색을 지우세요."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "최근 플레이한 게임은 최신순으로 표시돼요. 타일을 옮기려면 보기를 바꾸세요."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요."
