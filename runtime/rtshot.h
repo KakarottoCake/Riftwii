@@ -45,7 +45,6 @@ extern "C" {
 #define RTSHOT_VERSION 1u
 #define RTSHOT_DOUBLE_LINES 1u     /* each line was shown twice */
 #define RTSHOT_WIDE 2u             /* shown at 16:9 (the blob's RT_SHOT_FLAG_WIDE) */
-#define RTSHOT_FRAME_BYTES (RTSHOT_HEADER_BYTES + RTSHOT_MAX_WIDTH * 2u * RTSHOT_MAX_LINES)
 
 /* The Bluetooth dongle's ACL input endpoint and the USBV0 bulk ioctlv. */
 #define RTSHOT_ACL_IN 0x82u
@@ -199,6 +198,12 @@ void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, c
  * time, x, y, z, the Wii Remote and the report id. Returns its size. */
 uint32_t rtshot_motion_file(const struct rtshot_motion* m, uint8_t* out, const uint8_t* game_id,
                             uint32_t ticks_per_second);
+
+/* /dev/fs requests, the existing-file result and the write-only mode (wiibrew). */
+#define FS_CREATE_DIR 3u
+#define FS_CREATE_FILE 9u
+#define FS_EXISTS (-105)
+#define FS_OPEN_WRITE 2u
 
 /* The /dev/fs attribute block (0x4C bytes) for CreateDir and CreateFile
  * of `path`: read and write for everyone, so the menu, which runs under

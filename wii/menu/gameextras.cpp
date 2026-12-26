@@ -27,12 +27,13 @@
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/playtime.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 constexpr const char* kHistoryPath = "sd:/riftwii/history.txt";
-constexpr const char* kPlayLogName = "/title/00000001/00000002/data/play_rec.dat";
+alignas(32) constexpr char kPlayLogName[] = "/title/00000001/00000002/data/play_rec.dat";
 PlayHistory g_history;
 PlayTotals g_totals;
 bool g_totals_loaded = false;
@@ -56,10 +57,6 @@ SavedOrder& OrderFor(OrderList list) {
 constexpr const char* kCaseColoursPath = "sd:/riftwii/case_colors.txt";
 CaseColourOverrides g_case_colours;
 bool g_case_colours_loaded = false;
-
-bool read_text(const std::string& path, std::string& text) {
-    return ReadTextFile(path, text);
-}
 
 }  // namespace
 
@@ -114,7 +111,7 @@ bool LoadGameCheats(const std::string& game_id, int revision, bool download, Che
 
 std::string BorderNote(const std::string& game_id) {
     std::string text;
-    if (game_id.empty() || !read_text("sd:/riftwii/choices/" + game_id + ".video", text)) return "";
+    if (game_id.empty() || !ReadTextFile("sd:/riftwii/choices/" + game_id + ".video", text)) return "";
     const bool side = text.find("side_borders = yes") != std::string::npos;
     const bool top = text.find("top_borders = yes") != std::string::npos;
     if (side && top) return tr("Last time, this game left black borders on all sides.");
@@ -127,7 +124,7 @@ const PlayHistory& History() {
     if (!g_history_loaded) {
         g_history_loaded = true;
         std::string text;
-        if (read_text(kHistoryPath, text)) g_history.parse(text);
+        if (ReadTextFile(kHistoryPath, text)) g_history.parse(text);
     }
     return g_history;
 }
@@ -149,8 +146,7 @@ const PlayTotals& Totals() {
         } else {
             // Absent is a first start; there but unreadable is not: writing a new file would erase every total.
             struct stat st;
-            const std::string backup = std::string(kPlayTotalsPath) + ".bak";
-            if (stat(kPlayTotalsPath, &st) == 0 || stat(backup.c_str(), &st) == 0) {
+            if (stat(kPlayTotalsPath, &st) == 0 || stat(backup_path.c_str(), &st) == 0) {
                 g_totals_blocked = true;
                 logf("Play time: %s is there but could not be read, so no play time is added or saved this time\n",
                      kPlayTotalsPath);
@@ -214,9 +210,13 @@ std::size_t ReadPlayLog(const std::string& emulated_nand, std::uint8_t* buffer) 
         return got;
     }
     if (NandOpen() < 0) return 0;
-    alignas(32) static const char kPath[] = "/title/00000001/00000002/data/play_rec.dat";
+    const auto read_and_close = [&](s32 handle) -> std::size_t {
+        const s32 bytes = ISFS_Read(handle, buffer, kPlayLogBytes);
+        ISFS_Close(handle);
+        return bytes > 0 ? static_cast<std::size_t>(bytes) : 0;
+    };
     std::size_t got = 0;
-    s32 fd = ISFS_Open(kPath, ISFS_OPEN_READ);
+    s32 fd = ISFS_Open(kPlayLogName, ISFS_OPEN_READ);
     // The Wii Menu's own file can be closed to an app until IOS's NAND
     // permission check is opened (as for its write, boot.cpp). That patch
     // runs under a marker on the card, as the Message Board's does: found at
@@ -235,20 +235,14 @@ std::size_t ReadPlayLog(const std::string& emulated_nand, std::uint8_t* buffer) 
             } else {
                 std::fclose(made);
                 NandPermissionSession permissions("Play time");
-                fd = ISFS_Open(kPath, ISFS_OPEN_READ);
+                fd = ISFS_Open(kPlayLogName, ISFS_OPEN_READ);
                 if (fd < 0) logf("Play time: play_rec.dat refused (%d), permission check %s\n", fd, permissions.IsOpen() ? "open" : "not open");
-                if (fd >= 0) {
-                    const s32 r = ISFS_Read(fd, buffer, kPlayLogBytes);
-                    ISFS_Close(fd);
-                    got = r > 0 ? static_cast<std::size_t>(r) : 0;
-                }
+                if (fd >= 0) got = read_and_close(fd);
             }
             std::remove(kTry);
         }
     } else if (fd >= 0) {
-        const s32 r = ISFS_Read(fd, buffer, kPlayLogBytes);
-        ISFS_Close(fd);
-        got = r > 0 ? static_cast<std::size_t>(r) : 0;
+        got = read_and_close(fd);
     }
     NandClose();
     return got;
@@ -356,10 +350,15 @@ namespace {
 // Reads at most kHomeOrderMaxBytes of the order file, however large it
 // is: a file grown past that still gives its first games, cut back to
 // its last whole line. False when it is there but cannot be read.
-bool ReadHomeOrderFile(const char* path, std::vector<std::string>& order) {
+bool ReadHomeOrderFile(const char* file, std::vector<std::string>& order) {
     struct stat st;
-    if (stat(path, &st) != 0) return true;  // no file yet: nothing listed
-    FILE* f = std::fopen(path, "rb");
+    std::string path = file;
+    if (stat(path.c_str(), &st) != 0) {
+        // A power cut between the two renames leaves only the backup.
+        path += ".bak";
+        if (stat(path.c_str(), &st) != 0) return true;
+    }
+    FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     std::string head(kHomeOrderMaxBytes, '\0');
     const std::size_t got = std::fread(&head[0], 1, head.size(), f);
@@ -370,9 +369,9 @@ bool ReadHomeOrderFile(const char* path, std::vector<std::string>& order) {
     if (failed) return false;
     head.resize(got);
     if (cut)
-        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", path,
+        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", path.c_str(),
              static_cast<unsigned>(kHomeOrderMaxBytes >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
-    order = parse_home_order(home_order_whole_lines(head, cut));
+    order = parse_home_order(whole_lines(head, cut));
     return true;
 }
 
@@ -396,7 +395,7 @@ const CaseColourOverrides& PlayerCaseColours() {
     if (!g_case_colours_loaded) {
         g_case_colours_loaded = true;
         std::string text;
-        if (read_text(kCaseColoursPath, text)) {
+        if (ReadTextFile(kCaseColoursPath, text)) {
             const int skipped = parse_case_colour_overrides(text, g_case_colours);
             logf("Case colors: %u line(s) in %s\n", static_cast<unsigned>(g_case_colours.size()), kCaseColoursPath);
             if (skipped > 0)
@@ -432,22 +431,8 @@ void SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
         return;
     }
     mkdir("sd:/riftwii", 0777);
-    // Written beside it and renamed over it, so a card pulled mid-write
-    // leaves the old order whole (as settings.txt is written).
-    const std::string temp = std::string(path) + ".part";
     const std::string text = serialize_home_order(order);
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    bool ok = f != nullptr;
-    if (f) {
-        ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        ok = std::fclose(f) == 0 && ok;
-    }
-    if (ok) {
-        std::remove(path);
-        ok = std::rename(temp.c_str(), path) == 0;
-    }
-    if (!ok) {
-        std::remove(temp.c_str());
+    if (!ReplaceWholeFile(path, text.data(), text.size())) {
         logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", path);
         return;
     }
@@ -612,6 +597,24 @@ bool UsbClassicOnDefault(const FrontendState& state) {
            !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
 }
 
+// Settings > Controllers, the same for every game: the GameCube adapter,
+// GameCube controllers' rumble and their calibrated sticks.
+static void AddGcPadSettings(LaunchExtras& extras) {
+    const std::string& adapter = Settings().gc_adapter;
+    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
+                        : adapter == "demo" ? GcAdapterMode::Demo
+                        : adapter == "off"  ? GcAdapterMode::Off
+                                            : GcAdapterMode::Auto;
+    extras.gc_rumble_off = Settings().gc_rumble == "off";
+    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
+}
+
+void PrepareGcPadSettings() {
+    LaunchExtras extras = CurrentLaunchExtras();
+    AddGcPadSettings(extras);
+    SetLaunchExtras(std::move(extras));
+}
+
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless) {
     LaunchExtras extras;
     extras.game_id = state.game_id;
@@ -638,8 +641,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     // The game's own setting, or with it Off, the form an enabled pack asks
     // for (riftwii-controllers).
     const std::string gc_controllers = state.model.effective_gc_controllers();
-    extras.gc_standin = gc_controllers == "classic" || gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
-                        gc_controllers == "pointing" || gc_controllers == "gamecube";
+    extras.gc_standin = riftwii::is_controller_form(gc_controllers);
     extras.gc_standin_nunchuk = gc_controllers == "nunchuk";
     extras.gc_standin_sideways = gc_controllers == "sideways";
     extras.gc_standin_pointing = gc_controllers == "pointing";
@@ -671,15 +673,8 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
-    const std::string& adapter = Settings().gc_adapter;
-    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
-                        : adapter == "demo" ? GcAdapterMode::Demo
-                        : adapter == "off"  ? GcAdapterMode::Off
-                                            : GcAdapterMode::Auto;
-    extras.gc_rumble_off = Settings().gc_rumble == "off";
-    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
-    extras.screenshots = Settings().screenshots == "on" || Settings().screenshots == "demo";
-    extras.screenshots_demo = Settings().screenshots == "demo";
+    AddGcPadSettings(extras);
+    extras.screenshots = Settings().screenshots == "on";
     extras.cheat_gct = CheatGct(state, extras.cheat_count, true);
     CodeBuildLaunch builds;
     std::string error;
@@ -743,10 +738,6 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.restart_args = RestartArguments(state, extras, headless);
     SetLaunchExtras(std::move(extras));
 }
-
-}  // namespace riftwii::wii
-
-namespace riftwii::wii {
 
 std::string PlayTimeNote(const std::string& game_id, bool gamecube) {
     if (Settings().play_history == "off") return "";

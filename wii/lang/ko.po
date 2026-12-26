@@ -444,9 +444,6 @@ msgstr "게임"
 msgid "Menu"
 msgstr "메뉴"
 
-msgid "Finding games"
-msgstr "게임 찾기"
-
 msgid "Games on the SD card"
 msgstr "SD 카드의 게임"
 
@@ -560,9 +557,6 @@ msgstr "다음에 RiftWii가 시작될 때 적용됩니다."
 
 msgid "Starting"
 msgstr "시작중"
-
-msgid "Dumping files from"
-msgstr "파일 덤프하기"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "게임이 준비되면 화면을 가득 채웁니다."
@@ -1292,9 +1286,6 @@ msgstr "24시간"
 
 msgid "Menu font"
 msgstr "메뉴 글꼴"
-
-msgid "Add a picture:"
-msgstr "사진 추가:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "지난번 RiftWii가 Wii 메뉴의 글꼴을 읽어오는 도중 멈춘 적이 있어, 현재는 자체 글꼴을 사용하고 있습니다. 이 문제가 해결될 수 있도록 오류 보고서를 보내주세요."
@@ -5421,15 +5412,6 @@ msgstr "PIN을 지우고 모든 게임의 잠금을 풀어요."
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "나이 제한을 넘는 게임에는 이 PIN이 필요해요. 잊어버리면 sd:/riftwii/settings.txt에서 parental_pin을 지우세요."
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Wii 메뉴로 돌아가거나 본체를 꺼요."
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Homebrew Channel이나 Wii 메뉴로 가거나, 다시 시작하거나, 본체를 끕니다."
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Homebrew Channel, Wii 메뉴, Priiloader로 가거나 본체를 끕니다."
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "설정을 더 보여 줘요. 꺼도 검색에서 찾을 수 있어요."
 
@@ -5795,9 +5777,6 @@ msgstr "{1}에서 재생할 수 있는 곡이 없어요. A를 눌러 다른 음�
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "메뉴에서 들을 곡, 재생 목록 또는 폴더를 고르세요."
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "테스트 설정 때문에 Wii 메뉴로 돌아가요. A를 눌러 해제하세요."
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "HOME 메뉴에서 게임을 끝내면 Wii 메뉴로 돌아가요."

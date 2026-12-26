@@ -29,9 +29,6 @@ tests, varied.
         the intended check fails: for the loader's refusal tests (Dolphin
         runs, docs/DEVELOPING.md). --damage changes one image byte and keeps
         the old hash.
-
-    make_plugin.py info <file.rwp>
-        The header, as text.
 """
 import argparse
 import hashlib
@@ -175,7 +172,7 @@ class Elf:
         bss_bytes = max(0, bss_end - image_bytes)
         return bytes(image), bss_bytes
 
-    def relocations(self, image_bytes):
+    def relocations(self, image_bytes, *, section=None):
         symtab = [s for _, s in self.sections if s[1] == SHT_SYMTAB]
         if len(symtab) != 1:
             fail("%s: no symbol table" % self.path)
@@ -187,7 +184,10 @@ class Elf:
             if s[1] != SHT_RELA:
                 continue
             target_name, target = self.sections[s[7]]
-            if not target[2] & SHF_ALLOC:
+            if section is not None:
+                if target_name != section:
+                    continue
+            elif not target[2] & SHF_ALLOC:
                 continue  # relocations of debug sections
             for i in range(s[5] // 12):
                 r_offset, r_info, r_addend = struct.unpack_from(">IIi", self.data, s[4] + i * 12)
@@ -324,7 +324,7 @@ def build(args):
              "link with plugins/plugin.ld, which reserves that word" % args.elf)
 
     # The plugin's own table, as linked at 0: size, API version, version,
-    # flags, probe, shutdown, launch.
+    # flags, reserved, shutdown, launch.
     table = entries["rwp_exports"]
     size, table_api, plugin_version, flags = struct.unpack_from(">IIII", image, table)
     if table_api != api_version:
@@ -335,7 +335,7 @@ def build(args):
     # A pointer in the table is a relocated word; one that holds 0 as linked
     # at 0 points at offset 0 (a NULL has no relocation).
     pointed = {offset for offset, _, _ in relocs}
-    for name, at in (("probe", 16), ("shutdown", 20), ("launch", 24)):
+    for name, at in (("shutdown", 20), ("launch", 24)):
         if at + 4 > size:
             continue
         value, = struct.unpack_from(">I", image, table + at)
@@ -343,7 +343,7 @@ def build(args):
             fail("%s: rwp_exports.%s points at image offset 0, which is reserved and never code; "
                  "link with plugins/plugin.ld" % (args.elf, name))
 
-    state_bytes = int(args.state, 0)
+    state_bytes = 0
     memory = align32(len(image)) + align32(bss_bytes) + align32(state_bytes)
     if memory > arena_bytes:
         fail("%s needs %d bytes (image %d, .bss %d, state %d), more than the plugin arena's %d"
@@ -423,16 +423,6 @@ def variant(args):
     open(args.output, "wb").write(seal(pack_header(fields), rest) + rest)
 
 
-def info(args):
-    data = open(args.file, "rb").read()
-    fields = parse_header(data, args.file)
-    for key in ("name", "plugin_version", "api_version", "stamp", "init", "shutdown", "table", "image_bytes",
-                "bss_bytes", "reloc_count", "state_bytes", "flags"):
-        value = fields[key]
-        print("%-15s %s" % (key, ("0x%x" % value) if key in ("init", "shutdown", "table") else value))
-    print("%-15s %s (%s)" % ("sha256", fields["hash"].hex(), "matches" if hash_ok(data) else "DOES NOT MATCH"))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -442,7 +432,6 @@ def main():
     p.add_argument("--alt-base", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--stamp", required=True)
-    p.add_argument("--state", default="0")
     p.add_argument("--out", required=True)
     p = sub.add_parser("check")
     p.add_argument("--dol", required=True)
@@ -457,10 +446,8 @@ def main():
     p.add_argument("--api", type=int)
     p.add_argument("--stamp")
     p.add_argument("--damage", action="store_true")
-    p = sub.add_parser("info")
-    p.add_argument("file")
     args = parser.parse_args()
-    {"build": build, "check": check, "variant": variant, "info": info}[args.command](args)
+    {"build": build, "check": check, "variant": variant}[args.command](args)
 
 
 if __name__ == "__main__":

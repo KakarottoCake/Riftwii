@@ -64,13 +64,8 @@ bool SdWriteProbe(bool sd_mounted, const SdWriteOps& ops, SdWriteResult* out) {
     }
     g_probed = true;
     if (out != nullptr) {
+        *out = SdWriteResult{};
         out->did_probe = true;
-        out->kind = SdWriteKind::Fine;
-        out->error = 0;
-        out->first_remove_error = 0;
-        out->remove_error = 0;
-        out->free_bytes_known = false;
-        out->free_bytes = 0;
     }
     if (!sd_mounted) {
         return true;
@@ -79,33 +74,26 @@ bool SdWriteProbe(bool sd_mounted, const SdWriteOps& ops, SdWriteResult* out) {
     int first_error = ProbeOnce(ops, &first_remove);
     if (first_error == 0) {
         if (out != nullptr) {
-            out->kind = SdWriteKind::Fine;
             out->remove_error = first_remove;
         }
         return true;
     }
     int second_remove = 0;
     int second_error = ProbeOnce(ops, &second_remove);
-    if (out != nullptr) {
-        out->first_remove_error = first_remove;
-        out->remove_error = second_remove;
-        out->error = second_error;
-        out->free_bytes_known = false;
-        out->free_bytes = 0;
-        if (second_error == 0) {
-            out->kind = SdWriteKind::Fine;
-        } else {
-            out->kind = classify_sd_write_errno(second_error);
-            if (second_error != EROFS && ops.free_bytes != nullptr) {
-                unsigned long long free_bytes = 0;
-                int free_error = ops.free_bytes(ops.ctx, &free_bytes);
-                if (free_error == 0) {
-                    out->free_bytes_known = true;
-                    out->free_bytes = free_bytes;
-                    if (free_bytes < kFullFreeBytesThreshold) {
-                        out->kind = SdWriteKind::Full;
-                    }
-                }
+    if (out == nullptr) {
+        return true;
+    }
+    out->first_remove_error = first_remove;
+    out->remove_error = second_remove;
+    out->error = second_error;
+    out->kind = classify_sd_write_errno(second_error);
+    if (second_error != 0 && second_error != EROFS && ops.free_bytes != nullptr) {
+        unsigned long long free_bytes = 0;
+        if (ops.free_bytes(ops.ctx, &free_bytes) == 0) {
+            out->free_bytes_known = true;
+            out->free_bytes = free_bytes;
+            if (free_bytes < kFullFreeBytesThreshold) {
+                out->kind = SdWriteKind::Full;
             }
         }
     }

@@ -187,14 +187,6 @@ static inline int wnet_at_rest(const struct rt_wnet_di_slot* slots, uint32_t run
     return *waits > 3u;
 }
 
-static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
-    uint32_t i;
-    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state >= WNET_DI_EARLY) return 1;
-    }
-    return 0;
-}
-
 /* A busy wait on the clock with clock sync on: the game's clock is frame
  * time and moves only at an update, and Excite Truck's loading screen waits
  * for it to move without reading the controllers, so it waited forever. Once
@@ -229,7 +221,7 @@ static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
  * done instead of losing it when the players clear their marks. */
 #define WNET_ASYNC_SLOTS 8u
 #define WNET_ASYNC_WATCH_SHIFT 8u
-static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
                                          int local_done, uint32_t agreed_mask, int watcher) {
     uint32_t i, slot = WNET_ASYNC_SLOTS, bit, watch_bits;
     if (name == 0u) return local_done;
@@ -255,18 +247,8 @@ static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint3
     return 1;
 }
 
-static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                    int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 0);
-}
-
-static inline int wnet_async_answer_watch(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                          int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 1);
-}
-
 /* A clock read with interrupts off that must stay real: the clock wrapper
- * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * (outer, the SDK's __OSGetSystemTime, which calls OSGetTime and is what the
  * alarm code calls), and the plain read the wrapper makes next, which *inner
  * marks. */
 static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
@@ -406,7 +388,6 @@ struct rt_wnet_state {
     struct wnet_frame_slot cur_slot;
     struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
 
-    uint32_t initialized;
     uint32_t gate_started;
     volatile uint32_t stopped;
     uint32_t desynced;
@@ -573,7 +554,7 @@ static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t
 }
 
 /* Seed the cleared state before handoff so the game doesn't need to
- * carry the one-time setup code in its 24 KiB. */
+ * carry the one-time setup code in its 32 KiB. */
 static inline int wnet_prepare_state(const struct rt_wnet_context* context, struct rt_wnet_state* state,
                                      uint32_t ticks_per_sec) {
     struct wnet_seat_map map;
@@ -601,7 +582,6 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->lower_after = WNET_LOWER_AFTER;
     for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
     state->rx.done = 1u;
-    state->initialized = 1u;
     return 1;
 }
 
@@ -1079,12 +1059,6 @@ static inline uint64_t wnet_game_time(uint64_t startup, uint64_t elapsed, uint32
 static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_port, uint32_t from_ip,
                                              uint16_t from_port) {
     return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
-}
-
-/* A watcher acknowledgement with source port 0 names its port inside the
- * packet instead. */
-static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
-    return src_port != 0u ? src_port : ack_port;
 }
 
 /* WPADInfo: five flags in words (camera, speaker, attachment, battery low,

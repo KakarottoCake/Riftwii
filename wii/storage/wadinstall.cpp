@@ -4,7 +4,6 @@
 
 #include <dirent.h>
 #include <strings.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -14,9 +13,12 @@
 
 #include "log.hpp"
 #include "otpkey.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/makefolders.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/wadfile.hpp"
 
 namespace riftwii::wii {
@@ -54,18 +56,6 @@ private:
     std::uint64_t size_;
 };
 
-bool exists(const std::string& path) {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0;
-}
-
-void make_folders(const std::string& path) {
-    for (std::size_t at = path.find('/', 4); at != std::string::npos; at = path.find('/', at + 1)) {
-        mkdir(path.substr(0, at).c_str(), 0777);
-    }
-    mkdir(path.c_str(), 0777);
-}
-
 // These are private staging/content folders, never the title's data folder.
 // Do not recurse into any unexpected subfolder.
 void clear_content_folder(const std::string& folder) {
@@ -81,10 +71,7 @@ void clear_content_folder(const std::string& folder) {
 }
 
 bool write_file(const std::string& path, const std::vector<std::uint8_t>& bytes, std::string& error) {
-    FILE* file = std::fopen(path.c_str(), "wb");
-    const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    const bool closed = file && std::fclose(file) == 0;
-    if (!written || !closed) {
+    if (!WriteWholeFile(path, bytes.data(), bytes.size())) {
         error = "the SD card could not save " + path + " (is it full or locked?)";
         std::remove(path.c_str());
         return false;
@@ -136,11 +123,11 @@ struct Replacement {
 
 bool publish(Replacement& replacement, std::string& error) {
     const std::string backup = replacement.target + ".riftwii-old";
-    if (exists(backup)) {
+    if (PathExists(backup)) {
         error = "an interrupted WAD preparation needs its .riftwii-old backup checked before trying again";
         return false;
     }
-    replacement.had_previous = exists(replacement.target);
+    replacement.had_previous = PathExists(replacement.target);
     if (replacement.had_previous && std::rename(replacement.target.c_str(), backup.c_str()) != 0) {
         error = "the SD card could not keep the previous game files safe";
         return false;
@@ -208,6 +195,20 @@ const char* key_source_name(WadKeySource source) {
     return "this Wii's OTP";
 }
 
+bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
+                                  std::uint8_t title_key[16], std::string& error) {
+    WadKeySource selected = WadKeySource::Otp;
+    const bool read = select_wad_install_key(source, metadata,
+        [&](WadKeySource candidate, std::uint8_t* key) {
+            return ConsoleWadTitleKey(candidate, metadata.ticket, key);
+        }, title_key, selected, error);
+    if (read) {
+        logf("WADs: %016llx passed its content hash check with a title key from %s.\n",
+             static_cast<unsigned long long>(metadata.tmd.title_id), key_source_name(selected));
+    }
+    return read;
+}
+
 }  // namespace
 
 bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metadata,
@@ -225,29 +226,13 @@ bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metada
     return read;
 }
 
-bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
-                                  std::uint8_t title_key[16], std::string& error) {
-    WadKeySource selected = WadKeySource::Otp;
-    const bool read = select_wad_install_key(source, metadata,
-        [&](WadKeySource candidate, std::uint8_t* key) {
-            return ConsoleWadTitleKey(candidate, metadata.ticket, key);
-        }, title_key, selected, error);
-    if (read) {
-        logf("WADs: %016llx passed its content hash check with a title key from %s.\n",
-             static_cast<unsigned long long>(metadata.tmd.title_id), key_source_name(selected));
-    }
-    return read;
-}
-
-bool install_wad(const std::string& path, const std::string& folder, const std::uint8_t common_key[16],
+bool install_wad(const std::string& path, const std::string& folder,
                  const std::function<void(double)>& progress, std::string& code, std::string& error,
                  std::uint64_t expected_title, const Sha1Digest* source_stamp) {
     error.clear();
     // Only a checked, plain SD folder can be a NAND destination. Never let
     // a configured path write outside the card or into the console's NAND.
-    if (folder.compare(0, 4, "sd:/") != 0 || folder.size() <= 4 ||
-        folder.find("..") != std::string::npos || folder.find_first_of("\\", 4) != std::string::npos ||
-        folder.find(':', 3) != std::string::npos) {
+    if (!plain_sd_nand_folder(folder)) {
         error = "the emulated NAND must be a folder on the SD card";
         return false;
     }
@@ -260,25 +245,15 @@ bool install_wad(const std::string& path, const std::string& folder, const std::
     }
     code = channel_code(metadata.tmd.title_id);
     std::uint8_t title_key[16] = {};
-    bool have_key;
-    if (common_key) {
-        have_key = decrypt_title_key(metadata.ticket.data(), metadata.ticket.size(), common_key, title_key, error);
-    } else {
-        // Checked on a content rather than the banner: a channel WAD with no
-        // banner, or one over 4 MiB, still installs (as with a common key).
-        have_key = read_console_wad_install_key(*wad, metadata, title_key, error);
-    }
-    if (!have_key) {
+    // Check a content so WADs with no banner or one over 4 MiB still install.
+    if (!read_console_wad_install_key(*wad, metadata, title_key, error)) {
         clear_wad_key(title_key, sizeof title_key);
         return false;
     }
-    char relative[64];
-    std::snprintf(relative, sizeof relative, "/title/%08x/%08x", static_cast<unsigned>(metadata.tmd.title_id >> 32),
-                  static_cast<unsigned>(metadata.tmd.title_id));
-    const std::string title_dir = folder + relative;
+    const std::string title_dir = folder + save_title_dir(metadata.tmd.title_id);
     const std::string stage = title_dir + "/.riftwii-stage";
     const std::string stage_content = stage + "/content";
-    const bool new_title = !exists(title_dir + "/content");
+    const bool new_title = !PathExists(title_dir + "/content");
     // A power loss before publication can leave staging files. They are
     // private to this title and never include its data/save directory.
     clear_content_folder(stage_content);
@@ -291,7 +266,7 @@ bool install_wad(const std::string& path, const std::string& folder, const std::
     const std::string map_path = folder + "/shared1/content.map";
     std::vector<std::uint8_t> map_bytes;
     File map(std::fopen(map_path.c_str(), "rb"));
-    if (!map && exists(map_path)) {
+    if (!map && PathExists(map_path)) {
         error = "the emulated NAND's shared-content list could not be opened";
     }
     if (map) {
@@ -351,7 +326,7 @@ bool install_wad(const std::string& path, const std::string& folder, const std::
     // Publish its update with the ticket and content, never separately.
     std::vector<std::uint8_t> uid_bytes;
     const std::string uid_path = folder + "/sys/uid.sys";
-    if (error.empty() && exists(uid_path)) {
+    if (error.empty() && PathExists(uid_path)) {
         File uid(std::fopen(uid_path.c_str(), "rb"));
         const bool sought = uid && std::fseek(uid.get(), 0, SEEK_END) == 0;
         const long size = sought ? std::ftell(uid.get()) : -1;

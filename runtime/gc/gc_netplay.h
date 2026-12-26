@@ -13,8 +13,6 @@ extern "C" {
 #define GC_NET_BATCH 24u
 #define GC_NET_DELAY_MAX 12u
 #define GC_NET_BYTES (64u + GC_NET_BATCH * 53u)
-#define GC_NET_HELLO 1u
-#define GC_NET_ETHERNET 2u
 #define GC_NET_INPUT 3u
 #define GC_NET_SETUP 4u
 #define GC_NET_INTERVAL 60u
@@ -58,17 +56,8 @@ struct gc_net_sample {
     uint32_t reads;
 };
 
-struct gc_net_rate {
-    uint32_t sent, sent_bytes, received, received_bytes;
-};
-
 struct gc_net_digest {
     uint32_t random[3], inputs, reads, count, logic, history;
-};
-
-struct gc_net_judge {
-    uint32_t frame, reports, differences;
-    struct gc_net_digest reference;
 };
 
 /* A fixed-size flight recorder. The SD file is reserved before launch. */
@@ -90,20 +79,19 @@ struct gc_net_link {
 };
 
 struct gc_netplay {
-    uint32_t role, delay, session;
+    uint32_t role, delay;
     uint32_t frame, sampled, received, ack, advertised;
-    uint32_t hash_frame, hash, peer_frame, peer_hash, comparisons, mismatch;
-    uint32_t completed, jitter, last_send, last_poll, rate_start;
-    struct gc_net_rate current, previous;
+    uint32_t hash_frame, hash, peer_frame, comparisons, mismatch;
+    uint32_t completed, jitter, last_send, last_poll;
     uint32_t callback, random_word[3], seed;
     struct gc_net_pad live;
     struct gc_net_sample local[GC_NET_WINDOW], remote[GC_NET_WINDOW];
     uint32_t pending_read, direct_stream;
     uint32_t latency, urgent, compared, verdict, peer_verdict;
     char waiting_text[32], mismatch_text[32], timeout_text[32];
-    uint32_t input_hash, read_hash, ticks, peak_ticks, sector, saved;
+    uint32_t input_hash, read_hash, sector, saved;
     uint32_t fault_frame, fault, outage_ms, lose_every, attempts, outage_start;
-    uint32_t waiting_frame, resumed_frame, waits, lag_ticks;
+    uint32_t waits, lag_ticks;
     uint32_t logic_word, history, held_frame, stopped, lag_start;
     struct gc_net_report report __attribute__((aligned(32)));
     uint32_t issued, finished;
@@ -133,7 +121,7 @@ struct gc_netplay {
     volatile uint32_t test_hold;
     /* Synchronous calls may wake their caller before the update gate.
      * These hints never decide which reads enter the shared history. */
-    uint32_t push, blocking_read, music_read, music_reads, next_waiter;
+    uint32_t push, blocking_read, music_read, next_waiter;
     struct gc_net_waiter { uint32_t offset, bytes; } waiters[8];
     /* Background loads (Hudson's Mario Party engine). The game runs a
      * level's setup on the OS idle thread, which only gets time while the
@@ -144,7 +132,6 @@ struct gc_netplay {
      * (loads_seen) in its samples, and an update whose samples show a
      * load finished on every console writes 2 on all of them at once. */
     uint32_t load_word, loads_seen, loads_released;
-    uint32_t music_dest, music_offset, music_bytes;
     /* One-shot PADReset for local seats whose physical port stayed disabled in
      * EnabledBits after PADInit (games that only call PADReset when PADRead
      * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
@@ -165,7 +152,6 @@ struct gc_netplay {
     uint32_t periodic, periodic_combined, periodic_ok, periodic_resolved;
     uint32_t periodic_active, periodic_paced, periodic_pushed;
     uint32_t periodic_sampled_for, periodic_sample_ok, periodic_start, periodic_handler;
-    uint32_t periodic_lead;
     /* Netplay's own short alarm keeps the network job moving while the
      * game's handler or a storage job keeps the periodic tick from running. */
     uint32_t poll_queued;
@@ -260,10 +246,6 @@ static inline uint32_t gc_net_delay(uint32_t latency, uint32_t slack) {
 }
 
 uint32_t gc_net_period(uint32_t delay, uint32_t latency);
-uint32_t gc_net_targets(uint32_t sample, uint32_t effective, uint32_t old_delay,
-                        uint32_t new_delay, uint32_t* first);
-int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
-                uint32_t frame, const struct gc_net_digest* digest);
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
@@ -298,9 +280,7 @@ int gc_net_card_due(const struct gc_netplay* play, uint32_t now, int asleep, int
 void gc_net_card_done(struct gc_netplay* play, uint32_t now);
 int gc_net_release_load(const struct gc_netplay* play);
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status);
-uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet);
 uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t* packet);
-int gc_net_receive(struct gc_netplay* play, const uint8_t* packet, uint32_t size);
 int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* packet, uint32_t size);
 void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
 uint32_t gc_net_send_limit(const struct gc_netplay* play);

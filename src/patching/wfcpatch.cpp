@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: USB Loader GX contributors <https://github.com/wiidev/usbloadergx>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wfcpatch.hpp"
+#include "codescan.hpp"
 #include "riftwii/byteorder.hpp"
 
 #include <cstring>
@@ -14,16 +15,12 @@ namespace {
 constexpr char kNintendo[] = "nintendowifi.net";
 constexpr std::size_t kNintendoLen = sizeof(kNintendo) - 1;
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-unsigned opcode(std::uint32_t inst) { return inst >> 26; }
+using codescan::opcode;
+using codescan::reg_a;
+using codescan::reg_d;
+using codescan::simm;
+
 unsigned immediate(std::uint32_t inst) { return inst & 0xFFFF; }
-unsigned load_target(std::uint32_t inst) { return (inst >> 21) & 0x1F; }
-unsigned compare_target(std::uint32_t inst) { return (inst >> 16) & 0x1F; }
 
 // The string's length from `at`, never past the buffer.
 std::size_t string_length(const std::uint8_t* bytes, std::size_t size, std::size_t at) {
@@ -154,28 +151,28 @@ int patch_wiimmfi_generic(std::uint8_t* bytes, std::size_t size) {
                 immediate(word(at + 0x30)) == 0x12 && immediate(word(at + 0x48)) == 0x5a &&
                 immediate(word(at + 0x50)) == 0x0c && immediate(word(at + 0x58)) == 0x12 &&
                 immediate(word(at + 0x5c)) == 0x18 && immediate(word(at + 0x60)) == 0x18) {
-                unsigned loaded = load_target(word(at + 0x14));
-                const unsigned compared = compare_target(word(at + 0x48));
+                unsigned loaded = reg_d(word(at + 0x14));
+                const unsigned compared = reg_a(word(at + 0x48));
                 if (p2p_v1) {
-                    put32(c + 0x14, 0x88010011 | (compared << 21));
-                    put32(c + 0x18, 0x28000080 | (compared << 16));
-                    put32(c + 0x24, 0x41810064);
-                    put32(c + 0x28, 0x60000000);
-                    put32(c + 0x2c, 0x60000000);
-                    put32(c + 0x34, 0x3C005A00 | (compared << 21));
-                    put32(c + 0x48, 0x7C000000 | (compared << 16) | (loaded << 11));
+                    put_be32(c + 0x14, 0x88010011 | (compared << 21));
+                    put_be32(c + 0x18, 0x28000080 | (compared << 16));
+                    put_be32(c + 0x24, 0x41810064);
+                    put_be32(c + 0x28, 0x60000000);
+                    put_be32(c + 0x2c, 0x60000000);
+                    put_be32(c + 0x34, 0x3C005A00 | (compared << 21));
+                    put_be32(c + 0x48, 0x7C000000 | (compared << 16) | (loaded << 11));
                     ++p2p;
                 }
                 if (p2p_v2) {
                     loaded = 12;
-                    put32(c + 0x14, 0x88010011 | (compared << 21));
-                    put32(c + 0x18, 0x28000080 | (compared << 16));
-                    put32(c + 0x1c, 0x41810070);
-                    put32(c + 0x24, word(at + 0x28));
-                    put32(c + 0x28, 0x8001000c | (loaded << 21));
-                    put32(c + 0x2c, 0x3C005A00 | (compared << 21));
-                    put32(c + 0x34, 0x7c000000 | (compared << 16) | (loaded << 11));
-                    put32(c + 0x48, 0x60000000);
+                    put_be32(c + 0x14, 0x88010011 | (compared << 21));
+                    put_be32(c + 0x18, 0x28000080 | (compared << 16));
+                    put_be32(c + 0x1c, 0x41810070);
+                    put_be32(c + 0x24, word(at + 0x28));
+                    put_be32(c + 0x28, 0x8001000c | (loaded << 21));
+                    put_be32(c + 0x2c, 0x3C005A00 | (compared << 21));
+                    put_be32(c + 0x34, 0x7c000000 | (compared << 16) | (loaded << 11));
+                    put_be32(c + 0x48, 0x60000000);
                     ++p2p;
                 }
             }
@@ -187,17 +184,17 @@ int patch_wiimmfi_generic(std::uint8_t* bytes, std::size_t size) {
                 if (immediate(word(chain + 0x3c)) == 0x12 && immediate(word(chain + 0x44)) == 0x0c) version = 1;
                 else if (immediate(word(chain + 0x3c)) == 0x0c && immediate(word(chain + 0x44)) == 0x12) version = 2;
                 std::uint8_t* m = bytes + chain;
-                if (version == 2) put32(m + 0x3c, word(chain + 0x44));  // the other instruction order
+                if (version == 2) put_be32(m + 0x3c, word(chain + 0x44));  // the other instruction order
                 if (version != 0) {
-                    const unsigned ry = compare_target(word(chain));
-                    const unsigned rx = load_target(word(chain));
-                    put32(m + 0x00, 0x38000004 | (rx << 21));
-                    put32(m + 0x04, 0x7c00042c | (ry << 21) | (3 << 16) | (rx << 11));
-                    put32(m + 0x14, 0x9000000c | (ry << 21) | (1 << 16));
-                    put32(m + 0x18, 0x88000011 | (ry << 21) | (1 << 16));
-                    put32(m + 0x28, 0x28000080 | (ry << 16));
-                    put32(m + 0x38, 0x60000000);
-                    put32(m + 0x44, 0x41810014);
+                    const unsigned ry = reg_a(word(chain));
+                    const unsigned rx = reg_d(word(chain));
+                    put_be32(m + 0x00, 0x38000004 | (rx << 21));
+                    put_be32(m + 0x04, 0x7c00042c | (ry << 21) | (3 << 16) | (rx << 11));
+                    put_be32(m + 0x14, 0x9000000c | (ry << 21) | (1 << 16));
+                    put_be32(m + 0x18, 0x88000011 | (ry << 21) | (1 << 16));
+                    put_be32(m + 0x28, 0x28000080 | (ry << 16));
+                    put_be32(m + 0x38, 0x60000000);
+                    put_be32(m + 0x44, 0x41810014);
                     ++master;
                 }
             }
@@ -223,55 +220,15 @@ void find_ssl_device_names(const std::uint8_t* bytes, std::size_t size, std::uin
 
 namespace {
 
-constexpr std::uint32_t kVolatileGprs = 0x00001FF9;  // r0 and r3-r12: what a call may change
+using codescan::kVolatileRegisters;
 
 std::uint32_t gpr_bit(unsigned r) { return 1u << r; }
 
-// The general registers an instruction writes, as a bit mask, for the
-// forms compiled C code uses; enough to tell when a value a lis left in a
-// register is gone. Floating-point and paired-single forms write none.
+// A linking branch can also lose the values in the caller's volatile registers.
 std::uint32_t gpr_writes(std::uint32_t inst) {
-    const unsigned rd = load_target(inst);     // rD, or rS for the logical forms
-    const unsigned ra = compare_target(inst);  // rA
-    switch (opcode(inst)) {
-        case 7: case 8: case 12: case 13: case 14: case 15:  // mulli subfic addic addic. addi addis
-        case 32: case 34: case 40: case 42:                   // lwz lbz lhz lha
-            return gpr_bit(rd);
-        case 33: case 35: case 41: case 43:                   // the same with update
-            return gpr_bit(rd) | gpr_bit(ra);
-        case 46:                                              // lmw: rD to r31
-            return ~0u << rd;
-        case 20: case 21: case 23:                            // rlwimi rlwinm rlwnm
-        case 24: case 25: case 26: case 27: case 28: case 29: // ori oris xori xoris andi. andis.
-        case 37: case 39: case 45:                            // stwu stbu sthu
-        case 49: case 51: case 53: case 55:                   // lfsu lfdu stfsu stfdu
-        case 57: case 61:                                     // psq_lu psq_stu
-            return gpr_bit(ra);
-        case 16: case 18: case 19:                            // bc b bclr/bcctr: a call (LK) may change r0, r3-r12
-            return (inst & 1) ? kVolatileGprs : 0;
-        case 31: break;
-        default: return 0;
-    }
-    switch ((inst >> 1) & 0x3FF) {
-        // and andc nor eqv xor orc or nand slw srw sraw srawi cntlzw extsh extsb
-        case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:
-        case 24: case 536: case 792: case 824: case 26: case 922: case 954:
-            return gpr_bit(ra);
-        // stores, compares, traps, cache and sync, mtcrf mtspr mtmsr mtsr, fp loads
-        case 0: case 32: case 4: case 150: case 151: case 215: case 407: case 662: case 663:
-        case 727: case 918: case 983: case 54: case 86: case 246: case 278: case 470: case 982:
-        case 1014: case 598: case 854: case 144: case 467: case 146: case 210: case 242:
-        case 306: case 566: case 535: case 599:
-            return 0;
-        // stores with update and fp loads with update
-        case 183: case 247: case 439: case 695: case 759: case 567: case 631:
-            return gpr_bit(ra);
-        // loads with update
-        case 55: case 119: case 311: case 375:
-            return gpr_bit(rd) | gpr_bit(ra);
-        default:  // add, subf, mullw, divw, neg, lwzx, mfspr, mfcr, ...
-            return gpr_bit(rd);
-    }
+    const unsigned op = opcode(inst);
+    if ((op == 16 || op == 18 || op == 19) && (inst & 1)) return kVolatileRegisters;
+    return codescan::written_registers(inst);
 }
 
 // stwu r1,-N(r1): the usual start of a function with a stack frame.
@@ -279,10 +236,10 @@ bool plain_frame(std::uint32_t inst) { return (inst & 0xFFFF8000u) == 0x94218000
 // rlwinm rX,r1,0,mb,31 (clrlwi rX,r1,n): the first word of the SDK's
 // aligned-frame start, which goes on to stwux r1,r1,rX.
 bool aligned_frame_start(std::uint32_t inst) {
-    return opcode(inst) == 21 && load_target(inst) == 1 && ((inst >> 11) & 0x1F) == 0 && ((inst >> 1) & 0x1F) == 31;
+    return opcode(inst) == 21 && reg_d(inst) == 1 && ((inst >> 11) & 0x1F) == 0 && ((inst >> 1) & 0x1F) == 31;
 }
 bool stwux_r1(std::uint32_t inst, unsigned rb) {
-    return opcode(inst) == 31 && ((inst >> 1) & 0x3FF) == 183 && load_target(inst) == 1 && compare_target(inst) == 1 &&
+    return opcode(inst) == 31 && ((inst >> 1) & 0x3FF) == 183 && reg_d(inst) == 1 && reg_a(inst) == 1 &&
            ((inst >> 11) & 0x1F) == rb;
 }
 
@@ -324,14 +281,14 @@ void find_ssl_root_ca_calls(const std::uint8_t* bytes, std::size_t size, std::ui
         bool frame_first = false; // ... and one at the first word
         for (std::size_t i = start; i < end; ++i) {
             const std::uint32_t inst = be32(bytes + i * 4);
-            const unsigned target = load_target(inst);
-            const unsigned source = compare_target(inst);  // rA, in the same bits
+            const unsigned target = reg_d(inst);
+            const unsigned source = reg_a(inst);  // rA, in the same bits
             const std::uint32_t value = immediate(inst);
 
             bool frame = plain_frame(inst);
             if (!frame && aligned_frame_start(inst)) {
                 // The stwux that completes it comes within the next three words.
-                const unsigned scratch = compare_target(inst);
+                const unsigned scratch = reg_a(inst);
                 for (std::size_t j = i + 1; j < end && j <= i + 3; ++j) {
                     if (stwux_r1(be32(bytes + j * 4), scratch)) frame = true;
                 }
@@ -444,17 +401,15 @@ constexpr unsigned kLoadWord = 32;   // lwz
 constexpr unsigned kStoreWord = 36;  // stw
 constexpr unsigned kSmallDataBase = 13;  // r13, the SDK's small-data pointer
 
-std::int32_t signed_immediate(std::uint32_t inst) { return static_cast<std::int16_t>(inst & 0xFFFF); }
-
 bool is_lwz(std::uint32_t inst, unsigned rd, unsigned ra) {
-    return opcode(inst) == kLoadWord && load_target(inst) == rd && compare_target(inst) == ra;
+    return opcode(inst) == kLoadWord && reg_d(inst) == rd && reg_a(inst) == ra;
 }
 bool is_stw(std::uint32_t inst, unsigned rs, unsigned ra) {
-    return opcode(inst) == kStoreWord && load_target(inst) == rs && compare_target(inst) == ra;
+    return opcode(inst) == kStoreWord && reg_d(inst) == rs && reg_a(inst) == ra;
 }
 // lwz rD, d(r13): what the SDK loads its globals with.
 bool is_small_data_load(std::uint32_t inst) {
-    return opcode(inst) == kLoadWord && compare_target(inst) == kSmallDataBase;
+    return opcode(inst) == kLoadWord && reg_a(inst) == kSmallDataBase;
 }
 // bne on cr0 (with or without the static prediction bit), relative, no link.
 bool is_bne(std::uint32_t inst) {
@@ -463,18 +418,15 @@ bool is_bne(std::uint32_t inst) {
     return opcode(inst) == 16 && (bo & 0x1E) == 4 && bi == 2 && (inst & 3) == 0;
 }
 bool is_plain_b(std::uint32_t inst) { return opcode(inst) == 18 && (inst & 3) == 0; }
-bool is_bl(std::uint32_t inst) { return opcode(inst) == 18 && (inst & 3) == 1; }
 
 std::uint32_t branch_target(std::uint32_t inst, std::uint32_t at) {
     if (opcode(inst) == 16) return at + static_cast<std::uint32_t>(static_cast<std::int16_t>(inst & 0xFFFC));
-    std::uint32_t offset = inst & 0x03FFFFFC;
-    if (offset & 0x02000000) offset |= 0xFC000000;  // sign-extend the 26-bit offset
-    return at + offset;
+    return codescan::branch_target(inst, at);
 }
 
 // cmpw cr0, rA, rB
 bool is_cmpw(std::uint32_t inst, unsigned ra, unsigned rb) {
-    return (inst & 0xFFE007FF) == 0x7C000000 && compare_target(inst) == ra && ((inst >> 11) & 0x1F) == rb;
+    return (inst & 0xFFE007FF) == 0x7C000000 && reg_a(inst) == ra && ((inst >> 11) & 0x1F) == rb;
 }
 
 // The general registers an instruction reads, as a bit mask, for the forms
@@ -482,8 +434,8 @@ bool is_cmpw(std::uint32_t inst, unsigned ra, unsigned rb) {
 // register, so a check built on it refuses rather than guesses. rA of 0 in
 // addi/addis and the loads and stores is the number 0, not r0.
 std::uint32_t gpr_reads(std::uint32_t inst) {
-    const unsigned rs = load_target(inst);     // rS (rD for loads)
-    const unsigned ra = compare_target(inst);  // rA
+    const unsigned rs = reg_d(inst);     // rS (rD for loads)
+    const unsigned ra = reg_a(inst);  // rA
     const unsigned rb = (inst >> 11) & 0x1F;
     const std::uint32_t base_a = ra == 0 ? 0 : gpr_bit(ra);
     switch (opcode(inst)) {
@@ -512,7 +464,7 @@ std::uint32_t gpr_reads(std::uint32_t inst) {
         case 59: case 63: case 4:                              // floating point and paired singles
             return 0;
         case 31: break;
-        default: return kVolatileGprs;
+        default: return kVolatileRegisters;
     }
     switch ((inst >> 1) & 0x3FF) {
         // and andc nor eqv xor orc or nand slw srw sraw: rS and rB
@@ -562,13 +514,13 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
     bool reports_60000 = false, calls = false;
     for (std::uint32_t at = error_at; at < closing_at; at += 4) {
         word_at(at, inst);
-        if (is_bl(inst)) calls = true;
-        if (opcode(inst) == 15 && compare_target(inst) == 0 && immediate(inst) == 0xFFFF) {
-            const unsigned reg = load_target(inst);
+        if (codescan::is_call(inst)) calls = true;
+        if (opcode(inst) == 15 && reg_a(inst) == 0 && immediate(inst) == 0xFFFF) {
+            const unsigned reg = reg_d(inst);
             for (std::uint32_t next = at + 4; next < closing_at && next <= at + 12; next += 4) {
                 std::uint32_t low = 0;
                 word_at(next, low);
-                if (opcode(low) == 14 && load_target(low) == reg && compare_target(low) == reg &&
+                if (opcode(low) == 14 && reg_d(low) == reg && reg_a(low) == reg &&
                     immediate(low) == 0x15A0) {
                     reports_60000 = true;
                 }
@@ -587,7 +539,7 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
     std::uint32_t defined = 0;
     for (std::uint32_t at = state3_at; at < state3_at + 12 * 4; at += 4) {
         if (!word_at(at, inst)) return false;
-        if (is_bl(inst)) {
+        if (codescan::is_call(inst)) {
             state3_calls = profile_in_r4;
             break;
         }
@@ -595,12 +547,13 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
         if (opcode(inst) == 16 || opcode(inst) == 18 || (opcode(inst) == 19 && (xo == 16 || xo == 528))) {
             return false;  // a branch (bc, b, blr, bctr); cr logic such as crclr is fine
         }
-        if ((gpr_reads(inst) & ~defined & kVolatileGprs) != 0) return false;
-        defined |= gpr_writes(inst);
+        if ((gpr_reads(inst) & ~defined & kVolatileRegisters) != 0) return false;
+        const std::uint32_t written = gpr_writes(inst);
+        defined |= written;
         // r4 must still hold the profile id at the call: any other write ends it.
-        if (gpr_writes(inst) & gpr_bit(4)) profile_in_r4 = false;
-        if (opcode(inst) == kLoadWord && load_target(inst) == 4 && compare_target(inst) == info_reg &&
-            signed_immediate(inst) == profile_field) {
+        if (written & gpr_bit(4)) profile_in_r4 = false;
+        if (opcode(inst) == kLoadWord && reg_d(inst) == 4 && reg_a(inst) == info_reg &&
+            simm(inst) == profile_field) {
             profile_in_r4 = true;
         }
     }
@@ -648,29 +601,29 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
     for (std::size_t i = 0; i < words; ++i) {
         const std::uint32_t w0 = word(i);
         if (!is_small_data_load(w0)) continue;
-        const unsigned control_reg = load_target(w0);
-        const std::int32_t control = signed_immediate(w0);
+        const unsigned control_reg = reg_d(w0);
+        const std::int32_t control = simm(w0);
 
         // The registration's copy of the pseudo login id into the temporary one.
         if (i + 8 <= words) {
             const std::uint32_t c1 = word(i + 1);
-            const unsigned user_reg = load_target(c1);
-            if (opcode(c1) == kLoadWord && compare_target(c1) == control_reg && user_reg != control_reg) {
+            const unsigned user_reg = reg_d(c1);
+            if (opcode(c1) == kLoadWord && reg_a(c1) == control_reg && user_reg != control_reg) {
                 const std::uint32_t c2 = word(i + 2), c3 = word(i + 3), c4 = word(i + 4);
                 const std::uint32_t c5 = word(i + 5), c6 = word(i + 6), c7 = word(i + 7);
-                const unsigned first = load_target(c2), second = load_target(c3), third = load_target(c6);
-                const std::int32_t pseudo = signed_immediate(c2);
-                const std::int32_t temp = signed_immediate(c4);
+                const unsigned first = reg_d(c2), second = reg_d(c3), third = reg_d(c6);
+                const std::int32_t pseudo = simm(c2);
+                const std::int32_t temp = simm(c4);
                 const auto spare = [&](unsigned r) { return r != control_reg && r != user_reg; };
                 if (is_lwz(c2, first, user_reg) && is_lwz(c3, second, user_reg) && is_lwz(c6, third, user_reg) &&
                     spare(first) && spare(second) && first != second && spare(third) &&
-                    signed_immediate(c3) == pseudo + 4 && signed_immediate(c6) == pseudo + 8 &&
+                    simm(c3) == pseudo + 4 && simm(c6) == pseudo + 8 &&
                     is_stw(c4, first, control_reg) && is_stw(c5, second, control_reg) &&
-                    is_stw(c7, third, control_reg) && signed_immediate(c5) == temp + 4 &&
-                    signed_immediate(c7) == temp + 8 && pseudo >= 0 && temp >= 0) {
+                    is_stw(c7, third, control_reg) && simm(c5) == temp + 4 &&
+                    simm(c7) == temp + 8 && pseudo >= 0 && temp >= 0) {
                     ++found.copy_matches;
                     found.copy_control = control;
-                    found.copy_user_data_field = static_cast<std::uint32_t>(signed_immediate(c1));
+                    found.copy_user_data_field = static_cast<std::uint32_t>(simm(c1));
                     found.copy_temp_field = static_cast<std::uint32_t>(temp);
                     found.pseudo_field = static_cast<std::uint32_t>(pseudo);
                 }
@@ -682,14 +635,14 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
         if (i >= 1 && i + 5 <= words) {
             const std::uint32_t g0 = word(i - 1);
             const std::uint32_t g4 = word(i + 3);
-            if (is_bl(g0) && word(i + 1) == 0x7C651B78 && word(i + 2) == 0x7C862378 && opcode(g4) == 14 &&
-                load_target(g4) == 3 && compare_target(g4) == control_reg && signed_immediate(g4) >= 0 &&
-                is_bl(word(i + 4))) {
+            if (codescan::is_call(g0) && word(i + 1) == 0x7C651B78 && word(i + 2) == 0x7C862378 && opcode(g4) == 14 &&
+                reg_d(g4) == 3 && reg_a(g4) == control_reg && simm(g4) >= 0 &&
+                codescan::is_call(word(i + 4))) {
                 const std::uint32_t at = base + static_cast<std::uint32_t>((i - 1) * 4);
                 ++found.getter_matches;
                 found.userid_getter = branch_target(g0, at);
                 found.getter_control = control;
-                found.getter_temp_field = static_cast<std::uint32_t>(signed_immediate(g4));
+                found.getter_temp_field = static_cast<std::uint32_t>(simm(g4));
                 // The new words call it with r3-r10 as they happen to be.
                 if (!takes_no_arguments(bytes, words, base, found.userid_getter)) ++found.getter_unclear;
             }
@@ -701,9 +654,9 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
         const std::uint32_t w1 = word(i + 1), w3 = word(i + 3), w4 = word(i + 4), w5 = word(i + 5);
         const std::uint32_t w6 = word(i + 6), w7 = word(i + 7), w8 = word(i + 8);
         if (!is_lwz(w1, 0, control_reg) || word(i + 2) != 0x2C000002 || !is_bne(w3)) continue;
-        const unsigned user_reg = load_target(w4);
-        const unsigned info_reg = compare_target(w5);
-        const unsigned lc_reg = load_target(w5);
+        const unsigned user_reg = reg_d(w4);
+        const unsigned info_reg = reg_a(w5);
+        const unsigned lc_reg = reg_d(w5);
         // The loads on the way to the bne must not overwrite the info pointer:
         // the state-3 block, reached from the error block now, reads it.
         if (!is_lwz(w4, user_reg, control_reg) || opcode(w5) != kLoadWord || lc_reg == user_reg ||
@@ -716,7 +669,7 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
         const std::uint32_t mismatch_at = base + static_cast<std::uint32_t>((i + 8) * 4);
         DwcReregisterSites blocks;
         if (check_reregister_blocks(bytes, words, base, mismatch_at, branch_target(w8, mismatch_at),
-                                    branch_target(w3, state_bne_at), info_reg, signed_immediate(w5), blocks)) {
+                                    branch_target(w3, state_bne_at), info_reg, simm(w5), blocks)) {
             ++found.check_matches;
             found.error_at = blocks.error_at;
             found.error_words = blocks.error_words;
@@ -724,8 +677,8 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
             found.closing_at = blocks.closing_at;
             found.state3_at = blocks.state3_at;
             found.control = control;
-            found.state_field = static_cast<std::uint32_t>(signed_immediate(w1));
-            found.user_data_field = static_cast<std::uint32_t>(signed_immediate(w4));
+            found.state_field = static_cast<std::uint32_t>(simm(w1));
+            found.user_data_field = static_cast<std::uint32_t>(simm(w4));
         } else {
             ++found.unclear_checks;
         }

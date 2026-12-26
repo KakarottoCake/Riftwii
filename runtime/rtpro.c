@@ -540,11 +540,29 @@ static int answered_read(struct rtpro_link* l, uint32_t addr16, uint32_t len, ui
     return 0;
 }
 
-static int calibration_at(uint32_t address);
+/* The calibration byte at `address` for a Pro Controller, or -1. */
+static int calibration_at(uint32_t address) {
+    if (address & RTPRO_REGISTERS) {
+        const uint32_t a = address & 0xFFFFFFu;
+        if (a >= 0xA40020u && a < 0xA40040u) return classic_calibration((a - 0xA40020u) & 15u);
+        return -1;
+    }
+    if (address >= 0x16u && address < 0x20u) return accel_calibration(address - 0x16u);
+    if (address >= 0x20u && address < 0x2Au) return accel_calibration(address - 0x20u);
+    return -1;
+}
 
 /* Where a data report keeps its extension bytes, and how many; 0 when it
- * has none (defined below). */
-static uint32_t extension_of(uint32_t id, uint32_t* offset);
+ * has none. */
+static uint32_t extension_of(uint32_t id, uint32_t* offset) {
+    if (id == 0x32u) { *offset = 4; return 8; }
+    if (id == 0x34u) { *offset = 4; return 19; }
+    if (id == 0x35u) { *offset = 7; return 16; }
+    if (id == 0x36u) { *offset = 14; return 9; }
+    if (id == 0x37u) { *offset = 17; return 6; }
+    if (id == 0x3Du) { *offset = 2; return 21; }
+    return 0;
+}
 
 /* A byte of the Wii Remote's memory as a Pro Controller's stand-in holds
  * it: the accelerometer calibration ours, the rest erased. */
@@ -602,18 +620,6 @@ static uint32_t stand_in_answer(uint8_t* p, const struct rtpro_read* r, uint32_t
     return RTPRO_CHANGED;
 }
 
-/* The calibration byte at `address` for a Pro Controller, or -1. */
-static int calibration_at(uint32_t address) {
-    if (address & RTPRO_REGISTERS) {
-        const uint32_t a = address & 0xFFFFFFu;
-        if (a >= 0xA40020u && a < 0xA40040u) return classic_calibration((a - 0xA40020u) & 15u);
-        return -1;
-    }
-    if (address >= 0x16u && address < 0x20u) return accel_calibration(address - 0x16u);
-    if (address >= 0x20u && address < 0x2Au) return accel_calibration(address - 0x20u);
-    return -1;
-}
-
 /* An answer to a memory read: a1 21 BB BB SE AH AL D0-D15. */
 static uint32_t read_answer(struct rtpro_state* st, struct rtpro_link* l, uint8_t* p, uint32_t n) {
     uint32_t addr16, len, error, full, k, what = 0;
@@ -632,8 +638,8 @@ static uint32_t read_answer(struct rtpro_state* st, struct rtpro_link* l, uint8_
         if (addr16 < 0x00F0u) return 0;
         full = 0xA40000u | addr16 | RTPRO_REGISTERS;
     }
-    /* The extension ID: the Pro's (..01 20) becomes a Classic Controller
-     * Pro's, and says the link is a Pro Controller. */
+    /* The extension ID: the Pro's (..01 20) becomes the original Classic
+     * Controller's, and says the link is a Pro Controller. */
     if (!error && (full & RTPRO_REGISTERS)) {
         /* The game reads the extension's registers through its encryption
          * once it is on, and the Pro sends them plain unless it was seen
@@ -736,35 +742,19 @@ void rtpro_classic(const uint8_t* pro, uint8_t* c) {
     c[5] = pro[9];
 }
 
-/* Where a data report keeps its extension bytes, and how many; 0 when it
- * has none. */
-static uint32_t extension_of(uint32_t id, uint32_t* offset) {
-    if (id == 0x32u) { *offset = 4; return 8; }
-    if (id == 0x34u) { *offset = 4; return 19; }
-    if (id == 0x35u) { *offset = 7; return 16; }
-    if (id == 0x36u) { *offset = 14; return 9; }
-    if (id == 0x37u) { *offset = 17; return 6; }
-    if (id == 0x3Du) { *offset = 2; return 21; }
-    return 0;
-}
-
 /* A data report in mode `mode` (the game's), from the Classic Controller
  * bytes: the core buttons none (the Pro has none of its own), the
  * accelerometer at rest, no IR points. Returns its size. */
 static uint32_t build_report(uint8_t* p, uint32_t mode, const uint8_t* classic, const struct rtpro_link* l) {
-    uint32_t at = 2, ext = 0, ir = 0, accel = 0, i;
-    if (mode == 0x31u) accel = 1;
-    if (mode == 0x32u) ext = 8;
-    if (mode == 0x33u) { accel = 1; ir = 12; }
-    if (mode == 0x34u) ext = 19;
-    if (mode == 0x35u) { accel = 1; ext = 16; }
-    if (mode == 0x36u) { ir = 10; ext = 9; }
-    if (mode == 0x37u) { accel = 1; ir = 10; ext = 6; }
+    uint32_t at = 2, offset, i;
+    const uint32_t ext = extension_of(mode, &offset);
+    const int accel = mode == 0x31u || mode == 0x33u || mode == 0x35u || mode == 0x37u;
+    uint32_t ir = 0;
+    if (mode == 0x33u) ir = 12;
+    if (mode == 0x36u || mode == 0x37u) ir = 10;
     p[0] = HID_INPUT;
     p[1] = (uint8_t)mode;
-    if (mode == 0x3Du) {
-        ext = 21;
-    } else {
+    if (mode != 0x3Du) {
         p[2] = 0;
         p[3] = 0;
         at = 4;
@@ -865,7 +855,6 @@ uint32_t rtpro_acl_in(struct rtpro_state* st, uint8_t* acl, uint32_t size, uint3
         if (8u + rebuilt > room) return size;
         for (i = 0; i < rebuilt; ++i) p[i] = report[i];
         set_lengths(acl, rebuilt);
-        l->translated++;
         st->translated++;
         *what |= RTPRO_CHANGED;
         return 8u + rebuilt;

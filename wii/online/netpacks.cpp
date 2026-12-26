@@ -25,6 +25,7 @@
 #include "netsock.hpp"
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_sync.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -91,19 +92,7 @@ public:
         closedir(d);
         return true;
     }
-    bool make_dirs(const std::string& dir) override {
-        std::string::size_type pos = dir.find(":/");
-        if (pos == std::string::npos) return false;
-        pos += 2;
-        for (;;) {
-            pos = dir.find('/', pos);
-            const std::string part = pos == std::string::npos ? dir : dir.substr(0, pos);
-            struct stat st;
-            if (stat(part.c_str(), &st) != 0 && mkdir(part.c_str(), 0777) != 0) return false;
-            if (pos == std::string::npos) return true;
-            ++pos;
-        }
-    }
+    bool make_dirs(const std::string& dir) override { return make_folders(dir); }
     bool begin_file(const std::string& path) override {
         // A file replaced gives its space back: counted again when asked.
         struct stat st;
@@ -150,19 +139,6 @@ private:
     std::uint64_t free_ = 0;
     bool free_known_ = false;
 };
-
-std::string read_text(const std::string& path) {
-    if (riftwii::is_usb_path(path)) {
-        std::string text;
-        read_usb_text(path, text);
-        return text;
-    }
-    // No more than a pack may be (riftwii/patch.hpp), as on USB: a larger
-    // file is left alone with a log line instead of read whole.
-    std::string text;
-    ReadTextFile(path, text, kMaxPackageXml);
-    return text;
-}
 
 // The .xml files directly in `dir`, sorted, hidden ones (macOS "._x.xml")
 // and folders left out. `read_all`: whether the folder was opened and
@@ -235,7 +211,18 @@ bool connect_server(SocketTransport& transport, riifs::Client& client, const Net
 
 }  // namespace
 
-std::string ReadPackText(const std::string& path) { return read_text(path); }
+std::string ReadPackText(const std::string& path) {
+    if (riftwii::is_usb_path(path)) {
+        std::string text;
+        read_usb_text(path, text);
+        return text;
+    }
+    // No more than a pack may be (riftwii/patch.hpp), as on USB: a larger
+    // file is left alone with a log line instead of read whole.
+    std::string text;
+    ReadTextFile(path, text, kMaxPackageXml);
+    return text;
+}
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
                                     const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
@@ -293,7 +280,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             }
             // An XML that only names a server (Riivolution's way of pointing
             // at one) is not a pack; with no <id> it would show for every game.
-            std::string text = read_before ? read_before->text : read_text(path);
+            std::string text = read_before ? read_before->text : ReadPackText(path);
             if (text.empty()) read_whole = false;
             const bool names_server = text.find("<network") != std::string::npos;
             if (network && names_server) servers.names.push_back(name);
@@ -362,7 +349,7 @@ void RebasePlan(Plan& plan, const std::string& root) {
 }
 
 bool NetworkPacksEnabled() {
-    std::string text = read_text(kSettingPath);
+    std::string text = ReadPackText(kSettingPath);
     return text.compare(0, 2, "on") == 0;
 }
 
@@ -401,7 +388,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
                            : is_usb_path(folder) ? usb_xml_names(folder)
                                                  : xml_names(folder, 256, limited);
         for (const std::string& name : names) {
-            const std::string text = read_text(folder + "/" + name);
+            const std::string text = ReadPackText(folder + "/" + name);
             if (text.find("<network") == std::string::npos) continue;
             Package package;
             std::string error;
@@ -564,7 +551,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         if (root.empty() && layout_found) continue;
         Package package;
         std::string why;
-        bool read = parse_package(read_text(selection.xml_sd_path), package, why, PackFolderOf(selection.xml_sd_path));
+        bool read = parse_package(ReadPackText(selection.xml_sd_path), package, why, PackFolderOf(selection.xml_sd_path));
         for (const auto& c : selection.choices) {
             if (read && !select_choice(package, c.first, c.second, why)) read = false;
         }
@@ -592,40 +579,23 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         signature += "\n" + selection.xml_sd_path;
         for (const auto& c : selection.choices) signature += "\t" + c.first + "=" + c.second;
         PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_folders = true;
-        allowed.allow_memory = true;
         allowed.allow_savegames = true;
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) return false;
         std::vector<riifs::SyncItem>& list = items[root];
-        for (const FilePatch& f : plan.files) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            list.push_back(item);
+        for (const FilePatch& file : plan.files) {
+            if (!file.external.empty()) list.push_back({file.external, false, true, {}});
         }
-        for (const FolderPatch& f : plan.folders) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            item.folder = true;
-            item.recursive = f.recursive;
-            list.push_back(item);
+        for (const FolderPatch& folder : plan.folders) {
+            if (!folder.external.empty()) list.push_back({folder.external, true, folder.recursive, {}});
         }
-        for (const MemoryPatch& m : plan.memory) {
-            if (m.valuefile.empty()) continue;
-            riifs::SyncItem item;
-            item.path = m.valuefile;
-            list.push_back(item);
+        for (const MemoryPatch& patch : plan.memory) {
+            if (!patch.valuefile.empty()) list.push_back({patch.valuefile, false, true, {}});
         }
-        for (const SavegamePatch& s : plan.savegames) {
+        for (const SavegamePatch& save : plan.savegames) {
             // Copied from the PC once, when the card has no save yet.
-            keep[root].push_back(s.external);
-            riifs::SyncItem item;
-            item.path = s.external;
-            item.folder = true;
-            list.push_back(item);
+            keep[root].push_back(save.external);
+            list.push_back({save.external, true, true, {}});
         }
     }
     if (!controls.root.empty()) signature += "\ncontrols\t" + controls.root + controls.layout;

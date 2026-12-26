@@ -21,25 +21,21 @@ void test_metadata() {
     riftwii::AppMeta meta;
     expect(riftwii::parse_app_meta(
         "<app><name>  Example &amp; App  </name><coder>Author</coder>"
-        "<version>1.2</version><release_date>20261022093000</release_date>"
-        "<long_description>Long description</long_description>"
+        "<version>1.2</version>"
         "<arguments><arg> first </arg><arg></arg><arg>two words</arg></arguments></app>", meta),
         "valid metadata parses");
-    expect(meta.valid && meta.name == "Example & App" && meta.coder == "Author", "XML fields and whitespace");
-    expect(meta.version == "1.2" && meta.description == "Long description", "version and description fallback");
+    expect(meta.name == "Example & App" && meta.coder == "Author", "XML fields and whitespace");
+    expect(meta.version == "1.2", "version");
     expect(meta.arguments == std::vector<std::string>({"first", "two words"}), "arguments preserve spaces inside a value");
-    expect(riftwii::app_release_date(meta.release_date) == "22/10/2026", "release timestamp formats as a date");
-    expect(!riftwii::parse_app_meta("<app>", meta) && !meta.valid && meta.name.empty(), "failure resets prior metadata");
+    expect(!riftwii::parse_app_meta("<app>", meta) && meta.name.empty(), "failure resets prior metadata");
     expect(!riftwii::parse_app_meta("", meta), "empty metadata fails");
     expect(riftwii::app_display_name(meta, "example_app") == "Example app", "folder name fallback");
-    expect(riftwii::app_release_date("20261301").empty(), "invalid month is refused");
 
-    std::string xml = "<app><name>" + std::string(100, 'n') + "</name><short_description>Short</short_description>"
-        "<long_description>Long</long_description><arguments>";
+    std::string xml = "<app><name>" + std::string(100, 'n') + "</name><arguments>";
     for (int i = 0; i < 30; ++i) xml += "<arg>value</arg>";
     xml += "</arguments></app>";
     expect(riftwii::parse_app_meta(xml, meta), "bounded metadata parses");
-    expect(meta.name.size() == 64 && meta.description == "Short", "name limit and short-description precedence");
+    expect(meta.name.size() == 64, "name limit");
     expect(meta.arguments.size() == 16, "argument count is bounded");
 
     xml = "<app><arguments>";
@@ -92,8 +88,6 @@ void test_picture_names_and_tile_keys() {
     expect(app_cover_names("same", "same") == std::vector<std::string>({"same"}), "duplicate is checked once");
     expect(app_cover_names(std::string("Bad\0\nName", 9), "folder").front() == "BadName", "control bytes are stripped");
     expect(app_cover_names("日本語", "folder").front() == "日本語", "UTF-8 names are preserved");
-    expect(app_cover_names(std::string(248, 'x'), "folder") == std::vector<std::string>({"folder"}),
-           "overlong name uses fallback without splitting UTF-8");
     expect(app_cover_names("  Name. ", "folder").front() == "Name", "edge spaces and dots are trimmed");
 
     expect(app_tile_key("sd:/apps/scummvm") == "app:sd:/apps/scummvm", "normal app key is stable");

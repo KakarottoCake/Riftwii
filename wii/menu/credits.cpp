@@ -24,9 +24,6 @@ constexpr std::size_t kDetailIndent = 3;
 
 using Style = CreditLine::Style;
 
-// Wraps `text` and adds its lines in `style`.
-void AddStyled(const std::string& text, std::size_t width, Style style, std::vector<CreditLine>& out);
-
 // Word-wrapped to `width` bytes; long words are cut between UTF-8 characters.
 void Wrap(const std::string& text, std::size_t width, std::vector<std::string>& out) {
     if (width == 0) width = 1;
@@ -184,12 +181,6 @@ std::vector<CreditLine> CreditsRows(std::size_t width) {
         }
         lines.push_back(std::move(line));
     }
-    return lines;
-}
-
-std::vector<std::string> CreditsLines(std::size_t width) {
-    std::vector<std::string> lines;
-    for (CreditLine& line : CreditsRows(width)) lines.push_back(std::move(line.text));
     return lines;
 }
 

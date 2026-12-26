@@ -15,11 +15,11 @@ rounds it. No part of this font goes in the DOL.
              ones), and half-width kana;
            - every other character in the files given with --text (the
              Japanese translation, GameTDB's Japanese game names).
-  round  every outline point of the simple glyphs moved to a multiple of 8
-         font units (1000 to the em: 0.2 px at 24 px), the advance widths
-         kept and the bounds recomputed. It looks the same at 18 to 60 px
-         and packs about a third smaller. Not 16 units: the letter spacing
-         shifts at 24 px. `cut` rounds too.
+The cut rounds each simple glyph outline point to a multiple of 8
+font units (1000 to the em: 0.2 px at 24 px), the advance widths
+kept and the bounds recomputed. It looks the same at 18 to 60 px
+and packs about a third smaller. Not 16 units: the letter spacing
+shifts at 24 px.
 The default subset includes the sources, translations and the extra Japanese
 title characters retained in tools/japanese_title_chars.txt. Use --text for
 additional GameTDB titles. The whole file ships beside boot.dol as font.ttf
@@ -106,13 +106,31 @@ def round_outlines(font):
     return rounded
 
 
-def add_halfwidth_kana(font):
-    """The source omits half-width kana. Derive them from its own full-width
-    outlines, so Japanese titles keep their characters and half-em advances."""
+def add_glyph(font, glyph_order, codepoint, source, glyph_set, source_name, *, halfwidth=False):
     from fontTools.pens.recordingPen import DecomposingRecordingPen
     from fontTools.pens.transformPen import TransformPen
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
+    recording = DecomposingRecordingPen(glyph_set)
+    glyph_set[source_name].draw(recording)
+    pen = TTGlyphPen(None)
+    recording.replay(TransformPen(pen, (0.5, 0, 0, 1, 0, 0)) if halfwidth else pen)
+    glyph_name = ("riftwii" if halfwidth else "retained") + "%04X" % codepoint
+    glyph_order.append(glyph_name)
+    glyph = pen.glyph()
+    font["glyf"][glyph_name] = glyph
+    glyph.recalcBounds(font["glyf"])
+    font["hmtx"][glyph_name] = (500, glyph.xMin) if halfwidth else source["hmtx"][source_name]
+    if "vmtx" in font:
+        font["vmtx"][glyph_name] = source["vmtx"][source_name]
+    for table in font["cmap"].tables:
+        if table.isUnicode():
+            table.cmap[codepoint] = glyph_name
+
+
+def add_halfwidth_kana(font):
+    """The source omits half-width kana. Derive them from its own full-width
+    outlines, so Japanese titles keep their characters and half-em advances."""
     cmap = font.getBestCmap()
     glyph_set = font.getGlyphSet()
     glyph_order = font.getGlyphOrder()[:]
@@ -121,29 +139,13 @@ def add_halfwidth_kana(font):
             continue
         normalized = unicodedata.normalize("NFKC", chr(codepoint))
         source_name = cmap[ord(normalized)]
-        recording = DecomposingRecordingPen(glyph_set)
-        glyph_set[source_name].draw(recording)
-        pen = TTGlyphPen(None)
-        recording.replay(TransformPen(pen, (0.5, 0, 0, 1, 0, 0)))
-        glyph_name = "riftwii%04X" % codepoint
-        glyph_order.append(glyph_name)
-        glyph = pen.glyph()
-        font["glyf"][glyph_name] = glyph
-        glyph.recalcBounds(font["glyf"])
-        font["hmtx"][glyph_name] = (500, glyph.xMin)
-        if "vmtx" in font:
-            font["vmtx"][glyph_name] = font["vmtx"][source_name]
-        for table in font["cmap"].tables:
-            if table.isUnicode():
-                table.cmap[codepoint] = glyph_name
+        add_glyph(font, glyph_order, codepoint, font, glyph_set, source_name, halfwidth=True)
     font.setGlyphOrder(glyph_order)
 
 
 def retain_missing_characters(font, characters):
     """Keep the former font's rare symbols and scripts the new source lacks.
     Copy outlines only; the menu's ordinary text and metrics remain M PLUS 1."""
-    from fontTools.pens.recordingPen import DecomposingRecordingPen
-    from fontTools.pens.ttGlyphPen import TTGlyphPen
     from fontTools.ttLib import TTFont
 
     legacy_path = Path(menu_font_chars.REPO) / "wii" / "font" / "rounded.ttf"
@@ -158,21 +160,7 @@ def retain_missing_characters(font, characters):
         if codepoint in cmap or codepoint not in legacy_cmap:
             continue
         source_name = legacy_cmap[codepoint]
-        recording = DecomposingRecordingPen(legacy_glyphs)
-        legacy_glyphs[source_name].draw(recording)
-        pen = TTGlyphPen(None)
-        recording.replay(pen)
-        glyph_name = "retained%04X" % codepoint
-        glyph_order.append(glyph_name)
-        glyph = pen.glyph()
-        font["glyf"][glyph_name] = glyph
-        glyph.recalcBounds(font["glyf"])
-        font["hmtx"][glyph_name] = legacy["hmtx"][source_name]
-        if "vmtx" in font:
-            font["vmtx"][glyph_name] = legacy["vmtx"][source_name]
-        for table in font["cmap"].tables:
-            if table.isUnicode():
-                table.cmap[codepoint] = glyph_name
+        add_glyph(font, glyph_order, codepoint, legacy, legacy_glyphs, source_name)
         count += 1
     font.setGlyphOrder(glyph_order)
     print("%d rare characters retained from the former font" % count)
@@ -222,15 +210,6 @@ def cut(args):
     print("%d characters kept, rounded to %d units, written to %s" % (len(unicodes), GRID, args.out))
 
 
-def round_only(args):
-    from fontTools.ttLib import TTFont
-
-    font = TTFont(args.font, recalcTimestamp=False)
-    count = round_outlines(font)
-    font.save(args.out)
-    print("%d glyphs rounded to %d units, written to %s" % (count, GRID, args.out))
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = ap.add_subparsers(dest="step", required=True)
@@ -238,11 +217,8 @@ def main():
     cut_step.add_argument("font")
     cut_step.add_argument("out")
     cut_step.add_argument("--text", action="append", default=[], help="a UTF-8 file whose characters are kept")
-    round_step = steps.add_parser("round", help="rounds a font's outlines")
-    round_step.add_argument("font")
-    round_step.add_argument("out")
     args = ap.parse_args()
-    {"cut": cut, "round": round_only}[args.step](args)
+    cut(args)
 
 
 if __name__ == "__main__":

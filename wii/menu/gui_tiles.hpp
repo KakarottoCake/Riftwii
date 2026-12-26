@@ -11,7 +11,7 @@
 
 // Tiles for the game page and Settings: large cards placed anywhere on
 // the screen, each with an icon, a name and its current value, in place of
-// a long list. One is lit (an accent ring and a slight lift, never colour
+// a long list. One is lit (an accent ring, never colour
 // alone); the D-pad moves to the nearest tile that way, the pointer lights
 // the one it is on, and A acts on the lit one. A primary tile (Play) is
 // tinted so the eye finds it first.

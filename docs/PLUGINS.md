@@ -6,7 +6,7 @@ and launch arguments. The `.rwp` plugins described here are RiftWii's own
 code, built with and tied to its exact version. They are not the interface
 for external emulator authors.
 
-Status: stage (a) is built (the loader, API 1, the `selftest` plugin, the
+Status: stage (a) is built (the loader, API 1, the
 packaging and the checks; "Stage (a) as built" below). Stage (b), the
 GameCube loader as the `gamecube` plugin, is built too ("Stage (b): the
 GameCube loader as a plugin" has its design, "Stage (b) as built" what
@@ -19,12 +19,11 @@ of stage (a) are from the Wii build, the rest are estimates. The words
 
 | Piece | Where |
 | --- | --- |
-| The tables, API 1 | `include/riftwii/plugin_api.h`: `rwp_host` (log; arena, MEM1 and cache; file read and size; version and build stamp; crash ranges) and `rwp_plugin` (probe, shutdown). Both start with their size and the API number; the Menu, Launch and System groups are left to stage (b), at the end |
+| The tables, API 1 | `include/riftwii/plugin_api.h`: `rwp_host` (log; arena, MEM1 and cache; file read; version and build stamp) and `rwp_plugin` (shutdown). Both start with their size and the API number; the Menu, Launch and System groups are left to stage (b), at the end |
 | The file | `include/riftwii/pluginfile.hpp` has the header's byte layout; `src/data/pluginfile.cpp` the checks, the relocations and the file names; `tests/plugin_tests.cpp` covers them |
 | The build | `Makefile.plugin` (run by `Makefile.wii` before the DOL, with its version and stamp), `plugins/plugin.ld`, `tools/make_plugin.py` (two-base check, relocation list, header and SHA-256; `check` for the version match, `variant` for refusal tests) |
 | The loader | `wii/core/plugins.cpp`: on first use, from the running DOL's folder |
-| Crash attribution | `wii/core/crash.cpp`: `PC is in plugin selftest +0x...`, the same for LR and each stack address, and the loaded plugins with their stamps; the restart note carries the PC's line; problem reports list the run's plugins |
-| The test plugin | `plugins/selftest/selftest.c`, loaded only by `sd:/riftwii/plugin_test.txt` ([DEVELOPING.md](DEVELOPING.md#the-plugin-test-switch)) |
+| Crash attribution | `wii/core/crash.cpp`: `PC is in plugin gamecube +0x...`, the same for LR and each stack address, and the loaded plugins with their stamps; the restart note carries the PC's line; problem reports list the run's plugins |
 | Packaging | `apps/riftwii/plugins/` in the zip and the update pack's apps part (`AppsFileAllowed`), checked against the zip's DOL by `tools/make_update_pack.py`; CI's stamp check and size rows |
 
 Decided while building it, against the open questions of section 9:
@@ -46,8 +45,6 @@ Decided while building it, against the open questions of section 9:
 Measured: the loader costs 26 KiB of MEM1 (the program's end moves from
 `0x810D4840` to `0x810DB0C0`; `plugins.o` 14 KiB, `pluginfile.o` 7 KiB,
 `sha256.o` 2 KiB, built with `-Os`), the saving comes with stage (b).
-`selftest` is 2,892 bytes on the card and takes 2,016 bytes of the
-arena (image 1,984, `.bss` 8, 65 relocations).
 
 Still to run in Dolphin for stage (a), beyond the runs in the pull
 request:
@@ -58,7 +55,7 @@ request:
   moved it since, the log says `the arena at 0x... stays taken (MEM2's
   top moved since)` and the memory is lost to the heap until RiftWii
   restarts. No code in RiftWii is known to move it, so the test is to
-  find out whether any real path does: load `selftest` by the test
+  find out whether any real path does: load `gamecube` by the test
   switch, then go through what can touch MEM2's top before "the menu
   closed" (a Wii launch, a GameCube launch from a disc, an ISO and an
   RVZ, a failed launch coming back, a theme and a language restart, an
@@ -127,13 +124,13 @@ the crash screen's bytes and whether its hint promises a way back, the way
 back (its title, kind and ticket view, fetched by the DOL), and an error
 buffer. The plugin turns the arrays back into `GcImage` and
 `GcOverlayPlan` and runs the moved code. `kPluginTableBytes` becomes 28,
-and `plugin_check_table` checks `launch` as it does `probe`: NULL or a
+and `plugin_check_table` checks `launch`: NULL or a
 word of code inside the image.
 
-### The host table: API 2
+### The host table: API 3
 
-RiftWii's table grows at its end; `RWP_API_VERSION` becomes 2, as
-`rwp_plugin` changed too. Each new entry is a plain C function with C
+API 3 has 74 host functions. Plugins and the loader must agree on their
+order, so build them together. Each entry is a plain C function with C
 types (pointers and sizes, out-structures with fixed fields), grouped by
 what the loader needs:
 
@@ -153,8 +150,7 @@ what the loader needs:
 | Zstandard with a dictionary, after `ask_risky` | `zstd_decompress_dict` (`zstd_decompress` for a frame packed against a dictionary the plugin passes, raw content or trained; the decoder's state comes from the loader's heap for the call; checked with `RWP_HOST_HAS`) | `ZSTD_decompress_usingDict` (the `pads` plugin's builds) |
 | Closing an IOS handle, after `zstd_decompress_dict` | `ios_close` (`IOS_Close` of an fd from `ios_open`, for a launch that fails after opening one, and checked with `RWP_HOST_HAS`) | `IOS_Close` (the GameCube plugin's way back, on a refused launch) |
 
-Appending the SRAM setter preserves API 2 and all existing offsets; the
-`rwp_sram` read structure is unchanged. The host checks the checksum under
+The SRAM setter leaves the `rwp_sram` read structure unchanged. The host checks the checksum under
 the SRAM lock so the plugin can also repair an invalid checksum when the
 ID already matches. Call it before `shut_down_for_game`, while libogc's
 EXI and interrupts work: the host waits up to one second for a deferred
@@ -247,7 +243,7 @@ fails a zip without the `gamecube` plugin.
 
 Host: the table's size and packing (`plugin_tests`), the request's layout
 and the round trip of a packs' plan through it (`gcrequest_tests`), the
-update's order. Build: `make_plugin.py check` for `selftest` and
+update's order. Build: `make_plugin.py check` for
 `gamecube`, the size report. Dolphin: an ISO and an RVZ started by
 `autorun.txt` with the plugin there, and with it missing; the arena's
 "stays taken" check in each `session.log`.
@@ -256,7 +252,7 @@ update's order. Build: `make_plugin.py check` for `selftest` and
 
 | Piece | Where |
 | --- | --- |
-| The tables, API 2 | `include/riftwii/plugin_api.h`: API 1's twelve functions and 24 more (the groups above, plus `zstd_error_name`, which the RVZ reader's messages use), 36 in all, then `usb_read` at the end (37); `rwp_plugin` with `launch` (28 bytes, `kPluginTableBytes`) |
+| The tables, API 3 | `include/riftwii/plugin_api.h`: `rwp_host` and `rwp_plugin` with `launch` (28 bytes, `kPluginTableBytes`) |
 | The request | `include/riftwii/plugin_gamecube.h` (`rwp_gc_launch`), `src/patching/gcrequest.cpp` (the packs' plan flattened and built again, the plugin's check of a request; `tests/gcrequest_tests.cpp`) |
 | The DOL's side | `wii/launch/gcplugin.cpp`: `LaunchGcNative` fills the request and calls `plugin::Launch("gamecube", ...)`; `FindGcWayBack`, `SetGcCrashScreen` and the card's backup stay here; `wii/core/plugins.cpp` has the host functions and `Launch` |
 | The plugin | `plugins/gamecube/`: `gcnative.cpp` (the loader, moved), `gcentry.cpp` (`rwp_init`, the table, `launch`), `gchost.cpp` (the loader's helpers on the table: `logf`, `resolve_sd_file`, the disc opened as an ISO or an RVZ, the arena check), `gcblobs.S` (the three `runtime/gc` blobs by `.incbin`) |
@@ -602,7 +598,7 @@ lands in it. A launch that fails and comes back, or whose game takes no
 pad code, shuts it down when `PadsPluginForLaunch` goes out of scope. The
 copy itself is an ordinary heap block (the biggest build is about 33 KB)
 that lives until `install_pad_hook` has put the code into the game.
-CTGP-R started natively never loads it (`launch_preloads_pads`,
+CTGP-R started natively never loads it (`LaunchMayTakePadCode`,
 `Session::ctgpr_native`): CTGP-R takes none of RiftWii's in-game extras,
 and the ctgpr plugin needs the arena: with the pads plugin (233792 bytes)
 already in it, 159424 bytes were left where ctgpr needs 160160, and the
@@ -613,7 +609,7 @@ before it runs the ctgpr plugin.
 and checks it is the one copied. In-game, nothing changes: the same bytes
 go to the same place, less the segments the game can't use (below).
 
-**Segments.** Each stand-in build ends with five parts a game may never run, in this order: WPADGetInfoAsync's hook (`.seg.info`, 512 bytes, and the install hooks it only where the game has that function), WPADRead's hook (`.seg.wread`, 672 to 1,312 bytes, likewise), KPADGetUnifiedWpadStatus's hook (`.seg.unified`, 640 to 1,856 bytes, likewise, a later KPAD's function that few games have: Mario Kart Wii, Donkey Kong Country Returns, Batman: The Brave and the Bold, Tetris Party Deluxe among the dumped ones), the Wii's own ports' code (`.seg.native`, about 2 KB: `rtnative.o`, whose `.text` is renamed so, and it runs only on a Wii where the game has no PADRead and no pack reads the ports) and the gesture player (`.seg.gesture`, 1.5 to 1.6 KB in the Wii Remote forms' builds, empty in the others: `runtime/rtshape.c`'s gesture code, and it runs only where the game's layout, a controls pack's or the player's own, names a gesture). `runtime/pad/pad.ld` links them after the core, each 32-byte aligned. `tools/pad_segments.py` links each build again with 32 bytes inserted at each segment boundary: every word that moves is a reference across that boundary, and the tool fails the build on any that can't be corrected by a segment's size, or that points into a segment from outside it. Three kinds may: the header's hook words (zeroed when the segment is left out, with their replay and way back), another header word that names a place in a segment (the ports' `native_from`, zeroed the same way, so it reads 0 in a copy without them), and calls to the guarded entries: `pad_native_read`, which the core makes only where the ports' code runs, and the gesture player's `rtshape_gesture_step`, `rtshape_gesture_motion` and `rtshape_gesture_at`, made only where the stand-in has gestures (`rtshape.gesture` set, which the loader does only with that segment kept). It appends a table of those words after the build (the header's size word still ends before it) and checks the close-up against links with the segments placed elsewhere, for every set a launch can leave out. At the launch `fetch_pad_build` checks the table whole, and `plan_pad_hook` leaves out what the game can't use (`segments_to_drop`, `close_up_build` in `padhook.cpp`, and `pad_close_up` in `src/patching/padseg.cpp`, tested in `tests/padseg_tests.cpp`): it corrects the words, moves the rest down and checks that the header's size word, corrected with them, is the size left. The six builds without the stand-in have empty segments and a table with no words. `build-runtime/riftwii_pad_sizes.h` carries both sizes: the files' (`RIFTWII_PAD_BUILD_BYTES`, for the copy's buffer) and what a game gets of each with every segment kept (`RIFTWII_PAD_GAME_BYTES`, for the game page's memory budget). `tools/check_ingame_mem1.py` caps each build as a launch without gestures gets it (every segment but the gesture player's, which has a cap of its own).
+**Segments.** Each stand-in build ends with five parts a game may never run, in this order: WPADGetInfoAsync's hook (`.seg.info`, 512 bytes, and the install hooks it only where the game has that function), WPADRead's hook (`.seg.wread`, 672 to 1,312 bytes, likewise), KPADGetUnifiedWpadStatus's hook (`.seg.unified`, 640 to 1,856 bytes, likewise, a later KPAD's function that few games have: Mario Kart Wii, Donkey Kong Country Returns, Batman: The Brave and the Bold, Tetris Party Deluxe among the dumped ones), the Wii's own ports' code (`.seg.native`, about 2 KB: `rtnative.o`, whose `.text` is renamed so, and it runs only on a Wii where the game has no PADRead and no pack reads the ports) and the gesture player (`.seg.gesture`, 1.5 to 1.6 KB in the Wii Remote forms' builds, empty in the others: `runtime/rtshape.c`'s gesture code, and it runs only where the game's layout, a controls pack's or the player's own, names a gesture). `runtime/pad/pad.ld` links them after the core, each 32-byte aligned. `tools/pad_segments.py` links each build again with 32 bytes inserted at each segment boundary: every word that moves is a reference across that boundary, and the tool fails the build on any that can't be corrected by a segment's size, or that points into a segment from outside it. Two kinds may: the header's hook words (zeroed when the segment is left out, with their replay and way back) and calls to the guarded entries: `pad_native_read`, which the core makes only where the ports' code runs, and the gesture player's `rtshape_gesture_step`, `rtshape_gesture_motion` and `rtshape_gesture_at`, made only where the stand-in has gestures (`rtshape.gesture` set, which the loader does only with that segment kept). It appends a table of those words after the build (the header's size word still ends before it) and checks the close-up against links with the segments placed elsewhere, for every set a launch can leave out. At the launch `fetch_pad_build` checks the table whole, and `plan_pad_hook` leaves out what the game can't use (`segments_to_drop`, `close_up_build` in `padhook.cpp`, and `pad_close_up` in `src/patching/padseg.cpp`, tested in `tests/padseg_tests.cpp`): it corrects the words, moves the rest down and checks that the header's size word, corrected with them, is the size left. The six builds without the stand-in have empty segments and a table with no words. `build-runtime/riftwii_pad_sizes.h` carries both sizes: the files' (`RIFTWII_PAD_BUILD_BYTES`, for the copy's buffer) and what a game gets of each with every segment kept (`RIFTWII_PAD_GAME_BYTES`, for the game page's memory budget). `tools/check_ingame_mem1.py` caps each build as a launch without gestures gets it (every segment but the gesture player's, which has a cap of its own).
 
 **When the plugin is missing**, damaged or from another RiftWii, the
 launch stops with the loader's sentence ("A part of RiftWii is missing
@@ -677,7 +673,7 @@ It uses the table's last group, added after `progress` (checked with
 | Files | `remove_path`, `rename_path`, `list_directory`, `sd_free_kib` (after `list_directory`: check `RWP_HOST_HAS`) | `wii/core/pluginhost.cpp` |
 
 The screen is immediate mode: each frame the plugin hands over a list of
-`rwp_draw` commands (the theme's cards, pill and round buttons, bar, title
+`rwp_draw` commands (the theme's cards, pill buttons, title
 band and page arrows; a theme's own PNG by its name, `RWP_SKIN_PICTURE`,
 read the first time it is asked for, with a texture of the plugin's for a
 theme without one: `rwp_screen_info.glyph` gives the colour to paint it
@@ -813,7 +809,7 @@ GameCube RVZ blob), applied by the loader that copies them. The plugin
 format uses both mechanisms:
 
 - **Pure position-independent code** where the plugin is small and plain
-  (the test plugin, a launcher).
+  (a small launcher, for example).
 - **An image plus a relocation list** where the code has tables of
   pointers (the GameCube loader, which is C++ with `std::` containers from
   `src/`, has plenty). The loader adds the load address to each listed word.
@@ -858,7 +854,7 @@ function linked at offset 0 could not be named. The first `gamecube`
 plugin had its `rwp_shutdown` there, and the loader refused it at every
 load (its table said the arena's base, the header said none). Now
 `make_plugin.py` refuses any entry or table pointer at offset 0 when it
-builds a plugin, and the loader refuses an init, probe, shutdown or launch
+builds a plugin, and the loader refuses an init, shutdown or launch
 there.
 
 ### Refusal
@@ -873,7 +869,7 @@ plain sentence in the log and on screen:
    different RiftWii (API 3, this one is 4). Update RiftWii again."
 4. Build stamp not equal to the DOL's: the same message with both stamps.
 5. After the relocation, the plugin's own table: its size and API, its
-   `probe` NULL or a word inside the image, its `shutdown` the header's
+   `launch` NULL or a word inside the image, its `shutdown` the header's
    (`plugin_check_table`): the damaged message, before `init` runs.
 
 An older plugin next to a newer DOL (a card from before an update, or a
@@ -977,12 +973,7 @@ data at the arena ends, and a GameCube launch uses `0x90000000`–`0x91500000`
   (and which does not live in the plugin's memory). The launch hand-off
   calls `shutdown` and then forgets the arena.
 
-**Unload.** Plugins are kept until RiftWii closes. Dropping one under
-memory pressure is optional: a plugin flagged unloadable, with no open
-handles, may be dropped (`shutdown` first, then its arena released) when the
-heap would otherwise fail an allocation. Stage (a) frees everything at
-launch and does not need more; stage (b) measures whether any real plugin
-does.
+**Unload.** Call `shutdown` before releasing the plugin's arena.
 
 A plugin that fails to load never takes the menu down: the call site gets
 a plain "not available" and a `logf` line saying which check failed.
@@ -1001,12 +992,11 @@ a handful of functions, not a wrapper around libogc.
 | Group | What a plugin can ask for |
 | --- | --- |
 | Log | `logf` with the plugin's name prefixed in the line, so every log line names where it came from |
-| Memory | Allocate and free from the plugin's own MEM2 arena; allocate and free from the loader's MEM1 heap (for short-lived buffers that must be in MEM1); cache flush and invalidate for ranges |
+| Memory | Allocate and free from the plugin's own MEM2 arena; allocate and free from the loader's MEM1 heap (for short-lived buffers that must be in MEM1); flush data and sync code before it runs |
 | Files | Open, read, write, seek, size, directory listing and stat on `sd:` and the USB mounts, through RiftWii's own layers (the FAT32/NTFS/WBFS engines under `src/fs/` and the mounts `wii/storage/` sets up), never libogc directly; a read of a sector range of an image for the launch code |
 | Menu | Add a source to the Home screen (a title, an icon the plugin supplies as a small ready texture, a callback to list games), add an action to a game's page, add rows to Settings; every string given as English and passed through the loader's `tr()` (section 5) |
 | Launch | Hand a prepared launch (a plan from `LaunchModel`, a chosen IOS, the SD/USB image) to the loader's boot code; ask for the controller state; ask for the video mode |
 | System | The few things a launcher needs: shut down the loader's IPC cleanly, reload an IOS, read the time |
-| Crash | Register a name and base address for the crash screen (section 8) |
 
 The table never exposes the loader's `riftwii::wii` classes. It exposes
 what the function would do, so a menu refactor does not break plugins.
@@ -1019,8 +1009,6 @@ decided per function by size.
 
 Returned from `init` (as the entry table's third offset):
 
-- **probe**: given a mounted drive, report whether the plugin has games
-  there, cheaply (a directory test, not a scan).
 - **list**: add the games it finds to RiftWii's game list, in the shape the
   menu already uses for Wii games (id, title, a cover key, a flag for which
   source it is). This is what `wii/launch/gclaunch.cpp` does today for
@@ -1094,7 +1082,7 @@ map of a real build (`size` on the ELF by object file) and replace these.
 | --- | --- | --- | --- |
 | 1 | **The GameCube native loader** | The largest single block: `plugins/gamecube/gcnative.cpp` is about 125 KB of source, with `gclaunch.cpp` and `gcpatch.cpp` another 33 KB, plus the vcdiff reader, the overlay and layout code and the GameCube memory card tools in `src/`, and the embedded `runtime/gc` blobs (compressed in the DOL). A rough first guess is 100-200 KB of image, to be measured | The cleanest cut: the code has one entry (a launch) and one list function. It needs the Launch group of the API; `PrepareGcGameInMenu` in `rift_menu.cpp` and the Home source for GC games move behind the plugin's list/details. The shared helpers (patch application, the FST rewrite used for Riivolution packs) must be split into what only GC uses (goes in the plugin) and what Wii launches also use (stays). The plugin needs its blobs from the DOL: they move into the plugin's file, which also moves their compressed bytes out of MEM1 |
 | 2 | **Code-build tools** (Project+ and the like) | Tens of KB: the code-build planning in `gameextras.cpp`, the code list placement and hook code in `src/patching/`, the MEM2 veneer logic | Harder than rank 1 because code builds touch the Wii launch path (`boot.cpp`) at several points and the cheat code handler is shared with ordinary cheats. It would take a defined set of hook points (before apploader, after, before jump) in the API, so a plugin can add its work to a launch without being the launch. Do not attempt before the hook list is clear from stage (b) |
-| 3 | **Emulator launchers** (Not64, mGBA: a user request) | None today (they do not exist), which is the point: each would otherwise add to the DOL. Small each (a launcher is a loader for another DOL plus a game list) | They need the generic parts to be in place: probe/list/launch for a non-disc source, a way to start another DOL with arguments (the headless code path in `wii/launch/headless.cpp` points the way), and files for ROMs in the file layer. Each is a plugin of a few KB plus whatever the emulator's own DOL is, and the emulator DOL is a separate question (it is not RiftWii's to ship unless its license allows; this document does not decide that). Worth listing because they are the case where the plugin shape is right and a DOL feature would be wrong |
+| 3 | **Emulator launchers** (Not64, mGBA: a user request) | None today (they do not exist), which is the point: each would otherwise add to the DOL. Small each (a launcher is a loader for another DOL plus a game list) | They need the generic parts to be in place: list/launch for a non-disc source, a way to start another DOL with arguments (the headless code path in `wii/launch/headless.cpp` points the way), and files for ROMs in the file layer. Each is a plugin of a few KB plus whatever the emulator's own DOL is, and the emulator DOL is a separate question (it is not RiftWii's to ship unless its license allows; this document does not decide that). Worth listing because they are the case where the plugin shape is right and a DOL feature would be wrong |
 
 Other things left out on purpose: the online (WFC) code and the RVZ reader
 are used by ordinary Wii launches and stay in the DOL; the theme and cover
@@ -1167,8 +1155,8 @@ and the resident runtime for code builds already run from MEM2 under
 libogc's default BAT setup, and `vsdhook.cpp` flushes and invalidates
 around the copy. What is not yet shown is *the loader itself* calling into
 MEM2 code on a real Wii (not just Dolphin, which does not model BAT
-permission faults the same way). Stage (a)'s test plugin exists to answer
-this before anything real moves: Dolphin first, then a real Wii with
+permission faults the same way). Check a plugin through the test switch:
+Dolphin first, then a real Wii with
 the d2x cIOS and with the original IOS 58 (the Wii-only checks AGENTS.md
 says cannot be called tested in Dolphin). If it fails, the fallback is
 setting a BAT for the arena in the plugin loader, which libogc allows; the
@@ -1200,7 +1188,7 @@ has no outside users and every release ships a matching set, so a wrong
 table is changed in the next build with no compatibility cost. The risk
 is a team that treats the version number as a promise. The document
 says plainly that it is not one. A second mitigation is the order of the
-stages: the table starts as only what the test plugin needs, grows with the
+stages: the table starts small, grows with the
 GameCube loader's real needs, and only then is looked at again for
 others.
 
@@ -1232,21 +1220,15 @@ Each stage is its own pull request, and each ends with the host tests,
 the Wii and channel builds, and the translation check passing, plus
 Dolphin for anything a player can see.
 
-1. **(a) Loader and API skeleton, with a test plugin.**
+1. **(a) Loader and API skeleton.**
    `include/riftwii/plugin_api.h`, the header and refusals
    (`src/` portable code, host-tested), the loader in `wii/core/`, the
    MEM2 arena, the debugging table in the crash screen,
-   `Makefile.plugin`, `tools/make_plugin.py`, the CI checks, and one
-   plugin, `selftest`, that logs, reads a file, adds one Settings row
-   with a `tr()` string and a Home source with one fake game. Update
-   pack and zip carry it. Measure the real sizes and replace the
-   estimates in this document. Test in Dolphin, then on a real Wii
-   (IOS 58 and d2x) for the MEM2 code question. No existing feature
-   moves; `selftest` is removed or kept behind a debug flag at the end of
-   the stage. *Built* ("Stage (a) as built" above), except the Settings
-   row and the Home source: the Menu group of the API came out of stage
-   (a) and goes with the GameCube loader's real needs in (b). `selftest`
-   ships, loaded only by the test switch.
+   `Makefile.plugin`, `tools/make_plugin.py` and the CI checks. Measure the
+   real sizes and replace the estimates in this document. Test in Dolphin,
+   then on a real Wii (IOS 58 and d2x) for the MEM2 code question.
+   *Built* ("Stage (a) as built" above). The Menu group of the API goes
+   with the GameCube loader's real needs in (b).
 2. **(b) Move the GameCube loader.** `plugins/gcnative/`, the Launch group
    of the API grown to what it needs, `gclaunch.cpp`, `gcnative.cpp` and
    `gcpatch.cpp` and the GC-only helpers out of the DOL. Report the
@@ -1268,6 +1250,4 @@ start-up work, whose memory map they must not contradict.
   build.
 - Plugin strings stay in the DOL's tables (proposed) or each plugin carries
   its own translation files later.
-- Is the GameCube loader the right first move, and is stage (a) allowed to
-  add a `selftest` plugin to the release for one version?
 - Is "the API is private and changes freely" acceptable as the rule?

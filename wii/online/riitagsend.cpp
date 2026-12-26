@@ -9,7 +9,9 @@
 #include "log.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
+#include "riftwii/http.hpp"
 #include "riftwii/riitag.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
@@ -24,33 +26,16 @@ const char* const kTagFiles[] = {"sd:/riftwii/Wiinnertag.xml", "sd:/apps/usbload
 
 std::vector<std::string> g_urls;  // for Send, on the network's thread
 
-bool ReadSmall(const char* path, std::string& text) {
-    FILE* f = std::fopen(path, "rb");
-    if (!f) return false;
-    char buf[1024];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0 && text.size() < 16384) text.append(buf, n);
-    std::fclose(f);
-    return true;
-}
-
-// "https://riitag.t0g3pii.de/...": the host, for the log (never the key).
-std::string HostOf(const std::string& url) {
-    const std::size_t from = url.find("://");
-    if (from == std::string::npos) return url;
-    const std::size_t end = url.find('/', from + 3);
-    return url.substr(from + 3, end == std::string::npos ? std::string::npos : end - from - 3);
-}
-
 void Send() {
     for (const std::string& url : g_urls) {
         std::vector<std::uint8_t> answer;
         std::string error;
-        if (HttpGet(url, answer, error, 4096, 6000)) {
-            logf("RiiTag: %s updated\n", HostOf(url).c_str());
-        } else {
-            logf("RiiTag: %s: %s\n", HostOf(url).c_str(), error.c_str());
-        }
+        const bool sent = HttpGet(url, answer, error, 4096, 6000);
+        // The host alone in the log, never the key.
+        HttpUrl address;
+        std::string ignored;
+        parse_http_url(url, address, ignored);
+        logf("RiiTag: %s%s\n", address.host.c_str(), sent ? " updated" : (": " + error).c_str());
     }
 }
 
@@ -64,7 +49,7 @@ void TagGame(const std::string& game_id, bool background) {
         // The USB drive as libfat mounts it (FAT32), else as the menu reads
         // it (NTFS too).
         const bool usb = std::string(path).compare(0, 5, "usb:/") == 0;
-        if (!ReadSmall(path, text) && !(usb && read_usb_text(path, text))) continue;
+        if (!ReadTextFile(path, text, 16u << 10) && !(usb && read_usb_text(path, text))) continue;
         const std::vector<RiiTagEntry> found = parse_wiinnertag(text);
         if (found.empty()) logf("RiiTag: %s has no <Tag URL=... Key=...>\n", path);
         entries.insert(entries.end(), found.begin(), found.end());

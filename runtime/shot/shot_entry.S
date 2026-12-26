@@ -1,14 +1,14 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The screenshot blob's header and trampolines (shot_hook.h). */
-    .section .text.shot_entry, "ax", @progbits
-    .globl _shot_blob_start
-_shot_blob_start:
-    .long 0x52575353, 2, _shot_blob_end - _shot_blob_start, shot_context_data - _shot_blob_start
-    .long shot_hook_ioctlv - _shot_blob_start, shot_replay_ioctlv - _shot_blob_start, shot_continue_ioctlv - _shot_blob_start
-    .long shot_hook_pad - _shot_blob_start, shot_replay_pad - _shot_blob_start, shot_continue_pad - _shot_blob_start
-    .long shot_complete_bt - _shot_blob_start, shot_complete_nand - _shot_blob_start
-    .long shot_take - _shot_blob_start
+    .section .text.rt_entry, "ax", @progbits
+    .globl _rt_blob_start
+_rt_blob_start:
+    .long 0x52575353, 2, _rt_blob_end - _rt_blob_start, shot_context_data - _rt_blob_start
+    .long shot_hook_ioctlv - _rt_blob_start, shot_replay_ioctlv - _rt_blob_start, shot_continue_ioctlv - _rt_blob_start
+    .long shot_hook_pad - _rt_blob_start, shot_replay_pad - _rt_blob_start, shot_continue_pad - _rt_blob_start
+    .long shot_complete_bt - _rt_blob_start, shot_complete_nand - _rt_blob_start
+    .long shot_take - _rt_blob_start
 
 /* s32 IOS_IoctlvAsync(fd, ioctl, in count, io count, vectors, callback,
  * user data): shot_on_ioctlv(ctx, args) may put this blob's callback in

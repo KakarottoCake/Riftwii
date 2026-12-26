@@ -26,12 +26,6 @@ CtgpBytes word_bytes(std::uint32_t value, std::uint32_t size) {
     return out;
 }
 
-constexpr std::uint32_t kBootBase = kCtgpBootBase;
-
-}  // namespace
-
-namespace {
-
 // In the system area games leave to debuggers and code handlers (0x80001800-
 // 0x80002FFF), which CTGP's code never references; a page the memory map
 // keeps identity-mapped and writable. Not the space after BOOT.BIN's end: the
@@ -118,10 +112,6 @@ void add_startup(CtgpLaunchPlan& p) {
     p.game_ops.push_back(std::move(stub));
 }
 
-}  // namespace
-
-namespace {
-
 std::string version_text(std::uint32_t v) {
     char text[16];
     std::snprintf(text, sizeof text, "0x%08X", static_cast<unsigned>(v));
@@ -158,13 +148,13 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
     p.boot = std::move(image.boot);
     p.boat = std::move(image.boat);
     p.image_end = kCtgpBoatBase + static_cast<std::uint32_t>(p.boat.size());
-    const std::uint32_t boot_end = kBootBase + static_cast<std::uint32_t>(p.boot.size());
+    const std::uint32_t boot_end = kCtgpBootBase + static_cast<std::uint32_t>(p.boot.size());
 
     // Writes into the loader's block land in BOOT; anything else is the game's.
     auto store = [&](std::uint32_t address, std::uint32_t size, std::uint32_t value) {
-        if (address >= kBootBase && address + size <= boot_end) {
+        if (address >= kCtgpBootBase && address + size <= boot_end) {
             const auto bytes = word_bytes(value, size);
-            std::memcpy(&p.boot[address - kBootBase], bytes.data(), size);
+            std::memcpy(&p.boot[address - kCtgpBootBase], bytes.data(), size);
         } else {
             CtgpGameOp op;
             op.address = address;
@@ -188,11 +178,11 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
         at.features = part.features;
         std::vector<std::uint8_t> bytes;
         if (!ctgp_build_partition(*part.vol, at, bytes, error)) return false;
-        if (part.base < kBootBase || part.base + bytes.size() > boot_end) {
+        if (part.base < kCtgpBootBase || part.base + bytes.size() > boot_end) {
             error = "BOOT.BIN is too small for the partition objects";
             return false;
         }
-        std::memcpy(&p.boot[part.base - kBootBase], bytes.data(), bytes.size());
+        std::memcpy(&p.boot[part.base - kCtgpBootBase], bytes.data(), bytes.size());
     }
 
     // CTGP keeps its live state in the exception-vector slots the game's SDK
@@ -222,14 +212,12 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
     // exception vectors) writes into DBAT7 and IBAT0: the channel stores two
     // pairs of its randomised BAT table here (chan 0x808753e4, 0x808754f8).
     // DBAT7 is the start-up mapping of low memory the core swaps out (see
-    // ctgpmmu.hpp; 0 without the memory map: nothing to swap). IBAT0 stays
+    // ctgpmmu.hpp). IBAT0 stays
     // the MEM1 instruction BAT. Zeros (BOOT.BIN's own) turn IBAT0 off, and
     // the game stops at its next instruction fetch, on CTGP's "Press A" screen.
-    store(0x816FFACC, 4, 0);           // DBAT7U (set with the memory map below)
-    store(0x816FFAD0, 4, 0);           // DBAT7L
     store(0x816FFAD4, 4, 0x80001FFF);  // IBAT0U: 0x80000000, 256 MB, Vs Vp
     store(0x816FFAD8, 4, 0x00000002);  // IBAT0L: physical 0, cached, read/write
-    CtgpSettings settings = ctgp_settings_from_ini(in.config_ini, packages, in.region);
+    CtgpSettings settings = ctgp_settings_from_ini(in.config_ini, packages);
     settings.layout = in.cup_layout;
     for (const CtgpOp& op : ctgp_apply_settings(settings)) {
         switch (op.kind) {
@@ -263,7 +251,7 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
     // (0x816ff510). The channel then hashes My Stuff's Common files and may still
     // allow ghosts; here any of them turns ghost saving off.
     {
-        const CtgpSettings opts = ctgp_settings_from_ini(in.config_ini, {}, in.region);
+        const CtgpSettings opts = ctgp_settings_from_ini(in.config_ini, {});
         const bool replaced = in.my_stuff_common && opts.my_stuff != 0 && opts.my_stuff != 3;
         store(0x816FF508, 4, replaced ? 0 : 1);
         store(0x816FF510, 4, replaced ? 1 : 0);
@@ -284,7 +272,7 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
         // but a short or malformed CORE/BOOT.BIN could be smaller than that:
         // check the span is present before touching it, so the fixed-offset
         // read and write below can never run off the end of the image.
-        const std::uint32_t stub_offset = kCtgpChannelStub - kBootBase;
+        const std::uint32_t stub_offset = kCtgpChannelStub - kCtgpBootBase;
         if (p.boot.size() < static_cast<std::size_t>(stub_offset) + kCtgpChannelStubLength) {
             error = "BOOT.BIN is too small to hold the channel stub's path";
             return false;
@@ -313,11 +301,11 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
         for (const auto& [address, from, length] :
              {std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>{kCtgpTrackHashesA, 0, kCtgpTrackHashesALength},
               {kCtgpTrackHashesB, kCtgpTrackHashesALength, kCtgpTrackHashesBLength}}) {
-            if (address < kBootBase || address + length > boot_end) {
+            if (address < kCtgpBootBase || address + length > boot_end) {
                 error = "BOOT.BIN is too small for the track digests";
                 return false;
             }
-            std::memcpy(&p.boot[address - kBootBase], table.data() + from, length);
+            std::memcpy(&p.boot[address - kCtgpBootBase], table.data() + from, length);
         }
     }
     // The hooks last.
@@ -334,39 +322,32 @@ bool ctgp_assemble(const CtgpInputs& in, CtgpLaunchPlan& plan, std::string& erro
     // What the channel's entry routine (0x80874c14) does to the game just before
     // it starts it, apart from the MMU: a blr over one function, two blocks of
     // game code zeroed, two nops.
-    if (rows.low.size() == 54) {
-        const unsigned r = static_cast<unsigned>(in.region);
-        int env_number = 0;
-        auto env_write = [&](std::uint32_t address, CtgpBytes bytes) {
-            CtgpGameOp g;
-            g.address = address;
-            g.bytes = std::move(bytes);
-            g.group = CtgpGameOp::Environment;
-            g.env_index = env_number++;
-            p.game_ops.push_back(std::move(g));
-        };
-        env_write(rows.low[r], word_bytes(0x4E800020, 4));
-        env_write(rows.low[6 + r], CtgpBytes(808, 0));
-        env_write(rows.low[9 + r], CtgpBytes(1376, 0));
-        env_write(rows.low[12 + r] + 0x6C, word_bytes(0x60000000, 4));
-        env_write(rows.low[12 + r] + 0x74, word_bytes(0x60000000, 4));
-    }
-    // The channel's memory map.
-    if (rows.low.size() == 54) {
-        CtgpMmu mmu;
-        if (!ctgp_build_mmu(rows.low, in.region, mmu, error)) return false;
+    const unsigned r = static_cast<unsigned>(in.region);
+    auto env_write = [&](std::uint32_t address, CtgpBytes bytes) {
         CtgpGameOp g;
-        g.address = kCtgpHtabBase;
-        g.bytes = std::move(mmu.htab);
-        g.group = CtgpGameOp::Mmu;
+        g.address = address;
+        g.bytes = std::move(bytes);
+        g.group = CtgpGameOp::Environment;
         p.game_ops.push_back(std::move(g));
-        mmu.htab.clear();
-        store(0x816FFACC, 4, mmu.core_dbat7u);
-        store(0x816FFAD0, 4, mmu.core_dbat7l);
-        p.notes.push_back("CTGP-R: page table with " + std::to_string(mmu.entries) + " entries");
-        p.mmu = true;
-        p.mmu_regs = mmu;
-    }
+    };
+    env_write(rows.low[r], word_bytes(0x4E800020, 4));
+    env_write(rows.low[6 + r], CtgpBytes(808, 0));
+    env_write(rows.low[9 + r], CtgpBytes(1376, 0));
+    env_write(rows.low[12 + r] + 0x6C, word_bytes(0x60000000, 4));
+    env_write(rows.low[12 + r] + 0x74, word_bytes(0x60000000, 4));
+    // The channel's memory map.
+    CtgpMmu mmu;
+    if (!ctgp_build_mmu(rows.low, in.region, mmu, error)) return false;
+    CtgpGameOp g;
+    g.address = kCtgpHtabBase;
+    g.bytes = std::move(mmu.htab);
+    g.group = CtgpGameOp::Mmu;
+    p.game_ops.push_back(std::move(g));
+    mmu.htab.clear();
+    store(0x816FFACC, 4, mmu.core_dbat7u);
+    store(0x816FFAD0, 4, mmu.core_dbat7l);
+    p.notes.push_back("CTGP-R: page table with " + std::to_string(mmu.entries) + " entries");
+    p.mmu_regs = mmu;
     p.notes.push_back("CTGP-R: " + std::to_string(image.hooks.size()) + " hooks, BOOT " +
                       std::to_string(p.boot.size()) + " B, BOAT " + std::to_string(p.boat.size()) + " B");
     plan = std::move(p);

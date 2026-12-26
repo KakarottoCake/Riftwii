@@ -26,10 +26,6 @@ std::size_t skip_digits(const std::string& text, std::size_t at, std::size_t& co
 
 }  // namespace
 
-bool is_stream_space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
-}
-
 bool LineReader::next(std::string& line, char delimiter) {
     // getline fails only when it takes nothing at all, not even a
     // delimiter: so an empty line between two delimiters still counts.
@@ -47,7 +43,7 @@ bool LineReader::next(std::string& line, char delimiter) {
 
 bool WordReader::skip_space() {
     if (failed_) return false;
-    while (at_ < text_.size() && is_stream_space(text_[at_])) ++at_;
+    while (at_ < text_.size() && kTextSpace.find(text_[at_]) != std::string_view::npos) ++at_;
     if (at_ >= text_.size()) failed_ = true;
     return !failed_;
 }
@@ -55,7 +51,7 @@ bool WordReader::skip_space() {
 bool WordReader::next(std::string& word) {
     if (!skip_space()) return false;
     const std::size_t start = at_;
-    while (at_ < text_.size() && !is_stream_space(text_[at_])) ++at_;
+    while (at_ < text_.size() && kTextSpace.find(text_[at_]) == std::string_view::npos) ++at_;
     word = text_.substr(start, at_ - start);
     return true;
 }

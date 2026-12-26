@@ -37,87 +37,37 @@ import sys
 
 KIB = 1024
 
-# Each blob's cap in bytes: its size on 30 Nov 2026 rounded up to a whole
-# KiB, plus 1 KiB.
+# Maximum bytes per build. Give the reason for a change in the commit.
 CAPS = {
     # Below the MEM1 arena's top in an ordinary launch.
-    # rt and rt_rvz raised on 5 Dec for main's DLC work (#679): the
-    # runtime grew there, not in this change. rt_rvz again on 7 Dec for
-    # main's network shares (#699: the RVZ runtime reads a game's groups
-    # from a share), and once more for their speed-up (keeping recently
-    # fetched clusters).
-    "rt": 52 * KIB,             # the mods' runtime (46,816; 51,520 after #679)
-    "rt_rvz": 79 * KIB,         # the runtime with the RVZ reader (64,032; 69,152 after #679; 74,688 after #699; 79,872 after the share speed-up)
+    "rt": 52 * KIB,             # the mods' runtime
+    "rt_rvz": 79 * KIB,         # the runtime with the RVZ reader
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
-    "wnet": 32 * KIB,           # Wii netplay controller sync (16,320 -> 17,760 bytes with watcher support and checkpoints; 18,944 after whole-datagram validation, ordered checkpoints, exact endpoints and unified motion; 19,456 with the interrupts-off game clock; raised to 20 KiB on 17 Dec with KakarottoCake's OK, as the game fixes coming in need room; 21 KiB on 18 Dec, with KakarottoCake's OK, for New Super Mario Bros. Wii's held load marks (20,768 bytes); 23 KiB on 19 Dec, with KakarottoCake's OK, for authenticated packets and three link keys (23,232 bytes); 24 KiB on 20 Dec for per-seat Wii Remote speaker routing and callback wrapping; 28 KiB on 21 Dec for Wii Motion Plus and background loads, in MEM2 for every game that runs code from it; only installed when netplay is active; 32 KiB on 22 Dec, with KakarottoCake's OK, for speed and the fixes testers' games need (28,640 bytes))
+    "wnet": 32 * KIB,           # Wii netplay controller sync
     "wlog": 12 * KIB,           # the Wii Remote log, recording and translating (11,040)
     "wlog_trace": 6 * KIB,      # recording only (4,352)
     "wlog_translate": 9 * KIB,  # translating only (7,936)
     # The pad builds (MEM2, or MEM1 on the fallback), in padhook.cpp's order.
-    # Set again on 8 Dec 2026 when they were built with LTO (phase 3 diet),
-    # which took 2.0 to 6.0 KB off each: its size rounded up to 256 bytes,
-    # plus 256, so each keeps 256 to 511 bytes spare. The raises before that,
-    # one by one with their reasons, are in this file's history (git log -p).
-    # A cap may be raised up to its family's budget (BUDGETS, below) in the
-    # change that needs it, saying why, as before.
-    # Set again by the same rule on 9 Dec for the builds upstream's #721
-    # grew (a GameCube controller playing as a Wii controller hidden from the
-    # game's own PADRead and SIProbe, 64 to 384 bytes each): the size with
-    # it, the most of this branch and the droppable segments' (step 4).
-    # Set again by the same rule on 10 Dec for the five stand-in builds a
-    # USB pad's buttons beyond a GameCube controller's grew (L, R, ZL, ZR,
-    # - and HOME by name and position, read by the stand-in: 192 to 480
-    # bytes each), all under their family's budget.
-    # Set again by the same rule on 11 Dec for the Classic Controller build
-    # with USB (padc): on Default the stand-in plays USB pads only, each on
-    # the lowest Wii Remote number free (a USB pad behind the adapter's
-    # controller is Wii Remote 1, not its port's number): 736 bytes, under
-    # its family's budget. The adapter-only one (padac) has no USB pads and
-    # leaves it out.
-    # Set again by the same rule on 12 Dec for padc: the stand-in's raw
-    # Classic Controller statuses carry its sticks and triggers as well as
-    # its buttons (Mario Kart Wii steers from them: a USB pad's left stick
-    # was dead there on the console): 256 bytes, under its family's budget.
-    # Set again by the same rule on 12 Dec for in-game screenshots on the
-    # ports the stand-ins play (the combo watched in the pad code, which
-    # hides those ports from the game's PADRead): seven of the eight builds
-    # with a stand-in for a Wii controller, all under their budget.
-    # Set again by the same rule on 13 Dec for padc and padac with both the
-    # USB pads on Default (above) and the screenshots: padc 39,008 bytes
-    # and padac 26,080 (256 bytes of the Default code it shares with
-    # padc), both under their family's budget.
-    # Set again by the same rule on 14 Dec for the eight stand-in builds the
-    # controls packs (#658 step 5) grew: a game's own layout, its contexts
-    # and chords and the shake's burst in every Wii controller form (896 to
-    # 1,760 bytes each), all under their family's budget. Measured without
-    # the gesture player, which only a gesture pack's launch takes
-    # (GESTURE_CAP).
-    # Set again by the same rule on 14-15 Dec for the two builds the HOME
-    # Menu pointer's move by time grew past their caps (it moved a step per
-    # pad sample, and samples came one or two a frame at random in New Super
-    # Mario Bros. Wii, so it jerked): padgc and padpt, 64 bytes over each
-    # after rounding, both under their family's budget.
-    "pad": 28672,     # 28,320 with LTO (31,104 without)
-    "pada": 16896,    # 16,416 (19,040)
-    "padp": 22272,    # 21,952 (24,224)
-    "padn": 24064,    # 23,712 (26,240)
-    "padan": 12288,   # 11,840 (14,176)
-    "padpn": 17664,   # 17,408 (19,360)
-    "padc": 40448,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default; 40,096 with packs; 40,288 measured 21 Dec
-    "padac": 27392,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default; 27,008 with packs; 27,232 measured 21 Dec
-    "padw": 53248,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots; 52,864 with packs; 53,056 measured 21 Dec
-    "padaw": 40960,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots; 40,512 with packs; 40,704 measured 21 Dec
-    "padsw": 53504,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots; 53,216 with packs; 53,440 measured 21 Dec
-    "padasw": 41216,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots; 40,864 with packs; 41,088 measured 21 Dec
-    "padpt": 53760,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots; 52,960 with packs; 53,312 with the pointer by time
-    "padapt": 40992,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots; 40,608 with packs; 40,960 measured 21 Dec; 40,992 with a gesture moving on through a dropped report (GitHub CodeRabbit on #837)
-    "padgc": 44800,   # 43,872 (48,832); 44,352 with the pointer by time
-    "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
-    # The lean code build (10 Dec 2026), set by the same rule: 20,896, the
-    # full one without the HOME Menu less the Switch Pro Controller's and
-    # DualShock 3's start-ups.
+    # A build's cap may grow only within its family's budget (BUDGETS below).
+    "pad": 28672,
+    "pada": 16896,
+    "padp": 22272,
+    "padn": 24064,
+    "padan": 12288,
+    "padpn": 17664,
+    "padc": 40448,
+    "padac": 27392,
+    "padw": 53248,
+    "padaw": 40960,
+    "padsw": 53504,
+    "padasw": 41216,
+    "padpt": 53760,
+    "padapt": 40992,
+    "padgc": 44800,
+    "padagc": 32512,
+    # Lean code build without the HOME Menu or Switch Pro and DualShock 3 start-ups.
     "padln": 21248,
 }
 

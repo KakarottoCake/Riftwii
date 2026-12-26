@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "riftwii/discdump.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/source.hpp"
@@ -24,13 +25,6 @@ using riftwii::kClusterDataBytes;
 using riftwii::kWiiSectorBytes;
 
 namespace {
-
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
 
 // A single-layer disc that keeps only the sectors written to it; the rest
 // read as zeros, and nothing past the single-layer end reads at all, as on
@@ -71,10 +65,9 @@ public:
     }
     void write32(std::uint64_t offset, std::uint32_t v) {
         std::uint8_t b[4];
-        put32(b, v);
+        riftwii::put_be32(b, v);
         write(offset, b, 4);
     }
-    bool has(std::uint64_t sector) const { return sectors_.count(sector) != 0; }
 
 private:
     std::map<std::uint64_t, Bytes> sectors_;
@@ -109,7 +102,7 @@ struct TestPartition {
     }
     void put32(std::uint64_t at, std::uint32_t v) {
         std::uint8_t b[4];
-        ::put32(b, v);
+        riftwii::put_be32(b, v);
         put(at, b, 4);
     }
     void fill(std::uint64_t at, std::size_t length, std::uint8_t value) {
@@ -127,13 +120,13 @@ struct TestPartition {
         std::memcpy(iv, title_id, 8);
         riftwii::Aes128(kCommonKey).cbc_encrypt(iv, title_key, header.data() + 0x1BF, 16);
         header[0x1F1] = key_index;
-        ::put32(header.data() + 0x2A4, 0x208);              // TMD size
-        ::put32(header.data() + 0x2A8, 0x2C0 >> 2);         // TMD
-        ::put32(header.data() + 0x2AC, 0xA00);              // certificates
-        ::put32(header.data() + 0x2B0, 0x4C8 >> 2);
-        ::put32(header.data() + 0x2B4, 0x8000 >> 2);        // H3
-        ::put32(header.data() + 0x2B8, kDataRel >> 2);
-        ::put32(header.data() + 0x2BC, static_cast<std::uint32_t>(data_size >> 2));
+        riftwii::put_be32(header.data() + 0x2A4, 0x208);              // TMD size
+        riftwii::put_be32(header.data() + 0x2A8, 0x2C0 >> 2);         // TMD
+        riftwii::put_be32(header.data() + 0x2AC, 0xA00);              // certificates
+        riftwii::put_be32(header.data() + 0x2B0, 0x4C8 >> 2);
+        riftwii::put_be32(header.data() + 0x2B4, 0x8000 >> 2);        // H3
+        riftwii::put_be32(header.data() + 0x2B8, kDataRel >> 2);
+        riftwii::put_be32(header.data() + 0x2BC, static_cast<std::uint32_t>(data_size >> 2));
         disc.write(offset, header.data(), header.size());
         Bytes marker(0x18000, static_cast<std::uint8_t>(0x30 + type_marker));
         disc.write(offset + 0x8000, marker.data(), marker.size());
@@ -171,15 +164,15 @@ void lay_out(TestPartition& p, const std::vector<std::pair<std::uint64_t, std::u
     Bytes fst(entries * 12, 0);
     std::string names("dir");
     names += '\0';
-    ::put32(fst.data() + 0, 0x01000000);
-    ::put32(fst.data() + 8, entries);
-    ::put32(fst.data() + 12, 0x01000000);  // "dir", parent 0, next = end
-    ::put32(fst.data() + 20, entries);
+    riftwii::put_be32(fst.data() + 0, 0x01000000);
+    riftwii::put_be32(fst.data() + 8, entries);
+    riftwii::put_be32(fst.data() + 12, 0x01000000);  // "dir", parent 0, next = end
+    riftwii::put_be32(fst.data() + 20, entries);
     for (std::size_t i = 0; i < files.size(); ++i) {
         std::uint8_t* e = fst.data() + 12 * (2 + i);
-        ::put32(e, static_cast<std::uint32_t>(names.size()));
-        ::put32(e + 4, static_cast<std::uint32_t>(files[i].first >> 2));
-        ::put32(e + 8, files[i].second);
+        riftwii::put_be32(e, static_cast<std::uint32_t>(names.size()));
+        riftwii::put_be32(e + 4, static_cast<std::uint32_t>(files[i].first >> 2));
+        riftwii::put_be32(e + 8, files[i].second);
         names += "f" + std::to_string(i);
         names += '\0';
         p.fill(files[i].first, files[i].second, static_cast<std::uint8_t>(0x60 + i));

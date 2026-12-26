@@ -109,7 +109,7 @@ bool read_whole(const char* path, std::vector<std::uint8_t>& out, std::string& e
 // CTGP-R's package disk (blob.bin), opened for reading: the card file's
 // sectors, decrypted a chunk at a time. `reader` stays valid for as long as
 // `efa` is used.
-bool open_package_disk(const CtgprSdAccess& sd, const CtgpTables& tables, BlockReader& reader, Fat32Volume& efa,
+bool open_package_disk(const CtgprSdAccess& sd, BlockReader& reader, Fat32Volume& efa,
                        std::string& error) {
     Fat32File blob;
     if (!sd_resolve(sd, kBlobPath, blob, error)) return false;
@@ -120,7 +120,7 @@ bool open_package_disk(const CtgprSdAccess& sd, const CtgpTables& tables, BlockR
         [blob, read](std::uint64_t offset, std::uint32_t length, std::uint8_t* bytes) {
             return read(blob, offset, bytes, length);
         },
-        blob_size, key, tables.efa_iv);
+        blob_size, key, ctgp_blob_chunk_iv());
     std::fill(key.begin(), key.end(), 0);
     if (!Fat32Volume::mount(reader, efa, error)) {
         error = "CTGP-R's package disk (blob.bin) does not open: " + error;
@@ -233,14 +233,6 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
     CtgpLaunchPlan& plan = *request.plan;
 
     CtgpInputs in;
-    // Mario Kart Wii only: the native launch writes CTGP-R's Mario Kart Wii
-    // hooks at fixed game addresses, so it must never run on another game, even
-    // one whose disc ID happens to share the region letter.
-    if (game_id.compare(0, 3, "RMC") != 0) {
-        error = "CTGP-R only starts the Mario Kart Wii disc (its game ID starts \"RMC\")";
-        why = CtgprFailure::NotMarioKart;
-        return false;
-    }
     switch (game_id.size() > 3 ? game_id[3] : '?') {
     case 'E': in.region = CtgpRegion::E; break;
     case 'J': in.region = CtgpRegion::J; break;
@@ -253,14 +245,6 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
     // The launch carries CTGP-R's own non-secret constants (the package-disk
     // key and chunk IV, the row table); it reads nothing from the card but
     // CTGP-R's own files. So the player needs no RiftWii files at all.
-    if (!exists(kBlobPath) || !exists(kJellyPath)) {
-        error = "CTGP-R is not installed on the SD card (sd:/ctgpr/blob.bin and jelly.bin are missing): install it "
-                "with its own installer first";
-        why = CtgprFailure::NotInstalled;
-        return false;
-    }
-    in.tables.efa_iv = ctgp_blob_chunk_iv();
-    in.tables.efb_key = ctgp_jelly_key_words();
     std::size_t row_size = 0;
     const std::uint8_t* row_data = ctgp_embedded_row_table(row_size);
     in.rows_bin.assign(row_data, row_data + row_size);
@@ -274,7 +258,7 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
     // efa: the package disk, read raw from the card's sectors.
     BlockReader reader;
     Fat32Volume efa;
-    if (!open_package_disk(sd, in.tables, reader, efa, error)) return false;
+    if (!open_package_disk(sd, reader, efa, error)) return false;
     // BOOT.BIN and BOAT.BIN get their real placement limits (ctgpimage.hpp);
     // the rest get a generous general ceiling (kFetchCeiling).
     auto fetch = [&](const char* path, CtgpBytes& bytes, std::uint64_t max) {
@@ -289,11 +273,6 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
         why = CtgprFailure::Version;
         return false;
     }
-    if (!ctgp_has_hash_reference("CORE", ctgp_package_version(versions, "CORE"))) {
-        error = "the installed core version is not the one this build is made for";
-        why = CtgprFailure::Version;
-        return false;
-    }
     {
         const std::uint32_t ctgpr = ctgp_package_version(versions, "CTGPR");
         const bool tested = ctgpr == kCtgpTestedCtgprVersion1192 || ctgpr == kCtgpTestedCtgprVersion1196;
@@ -304,7 +283,7 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
 
     // The cup layout first: its buffers are gone again before BOOT.BIN and
     // BOAT.BIN are read, so the arena's peak stays theirs.
-    if (!read_cup_layout(efa, ctgp_settings_from_ini(in.config_ini, versions, in.region), in.cup_layout, error, why))
+    if (!read_cup_layout(efa, ctgp_settings_from_ini(in.config_ini, versions), in.cup_layout, error, why))
         return false;
     if (!fetch("/PACKAGES/CORE/BOOT.BIN", in.boot_bin, kCtgpBootMax) ||
         !fetch("/PACKAGES/CORE/BOAT.BIN", in.boat_bin, kCtgpBoatMax) ||
@@ -361,14 +340,14 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
     // stops, as the channel's does.
     Fat32File jelly;
     if (!sd_resolve(sd, kJellyPath, jelly, error)) return false;
-    const auto efb_key = ctgp_efb_key(in.tables.efb_key, jelly.entry.write_time, jelly.entry.write_date,
+    const auto efb_key = ctgp_efb_key(ctgp_jelly_key_words(), jelly.entry.write_time, jelly.entry.write_date,
                                       jelly.entry.create_time, jelly.entry.create_date);
     auto read = sd.read;
     BlockReader jreader = ctgp_efa_block_reader(
         [jelly, read](std::uint64_t offset, std::uint32_t length, std::uint8_t* bytes) {
             return read(jelly, offset, bytes, length);
         },
-        jelly.entry.size & ~511ull, efb_key, in.tables.efa_iv);
+        jelly.entry.size & ~511ull, efb_key, ctgp_blob_chunk_iv());
     Fat32Volume efb;
     if (!Fat32Volume::mount(jreader, efb, error)) {
         error = "CTGP-R's hash disk (jelly.bin) does not open: " + error;
@@ -377,7 +356,7 @@ bool ctgpr_prepare(CtgprLaunchRequest& request) {
 
     // The packages' files: the lists config.ini's options pick, in the
     // channel's order (ctgp_package_lists).
-    const auto package_settings = ctgp_settings_from_ini(in.config_ini, versions, in.region);
+    const auto package_settings = ctgp_settings_from_ini(in.config_ini, versions);
     if (package_settings.no_music) logf("CTGP-R: using default music: this release has no signed music payload list\n");
     if (package_settings.font != 0)
         logf("CTGP-R: using the default font: this release has no signed font payload list\n");

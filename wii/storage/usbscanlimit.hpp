@@ -16,7 +16,6 @@ bool UsbScanPending(std::int32_t device);
 void LockUsbScan();
 void UnlockUsbScan();
 // Hold the storage lock while discovering and readying the drive.
-// Nested limits can shorten, never restart, a scan.
 class UsbScanLimit {
 public:
     explicit UsbScanLimit(std::uint32_t milliseconds);
@@ -24,10 +23,6 @@ public:
     UsbScanLimit(const UsbScanLimit&) = delete;
     UsbScanLimit& operator=(const UsbScanLimit&) = delete;
     bool expired() const;
-
-private:
-    std::uint64_t previous_deadline_;
-    std::uint32_t previous_owner_;
 };
 
 }  // namespace riftwii::wii

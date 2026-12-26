@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/mempatch.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/hook.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -27,11 +29,24 @@ struct SearchState {
     std::vector<std::uint8_t> chunk;
 };
 
-std::string hex32(std::uint32_t v) {
-    static const char digits[] = "0123456789abcdef";
-    std::string s = "0x";
-    for (int shift = 28; shift >= 0; shift -= 4) s += digits[(v >> shift) & 0xF];
-    return s;
+bool read_chunk(SearchState& state, MemoryAccess& memory, std::uint64_t start, std::size_t size,
+                std::string& error) {
+    if (size > state.budget) {
+        error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
+                " MiB of the game's memory in all";
+        return false;
+    }
+    state.budget -= size;
+    if (!try_resize(state.chunk, size)) {
+        error = "no memory to read the packs' memory patches";
+        return false;
+    }
+    state.chunk_start = start;
+    const auto address = static_cast<std::uint32_t>(start);
+    if (memory.read(address, state.chunk.data(), size)) return true;
+    state.chunk.clear();
+    error = "memory read failed at " + hex32(address);
+    return false;
 }
 
 bool inside(const std::vector<MemoryRegion>& regions, std::uint32_t address, std::size_t length) {
@@ -96,22 +111,10 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                 want = static_cast<std::size_t>(std::min<std::uint64_t>(chunk_end - pos, region_end - pos));
                 bytes = state.chunk.data() + (pos - state.chunk_start);
             } else {
-                if (want > state.budget) {
-                    error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
-                            " MiB of the game's memory in all";
-                    return false;
-                }
-                state.budget -= want;
-                state.chunk.resize(want);
-                state.chunk_start = pos;
-                if (!memory.read(static_cast<std::uint32_t>(pos), state.chunk.data(), want)) {
-                    state.chunk.clear();
-                    error = "memory read failed at " + hex32(static_cast<std::uint32_t>(pos));
-                    return false;
-                }
+                if (!read_chunk(state, memory, pos, want, error)) return false;
                 bytes = state.chunk.data();
             }
-            const std::size_t starts = want >= n ? want - n + 1 : 0;
+            const std::size_t starts = want - n + 1;
             for (std::size_t i = 0; i < starts; i += static_cast<std::size_t>(align)) {
                 if (std::memcmp(bytes + i, pattern.data(), n) == 0) {
                     found = static_cast<std::uint32_t>(pos + i);
@@ -119,7 +122,6 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                     return true;
                 }
             }
-            if (starts == 0) break;
             // Next chunk begins at the first candidate not yet examined.
             std::uint64_t next = pos + starts;
             if (next % align != 0) next += align - next % align;
@@ -248,29 +250,14 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
     // a match near a region's start could read the whole region for every
     // ocarina patch (CodeRabbit on #168, CAV-02).
     std::uint64_t scan = at;
-    std::vector<std::uint8_t> chunk;
-    std::uint64_t chunk_start = 0;
+    state.chunk.clear();  // Start a fresh, separately charged read at the match.
     for (; scan + 4 <= region_end; scan += 4) {
-        if (chunk.empty() || scan + 4 > chunk_start + chunk.size()) {
+        if (state.chunk.empty() || scan + 4 > state.chunk_start + state.chunk.size()) {
             const std::size_t want =
                 static_cast<std::size_t>(std::min<std::uint64_t>(kSearchChunk, (region_end - scan) & ~std::uint64_t(3)));
-            if (want > state.budget) {
-                error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
-                        " MiB of the game's memory in all";
-                return false;
-            }
-            state.budget -= want;
-            chunk.resize(want);
-            chunk_start = scan;
-            if (!memory.read(static_cast<std::uint32_t>(scan), chunk.data(), want)) {
-                error = "memory read failed at " + hex32(static_cast<std::uint32_t>(scan));
-                return false;
-            }
+            if (!read_chunk(state, memory, scan, want, error)) return false;
         }
-        const std::uint8_t* word = chunk.data() + (scan - chunk_start);
-        const std::uint32_t v = (std::uint32_t(word[0]) << 24) | (std::uint32_t(word[1]) << 16) |
-                                (std::uint32_t(word[2]) << 8) | std::uint32_t(word[3]);
-        if (v != kBlr) continue;
+        if (be32(state.chunk.data() + (scan - state.chunk_start)) != kBlr) continue;
         const std::uint32_t blr = static_cast<std::uint32_t>(scan);
         const std::uint32_t target = memory_patch_target(p);
         const std::int64_t displacement = static_cast<std::int64_t>(target) - static_cast<std::int64_t>(blr);
@@ -279,8 +266,8 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
             return false;
         }
         const std::uint32_t branch = 0x48000000u | (static_cast<std::uint32_t>(displacement) & 0x03FFFFFCu);
-        const std::vector<std::uint8_t> bytes = {static_cast<std::uint8_t>(branch >> 24), static_cast<std::uint8_t>(branch >> 16),
-                                                 static_cast<std::uint8_t>(branch >> 8), static_cast<std::uint8_t>(branch)};
+        std::vector<std::uint8_t> bytes(4);
+        put_be32(bytes.data(), branch);
         if (!write_checked(writable, memory, blr, bytes, error)) return false;
         notes.push_back("ocarina: match at " + hex32(at) + ", blr at " + hex32(blr) + " -> b " + hex32(target));
         return true;

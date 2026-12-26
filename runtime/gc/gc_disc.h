@@ -43,7 +43,6 @@
 /* The DI cover register (DICVR, the stand-in's word 1): the cover's
  * state (1: open), the interrupt's mask, the interrupt. */
 #define GC_DI_CVR 1u
-#define GC_DICVR_OPEN 1u
 #define GC_DICVR_MASK 2u
 #define GC_DICVR_INT 4u
 

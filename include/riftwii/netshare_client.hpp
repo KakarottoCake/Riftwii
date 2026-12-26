@@ -90,9 +90,4 @@ private:
     ConnectFailure connect_failure_ = ConnectFailure::None;
 };
 
-#ifndef GEKKO
-// POSIX sockets on Linux/MSYS2 and Winsock on native Windows.
-std::unique_ptr<Transport> socket_transport();
-#endif
-
 }  // namespace riftwii::netshare

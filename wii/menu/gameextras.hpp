@@ -37,6 +37,10 @@ std::string BorderNote(const std::string& game_id);
 // A headless launch (wii/launch/headless.hpp) passes what the other loader
 // chose: its cheat file, custom server domain and return-to title.
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless = nullptr);
+// Only Settings > Controllers of the above (the GameCube adapter, rumble and
+// calibrated sticks), for a GameCube game started without the menu, which
+// has no game page to take the rest from.
+void PrepareGcPadSettings();
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error);
@@ -75,7 +79,9 @@ bool ForgetPlays(const std::string& game_id);
 // `compact` leaves the date out (the page line is too wide).
 std::string PlayNote(const std::string& game_id, bool compact = false);
 
-// Homebrew has its own order so moving an app there cannot rearrange Favorites.
+// Home's own order (sd:/riftwii/order.txt, riftwii/homeorder.hpp) and
+// Homebrew's (sd:/riftwii/homebrew-order.txt, apart so moving an app can't
+// rearrange Favorites), each read once, and written back after a move.
 enum class OrderList { Home, Homebrew };
 const std::vector<std::string>& HomeOrder(OrderList list = OrderList::Home);
 // The player's own case colours (sd:/riftwii/case_colors.txt,

@@ -41,6 +41,10 @@ enum gc_exi_fn {
     GC_EXI_HOOKS
 };
 
+#define GC_EXI_READ 0u
+#define GC_EXI_WRITE 1u
+#define GC_EXI_READ_WRITE 2u
+
 /* 251 blocks (16 Mbit), 8 KB sectors, the shortest read latency. */
 #define GC_CARD_ID 0x00000010u
 #define GC_CARD_BYTES 0x00200000u
@@ -148,7 +152,6 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
 void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t os_context);
 void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context);
 void gc_bba_kick_alarm(struct gc_rt_context* ctx);
-/* From the heartbeat: what was written, back to the card file once quiet. */
 /* Writes the image's changed sectors back to the card file. Without
  * `force` only once a heartbeat has seen no card access (the game is not
  * in the middle of a save); with it at once (leaving the game). */
