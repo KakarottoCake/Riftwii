@@ -108,6 +108,9 @@ constexpr SwitchSetting kSwitchSettings[] = {
     {"wii_menu_music", &LoaderSettings::wii_menu_music},
     {"emulator_covers", &LoaderSettings::emulator_covers},
     {"steamgrid_covers", &LoaderSettings::steamgrid_covers},
+    // Phone tethering's probe (docs/PHONE_TETHER.md), turned on by hand and
+    // written only while on.
+    {"phone_probe", &LoaderSettings::phone_probe},
 };
 
 bool read_choice(LoaderSettings& settings, const std::string& key, const std::string& value) {
@@ -277,6 +280,7 @@ std::string LoaderSettings::serialize() const {
     s += "gc_adapter = " + gc_adapter + "\n";
     s += "sd_games = " + sd_games + "\n";
     s += "usb_games = " + usb_games + "\n";
+    if (phone_probe) s += "phone_probe = on\n";
     s += "start_scan = " + start_scan + "\n";
     s += "saves_every_game = " + saves_every_game + "\n";
     s += "emunand_folder = " + emunand_folder + "\n";

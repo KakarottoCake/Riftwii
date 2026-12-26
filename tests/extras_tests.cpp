@@ -1433,6 +1433,17 @@ void TestTextSettings() {
 // apart from the SD card's.
 void TestSettingsUsbGames() {
     LoaderSettings s;
+    // Phone tethering's probe: off unless the file turns it on, and written
+    // only then. A value it doesn't know leaves it as it is.
+    EXPECT_TRUE(!s.phone_probe);
+    s.parse("phone_probe = on\n");
+    EXPECT_TRUE(s.phone_probe);
+    EXPECT_TRUE(s.serialize().find("phone_probe = on\n") != std::string::npos);
+    s.parse("phone_probe = maybe\n");
+    EXPECT_TRUE(s.phone_probe);
+    s.parse("phone_probe = off\n");
+    EXPECT_TRUE(!s.phone_probe);
+    EXPECT_TRUE(s.serialize().find("phone_probe") == std::string::npos);
     s.parse("usb_games = off\n");
     EXPECT_EQ(s.sd_games, "on");
     // Games from = USB with the drive off would list nothing: All, in
@@ -1496,9 +1507,10 @@ void TestWholeSettingsFile() {
            home_source, home_sort, start_last_game, home_start, home_disc, nand_non_games, theme, clock,
            menu_font, return_to, screenshots, disc_light, online, emulator_covers, steamgrid_covers,
            riitag_key, riitag_id, gc_rumble, wiimote_rumble, usb_input, gc_adapter, sd_games, usb_games,
-           start_scan, saves_every_game, emunand_folder, emunand_keeps, gc_card, gc_backups, leave_buttons,
-           nintendont_saves, usb_gecko_log, wiird_debugger, parental_pin, parental_mode, parental_age,
-           parental_unrated, parental_exits, parental_settings, favorites, game_folders, pack_folder, other] = settings;
+           phone_probe, start_scan, saves_every_game, emunand_folder, emunand_keeps, gc_card, gc_backups,
+           leave_buttons, nintendont_saves, usb_gecko_log, wiird_debugger, parental_pin, parental_mode,
+           parental_age, parental_unrated, parental_exits, parental_settings, favorites, game_folders,
+           pack_folder, other] = settings;
     language = "ja";
     video_width = "704";
     deflicker = "off";
@@ -1549,6 +1561,7 @@ void TestWholeSettingsFile() {
     gc_adapter = "demo";
     sd_games = "off";
     usb_games = "off";
+    phone_probe = true;
     start_scan = "off";
     saves_every_game = "emunand";
     emunand_folder = "usb";
@@ -1623,6 +1636,7 @@ void TestWholeSettingsFile() {
         "gc_adapter = demo\n"
         "sd_games = off\n"
         "usb_games = off\n"
+        "phone_probe = on\n"
         "start_scan = off\n"
         "saves_every_game = emunand\n"
         "emunand_folder = usb\n"
