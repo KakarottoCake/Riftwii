@@ -6,7 +6,7 @@
 #include <gccore.h>
 
 #include <algorithm>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -324,7 +324,6 @@ void test_notes_that_do_not_fit() {
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(logged("0 card copy(ies) confirmed by staging's note, 2 read back in full"));
-    have_key = true;
 
     // A note for another index (where decrypting starts) does not count.
     stage_both();
@@ -682,14 +681,7 @@ s32 NandOpen() { return nand_result; }
 void NandClose() {}
 bool open_nand_permissions(const char*) { return permission_check_found; }
 void close_nand_permissions(const char*) {}
-void logf(const char* format, ...) {
-    char line[512];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof line, format, args);
-    va_end(args);
-    log_lines.emplace_back(line);
-}
+DEFINE_TEST_LOGF(log_lines, 512)
 void LogSync() {}
 bool ConsoleBackupKey(BackupKey& out) {
     out.console_id = 1;

@@ -4,6 +4,7 @@
 // OSSleepThread as the runtime and the test switch find them, and the
 // switch's stub. The code here is made up instruction by instruction in
 // the shape the SDK's function has.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/osrestart.hpp"
 
 #include <cstdint>
@@ -19,16 +20,9 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
-void put_be32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-
 Bytes words_to_bytes(const std::vector<std::uint32_t>& words) {
     Bytes out(words.size() * 4);
-    for (std::size_t i = 0; i < words.size(); ++i) put_be32(out.data() + 4 * i, words[i]);
+    for (std::size_t i = 0; i < words.size(); ++i) riftwii::put_be32(out.data() + 4 * i, words[i]);
     return out;
 }
 

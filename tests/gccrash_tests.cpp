@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <algorithm>
+#include "riftwii/byteorder.hpp"
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -29,11 +29,7 @@ int failures = 0;
     } while (0)
 
 void put(std::vector<std::uint8_t>& trace, std::size_t record, unsigned index, std::uint32_t v) {
-    std::uint8_t* p = trace.data() + record * 512 + 4 * index;
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(trace.data() + record * 512 + 4 * index, v);
 }
 
 void record(std::vector<std::uint8_t>& trace, std::size_t at, std::uint32_t seq, std::uint32_t where) {
@@ -287,11 +283,6 @@ void test_pack() {
 
 // Pieces drawn as a bar in their first column, so the composed dump shows
 // where each one landed.
-struct Bars {
-    gc_crash_strip strip;
-    std::vector<std::uint8_t> card = std::vector<std::uint8_t>(GC_CRASH_CARD_BYTES, 0);
-};
-
 unsigned advance_of(unsigned piece) { return 5 + piece % 3; }
 
 void make_strip(gc_crash_strip& strip) {

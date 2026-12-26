@@ -4,11 +4,11 @@
 // GameCube clock values built in a game's code (as lis and ori or addi
 // pairs) moved to the Wii's, which a game running in Wii mode really has, and
 // float or double clocks in its data found (log-only).
+#include "gc_code_reader.hpp"
 #include "riftwii/gcclock.hpp"
 
 #include <cstdint>
 #include <iostream>
-#include <map>
 #include <vector>
 
 static int g_failures = 0;
@@ -19,24 +19,7 @@ using namespace riftwii;
 
 namespace {
 
-// A game's text, word by word.
-struct Text {
-    std::map<std::uint32_t, std::uint32_t> words;
-    void put(std::uint32_t address, std::initializer_list<std::uint32_t> list) {
-        for (std::uint32_t w : list) {
-            words[address] = w;
-            address += 4;
-        }
-    }
-    GcCodeReader reader() const {
-        return [this](std::uint32_t address, std::uint32_t& word) {
-            auto found = words.find(address);
-            if (found == words.end()) return false;
-            word = found->second;
-            return true;
-        };
-    }
-};
+using Text = GcTestText;
 
 constexpr std::uint32_t kStart = 0x80005000;
 const std::vector<GcTextRange> kText = {{kStart, kStart + 0x100}};

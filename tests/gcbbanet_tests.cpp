@@ -42,7 +42,6 @@ std::vector<std::uint8_t> make_eth(const std::uint8_t dst[6], const std::uint8_t
 }
 
 void TestConstantsAndLayout() {
-    EXPECT_TRUE(GC_BBA_NET_PORT > 49152u && GC_BBA_NET_PORT <= 65535u);
     EXPECT_EQ(offsetof(gc_bbanet_state, ipc) % 32u, 0u);
     EXPECT_EQ(offsetof(gc_bbanet_state, vec) % 32u, 0u);
     EXPECT_EQ(offsetof(gc_bbanet_state, tx_params) % 32u, 0u);
@@ -274,6 +273,19 @@ void TestHubTableExpiryAndRouting() {
     const std::uint8_t mcast[6] = {0x01, 0x00, 0x5E, 0x00, 0x00, 0x01};
     gc_bbanet_hub_learn(&table, j0, 0x0A000001u, 10001u, 100u, GC_BBA_NET_MAX_JOINERS);
     gc_bbanet_hub_learn(&table, j1, 0x0A000002u, 10002u, 100u, GC_BBA_NET_MAX_JOINERS);
+
+    int local = 0;
+    std::uint32_t mask = 0u;
+    const auto bcast_from_j0 = make_eth(bcast, j0, 60u, 1u);
+    gc_bbanet_hub_route_slots(&table, bcast_from_j0.data(), 60u, 0, kOwnMac, &local, &mask);
+    EXPECT_EQ(local, 1);
+    EXPECT_EQ(mask, 2u);
+
+    const auto unicast_to_j1 = make_eth(j1, j0, 60u, 2u);
+    gc_bbanet_hub_route_slots(&table, unicast_to_j1.data(), 60u, 0, kOwnMac, &local, &mask);
+    EXPECT_EQ(local, 0);
+    EXPECT_EQ(mask, 2u);
+
     gc_bbanet_hub_learn(&table, j2, 0x0A000003u, 10003u, 100u, GC_BBA_NET_MAX_JOINERS);
 
     gc_bbanet_hub_route route{};
@@ -724,26 +736,6 @@ void TestAdaptivePollBackoffAndHubSlots() {
     EXPECT_EQ(gc_bbanet_poll_ticks(180u, 100u, 3u), GC_BBA_NET_POLL_TICKS * 4u);
     EXPECT_EQ(gc_bbanet_poll_ticks(190u, 100u, 4u), GC_BBA_NET_POLL_TICKS * 6u);
     EXPECT_EQ(gc_bbanet_poll_ticks(190u, 190u, 0u), GC_BBA_NET_POLL_TICKS);
-
-    gc_bbanet_table table{};
-    gc_bbanet_table_reset(&table);
-    const std::uint8_t j0[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
-    const std::uint8_t j1[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x11};
-    const std::uint8_t bcast[6] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
-    gc_bbanet_hub_learn(&table, j0, 0x0A000001u, 10001u, 100u, 7u);
-    gc_bbanet_hub_learn(&table, j1, 0x0A000002u, 10002u, 100u, 7u);
-
-    int local = 0;
-    std::uint32_t mask = 0u;
-    const auto bcast_from_j0 = make_eth(bcast, j0, 60u, 1u);
-    gc_bbanet_hub_route_slots(&table, bcast_from_j0.data(), 60u, 0, kOwnMac, &local, &mask);
-    EXPECT_EQ(local, 1);
-    EXPECT_EQ(mask, 2u);
-
-    const auto unicast_to_j1 = make_eth(j1, j0, 60u, 2u);
-    gc_bbanet_hub_route_slots(&table, unicast_to_j1.data(), 60u, 0, kOwnMac, &local, &mask);
-    EXPECT_EQ(local, 0);
-    EXPECT_EQ(mask, 2u);
 }
 
 // A meeting-server Punch (RWBA kind 0x1B, 34 bytes) that reaches the game's

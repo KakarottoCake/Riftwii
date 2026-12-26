@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The NAND permission patch (wii/launch/boot.cpp) on a copy of memory: the first
 // match only, and the 32-bit store changing just the branch.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/nandcheck.hpp"
 
 #include <cstring>
@@ -17,12 +18,6 @@ using namespace riftwii;
 
 namespace {
 
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = std::uint8_t(v >> 24); p[1] = std::uint8_t(v >> 16); p[2] = std::uint8_t(v >> 8); p[3] = std::uint8_t(v);
-}
 
 // Patches `mem` as the console does (base 0x13400000) and returns the
 // match's offset, or -1.
@@ -32,9 +27,9 @@ long patch(std::vector<std::uint8_t>& mem) {
     const std::uint32_t base = 0x13400000;
     const NandCheckStore s = nand_check_store(base + static_cast<std::uint32_t>(at));
     std::uint8_t* w = mem.data() + (s.word - base);
-    const std::uint32_t after = nand_check_opened(be32(w), s.shift);
-    put32(w, after);
-    EXPECT_EQ(nand_check_half(be32(w), s.shift), 0xE001u);
+    const std::uint32_t after = nand_check_opened(riftwii::be32(w), s.shift);
+    riftwii::put_be32(w, after);
+    EXPECT_EQ(nand_check_half(riftwii::be32(w), s.shift), 0xE001u);
     return static_cast<long>(at);
 }
 
@@ -78,7 +73,6 @@ int main() {
     // refused.
     {
         constexpr std::size_t kSize = 0x100, kPiece = 0x20;
-        std::vector<long> wanted_by_place;
         for (std::size_t place = 0; place + sizeof kNandCheck <= kSize; ++place) {
             std::vector<std::uint8_t> mem(kSize, 0);
             std::memcpy(mem.data() + place, kNandCheck, sizeof kNandCheck);

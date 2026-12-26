@@ -287,7 +287,7 @@ void test_watch_loss_resend_and_drop() {
         assert(ws->seats[0].hold == f && ws->seats[1].hold == f * 3u);
     }
 
-    /* Watcher 1 was dropped once its unacked frame fell out of the 64-frame ring. */
+    /* The missing frame has left the ring and the 256-update grace period has expired. */
     assert(w1.dropped == 1u);
     assert(w1.ack_frame == 16u);
     assert(!wnet_watch_should_send(&host, &w1, 110u, 110u * tpf, tpf));
@@ -301,7 +301,6 @@ void test_watcher_allowlist_timeout_and_port_map() {
     constexpr uint32_t kTicksPerSec = 60750000u;
     constexpr uint32_t kLocalIp = (192u << 24) | (168u << 16) | (1u << 8) | 10u;
     constexpr uint32_t kMask = 0xFFFFFF00u;
-    constexpr uint32_t kLanPeer = (192u << 24) | (168u << 16) | (1u << 8) | 20u;
     constexpr uint32_t kLanWatch1 = (192u << 24) | (168u << 16) | (1u << 8) | 30u;
     constexpr uint32_t kLanWatch2 = (192u << 24) | (168u << 16) | (1u << 8) | 31u;
     constexpr uint32_t kStrayIp = (192u << 24) | (168u << 16) | (1u << 8) | 99u;
@@ -352,7 +351,6 @@ void test_watcher_allowlist_timeout_and_port_map() {
     cfg.role = WNET_ROLE_GUEST;
     cfg.peer_ip = kWanIp;
     assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
-    assert(kLanPeer != 0u);
 }
 
 /* A host alone with a watcher: nothing to wait for, and the watcher sees

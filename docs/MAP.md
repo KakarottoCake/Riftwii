@@ -536,7 +536,10 @@ each one is the matching `wii/*hook.cpp`.
 
 One suite per area, `tests/<name>_tests.cpp`, registered in
 `CMakeLists.txt` and run with `ctest`. `fat32_image.hpp` builds FAT32
-images in memory, `zipbuild.hpp` builds small zip files, `fixtures/` holds XML and RVZ inputs (and
+images in memory, `zipbuild.hpp` small zip files, `wadbuild.hpp` WAD files and `u8build.hpp` U8
+archives; the other `.hpp` files are helpers two or more suites share (game code as words in
+`ppctext.hpp`, GameCube controller states in `gcwii_pads.hpp`, memory below 4 GiB in
+`lowbuffer.hpp`, a `logf` that keeps its lines in `logcapture.hpp`). `fixtures/` holds XML and RVZ inputs (and
 `plugin_selftest.rwp`, a plugin file `tools/make_plugin.py` wrote, which
 `plugin_tests.cpp` reads back), `qrcode_ref.inc`
 is reference data from python-qrcode. `hook_tests.cpp` and

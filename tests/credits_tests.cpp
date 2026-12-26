@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "credits.hpp"
 #include "i18n.hpp"
+#include "riftwii/jsonreader.hpp"
 #include "stash.hpp"
 
 #include <iostream>
@@ -30,27 +31,6 @@ std::vector<std::string> Wrapped(const std::string& text, std::size_t width) {
     return lines;
 }
 
-bool CompleteUtf8(const std::string& text) {
-    unsigned remaining = 0;
-    for (const unsigned char byte : text) {
-        if (remaining) {
-            if ((byte & 0xc0) != 0x80) return false;
-            --remaining;
-        } else if (byte < 0x80) {
-            continue;
-        } else if ((byte & 0xe0) == 0xc0) {
-            remaining = 1;
-        } else if ((byte & 0xf0) == 0xe0) {
-            remaining = 2;
-        } else if ((byte & 0xf8) == 0xf0) {
-            remaining = 3;
-        } else {
-            return false;
-        }
-    }
-    return remaining == 0;
-}
-
 void TranslatedAttribution() {
     const std::string japanese =
         "エミュレータのカバー：libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー："
@@ -59,7 +39,7 @@ void TranslatedAttribution() {
     std::string joined;
     for (const auto& line : lines) {
         EXPECT(line.size() <= 60);
-        EXPECT(CompleteUtf8(line));
+        EXPECT(riftwii::utf8_ok(line));
         joined += line;
     }
     EXPECT(joined == japanese);
@@ -73,7 +53,7 @@ void CharacterBoundaries() {
             std::string joined;
             for (const auto& line : lines) {
                 EXPECT(line.size() <= 60);
-                EXPECT(CompleteUtf8(line));
+                EXPECT(riftwii::utf8_ok(line));
                 joined += line;
             }
             EXPECT(joined == text);

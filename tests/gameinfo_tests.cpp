@@ -26,20 +26,8 @@ void logf(const char*, ...) {}
 bool g_http_expected = false;
 std::vector<std::uint8_t> g_http_body;
 std::string g_http_url;
-bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t, int,
-             const HttpProgress&, HttpRedirects) {
-    CHECK(g_http_expected);
-    g_http_url = url;
-    if (g_http_body.empty()) {
-        error = "no network";
-        return false;
-    }
-    body = g_http_body;
-    return true;
-}
 
-// The database now goes straight to the card: the same answers, written
-// where the download asks (a failure leaves nothing there).
+// A failed download leaves no file on the card.
 bool HttpDownloadToFile(const std::string& url, const std::string& path, std::uint64_t max_bytes, FileDownload& got,
                         std::string& error, int, const HttpProgress& progress, HttpRedirects) {
     CHECK(g_http_expected);
@@ -228,12 +216,7 @@ void TestStoredTruncationPreservesCache() {
     CHECK(!HomebrewTitlesNeedReading());
     CHECK(!HomebrewTitlesNeedReading());
 
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 void TestIncompleteXmlPreservesLists(bool zipped) {
@@ -288,12 +271,7 @@ void TestIncompleteXmlPreservesLists(bool zipped) {
     CHECK(FindGameInfo("SMNE02", {"SMNE02"}, found, error, {}) == GameInfoResult::Found);
     CHECK(found.custom);
 
-    fs::remove(path);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 // Home's read of the database for the drives' games: the custom ones
@@ -333,12 +311,7 @@ void TestBackgroundReadFindsCustomGames() {
     CHECK(!TakeGameInfoRead(changed));
     CHECK(StartGameInfoRead({"SMNE02", "RSBE01"}, false) == GameInfoReadStart::NothingToRead);
 
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 void TestBackgroundHandoffAndRescan() {
@@ -394,12 +367,7 @@ void TestBackgroundHandoffAndRescan() {
     CHECK(StartGameInfoRead({"SMNE02", "SMNE03"}, false) == GameInfoReadStart::NothingToRead);
     g_defer_job = false;
 
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 void TestCardReplacementDiscardsGameInfo() {
@@ -447,12 +415,7 @@ void TestCardReplacementDiscardsGameInfo() {
     CHECK(TakeGameInfoRead(changed) && changed);
     CHECK(IsCustomGame("SMNE03"));
 
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 }  // namespace
 
@@ -529,12 +492,7 @@ void TestDiscsOnlyDatabaseIsReplaced() {
     // The whole database on the card: nothing to download again.
     CHECK(StartGameInfoRead({"RSBE01"}, true) == GameInfoReadStart::NothingToRead);
 
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 std::string ReadModTitles() {
@@ -619,12 +577,7 @@ void TestTileIdOutsideTheModList() {
     CHECK(StartGameInfoRead({"SMNE01", "RMCE01"}, false) == GameInfoReadStart::NothingToRead);
     ForgetGameInfo();
     CHECK(StartGameInfoRead({"SMNE01", "RMCE01"}, false) == GameInfoReadStart::NothingToRead);
-    fs::remove(kZipPath);
-    fs::remove(kCachePath);
-    fs::remove(kHomebrewPath);
-    fs::remove(kModTitlesPath);
-    fs::remove("sd:/riftwii");
-    fs::remove("sd:");
+    fs::remove_all("sd:");
 }
 
 int main() {

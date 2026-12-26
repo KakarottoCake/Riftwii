@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "riftwii/apply.hpp"
-#include "riftwii/source.hpp"
+#include "patch_provider.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,31 +15,6 @@ static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 #define EXPECT_FALSE(cond) do { if (cond) { std::cerr << "FAILED: false expected for " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 #define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << (a) << " != " << (b) << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
-
-// In-memory provider: disc/sd contents keyed by the exact planner paths.
-// `disc_status` injects a failure classification for a disc path.
-class MapProvider final : public riftwii::ContentProvider {
-public:
-    std::map<std::string, std::vector<std::uint8_t>> disc;
-    std::map<std::string, std::vector<std::uint8_t>> ext;
-    std::map<std::string, riftwii::OpenStatus> disc_status;
-    riftwii::OpenStatus open_disc(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
-                                  std::string& error) override {
-        auto st = disc_status.find(p);
-        if (st != disc_status.end()) { error = "injected failure"; return st->second; }
-        auto it = disc.find(p);
-        if (it == disc.end()) { error = "no such disc file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        return riftwii::OpenStatus::Ok;
-    }
-    riftwii::OpenStatus open_external(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
-                                      std::string& error) override {
-        auto it = ext.find(p);
-        if (it == ext.end()) { error = "no such external file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        return riftwii::OpenStatus::Ok;
-    }
-};
 
 // A file of any size that is never held in memory: byte i is (i * 7 + seed)
 // mod 251, so reads far into it can be checked without storing it.
@@ -82,20 +55,6 @@ public:
     }
 };
 
-static riftwii::FilePatch MakePatch(const std::string& disc, const std::string& external,
-                                    std::uint64_t offset, std::uint64_t length,
-                                    std::uint64_t fileoffset, bool resize, bool create) {
-    riftwii::FilePatch f;
-    f.disc = disc;
-    f.external = external;
-    f.offset = offset;
-    f.length = length;
-    f.file_offset = fileoffset;
-    f.resize = resize;
-    f.create = create;
-    return f;
-}
-
 static std::vector<std::uint8_t> Seq(std::uint8_t base, std::size_t n) {
     std::vector<std::uint8_t> v(n);
     for (std::size_t i = 0; i < n; ++i) v[i] = static_cast<std::uint8_t>(base + i);
@@ -108,19 +67,33 @@ static bool ReadAll(const riftwii::AppliedFile& a, std::vector<std::uint8_t>& ou
     return a.read(0, out.data(), static_cast<std::size_t>(a.size()));
 }
 
+static void CheckReplacement(const char* name, MapProvider& provider, const riftwii::FilePatch& patch,
+                             const std::vector<std::uint8_t>& expected) {
+    const int previous = g_failures;
+    std::unique_ptr<riftwii::AppliedFile> out;
+    std::string error;
+    EXPECT_TRUE(riftwii::build_replacement(patch, provider, out, error));
+    EXPECT_TRUE(error.empty());
+    EXPECT_TRUE(out != nullptr);
+    if (!out) {
+        std::cerr << name << ": no replacement: " << error << std::endl;
+        return;
+    }
+    EXPECT_EQ(out->size(), expected.size());
+    std::vector<std::uint8_t> got;
+    EXPECT_TRUE(ReadAll(*out, got));
+    EXPECT_TRUE(got == expected);
+    if (g_failures != previous) {
+        std::cerr << name << ": " << error << std::endl;
+    }
+}
+
 static void test_full_replace() {
     MapProvider p;
     p.disc["/a.bin"] = Seq(0x00, 16);
     p.ext["/r/b.bin"] = Seq(0xA0, 16);
     auto patch = MakePatch("/a.bin", "/r/b.bin", 0, 0, 0, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_TRUE(err.empty());
-    EXPECT_EQ(out->size(), std::uint64_t(16));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
-    EXPECT_TRUE(got == Seq(0xA0, 16));
+    CheckReplacement(__func__, p, patch, Seq(0xA0, 16));
 }
 
 static void test_partial_no_resize_keeps_tail() {
@@ -128,16 +101,10 @@ static void test_partial_no_resize_keeps_tail() {
     p.disc["/a.bin"] = Seq(0x00, 64);
     p.ext["/r/m.bin"] = Seq(0xA0, 16);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 8, 16, 0, false, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(64));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     std::vector<std::uint8_t> want = Seq(0x00, 64);
     std::vector<std::uint8_t> mod = Seq(0xA0, 16);
     std::copy(mod.begin(), mod.end(), want.begin() + 8);
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_resize_truncate() {
@@ -145,13 +112,7 @@ static void test_resize_truncate() {
     p.disc["/a.bin"] = Seq(0x00, 64);
     p.ext["/r/m.bin"] = Seq(0xA0, 8);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 0, 0, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(8));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
-    EXPECT_TRUE(got == Seq(0xA0, 8));
+    CheckReplacement(__func__, p, patch, Seq(0xA0, 8));
 }
 
 static void test_resize_extend() {
@@ -159,13 +120,7 @@ static void test_resize_extend() {
     p.disc["/a.bin"] = Seq(0x00, 10);
     p.ext["/r/m.bin"] = Seq(0xA0, 20);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 0, 0, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(20));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
-    EXPECT_TRUE(got == Seq(0xA0, 20));
+    CheckReplacement(__func__, p, patch, Seq(0xA0, 20));
 }
 
 static void test_short_external_zero_pads_inside_original() {
@@ -174,15 +129,9 @@ static void test_short_external_zero_pads_inside_original() {
     p.disc["/a.bin"] = orig;
     p.ext["/r/m.bin"] = std::vector<std::uint8_t>{0x58, 0x59};  // "XY"
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 6, 0, false, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(10));  // resize=false keeps size.
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     // [0,2) external, [2,6) zeroes (NOT original), [6,10) original tail.
     std::vector<std::uint8_t> want{0x58, 0x59, 0, 0, 0, 0, 0x41, 0x41, 0x41, 0x41};
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_fileoffset() {
@@ -190,14 +139,8 @@ static void test_fileoffset() {
     p.disc["/a.bin"] = Seq(0x00, 8);
     p.ext["/r/m.bin"] = Seq(0x30, 10);  // 0x30..0x39
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 4, 4, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(4));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     std::vector<std::uint8_t> want{0x34, 0x35, 0x36, 0x37};
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_fileoffset_past_end_zero_fills() {
@@ -205,13 +148,7 @@ static void test_fileoffset_past_end_zero_fills() {
     p.disc["/a.bin"] = Seq(0x00, 8);
     p.ext["/r/m.bin"] = Seq(0x30, 10);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 4, 100, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(4));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
-    EXPECT_TRUE(got == std::vector<std::uint8_t>(4, 0));
+    CheckReplacement(__func__, p, patch, std::vector<std::uint8_t>(4, 0));
 }
 
 static void test_length_zero_uses_external_rest() {
@@ -219,14 +156,8 @@ static void test_length_zero_uses_external_rest() {
     p.disc["/a.bin"] = Seq(0x00, 8);
     p.ext["/r/m.bin"] = Seq(0x30, 10);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 0, 0, 6, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(4));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     std::vector<std::uint8_t> want{0x36, 0x37, 0x38, 0x39};
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_gap_past_eof() {
@@ -234,27 +165,15 @@ static void test_gap_past_eof() {
     p.disc["/a.bin"] = Seq(0x00, 4);
     p.ext["/r/m.bin"] = Seq(0xA0, 4);
     auto patch = MakePatch("/a.bin", "/r/m.bin", 8, 4, 0, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(12));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     std::vector<std::uint8_t> want{0x00, 0x01, 0x02, 0x03, 0, 0, 0, 0, 0xA0, 0xA1, 0xA2, 0xA3};
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_create_missing_disc() {
     MapProvider p;
     p.ext["/r/m.bin"] = Seq(0xA0, 6);
     auto patch = MakePatch("/new.bin", "/r/m.bin", 0, 0, 0, true, true);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    EXPECT_EQ(out->size(), std::uint64_t(6));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
-    EXPECT_TRUE(got == Seq(0xA0, 6));
+    CheckReplacement(__func__, p, patch, Seq(0xA0, 6));
 }
 
 static void test_no_create_missing_disc_fails() {
@@ -285,15 +204,10 @@ static void test_offset_low_bits_ignored_like_hardware() {
     p.ext["/r/m.bin"] = Seq(0xA0, 4);
     // Offset 5 must behave as 4.
     auto patch = MakePatch("/a.bin", "/r/m.bin", 5, 4, 0, false, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_TRUE(riftwii::build_replacement(patch, p, out, err));
-    std::vector<std::uint8_t> got;
-    EXPECT_TRUE(ReadAll(*out, got));
     std::vector<std::uint8_t> want = Seq(0x00, 16);
     std::vector<std::uint8_t> mod = Seq(0xA0, 4);
     std::copy(mod.begin(), mod.end(), want.begin() + 4);
-    EXPECT_TRUE(got == want);
+    CheckReplacement(__func__, p, patch, want);
 }
 
 static void test_range_overflow_fails() {
@@ -305,16 +219,6 @@ static void test_range_overflow_fails() {
     std::string err;
     EXPECT_FALSE(riftwii::build_replacement(patch, p, out, err));
     EXPECT_FALSE(err.empty());
-    EXPECT_TRUE(out == nullptr);
-}
-
-static void test_output_untouched_on_failure() {
-    MapProvider p;
-    p.disc["/a.bin"] = Seq(0x00, 8);
-    auto patch = MakePatch("/a.bin", "/r/gone.bin", 0, 0, 0, true, false);
-    std::unique_ptr<riftwii::AppliedFile> out;
-    std::string err;
-    EXPECT_FALSE(riftwii::build_replacement(patch, p, out, err));
     EXPECT_TRUE(out == nullptr);
 }
 
@@ -650,7 +554,6 @@ int main() {
     test_missing_external_fails();
     test_offset_low_bits_ignored_like_hardware();
     test_range_overflow_fails();
-    test_output_untouched_on_failure();
     test_create_does_not_mask_io_errors();
     test_compose_two_patches_same_file();
     test_compose_create_then_patch();

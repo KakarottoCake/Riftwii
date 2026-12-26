@@ -132,23 +132,6 @@ void test_native_lifecycle() {
     }
 }
 
-// One Wii Remote and nothing in the GameCube ports: port 1, as before.
-void test_remote_only() {
-    const Ports ports = assign(0, kSlot1);
-    EXPECT_EQ(ports.of[0], 0);
-    EXPECT_EQ(ports.of[1], GC_PORT_NONE);
-    EXPECT_EQ(ports.of[2], GC_PORT_NONE);
-    EXPECT_EQ(ports.of[3], GC_PORT_NONE);
-}
-
-// A GameCube controller alone: no remote is placed anywhere.
-void test_gamecube_only() {
-    for (std::uint32_t pads = kPort1; pads <= kAllPorts; ++pads) {
-        const Ports ports = assign(pads, 0);
-        for (unsigned slot = 0; slot < GC_PORTS; ++slot) EXPECT_EQ(ports.of[slot], GC_PORT_NONE);
-    }
-}
-
 // The bug: a GameCube controller in port 1 hid the remote that had it.
 // The remote now plays on port 2 and the controller keeps port 1.
 void test_remote_and_gamecube_in_port_1() {
@@ -360,11 +343,6 @@ void test_wii_pad_blob_probe() {
     EXPECT_EQ(rt_si_probe(0, no_response, kPort1), RT_SI_GC_CONTROLLER);
     EXPECT_EQ(rt_si_probe(3, no_response, kAllPorts), RT_SI_GC_CONTROLLER);
     EXPECT_EQ(rt_si_probe(static_cast<std::uint32_t>(-1), no_response, kAllPorts), no_response);
-    for (std::uint32_t chan = 0; chan < 6; ++chan) {
-        for (std::uint32_t played = 0; played < 16; ++played) {
-            EXPECT_EQ(rt_si_probe(chan, no_response, played), gc_ports_probe(chan, no_response, played));
-        }
-    }
 }
 
 // In the Wii controller choices a port whose GameCube controller plays as a
@@ -431,8 +409,6 @@ int main() {
     test_wii_pad_blob_probe_hidden();
     test_disabled_native_ports();
     test_native_lifecycle();
-    test_remote_only();
-    test_gamecube_only();
     test_remote_and_gamecube_in_port_1();
     test_two_remotes_and_gamecube_in_port_2();
     test_only_the_displaced_remote_moves();

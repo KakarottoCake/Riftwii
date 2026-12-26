@@ -161,8 +161,6 @@ static void test_parse_untrusted() {
     EXPECT_TRUE(list.find("RMCE01@first") != nullptr && list.find("RMCE01@cut") == nullptr);
 }
 
-// Home shows a game's profiles only for a game on a drive: not for the
-// disc drive's tile or the Wii's channels.
 static void test_gametdb_choice() {
     ProfileList list;
     std::string key;
@@ -259,6 +257,8 @@ static void test_gametdb_file_fields() {
     EXPECT_TRUE(list.all().back().name.size() <= kMaxProfileName);
 }
 
+// Home shows a game's profiles only for a game on a drive: not for the
+// disc drive's tile or the Wii's channels.
 static void test_tiles_for() {
     ProfileList list;
     std::string key;

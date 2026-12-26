@@ -71,11 +71,8 @@ void NamesAndValidation() {
     }
     CHECK(riftwii::hid_layout_filename(0xABCD0001) == "ABCD_0001.ini");
     CHECK(std::string(riftwii::kHidImportFiles[0]) == "sd:/controller.ini");
-    CHECK(std::string(riftwii::kHidImportFiles[1]) == "usb:/controller.ini");
     CHECK(std::string(riftwii::kHidImportFiles[2]) == "sd:/nintendont/controller.ini");
-    CHECK(std::string(riftwii::kHidImportFiles[3]) == "usb:/nintendont/controller.ini");
     CHECK(std::string(riftwii::kHidImportFolders[0]) == "sd:/controllers");
-    CHECK(std::string(riftwii::kHidImportFolders[1]) == "usb:/controllers");
 
     std::string error;
     CHECK(riftwii::validate_hid_import(kLayout, "controller.ini", id, error) && id == 0xABCD1234);

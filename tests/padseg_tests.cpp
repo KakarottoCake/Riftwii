@@ -4,6 +4,7 @@
 // with five segments and the table tools/pad_segments.py would give it,
 // closed up for each set of segments a launch can leave out, and damaged
 // tables refused before a byte changes.
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -23,10 +24,7 @@ std::uint32_t word(const std::vector<std::uint8_t>& b, std::uint32_t at) {
 }
 
 void put(std::vector<std::uint8_t>& b, std::uint32_t at, std::uint32_t value) {
-    b[at] = static_cast<std::uint8_t>(value >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(value >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(value >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(value);
+    riftwii::put_be32(&b[at], value);
 }
 
 constexpr std::uint32_t kZero = 1u << 27;

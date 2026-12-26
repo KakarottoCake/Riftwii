@@ -3,6 +3,7 @@
 // Screenshots: the PNG writer (read back with the cover art's reader and
 // an inflater for the block types it writes), the YUYV conversion and
 // the in-game raw file's header.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/pngdecode.hpp"
 #include "riftwii/pngencode.hpp"
 #include "riftwii/shotfile.hpp"
@@ -21,6 +22,12 @@ static int g_failures = 0;
 using Bytes = std::vector<std::uint8_t>;
 
 namespace {
+
+bool AppendBytes(void* user, const std::uint8_t* data, std::size_t size) {
+    auto& output = *static_cast<Bytes*>(user);
+    output.insert(output.end(), data, data + size);
+    return true;
+}
 
 // Stored and fixed-Huffman blocks (RFC 1951), what the writer produces.
 struct BitReader {
@@ -205,11 +212,7 @@ void test_png_refusals() {
     std::vector<std::uint64_t> work(riftwii::PngWriter::work_bytes() / 8 + 1);
     Bytes one;
     {
-        riftwii::PngWriter m(1, 1, [](void* u, const std::uint8_t* d, std::size_t n) {
-            auto* o = static_cast<Bytes*>(u);
-            o->insert(o->end(), d, d + n);
-            return true;
-        }, &one, work.data());
+        riftwii::PngWriter m(1, 1, AppendBytes, &one, work.data());
         EXPECT_TRUE(m.add_row(px));
         EXPECT_TRUE(m.finish());
     }
@@ -243,12 +246,7 @@ void test_yuyv() {
     Bytes yuyv = {235, 128, 235, 128, 16, 128, 16, 128, 16, 128, 16, 128, 235, 128, 235, 128};
     Bytes png;
     EXPECT_TRUE(riftwii::write_yuyv_png(yuyv.data(), 4, 2, 8, true, false,
-                                        [](void* u, const std::uint8_t* d, std::size_t n) {
-                                            auto* o = static_cast<Bytes*>(u);
-                                            o->insert(o->end(), d, d + n);
-                                            return true;
-                                        },
-                                        &png));
+                                        AppendBytes, &png));
     Bytes rgba;
     std::uint32_t w = 0, h = 0;
     std::string error;
@@ -267,7 +265,7 @@ void test_yuyv() {
 void test_header() {
     Bytes h(riftwii::kShotHeaderBytes, 0);
     auto put = [&](std::size_t at, std::uint32_t v) {
-        for (int i = 0; i < 4; ++i) h[at + i] = std::uint8_t(v >> (24 - 8 * i));
+        riftwii::put_be32(&h[at], v);
     };
     put(0, riftwii::kShotMagic);
     put(4, riftwii::kShotVersion);
@@ -414,6 +412,14 @@ void test_pad_combo() {
     EXPECT_EQ(rtshot_pads(&in, status), 0);
 }
 
+void SetPort(std::uint8_t* status, int port, unsigned buttons, int error = 0) {
+    auto* pad = status + port * 12;
+    std::memset(pad, 0, 12);
+    pad[0] = std::uint8_t(buttons >> 8);
+    pad[1] = std::uint8_t(buttons);
+    pad[10] = std::uint8_t(error);
+}
+
 // The pad code's share (rtshot_pad_combo with its own state): only the ports
 // the stand-ins play, which the game's PADRead then shows empty, so the
 // screenshot blob's own check on that PADRead resets its state for them
@@ -422,47 +428,40 @@ void test_pad_combo_ports() {
     std::uint8_t down[4] = {}, masking[4] = {};
     rtshot_input blob{};
     std::uint8_t status[48] = {};
-    auto set = [&](int port, unsigned buttons, int err = 0) {
-        std::uint8_t* s = status + port * 12;
-        for (int k = 0; k < 12; ++k) s[k] = 0;
-        s[0] = std::uint8_t(buttons >> 8);
-        s[1] = std::uint8_t(buttons);
-        s[10] = std::uint8_t(err);
-    };
     // The game's PADRead as the pad code leaves it: a hidden port reads as
     // unplugged.
-    auto hide = [&](int port) { set(port, 0, -1); };
+    auto hide = [&](int port) { SetPort(status, port, 0, -1); };
     const unsigned combo = RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN;
-    for (int p = 0; p < 4; ++p) set(p, 0, -1);
+    for (int p = 0; p < 4; ++p) SetPort(status, p, 0, -1);
     // Port 1 is a stand-in's (bit 1); port 0 is the game's own GameCube
     // controller, left to the blob.
-    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
-    set(0, combo);
+    SetPort(status, 1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    SetPort(status, 0, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);  // port 0 isn't the pad code's
     EXPECT_EQ(status[1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);          // and is left as it was
     EXPECT_EQ(down[0], 1u);  // though its Down is followed, for when it becomes one
-    set(0, 0, -1);
+    SetPort(status, 0, 0, -1);
     hide(1);
     EXPECT_EQ(rtshot_pads(&blob, status), 0);
-    set(1, combo);
+    SetPort(status, 1, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
     EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);  // the stand-in doesn't get the Down
     hide(1);
     EXPECT_EQ(rtshot_pads(&blob, status), 0);  // the blob sees nothing there
     // Held over the next reads: once only, Down still kept from the stand-in.
     for (int frame = 0; frame < 3; ++frame) {
-        set(1, combo);
+        SetPort(status, 1, combo);
         EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
         EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);
         hide(1);
         EXPECT_EQ(rtshot_pads(&blob, status), 0);
     }
-    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);  // Down let go, then pressed again: a second shot
+    SetPort(status, 1, RTSHOT_PAD_L | RTSHOT_PAD_R);  // Down let go, then pressed again: a second shot
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
-    set(1, combo);
+    SetPort(status, 1, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
     // No stand-in on any port: nothing is looked at.
-    set(2, combo);
+    SetPort(status, 2, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
     EXPECT_EQ(status[24 + 1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);
 }
@@ -474,31 +473,24 @@ void test_pad_combo_ports() {
 void test_pad_combo_ports_change() {
     std::uint8_t down[4] = {}, masking[4] = {};
     std::uint8_t status[48] = {};
-    auto set = [&](int port, unsigned buttons, int err = 0) {
-        std::uint8_t* s = status + port * 12;
-        for (int k = 0; k < 12; ++k) s[k] = 0;
-        s[0] = std::uint8_t(buttons >> 8);
-        s[1] = std::uint8_t(buttons);
-        s[10] = std::uint8_t(err);
-    };
     const unsigned combo = RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN;
-    for (int p = 0; p < 4; ++p) set(p, 0, -1);
+    for (int p = 0; p < 4; ++p) SetPort(status, p, 0, -1);
     // Arrives with Down alone, before the stand-in has it.
-    set(1, RTSHOT_PAD_DOWN);
+    SetPort(status, 1, RTSHOT_PAD_DOWN);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
-    set(1, combo);
+    SetPort(status, 1, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
     EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);
     // A shot, then a real Wii Remote takes the channel while Down is let go.
-    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    SetPort(status, 1, RTSHOT_PAD_L | RTSHOT_PAD_R);
     rtshot_pad_combo(down, masking, status, 1u << 1);
-    set(1, combo);
+    SetPort(status, 1, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
-    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    SetPort(status, 1, RTSHOT_PAD_L | RTSHOT_PAD_R);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
     EXPECT_EQ(masking[1], 0u);
     // The Wii Remote leaves: the next press is a shot.
-    set(1, combo);
+    SetPort(status, 1, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
     EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);
 }
@@ -621,12 +613,7 @@ void test_wide() {
         }
     Bytes png;
     EXPECT_TRUE(riftwii::write_yuyv_png(yuyv.data(), 640, 2, 1280, false, true,
-                                        [](void* u, const std::uint8_t* d, std::size_t n) {
-                                            auto* o = static_cast<Bytes*>(u);
-                                            o->insert(o->end(), d, d + n);
-                                            return true;
-                                        },
-                                        &png));
+                                        AppendBytes, &png));
     Bytes rgba;
     std::uint32_t w = 0, h = 0;
     std::string error;
@@ -648,12 +635,7 @@ void test_wide() {
     png.clear();
     EXPECT_TRUE(riftwii::write_yuyv_png(big.data(), riftwii::kShotMaxWidth, riftwii::kShotMaxLines,
                                         std::size_t(riftwii::kShotMaxWidth) * 2, false, true,
-                                        [](void* u, const std::uint8_t* d, std::size_t n) {
-                                            auto* o = static_cast<Bytes*>(u);
-                                            o->insert(o->end(), d, d + n);
-                                            return true;
-                                        },
-                                        &png, work.data()));
+                                        AppendBytes, &png, work.data()));
     EXPECT_TRUE(riftwii::decode_png(png.data(), png.size(), TestInflate, 4096, rgba, w, h, error));
     EXPECT_EQ(w, 960u);
     EXPECT_EQ(h, 576u);

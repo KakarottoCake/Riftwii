@@ -352,9 +352,7 @@ void test_motor() {
     EXPECT_EQ(wavebird.g.port[0].rumble_want, 0);
 }
 
-void test_hid_after_adapter() {
-    gc_gcad ad;
-    set_up(ad, 0x1u);
+gcad& add_hid_pad(gc_gcad& ad, std::uint16_t buttons) {
     ad.g.peers = ad.pads;
     ad.g.peer_count = GCAD_HID_PADS;
     ad.g.peer_stride = sizeof(gcad);
@@ -367,7 +365,14 @@ void test_hid_after_adapter() {
     hid.link = GCAD_LINK_POLL;
     hid.data_time = g_now;
     hid.ticks_per_ms = kTicksPerMs;
-    hid.hid_pad.buttons = GCAD_PAD_B;
+    hid.hid_pad.buttons = buttons;
+    return hid;
+}
+
+void test_hid_after_adapter() {
+    gc_gcad ad;
+    set_up(ad, 0x1u);
+    gcad& hid = add_hid_pad(ad, GCAD_PAD_B);
     Status status;
     // An SI-identified native pad reserves port 1 even before PADRead's
     // status becomes ready. Adapter moves to port 2; HID takes port 3.
@@ -395,20 +400,8 @@ void test_adapter_own_port_before_displaced_and_hid() {
     gc_gcad ad;
     set_up(ad, 0x3u);
     ad.g.port[1].raw[1] = 0x02;  // adapter pad 1 presses B
-    ad.g.peers = ad.pads;
-    ad.g.peer_count = GCAD_HID_PADS;
-    ad.g.peer_stride = sizeof(gcad);
-    auto* layout = reinterpret_cast<rthid_layout*>(ad.catalog.layouts);
-    layout->vid = 0x1234;
-    layout->pid = 0x5678;
-    layout->rumble_bytes = 2;
-    gcad& hid = ad.pads[0];
-    hid.mapping = layout;
-    hid.link = GCAD_LINK_POLL;
-    hid.data_time = g_now;
-    hid.ticks_per_ms = kTicksPerMs;
+    gcad& hid = add_hid_pad(ad, GCAD_PAD_X);
     hid.announced_port = 255;
-    hid.hid_pad.buttons = GCAD_PAD_X;
     Status status;
     status.err(0) = 0;
     status.bytes[1] = 0x10;  // native pad presses Z

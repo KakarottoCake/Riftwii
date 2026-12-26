@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The FAT partition objects CTGP-R's in-game code expects (riftwii/ctgpfat.hpp).
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -23,8 +24,6 @@ namespace {
 // cluster, 8 reserved sectors, one FAT of 4096 sectors, root cluster 2.
 std::vector<std::uint8_t> efa_sector() {
     std::vector<std::uint8_t> s(512, 0);
-    const char* oem = "\0\0\0CTGP-EFS";
-    std::memcpy(s.data(), oem, 3);
     std::memcpy(s.data() + 3, "CTGP-EFS", 8);
     s[0x0B] = 0x00; s[0x0C] = 0x02;       // 512 bytes a sector
     s[0x0D] = 8;                          // sectors a cluster
@@ -42,8 +41,7 @@ std::vector<std::uint8_t> efa_sector() {
 }
 
 std::uint32_t be32(const std::vector<std::uint8_t>& v, std::size_t at) {
-    return (static_cast<std::uint32_t>(v[at]) << 24) | (static_cast<std::uint32_t>(v[at + 1]) << 16) |
-           (static_cast<std::uint32_t>(v[at + 2]) << 8) | v[at + 3];
+    return riftwii::be32(&v[at]);
 }
 
 }  // namespace
@@ -129,8 +127,6 @@ static void test_efa_partition() {
         EXPECT_EQ(be32(p, e + 8), 0u);
         EXPECT_EQ(be32(p, e + 16), 0x816CD9A0u + 0x260 + static_cast<std::uint32_t>(i) * 0x1000);
     }
-    // The last page ends where the object does.
-    EXPECT_EQ(0x260u + 24u * 0x1000u, 0x18260u);
 }
 
 static void test_read_only_follows_features() {

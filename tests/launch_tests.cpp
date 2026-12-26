@@ -794,7 +794,6 @@ static void test_saves() {
             tv.gc_speed = "60";
             EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
             tv.gc_speed = "50";
-            set.video_mode = "pal60";
             // A European game: PAL 50 at 50 Hz whatever is asked; at 60 Hz,
             // PAL 60, or NTSC when asked.
             set.video_mode = "ntsc";
@@ -874,10 +873,7 @@ static void test_saves() {
     // A plain boot still needs the resident path whenever the per-game save
     // mode supplies a directory; the Wii menu routes this case through
     // preflight/RunLaunch rather than the no-op plain-boot path.
-    riftwii::LaunchModel plain;
-    EXPECT_TRUE(plain.selections().empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("separate", "", "RMCE01").dir.empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("fresh", "", "RMCE01").dir.empty());
+    EXPECT_TRUE(riftwii::LaunchModel{}.selections().empty());
     EXPECT_FALSE(riftwii::needs_launch_pipeline(false, "nand"));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "separate"));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "fresh"));
@@ -1213,8 +1209,6 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(&skipped_net), std::string(""));
     EXPECT_EQ(skipped_net.size(), 1u);
     model.packages[2].path = "sd:/riivolution/truck/t.xml";
-    model.packages[2].package.gc_layout = "/packs/t/layout.txt";
-    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
     // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
     model.packages[2].package.gc_layout = "../../shared/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));

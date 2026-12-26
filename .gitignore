@@ -11,5 +11,4 @@ build-runtime/
 build-bearssl/
 build-channel/
 build-plugins/
-tests/local/
 __pycache__/

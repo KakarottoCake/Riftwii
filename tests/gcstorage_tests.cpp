@@ -29,11 +29,8 @@
 #define GC_HOST_COLD
 #include "gc_rt.h"
 
-#define GC_IPC_PPCMSG 0xCD000000u
 #define GC_IPC_PPCCTRL 0xCD000004u
 #define GC_IPC_ARMMSG 0xCD000008u
-#define GC_IPC_X1 0x01u
-#define GC_IPC_Y2 0x02u
 #define GC_IPC_Y1 0x04u
 #define GC_IPC_X2 0x08u
 #define GC_IOS_IOCTL 6u
@@ -339,12 +336,6 @@ int main() {
             } else {
                 k += 3;
             }
-        }
-        // Both sides compared whole above; this names the two words the
-        // send faults are about, so a difference in them is reported as such.
-        if (before.ctx.io_pending != after.ctx.io_pending || before.ctx.ipc_sending != after.ctx.ipc_sending) {
-            std::fprintf(stderr, "FAILED: scenario %u: io_pending/ipc_sending differ\n", i);
-            return 1;
         }
         if (before.ctx.ipc_sending && before.ctx.io_pending) ++quarantined;
         ++checked;

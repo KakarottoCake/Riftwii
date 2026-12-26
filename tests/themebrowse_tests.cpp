@@ -171,7 +171,6 @@ int main() {
         json.replace(json.find(kSha), 64, std::string(64, 'G'));
         EXPECT_EQ(parse(list_json(json)).count, 0u);
         std::string upper = theme_json("Indigo");
-        upper.replace(upper.find(kSha), 1, "8", 1);
         upper[upper.find("8cf9")] = 'C';
         EXPECT_EQ(parse(list_json(upper)).count, 0u);  // upper case is not what the list says
         std::string longname = theme_json("Indigo");

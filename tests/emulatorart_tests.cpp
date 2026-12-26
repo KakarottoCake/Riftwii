@@ -98,7 +98,6 @@ void mirror() {
         "],\"truncated\":false}";
     std::vector<std::string> names;
     EXPECT(parse_libretro_mirror_list(tree, names));
-    EXPECT(names.size() == 3);
     EXPECT(names.size() == 3 && names[0] == "007 - The World Is Not Enough (USA) (v2) (Beta).png" &&
            names[1] == "A&B.png" && names[2] == "GoldenEye 007 (USA).png");
     std::string cut = tree;

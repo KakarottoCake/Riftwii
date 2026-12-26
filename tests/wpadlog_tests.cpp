@@ -218,9 +218,6 @@ int main() {
         put32(log.bytes, 32, RTWLOG_PROBE_NOT_FOUND);
         EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
         EXPECT_TRUE(has(text, "the firmware probe was not found in this game"));
-        // A version 1 log (no probe state) is another version.
-        put32(log.bytes, 4, 1);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
     }
 
     // More messages than fit: the first 160, a note, then the last 64 in order.
@@ -280,9 +277,6 @@ int main() {
         EXPECT_TRUE(has(text, "from 0x0021 cid 0x0001, 8 byte(s) (L2CAP Disconnection Request)"));
         EXPECT_TRUE(has(text, "handle 0x0021, reason 0x13: the controller ended it"));
         EXPECT_TRUE(text.find("BTA_Init") < text.find("HCI command 0x0c03"));
-        // A log of an older version (2610-408 wrote 4) is not read.
-        put32(log.bytes, 4, 4);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
     }
     // Answers and events about an address keep its last byte only: the
     // Wii's own (Read BD_ADDR) and a controller's.
@@ -371,9 +365,14 @@ int main() {
         std::string text, error;
         EXPECT_FALSE(riftwii::describe_wpad_log(junk.data(), junk.size(), text, error));
         LogFile log;
-        put32(log.bytes, 4, 9);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
-        EXPECT_TRUE(has(error, "version"));
+        for (unsigned version : {1u, 4u, 9u}) {
+            const int previous = g_failures;
+            error.clear();
+            put32(log.bytes, 4, version);
+            EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+            EXPECT_TRUE(has(error, "version"));
+            if (g_failures != previous) std::cerr << "log version " << version << std::endl;
+        }
     }
 
     if (g_failures == 0) {

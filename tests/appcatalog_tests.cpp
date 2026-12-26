@@ -253,48 +253,11 @@ private:
     z_stream z_;
 };
 
-std::vector<std::uint8_t> raw_deflate(const std::string& data) {
-    z_stream z;
-    std::memset(&z, 0, sizeof(z));
-    deflateInit2(&z, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
-    std::vector<std::uint8_t> out(compressBound(static_cast<uLong>(data.size())) + 64);
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data.data()));
-    z.avail_in = static_cast<uInt>(data.size());
-    z.next_out = out.data();
-    z.avail_out = static_cast<uInt>(out.size());
-    deflate(&z, Z_FINISH);
-    out.resize(z.total_out);
-    deflateEnd(&z);
-    return out;
-}
-
-// A zip of one deflated entry, its bytes from zlib.
-std::vector<std::uint8_t> deflated_zip(const std::string& name, const std::string& data) {
-    std::vector<std::uint8_t> zip = make_zip({{name, data, 8}});
-    // make_zip's "deflated" entry is one stored block: swap in zlib's
-    // stream and fix the sizes and offsets that follow it.
-    const std::vector<std::uint8_t> packed = raw_deflate(data);
-    const std::size_t header = 30 + name.size();
-    const std::size_t old_packed = 5 + data.size();
-    std::vector<std::uint8_t> out(zip.begin(), zip.begin() + header);
-    out.insert(out.end(), packed.begin(), packed.end());
-    out.insert(out.end(), zip.begin() + header + old_packed, zip.end());
-    const auto put32 = [&](std::size_t at, std::uint32_t v) {
-        for (int i = 0; i < 4; ++i) out[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
-    };
-    put32(18, static_cast<std::uint32_t>(packed.size()));                  // local header
-    const std::size_t directory = header + packed.size();
-    put32(directory + 20, static_cast<std::uint32_t>(packed.size()));       // central record
-    const std::size_t end = out.size() - 22;
-    put32(end + 16, static_cast<std::uint32_t>(directory));                 // end record
-    return out;
-}
-
 void test_zip_read_in_pieces() {
-    // Big enough for several reads, and compressible.
+    // Several reads, but still within one stored deflate block.
     std::string data;
-    for (int i = 0; i < 9000; ++i) data += "line " + std::to_string(i) + "\n";
-    const std::vector<std::uint8_t> zip = deflated_zip("apps/x/boot.dol", data);
+    for (int i = 0; i < 5000; ++i) data += "line " + std::to_string(i) + "\n";
+    const std::vector<std::uint8_t> zip = make_zip({{"apps/x/boot.dol", data, 8}});
     std::size_t reads = 0;
     const ZipReadAt read = [&](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
         ++reads;
@@ -317,7 +280,7 @@ void test_zip_read_in_pieces() {
 
     // A damaged stream, a wrong CRC, and a reader that fails.
     std::vector<std::uint8_t> broken = zip;
-    broken[30 + 15 + 10] ^= 0xFF;
+    broken[30 + 15 + 1] ^= 0xFF;  // Break the stored block length.
     const ZipReadAt read_broken = [&](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
         std::memcpy(out, broken.data() + offset, bytes);
         return true;

@@ -4,7 +4,7 @@
 #include "di.hpp"
 #include <gccore.h>
 #include <chrono>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -45,14 +45,7 @@ s32 IOS_Ioctlv(s32 fd, s32 command, u32 in, u32 out, ioctlv* vectors) {
 // Logged lines, for the power-off line.
 static std::vector<std::string> logged;
 namespace riftwii::wii {
-void logf(const char* format, ...) {
-    char text[512];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(text, sizeof(text), format, args);
-    va_end(args);
-    logged.push_back(text);
-}
+DEFINE_TEST_LOGF(logged, 512)
 }  // namespace riftwii::wii
 
 // The stop-motor path: asynchronous open and ioctl. `async_answers` false
@@ -125,12 +118,10 @@ static void test_stop_motor_timeout() {
 static void test_power_off_line() {
     logged.clear();
     riftwii::di::stop_motor_for_power_off();
-    CHECK(logged.size() == 1);
     CHECK(logged.size() == 1 && logged[0].find("is stopped") != std::string::npos);
     logged.clear();
     async_open_reply = -6;
     riftwii::di::stop_motor_for_power_off();  // returns: the power-off goes on
-    CHECK(logged.size() == 1);
     CHECK(logged.size() == 1 && logged[0].find("powering off anyway") != std::string::npos);
     async_open_reply = 7;
 }

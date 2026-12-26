@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "hex.hpp"
 #include "rtzstd.h"
 #include "rtzstd_cases.hpp"
 #include "riftwii/sha256.hpp"
@@ -7,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <iomanip>
 #include <random>
 
 namespace {
@@ -33,11 +33,7 @@ std::int32_t decode(const Bytes& input, Bytes& output, std::size_t capacity) {
 }
 
 std::string digest(const Bytes& data) {
-    std::ostringstream hex;
-    for (auto byte : riftwii::sha256(data.data(), data.size())) {
-        hex << std::hex << std::setfill('0') << std::setw(2) << unsigned(byte);
-    }
-    return hex.str();
+    return Hex(riftwii::sha256(data.data(), data.size()));
 }
 
 void valid_frame(const Frame& frame) {

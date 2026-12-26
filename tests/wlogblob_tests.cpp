@@ -28,22 +28,7 @@ DECLARE_ENTRIES(translate)
 #include <iostream>
 #include <vector>
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-static std::uint8_t* FixedBuffer(std::uintptr_t at, std::size_t bytes) {
-    return static_cast<std::uint8_t*>(
-        VirtualAlloc(reinterpret_cast<void*>(at), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-}
-#elif defined(__linux__)
-#include <sys/mman.h>
-static std::uint8_t* FixedBuffer(std::uintptr_t at, std::size_t bytes) {
-    void* p = mmap(reinterpret_cast<void*>(at), bytes, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    return p == MAP_FAILED || p != reinterpret_cast<void*>(at) ? nullptr : static_cast<std::uint8_t*>(p);
-}
-#else
-static std::uint8_t* FixedBuffer(std::uintptr_t, std::size_t) { return nullptr; }
-#endif
+#include "lowbuffer.hpp"
 
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "line " << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)

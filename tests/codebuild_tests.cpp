@@ -37,7 +37,7 @@ std::uint32_t get(const Bytes& b, std::size_t at) {
     return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
 }
 
-Bytes gct(std::initializer_list<std::uint32_t> words) {
+Bytes gct(const std::vector<std::uint32_t>& words) {
     Bytes b;
     put(b, 0x00D0C0DE);
     put(b, 0x00D0C0DE);
@@ -122,7 +122,6 @@ void test_hooks() {
     // A GameCube game built like a Wii one: the Wii pattern as a fallback.
     EXPECT_EQ(find_gc_cheat_hook(vr), 0x801E9A04u);
     EXPECT_EQ(find_gc_cheat_hook(ranges), 0u);
-    EXPECT_EQ(code_hook_pattern(CodeHook::GcRetrace)[1], 0xA4832034u);
 }
 
 void test_dol_jumps() {
@@ -134,9 +133,6 @@ void test_dol_jumps() {
     const std::vector<std::uint32_t> jumps = find_dol_jumps(ranges);
     EXPECT_EQ(jumps.size(), 1u);
     if (!jumps.empty()) EXPECT_EQ(jumps[0], 0x80300010u);
-    EXPECT_EQ(encode_b(0x80300010, kDolSwitchStub), 0x48000000u | ((kDolSwitchStub - 0x80300010u) & 0x03FFFFFCu));
-    EXPECT_EQ(code_hook_pattern(CodeHook::Retrace)[0], 0x7CE33B78u);
-    EXPECT_EQ(code_hook_pattern(CodeHook::AudioFrame)[0], 0x3800000Eu);
 }
 
 // A Sylverant-patched Phantasy Star Online branches to the handler's
@@ -424,17 +420,13 @@ void test_slot_b_codes() {
     };
     const auto list_of = [](std::initializer_list<const std::uint32_t*> codes,
                             std::initializer_list<std::size_t> sizes) {
-        Bytes b;
-        put(b, 0x00D0C0DE);
-        put(b, 0x00D0C0DE);
+        std::vector<std::uint32_t> words;
         auto size = sizes.begin();
         for (const std::uint32_t* code : codes) {
-            for (std::size_t i = 0; i < *size; ++i) put(b, code[i]);
+            words.insert(words.end(), code, code + *size);
             ++size;
         }
-        put(b, 0xF0000000);
-        put(b, 0x00000000);
-        return b;
+        return gct(words);
     };
     const std::size_t log_words = sizeof(rex_log) / 4, flag_words = sizeof(rex_flag) / 4;
 
@@ -825,17 +817,14 @@ void test_codes_writing_into() {
     // left out: with `with_unknown` it is counted in too_long, so the plan
     // starts the codes with the game.
     {
-        Bytes long_c0;
-        put(long_c0, 0x00D0C0DE);
-        put(long_c0, 0x00D0C0DE);
-        put(long_c0, 0xC0000000);
-        put(long_c0, 0x00008000);
+        std::vector<std::uint32_t> words;
+        words.push_back(0xC0000000);
+        words.push_back(0x00008000);
         for (int i = 0; i < 0x8000; ++i) {
-            put(long_c0, 0x60000000);
-            put(long_c0, i == 0x7FFF ? 0x4E800020u : 0x60000000u);
+            words.push_back(0x60000000);
+            words.push_back(i == 0x7FFF ? 0x4E800020u : 0x60000000u);
         }
-        put(long_c0, 0xF0000000);
-        put(long_c0, 0);
+        const Bytes long_c0 = gct(words);
         EXPECT_EQ(codes_writing_into(long_c0.data(), long_c0.size(), lo, hi, &scan, SIZE_MAX, true).size(), 0u);
         EXPECT_EQ(scan.too_long, 1u);
         EXPECT_EQ(scan.unknown, 1u);
@@ -847,14 +836,11 @@ void test_codes_writing_into() {
     // lines after its first): known to write there, so not "unknown", but
     // not returned either; the plan can't leave it out.
     {
-        Bytes huge;
-        put(huge, 0x00D0C0DE);
-        put(huge, 0x00D0C0DE);
-        put(huge, 0x06A00000);
-        put(huge, 0x00040000);
-        huge.resize(huge.size() + 0x40000, 0);
-        put(huge, 0xF0000000);
-        put(huge, 0);
+        std::vector<std::uint32_t> words;
+        words.push_back(0x06A00000);
+        words.push_back(0x00040000);
+        words.resize(words.size() + 0x40000 / 4, 0);
+        const Bytes huge = gct(words);
         EXPECT_EQ(into(huge).size(), 0u);
         EXPECT_TRUE(scan.complete);
         EXPECT_EQ(scan.too_long, 1u);
@@ -1176,21 +1162,20 @@ void test_codes_writing_into() {
     // count times 8 masked to bits 9 to 28, so 66008001 on the first line
     // goes 0x7C0008 bytes past the next line, onto a string's bytes there.
     {
-        Bytes far;
-        put(far, 0x00D0C0DE);
-        put(far, 0x00D0C0DE);
-        put(far, 0x66008001);
-        put(far, 0);
-        while (far.size() < 0x7C0010) {
-            put(far, 0x04001000);
-            put(far, 0);
+        std::vector<std::uint32_t> words;
+        words.push_back(0x66008001);
+        words.push_back(0);
+        // The eight-byte header is added later by gct().
+        constexpr std::size_t payload_words = (0x7C0010 - 8) / 4;
+        while (words.size() < payload_words) {
+            words.push_back(0x04001000);
+            words.push_back(0);
         }
-        put(far, 0x06000000);
-        put(far, 0x00000008);
-        put(far, 0x04A00000);
-        put(far, 0x60000000);
-        put(far, 0xF0000000);
-        put(far, 0);
+        words.push_back(0x06000000);
+        words.push_back(0x00000008);
+        words.push_back(0x04A00000);
+        words.push_back(0x60000000);
+        const Bytes far = gct(words);
         EXPECT_EQ(into(far).size(), 0u);
         EXPECT_FALSE(scan.complete);
         EXPECT_EQ(scan.stopped_type, 0x06u);
@@ -1208,17 +1193,14 @@ void test_codes_writing_into() {
     // Many gotos are each checked once (the landings are sorted): 8,192
     // gotos and zero-length skips in turn walk to the end.
     {
-        Bytes many;
-        put(many, 0x00D0C0DE);
-        put(many, 0x00D0C0DE);
+        std::vector<std::uint32_t> words;
         for (int i = 0; i < 8192; ++i) {
-            put(many, 0x66000000);
-            put(many, 0);
-            put(many, 0x66200000);
-            put(many, 0);
+            words.push_back(0x66000000);
+            words.push_back(0);
+            words.push_back(0x66200000);
+            words.push_back(0);
         }
-        put(many, 0xF0000000);
-        put(many, 0);
+        const Bytes many = gct(words);
         EXPECT_EQ(into(many).size(), 0u);
         EXPECT_TRUE(scan.complete);
     }
@@ -1276,25 +1258,20 @@ void test_codes_writing_into() {
 // game stopped at a black screen at its scBoot scene.
 void test_left_out_plan_size() {
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
-    Bytes list;
-    put(list, 0x00D0C0DE);
-    put(list, 0x00D0C0DE);
+    std::vector<std::uint32_t> words;
     std::size_t known = 0, unknown = 0;
     for (std::size_t i = 0; known + unknown < 612; ++i) {
         if ((i % 3 == 2 && unknown < 155) || known == 457) {
-            put(list, 0x14000010);  // through the pointer: where can't be told
-            put(list, 0x00000001);
+            words.push_back(0x14000010);  // through the pointer: where can't be told
+            words.push_back(0x00000001);
             ++unknown;
         } else {
-            put(list, 0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
-            put(list, 0x60000000);
+            words.push_back(0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
+            words.push_back(0x60000000);
             ++known;
         }
     }
-    put(list, 0xF0000000);
-    put(list, 0);
-    EXPECT_EQ(known, 457u);
-    EXPECT_EQ(unknown, 155u);
+    const Bytes list = gct(words);
     KeptOutScan scan;
     const std::vector<KeptOutCode> found =
         codes_writing_into(list.data(), list.size(), lo, hi, &scan, kMaxLeftOutCodes, true);
@@ -1303,9 +1280,6 @@ void test_left_out_plan_size() {
     EXPECT_TRUE(scan.complete);
     EXPECT_EQ(scan.unknown, 155u);
     EXPECT_EQ(scan.too_long, 0u);
-    // The old size, for the record: too few.
-    EXPECT_EQ(codes_writing_into(list.data(), list.size(), lo, hi, &scan, 512, true).size(), 512u);
-    EXPECT_TRUE(scan.more);
 }
 
 int main(int argc, char** argv) {

@@ -18,8 +18,7 @@ static void test_paths() {
     EXPECT_EQ(p.size(), std::size_t(1));
     if (!p.empty()) EXPECT_EQ(p[0], std::string("sd:/riivolution/Newer.png"));
     p = mod_art_paths("usb:/riivolution/SMG 63.v1.3.xml", "", "");
-    EXPECT_EQ(p.size(), std::size_t(1));
-    if (!p.empty()) EXPECT_EQ(p[0], std::string("usb:/riivolution/SMG 63.v1.3.png"));
+    EXPECT_TRUE(p.size() == 1 && p[0] == "usb:/riivolution/SMG 63.v1.3.png");
     // A build in an image: the image's picture, whatever the code file's path.
     p = mod_art_paths("vsd:/codes", "vsd:/codes/RSBE01.gct", "sd:/riftwii/pm.raw");
     EXPECT_EQ(p.size(), std::size_t(1));

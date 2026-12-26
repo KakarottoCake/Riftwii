@@ -108,7 +108,6 @@ int main() {
     room.expire(5102);
     assert(host.count == 1 && !room.ready());
     host.cube = hello.cube = 0;
-    hello.members[0].seats = 0;
     // One player and a watcher is a room (a tester's host could never start).
     assert(!playable(host));
     assert(join(hello) == Reason::Ok && playable(host));
@@ -189,5 +188,4 @@ int main() {
     assert(config(host, 53830, 0, 0).slack == 2);
     host.fresh = 1;
     assert(!valid(host, sizeof(host)));
-    host.fresh = 0;
 }
