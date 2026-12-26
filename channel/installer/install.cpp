@@ -267,14 +267,19 @@ bool Installed(unsigned& version) {
     return installed_as(RIFTWII_CHANNEL_TITLE, version);
 }
 
-bool Install(std::string& error) {
+bool Install(std::string& error, bool& key_refused) {
+    key_refused = false;
     Package pkg;
     Log("Installing the channel, version %u, for a %s\n", PackageVersion(), OnVWii() ? "vWii" : "Wii");
     bool ok = parse(pkg, error);
     Buffer certs;
     u32 certs_size = 0;
     u8 enc_key[16];
-    ok = ok && read_certs(certs, certs_size, error) && encrypt_title_key(pkg.title, enc_key, error);
+    ok = ok && read_certs(certs, certs_size, error);
+    if (ok) {
+        ok = encrypt_title_key(pkg.title, enc_key, error);
+        key_refused = !ok;
+    }
     Buffer tmd, ticket;
     if (ok) {
         tmd = aligned_copy(pkg.parts[0].data, pkg.parts[0].size);

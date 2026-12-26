@@ -16,7 +16,9 @@ unsigned PackageVersion();
 // Whether this is a Wii U's vWii, which gets the channel's vWii package.
 bool OnVWii();
 
-bool Install(std::string& error);
+// `key_refused` says ES would not encrypt the channel's key. Nothing has
+// been written to the NAND by then, so another cIOS can be tried.
+bool Install(std::string& error, bool& key_refused);
 bool Remove(std::string& error);
 
 // main.cpp: a line for the screen and for sd:/riftwii/channel.log.

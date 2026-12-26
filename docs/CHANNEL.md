@@ -30,8 +30,8 @@ on a package it uses once.
   cIOS slot can be checked, update mode takes the safe answer (no unchecked
   cIOS), says the slots couldn't be checked and goes back; RiftWii then says the
   channel is still old. On IOS58 the slots are checked with RiftWii's
-  hardware access. The installer keeps that access over its two IOS
-  reloads (into the cIOS and back into IOS58, `channel/common/keepaccess.c`,
+  hardware access. The installer keeps that access over its IOS
+  reloads (into a cIOS and back into IOS58, `channel/common/keepaccess.c`,
   the patch RiftWii's own reloads use), so RiftWii comes back with it. When
   a start still has none, the prompt offers no **Update now** and says to
   start RiftWii from the Homebrew Channel or the RiftWii channel (version 9
@@ -53,7 +53,10 @@ The installer adds, updates or removes the channel. It needs a d2x cIOS in slot
 249, 250 or 251. It sets up video and the SD card under the starting IOS,
 then reads each slot's d2x information with the same parser as RiftWii.
 When any slot information can be read, only identified d2x slots are tried,
-preferring base 58 for the SD card. Its Homebrew Channel metadata asks for
+preferring base 58 for the SD card. d2x v11 and newer are tried before
+older d2x. If ES refuses to encrypt the channel's key under one
+cIOS (nothing has been written to the NAND by then), the installer moves on
+to the next slot. Its Homebrew Channel metadata asks for
 hardware access so it can read the slot information through IOS58's NAND
 permission check. The starting AHBPROT register and the chosen search path
 are saved to `sd:/riftwii/channel.log`.
