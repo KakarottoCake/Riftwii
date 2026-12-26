@@ -2,9 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <gctypes.h>
+
+class GuiTrigger;
+
 namespace riftwii::wii::skin { struct Tex; }
 
 namespace riftwii::wii {
+
+bool AnyPointer();
+bool Pressed(GuiTrigger* t, u32 wpad, u16 pad, u16 drc);
+bool PressedPage(GuiTrigger* t, int delta);
+bool PressedA(GuiTrigger* t);
+bool HeldA(GuiTrigger* t);
+bool PressedB(GuiTrigger* t);
 
 // One hover's arrival and departure, retaining its position if interrupted.
 // Amount may briefly pass 1; opacity should use min(1, Amount()).

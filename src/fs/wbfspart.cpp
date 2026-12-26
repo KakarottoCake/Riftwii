@@ -121,26 +121,6 @@ bool parse_wbfs_header(const std::uint8_t* block, WbfsLayout& out, std::string& 
     return true;
 }
 
-bool find_wbfs_partition(const BlockReader& reader, WbfsPartition& out, std::string& error) {
-    if (!reader) {
-        error = "no block reader";
-        return false;
-    }
-    std::uint8_t mbr[512];
-    if (!reader(0, 1, mbr)) {
-        error = "cannot read block 0";
-        return false;
-    }
-    if (try_partition(reader, 0, 0, out, error)) return true;
-    if (!error.empty()) return false;
-    for (const DrivePartition& p : drive_partitions(reader, mbr)) {
-        if (try_partition(reader, p.lba, p.blocks, out, error)) return true;
-        if (!error.empty()) return false;
-    }
-    error = "no WBFS partition found";
-    return false;
-}
-
 bool find_wbfs_partitions(const BlockReader& reader, std::vector<WbfsPartition>& out, std::string& error) {
     out.clear();
     std::uint8_t block0[512];

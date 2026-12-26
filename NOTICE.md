@@ -230,8 +230,8 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   (https://github.com/mariopartyrd/marioparty5, `config/GP5E01_00/symbols.txt`
   for the hang's function, at 5324654; https://github.com/mariopartyrd/marioparty6,
   `src/game/audio.c`, at a56adea): the same sound manager set up the same way.
-- The GameCube SIProbe answer for a Wii Remote's port (`gc_ports_probe` in
-  `runtime/gc/gc_ports.h`, `find_gc_si_probe` in `src/patching/symsearch.cpp`)
+- The GameCube SIProbe answer for a Wii Remote's port (`rt_si_probe` in
+  `runtime/rtsiprobe.h`, `find_gc_si_probe` in `src/patching/symsearch.cpp`)
   rests on Mario Kart: Double Dash!!'s community decompilation
   (https://github.com/doldecomp/mkdd, commit `1d2918ca577817ba431baddb78dda24831e0e0bb`,
   CC0-1.0): `libs/JSystem/JUtility/JUTGamePad.cpp` (its `read` takes a port's

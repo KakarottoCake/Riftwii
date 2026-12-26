@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "riftwii/hidconfig.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -32,12 +33,8 @@ bool hid_filename_id(std::string_view name, std::uint32_t& id) {
     std::uint32_t parsed = 0;
     for (unsigned i = 0; i < 9; ++i) {
         if (i == 4) continue;
-        const char c = name[i];
-        unsigned digit = 16;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
-        if (digit == 16) return false;
+        const int digit = hex_digit(name[i]);
+        if (digit < 0) return false;
         parsed = (parsed << 4) | digit;
     }
     id = parsed;

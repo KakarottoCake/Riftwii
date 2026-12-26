@@ -95,9 +95,6 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
 // key=value lines. Reading it back is as careful as reading the network's.
 std::string serialize_game_infos(const std::map<std::string, GameInfo>& games);
 bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& out);
-// Whether the cache was made by a RiftWii that keeps each game's <type>:
-// an older one's says no game is custom, so the database is read again.
-bool game_infos_have_types(const std::string& text);
 // Whether the cache was made by a RiftWii that keeps each game's case
 // colour: an older one's has none, so the database is read again once.
 bool game_infos_have_case_colours(const std::string& text);
@@ -121,11 +118,5 @@ std::string gametdb_locale(const std::string& menu_language);
 // bullets, the ellipsis, no-break spaces) as the plain characters every
 // menu font has.
 std::string plain_punctuation(const std::string& text);
-
-// `text` as lines of at most `columns`, a CJK or Hangul character counting
-// as two: broken at spaces where there are any, else between characters
-// (never inside one). A line break in the text starts a new line, and a
-// run of blank lines is kept as one.
-std::vector<std::string> wrap_columns(const std::string& text, std::size_t columns);
 
 }  // namespace riftwii

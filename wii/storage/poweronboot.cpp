@@ -19,6 +19,7 @@
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
 #include "online.hpp"
+#include "textfile.hpp"
 #include "riftwii/priiloaderboot.hpp"
 
 namespace riftwii::wii {
@@ -147,19 +148,6 @@ CardRead read_card(const char* path, Bytes& out) {
     return read == out.size ? CardRead::Read : CardRead::Failed;
 }
 
-bool write_card(const char* path, const u8* data, std::size_t size) {
-    FILE* file = std::fopen(path, "wb");
-    if (file == nullptr) return false;
-    const bool wrote = size == 0 || std::fwrite(data, 1, size, file) == size;
-    const bool closed = std::fclose(file) == 0;
-    return wrote && closed;
-}
-
-bool card_file_exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
 // Whether the unfinished mark is on the card. Absent only when the card
 // says there is no such file: any other answer could hide a mark, and a
 // hidden mark would let a copy still needed be saved over or deleted.
@@ -216,7 +204,7 @@ bool remove_backup() {
 
 bool mark_unfinished() {
     static const char kLine[] = "A change to Priiloader's files is under way.\n";
-    return write_card(kUnfinishedMark, reinterpret_cast<const u8*>(kLine), sizeof kLine - 1);
+    return WriteWholeFile(kUnfinishedMark, reinterpret_cast<const u8*>(kLine), sizeof kLine - 1);
 }
 
 // Keeps what Priiloader starts now on the card: its program and that
@@ -230,18 +218,18 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
         std::remove(kBackupProgram);
         std::remove(kBackupInfo);
     } else {
-        if (!write_card(kBackupProgram, program.data.get(), program.size)) return false;
+        if (!WriteWholeFile(kBackupProgram, program.data.get(), program.size)) return false;
         Bytes info;
         const s32 info_read = read_nand(kPriiloaderProgramInfoPath, info);
         if (info_read == kNandNoSuchFile) {
             std::remove(kBackupInfo);
-        } else if (info_read < 0 || !write_card(kBackupInfo, info.data.get(), info.size)) {
+        } else if (info_read < 0 || !WriteWholeFile(kBackupInfo, info.data.get(), info.size)) {
             return false;
         }
     }
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
+    return WriteWholeFile(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
 }
 
 // Priiloader still holds RiftWii's program but was set to start something
@@ -255,19 +243,19 @@ bool save_backup_choice(int choice) {
     // An earlier swap cut short before its rename left autoboot.new as the
     // only choice: it takes autoboot.txt's name first, so a failed write
     // below can't lose it.
-    if (!card_file_exists(kBackupChoice) && card_file_exists(kBackupChoiceNew) &&
+    if (!PathExists(kBackupChoice) && PathExists(kBackupChoiceNew) &&
         std::rename(kBackupChoiceNew, kBackupChoice) != 0) {
         return false;
     }
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    if (!write_card(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
+    if (!WriteWholeFile(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
         std::remove(kBackupChoiceNew);
         return false;
     }
     // libfat won't rename onto an existing file: the old one goes first.
     // Cut short between the two, read_saved_choice takes the new file.
-    if (card_file_exists(kBackupChoice) && std::remove(kBackupChoice) != 0) {
+    if (PathExists(kBackupChoice) && std::remove(kBackupChoice) != 0) {
         std::remove(kBackupChoiceNew);
         return false;
     }
@@ -286,14 +274,6 @@ PowerOnError read_error(s32 result) {
     if (result == kNoMemory) return PowerOnError::OutOfMemory;
     return PowerOnError::ReadFailed;
 }
-
-// The NAND, opened for this file's whole job and closed after it.
-struct NandUse {
-    s32 opened = NandOpen();
-    ~NandUse() {
-        if (opened >= 0) NandClose();
-    }
-};
 
 // What Priiloader starts now, read with the NAND open.
 struct PriiloaderNow {
@@ -331,7 +311,7 @@ PowerOnError turn_on(PriiloaderNow& now) {
     Bytes installer;
     if (read_card(kInstallerPath, installer) != CardRead::Read) {
         logf("Start at power-on: %s could not be read.\n", kInstallerPath);
-        return card_file_exists(kInstallerPath) ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
+        return PathExists(kInstallerPath) ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
     }
     std::size_t offset = 0;
     std::size_t length = 0;

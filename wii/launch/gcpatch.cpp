@@ -9,9 +9,7 @@
 #include <sys/statvfs.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <new>
 
@@ -20,7 +18,7 @@
 #include "progress.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
-#include "riftwii/imagecache.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/vcdiff.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -84,14 +82,6 @@ struct File {
     }
 };
 
-bool ends_with(const std::string& s, const char* tail) {
-    const std::size_t n = std::strlen(tail);
-    if (s.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(s[s.size() - n + i])) != tail[i]) return false;
-    return true;
-}
-
 std::vector<std::string> list_patches() {
     std::vector<std::string> out;
     DIR* d = opendir(kGcPatchDir);
@@ -99,7 +89,8 @@ std::vector<std::string> list_patches() {
     while (dirent* e = readdir(d)) {
         const std::string name = e->d_name;
         if (name[0] == '.') continue;
-        if (ends_with(name, ".xdelta") || ends_with(name, ".vcdiff")) out.push_back(std::string(kGcPatchDir) + "/" + name);
+        if (ends_with_no_case(name, ".xdelta") || ends_with_no_case(name, ".vcdiff"))
+            out.push_back(std::string(kGcPatchDir) + "/" + name);
     }
     closedir(d);
     return out;
@@ -177,18 +168,13 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             x.device = ImageDevice::Sd;
             x.path = path;
             x.format = UsbImageFormat::Iso;
-            x.id.assign(reinterpret_cast<const char*>(head.data()), 6);
             // Patch output is untrusted too: this ID names the generated
             // image and its choices file when the player launches it.
-            if (!valid_gc_image_id(x.id)) {
+            if (!DecodeGcImageHeader(head.data(), x)) {
                 logf("GameCube patch %s: its game ID cannot safely name a folder, so it is not listed.\n", path.c_str());
                 listed = true;
                 break;
             }
-            x.disc_number = head[6];
-            x.revision = head[7];
-            x.title.assign(reinterpret_cast<const char*>(head.data() + 0x20),
-                           strnlen(reinterpret_cast<const char*>(head.data() + 0x20), 0x40));
             x.checked = true;
             x.gamecube = true;
             x.gc_patch_source = g.path;
@@ -227,13 +213,20 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
     for (ImageGame& x : found) games.push_back(std::move(x));
 }
 
+// A card that cannot report free space is different from a full one.
+static bool patch_space(std::uint64_t size, std::uint64_t& need, std::uint64_t& have) {
+    need = size + (64u << 20);
+    have = 0;
+    struct statvfs vfs;
+    if (statvfs("sd:/", &vfs) != 0) return false;
+    have = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
+    return true;
+}
+
 bool GcPatchSpace(const GcImage& image, std::uint64_t& need, std::uint64_t& have) {
     File original(image.patch_source);
     if (!original.ok()) return false;
-    need = original.size + (64u << 20);
-    have = 0;
-    struct statvfs vfs;
-    if (statvfs("sd:/", &vfs) == 0) have = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
+    patch_space(original.size, need, have);
     return true;
 }
 
@@ -250,18 +243,14 @@ bool PrepareGcPatch(GcImage& image, std::string& error, const GcPrepareProgress&
     // memory restarts RiftWii from inside the patch) would count against
     // the free space this one needs.
     std::remove(part.c_str());
-    struct statvfs vfs;
-    if (statvfs("sd:/", &vfs) == 0) {
-        const std::uint64_t free_bytes = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
-        if (free_bytes < original.size + (64u << 20)) {
-            error = "the SD card needs " + std::to_string((original.size >> 20) + 64) + " MB free to prepare this game (" +
-                    std::to_string(free_bytes >> 20) + " MB free)";
-            return false;
-        }
+    std::uint64_t need, free_bytes;
+    if (patch_space(original.size, need, free_bytes) && free_bytes < need) {
+        error = "the SD card needs " + std::to_string((original.size >> 20) + 64) + " MB free to prepare this game (" +
+                std::to_string(free_bytes >> 20) + " MB free)";
+        return false;
     }
     mkdir("sd:/games", 0777);
     mkdir(dir.c_str(), 0777);
-    std::remove(part.c_str());
     logf("GameCube: preparing %s from %s and %s, once; it is kept as %s\n", image.id.c_str(), image.patch_source.c_str(),
          image.path.c_str(), final_path.c_str());
     bool ok;

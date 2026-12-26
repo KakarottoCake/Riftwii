@@ -101,7 +101,7 @@ namespace riftwii::wii {
 
 // Home must leave the request adapter inactive outside mounting. The real
 // adapter's timing and pass-through behavior are tested in usbscanlimit_tests.
-UsbScanLimit::UsbScanLimit(std::uint32_t) : previous_deadline_(0), previous_owner_(0) {
+UsbScanLimit::UsbScanLimit(std::uint32_t) {
     ++usb_limit_depth;
 }
 UsbScanLimit::~UsbScanLimit() { --usb_limit_depth; }
@@ -138,7 +138,7 @@ bool scan_sd_games(ImageCatalog& out, std::string&) {
     return true;
 }
 
-bool scan_usb_games(UsbCatalog& out, std::string&, bool (*defer_listing)()) {
+bool scan_usb_games(ImageCatalog& out, std::string&, bool (*defer_listing)()) {
     EXPECT(!DriveScanDone());
     ++usb_reads;
     EXPECT(defer_listing && !defer_listing());

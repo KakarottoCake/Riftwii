@@ -444,9 +444,6 @@ msgstr "Juegos"
 msgid "Menu"
 msgstr "Menú"
 
-msgid "Finding games"
-msgstr "Buscar juegos"
-
 msgid "Games on the SD card"
 msgstr "Juegos en la tarjeta SD"
 
@@ -560,9 +557,6 @@ msgstr "Se aplica la próxima vez que se abra RiftWii."
 
 msgid "Starting"
 msgstr "Iniciando"
-
-msgid "Dumping files from"
-msgstr "Copiando archivos de"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "El juego aparecerá en pantalla cuando esté listo."
@@ -1292,9 +1286,6 @@ msgstr "24 horas"
 
 msgid "Menu font"
 msgstr "Fuente del menú"
-
-msgid "Add a picture:"
-msgstr "Añade una imagen:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar."
@@ -5421,15 +5412,6 @@ msgstr "Quita el PIN y desbloquea todos los juegos."
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "Los juegos para mayores de la edad elegida piden este PIN. Si lo olvidas, borra parental_pin de sd:/riftwii/settings.txt."
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Vuelve al menú de Wii o apaga la consola."
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Ve al Canal Homebrew o al Menú de Wii, reinicia o apaga la consola."
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Ve al Canal Homebrew, al Menú de Wii o a Priiloader, o apaga la consola."
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "Muestra más ajustes. Puedes encontrarlos con la búsqueda aunque esté desactivado."
 
@@ -5783,9 +5765,6 @@ msgstr "No se pudo reproducir nada de {1}. Pulsa A para elegir otra música."
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "Elige una canción, lista o carpeta para el menú."
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "Un ajuste de prueba te devuelve al menú de Wii. Pulsa A para quitarlo."
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "Sal del juego desde HOME para volver al menú de Wii."

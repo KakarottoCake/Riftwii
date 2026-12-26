@@ -19,4 +19,15 @@ void NandClose();
 // kept open across a reload damages the heap.
 void NandCloseAll();
 
+struct NandUse {
+    NandUse() = default;
+    NandUse(const NandUse&) = delete;
+    NandUse& operator=(const NandUse&) = delete;
+    ~NandUse() {
+        if (opened >= 0) NandClose();
+    }
+
+    const s32 opened = NandOpen();
+};
+
 }  // namespace riftwii::wii

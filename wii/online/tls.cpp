@@ -358,9 +358,8 @@ const br_x509_class kSorterVtable = {
     sizeof(ChainSorter), SorterStartChain, SorterStartCert, SorterAppend, SorterEndCert, SorterEndChain, SorterGetPkey,
 };
 
-// Only what GitHub needs, to keep the DOL small: TLS 1.2, ECDHE with
-// AES-GCM, P-256/P-384 (BearSSL's compact i15 code), SHA-256/384, and RSA
-// signatures in case its certificate changes kind.
+// Keep the DOL small with TLS 1.2, ECDHE with AES-GCM, P-256/P-384
+// (BearSSL's compact i15 code), SHA-256/384 and RSA signatures.
 void Configure(br_ssl_client_context& cc, br_x509_minimal_context& xc, ChainSorter& sorter) {
     static const std::uint16_t kSuites[] = {
         BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,

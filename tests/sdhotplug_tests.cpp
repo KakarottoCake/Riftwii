@@ -14,20 +14,15 @@ using riftwii::SdHotplugEvent;
 
 static void TestRemovalNeedsTwoMisses() {
     SdHotplug watch(true);
+    EXPECT_TRUE(watch.update(false) == SdHotplugEvent::None);
+    EXPECT_TRUE(watch.mounted());
+    EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
+    EXPECT_TRUE(watch.mounted());
     EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
     EXPECT_TRUE(watch.update(false) == SdHotplugEvent::None);
     EXPECT_TRUE(watch.mounted());
     EXPECT_TRUE(watch.update(false) == SdHotplugEvent::Removed);
     EXPECT_TRUE(!watch.mounted());
-}
-
-static void TestSingleMissDoesNotRemove() {
-    SdHotplug watch(true);
-    EXPECT_TRUE(watch.update(false) == SdHotplugEvent::None);
-    EXPECT_TRUE(watch.mounted());
-    EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
-    EXPECT_TRUE(watch.mounted());
-    EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
 }
 
 static void TestInsertionNeedsTwoHits() {
@@ -54,7 +49,9 @@ static void TestRemovalDuringRescanNeedsTwoMisses() {
     EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
     // Pulled again while the rescan runs: one miss, back, one miss.
     EXPECT_TRUE(watch.update(false) == SdHotplugEvent::None);
+    EXPECT_TRUE(watch.mounted());
     EXPECT_TRUE(watch.update(true) == SdHotplugEvent::None);
+    EXPECT_TRUE(watch.mounted());
     EXPECT_TRUE(watch.update(false) == SdHotplugEvent::None);
     EXPECT_TRUE(watch.update(false) == SdHotplugEvent::Removed);
 }
@@ -68,7 +65,6 @@ static void TestUsbOnlyStaysUnmounted() {
 
 int main() {
     TestRemovalNeedsTwoMisses();
-    TestSingleMissDoesNotRemove();
     TestInsertionNeedsTwoHits();
     TestSingleHitDoesNotInsert();
     TestRemovalDuringRescanNeedsTwoMisses();

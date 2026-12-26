@@ -426,8 +426,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     per target joiner.
     - *Traffic pattern note (Mario Kart: Double Dash!!):* During lobby
       discovery bursts, SSDP/ARP exchanges, or disc-read stalls, the 4-frame
-      queue prevents back-to-back frame drops (previously a single `tx_pending`
-      slot dropped a second frame sent before the worker ran) and coalesces
+      queue prevents back-to-back frame drops and coalesces
       bursts into kind-2 datagrams. During steady-state 60 Hz race play,
       however, Double Dash typically paces one game-state frame every
       ~16.67 ms (`>> 2 ms`), so a 2 ms hold rarely catches a second frame and

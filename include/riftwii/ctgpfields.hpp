@@ -9,7 +9,7 @@
 #include <vector>
 
 // The settings CTGP-R's in-game code reads from the loader's data block at
-// 0x816ff4e0..0x816ffb00 (docs/CTGPR.md). 24 of those words are
+// 0x816ff4e0..0x816ffb00 (docs/CTGPR.md). 26 of those words are
 // sd:/ctgpr/config.ini options: the channel keeps a table of (key, variable
 // address, kind, range) and parses the file into it. This is that table with
 // the defaults the channel sets before it parses the file.

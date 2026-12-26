@@ -4,6 +4,8 @@
 
 #include <cstring>
 
+#include "riftwii/gcrouter.hpp"
+
 namespace riftwii::lobby {
 
 uint32_t Word::get() const {
@@ -56,7 +58,7 @@ bool valid(const Packet& packet, unsigned bytes) {
     if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Seats ||
         packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
         packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.fresh > (packet.cube ? 0 : 1) ||
-        packet.free > 4 ||
+        packet.reserved > 4 ||
         (packet.slack != 2 && packet.slack != 4 && packet.slack != 8) || !printable(packet.game) ||
         std::strlen(packet.game) != 6 || !printable(packet.title) || !printable(packet.build)) return false;
     if (packet.type == Type::Hello && packet.count != 1) return false;
@@ -99,16 +101,6 @@ Reason Room::join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now)
         return Reason::Game;
     if (hello.mods.get() != roster.mods.get()) return Reason::Mods;
     const Member& guest = hello.members[0];
-    const int previous = find(ip, port);
-    if (previous >= 0) {
-        if (guest.token.get() == roster.members[previous].token.get()) {
-            seen[previous] = now;
-            return Reason::Ok;
-        }
-        // The same console came back (it left and joined again before
-        // its old entry timed out): the new one takes its place.
-        remove(previous);
-    }
     if (!guest.seats && !roster.watchers) return Reason::WatchersOff;
     const unsigned observers = watching(roster);
     // The same limits playable() starts with: GameCube links four consoles
@@ -161,11 +153,7 @@ bool Room::ready() const {
 }
 
 std::string address(uint32_t ip, unsigned port) {
-    std::string result;
-    for (int shift = 24; shift >= 0; shift -= 8) {
-        if (shift != 24) result += '.';
-        result += std::to_string((ip >> shift) & 255);
-    }
+    std::string result = gcrouter::address(ip);
     if (port) result += ":" + std::to_string(port);
     return result;
 }
@@ -175,29 +163,10 @@ bool public_ipv4(const char* text, unsigned length, uint32_t& ip) {
     const auto space = [](char byte) { return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n'; };
     unsigned at = 0;
     while (at < length && space(text[at])) ++at;
+    while (length > at && space(text[length - 1])) --length;
     uint32_t value = 0;
-    for (int part = 0; part < 4; ++part) {
-        if (part != 0) {
-            if (at >= length || text[at] != '.') return false;
-            ++at;
-        }
-        unsigned number = 0, digits = 0;
-        while (at < length && text[at] >= '0' && text[at] <= '9' && digits < 4) {
-            number = number * 10 + static_cast<unsigned>(text[at] - '0');
-            ++digits;
-            ++at;
-        }
-        if (digits == 0 || digits > 3 || number > 255) return false;
-        value = (value << 8) | number;
-    }
-    while (at < length && space(text[at])) ++at;
-    if (at != length) return false;
-    const unsigned first = value >> 24, second = (value >> 16) & 255;
-    const bool unreachable = first == 0 || first == 10 || first == 127 || first >= 224 ||
-                             (first == 100 && second >= 64 && second < 128) ||
-                             (first == 169 && second == 254) || (first == 172 && second >= 16 && second < 32) ||
-                             (first == 192 && second == 168);
-    if (unreachable) return false;
+    if (!gcrouter::parse_dotted_ipv4({text + at, length - at}, value)) return false;
+    if (gcrouter::classify_address(value) != gcrouter::AddressClass::Public) return false;
     ip = value;
     return true;
 }

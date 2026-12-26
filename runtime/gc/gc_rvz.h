@@ -96,10 +96,8 @@ struct gc_rvz {
     /* Counters, for the trace and a memory dump. */
     uint32_t groups_loaded;
     uint32_t entry_loads;
-    uint32_t card_requests;
     uint32_t failures;
     uint32_t last_error;          /* GC_RVZ_ERR_* */
-    uint32_t last_failed_offset;
     uint32_t entries[GC_RVZ_ENTRIES_PER_SECTOR * 2] __attribute__((aligned(32)));  /* one table sector */
     rtrvz_junk junk;
     /* Last: actual image extents, then actual group-table extents. The

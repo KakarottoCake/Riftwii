@@ -437,7 +437,6 @@ T = {
     "Settings": ("Ajustes", "設定", "Configurações", "Impostazioni"),
     "Games": ("Juegos", "ゲーム", "Jogos", "Giochi"),
     "Menu": ("Menú", "メニュー", "Menu", "Menu"),
-    "Finding games": ("Buscar juegos", "ゲームを探す", "Procurar jogos", "Trovare i giochi"),
     "Games on the SD card": ("Juegos en la tarjeta SD", "SDカードのゲーム", "Jogos no cartão SD", "Giochi sulla scheda SD"),
     "Look for them": ("Buscarlos", "探す", "Procurar", "Cercali"),
     "Don't look": ("No buscar", "探さない", "Não procurar", "Non cercare"),
@@ -517,7 +516,6 @@ T = {
 
     # Launch
     "Starting": ("Iniciando", "起動中", "Iniciando", "Avvio di"),
-    "Dumping files from": ("Copiando archivos de", "ファイルをコピー中", "Copiando arquivos de", "Copia dei file da"),
     "The game takes over the screen when it is ready.": ("El juego aparecerá en pantalla cuando esté listo.",
                                                          "準備ができるとゲームの画面に切り替わります。",
                                                          "O jogo aparece na tela quando estiver pronto.",
@@ -681,10 +679,10 @@ T = {
         "Personalizzato (wfc_domain non impostato)"),
     # Covers (Home's status line and the game page's Cover row)
     "Getting covers: {1} left": (
-        "Descargando portadas de GameTDB: faltan {1}",
-        "GameTDBからカバーを取得中: 残り{1}",
-        "Baixando capas do GameTDB: faltam {1}",
-        "Scaricamento copertine da GameTDB: ne mancano {1}"),
+        "Descargando carátulas: quedan {1}",
+        "カバーを取得中：残り{1}",
+        "Baixando capas: faltam {1}",
+        "Scaricamento copertine: {1} rimaste"),
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.": (
         "No se pudieron descargar las portadas ({1}). Para volver a intentarlo, usa Ajustes > En línea > Descargar portadas que faltan.",
         "カバーをダウンロードできませんでした ({1})。設定 > オンライン > 足りないカバーをダウンロード でもう一度試せます。",
@@ -956,7 +954,11 @@ T = {
     "Open": ("Abrir", "開く", "Abrir", "Apri"),
     "Cancel": ("Cancelar", "キャンセル", "Cancelar", "Annulla"),
     # Home's search: after the first matching games' names, {1} how many others.
-    "and {1} more": ("y {1} más", "ほか{1}本", "e mais {1}", "e altri {1}"),
+    "and {1} more": (
+        "y {1} más",
+        "ほか{1}件",
+        "e mais {1}",
+        "e altri {1}"),
     # The game page's Online server row, for a game GameTDB lists as never online.
     "No online play": ("Sin juego en línea", "オンラインプレイなし", "Sem jogo online", "Nessun gioco online"),
     # The same row while a pack is on: the launch leaves the server to the pack.
@@ -1187,7 +1189,6 @@ T = {
     "24-hour": ("24 horas", "24時間", "24 horas", "24 ore"),
     "Menu font": ("Fuente del menú", "メニューのフォント", "Fonte do menu", "Carattere del menu"),
     # The Mods page's picture popup, above the file name, for a mod without a picture.
-    "Add a picture:": ("Añade una imagen:", "画像を追加:", "Adicione uma imagem:", "Aggiungi un'immagine:"),
     "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed.": (
         "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar.",
         "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。",
@@ -1509,10 +1510,10 @@ T = {
     "As a save file for Dolphin": ("Como archivo de partida, para Dolphin", "セーブファイルとして (Dolphin用)", "Como arquivo de save, para o Dolphin", "Come file di salvataggio, per Dolphin"),
     "Copy to the SD card": ("Copiar a la tarjeta SD", "SDカードにコピー", "Copiar para o cartão SD", "Copia sulla scheda SD"),
     "Delete": ("Borrar", "削除", "Apagar", "Elimina"),
-    "Delete {1}?": ("¿Borrar {1}?", "{1}を削除しますか?", "Apagar {1}?", "Eliminare {1}?"),
+    "Delete {1}?": ('¿Borrar {1}?', '{1}を削除しますか?', 'Apagar {1}?', 'Eliminare {1}?'),
     "From this memory card": ("De esta tarjeta de memoria", "このメモリーカードから", "Deste cartão de memória", "Da questa Memory Card"),
     "It is gone from the memory card for good. Copy it to the SD card first to keep it.": ("Desaparece de la tarjeta de memoria para siempre. Cópiala antes a la tarjeta SD para conservarla.", "メモリーカードから完全に消えます。残すには先にSDカードにコピーしてください。", "Ele some do cartão de memória para sempre. Copie-o para o cartão SD antes, para mantê-lo.", "Sparisce dalla Memory Card per sempre. Copialo prima sulla scheda SD per tenerlo."),
-    "Keep it": ("Conservarla", "残す", "Manter", "Tienilo"),
+    "Keep it": ('Mantener', 'そのままにする', 'Manter', 'Mantieni'),
     "Memory card damaged": ("Tarjeta de memoria dañada", "メモリーカードが壊れています", "Cartão de memória danificado", "Memory Card danneggiata"),
     "Memory card not changed": ("Tarjeta de memoria sin cambios", "メモリーカードは変更されていません", "Cartão de memória sem alterações", "Memory Card non modificata"),
     "No memory card yet": ("Aún no hay tarjeta de memoria", "メモリーカードはまだありません", "Ainda não há cartão de memória", "Ancora nessuna Memory Card"),
@@ -2509,8 +2510,6 @@ KO = {
         "다음에 RiftWii가 시작될 때 적용됩니다.",
     "Starting":
         "시작중",
-    "Dumping files from":
-        "파일 덤프하기",
     "The game takes over the screen when it is ready.":
         "게임이 준비되면 화면을 가득 채웁니다.",
     "Opening the game...":
@@ -2656,7 +2655,7 @@ KO = {
     "Custom (no wfc_domain set)":
         "커스텀 (wfc_domain 설정되지 않음)",
     "Getting covers: {1} left":
-        "GameTDB에서 커버 가져오는 중: {1} 개 남음",
+        "표지 받는 중: {1}개 남음",
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
         "커버를 다운로드할 수 없습니다 ({1}). 다시 시도하려면 설정 > 온라인 > 없는 커버 다운로드를 이용하세요.",
     "Cover":
@@ -2830,7 +2829,7 @@ KO = {
     "Cancel":
         "취소",
     "and {1} more":
-        "외 {1}개",
+        "그 외 {1}개",
     "No online play":
         "온라인 플레이 없음",
     "Left to the pack":
@@ -2979,8 +2978,6 @@ KO = {
         "24시간",
     "Menu font":
         "메뉴 글꼴",
-    "Add a picture:":
-        "사진 추가:",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Wii 메뉴의 글꼴을 읽을 수 없어 RiftWii의 글꼴이 사용되었습니다.",
     "Files from a Mac on the SD card":
@@ -3073,8 +3070,6 @@ KO = {
         "게임",
     "Menu":
         "메뉴",
-    "Finding games":
-        "게임 찾기",
     "Games on the SD card":
         "SD 카드의 게임",
     "Look for them":
@@ -3341,13 +3336,13 @@ KO = {
     "Delete":
         "삭제",
     "Delete {1}?":
-        "{1}을(를) 삭제할까요?",
+        '{1}을(를) 삭제할까요?',
     "From this memory card":
         "이 메모리 카드에서",
     "It is gone from the memory card for good. Copy it to the SD card first to keep it.":
         "메모리 카드에서 완전히 사라집니다. 남기려면 먼저 SD 카드에 복사하세요.",
     "Keep it":
-        "남기기",
+        '그대로 두기',
     "Memory card damaged":
         "메모리 카드 손상",
     "Memory card not changed":
@@ -4212,8 +4207,6 @@ FR = {
         "Prendra effet au prochain démarrage de RiftWii.",
     "Starting":
         "Démarrage",
-    "Dumping files from":
-        "Extraction des fichiers depuis",
     "The game takes over the screen when it is ready.":
         "Le jeu prend le contrôle de l'écran lorsqu'il est prêt.",
     "Opening the game...":
@@ -4359,7 +4352,7 @@ FR = {
     "Custom (no wfc_domain set)":
         "Personnalisé (wfc_domain non défini)",
     "Getting covers: {1} left":
-        "Récupération des jaquettes GameTDB : {1} restante(s)",
+        "Téléchargement des jaquettes : {1} restantes",
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
         "Impossible de télécharger les jaquettes ({1}). Pour réessayer : Paramètres > En ligne > Télécharger les jaquettes manquantes.",
     "Cover":
@@ -4682,8 +4675,6 @@ FR = {
         "24 heures",
     "Menu font":
         "Police du menu",
-    "Add a picture:":
-        "Ajouter une image :",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Police originale du menu Wii introuvable, utilisation de la police native de RiftWii.",
     "Files from a Mac on the SD card":
@@ -4930,8 +4921,6 @@ FR = {
         "Jeux",
     "Menu":
         "Menu",
-    "Finding games":
-        "Recherche des jeux",
     "Games on the SD card":
         "Jeux sur la carte SD",
     "Look for them":
@@ -5198,13 +5187,13 @@ FR = {
     "Delete":
         "Supprimer",
     "Delete {1}?":
-        "Supprimer {1} ?",
+        'Supprimer {1} ?',
     "From this memory card":
         "De cette carte mémoire",
     "It is gone from the memory card for good. Copy it to the SD card first to keep it.":
         "Elle disparaît de la carte mémoire pour de bon. Copiez-la d'abord sur la carte SD pour la garder.",
     "Keep it":
-        "La garder",
+        'La garder',
     "Memory card damaged":
         "Carte mémoire endommagée",
     "Memory card not changed":
@@ -5785,10 +5774,6 @@ T['Could not get the list of themes: {1}'] = ('No se pudo obtener la lista de te
 KO['Could not get the list of themes: {1}'] = '테마 목록을 가져올 수 없습니다: {1}'
 FR['Could not get the list of themes: {1}'] = "Impossible d'obtenir la liste des thèmes : {1}"
 
-T['Delete {1}?'] = ('¿Borrar {1}?', '{1}を削除しますか?', 'Apagar {1}?', 'Eliminare {1}?')
-KO['Delete {1}?'] = '{1}을(를) 삭제할까요?'
-FR['Delete {1}?'] = 'Supprimer {1} ?'
-
 T["The theme's folder is removed from sd:/riftwii/themes. You can download it again from here."] = ('La carpeta del tema se quita de sd:/riftwii/themes. Puedes volver a descargarlo desde aquí.', 'テーマのフォルダをsd:/riftwii/themesから削除します。ここからまたダウンロードできます。', 'A pasta do tema é removida de sd:/riftwii/themes. Você pode baixá-lo de novo por aqui.', 'La cartella del tema viene rimossa da sd:/riftwii/themes. Puoi scaricarlo di nuovo da qui.')
 KO["The theme's folder is removed from sd:/riftwii/themes. You can download it again from here."] = '테마 폴더가 sd:/riftwii/themes에서 제거됩니다. 여기서 다시 받을 수 있습니다.'
 FR["The theme's folder is removed from sd:/riftwii/themes. You can download it again from here."] = 'Le dossier du thème est retiré de sd:/riftwii/themes. Vous pouvez le télécharger de nouveau ici.'
@@ -5813,9 +5798,9 @@ T['A theme called {1} is already in sd:/riftwii/themes, and it was not put there
 KO['A theme called {1} is already in sd:/riftwii/themes, and it was not put there from here. The download replaces it.'] = '{1}이라는 테마가 이미 sd:/riftwii/themes에 있으며 여기서 넣은 것이 아닙니다. 받으면 교체됩니다.'
 FR['A theme called {1} is already in sd:/riftwii/themes, and it was not put there from here. The download replaces it.'] = "Un thème nommé {1} est déjà dans sd:/riftwii/themes et n'y a pas été mis d'ici. Le téléchargement le remplace."
 
-T['Replace'] = ('Reemplazar', '置き換える', 'Substituir', 'Sostituisci')
-KO['Replace'] = '교체'
-FR['Replace'] = 'Remplacer'
+T['Replace'] = ("Reemplazar", "置き換える", "Substituir", "Sostituisci")
+KO['Replace'] = "바꾸기"
+FR['Replace'] = "Remplacer"
 
 T['{1} is deleted. It was the theme in use, so the menu goes back to the default look.'] = ('Se borró {1}. Era el tema en uso, así que el menú vuelve al aspecto predeterminado.', '{1}を削除しました。使用中のテーマだったので、メニューは標準の見た目に戻ります。', '{1} foi apagado. Era o tema em uso, então o menu volta ao visual padrão.', "{1} è stato eliminato. Era il tema in uso, quindi il menu torna all'aspetto predefinito.")
 KO['{1} is deleted. It was the theme in use, so the menu goes back to the default look.'] = '{1}을(를) 삭제했습니다. 사용 중인 테마였으므로 메뉴가 기본 모양으로 돌아갑니다.'
@@ -7317,25 +7302,18 @@ T.update({
         "APIキーなし",
         "Sem chave de API",
         "Nessuna chiave API"),
-    "Getting covers: {1} left": (
-        "Descargando carátulas: quedan {1}",
-        "カバーを取得中：残り{1}",
-        "Baixando capas: faltam {1}",
-        "Scaricamento copertine: {1} rimaste"),
 })
 KO.update({
     "Covers for emulator games": "에뮬레이터 게임 표지",
     "SteamGridDB covers": "SteamGridDB 표지",
     "Key found": "키 있음",
     "No API key": "API 키 없음",
-    "Getting covers: {1} left": "표지 받는 중: {1}개 남음",
 })
 FR.update({
     "Covers for emulator games": "Jaquettes des jeux émulés",
     "SteamGridDB covers": "Jaquettes SteamGridDB",
     "Key found": "Clé trouvée",
     "No API key": "Aucune clé API",
-    "Getting covers: {1} left": "Téléchargement des jaquettes : {1} restantes",
 })
 
 
@@ -7372,11 +7350,6 @@ T.update({
         "そのまま遊ぶ",
         "Jogar mesmo assim",
         "Gioca comunque"),
-    "and {1} more": (
-        "y {1} más",
-        "ほか{1}件",
-        "e mais {1}",
-        "e altri {1}"),
     # {1} is the mod's XML file; the missing files and folders follow.
     "Missing for {1}:": (
         "Faltan para {1}:",
@@ -7429,7 +7402,6 @@ KO.update({
     "Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.": "일부 모드 파일이 없습니다. 해당 파일이나 메모리 변경은 적용되지 않습니다. 파일을 복사하고 다시 시도하거나, 목록을 확인한 뒤 그대로 플레이하세요.",
     "Review files": "파일 확인",
     "Play anyway": "그대로 플레이",
-    "and {1} more": "그 외 {1}개",
     "Missing for {1}:": "{1}에 없는 항목:",
     "USB: {1} partition(s) could not be opened. See Drives.": "USB: 파티션 {1}개를 열지 못했습니다. 드라이브를 확인하세요.",
     "{1} MiB": "{1} MiB",
@@ -7445,7 +7417,6 @@ FR.update({
     "Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.": "Des fichiers du mod manquent. Leurs changements de fichiers ou de mémoire seront ignorés. Copiez les fichiers et réessayez, ou consultez la liste pour jouer quand même.",
     "Review files": "Voir les fichiers",
     "Play anyway": "Jouer quand même",
-    "and {1} more": "et {1} de plus",
     "Missing for {1}:": "Manquant pour {1} :",
     "USB: {1} partition(s) could not be opened. See Drives.": "USB : {1} partition(s) non ouverte(s). Voir Supports.",
     "{1} MiB": "{1} Mio",
@@ -7671,7 +7642,6 @@ T.update({
     "A picture could not be loaded.": ("No se pudo cargar una imagen.", "画像を読み込めませんでした。", "Uma imagem não pôde ser carregada.", "Impossibile caricare un'immagine."),
     "Not enough memory.": ("No hay memoria suficiente.", "メモリが足りません。", "Memória insuficiente.", "Memoria insufficiente."),
     "Could not save the picture.": ("No se pudo guardar la imagen.", "画像を保存できませんでした。", "Não foi possível salvar a imagem.", "Impossibile salvare l'immagine."),
-    "Choose": ("Elegir", "選ぶ", "Escolher", "Scegli"),
     "This picture was added or changed by hand. Delete it and use automatic pictures?": (
         "Esta imagen se añadió o cambió a mano. ¿Borrarla y usar imágenes automáticas?",
         "この画像は手動で追加または変更されています。削除して自動の画像を使いますか？",
@@ -7682,7 +7652,6 @@ T.update({
         "この画像は手動で追加または変更されています。選んだ画像に置き換えますか？",
         "Esta imagem foi adicionada ou alterada à mão. Substituir pela que você escolheu?",
         "Questa immagine è stata aggiunta o modificata a mano. Sostituirla con quella scelta?"),
-    "Replace": ("Reemplazar", "置き換える", "Substituir", "Sostituisci"),
 })
 KO.update({
     "Needs the internet": "인터넷이 필요합니다",
@@ -7699,10 +7668,8 @@ KO.update({
     "A picture could not be loaded.": "그림 하나를 불러오지 못했습니다.",
     "Not enough memory.": "메모리가 부족합니다.",
     "Could not save the picture.": "그림을 저장하지 못했습니다.",
-    "Choose": "선택",
     "This picture was added or changed by hand. Delete it and use automatic pictures?": "이 그림은 직접 추가하거나 변경한 것입니다. 삭제하고 자동 그림을 사용할까요?",
     "This picture was added or changed by hand. Replace it with the one you picked?": "이 그림은 직접 추가하거나 변경한 것입니다. 고른 그림으로 바꿀까요?",
-    "Replace": "바꾸기",
 })
 FR.update({
     "Needs the internet": "Internet nécessaire",
@@ -7719,10 +7686,8 @@ FR.update({
     "A picture could not be loaded.": "Une image n'a pas pu être chargée.",
     "Not enough memory.": "Mémoire insuffisante.",
     "Could not save the picture.": "Impossible d'enregistrer l'image.",
-    "Choose": "Choisir",
     "This picture was added or changed by hand. Delete it and use automatic pictures?": "Cette image a été ajoutée ou modifiée à la main. La supprimer et utiliser les images automatiques ?",
     "This picture was added or changed by hand. Replace it with the one you picked?": "Cette image a été ajoutée ou modifiée à la main. La remplacer par celle que vous avez choisie ?",
-    "Replace": "Remplacer",
 })
 
 
@@ -8281,7 +8246,7 @@ def check(repo):
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp", "wii/menu/pluginscreen.cpp",
-               "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/meetsession.cpp",
+               "src/net/gclan.cpp", "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/meetsession.cpp",
                "plugins/netplay/netmenu.cpp", "plugins/netplay/session.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
@@ -8731,26 +8696,8 @@ def main():
     if not check(repo):
         raise SystemExit(1)
     root = os.path.join(repo, "wii", "lang")
-    for i, lang in enumerate(LANGS):
-        lines = [
-            "# RiftWii menu: %s. Written by tools/lang_source.py; edit the table there." % NAMES[lang],
-            "# A copy at sd:/riftwii/lang/%s.po overrides these entries on the Wii." % lang,
-            'msgid ""',
-            'msgstr "Content-Type: text/plain; charset=UTF-8\\n"',
-            "",
-        ]
-        for msgid, row in T.items():
-            lines.append('msgid "%s"' % escape(msgid))
-            lines.append('msgstr "%s"' % escape(row[i]))
-            lines.append("")
-        with open(os.path.join(root, lang + ".po"), "w", encoding="utf-8", newline="\n") as f:
-            f.write("\n".join(lines))
-    for lang, table in MORE.items():
-        unknown = [k for k in table if k not in T]
-        for k in unknown:
-            print("%s: not a msgid of the table:" % lang, k)
-        if unknown:
-            raise SystemExit(1)
+
+    def write_language(lang, table):
         lines = [
             "# RiftWii menu: %s. Written by tools/lang_source.py; edit the table there." % NAMES[lang],
             "# A copy at sd:/riftwii/lang/%s.po overrides these entries on the Wii." % lang,
@@ -8764,6 +8711,16 @@ def main():
             lines.append("")
         with open(os.path.join(root, lang + ".po"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines))
+
+    for i, lang in enumerate(LANGS):
+        write_language(lang, {msgid: row[i] for msgid, row in T.items()})
+    for lang, table in MORE.items():
+        unknown = [k for k in table if k not in T]
+        for k in unknown:
+            print("%s: not a msgid of the table:" % lang, k)
+        if unknown:
+            raise SystemExit(1)
+        write_language(lang, table)
         print("%s: %d of %d translated" % (lang, sum(1 for k in T if table.get(k)), len(T)))
     print("%d entries, %d languages" % (len(T), len(LANGS) + len(MORE)))
     # The whole menu face stays in MEM2, so Japanese text must exist in it.
@@ -9032,7 +8989,6 @@ T.update({
         '{1}を調整なしの状態に戻します。範囲の補正も遊びもなくなります。',
         '{1} volta a funcionar sem calibração: sem ajuste de alcance e sem zona morta.',
         '{1} torna a funzionare senza calibrazione: nessuna estensione e nessuna zona morta.'),
-    'Keep it': ('Mantener', 'そのままにする', 'Manter', 'Mantieni'),
     'Back to default.': ('Restablecido.', '初期設定に戻しました。', 'Padrão restaurado.', 'Ripristinato.'),
     'Calibration canceled. Nothing was changed.': (
         'Calibración cancelada. No se cambió nada.',
@@ -9089,7 +9045,6 @@ KO.update({
     'The controller was unplugged. Nothing was changed.': '컨트롤러가 분리되었습니다. 아무것도 바뀌지 않았습니다.',
     'Reset this controller?': '이 컨트롤러를 기본값으로 되돌릴까요?',
     '{1} goes back to how it is without a calibration: no stretch and no dead zone.': '{1}을(를) 보정 없는 상태로 되돌립니다. 범위 보정과 데드존이 없어집니다.',
-    'Keep it': '그대로 두기',
     'Back to default.': '기본값으로 되돌렸습니다.',
     'Calibration canceled. Nothing was changed.': '보정을 취소했습니다. 아무것도 바뀌지 않았습니다.',
     'The stick did not reach every side yet. Keep turning it around its edge.': '스틱이 아직 모든 방향에 닿지 않았습니다. 가장자리를 따라 계속 돌리세요.',
@@ -9126,7 +9081,6 @@ FR.update({
     'The controller was unplugged. Nothing was changed.': "La manette a été débranchée. Rien n'a été changé.",
     'Reset this controller?': 'Réinitialiser cette manette ?',
     '{1} goes back to how it is without a calibration: no stretch and no dead zone.': "{1} revient à son état sans calibration : ni étirement ni zone morte.",
-    'Keep it': 'La garder',
     'Back to default.': 'Réinitialisée.',
     'Calibration canceled. Nothing was changed.': "Calibration annulée. Rien n'a été changé.",
     'The stick did not reach every side yet. Keep turning it around its edge.': "Le stick n'a pas encore atteint tous les côtés. Continuez à le faire tourner le long du bord.",
@@ -10205,7 +10159,6 @@ T.update({
 KO.update({
     "Get a save": "세이브 받기",
     "Download a save for this game. The current save is backed up first.": "이 게임의 세이브를 받습니다. 현재 세이브는 먼저 백업합니다.",
-    "Checking the download...": "다운로드 확인 중...",
     "Installing the save...": "세이브 설치 중...",
     "The save list could not be downloaded. Check the connection and try again.": "세이브 목록을 받지 못했습니다. 연결을 확인하고 다시 시도하세요.",
     "There are no saves listed for this version of the game yet.": "이 버전의 게임에 맞는 세이브가 아직 목록에 없습니다.",
@@ -10222,7 +10175,6 @@ KO.update({
 FR.update({
     "Get a save": "Obtenir une sauvegarde",
     "Download a save for this game. The current save is backed up first.": "Télécharger une sauvegarde pour ce jeu. Une copie de l'actuelle est conservée avant.",
-    "Checking the download...": "Vérification du téléchargement...",
     "Installing the save...": "Installation de la sauvegarde...",
     "The save list could not be downloaded. Check the connection and try again.": "Impossible de télécharger la liste des sauvegardes. Vérifiez la connexion et réessayez.",
     "There are no saves listed for this version of the game yet.": "Aucune sauvegarde n'est encore proposée pour cette version du jeu.",
@@ -10738,21 +10690,6 @@ T.update({
         "選んだ年齢をこえるゲームには暗証番号が必要です。忘れたらsd:/riftwii/settings.txtのparental_pinを消してください。",
         "Jogos acima da idade escolhida pedem este PIN. Se esquecer, remova parental_pin de sd:/riftwii/settings.txt.",
         "I giochi sopra il limite scelto chiedono questo PIN. Se lo dimentichi, togli parental_pin da sd:/riftwii/settings.txt."),
-    "Return to the Wii Menu or turn off the console.": (
-        "Vuelve al menú de Wii o apaga la consola.",
-        "Wiiメニューに戻るか、電源を切ります。",
-        "Volte ao Menu Wii ou desligue o console.",
-        "Torna al menu Wii o spegni la console."),
-    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.": (
-        "Ve al Canal Homebrew o al Menú de Wii, reinicia o apaga la consola.",
-        "Homebrew Channel か Wiiメニューに行くか、再起動するか、電源を切ります。",
-        "Vá para o Canal Homebrew ou o Menu Wii, reinicie ou desligue o console.",
-        "Vai al Canale Homebrew o al Menu Wii, riavvia o spegni la console."),
-    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.": (
-        "Ve al Canal Homebrew, al Menú de Wii o a Priiloader, o apaga la consola.",
-        "Homebrew Channel、Wiiメニュー、Priiloader に行くか、電源を切ります。",
-        "Vá para o Canal Homebrew, o Menu Wii ou o Priiloader, ou desligue o console.",
-        "Vai al Canale Homebrew, al Menu Wii o a Priiloader, o spegni la console."),
     "Show more settings. You can find them in Search even when this is off.": (
         "Muestra más ajustes. Puedes encontrarlos con la búsqueda aunque esté desactivado.",
         "設定をさらに表示します。オフでも検索で見つかります。",
@@ -11343,11 +11280,6 @@ T.update({
         "メニューで流す曲、リスト、フォルダを選べます。",
         "Escolha uma música, lista ou pasta para o menu.",
         "Scegli un brano, una playlist o una cartella per il menu."),
-    "A test setting sends games back to the Wii Menu. Press A to clear it.": (
-        "Un ajuste de prueba te devuelve al menú de Wii. Pulsa A para quitarlo.",
-        "テスト設定でWiiメニューに戻ります。Aで解除できます。",
-        "Um ajuste de teste faz o jogo voltar ao Menu Wii. Aperte A para desativá-lo.",
-        "Un’opzione di prova fa tornare al menu Wii. Premi A per toglierla."),
     "Quit from the HOME Menu to return to the Wii Menu.": (
         "Sal del juego desde HOME para volver al menú de Wii.",
         "HOMEメニューからゲームをやめるとWiiメニューに戻ります。",
@@ -11662,12 +11594,6 @@ KO.update({
         "PIN을 지우고 모든 게임의 잠금을 풀어요.",
     "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.":
         "나이 제한을 넘는 게임에는 이 PIN이 필요해요. 잊어버리면 sd:/riftwii/settings.txt에서 parental_pin을 지우세요.",
-    "Return to the Wii Menu or turn off the console.":
-        "Wii 메뉴로 돌아가거나 본체를 꺼요.",
-    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.":
-        "Homebrew Channel이나 Wii 메뉴로 가거나, 다시 시작하거나, 본체를 끕니다.",
-    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.":
-        "Homebrew Channel, Wii 메뉴, Priiloader로 가거나 본체를 끕니다.",
     "Show more settings. You can find them in Search even when this is off.":
         "설정을 더 보여 줘요. 꺼도 검색에서 찾을 수 있어요.",
     "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.":
@@ -11904,8 +11830,6 @@ KO.update({
         "{1}에서 재생할 수 있는 곡이 없어요. A를 눌러 다른 음악을 고르세요.",
     "Choose a song, playlist or folder for the menu.":
         "메뉴에서 들을 곡, 재생 목록 또는 폴더를 고르세요.",
-    "A test setting sends games back to the Wii Menu. Press A to clear it.":
-        "테스트 설정 때문에 Wii 메뉴로 돌아가요. A를 눌러 해제하세요.",
     "Quit from the HOME Menu to return to the Wii Menu.":
         "HOME 메뉴에서 게임을 끝내면 Wii 메뉴로 돌아가요.",
     "Quit from the HOME Menu to return to RiftWii.":
@@ -12088,12 +12012,6 @@ FR.update({
         "Retirez le code PIN et débloquez tous les jeux.",
     "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.":
         "Les jeux au-delà de l’âge choisi demandent ce code PIN. Si vous l’oubliez, retirez parental_pin dans sd:/riftwii/settings.txt.",
-    "Return to the Wii Menu or turn off the console.":
-        "Revenez au menu Wii ou éteignez la console.",
-    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.":
-        "Allez sur la Chaîne Homebrew ou le Menu Wii, redémarrez ou éteignez la console.",
-    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.":
-        "Allez sur la Chaîne Homebrew, le Menu Wii ou Priiloader, ou éteignez la console.",
     "Show more settings. You can find them in Search even when this is off.":
         "Affiche plus de réglages. Vous pouvez les trouver avec la recherche même si cette option est coupée.",
     "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.":
@@ -12330,8 +12248,6 @@ FR.update({
         "Impossible de lire la musique de {1}. Appuyez sur A pour en choisir une autre.",
     "Choose a song, playlist or folder for the menu.":
         "Choisissez un morceau, une liste ou un dossier pour le menu.",
-    "A test setting sends games back to the Wii Menu. Press A to clear it.":
-        "Une option de test force le retour au menu Wii. Appuyez sur A pour la désactiver.",
     "Quit from the HOME Menu to return to the Wii Menu.":
         "Quittez le jeu depuis le menu HOME pour revenir au menu Wii.",
     "Quit from the HOME Menu to return to RiftWii.":

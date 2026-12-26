@@ -174,7 +174,6 @@ void TestFillsEmptyPorts() {
     EXPECT_EQ(rtsrc_classic_read(&c, 1, 1, &a, 10), RTSRC_ARRIVED);
     EXPECT_EQ(rtsrc_classic_read(&c, 1, 1, &a, 20), RTSRC_REPORT);
     EXPECT_EQ(c.present, 2u);
-    EXPECT_EQ(c.taken[1], 2u);
     // The first free port, port 1, though it's on Wii Remote 2; the other
     // ports stay empty.
     Ports ports;
@@ -184,7 +183,6 @@ void TestFillsEmptyPorts() {
     EXPECT_EQ(ports.buttons(0), static_cast<std::uint32_t>(RTSRC_A));
     EXPECT_TRUE(static_cast<int8_t>(ports.port(0)[2]) > 0);
     for (std::uint32_t p : {1u, 2u, 3u}) EXPECT_EQ(ports.port(p)[RTSRC_PAD_ERR], 0xFF);
-    EXPECT_EQ(c.filled, 1u);
     // A read with nothing new: the last sample stands.
     EXPECT_EQ(rtsrc_classic_read(&c, 1, 0, nullptr, 50), RTSRC_REPEAT);
     Ports again;
@@ -219,7 +217,6 @@ void TestPlaysBesideAGameCubeController() {
     EXPECT_EQ(taken.buttons(0), static_cast<std::uint32_t>(RTSRC_B));
     EXPECT_EQ(c.present, 1u);
     EXPECT_EQ(c.port[0], 1u);
-    EXPECT_EQ(c.filled, 3u);
     // Every port taken by GameCube controllers: it waits, still plugged in,
     // and keeps its port for when one is free.
     Ports full;
@@ -381,8 +378,6 @@ void TestGoneAndStale() {
     EXPECT_EQ(c.present, 8u);
 }
 
-// (Its data format moved to slot ownership: tests/rtslot_wpad_tests.cpp.)
-
 }  // namespace
 
 void TestNoCombo() {
@@ -451,14 +446,14 @@ void TestHomeOnlyNoCombo() {
     };
     // An ordinary hold time starts it (the setup reaches the combo).
     rthome timed = fresh_home(100);
-    rthome_pads_own(&timed, held.b, 10, 0u, 0u);
-    rthome_pads_own(&timed, held.b, 200, 0u, 0u);
+    rthome_pads_map(&timed, held.b, 10, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&timed, held.b, 200, 0u, 0u, RTHOME_PORT_MAP_SAME);
     EXPECT_EQ(timed.phase != static_cast<std::uint32_t>(RTHOME_IDLE), true);
     // No combo: not after a long hold, nor at the wrap's last tick.
     rthome never = fresh_home(RTHOME_NO_COMBO);
-    rthome_pads_own(&never, held.b, 10, 0u, 0u);
-    rthome_pads_own(&never, held.b, 200000, 0u, 0u);
-    rthome_pads_own(&never, held.b, 9, 0u, 0u);  // 9 - 10 wraps to 0xFFFFFFFF
+    rthome_pads_map(&never, held.b, 10, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&never, held.b, 200000, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&never, held.b, 9, 0u, 0u, RTHOME_PORT_MAP_SAME);  // 9 - 10 wraps to 0xFFFFFFFF
     EXPECT_EQ(never.phase, static_cast<std::uint32_t>(RTHOME_IDLE));
 }
 

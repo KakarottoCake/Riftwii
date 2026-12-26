@@ -81,12 +81,12 @@ std::vector<std::string> enabled_pack_files(const std::string& choices);
 std::string picked_cheats_report(const std::string& choices, const std::string& cheat_text);
 
 // A paste site's answer to the upload: 200 or 201 and the link as the whole
-// body (dpaste.com, paste.c-net.org), or 206 and the link to a paste cut
-// short. The link must be https://<site>/<name>, the name letters, digits,
-// - or _. False with `error` for anything else: an HTML error page gives
+// body (dpaste.com, paste.c-net.org). The link must be https://<site>/<name>,
+// the name letters, digits, - or _.
+// False with `error` for anything else: an HTML error page gives
 // only its title, a JSON one only its "error" or "message" text. `site` is
 // the paste site's host name.
-bool paste_link(int status, const std::string& answer, std::string& link, bool& partial, std::string& error,
+bool paste_link(int status, const std::string& answer, std::string& link, std::string& error,
                 const std::string& site = "paste.c-net.org");
 
 // mclo.gs's answer: 200 and {"success":true,"id":...}; the link is

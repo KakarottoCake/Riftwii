@@ -3,20 +3,20 @@
 /* The virtual SD card blob's header and trampolines (vsd_hook.h). */
 #include "vsd_hook.h"
 
-    .section .text.vsd_entry, "ax", @progbits
-    .globl _vsd_blob_start
-_vsd_blob_start:
-    .long 0x52575653, 4, _vsd_blob_end - _vsd_blob_start, vsd_context_data - _vsd_blob_start
-    .long vsd_complete - _vsd_blob_start
-    .long vsd_hook_0 - _vsd_blob_start, vsd_hook_1 - _vsd_blob_start, vsd_hook_2 - _vsd_blob_start
-    .long vsd_hook_3 - _vsd_blob_start, vsd_hook_4 - _vsd_blob_start, vsd_hook_5 - _vsd_blob_start
-    .long vsd_hook_6 - _vsd_blob_start, vsd_hook_7 - _vsd_blob_start
-    .long vsd_replay_0 - _vsd_blob_start, vsd_replay_1 - _vsd_blob_start, vsd_replay_2 - _vsd_blob_start
-    .long vsd_replay_3 - _vsd_blob_start, vsd_replay_4 - _vsd_blob_start, vsd_replay_5 - _vsd_blob_start
-    .long vsd_replay_6 - _vsd_blob_start, vsd_replay_7 - _vsd_blob_start
-    .long vsd_continue_0 - _vsd_blob_start, vsd_continue_1 - _vsd_blob_start, vsd_continue_2 - _vsd_blob_start
-    .long vsd_continue_3 - _vsd_blob_start, vsd_continue_4 - _vsd_blob_start, vsd_continue_5 - _vsd_blob_start
-    .long vsd_continue_6 - _vsd_blob_start, vsd_continue_7 - _vsd_blob_start
+    .section .text.rt_entry, "ax", @progbits
+    .globl _rt_blob_start
+_rt_blob_start:
+    .long 0x52575653, 4, _rt_blob_end - _rt_blob_start, vsd_context_data - _rt_blob_start
+    .long vsd_complete - _rt_blob_start
+    .long vsd_hook_0 - _rt_blob_start, vsd_hook_1 - _rt_blob_start, vsd_hook_2 - _rt_blob_start
+    .long vsd_hook_3 - _rt_blob_start, vsd_hook_4 - _rt_blob_start, vsd_hook_5 - _rt_blob_start
+    .long vsd_hook_6 - _rt_blob_start, vsd_hook_7 - _rt_blob_start
+    .long vsd_replay_0 - _rt_blob_start, vsd_replay_1 - _rt_blob_start, vsd_replay_2 - _rt_blob_start
+    .long vsd_replay_3 - _rt_blob_start, vsd_replay_4 - _rt_blob_start, vsd_replay_5 - _rt_blob_start
+    .long vsd_replay_6 - _rt_blob_start, vsd_replay_7 - _rt_blob_start
+    .long vsd_continue_0 - _rt_blob_start, vsd_continue_1 - _rt_blob_start, vsd_continue_2 - _rt_blob_start
+    .long vsd_continue_3 - _rt_blob_start, vsd_continue_4 - _rt_blob_start, vsd_continue_5 - _rt_blob_start
+    .long vsd_continue_6 - _rt_blob_start, vsd_continue_7 - _rt_blob_start
 
 /* The entries. A call on a handle other than the card's (VSD_FAKE_FD)
  * goes straight to its replay slot, the original function, with no frame

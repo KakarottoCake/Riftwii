@@ -70,9 +70,8 @@ std::string MenuMusicPickProblem();
 // One folder for the picker ("sd:/", "usb:/Music"): its folders, then its
 // songs and playlists, sorted, hidden names left out. The USB drive only
 // once Home has read it.
-std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder);
-// The same folder's folders only, for Settings' Game folders page.
-std::vector<MusicFolderEntry> MenuFolderBrowse(const std::string& folder);
+// Settings' Game folders page leaves out songs and playlists.
+std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder, bool folders_only = false);
 // How many songs a folder pick would play ("sd:/Music/"), its folders'
 // included, as MenuMusicStart counts them.
 std::size_t MenuMusicFolderSongs(const std::string& folder);

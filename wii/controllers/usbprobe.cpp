@@ -57,7 +57,6 @@ bool LookHere(std::string& line) {
     // With libogc's USB shut, as at a launch: how this IOS's USB answers
     // our own requests, then the game's driver on our own handle for up
     // to 3 s (each step it takes lands in session.log).
-    line += "\n    open matrix: " + usb_open_matrix();
     std::string why;
     if (!GcAdapterStart(why, true)) {
         line += "\n    as a game: did not start: " + why;

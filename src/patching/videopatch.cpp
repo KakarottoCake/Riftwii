@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/videopatch.hpp"
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -10,15 +12,6 @@ constexpr std::size_t kModeBytes = 60;
 constexpr std::size_t kTvMode = 0, kFbWidth = 4, kEfbHeight = 6, kXfbHeight = 8, kViX = 10, kViY = 12, kViWidth = 14,
                       kViHeight = 16, kXfbMode = 20, kField = 24, kAa = 25, kPattern = 26, kFilter = 50;
 constexpr unsigned kLine = 720;  // the TV line the VI can fill
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-unsigned be16(const std::uint8_t* p) { return (unsigned(p[0]) << 8) | p[1]; }
-void put16(std::uint8_t* p, unsigned v) {
-    p[0] = static_cast<std::uint8_t>(v >> 8);
-    p[1] = static_cast<std::uint8_t>(v);
-}
 
 // VI_TVMODE(format, mode): formats NTSC, PAL, MPAL, DEBUG, DEBUG_PAL,
 // EURGB60; modes interlaced, non-interlaced ("DS"), progressive.
@@ -30,13 +23,6 @@ bool double_strike(std::uint32_t m) { return (m & 3) == 1; }
 unsigned full_height(std::uint32_t tv_mode) {
     const unsigned lines = pal_lines(tv_mode) ? 574 : 480;
     return double_strike(tv_mode) ? lines / 2 : lines;
-}
-
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
 }
 
 void set_filter(std::uint8_t* p, Deflicker d) {
@@ -106,10 +92,10 @@ bool convert(std::uint8_t* p, const VideoTarget& target) {
     const bool to_interlaced = !to_240p && !keep_format && mode == 2 && (!target.progressive || to576);
     if (from576 != to576 || to_progressive || to_240p) {
         const Heights& h = to576 ? kLines576[kind] : kLines480[kind];
-        put16(p + kEfbHeight, h.efb);
-        put16(p + kXfbHeight, h.xfb);
-        put16(p + kViY, h.y);
-        put16(p + kViHeight, h.h);
+        put_be16(p + kEfbHeight, h.efb);
+        put_be16(p + kXfbHeight, h.xfb);
+        put_be16(p + kViY, h.y);
+        put_be16(p + kViHeight, h.h);
     }
     if (to_240p) {
         // The game keeps drawing and copying its whole 480-line picture
@@ -120,20 +106,20 @@ bool convert(std::uint8_t* p, const VideoTarget& target) {
         // picture, 240 lines, progressive. The copy cannot halve the
         // picture itself: its y scale only enlarges.
         mode = 1;
-        put32(p + kXfbMode, 1);  // double field: the VI reads every other line
+        put_be32(p + kXfbMode, 1);  // double field: the VI reads every other line
         set_filter(p, Deflicker::Off);
     } else if (to_progressive) {
         mode = 2;
-        put32(p + kXfbMode, 0);  // single field
+        put_be32(p + kXfbMode, 0);  // single field
         set_filter(p, Deflicker::Off);
     } else if (to_interlaced) {
         mode = 0;
-        put32(p + kXfbMode, full ? 1 : 0);  // full frames: double field
+        put_be32(p + kXfbMode, full ? 1 : 0);  // full frames: double field
         set_filter(p, Deflicker::Medium);
     }
     const std::uint32_t now = (format << 2) | mode;
     const bool changed = now != tv || from576 != to576 || to_progressive || to_interlaced || to_240p;
-    put32(p + kTvMode, now);
+    put_be32(p + kTvMode, now);
     return changed;
 }
 
@@ -268,17 +254,17 @@ void patch_video_modes(std::uint8_t* bytes, std::size_t size, const VideoSetting
         if (width == VideoWidth::W704) new_w = 704;
         if (width == VideoWidth::W720) new_w = kLine;
         if (new_w != w) {
-            put16(p + kViWidth, new_w);
-            put16(p + kViX, (kLine - new_w) / 2);
+            put_be16(p + kViWidth, new_w);
+            put_be16(p + kViX, (kLine - new_w) / 2);
             changed = true;
         }
         if (settings.remove_borders && settings.remove_top_bottom && h < full && !double_strike(tv)) {
             // The whole height: the game's copy to the frame buffer then
             // scales its picture to it (the SDK sets that scale from the
             // table's heights).
-            put16(p + kViY, 0);
-            put16(p + kViHeight, full);
-            put16(p + kXfbHeight, full);
+            put_be16(p + kViY, 0);
+            put_be16(p + kViHeight, full);
+            put_be16(p + kXfbHeight, full);
             changed = true;
         }
         // With 240p the Deflicker setting skips the double-strike

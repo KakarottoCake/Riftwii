@@ -7,6 +7,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/nandchannel.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -19,15 +20,6 @@ constexpr const char* kNoUsbLineFirstLine = "homelist 2";
 constexpr const char* kFirstLine = "homelist 3";
 constexpr const char* kUsbLineStart = "usb-drive\t";
 constexpr const char* kLastLineStart = "end ";
-constexpr char kHexDigits[] = "0123456789abcdef";
-
-bool has_control_character(const std::string& text) {
-    for (const char c : text) {
-        const unsigned char byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7F) return true;
-    }
-    return false;
-}
 
 bool valid_id(const std::string& id) {
     if (id.empty() || id.size() > 6) return false;
@@ -72,21 +64,6 @@ bool parse_usb_name(const std::string& name, RememberedUsb& out) {
     return false;
 }
 
-// The decimal number `text` is, when it is one of at most `max`.
-bool parse_number(const std::string& text, std::size_t max, std::size_t& out) {
-    if (text.empty() || text.size() > 9) return false;
-    std::size_t value = 0;
-    for (const char c : text) {
-        if (c < '0' || c > '9') return false;
-        value = value * 10 + static_cast<std::size_t>(c - '0');
-    }
-    if (value > max) return false;
-    // "007" is not how a number is written here.
-    if (text.size() > 1 && text[0] == '0') return false;
-    out = value;
-    return true;
-}
-
 bool parse_marks(const std::string& marks, RememberedGame& game) {
     if (marks == "-") return true;
     if (marks.empty()) return false;
@@ -96,20 +73,6 @@ bool parse_marks(const std::string& marks, RememberedGame& game) {
         else return false;  // an unknown mark, or one given twice
     }
     return true;
-}
-
-template <std::size_t Count>
-bool split_fields(const std::string& line, std::string (&fields)[Count]) {
-    std::size_t field = 0;
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t tab = line.find('\t', start);
-        if (field == Count) return false;
-        fields[field++] = line.substr(start, tab == std::string::npos ? std::string::npos : tab - start);
-        if (tab == std::string::npos) break;
-        start = tab + 1;
-    }
-    return field == Count;
 }
 
 bool valid_name(const std::string& name) {
@@ -124,11 +87,11 @@ bool valid_wad(const RememberedWad& wad) {
 
 bool parse_wad_line(const std::string& line, RememberedWad& wad) {
     std::string fields[4];
-    if (!split_fields(line, fields) || fields[1].size() != 16) return false;
+    if (!split_tab_fields(line, fields) || fields[1].size() != 16) return false;
     for (const char digit : fields[1]) {
-        const std::size_t value = std::string_view(kHexDigits).find(digit);
-        if (value == std::string_view::npos) return false;
-        wad.title_id = (wad.title_id << 4) | value;
+        const int value = lower_hex_digit(digit);
+        if (value < 0) return false;
+        wad.title_id = (wad.title_id << 4) | static_cast<std::uint64_t>(value);
     }
     wad.game_id = std::move(fields[2]);
     wad.name = std::move(fields[3]);
@@ -146,21 +109,21 @@ bool parse_game_line(const std::string& line, bool whole, RememberedGame& game) 
     std::string fields[9];
     game = RememberedGame{};
     if (whole) {
-        if (!split_fields(line, fields)) return false;
-        std::size_t revision = 0;
-        if (!parse_number(fields[7], 255, revision) || !valid_title(fields[8])) return false;
+        if (!split_tab_fields(line, fields)) return false;
+        std::uint64_t revision = 0;
+        if (!parse_cache_number(fields[7], 255, revision, 9) || !valid_title(fields[8])) return false;
         game.revision = static_cast<std::uint8_t>(revision);
         game.title = fields[8];
     } else {
         std::string older[7];
-        if (!split_fields(line, older)) return false;
+        if (!split_tab_fields(line, older)) return false;
         for (std::size_t i = 0; i < 7; ++i) fields[i] = std::move(older[i]);
     }
     if (fields[0] == "usb") game.usb = true;
     else if (fields[0] != "sd") return false;
     game.id = fields[1];
-    std::size_t disc_number = 0;
-    if (!parse_number(fields[2], 255, disc_number)) return false;
+    std::uint64_t disc_number = 0;
+    if (!parse_cache_number(fields[2], 255, disc_number, 9)) return false;
     game.disc_number = static_cast<std::uint8_t>(disc_number);
     if (!parse_marks(fields[3], game)) return false;
     game.name = fields[4];
@@ -214,12 +177,8 @@ std::string serialize_home_list(const RememberedHome& home) {
     for (const RememberedWad& wad : home.wads) {
         if (wads_written == kHomeListMaxWads) break;
         if (!valid_wad(wad)) continue;
-        std::string title_id(16, '0');
-        std::uint64_t digits = wad.title_id;
-        for (std::size_t end = title_id.size(); end > 0; --end) {
-            title_id[end - 1] = kHexDigits[digits & 0xf];
-            digits >>= 4;
-        }
+        std::string title_id;
+        append_hex(title_id, wad.title_id, 16);
         const std::string line = "wad\t" + title_id + '\t' + wad.game_id + '\t' + wad.name + '\n';
         if (text.size() + line.size() + kFooterRoom > kHomeListMaxBytes) break;
         text += line;
@@ -294,8 +253,8 @@ bool parse_home_list(const std::string& text, RememberedHome& out) {
             continue;
         }
         if (line.compare(0, 4, kLastLineStart) == 0 && line.find('\t') == std::string::npos) {
-            std::size_t counted = 0;
-            if (!parse_number(line.substr(4), kHomeListMaxGames + kHomeListMaxWads, counted) ||
+            std::uint64_t counted = 0;
+            if (!parse_cache_number(line.substr(4), kHomeListMaxGames + kHomeListMaxWads, counted, 9) ||
                 counted != home.games.size() + home.wads.size()) return false;
             last_line_seen = true;
             continue;

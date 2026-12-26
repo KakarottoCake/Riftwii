@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
+
+#include "riftwii/textlines.hpp"
 
 // A small JSON reader for the lists RiftWii downloads (themes.json,
 // apps.json): it reads in place from the downloaded text, bounds every
@@ -17,8 +20,7 @@ namespace riftwii {
 // Nested arrays and objects deeper than this are refused: the reader is
 // recursive, and a list that deep is not ours.
 constexpr int kJsonMaxDepth = 6;
-// A string longer than this is refused outright, whatever field it is in,
-// so a skipped value cannot hold the reader on a huge one.
+// Keep only a bounded amount of text. Read through longer strings and flag them.
 constexpr std::size_t kJsonMaxStringBytes = 1024;
 
 class JsonReader {
@@ -51,8 +53,6 @@ public:
         return true;
     }
 
-    // A string, with its escapes resolved to UTF-8 (a \u surrogate pair
-    // becomes '?': the menu's font has no use for it).
     // A string longer than kJsonMaxStringBytes is read to its end but not
     // kept: `out` is left empty and last_overlong() says so, so a list can
     // leave out the one entry that holds it instead of the whole list.
@@ -180,18 +180,6 @@ private:
         return at_ > start;
     }
 
-    static void append_utf8(std::string& out, unsigned code) {
-        if (code < 0x80) {
-            out += static_cast<char>(code);
-        } else if (code < 0x800) {
-            out += static_cast<char>(0xC0 | (code >> 6));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else {
-            out += static_cast<char>(0xE0 | (code >> 12));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        }
-    }
     const char* text_;
     std::size_t size_;
     std::size_t at_ = 0;
@@ -202,8 +190,6 @@ public:
     bool last_overlong() const { return overlong_; }
 };
 
-// A name for the menu: printable, nothing that could be taken for layout.
-// Control characters turn into spaces; an empty one is refused.
 // Well-formed UTF-8: no stray continuation byte, no overlong form, no
 // surrogate, nothing past U+10FFFF (how libfat and the font would take
 // those is not something to depend on).
@@ -242,6 +228,8 @@ inline bool utf8_ok(const std::string& text) {
     return true;
 }
 
+// A name for the menu: printable, nothing that could be taken for layout.
+// Control characters turn into spaces; an empty one is refused.
 inline bool json_clean_text(std::string& text, std::size_t max_bytes) {
     if (!utf8_ok(text)) return false;
     for (char& c : text) {
@@ -262,6 +250,67 @@ inline bool sha256_hex_ok(const std::string& text) {
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
     }
     return true;
+}
+
+// apps.json and themes.json share the same envelope. Each repeated array
+// replaces the last one; its reader decides which records to keep or skip.
+template <typename ReadItem>
+bool read_catalogue(JsonReader& reader, const char* array_key, const char* list_name,
+                    std::size_t& count, std::size_t& skipped, std::string& error, ReadItem read_item) {
+    const auto bad = [&] {
+        error = std::string(list_name) + " is not in a form RiftWii reads";
+        return false;
+    };
+    if (!reader.take('{')) return bad();
+    bool have_schema = false, have_items = false;
+    if (!reader.take('}')) {
+        do {
+            std::string key;
+            if (!reader.string(key) || !reader.take(':')) return bad();
+            if (key == "schema") {
+                std::uint64_t value;
+                bool ok;
+                if (!reader.number(value, ok) || !ok || value != 1) {
+                    error = std::string(list_name) + " is from a newer RiftWii than this one (schema is not 1)";
+                    return false;
+                }
+                have_schema = true;
+            } else if (key == array_key) {
+                if (!reader.take('[')) return bad();
+                have_items = true;
+                count = 0;
+                skipped = 0;
+                if (reader.take(']')) continue;
+                do {
+                    if (!read_item()) return bad();
+                } while (reader.take(','));
+                if (!reader.take(']')) return bad();
+            } else if (!reader.skip_value(1)) {
+                return bad();
+            }
+        } while (reader.take(','));
+        if (!reader.take('}')) return bad();
+    }
+    if (!reader.at_end()) return bad();
+    if (!have_schema) {
+        error = std::string(list_name) + " says nothing about its schema";
+        return false;
+    }
+    return have_items || bad();
+}
+
+inline bool same_text_nocase(const std::string& a, const char* b) {
+    std::size_t i = 0;
+    for (; i < a.size() && b[i] != '\0'; ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    }
+    return i == a.size() && b[i] == '\0';
+}
+
+inline void copy_field(char* to, std::size_t room, const std::string& from) {
+    const std::size_t n = from.size() < room ? from.size() : room - 1;
+    std::memcpy(to, from.data(), n);
+    to[n] = '\0';
 }
 
 }  // namespace riftwii

@@ -5,9 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "wiisound_read.hpp"
 
@@ -67,13 +67,6 @@ bool variable(SoundBytes sequence, std::size_t& position, std::uint32_t& value) 
         if (byte < 128) return true;
     }
     return false;
-}
-
-float pitch_float(const std::uint8_t* data) {
-    const std::uint32_t bits = word(data);
-    float pitch = 0;
-    std::memcpy(&pitch, &bits, sizeof pitch);
-    return pitch;
 }
 
 // Bank decay/release units describe tenths of a decibel per millisecond,
@@ -206,7 +199,7 @@ bool WiiSoundPlayer::note(unsigned track_index, unsigned key, unsigned velocity,
     if (!instrument(bank_data_, 4 + track.program * 8, key, velocity, entry))
         return fail("the instrument split is damaged or unsupported");
     const unsigned wave_index = word(entry.data);
-    const float pitch = pitch_float(entry.data + 16);
+    const float pitch = bef(entry.data + 16);
     if (wave_index >= waves_.size() || entry.data[9] != 0 || !std::isfinite(pitch) || pitch < 0.125f || pitch > 8)
         return fail("the instrument wave, address type or pitch is invalid");
     Voice* available = nullptr;

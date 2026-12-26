@@ -10,7 +10,6 @@
 #include <cstring>
 #include <utility>
 
-#include "codebuilds.hpp"
 #include "log.hpp"
 #include "mem1tail.h"
 #include "sdwritecheck.hpp"
@@ -299,25 +298,19 @@ std::string DriveScanStatus() {
     return g_status;
 }
 
-bool TakeSdScan(DriveScanPart& out) {
+static bool TakeScan(DriveScanPart& part, bool& ready, DriveScanPart& out) {
     if (g_lock == LWP_MUTEX_NULL) return false;
     Lock lock;
-    if (!g_sdReady) return false;
-    out = std::move(g_sd);
-    g_sd = DriveScanPart{};
-    g_sdReady = false;
+    if (!ready) return false;
+    out = std::move(part);
+    part = DriveScanPart{};
+    ready = false;
     return true;
 }
 
-bool TakeUsbScan(DriveScanPart& out) {
-    if (g_lock == LWP_MUTEX_NULL) return false;
-    Lock lock;
-    if (!g_usbReady) return false;
-    out = std::move(g_usb);
-    g_usb = DriveScanPart{};
-    g_usbReady = false;
-    return true;
-}
+bool TakeSdScan(DriveScanPart& out) { return TakeScan(g_sd, g_sdReady, out); }
+
+bool TakeUsbScan(DriveScanPart& out) { return TakeScan(g_usb, g_usbReady, out); }
 
 bool DriveScanDone() {
     if (g_lock == LWP_MUTEX_NULL) return true;
@@ -326,9 +319,7 @@ bool DriveScanDone() {
 }
 
 bool DriveScanFinished() {
-    if (g_lock == LWP_MUTEX_NULL) return false;
-    Lock lock;
-    return g_done;
+    return g_lock != LWP_MUTEX_NULL && DriveScanDone();
 }
 
 void WaitDriveScan() {

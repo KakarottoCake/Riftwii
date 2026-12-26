@@ -221,9 +221,8 @@ static void TestLimits() {
 static void TestByteLimit() {
     Games games;
     for (std::size_t i = 0; i < 4000; ++i) {
-        games.push_back(Game(false, "RMCE01", std::string(riftwii::kHomeListMaxName, 'n') + std::to_string(i % 10),
+        games.push_back(Game(false, "RMCE01", std::string(riftwii::kHomeListMaxName, 'n'),
                              "sd:/wbfs/" + std::string(900, 'p') + std::to_string(i) + ".wbfs"));
-        games.back().name.resize(riftwii::kHomeListMaxName);
     }
     const std::string text = riftwii::serialize_home_list({games, {}});
     EXPECT_TRUE(text.size() <= riftwii::kHomeListMaxBytes);

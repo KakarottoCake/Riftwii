@@ -13,18 +13,11 @@ namespace riftwii {
 using namespace codescan;
 namespace {
 
-
-
-
-// The word at `address` in any of `ranges`.
-bool word_at(const std::vector<CodeRange>& ranges, std::uint32_t address, std::uint32_t& out) {
-    for (const CodeRange& r : ranges) {
-        if (r.bytes == nullptr || address < r.address || address - r.address + 4 > r.size) continue;
-        out = be32(r.bytes + (address - r.address));
-        return true;
-    }
-    return false;
-}
+constexpr std::uint32_t kIndexChannel = 0x5460103Au;  // slwi r0,r3,2
+constexpr std::int32_t kBlockFields = 0x400;  // the callbacks sit past the control block's buffers
+constexpr std::uint32_t kCmpwiR3Busy = 0x2C03FFFEu;  // cmpwi r3,-2
+constexpr std::uint32_t kStatusRequest = 0x15;  // the status request report
+constexpr std::uint32_t kBctrl = 0x4E800421u;
 
 // The function holding the word at `address`: its `stwu r1` going back, or
 // the first word after the `blr` that ends the function before it (a leaf
@@ -140,9 +133,7 @@ std::uint32_t calc_answer(const std::vector<CodeRange>& text, std::uint32_t calc
         return true;
     });
     if (last_call == 0 || !epilogue_only) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(last_call_insn & 0x03FFFFFCu);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    const std::uint32_t leaf = last_call + static_cast<std::uint32_t>(offset);
+    const std::uint32_t leaf = branch_target(last_call_insn, last_call);
     std::uint32_t first = 0;
     if (!word_at(text, leaf, first) || is_stwu_r1(first)) return 0;
     return looks_like_select(text, leaf) ? leaf : 0;
@@ -157,33 +148,23 @@ std::uint32_t calc_answer(const std::vector<CodeRange>& text, std::uint32_t calc
 KpadRead find_kpad_read_2006(const std::vector<CodeRange>& text) {
     KpadRead found;
     unsigned matches = 0;
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        std::size_t i = 0;
-        while (i < words) {
-            while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
-            if (i >= words) break;
-            const std::size_t start = i++;
-            while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
-            bool multiplied = false, dev_type = false, error = false;
-            unsigned back_steps = 0;
-            const std::size_t end = function_end(r.bytes, start, i);
-            for (std::size_t k = start; k < end; ++k) {
-                const std::uint32_t insn = be32(r.bytes + 4 * k);
-                const std::int32_t value = simm(insn);
-                if (opcode(insn) == 7 && value == kStatus2006Bytes) multiplied = true;     // mulli
-                if (opcode(insn) == 14 && value == -kStatus2006Bytes) ++back_steps;        // addi
-                if (opcode(insn) == 36 && value == kDevTypeOffset) dev_type = true;        // stw
-                if (opcode(insn) == 38 && value == kWpadErr2006Offset) error = true;       // stb
-            }
-            if (!multiplied || back_steps < kMinBackSteps || !dev_type || !error) continue;
-            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
-            found.address = r.address + static_cast<std::uint32_t>(4 * start);
-            found.status_bytes = static_cast<std::uint32_t>(kStatus2006Bytes);
-            ++matches;
+    each_framed_function(text, SIZE_MAX, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        bool multiplied = false, dev_type = false, error = false;
+        unsigned back_steps = 0;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::int32_t value = simm(insn);
+            if (opcode(insn) == 7 && value == kStatus2006Bytes) multiplied = true;     // mulli
+            if (opcode(insn) == 14 && value == -kStatus2006Bytes) ++back_steps;        // addi
+            if (opcode(insn) == 36 && value == kDevTypeOffset) dev_type = true;        // stw
+            if (opcode(insn) == 38 && value == kWpadErr2006Offset) error = true;       // stb
         }
-    }
+        if (!multiplied || back_steps < kMinBackSteps || !dev_type || !error) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
+        found.address = r.address + static_cast<std::uint32_t>(4 * start);
+        found.status_bytes = static_cast<std::uint32_t>(kStatus2006Bytes);
+        ++matches;
+    });
     return matches == 1 ? found : KpadRead{};
 }
 
@@ -249,57 +230,46 @@ KpadRead find_kpad_read(const std::vector<CodeRange>& text) {
 }
 
 std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
-    constexpr std::uint32_t kIndexChannel = 0x5460103Au;  // slwi r0,r3,2
     constexpr std::int32_t kStatusReport = 0x15;
     constexpr std::int32_t kBusy = -2;
     constexpr std::int32_t kCommandBytes = 48;
     std::uint32_t found = 0;
     unsigned matches = 0;
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        std::size_t i = 0;
-        while (i < words) {
-            while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
-            if (i >= words) break;
-            const std::size_t start = i++;
-            while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
-            bool index = false, report = false, busy = false, command = false;
-            // The copies of r4 and r5 (the info and the callback) stored to
-            // the stack (the request's own fields): a prologue saving the
-            // same registers before the copies doesn't count (CodeRabbit on
-            // #616), nor a copy written over first. The copies are followed
-            // as the other finders follow them (RegTrack: a `mr rX,r4` after
-            // r4 was written copies something else, and an early return's
-            // restore a branch goes around doesn't end a copy; JackW6809 on
-            // #651).
-            bool info_kept = false, callback_kept = false;
-            const std::size_t end = function_end(r.bytes, start, i);
-            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
-            RegTrack regs(text, r, start, end, RegTrack::kArguments);
-            regs.follow(4);
-            regs.follow(5);
-            for (std::size_t k = start; k < end; ++k) {
-                const std::uint32_t insn = be32(r.bytes + 4 * k);
-                const std::int32_t value = simm(insn);
-                index = index || insn == kIndexChannel;
-                const bool li = opcode(insn) == 14 && reg_a(insn) == 0;
-                report = report || (li && value == kStatusReport);
-                busy = busy || (li && value == kBusy);
-                command = command || (opcode(insn) == 7 && value == kCommandBytes);  // mulli
-                if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1): a copy, not r4 or r5 itself
-                    const std::uint32_t s = reg_d(insn);
-                    if (s != 4 && ((regs.copies(4) >> s) & 1u)) info_kept = true;
-                    if (s != 5 && ((regs.copies(5) >> s) & 1u)) callback_kept = true;
-                }
-                regs.step(k);
+    each_framed_function(text, SIZE_MAX, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        bool index = false, report = false, busy = false, command = false;
+        // The copies of r4 and r5 (the info and the callback) stored to
+        // the stack (the request's own fields): a prologue saving the
+        // same registers before the copies doesn't count (CodeRabbit on
+        // #616), nor a copy written over first. The copies are followed
+        // as the other finders follow them (RegTrack: a `mr rX,r4` after
+        // r4 was written copies something else, and an early return's
+        // restore a branch goes around doesn't end a copy; JackW6809 on
+        // #651).
+        bool info_kept = false, callback_kept = false;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
+        RegTrack regs(text, r, end, RegTrack::kArguments);
+        regs.follow(4);
+        regs.follow(5);
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            const std::int32_t value = simm(insn);
+            index = index || insn == kIndexChannel;
+            const bool li = opcode(insn) == 14 && reg_a(insn) == 0;
+            report = report || (li && value == kStatusReport);
+            busy = busy || (li && value == kBusy);
+            command = command || (opcode(insn) == 7 && value == kCommandBytes);  // mulli
+            if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1): a copy, not r4 or r5 itself
+                const std::uint32_t s = reg_d(insn);
+                if (s != 4 && ((regs.copies(4) >> s) & 1u)) info_kept = true;
+                if (s != 5 && ((regs.copies(5) >> s) & 1u)) callback_kept = true;
             }
-            const bool keeps = info_kept && callback_kept;
-            if (!(index && report && busy && command && keeps)) continue;
-            found = r.address + static_cast<std::uint32_t>(4 * start);
-            ++matches;
+            regs.step(k);
         }
-    }
+        const bool keeps = info_kept && callback_kept;
+        if (!(index && report && busy && command && keeps)) return;
+        found = r.address + static_cast<std::uint32_t>(4 * start);
+        ++matches;
+    });
     return matches == 1 ? found : 0;
 }
 
@@ -311,7 +281,7 @@ WpadConnect2006 find_wpad_connect_2006(const std::vector<CodeRange>& text) {
     // The setter ends at its return: leaf code after it, before the next
     // framed function, isn't counted (function_end).
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(4);  // the new callback, the second argument
         std::uint32_t table = 0;
         std::uint32_t swapped = 0;  // the table whose block's callback was loaded and stored
@@ -387,12 +357,11 @@ bool indexes_channel(std::uint32_t insn, std::uint32_t channel) {
 // callback and storing its second argument (r4, or a copy) in its place.
 std::vector<std::pair<std::uint32_t, std::int32_t>> wpad_setters(const std::vector<CodeRange>& text) {
     constexpr std::size_t kMaxSetterWords = 48;
-    constexpr std::int32_t kBlockFields = 0x400;  // the callbacks sit past the control block's buffers
     std::vector<std::pair<std::uint32_t, std::int32_t>> setters;
     bool out_of_room = false;
     each_framed_function(text, kMaxSetterWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         if (out_of_room) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(4);  // the new callback, the second argument
         std::uint32_t table = 0;
         const std::size_t first_of_function = setters.size();
@@ -458,25 +427,22 @@ std::vector<std::pair<std::uint32_t, std::int32_t>> wpad_setters(const std::vect
 
 std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::uint32_t block_table) {
     constexpr std::size_t kMaxWords = 48;
-    constexpr std::uint32_t kCmpwiR3Busy = 0x2C03FFFEu;  // cmpwi r3,-2
     if (block_table == 0) return 0;
     std::uint32_t found = 0;
     bool two = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, several = false;
         std::uint32_t target = 0;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
-            const bool bl = (insn & 0xFC000003u) == 0x48000001u;
+            const bool bl = is_call(insn);
             // The table's address built here: an `addi` from a `lis` half,
             // as the registers were before it (RegTrack).
             regs.step(k);
             if (opcode(insn) == 14 && regs.address(reg_d(insn)) == block_table) table = true;
             if (bl && k + 1 < end && be32(r.bytes + 4 * (k + 1)) == kCmpwiR3Busy) {
-                std::uint32_t offset = insn & 0x03FFFFFCu;  // bl: its target
-                if (offset & 0x02000000u) offset |= 0xFC000000u;
-                const std::uint32_t here = r.address + static_cast<std::uint32_t>(4 * k) + offset;
+                const std::uint32_t here = branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k));
                 // Two different busy-checked calls in one function: not
                 // guessed (CodeRabbit CLI, #616); the same one twice is fine.
                 if (target != 0 && target != here) several = true;
@@ -499,9 +465,7 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
         for (const CodeRange& c : text)
             in_code = in_code || (c.bytes != nullptr && target >= c.address && target - c.address + 4 <= c.size);
         if (!in_code) return;
-        // Only a function that makes the table counts, and its own
-        // ambiguity with it (CodeRabbit CLI, #616).
-        if (several || (found != 0 && found != target)) two = true;
+        if (found != 0 && found != target) two = true;
         found = target;
     });
     return two ? 0 : found;
@@ -509,7 +473,6 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
 
 std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, std::uint32_t block_table) {
     constexpr std::size_t kMaxWords = 160;
-    constexpr std::uint32_t kStatusRequest = 0x15;  // the status request report
     constexpr unsigned kHandlerWords = 8;           // where the handler wakes the queue
     if (block_table == 0) return 0;
     // Whether `handler` wakes the queue at offset `queue` in the same table's
@@ -547,7 +510,7 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
     std::uint32_t found = 0;
     unsigned matches = 0;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, busy = false, request = false;
         std::vector<std::uint32_t> built;  // addresses made here (the handler's among them)
         std::vector<std::int32_t> queues;  // `addi r3,rX,Q` just before a call
@@ -581,12 +544,11 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
 
 std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table) {
     constexpr std::size_t kMaxWords = 160;
-    constexpr std::uint32_t kStatusRequest = 0x15;  // the status request report
     if (block_table == 0) return 0;
     std::uint32_t found = 0;
     unsigned matches = 0;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, gone = false, request = false, stored = false;
         std::uint32_t kept = 0;  // registers holding the third argument (`mr rX,r5`), a bit each
         bool argument = true;    // r5 still the third argument (nothing wrote it yet; CodeRabbit CLI)
@@ -616,23 +578,19 @@ std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text,
     // No blocking WPADGetInfo waits on it (`bl found; cmpwi r3,-2`): an
     // answer's callback would then have to wake a caller already asleep,
     // and such a game takes busy instead (find_wpad_get_info_later).
-    constexpr std::uint32_t kCmpwiR3Busy = 0x2C03FFFEu;  // cmpwi r3,-2
     for (const CodeRange& r : text) {
         if (r.bytes == nullptr) continue;
         const std::size_t words = r.size / 4;
         for (std::size_t k = 0; k + 1 < words; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
-            std::uint32_t offset = insn & 0x03FFFFFCu;  // bl: its target
-            if (offset & 0x02000000u) offset |= 0xFC000000u;
-            if (r.address + static_cast<std::uint32_t>(4 * k) + offset == found) return 0;
+            if (branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k)) == found) return 0;
         }
     }
     return found;
 }
 
 WpadConnect2006 find_wpad_connect_later(const std::vector<CodeRange>& text) {
-    constexpr std::uint32_t kBctrl = 0x4E800421u;
     constexpr unsigned kCallWindow = 8;  // words from the slot's load to its call
     const std::vector<std::pair<std::uint32_t, std::int32_t>> setters = wpad_setters(text);
     // The slot offsets WPAD calls with "no controller" (the call's load
@@ -764,7 +722,7 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable)
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         bool index = false, copy = false, corrupt = false, busy = false, error = false;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(3);  // the channel
         regs.follow(4);  // the status
         for (std::size_t k = start; k < end; ++k) {
@@ -792,14 +750,13 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable)
 
 std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
     constexpr std::size_t kMaxWords = 96;
-    constexpr std::int32_t kBlockFields = 0x400;
     std::uint32_t found = 0;
     unsigned matches = 0;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         bool none = false, busy = false, compares = false, stores = false;
         // r4 (the format) and its copies, one bit each; the checks count
         // its copies only, as this setter keeps the format in a copy.
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(4);
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
@@ -821,9 +778,40 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
     return matches == 1 ? found : 0;
 }
 
+namespace {
+
+// The channel's entry in a table of words, as WPAD's functions take it: the
+// channel times 4 in a register (indexes_channel), then an `lwzx` by it.
+// loads_entry() before the word's regs.step(), step() after it.
+class ChannelIndex {
+public:
+    // Whether `insn` loads the channel's entry (CodeRabbit CLI: a load by
+    // another register isn't the channel's). `table` gets the table's
+    // address, 0 when not known. As its base, rA = 0 means zero, not r0
+    // (CodeRabbit, #29).
+    bool loads_entry(const RegTrack& regs, std::uint32_t insn, std::uint32_t& table) {
+        made_here_ = indexes_channel(insn, regs.copies(3));
+        const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+        const int a = static_cast<int>(reg_a(insn)), b = static_cast<int>((insn >> 11) & 31u);
+        if (!lwzx || a == 0 || reg_ < 0 || (a != reg_ && b != reg_)) return false;
+        table = regs.address(static_cast<unsigned>(b == reg_ ? a : b));
+        return true;
+    }
+    void step(const RegTrack& regs, std::size_t k, std::uint32_t insn) {
+        if (made_here_) reg_ = static_cast<int>(reg_a(insn));
+        else if (reg_ >= 0 && regs.clobbers(k, static_cast<unsigned>(reg_))) reg_ = -1;
+    }
+    bool made_here() const { return made_here_; }
+
+private:
+    int reg_ = -1;
+    bool made_here_ = false;
+};
+
+}  // namespace
+
 WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
     constexpr std::size_t kMaxWords = 64;
-    constexpr std::int32_t kBlockFields = 0x400;
     constexpr unsigned kSmallData = 13;  // r13, the small-data base
     WpadMotor found;
     unsigned matches = 0;
@@ -832,11 +820,11 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
         // r3 (the channel) and r4 (the command), with their copies; the
         // command's checks count its copies only, as the function keeps it
         // in a saved register across its OSDisableInterrupts call.
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(3);
         regs.follow(4);
         bool index = false, one = false, stores_block = false;
-        int channel_index = -1;  // the register holding the channel times 4 (`slwi rX,rChannel,2`)
+        ChannelIndex channel_index;
         int block = -1;          // the register the channel's control block was loaded into, by that index
         int normalized = -1;     // the register holding the command as 0 or 1 (`neg`, then `srwi` by 31)
         int negated = -1;        // a register holding the command's negation, waiting for its `srwi`
@@ -847,19 +835,13 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             // The registers as this instruction finds them.
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t command = regs.copies(4) & ~(1u << 4);
             const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const bool indexes = indexes_channel(insn, channel);
-            index = index || indexes;
-            // The block is the `lwzx` that takes that index (CodeRabbit CLI:
-            // a table load by another register isn't the channel's block).
-            // As its base, rA = 0 means zero, not r0 (CodeRabbit, #29).
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
             const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool index_as_base = a != 0 && static_cast<int>(a) == channel_index;
-            const bool block_load = lwzx && channel_index >= 0 && (rb == channel_index || index_as_base);
+            std::uint32_t table = 0;
+            const bool block_load = channel_index.loads_entry(regs, insn, table);
             if (block_load) block = static_cast<int>(d);
+            index = index || channel_index.made_here();
             // `cmplwi rC,1` on the command's copy.
             if (opcode(insn) == 10 && ((insn >> 23) & 7u) == 0 && (insn & 0xFFFFu) == 1u && ((command >> a) & 1u))
                 one = true;
@@ -901,10 +883,7 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
             // (or a `neg` over it) leaves no 0 or 1 behind (CodeRabbit CLI).
             if (negated >= 0 && !folds && regs.clobbers(k, static_cast<unsigned>(negated))) negated = -1;
             if (normalized >= 0 && !normalizes && regs.clobbers(k, static_cast<unsigned>(normalized))) normalized = -1;
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
@@ -927,22 +906,20 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
 
 WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text) {
     constexpr std::size_t kMaxWords = 2048;
-    constexpr std::int32_t kBlockFields = 0x400;
     constexpr std::uint32_t kSpeakerRegHi = 0x04A2u;  // 0x04A20000: Wii Remote speaker register bank
     constexpr std::int32_t kReportEnable = 0x14;      // HID report 0x14: speaker enable
     constexpr std::int32_t kReportMute = 0x19;        // HID report 0x19: speaker mute
-    constexpr std::uint32_t kBctrl = 0x4E800421u;
     WpadControlSpeaker found;
     unsigned matches = 0;
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         regs.follow(4);  // command
         regs.follow(5);  // callback
         bool has_block = false, has_speaker_reg = false, has_enable = false, has_mute = false;
         bool has_no_ctrl = false, has_busy = false, has_cmd_zero = false, calls_cb = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         int block = -1;
         std::uint32_t table = 0;
         std::int32_t field_offset[32] = {};
@@ -951,28 +928,15 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
         bool ctr_from_cb = false;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t command = regs.copies(4);
             const std::uint32_t callback = regs.copies(5);
             const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
             std::uint32_t loaded_table = 0;
-            bool block_load = false;
-            if (lwzx && channel_index >= 0) {
-                if (rb == channel_index && a != 0) {
-                    loaded_table = regs.address(a);
-                    block_load = true;
-                } else if (a != 0 && static_cast<int>(a) == channel_index) {
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                    block_load = true;
-                }
-            }
+            const bool block_load = channel_index.loads_entry(regs, insn, loaded_table);
             if (block_load) {
                 block = static_cast<int>(d);
                 has_block = true;
-                if (loaded_table != 0 && table == 0) table = loaded_table;
+                if (table == 0) table = loaded_table;
             }
             // Record word fields loaded from the control block before the command switch.
             const bool loads_field = opcode(insn) == 32 && block >= 0 && static_cast<int>(a) == block &&
@@ -999,10 +963,7 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
             if (insn == kBctrl && ctr_from_cb) calls_cb = true;
 
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
@@ -1036,13 +997,13 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
     unsigned matches = 0;
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         regs.follow(4);  // data buffer
         regs.follow(5);  // length
         bool has_block = false, has_len_shift = false, has_report = false, has_payload = false;
         bool has_cmp_neg1 = false, returns_neg1 = false, returns_neg2 = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         std::uint32_t table = 0;
         std::uint32_t helper = 0;
         bool two_helpers = false;
@@ -1050,18 +1011,11 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             const std::uint32_t channel = regs.copies(3);
             const std::uint32_t length = regs.copies(5);
-            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            if (lwzx && channel_index >= 0) {
-                if (rb == channel_index && a != 0) {
-                    has_block = true;
-                    if (table == 0) table = regs.address(a);
-                } else if (a != 0 && static_cast<int>(a) == channel_index) {
-                    has_block = true;
-                    if (table == 0) table = regs.address(static_cast<unsigned>(rb));
-                }
+            const std::uint32_t d = reg_d(insn);
+            std::uint32_t loaded_table = 0;
+            if (channel_index.loads_entry(regs, insn, loaded_table)) {
+                has_block = true;
+                if (table == 0) table = loaded_table;
             }
             // `rlwinm rA,rLen,3,24,28`: packs stream length into report 0x18's upper 5 bits.
             if ((insn & 0xFC00FFFFu) == 0x54001E38u && ((length >> d) & 1u)) has_len_shift = true;
@@ -1074,19 +1028,14 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
             if (is_call(insn) && ((channel >> 3) & 1u) && k + 1 < end) {
                 const std::uint32_t next = be32(r.bytes + 4 * (k + 1));
                 if (is_cmpwi(next, 0) && reg_a(next) == 3) {
-                    std::int32_t offset = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
-                    if (offset & 0x02000000) offset -= 0x04000000;
                     const std::uint32_t target =
-                        r.address + static_cast<std::uint32_t>(4 * k) + static_cast<std::uint32_t>(offset);
+                        branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k));
                     if (helper != 0 && helper != target) two_helpers = true;
                     helper = target;
                 }
             }
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
         }
         if (!(has_block && has_len_shift && has_report && has_payload && has_cmp_neg1 && returns_neg1 && returns_neg2))
             return;
@@ -1112,27 +1061,20 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
     each_framed_function(text, max_words, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
         if (addr == send.address) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         bool has_block = false, has_cmp_neg1 = false, calls_helper = false;
         bool returns_zero = false, returns_one = false, returns_error = false;
         bool has_no_dev = false, has_queue_limit = false, has_buf_limit = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             const std::uint32_t channel = regs.copies(3);
-            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            if (lwzx && channel_index >= 0) {
-                std::uint32_t loaded_table = 0;
-                if (rb == channel_index && a != 0)
-                    loaded_table = regs.address(a);
-                else if (a != 0 && static_cast<int>(a) == channel_index)
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                if (send.block_table == 0 || loaded_table == send.block_table) has_block = true;
-            }
+            const std::uint32_t d = reg_d(insn);
+            std::uint32_t loaded_table = 0;
+            if (channel_index.loads_entry(regs, insn, loaded_table) &&
+                (send.block_table == 0 || loaded_table == send.block_table))
+                has_block = true;
             if (is_cmpwi(insn, -1)) has_cmp_neg1 = true;
             if (is_li(insn, 0) && d == 3) returns_zero = true;
             if (is_li(insn, 1) && d == 3) returns_one = true;
@@ -1141,10 +1083,8 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
                 if (is_call(insn) && ((channel >> 3) & 1u) && k + 1 < end) {
                     const std::uint32_t next = be32(r.bytes + 4 * (k + 1));
                     if (is_cmpwi(next, 0) && reg_a(next) == 3) {
-                        std::int32_t offset = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
-                        if (offset & 0x02000000) offset -= 0x04000000;
                         const std::uint32_t target =
-                            r.address + static_cast<std::uint32_t>(4 * k) + static_cast<std::uint32_t>(offset);
+                            branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k));
                         if (target == send.busy_helper) calls_helper = true;
                     }
                 }
@@ -1156,10 +1096,7 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
                 if (cmplwi && (insn & 0xFFFFu) == 10u) has_buf_limit = true;
             }
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
         }
         const bool busy_ok = send.busy_helper != 0 ? calls_helper : (has_no_dev && has_queue_limit && has_buf_limit);
         if (!(has_block && has_cmp_neg1 && busy_ok && returns_zero && returns_one && !returns_error)) return;
@@ -1176,7 +1113,6 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
 
 std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, const WpadControlSpeaker& control) {
     constexpr std::size_t kMaxWords = 32;
-    constexpr std::int32_t kBlockFields = 0x400;
     if (control.block_table == 0 || control.enabled_offset < kBlockFields) return 0;
     std::uint32_t found = 0;
     unsigned matches = 0;
@@ -1184,32 +1120,23 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
         if (addr == control.address) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         bool has_block = false, loaded_enabled = false, returned_enabled = false;
         bool has_compare = false, has_non_stack_store = false, has_other_block_load = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         int block = -1;
         int result_reg = -1;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t op = opcode(insn), d = reg_d(insn), a = reg_a(insn);
             const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = op == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            bool block_load = false;
-            if (lwzx && channel_index >= 0) {
-                std::uint32_t loaded_table = 0;
-                if (rb == channel_index && a != 0)
-                    loaded_table = regs.address(a);
-                else if (a != 0 && static_cast<int>(a) == channel_index)
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                if (loaded_table == control.block_table) {
-                    has_block = true;
-                    block = static_cast<int>(d);
-                    block_load = true;
-                }
+            std::uint32_t loaded_table = 0;
+            const bool block_load =
+                channel_index.loads_entry(regs, insn, loaded_table) && loaded_table == control.block_table;
+            if (block_load) {
+                has_block = true;
+                block = static_cast<int>(d);
             }
             if (op == 10 || op == 11 || (op == 31 && (((insn >> 1) & 0x3FFu) == 0 || ((insn >> 1) & 0x3FFu) == 32)))
                 has_compare = true;
@@ -1234,10 +1161,7 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
             if (is_mr && a == 3 && result_reg >= 0 && static_cast<int>(d) == result_reg) r3_set_here = true;
 
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
@@ -1268,7 +1192,6 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 
 std::uint32_t find_wpad_probe(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kNoDevice = 253;     // WPAD's "not known yet"
-    constexpr std::uint32_t kIndexChannel = 0x5460103Au;  // slwi r0,r3,2
     std::uint32_t found = 0;
     unsigned matches = 0;
     std::vector<std::uint32_t> checked;  // a function with several compares is looked at once
@@ -1417,6 +1340,9 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
     return 0;
 }
 
+constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
+constexpr std::uint32_t kButtonAt172 = 0x806300ACu;  // lwz r3,172(r3)
+
 // Whether HBMCalc itself returns the button the menu ended on: after its
 // one call (into the menu), `li r3,-1` for a menu still running and a
 // load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
@@ -1424,35 +1350,6 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
 // Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
 // Kong Barrel Blast, all the same ten instructions), matched exactly. Only
 // the epilogue may follow, and nothing there may write r3 (writes_r3).
-static bool writes_r3(std::uint32_t insn) {
-    const std::uint32_t op = opcode(insn);
-    const std::uint32_t d = reg_d(insn), a = (insn >> 16) & 31u;
-    switch (op) {
-    case 46:  // lmw rD: rD through r31
-        return d <= 3;
-    case 7: case 8: case 12: case 13: case 14: case 15:  // mulli, subfic, addic(.), addi, addis
-    case 32: case 33: case 34: case 35: case 40: case 41: case 42: case 43:  // the loads
-        return d == 3;
-    case 24: case 25: case 26: case 27: case 28: case 29:  // ori, oris, xori, xoris, andi., andis. (into rA)
-    case 20: case 21: case 23:  // rlwimi, rlwinm, rlwnm (into rA)
-        return a == 3;
-    case 31: {
-        const std::uint32_t xo = (insn >> 1) & 1023u;
-        if (xo == 444 || xo == 28 || xo == 60 || xo == 124 || xo == 284 || xo == 316 || xo == 412 || xo == 476 ||
-            xo == 24 || xo == 536 || xo == 792 || xo == 824 || xo == 26 || xo == 922 || xo == 954)
-            return a == 3;  // or (mr), and, andc, nor, eqv, xor, orc, nand, shifts, cntlzw, extsh, extsb: into rA
-        const bool store = xo == 151 || xo == 183 || xo == 215 || xo == 247 || xo == 407 || xo == 439 ||
-                           xo == 662 || xo == 918 || xo == 150;
-        return !store && d == 3;
-    }
-    default:
-        return false;
-    }
-}
-
-constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
-constexpr std::uint32_t kButtonAt172 = 0x806300ACu;  // lwz r3,172(r3)
-
 static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc,
                                 std::uint32_t button_load = kButtonAt176) {
     // After its one call, exactly the five games' tail: the menu's pointer
@@ -1487,7 +1384,7 @@ static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_
         at += 4;
         if (!word_at(text, at, w)) return false;
         if (w == kBlr) return true;
-        if (writes_r3(w)) return false;
+        if (writes_register(w, 3)) return false;
     }
     return false;
 }
@@ -1594,16 +1491,9 @@ HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::v
     }
     if (loaders != 1) return HbmFunctions{};
     // 4. HBMCalc: the next function, past HBMInit's `blr` and any padding.
-    std::uint32_t end = 0;
-    each_word(text, init, 64, [&](std::uint32_t at, std::uint32_t w) {
-        if (w == kBlr) end = at;
-        return true;
-    });
-    if (end == 0) return HbmFunctions{};
-    std::uint32_t calc = end + 4;
+    const std::uint32_t calc = next_function(text, init, 64);
     std::uint32_t insn = 0;
-    while (word_at(text, calc, insn) && (insn == 0 || insn == kNop) && calc < end + 64) calc += 4;
-    if (!word_at(text, calc, insn) || !is_stwu_r1(insn)) return HbmFunctions{};
+    if (calc == 0 || !word_at(text, calc, insn) || !is_stwu_r1(insn)) return HbmFunctions{};
     bool calls = false;
     each_word(text, calc, 32, [&](std::uint32_t, std::uint32_t w) {
         calls = calls || is_call(w);

@@ -11,8 +11,7 @@
 
 // TLS 1.2 over a connected socket, with BearSSL (vendor-bearssl): the
 // server's certificate must chain to one of the roots in wii/online/tlsroots.c,
-// for the host name asked for. Used for the update check (GitHub only
-// speaks https). About 20 KB of heap while a connection is open.
+// for the host name asked for. Used for HTTPS downloads.
 namespace riftwii::wii {
 
 class TlsStream {

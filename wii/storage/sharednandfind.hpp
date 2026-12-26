@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <functional>
 #include <string>
 
 // The Saves choice "Emulated NAND": the folder for `game_id`. Settings'
@@ -32,6 +33,18 @@ struct SharedNandLookup {
     // drive has been read.
     bool drive_unchecked = false;
 };
+
+// NoDrive: the path names a drive that isn't mounted (yet): no file to
+// read, like Missing, but one may be there once the drive is read.
+enum class SettingsRead { Missing, NoDrive, Read, Unreadable };
+
+// Gives each whole line of the other loader's settings file to `take` until
+// it returns true. A line longer than the 20 KiB buffer is left out: its
+// first part could name a shorter folder than it has. Only a missing file
+// permits a fallback. An unreadable file may name a different save folder, so
+// continuing could put the player's saves elsewhere.
+SettingsRead read_settings_lines(const std::string& path, const std::function<bool(const std::string&)>& take,
+                                 std::string& error);
 
 // Reads the settings without logging (the game page shows the result).
 SharedNandLookup look_up_shared_nand(const std::string& game_id);

@@ -4,7 +4,6 @@
 """Makes src/art/disccase_data.cpp, the Disc drive's box, from its picture.
 
     python tools/make_disc_case.py            # from tools/art/disc_case.png
-    python tools/make_disc_case.py --check    # exit 1 when the file is stale
     python tools/make_disc_case.py --rgba FILE  # Wii stash, from the checked-in arrays
 
 tools/art/disc_case.png is the picture at twice the box's size (256x352).
@@ -130,19 +129,12 @@ def stash_pixels():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--check", action="store_true", help="exit 1 when disccase_data.cpp is stale")
     parser.add_argument("--rgba", type=Path, help="write the flat box's RGBA pixels for the Wii stash")
     args = parser.parse_args()
     if args.rgba:
         args.rgba.write_bytes(stash_pixels())
         return 0
     text = render(*quantize(make_box()))
-    if args.check:
-        current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
-        if current != text:
-            print(f"{OUTPUT.relative_to(ROOT)} is stale: run tools/make_disc_case.py")
-            return 1
-        return 0
     OUTPUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {OUTPUT.relative_to(ROOT)}")
     return 0
