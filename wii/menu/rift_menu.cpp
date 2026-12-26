@@ -5631,7 +5631,7 @@ static void SendReport(const std::string& reason)
 	SetHomeNotice(tr("Report sent: {1}", {r.link}));
 }
 
-static bool g_oldCiosReminded = false;  // ShowOldCiosReminder, once a session
+static bool g_oldCiosReminded = false;  // ShowCiosReminder, once a session
 
 // What a report holds and where it goes, said before anything is sent.
 static const char* const kReportWhat =
@@ -5696,18 +5696,47 @@ static bool AgreeToUpdate(const std::string& latest)
 	return false;
 }
 
-// d2x v11 before beta3, once a session before a game from the SD card or a
-// USB drive: the game still starts. Reports from out-of-date cIOSes are
-// harder to tell apart, so it asks for the latest, the guide as a code.
-static void ShowOldCiosReminder(int slot, const std::string& name)
+// The slots a cIOS reminder lists: "249 (d2x v6), 248 (empty)",
+// in the player's language or, for the log, in English.
+static std::string CiosSlotList(const std::vector<riftwii::D2xSlotStatus>& slots, bool translated)
+{
+	std::string list;
+	for (const riftwii::D2xSlotStatus& slot : slots) {
+		std::string what = slot.name;
+		if (slot.state == riftwii::D2xSlotState::Empty)
+			what = translated ? tr("empty") : "empty";
+		else if (slot.state == riftwii::D2xSlotState::NotD2x)
+			what = translated ? tr("not d2x") : "not d2x";
+		if (!list.empty()) list += ", ";
+		list += std::to_string(slot.slot) + " (" + what + ")";
+	}
+	return list;
+}
+
+// Once a session before a game from the SD card or a USB drive, when the
+// guide's four cIOS slots (and the one the launch takes) are not all on
+// d2x v11 beta3: the game still starts. Out of date when none is on it,
+// incomplete when only some are. Reports from out-of-date or mixed cIOSes
+// are harder to tell apart, so it asks for the latest in all four, the
+// guide as a code.
+static void ShowCiosReminder(const riftwii::wii::CiosCheck& cios)
 {
 	static const char* const kGuide = "https://wii.hacks.guide/cios";
 	riftwii::QrCode code;
 	riftwii::make_qr(kGuide, code);
-	logf("cIOS: IOS%d is %s, out of date; reminded to update\n", slot, name.c_str());
-	ShowQrPopup(code, 4, tr("Your cIOS is out of date"),
-		tr("IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}",
-			{std::to_string(slot), name, kGuide}));
+	const bool incomplete = cios.verdict == riftwii::wii::CiosCheck::Verdict::Incomplete;
+	logf("cIOS: %s, these slots are not on d2x v11 beta3: %s; reminded to update\n",
+		incomplete ? "the set is incomplete" : "out of date", CiosSlotList(cios.behind, false).c_str());
+	const std::string list = CiosSlotList(cios.behind, true);
+	if (incomplete) {
+		ShowQrPopup(code, 4, tr("Your cIOS installation is incomplete"),
+			tr("Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}",
+				{list, kGuide}));
+	} else {
+		ShowQrPopup(code, 4, tr("Your cIOS is out of date"),
+			tr("These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}",
+				{list, kGuide}));
+	}
 }
 
 // What makes a USB drive work, as a checklist with the guide's link as a
@@ -19465,10 +19494,10 @@ static bool CiosAllowsStart(const riftwii::wii::CiosCheck& cios)
 		ShowPopup(tr("This cIOS can't start games"), cios.why, tr("OK"));
 		return false;
 	}
-	// d2x v11's earlier betas: reminded once a session, then started.
+	// Out of date or incomplete: reminded once a session, then started.
 	if (cios.verdict != riftwii::wii::CiosCheck::Verdict::Ok && !g_oldCiosReminded) {
 		g_oldCiosReminded = true;
-		ShowOldCiosReminder(cios.slot, cios.name);
+		ShowCiosReminder(cios);
 	}
 	return true;
 }
@@ -20395,7 +20424,8 @@ static int MenuHome(FrontendState& state)
 				   (cios = ciosCheck()).verdict != riftwii::wii::CiosCheck::Verdict::Ok &&
 				   (cios.verdict == riftwii::wii::CiosCheck::Verdict::Refused || !g_oldCiosReminded)) {
 				// The cIOS the game would start on: refused while the menu is
-				// up, or d2x v11's earlier betas reminded once, then started.
+				// up, or an out-of-date or incomplete set reminded once, then
+				// started.
 				if (CiosAllowsStart(cios)) startBtn.button.SetState(STATE::CLICKED);
 			} else if (const std::string problem = riftwii::wii::ModPlaceProblem(state); !problem.empty()) {
 				// Mods where they cannot work: not even tried. In a popup: the
