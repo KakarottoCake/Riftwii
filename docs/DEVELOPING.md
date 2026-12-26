@@ -139,7 +139,11 @@ Two scripts on the card drive a run without hands on a controller:
   `returncopy <sd:/folder> <16-digit-title>` (copies the return channel
   and the IOS it starts on from the Wii's own NAND, where both must be
   installed, into that emulated NAND, as a launch from it does; it fills
-  in an existing emulated NAND and does not make a new one).
+  in an existing emulated NAND and does not make a new one),
+  `savefromwii <sd:/folder> <16-digit-title>` and `savetowii
+  <sd:/folder> <16-digit-title>` (Manage emulated NAND's Copy save from
+  Wii and Copy save to Wii, without the menu's questions: `savetowii`
+  replaces that title's save in the Wii's own memory).
   For a two-player test, select the same game on both cards first (`disc`,
   `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
   on one and `room join <host-ip>:53801 53802` on the other. Start the
