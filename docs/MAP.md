@@ -309,6 +309,7 @@ The build compiles every folder into one, so no two files share a name.
 | `ghfallback.cpp` | Cheats from GameHacking.org when rc24 has none: the newest Wii zip fetched at most once in 30 days, kept in `sd:/riftwii/cheats/gamehacking/`, read from the card after that; its memory is MEM2 |
 | `zipinflate.cpp` | zlib's raw inflate for the zip reader, working in MEM2 blocks the caller lends (theme browser, GameHacking.org cheats) |
 | `entropy.cpp` | the random seed for https: the card's seed file, the console's ID, the Remotes' jitter |
+| `roomfetch.cpp` | The public GameCube LAN room list, downloaded on the network thread into one MEM2 block (`tests/roomfetch_tests.cpp`) |
 | `reportsend.cpp` | Gathering and sending problem reports; log rotation; importing a game's crash |
 | `gameinfo.cpp` | Game details for the About page: GameTDB's database on the card, its download, the cache |
 | `riitagsend.cpp` | Sending the game being launched to the player's RiiTag servers |
@@ -421,6 +422,7 @@ reader helpers stay beside their source.
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
 | `gclan` | GameCube LAN play internet target validation and `host[:port]` parsing (`tests/gclan_tests.cpp`) |
+| `roomlist` | The meeting server's public room list, read as untrusted, for the GameCube LAN join page (`tests/roomlist_tests.cpp`) |
 
 ### `src/art/`: pictures: the canvas, PNG, QR codes, themes, covers
 

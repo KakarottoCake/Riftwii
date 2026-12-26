@@ -6225,8 +6225,8 @@ msgstr "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩�
 msgid "Checking your network..."
 msgstr "네트워크 확인 중..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "코드로 친구의 방에 참가하거나, IP 주소나 호스트 이름으로 연결합니다."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "공개 방을 고르거나 친구의 코드, IP 주소, 호스트 이름을 입력합니다."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요."
@@ -6260,6 +6260,27 @@ msgstr "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이�
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "또는 공유기에서 UDP 포트 53780을 {1}(으)로 포워딩하고 친구들에게 공인 IP 주소를 알려 주세요."
+
+msgid "Type a code or address"
+msgstr "코드 또는 주소 입력"
+
+msgid "No public rooms to join for this game right now."
+msgstr "지금 이 게임에 참가할 수 있는 방이 없습니다."
+
+msgid "The room list could not be loaded."
+msgstr "방 목록을 불러오지 못했습니다."
+
+msgid "Downloads are off in Settings."
+msgstr "설정에서 다운로드가 꺼져 있습니다."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "방 코드 또는 친구의 IP 주소나 호스트 이름을 입력합니다."
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "공개 방입니다. A를 누르면 게임을 시작할 때 이 방에 참가합니다. 방장이 내 인터넷 주소를 볼 수 있습니다."
+
+msgid "Get the list of public rooms again."
+msgstr "공개 방 목록을 다시 가져옵니다."
 
 msgid "Room code or host address"
 msgstr "방 코드 또는 호스트 주소"
@@ -6315,8 +6336,8 @@ msgstr "비공개"
 msgid "Public"
 msgstr "공개"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "공개는 방이 목록에 올라 누구나 참가하고 내 인터넷 주소를 볼 수 있습니다. 비공개는 코드를 아는 친구용입니다."
 
 msgid "Friends join with this code."
 msgstr "친구는 이 코드로 참가합니다."

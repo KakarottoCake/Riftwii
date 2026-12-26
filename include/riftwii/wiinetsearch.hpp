@@ -21,7 +21,8 @@ struct WiinetGameSymbols {
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
     std::uint32_t os_sleep_thread = 0;     // set with the two above
-    std::uint32_t rng_seed = 0;
+    std::uint32_t rng_seed = 0;            // the random numbers the consoles compare, 0: none found
+    std::uint32_t rng_other = 0;           // a second one the game has besides, compared too
     std::uint32_t sc_find_byte_array = 0;
     std::uint32_t small_data_base = 0;     // what r13 holds, 0 when not found
 };
@@ -56,6 +57,10 @@ std::uint32_t find_load_done(const std::vector<CodeRange>& text);
 // rand_r (Mario Party 9, Hudson's `addi r3, r13, seed; bl rand_r`). 0 when
 // the function is missing or the callers use more than one.
 std::uint32_t find_rand_state_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base);
+
+// The state word of a multiply-by-16807 generator the game has of its own
+// (Wii Party). 0 when there is none, or more than one.
+std::uint32_t find_schrage_rng_seed(const std::vector<CodeRange>& text, std::uint32_t r13_base);
 
 // The end of the SDK's DVDFastOpen: the check for a folder, the "no such
 // file" answer and the lines that fill in the file's place and length.
@@ -168,6 +173,19 @@ struct MoviePlayer {
     Word preview[kPreviewWords] = {};
 };
 MoviePlayer find_movie_player(const std::vector<CodeRange>& text);
+
+// Wii Party's look at whether a tune it told to stop is gone. Its scripts ask
+// once an update before they go on: a tune that already plays fades first,
+// one that still waits for its music from the disc is gone at once. Each
+// console reads music at its own speed, so the scripts went on, and drew
+// their random numbers, updates apart. The changed function ends a fading
+// tune and says it is gone. `address` 0 when it isn't found once.
+struct TuneGone {
+    static constexpr std::size_t kWords = 17;
+    std::uint32_t address = 0;  // of the first word to change
+    std::uint32_t words[kWords] = {};
+};
+TuneGone find_tune_gone(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a
