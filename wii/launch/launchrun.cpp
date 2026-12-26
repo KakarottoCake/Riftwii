@@ -649,6 +649,30 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
     options.savegame_own = true;
 }
 
+static void set_mod_options(BootOptions& options, CompiledMod& mod, const SaveOverride& saves,
+                            const std::string& dir, bool xml_saves, const FileDeviceConfirmation& confirm_file_device) {
+    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() ||
+                               !dir.empty() || !mod.dlc_dir.empty();
+    // Only a pack's own code (memory patches, a replaced main.dol) opens the
+    // "file" device, so a pack of tracks or textures alone needs no question.
+    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
+    // Move the compiled mod: main.dol and replacements can be megabytes.
+    options.table_entries = std::move(mod.entries);
+    options.replacements = std::move(mod.mem);
+    options.relocations = std::move(mod.relocations);
+    options.memory_patches = std::move(mod.memory);
+    options.main_dol = std::move(mod.main_dol);
+    options.banner_names = mod.banner_names;
+    options.savegame_dir = dir;
+    options.savegame_clone = xml_saves ? mod.savegame_clone : saves.clone;
+    options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
+    options.dlc_dir = mod.dlc_dir;
+    options.netplay_packs = std::move(mod.netplay_packs);
+    options.netplay_files = mod.files_print;
+    options.netplay_media = std::move(mod.netplay_media);
+    if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
+}
+
 bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& source,
                   const std::string& save_mode, const std::string& game_id,
                   const FileDeviceConfirmation& confirm_file_device) {
@@ -676,27 +700,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     BootOptions options;
     options.allow_ios_fallback = true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0;
-    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() ||
-                               !dir.empty() || !mod.dlc_dir.empty();
-    // Only a pack's own code (memory patches, a replaced main.dol) opens the
-    // "file" device, so a pack of tracks or textures alone needs no question.
-    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
-    options.resident_gecko = false;
-    // Moved, not copied: the menu's compiled mod is not needed again.
-    options.table_entries = std::move(mod.entries);
-    options.replacements = std::move(mod.mem);
-    options.relocations = std::move(mod.relocations);
-    options.memory_patches = std::move(mod.memory);
-    options.main_dol = std::move(mod.main_dol);
-    options.banner_names = mod.banner_names;
-    options.savegame_dir = dir;
-    options.savegame_clone = xml_saves ? mod.savegame_clone : saves.clone;
-    options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
-    options.dlc_dir = mod.dlc_dir;
-    options.netplay_packs = std::move(mod.netplay_packs);
-    options.netplay_files = mod.files_print;
-    options.netplay_media = std::move(mod.netplay_media);
-    if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
+    set_mod_options(options, mod, saves, dir, xml_saves, confirm_file_device);
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
 }
@@ -956,24 +960,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     const std::string dir = xml_saves ? mod.savegame_dir : saves.dir;
     BootOptions options; options.allow_ios_fallback=true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
-    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty() ||
-                               !mod.dlc_dir.empty();
-    // Only a pack's own code (memory patches, a replaced main.dol) opens the
-    // "file" device, so a pack of tracks or textures alone needs no question.
-    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
-    // Moved, not copied: the compiled mod is not needed again, and a pack's
-    // main.dol and replacements can be megabytes.
-    options.table_entries=std::move(mod.entries); options.replacements=std::move(mod.mem);
-    options.relocations=std::move(mod.relocations); options.memory_patches=std::move(mod.memory);
-    options.main_dol=std::move(mod.main_dol);
-    options.banner_names=mod.banner_names;
-    options.savegame_dir=dir; options.savegame_clone=xml_saves ? mod.savegame_clone : saves.clone;
-    options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
-    options.dlc_dir = mod.dlc_dir;
-    options.netplay_packs = std::move(mod.netplay_packs);
-    options.netplay_files = mod.files_print;
-    options.netplay_media = std::move(mod.netplay_media);
-    if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
+    set_mod_options(options, mod, saves, dir, xml_saves, confirm_file_device);
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
 }

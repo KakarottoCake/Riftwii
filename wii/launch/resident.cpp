@@ -11,6 +11,7 @@
 #include <cstring>
 #include <vector>
 
+#include "hookmemory.hpp"
 #include "log.hpp"
 #include "riftwii/blobstate.hpp"
 #include "riftwii/hook.hpp"
@@ -46,11 +47,6 @@ constexpr std::uint32_t kMem2ArenaLoField = 0x80003124;   // written by IOS at r
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr unsigned kContinueScratchRegister = 12;         // see rt_entry.S
 constexpr std::uint32_t kNop = 0x60000000;
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
 
 void sync_code(std::uint32_t address, std::size_t bytes) {
     DCFlushRange(reinterpret_cast<void*>(address), static_cast<u32>(bytes));

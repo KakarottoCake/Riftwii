@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <gccore.h>
 #include <network.h>
-#include <ogc/cache.h>
 #include <ogc/lwp_watchdog.h>
 #include <unistd.h>
 
@@ -14,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "hookmemory.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
 #include "wiinetplugin.hpp"
@@ -54,17 +54,10 @@ constexpr std::uint32_t kTicksPerFrame = kTicksPerSec / 60u;
 constexpr unsigned kScratchRegister = 12;
 constexpr std::uint32_t kNop = 0x60000000;
 
-std::uint32_t align_up(std::uint32_t v) { return (v + 31u) & ~31u; }
-
 stash::LaunchBlob blob() { return wiinet_services->GetLaunchBlob_fn("wnet.bin"); }
 // Fetched once by each step: a later look can fail (stash::GetLaunchBlob).
 const rt_wnet_header& header_of(const stash::LaunchBlob& packed) {
     return *reinterpret_cast<const rt_wnet_header*>(packed.data);
-}
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
 }
 
 void sync_code(std::uint32_t address, std::uint32_t bytes) {
@@ -76,14 +69,6 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
     // The uncached alias is the same memory: compare where the write lands.
     const std::uint64_t at = memory_patch_target(p);
     return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
-}
-
-bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target) {
-    if ((word & 0xFC000003u) != 0x48000000u) return false;
-    std::int32_t delta = static_cast<std::int32_t>(word & 0x03FFFFFCu);
-    if (delta & 0x02000000) delta -= 0x04000000;
-    target = at + static_cast<std::uint32_t>(delta);
-    return true;
 }
 
 std::uint32_t read_tb32() {
@@ -1950,15 +1935,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         std::uint32_t target = 0;
         std::string reason;
         if (is_plain_branch(first, s.function, target)) {
-            if (encode_branch(hook.code_base + s.replay, target, replay[0])) {
-                s.chained_word = replay[0];
-                s.chained_words = 1;
-            } else if (hook.veneer != 0) {
-                const auto jump = encode_absolute_jump(kScratchRegister, target);
-                for (int i = 0; i < 4; ++i) replay[i] = jump[i];
-                s.chained_word = replay[0];
-                s.chained_words = 4;
-            } else {
+            if (!chain_hook(hook.code_base + s.replay, target, hook.veneer != 0, replay,
+                            s.chained_word, s.chained_words)) {
                 if (s.required) {
                     why = std::string(s.name) + " hook is out of branch reach";
                     hook.active = false;

@@ -166,21 +166,12 @@ static int rt_gecko_putc(struct rt_context* ctx, uint32_t ch) {
  * call is a register-indirect one and the blob stays relocatable. */
 typedef int32_t (*rt_ioctlv_async_fn)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                        struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record);
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
-    if (fn == 0) return -1;
-    return fn(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
-/* The same with other vector counts (a socket's send and receive, for an
- * RVZ on a network share). */
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
     if (fn == 0) return -1;
     return fn(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 
 /* The unhooked IOS_IoctlAsync (the replay slot runs the displaced
  * instructions and continues in the original), for DVDLowReads of our
@@ -461,17 +452,11 @@ static uint32_t rt_interrupts_off(void) {
 static void rt_interrupts_restore(uint32_t msr) {
     (void)msr;
 }
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
-    return rt_host_ioctlv_async(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
     return rt_host_ioctlv_async(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 #endif
 
 static void rt_gecko_hex(struct rt_context* ctx, uint32_t value) {
@@ -3508,7 +3493,7 @@ static int rt_issue_sd_read(struct rt_context* ctx, struct rt_pending* record, i
     ctx->sd_requests++;
     /* A read of /dev/sdio/slot0 in flight: savegame commands wait for it. */
     record->pad_request[1] = !usb && ctx->sdio_sdhc != RT_SD_D2X ? 1u : 0u;
-    if (fd == 0xFFFFFFFFu || rt_ioctlv_async(ctx, record, fd, ioctl) < 0) {
+    if (fd == 0xFFFFFFFFu || rt_ioctlv_async_counts(ctx, record, fd, ioctl, 2, 1) < 0) {
         record->pad_request[1] = 0;
         ctx->sd_failures++;
         if (!usb) rt_cardlog_mod_read(ctx, record, -1);

@@ -133,6 +133,8 @@ void test_dol_jumps() {
     const std::vector<std::uint32_t> jumps = find_dol_jumps(ranges);
     EXPECT_EQ(jumps.size(), 1u);
     if (!jumps.empty()) EXPECT_EQ(jumps[0], 0x80300010u);
+    // Written out: every other branch in these tests is built with encode_b.
+    EXPECT_EQ(encode_b(0x80300010, kDolSwitchStub), 0x4BD00FF0u);
 }
 
 // A Sylverant-patched Phantasy Star Online branches to the handler's

@@ -132,7 +132,7 @@ $(FWWIIELF): $(OBJDIR)/fw_main.o $(OBJDIR)/fw_startup.o $(OBJDIR)/dolboot.o $(OB
 
 # The Wii forwarder's first code (channel/forwarder/start.S), as raw
 # instructions for tools/make_channel.py to put at 0x80003400.
-$(FWSTART): channel/forwarder/start.S | $(OBJDIR)
+$(FWSTART): channel/forwarder/start.S channel/common/memory_setup.inc | $(OBJDIR)
 	@echo $(notdir $<)
 	@$(CC) $(MACHDEP) -x assembler-with-cpp -c $< -o $(OBJDIR)/fw_start.o
 	@$(OBJCOPY) -O binary -j .text $(OBJDIR)/fw_start.o $@
@@ -143,7 +143,7 @@ LDRELF   := $(OUT)/loader.elf
 LDRFLAGS := -O2 -Wall -Wextra -Werror -mcpu=750 -meabi -mhard-float -mno-sdata \
             -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
 
-$(OBJDIR)/ldr_start.o: channel/loader/start.S | $(OBJDIR)
+$(OBJDIR)/ldr_start.o: channel/loader/start.S channel/common/memory_setup.inc | $(OBJDIR)
 	@echo $(notdir $<)
 	@$(CC) $(LDRFLAGS) -x assembler-with-cpp -c $< -o $@
 

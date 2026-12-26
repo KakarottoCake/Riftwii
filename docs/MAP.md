@@ -243,6 +243,7 @@ The build compiles every folder into one, so no two files share a name.
 | `padhook.cpp` | Installing the GameCube adapter blob |
 | `hidsession.cpp` | Owning the adapter's USB HID handle, closing or forgetting it across IOS reloads |
 | `shothook.cpp` | Installing the screenshot blob |
+| `hookmemory.hpp` | Hook alignment, instruction writes, cache flushes, branches and raw patch offsets |
 | `faulthook.cpp` | Installing the crash blob (and its retail BCA answer) |
 | `wpadhook.cpp` | Installing the Wii Remote log blob |
 | `vsdhook.cpp` | Finding `sd.raw` for a launch and installing the virtual SD card blob |
@@ -631,6 +632,7 @@ starts RiftWii), `loader/` (its boot program), `installer/` (the app
 that installs it; `installer/cios.cpp` finds the d2x cIOS it reloads into), `common/` (starting a DOL; `keepaccess.c`
 keeps hardware access over an IOS reload), `art/` (its artwork,
 drawn by `tools/make_channel_art.py`).
+`common/memory_setup.inc` sets up the memory maps for both the loader and the forwarder.
 
 ## `docs/`
 
