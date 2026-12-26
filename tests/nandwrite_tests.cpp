@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A file put in the Wii's memory for the title that owns it
-// (riftwii/nandwrite.hpp), against a made-up file system that keeps IOS's
-// rules on owners and renames, with its error numbers.
+// (riftwii/nandwrite.hpp), against a made-up file system. Its rules on
+// owners and renames, and its error numbers, are Dolphin's reading of IOS,
+// not a Wii's answers; who may open or rename a file is not modelled.
+// (The order until December 2026, the owner given after the writing, fails
+// against the same rules in tests/emunandio_tests.cpp.)
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -36,6 +39,8 @@ public:
     std::vector<std::string> calls;
     std::string fail;  // this call answers `fail_with`
     std::int32_t fail_with = -104;
+    unsigned fail_on = 0;     // only this one of its calls (from 1); 0: every one
+    std::size_t most_read = std::string::npos;  // a read gives at most this
     bool damage = false;     // a write that says it went well, and did not
     bool cut_short = false;  // the last byte written is lost
 
@@ -73,7 +78,7 @@ public:
     std::int32_t read(std::int32_t, void* data, std::uint32_t bytes) override {
         if (failing("read")) return fail_with;
         const std::string& from = files[open_path_].bytes;
-        const std::size_t take = std::min<std::size_t>(bytes, from.size() - at_);
+        const std::size_t take = std::min({static_cast<std::size_t>(bytes), from.size() - at_, most_read});
         std::memcpy(data, from.data() + at_, take);
         at_ += take;
         return static_cast<std::int32_t>(take);
@@ -110,7 +115,7 @@ public:
 private:
     bool failing(const std::string& call) {
         calls.push_back(call);
-        return call == fail;
+        return call == fail && (fail_on == 0 || std::count(calls.begin(), calls.end(), call) == fail_on);
     }
     std::string open_path_;
     std::size_t at_ = 0;
@@ -144,6 +149,8 @@ FakeNand with_old_file() {
     return nand;
 }
 
+bool g_changed = false;
+
 bool copy(FakeNand& nand, Source source, std::string& error) {
     std::uint8_t buffer[1024];
     NandFileWrite file;
@@ -156,7 +163,8 @@ bool copy(FakeNand& nand, Source source, std::string& error) {
     file.buffer = buffer;
     file.buffer_bytes = sizeof(buffer);
     error.clear();
-    return write_nand_file(nand, file, error);
+    g_changed = false;
+    return write_nand_file(nand, file, g_changed, error);
 }
 
 const std::string kNew(2500, 'n');
@@ -178,16 +186,58 @@ void owner_given_while_empty() {
     CHECK(none.files[kFinal].attributes == game_attributes());
 }
 
-// The order until December 2026: written first, given to the game after.
-void old_order_is_refused() {
-    for (const std::uint32_t user : {0u, kLoader}) {
-        FakeNand nand = with_old_file();
-        nand.user = user;
-        CHECK(nand.create_file(kTemp, game_attributes()) == 0);
-        const std::int32_t file = nand.open(kTemp, true);
-        CHECK(nand.write(file, "new", 3) == 3 && nand.close(file) == 0);
-        CHECK(nand.set_attributes(kTemp, game_attributes()) == (user == 0 ? kNotEmpty : kRefused));
+void owner_trial() {
+    const std::string path = "/tmp/riftwii/rwowner.tmp";
+    NandOwnerTrial trial;
+    std::string error;
+    FakeNand nand = with_old_file();
+    CHECK(try_nand_owner(nand, path, game_attributes(), trial, error) && error.empty());
+    CHECK(describe_nand_owner_trial(trial) == "a new file of RiftWii's has owner 0x00000000 group 0x0000; "
+                                              "giving it to owner 0x00001005 group 0x3031: allowed (0)");
+    CHECK(nand.files.size() == 1 && !nand.called("write") && !nand.called("rename"));
+
+    nand.user = kLoader;
+    nand.group = 0x4842;
+    CHECK(!try_nand_owner(nand, path, game_attributes(), trial, error));
+    CHECK(trial.asked && trial.result == kRefused);
+    CHECK(error == "the Wii does not let RiftWii give files to the title they belong to (ISFS_SetAttr error -102): "
+                   "a new file of RiftWii's has owner 0x00001001 group 0x4842; giving it to owner 0x00001005 group 0x3031: "
+                   "refused (-102)");
+    CHECK(nand.files.size() == 1);
+
+    nand.user = kGame;
+    nand.group = 0x3031;
+    CHECK(try_nand_owner(nand, path, game_attributes(), trial, error) && !trial.asked);
+    CHECK(describe_nand_owner_trial(trial).find("not needed (0)") != std::string::npos);
+
+    for (const char* call : {"create", "get", "remove"}) {
+        nand = with_old_file();
+        nand.fail = call;
+        error.clear();
+        CHECK(!try_nand_owner(nand, path, game_attributes(), trial, error));
+        CHECK(error.find("the test file " + path) != std::string::npos && error.find("error -104)") != std::string::npos);
+        CHECK(nand.files[kFinal].bytes == "old save");
     }
+}
+
+void exact_and_short_reads() {
+    // Whole buffers and nothing over.
+    std::string error;
+    FakeNand nand = with_old_file();
+    const std::string exact(2 * 1024, 'e');
+    CHECK(copy(nand, {exact}, error) && nand.files[kFinal].bytes == exact && g_changed);
+    CHECK(std::count(nand.calls.begin(), nand.calls.end(), "write") == 2);
+    // A read that gives less than asked for in the middle is not the end.
+    nand = with_old_file();
+    nand.most_read = 700;
+    CHECK(copy(nand, {kNew}, error) && nand.files[kFinal].bytes == kNew);
+    // Only the close after the check fails: not put in place.
+    nand = with_old_file();
+    nand.fail = "close";
+    nand.fail_on = 2;
+    CHECK(!copy(nand, {kNew}, error) && !g_changed);
+    CHECK(error.find("could not be closed after checking it (ISFS_Close error -104)") != std::string::npos);
+    CHECK(nand.files.size() == 1 && nand.files[kFinal].bytes == "old save");
 }
 
 void nothing_to_set() {
@@ -206,7 +256,7 @@ void owner_refused() {
     nand.user = kLoader;
     CHECK(!copy(nand, {kNew}, error));
     CHECK(error == "the Wii did not let RiftWii give the new file for " + kFinal +
-                       " to the title it belongs to (ISFS_SetAttr error -102); none of it was written");
+                       " to the title it belongs to (ISFS_SetAttr error -102); nothing was written to that file");
     CHECK(!nand.called("open to write") && !nand.called("write") && !nand.called("rename"));
     CHECK(nand.files.size() == 1 && nand.files[kFinal].bytes == "old save");
 
@@ -242,6 +292,7 @@ void each_step_is_named() {
             ++failures;
         }
         CHECK(error.find(kFinal) != std::string::npos);
+        CHECK(g_changed == (step.call == std::string("rename")));
         CHECK(nand.files.size() == 1 && nand.files[kFinal].bytes == "old save" && nand.all_closed());
     }
 
@@ -276,7 +327,8 @@ void each_step_is_named() {
 
 int main() {
     owner_given_while_empty();
-    old_order_is_refused();
+    owner_trial();
+    exact_and_short_reads();
     nothing_to_set();
     owner_refused();
     each_step_is_named();

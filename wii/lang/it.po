@@ -4941,6 +4941,12 @@ msgstr "Verranno sostituiti dati nella memoria della Wii. Il salvataggio o i Mii
 msgid "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone."
 msgstr "Il titolo o salvataggio emulato verrà eliminato. Eliminare un titolo elimina anche salvataggio e ticket. Non puoi annullare."
 
+msgid "The Wii did not allow this change. Nothing was changed. See session.log for details."
+msgstr "La Wii non ha consentito questa modifica. Non è cambiato nulla. Vedi session.log."
+
+msgid "The action could not be done. Nothing was changed. See session.log for details."
+msgstr "Operazione non riuscita. Non è cambiato nulla. Vedi session.log."
+
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "Operazione non completata. Un salvataggio potrebbe essere stato copiato solo in parte. Le copie restano nella cartella della NAND emulata. Vedi session.log."
 

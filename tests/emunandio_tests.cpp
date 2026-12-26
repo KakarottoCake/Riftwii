@@ -30,6 +30,9 @@ const std::string kRoot = "sd:/nands/01";
 int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "Line " << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
+// The Wii's memory, made up. Its rules on owners and renames are Dolphin's
+// reading of IOS, not a Wii's answers; who may open or rename a file is not
+// modelled.
 struct Entry {
     bool directory = false;
     std::string bytes;
@@ -50,18 +53,19 @@ bool fail_write = false;
 bool damage_write = false;  // the write says it went well, and did not
 bool refuse_data = false;
 std::string fail_rename_to;
+unsigned renames_until_failure = 0;  // this one of the renames to come fails (from 1); 0: none
 bool stats_readable = true;
 u32 free_clusters = 2000;
 u32 free_entries = 3000;
-unsigned writes = 0;
-u32 caller = 0;  // who RiftWii is; a Wii title is never 0, a DOL Dolphin starts is
+unsigned writes = 0;  // outside RiftWii's own temporary folder
+u32 caller = 0;       // the user IOS runs RiftWii as
 bool escaped = false;
 
 void check_write(const std::string& path) {
-    ++writes;
     const bool save = path == kData || path.compare(0, kData.size() + 1, kData + "/") == 0;
     const bool miis = path.compare(0, 22, "/shared2/menu/FaceLib/") == 0;
     const bool staging = path == "/tmp/riftwii" || path.compare(0, 13, "/tmp/riftwii/") == 0;
+    if (!staging) ++writes;
     if (!save && !miis && !staging) escaped = true;
 }
 
@@ -117,6 +121,7 @@ void reset() {
     always_whole.clear();
     writes = 0;
     caller = 0;
+    renames_until_failure = 0;
 }
 
 void save_transfers() {
@@ -193,6 +198,7 @@ void refused_and_failed_writes() {
         if (refusal == 2) stats_readable = false;
         CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
         CHECK(writes == 0 && nand_files[kData + "/save.bin"].bytes == "old save");
+        CHECK((error.find("(ISFS_GetStats error -101)") != std::string::npos) == (refusal == 2));
     }
     reset();
     card_file(kData + "/save.bin", std::string(20 * 1024, 'n'));
@@ -225,22 +231,51 @@ void refused_and_failed_writes() {
     CHECK(emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
     CHECK(nand_files[kData].owner == 0x1001);
 
-    // IOS lets no title give files away: the copy stops before a byte is
-    // written, says so, and the save is as it was.
+    // Refused, on an empty test file: no backup, nothing written, and the
+    // reason with the facts.
     reset();
     card_file(kData + "/save.bin", "incoming");
     card_file(kData + "/new.bin", "incoming too");
     caller = 0x1005;
-    CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
-    CHECK(error.find("the Wii did not let RiftWii give the new file for " + kData) == 0);
-    CHECK(error.find("(ISFS_SetAttr error -102)") != std::string::npos);
+    EmuNandFailure failure = EmuNandFailure::Started;
+    CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error, &failure));
+    CHECK(failure == EmuNandFailure::Refused && writes == 0);
+    CHECK(error == "the Wii does not let RiftWii give files to the title they belong to (ISFS_SetAttr error -102): "
+                   "a new file of RiftWii's has owner 0x00001005 group 0x0000; giving it to owner 0x00001001 group 0x3031: "
+                   "refused (-102); nothing was changed");
+    CHECK(!fs::exists(kRoot + "/riftwii-backups"));
     CHECK(nand_files[kData + "/save.bin"].bytes == "old save");
     CHECK(nand_files.count(kData + "/new.bin") == 0 && nand_files.count(kData + "/obsolete") == 1);
-    CHECK(nand_files.count("/tmp/riftwii/save.bin") == 0 && nand_files.count("/tmp/riftwii/new.bin") == 0);
+    CHECK(nand_files.count("/tmp/riftwii/rwowner.tmp") == 0);
     CHECK(handles.empty() && !escaped);
 
-    // The same for the save folder itself: one with another owner, and one
-    // that is not there yet (not left behind either).
+    // Allowed, and the second file's move fails: the first is in place.
+    reset();
+    card_file(kData + "/save.bin", "incoming");
+    card_file(kData + "/new.bin", "incoming too");
+    renames_until_failure = 2;
+    CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error, &failure));
+    CHECK(failure == EmuNandFailure::Started);
+    CHECK(card_read("/riftwii-backups/00010001-57424d45/wii-save.bak0/save.bin") == "old save");
+    CHECK(handles.empty() && !escaped);
+
+    // Allowed, and the first file can't be written: nothing changed yet.
+    reset();
+    card_file(kData + "/save.bin", "incoming");
+    fail_write = true;
+    CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error, &failure));
+    CHECK(failure == EmuNandFailure::Unchanged && writes == 0);
+    CHECK(error.find("could not be written at byte 0 (ISFS_Write error -101)") != std::string::npos);
+
+    // A save folder IOS won't show: its answer is in the reason.
+    reset();
+    card_file(kData + "/save.bin", "incoming");
+    refuse_data = true;
+    CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error, &failure));
+    CHECK(failure == EmuNandFailure::Unchanged && error.find("(ISFS_ReadDir error -102)") != std::string::npos);
+
+    // Refused too with a save folder that has another owner, and with one
+    // that is not there yet: neither is touched.
     for (const bool missing : {false, true}) {
         reset();
         card_file(kData + "/save.bin", "incoming");
@@ -252,9 +287,8 @@ void refused_and_failed_writes() {
         } else {
             nand_files[kData].owner = 0x2222;
         }
-        CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error));
-        CHECK(error.find("the Wii did not let RiftWii give the ") == 0);
-        CHECK(error.find("(ISFS_SetAttr error -102)") != std::string::npos);
+        CHECK(!emunand_manager_action(kRoot, EmuNandAction::SaveToWii, kTitle, error, &failure));
+        CHECK(failure == EmuNandFailure::Refused && writes == 0);
         CHECK(missing ? nand_files.count(kData) == 0 : nand_files[kData + "/save.bin"].bytes == "old save");
     }
 
@@ -355,6 +389,32 @@ void mii_transfers() {
     CHECK(card_read(std::string(kEmuNandMiis) + ".bak0") == new_miis);
     CHECK(emunand_manager_action(kRoot, EmuNandAction::MiisToEmulated, 0, error));
     CHECK(card_read(std::string(kEmuNandMiis) + ".bak1") == new_miis);
+    // Refused before anything: all of them, or one Mii.
+    EmuNandFailure failure = EmuNandFailure::Started;
+    caller = 0x1005;
+    unsigned untouched = writes;
+    CHECK(!emunand_manager_action(kRoot, EmuNandAction::MiisToWii, 0, error, &failure));
+    CHECK(failure == EmuNandFailure::Refused && writes == untouched);
+    CHECK(!fs::exists(kRoot + std::string(kEmuNandMiis) + ".wii.bak1"));
+    caller = 0;
+    std::string one_mii = new_miis;
+    one_mii[4 + 0x18 + 3] = 7;  // the first Mii's ID
+    const std::uint16_t crc = mii_db_crc(reinterpret_cast<const std::uint8_t*>(one_mii.data()), kMiiCrcAt);
+    one_mii[kMiiCrcAt] = static_cast<char>(crc >> 8);
+    one_mii[kMiiCrcAt + 1] = static_cast<char>(crc);
+    card_file(kEmuNandMiis, one_mii);
+    caller = 0x1005;
+    failure = EmuNandFailure::Started;
+    CHECK(!emunand_manager_change_mii(kRoot, MiiChange::CopyToWii, 0, error, &failure));
+    CHECK(failure == EmuNandFailure::Refused && writes == untouched);
+    CHECK(error.find("(ISFS_SetAttr error -102)") != std::string::npos);
+    CHECK(!fs::exists(kRoot + std::string(kEmuNandMiis) + ".wii.bak1"));
+    caller = 0;
+    always_whole.erase(kEmuNandMiis);  // a third database, made here
+    CHECK(emunand_manager_change_mii(kRoot, MiiChange::CopyToWii, 0, error, &failure));
+    CHECK(card_read(std::string(kEmuNandMiis) + ".wii.bak1") == new_miis);
+    nand_files[kEmuNandMiis].bytes = new_miis;
+    fs::remove(kRoot + std::string(kEmuNandMiis) + ".wii.bak1");
     // Not a whole database: the Wii's stays, and no backup is made.
     std::string damaged = new_miis;
     damaged[0x100] ^= 1;
@@ -563,7 +623,7 @@ s32 ISFS_SetAttr(const char* path, u32 owner, u16 group, u8, u8, u8, u8) {
     check_write(path);
     if (!nand_files.count(path)) return -106;
     Entry& entry = nand_files[path];
-    // As IOS: only user 0 may change an owner, and a file's only while empty.
+    // As Dolphin has IOS: only user 0 may change an owner, and a file's only while empty.
     if (caller != 0 && (caller != entry.owner || owner != entry.owner)) return -102;
     if (owner != entry.owner && !entry.directory && !entry.bytes.empty()) return -115;
     entry.owner = owner;
@@ -597,6 +657,7 @@ s32 ISFS_Delete(const char* path) {
 s32 ISFS_Rename(const char* from, const char* to) {
     check_write(from);
     check_write(to);
+    if (renames_until_failure != 0 && --renames_until_failure == 0) return -101;
     if (to == fail_rename_to) {
         fail_rename_to.clear();
         return -101;

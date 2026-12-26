@@ -7616,6 +7616,17 @@ static bool RemoveNetplayFiles()
 	return true;
 }
 
+// What a failed request to the emulated NAND manager says on screen.
+static std::string EmulatedNandFailureText(riftwii::wii::EmuNandFailure failure)
+{
+	using riftwii::wii::EmuNandFailure;
+	if (failure == EmuNandFailure::Refused)
+		return tr("The Wii did not allow this change. Nothing was changed. See session.log for details.");
+	if (failure == EmuNandFailure::Unchanged)
+		return tr("The action could not be done. Nothing was changed. See session.log for details.");
+	return tr("The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.");
+}
+
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
 	std::uint64_t title, const std::string& label)
 {
@@ -7636,15 +7647,16 @@ static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNa
 		tr("Cancel"), tr("Write to Wii")) != 1) return false;
 	bool ok = false;
 	std::string error;
+	EmuNandFailure failure = EmuNandFailure::Unchanged;
 	{
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
-		ok = emunand_manager_action(folder, action, title, error);
+		ok = emunand_manager_action(folder, action, title, error, &failure);
 		HaltGui();
 		forget_sd_layout();
 	}
-	ShowPopup(label, ok ? tr("Done.") : tr("The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."), tr("OK"));
+	ShowPopup(label, ok ? std::string(tr("Done.")) : EmulatedNandFailureText(failure), tr("OK"));
 	return ok;
 }
 
@@ -7785,14 +7797,16 @@ static bool MenuOneMii(const std::string& folder, const std::string& name, std::
 		}
 		bool ok = false;
 		std::string error;
+		EmuNandFailure failure = EmuNandFailure::Unchanged;
 		{
 			const CardWriteHold hold;
 			RunBehindBox(tr("Miis"), tr("Working..."), [&] {
-				ok = emunand_manager_change_mii(folder, change, slot, error);
+				ok = emunand_manager_change_mii(folder, change, slot, error, &failure);
 			});
 		}
 		if (!ok) {
-			ShowPopup(label, tr("The Mii could not be changed. See session.log for the reason."), tr("OK"));
+			ShowPopup(label, failure == EmuNandFailure::Refused ? EmulatedNandFailureText(failure)
+				: std::string(tr("The Mii could not be changed. See session.log for the reason.")), tr("OK"));
 			return false;
 		}
 		changed = true;

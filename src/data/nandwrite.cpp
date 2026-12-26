@@ -3,6 +3,7 @@
 #include "riftwii/nandwrite.hpp"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "riftwii/sha1.hpp"
 
@@ -80,7 +81,8 @@ bool check_contents(NandFiles& nand, const NandFileWrite& file, const std::strin
     return false;
 }
 
-bool fill_and_publish(NandFiles& nand, const NandFileWrite& file, const std::string& what, std::string& error) {
+bool fill_and_publish(NandFiles& nand, const NandFileWrite& file, const std::string& what, bool& changed,
+                      std::string& error) {
     NandAttributes created;
     const std::int32_t read = nand.get_attributes(file.temporary, created);
     if (read < 0) {
@@ -90,12 +92,13 @@ bool fill_and_publish(NandFiles& nand, const NandFileWrite& file, const std::str
     // Before a byte is written: IOS refuses a new owner for a file with
     // something in it.
     if (!set_nand_attributes(nand, file.temporary, what, created, file.wanted, error)) {
-        error += "; none of it was written";
+        error += "; nothing was written to that file";
         return false;
     }
     Sha1Digest digest{};
     if (!write_contents(nand, file, what, digest, error)) return false;
     if (!check_contents(nand, file, what, digest, error)) return false;
+    changed = true;
     const std::int32_t moved = nand.rename(file.temporary, file.destination);
     if (moved < 0) {
         error = what + " could not be moved into place" + nand_call_error("ISFS_Rename", moved);
@@ -124,14 +127,52 @@ bool set_nand_attributes(NandFiles& nand, const std::string& path, const std::st
     return false;
 }
 
-bool write_nand_file(NandFiles& nand, const NandFileWrite& file, std::string& error) {
+std::string describe_nand_owner_trial(const NandOwnerTrial& trial) {
+    char text[160];
+    std::snprintf(text, sizeof(text), "a new file of RiftWii's has owner 0x%08x group 0x%04x; giving it to owner 0x%08x group 0x%04x: %s (%d)",
+                  static_cast<unsigned>(trial.created.owner), static_cast<unsigned>(trial.created.group),
+                  static_cast<unsigned>(trial.wanted.owner), static_cast<unsigned>(trial.wanted.group),
+                  !trial.asked ? "not needed" : trial.result >= 0 ? "allowed" : "refused", static_cast<int>(trial.result));
+    return text;
+}
+
+bool try_nand_owner(NandFiles& nand, const std::string& temporary, const NandAttributes& wanted, NandOwnerTrial& trial,
+                    std::string& error) {
+    trial = {};
+    trial.wanted = wanted;
+    const std::string what = "the test file " + temporary;
+    const std::int32_t created = nand.create_file(temporary, wanted);
+    if (created < 0) {
+        error = what + " could not be created" + nand_call_error("ISFS_CreateFile", created);
+        return false;
+    }
+    const std::int32_t read = nand.get_attributes(temporary, trial.created);
+    if (read < 0) {
+        error = "the owner of " + what + " could not be read" + nand_call_error("ISFS_GetAttr", read);
+    } else if (!(trial.created == wanted)) {
+        trial.asked = true;
+        trial.result = nand.set_attributes(temporary, wanted);
+        if (trial.result < 0) {
+            error = "the Wii does not let RiftWii give files to the title they belong to" +
+                    nand_call_error("ISFS_SetAttr", trial.result) + ": " + describe_nand_owner_trial(trial);
+        }
+    }
+    const std::int32_t removed = nand.remove(temporary);
+    const bool ok = read >= 0 && trial.result >= 0;
+    if (removed >= 0) return ok;
+    const std::string left = what + " could not be removed" + nand_call_error("ISFS_Delete", removed);
+    error = ok ? left : error + "; " + left;
+    return false;
+}
+
+bool write_nand_file(NandFiles& nand, const NandFileWrite& file, bool& changed, std::string& error) {
     const std::string what = "the new file for " + file.destination;
     const std::int32_t created = nand.create_file(file.temporary, file.wanted);
     if (created < 0) {
         error = what + " could not be created" + nand_call_error("ISFS_CreateFile", created);
         return false;
     }
-    if (fill_and_publish(nand, file, what, error)) return true;
+    if (fill_and_publish(nand, file, what, changed, error)) return true;
     const std::int32_t removed = nand.remove(file.temporary);
     if (removed < 0) {
         error += "; the unfinished " + file.temporary + " could not be removed" + nand_call_error("ISFS_Delete", removed);

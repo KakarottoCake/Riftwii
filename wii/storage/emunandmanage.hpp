@@ -24,6 +24,14 @@ enum class EmuNandAction {
     MiisToEmulated, MiisToWii, RemoveSettings
 };
 
+// How far a request that failed came. A backup may have been made in any of
+// them but Refused; it is not counted as a change.
+enum class EmuNandFailure {
+    Refused,    // the Wii does not let RiftWii write there; found out before anything was changed
+    Unchanged,  // stopped for another reason before anything was changed
+    Started     // stopped after changes began, or perhaps during the first
+};
+
 // Configured save/channel folders, per-game folders and existing /nands
 // children. USB folders are opened through the writable partition mount.
 std::vector<std::string> emunand_manager_folders();
@@ -32,7 +40,7 @@ bool emunand_manager_list(const std::string& folder, std::vector<EmuNandTitle>& 
 // Called only after confirmation, with the drive scanner stopped and a
 // CardWriteHold alive. All policy checks are repeated here, not just in UI.
 bool emunand_manager_action(const std::string& folder, EmuNandAction action,
-                            std::uint64_t title, std::string& error);
+                            std::uint64_t title, std::string& error, EmuNandFailure* failure = nullptr);
 
 // The Miis page (Manage emulated NAND > a folder > Miis): the Wii's Mii
 // database and the emulated NAND's, read whole (riftwii/miidb.hpp lists
@@ -51,7 +59,8 @@ enum class MiiChange { CopyToEmulated, CopyToWii, RemoveFromEmulated };
 // emptied of its Miis. Taking a Mii out of the Wii is not offered: game
 // saves on the Wii find Miis by their ID. Same preconditions as
 // emunand_manager_action.
-bool emunand_manager_change_mii(const std::string& folder, MiiChange change, std::size_t slot, std::string& error);
+bool emunand_manager_change_mii(const std::string& folder, MiiChange change, std::size_t slot, std::string& error,
+                                EmuNandFailure* failure = nullptr);
 
 // Moving a title between the drives, for a player whose emulated NAND is on
 // the USB drive: RiftWii plays channels and WADs only from one on the SD

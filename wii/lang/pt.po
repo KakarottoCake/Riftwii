@@ -4941,6 +4941,12 @@ msgstr "Isto substitui dados da memória do Wii. Seu save ou Miis atuais serão 
 msgid "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone."
 msgstr "O título ou save emulado será apagado. Apagar um título também apaga seu save e ticket. Isso não pode ser desfeito."
 
+msgid "The Wii did not allow this change. Nothing was changed. See session.log for details."
+msgstr "O Wii não permitiu esta alteração. Nada foi alterado. Veja session.log."
+
+msgid "The action could not be done. Nothing was changed. See session.log for details."
+msgstr "Não foi possível concluir a ação. Nada foi alterado. Veja session.log."
+
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "A ação não terminou. Um save pode ter sido copiado em parte. As cópias ficam na pasta da NAND emulada. Veja session.log."
 

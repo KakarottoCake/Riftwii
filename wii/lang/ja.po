@@ -4941,6 +4941,12 @@ msgstr "Wii本体のメモリーのデータを置き換えます。現在のセ
 msgid "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone."
 msgstr "選んだ仮想NANDのタイトルやセーブを削除します。タイトルの削除ではセーブとチケットも削除します。元に戻せません。"
 
+msgid "The Wii did not allow this change. Nothing was changed. See session.log for details."
+msgstr "Wii本体がこの変更を許可しませんでした。何も変更されていません。詳細はsession.logを確認してください。"
+
+msgid "The action could not be done. Nothing was changed. See session.log for details."
+msgstr "処理を実行できませんでした。何も変更されていません。詳細はsession.logを確認してください。"
+
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "処理を完了できませんでした。セーブの一部だけがコピーされた可能性があります。バックアップは仮想NANDのフォルダにあります。詳細はsession.logを確認してください。"
 

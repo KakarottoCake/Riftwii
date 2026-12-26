@@ -54,6 +54,24 @@ std::string nand_call_error(const char* call, std::int32_t result);
 bool set_nand_attributes(NandFiles& nand, const std::string& path, const std::string& what,
                          const NandAttributes& current, const NandAttributes& wanted, std::string& error);
 
+// What came of giving a new, empty file away (try_nand_owner).
+struct NandOwnerTrial {
+    NandAttributes created;  // as IOS made it: its owner and group are RiftWii's own
+    NandAttributes wanted;
+    bool asked = false;      // false: created as wanted, nothing to ask
+    std::int32_t result = 0;  // ISFS_SetAttr's answer
+};
+
+// Whether IOS lets RiftWii give a new file the attributes in `wanted`, tried
+// on an empty file at `temporary` (a path nothing is at), which is removed
+// again. False when any step was refused, named in `error`; `trial` is
+// whole once `asked` or true is returned.
+bool try_nand_owner(NandFiles& nand, const std::string& temporary, const NandAttributes& wanted, NandOwnerTrial& trial,
+                    std::string& error);
+
+// The facts of a trial in one line, for the log and a refusal's reason.
+std::string describe_nand_owner_trial(const NandOwnerTrial& trial);
+
 // The next `bytes` of the new file into `data`, or false.
 using NandFileSource = bool (*)(void* context, void* data, std::uint32_t bytes);
 
@@ -75,9 +93,9 @@ struct NandFileWrite {
 
 // Creates the temporary file, gives it its owner while it is still empty,
 // writes it, reads it back and moves it into place, replacing the file
-// there in one step. On any failure the temporary file is removed, the file
-// at `destination` is as it was, and `error` names the step and IOS's
-// answer.
-bool write_nand_file(NandFiles& nand, const NandFileWrite& file, std::string& error);
+// there in one step. On any failure the temporary file is removed and
+// `error` names the step and IOS's answer. `changed` is set when the move
+// is asked for; until then the file at `destination` is as it was.
+bool write_nand_file(NandFiles& nand, const NandFileWrite& file, bool& changed, std::string& error);
 
 }  // namespace riftwii
