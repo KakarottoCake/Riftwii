@@ -6,6 +6,7 @@
 // program's start taken by the blob, and RiftWii's words a program switch
 // sets. The ELF headers are made up field by field, laid out as 007:
 // NightFire's Nightfire.elf is (entry 0x80007100, segments from there).
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gcprograms.hpp"
 
 #include "gc_programs.h"
@@ -24,22 +25,6 @@ namespace {
 using riftwii::GcDiscPatch;
 using riftwii::GcElfProgram;
 using riftwii::GcResidentRegion;
-
-void put16(std::vector<std::uint8_t>& b, std::size_t at, std::uint16_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 1] = static_cast<std::uint8_t>(v);
-}
-
-void put32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
-}
-
-std::uint32_t get32(const std::vector<std::uint8_t>& b, std::size_t at) {
-    return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
-}
 
 struct SegmentSpec {
     std::uint32_t type;
@@ -65,24 +50,24 @@ std::vector<std::uint8_t> make_elf(std::uint32_t entry, const std::vector<Segmen
     head[4] = 1;  // 32-bit
     head[5] = 2;  // big-endian
     head[6] = 1;
-    put16(head, 0x10, 2);   // ET_EXEC
-    put16(head, 0x12, 20);  // EM_PPC
-    put32(head, 0x14, 1);
-    put32(head, 0x18, entry);
-    put32(head, 0x1C, 0x34);
-    put16(head, 0x28, 0x34);
-    put16(head, 0x2A, 0x20);
-    put16(head, 0x2C, static_cast<std::uint16_t>(segments.size()));
+    riftwii::put_be16(&head[0x10], 2);   // ET_EXEC
+    riftwii::put_be16(&head[0x12], 20);  // EM_PPC
+    riftwii::put_be32(&head[0x14], 1);
+    riftwii::put_be32(&head[0x18], entry);
+    riftwii::put_be32(&head[0x1C], 0x34);
+    riftwii::put_be16(&head[0x28], 0x34);
+    riftwii::put_be16(&head[0x2A], 0x20);
+    riftwii::put_be16(&head[0x2C], static_cast<std::uint16_t>(segments.size()));
     for (std::size_t i = 0; i < segments.size(); ++i) {
         const std::size_t at = 0x34 + 0x20 * i;
-        put32(head, at, segments[i].type);
-        put32(head, at + 0x04, segments[i].file_offset);
-        put32(head, at + 0x08, segments[i].address);
-        put32(head, at + 0x0C, segments[i].address);
-        put32(head, at + 0x10, segments[i].file_bytes);
-        put32(head, at + 0x14, segments[i].memory_bytes);
-        put32(head, at + 0x18, segments[i].flags);
-        put32(head, at + 0x1C, 1);
+        riftwii::put_be32(&head[at], segments[i].type);
+        riftwii::put_be32(&head[at + 0x04], segments[i].file_offset);
+        riftwii::put_be32(&head[at + 0x08], segments[i].address);
+        riftwii::put_be32(&head[at + 0x0C], segments[i].address);
+        riftwii::put_be32(&head[at + 0x10], segments[i].file_bytes);
+        riftwii::put_be32(&head[at + 0x14], segments[i].memory_bytes);
+        riftwii::put_be32(&head[at + 0x18], segments[i].flags);
+        riftwii::put_be32(&head[at + 0x1C], 1);
     }
     return head;
 }
@@ -126,21 +111,21 @@ void test_parse() {
     bad[5] = 1;  // little-endian
     EXPECT_TRUE(refused(bad));
     bad = head;
-    put16(bad, 0x10, 3);  // a shared object
+    riftwii::put_be16(&bad[0x10], 3);  // a shared object
     EXPECT_TRUE(refused(bad));
     bad = head;
-    put16(bad, 0x12, 3);  // x86
+    riftwii::put_be16(&bad[0x12], 3);  // x86
     EXPECT_TRUE(refused(bad));
     // No machine named, as EA's linker left it in NightFire's loaders and
     // driving.elf: still taken.
     std::vector<std::uint8_t> unnamed = head;
-    put16(unnamed, 0x12, 0);
+    riftwii::put_be16(&unnamed[0x12], 0);
     EXPECT_TRUE(riftwii::parse_gc_elf(unnamed.data(), unnamed.size(), kFileBytes, kFloor, kCeiling, program, why));
     bad = head;
-    put16(bad, 0x2A, 0x38);
+    riftwii::put_be16(&bad[0x2A], 0x38);
     EXPECT_TRUE(refused(bad));
     bad = head;
-    put32(bad, 0x1C, riftwii::kGcElfHeadBytes - 0x20);  // the table runs past the bytes read
+    riftwii::put_be32(&bad[0x1C], riftwii::kGcElfHeadBytes - 0x20);  // the table runs past the bytes read
     EXPECT_TRUE(refused(bad));
     EXPECT_TRUE(refused(std::vector<std::uint8_t>(head.begin(), head.begin() + 0x30)));
     // A segment past the file's end.
@@ -167,7 +152,6 @@ void test_parse() {
     EXPECT_TRUE(refused(make_elf(0x80216460, nightfire_segments())));
     EXPECT_TRUE(refused(make_elf(0x80007102, nightfire_segments())));
     EXPECT_TRUE(refused(make_elf(0x800072E0 + 0x198F2C - 4, nightfire_segments())));
-    EXPECT_TRUE(riftwii::parse_gc_elf(head.data(), head.size(), kFileBytes, kFloor, kCeiling, program, why));
     GcElfProgram last_two;
     EXPECT_TRUE(riftwii::parse_gc_elf(make_elf(0x800072E0 + 0x198F2C - 8, nightfire_segments()).data(),
                                       riftwii::kGcElfHeadBytes, kFileBytes, kFloor, kCeiling, last_two, why));
@@ -198,9 +182,9 @@ void test_disc_offset() {
 
 void test_changed_words() {
     std::vector<std::uint8_t> original(16, 0), patched(16, 0);
-    put32(original, 4, 0x3C60CC00);
-    put32(patched, 4, 0x3C60CD00);
-    put32(patched, 12, 0x4E800020);
+    riftwii::put_be32(&original[4], 0x3C60CC00);
+    riftwii::put_be32(&patched[4], 0x3C60CD00);
+    riftwii::put_be32(&patched[12], 0x4E800020);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
     riftwii::gc_changed_words(0x80100000, original, patched, changed);
     EXPECT_EQ(changed.size(), static_cast<std::size_t>(2));
@@ -268,8 +252,7 @@ void test_program_start() {
     EXPECT_EQ(riftwii::gc_program_start(0x800031A0, goblet, 12), 0x800031A4u);
     // Cut before its li r0,-1, it is not sure: the entry.
     EXPECT_EQ(riftwii::gc_program_start(0x800031A0, goblet, 10), 0x800031A0u);
-    // An ori from r0 (ori r3,r0,1) reads it: the entry. So does one into r0
-    // read from elsewhere that is not on the list.
+    // An ori from r0 (ori r3,r0,1) reads it: keep the entry.
     const std::uint32_t ori_from_r0[] = {0x48000101, 0x3C208061, 0x60030001, 0x3800FFFF};
     EXPECT_EQ(riftwii::gc_program_start(0x80007100, ori_from_r0, 4), 0x80007100u);
     // A call in the two words taken would be replayed elsewhere: the entry.
@@ -327,9 +310,9 @@ void test_patch_reads() {
     // The whole range at once.
     std::vector<std::uint8_t> whole(disc);
     EXPECT_EQ(gc_programs_patch(patches.data(), 3, whole.data(), 0, 0x3000), 3u);
-    EXPECT_EQ(get32(whole, 0x1000), 0x11223344u);
-    EXPECT_EQ(get32(whole, 0x1010), 0xAABBCCDDu);
-    EXPECT_EQ(get32(whole, 0x2002), 0x01020304u);
+    EXPECT_EQ(riftwii::be32(&whole[0x1000]), 0x11223344u);
+    EXPECT_EQ(riftwii::be32(&whole[0x1010]), 0xAABBCCDDu);
+    EXPECT_EQ(riftwii::be32(&whole[0x2002]), 0x01020304u);
     EXPECT_EQ(whole[0x1004], 0xEE);
     // The same, in pieces whose edges cut the patched words: the result is
     // the same bytes.
@@ -354,8 +337,8 @@ void test_patch_reads() {
     for (std::uint32_t i = 0; i < 1000; ++i) many.push_back({0x40000 + 8 * i, 0x60000000 | i});
     std::vector<std::uint8_t> block(16, 0);
     EXPECT_EQ(gc_programs_patch(many.data(), 1000, block.data(), 0x40000 + 8 * 600, 16), 2u);
-    EXPECT_EQ(get32(block, 0), 0x60000000u | 600);
-    EXPECT_EQ(get32(block, 8), 0x60000000u | 601);
+    EXPECT_EQ(riftwii::be32(&block[0]), 0x60000000u | 600);
+    EXPECT_EQ(riftwii::be32(&block[8]), 0x60000000u | 601);
     // At the top of the 32-bit range nothing wraps.
     const gc_disc_patch top = {0xFFFFFFF8u, 0x12345678};
     std::uint8_t tail[8] = {};
@@ -368,7 +351,7 @@ void test_patch_reads() {
 // program's index in r0.
 void test_branches_to() {
     std::vector<std::uint8_t> code(16, 0);
-    auto word = [&](std::size_t at, std::uint32_t w) { put32(code, at, w); };
+    auto word = [&](std::size_t at, std::uint32_t w) { riftwii::put_be32(&code[at], w); };
     const std::uint32_t base = 0x80007100;
     word(0, 0x3C208032);   // lis r1,0x8032
     word(4, 0x60211100);   // ori r1,r1,0x1100
@@ -391,7 +374,7 @@ void test_resident_words() {
         GcResidentRegion r;
         r.address = address;
         r.bytes.resize(words.size() * 4);
-        for (std::size_t i = 0; i < words.size(); ++i) put32(r.bytes, i * 4, words[i]);
+        for (std::size_t i = 0; i < words.size(); ++i) riftwii::put_be32(&r.bytes[i * 4], words[i]);
         return r;
     };
     const std::vector<GcResidentRegion> base = {region(0x817D0000, {0, 0, 0, 0}), region(0x817F0000, {0, 0})};

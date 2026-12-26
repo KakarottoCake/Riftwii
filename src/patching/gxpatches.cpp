@@ -15,13 +15,6 @@ namespace {
 
 #include "gxkirby.inc"
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = std::uint8_t(v >> 24);
-    p[1] = std::uint8_t(v >> 16);
-    p[2] = std::uint8_t(v >> 8);
-    p[3] = std::uint8_t(v);
-}
-
 // The loaded bytes at `address` when all `length` of them are loaded.
 std::uint8_t* at(const std::vector<CodeSpan>& loaded, std::uint32_t address, std::size_t length) {
     for (const CodeSpan& s : loaded) {
@@ -55,7 +48,7 @@ unsigned store_all(const std::vector<CodeSpan>& loaded, const Store* stores, std
             ++missing;
             continue;
         }
-        put32(p, stores[i].value);
+        put_be32(p, stores[i].value);
         ++done;
     }
     return done;
@@ -78,7 +71,7 @@ unsigned kirby(const std::string& id, const std::vector<CodeSpan>& loaded, GxRep
             ++missing;
             continue;
         }
-        put32(p, kKirbyValues[table[i] >> 24]);
+        put_be32(p, kKirbyValues[table[i] >> 24]);
         ++done;
     }
     report.notes.push_back("MetaFortress (Kirby's Return to Dream Land): " + std::to_string(done) + " checks patched" +
@@ -175,7 +168,7 @@ unsigned anti_002(const std::vector<CodeSpan>& loaded, GxReport& report) {
         for (std::size_t i = 0; i + 12 <= s.size; i += 4) {
             if (be32(s.bytes + i) == 0x2C000000u && be32(s.bytes + i + 4) == 0x48000214u &&
                 be32(s.bytes + i + 8) == 0x3C608000u) {
-                put32(s.bytes + i + 4, 0x40820214u);
+                put_be32(s.bytes + i + 4, 0x40820214u);
                 report.notes.push_back("Error #002 check at " + hex(s.address + std::uint32_t(i + 4)) + " patched");
                 ++done;
                 break;
@@ -195,32 +188,8 @@ bool gx_protected_game(const std::string& id) {
 bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
     // Prince of Persia hangs even when only its video tables or language
     // read change. Its data needs the same protection as its instructions.
-    switch (kind) {
-    case GamePatchKind::PerGameFix:
-    case GamePatchKind::SystemGlobals:
-        return true;
-    case GamePatchKind::VideoModes:
-    case GamePatchKind::Language:
-    case GamePatchKind::RegionVideo:
-    case GamePatchKind::RegionStrings:
-    case GamePatchKind::PictureFilters:
-    case GamePatchKind::Rumble:
-    case GamePatchKind::Speaker:
-    case GamePatchKind::Aspect:
-    case GamePatchKind::Error002:
-    case GamePatchKind::SdCard:
-    case GamePatchKind::Fix480p:
-    case GamePatchKind::Cheats:
-    case GamePatchKind::PackMemory:
-    case GamePatchKind::PackFiles:
-    case GamePatchKind::RuntimeHooks:
-    case GamePatchKind::VirtualSd:
-    case GamePatchKind::Wfc:
-    case GamePatchKind::ReturnTo:
-    case GamePatchKind::Debug:
-        return !gx_protected_game(game_id);
-    }
-    return false;
+    if (kind == GamePatchKind::PerGameFix || kind == GamePatchKind::SystemGlobals) return true;
+    return kind >= GamePatchKind::VideoModes && kind <= GamePatchKind::Debug && !gx_protected_game(game_id);
 }
 
 // Resident Evil 4 clears the top of MEM1 at its title screen, taking the
@@ -492,7 +461,7 @@ unsigned gx_region_video_fix(char region, const std::vector<CodeSpan>& loaded, G
                 continue;
             for (std::size_t read = at; read + 4 <= s.size; read += 4) {
                 if (be32(s.bytes + read) != kReadBit) continue;
-                put32(s.bytes + read, value);
+                put_be32(s.bytes + read, value);
                 report.notes.push_back("Region video fix: the NTSC-J bit read at " +
                                        hex(s.address + static_cast<std::uint32_t>(read)) + " gives " +
                                        (region == 'E' ? "0" : "1"));
@@ -521,7 +490,7 @@ unsigned gx_speaker_off(const std::vector<CodeSpan>& loaded, GxReport& report) {
     for (const CodeSpan& s : loaded) {
         for (std::size_t at = 0; at + sizeof(kSpeaker) <= s.size; at += 4) {
             if (!words_at(s.bytes + at, kSpeaker, 4)) continue;
-            put32(s.bytes + at, 0x4E800020);  // blr
+            put_be32(s.bytes + at, 0x4E800020);  // blr
             report.notes.push_back("Wii Remote speaker off: WPADControlSpeaker at " +
                                    hex(s.address + static_cast<std::uint32_t>(at)) + " returns at once");
             ++done;
@@ -542,7 +511,7 @@ unsigned gx_rumble_off(const std::vector<CodeSpan>& loaded, GxReport& report) {
             if (!words_at(s.bytes + at, kStart, 2) || !words_at(s.bytes + at + 68, kAt68, 4) ||
                 !words_at(s.bytes + at + 148, kAt148, 5))
                 continue;
-            put32(s.bytes + at, 0x4E800020);  // blr
+            put_be32(s.bytes + at, 0x4E800020);  // blr
             report.notes.push_back("Rumble off: WPADControlMotor at " + hex(s.address + static_cast<std::uint32_t>(at)) +
                                    " returns at once");
             ++done;
@@ -562,7 +531,7 @@ unsigned gx_force_aspect(bool widescreen, const std::vector<CodeSpan>& loaded, G
     for (const CodeSpan& s : loaded) {
         for (std::size_t at = 0; at + 24 + sizeof(kSecond) <= s.size; at += 4) {
             if (!words_at(s.bytes + at, kFirst, 5) || !words_at(s.bytes + at + 24, kSecond, 15)) continue;
-            put32(s.bytes + at + 0x44, widescreen ? 0x38600001u : 0x38600000u);  // li r3, 1 / 0
+            put_be32(s.bytes + at + 0x44, widescreen ? 0x38600001u : 0x38600000u);  // li r3, 1 / 0
             report.notes.push_back(std::string("Aspect ratio: ") + (widescreen ? "16:9" : "4:3") + ", the read at " +
                                    hex(s.address + static_cast<std::uint32_t>(at)));
             ++done;
@@ -622,11 +591,6 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
     static const std::uint32_t kMkwFix[2] = {0x38600003, 0x98610019};
     static const std::uint32_t kNsmb[6] = {0x38000065, 0x9801001c, 0x3881001c, 0x386000e0, 0x9b81001d, 0x38a00002};
     static const std::uint32_t kNsmbFix[2] = {0x38a00003, 0x98a1001d};
-    const auto matches = [](const std::uint8_t* p, const std::uint32_t* words) {
-        for (int i = 0; i < 6; ++i)
-            if (be32(p + 4 * i) != words[i]) return false;
-        return true;
-    };
     const auto bl_prefix = [](const std::uint8_t* p) { return p[0] == 0x4b && p[1] == 0xff; };
     std::uint32_t site = 0;
     const std::uint32_t* fix = nullptr;
@@ -635,8 +599,8 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
         for (std::size_t i = 4; i + 9 * 4 <= s.size && !site; i += 4) {
             const std::uint8_t* p = s.bytes + i;
             if (!bl_prefix(p - 4) || !bl_prefix(p + 8 * 4)) continue;
-            if (matches(p, kMkw)) site = s.address + std::uint32_t(i) + 4, fix = kMkwFix;
-            else if (matches(p, kNsmb)) site = s.address + std::uint32_t(i) + 16, fix = kNsmbFix;
+            if (words_at(p, kMkw, 6)) site = s.address + std::uint32_t(i) + 4, fix = kMkwFix;
+            else if (words_at(p, kNsmb, 6)) site = s.address + std::uint32_t(i) + 16, fix = kNsmbFix;
         }
         if (site) break;
     }
@@ -663,10 +627,10 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
     std::uint8_t* code = at(loaded, patch, 12);
     std::uint8_t* from = at(loaded, site, 4);
     if (!code || !from) return false;
-    put32(code, fix[0]);
-    put32(code + 4, fix[1]);
-    put32(from, 0x48000000u + ((patch - site) & 0x3ffffffu));
-    put32(code + 8, 0x48000000u + (((site + 4) - (patch + 8)) & 0x3ffffffu));
+    put_be32(code, fix[0]);
+    put_be32(code + 4, fix[1]);
+    put_be32(from, 0x48000000u + ((patch - site) & 0x3ffffffu));
+    put_be32(code + 8, 0x48000000u + (((site + 4) - (patch + 8)) & 0x3ffffffu));
     report.notes.push_back("480p fix: " + hex(site) + " branches to " + hex(patch));
     return true;
 }

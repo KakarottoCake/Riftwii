@@ -83,19 +83,16 @@ bool ValidId(const std::string& id) {
     if (emulator_cover_id(id) || emulator_banner_id(id)) return true;
     // A mod's tile, "<game ID>@<slug>": the player's own cover for it, else
     // the game's (#384).
-    if (id.find('@') != std::string::npos) return valid_tile_key(id);
-    if (id.size() != 6 && id.size() != 4) return false;
-    for (char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    }
-    return true;
+    return valid_art_name(id);
 }
 
 bool ReadableId(const std::string& id) {
     return ValidId(id) || valid_app_tile_key(id);
 }
 
-bool WriteAll(const std::string& path, const std::vector<std::uint8_t>& bytes) {
+}  // namespace
+
+bool WriteArtFile(const std::string& path, const std::vector<std::uint8_t>& bytes) {
     const std::string temp = path + ".part";
     FILE* f = std::fopen(temp.c_str(), "wb");
     if (!f) return false;
@@ -117,7 +114,7 @@ bool WriteAll(const std::string& path, const std::vector<std::uint8_t>& bytes) {
 }
 
 // The PNG's zlib stream, with zlib (which the menu links anyway).
-bool Inflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size) {
+bool InflateCoverPng(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size) {
     z_stream z = {};
     if (inflateInit(&z) != Z_OK) return false;
     z.next_in = const_cast<Bytef*>(data);
@@ -130,17 +127,7 @@ bool Inflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std:
     return z.avail_out == 0 && (result == Z_OK || result == Z_STREAM_END || result == Z_BUF_ERROR);
 }
 
-// PNG to RGBA rows (src/art/pngdecode.cpp, in place of libpng: about 110 KiB
-// less of the DOL, which is MEM1 the menu's heap gets back).
-bool DecodePng(const std::vector<std::uint8_t>& png, std::vector<std::uint8_t>& rgba, int& w, int& h) {
-    std::string error;
-    if (!DecodePngRgba(png, rgba, w, h, error)) {
-        logf("Covers: %s\n", error.c_str());
-        return false;
-    }
-    return true;
-}
-
+namespace {
 // The pool is filled by a loader thread, so the GUI thread never waits on
 // the card: it asks for covers (the page shown, then its neighbours) and
 // draws those that are ready. A cover read is a FAT lookup and an 18 KB
@@ -224,17 +211,10 @@ bool ReadStoredCover(const std::string& id, u8* pixels) {
 std::map<std::string, std::string> g_modCoverIds;
 unsigned g_modCoverIdsCleared = 0;  // ForgetAllCovers calls: matched again
 
-std::string ModCoverId(const std::string& tile_key) {
-    if (g_lock == LWP_MUTEX_NULL) return {};
-    Lock lock;
-    const auto it = g_modCoverIds.find(tile_key);
-    return it == g_modCoverIds.end() ? std::string() : it->second;
-}
-
 // Whether what is stored for the mod tile (its cover, or its miss) is for
 // the GameTDB entry it matches now. Never while it matches none.
 bool TileStoredForMatch(const std::string& tile_key) {
-    return tile_art_current(ReadTileArtFrom(ModFromPath(tile_key)), ModCoverId(tile_key));
+    return tile_art_current(ReadTileArtFrom(ModFromPath(tile_key)), ModTileCoverId(tile_key));
 }
 
 Slot* Find(const std::string& game_id) {
@@ -526,7 +506,7 @@ bool CoverWanted(const std::string& game_id) {
     // A mod's tile: only when GameTDB lists the mod as a game of its own;
     // a cover or miss stored for another match (the tile renamed) is none.
     const bool tile = tile_game_id(game_id) != game_id;
-    if (tile && ModCoverId(game_id).empty()) return false;
+    if (tile && ModTileCoverId(game_id).empty()) return false;
     // A game's stored cover (of the set chosen: one of the other, whose
     // download never came, is downloaded again), or a recent miss: nothing
     // to ask. Looked at first, as the player's own PNG may take a USB
@@ -594,32 +574,12 @@ bool ChooseCoverSet(const std::string& game_id, bool second) {
     }
     mkdir("sd:/riftwii", 0777);
     mkdir(kCoverDir, 0777);
-    return WriteAll(SecondSetPath(game_id), {});
+    return WriteArtFile(SecondSetPath(game_id), {});
 }
 
 bool CoverStored(const std::string& game_id) {
     struct stat st;
     return ValidId(game_id) && stat(CoverPath(game_id).c_str(), &st) == 0;
-}
-
-namespace {
-CoverFetch FetchCoverNow(const std::string& game_id, std::string& error);
-}  // namespace
-
-// Each download, decode and write checked: a tester's heap broke in a
-// menu session that downloaded 25 covers (wii/core/memlimits.hpp WatchHeap).
-CoverFetch FetchCover(const std::string& game_id, std::string& error) {
-    OutOfMemoryScope out_of_memory;
-    CoverFetch got = FetchCoverNow(game_id, error);
-    if (got != CoverFetch::Stored && out_of_memory.failed()) {
-        // Not the card's fault: NoAnswer skips this picture without
-        // turning the session's cover downloads off, and it is tried again.
-        got = CoverFetch::NoAnswer;
-        error = "out of memory for the cover";
-        logf("Covers: no room to prepare the cover of %s.\n", game_id.c_str());
-    }
-    mem::WatchHeap(("after the cover download of " + game_id).c_str());
-    return got;
 }
 
 namespace {
@@ -629,7 +589,7 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
     // A mod's tile: the cover of the mod's own GameTDB entry, kept under
     // the tile's key (sd:/riftwii/covers/RMCE01@retro-rewind.rwc).
     const bool tile = tile_game_id(game_id) != game_id;
-    const std::string art_of = tile ? ModCoverId(game_id) : game_id;
+    const std::string art_of = tile ? ModTileCoverId(game_id) : game_id;
     if (art_of.empty()) return CoverFetch::NotFound;
     mkdir("sd:/riftwii", 0777);
     mkdir(kCoverDir, 0777);
@@ -661,9 +621,11 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
             }
             std::vector<std::uint8_t> rgba;
             int w = 0, h = 0;
-            if (!DecodePng(png, rgba, w, h)) {
+            std::string reason;
+            if (!DecodePngRgba(png, rgba, w, h, reason)) {
+                logf("Covers: GameTDB's %s cover of %s is not a PNG we can read: %s\n",
+                     region.c_str(), game_id.c_str(), reason.c_str());
                 if (took_out_of_memory()) return CoverFetch::Failed;
-                logf("Covers: GameTDB's %s cover of %s is not a PNG we can read\n", region.c_str(), game_id.c_str());
                 continue;
             }
             const std::vector<std::uint8_t> file = make_cover_file(rgba.data(), w, h);
@@ -676,11 +638,11 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
             // second set's would pass for the first's), and one written for
             // a cover that then can't be is taken back.
             const bool marked_before = StoredIsSecond(game_id);
-            if (second && !marked_before && !WriteAll(StoredSecondPath(game_id), {})) {
+            if (second && !marked_before && !WriteArtFile(StoredSecondPath(game_id), {})) {
                 error = "cannot write " + StoredSecondPath(game_id) + " (card full?)";
                 return CoverFetch::Failed;
             }
-            if (!WriteAll(CoverPath(game_id), file)) {
+            if (!WriteArtFile(CoverPath(game_id), file)) {
                 if (second && !marked_before) std::remove(StoredSecondPath(game_id).c_str());
                 error = "cannot write " + CoverPath(game_id) + " (card full?)";
                 return CoverFetch::Failed;
@@ -689,7 +651,7 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
             if (!second) std::remove(StoredSecondPath(game_id).c_str());
             // Without its entry's name beside it, the tile's cover would be
             // wanted again on every pass: no cover, and a failed download.
-            if (tile && !WriteAll(ModFromPath(game_id), std::vector<std::uint8_t>(art_of.begin(), art_of.end()))) {
+            if (tile && !WriteArtFile(ModFromPath(game_id), std::vector<std::uint8_t>(art_of.begin(), art_of.end()))) {
                 std::remove(CoverPath(game_id).c_str());
                 error = "cannot write " + ModFromPath(game_id) + " (card full?)";
                 return CoverFetch::Failed;
@@ -710,7 +672,7 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
         g_fellBack = true;
         return FetchCoverNow(game_id, error);
     }
-    const bool missed = WriteAll(MissPath(game_id), {});
+    const bool missed = WriteArtFile(MissPath(game_id), {});
     if (tile) {
         // A tile without its miss would still want its cover, and Home asks
         // again for a tile that still does when a download ends: a failure,
@@ -722,7 +684,7 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
         // A cover stored for the tile's earlier match is not this one's.
         std::remove(CoverPath(game_id).c_str());
         // The miss is this entry's only with its name beside it.
-        if (!WriteAll(ModFromPath(game_id), std::vector<std::uint8_t>(art_of.begin(), art_of.end()))) {
+        if (!WriteArtFile(ModFromPath(game_id), std::vector<std::uint8_t>(art_of.begin(), art_of.end()))) {
             std::remove(MissPath(game_id).c_str());
             error = "cannot write " + ModFromPath(game_id) + " (card full?)";
             return CoverFetch::Failed;
@@ -733,46 +695,68 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
 }
 }  // namespace
 
+// Each download, decode and write checked: a tester's heap broke in a
+// menu session that downloaded 25 covers (wii/core/memlimits.hpp WatchHeap).
+CoverFetch FetchCover(const std::string& game_id, std::string& error) {
+    OutOfMemoryScope out_of_memory;
+    CoverFetch got = FetchCoverNow(game_id, error);
+    if (got != CoverFetch::Stored && out_of_memory.failed()) {
+        // Not the card's fault: NoAnswer skips this picture without
+        // turning the session's cover downloads off, and it is tried again.
+        got = CoverFetch::NoAnswer;
+        error = "out of memory for the cover";
+        logf("Covers: no room to prepare the cover of %s.\n", game_id.c_str());
+    }
+    mem::WatchHeap(("after the cover download of " + game_id).c_str());
+    return got;
+}
+
+bool ArtJob::Prepare(const std::string& game_id) {
+    if (!id.empty() || NetBackgroundBusy()) return false;
+    *this = ArtJob{};
+    id = game_id;
+    return true;
+}
+
+bool ArtJob::Launch(void (*worker)(), bool run_here) {
+    if (NetRunInBackground(worker, false, run_here)) return true;
+    id.clear();
+    return false;
+}
+
+bool ArtJob::Take(std::string& game_id, CoverFetch& result, std::string& why) {
+    if (id.empty() || NetBackgroundBusy()) return false;
+    NetWaitForBackground();
+    game_id = id;
+    result = got;
+    why = error;
+    id.clear();
+    return true;
+}
+
 namespace {
-// The background fetch: written by its thread only between Start and the
-// thread's end, read by Take only after it ended.
-struct Background {
-    std::string id;
-    bool second = false;  // the set fetched: chosen when it started, the first after a fallback
-    CoverFetch got = CoverFetch::Failed;
-    std::string error;
-};
-Background g_background;
+ArtJob g_background;
+bool g_fetchSecond = false;  // chosen at start, cleared on fallback
 bool g_lastFetchSecond = false;
 
 void RunBackgroundFetch() {
     g_fellBack = false;
     g_background.got = FetchCover(g_background.id, g_background.error);
-    if (g_fellBack) g_background.second = false;
+    if (g_fellBack) g_fetchSecond = false;
 }
 }  // namespace
 
 bool StartCoverFetch(const std::string& game_id) {
-    if (!g_background.id.empty() || NetBackgroundBusy()) return false;
-    g_background = Background{};
-    g_background.id = game_id;
-    g_background.second = CoverSecondSet(game_id);
-    if (NetRunInBackground(RunBackgroundFetch, false, false)) return true;
-    g_background.id.clear();
-    return false;
+    if (!g_background.Prepare(game_id)) return false;
+    g_fetchSecond = CoverSecondSet(game_id);
+    return g_background.Launch(RunBackgroundFetch, false);
 }
 
 const std::string& CoverFetchGame() { return g_background.id; }
 
 bool TakeCoverFetch(std::string& game_id, CoverFetch& got, std::string& error) {
-    // Only this fetch can hold the network's thread while one is started.
-    if (g_background.id.empty() || NetBackgroundBusy()) return false;
-    NetWaitForBackground();
-    game_id = g_background.id;
-    got = g_background.got;
-    error = g_background.error;
-    g_lastFetchSecond = g_background.second;
-    g_background.id.clear();
+    if (!g_background.Take(game_id, got, error)) return false;
+    g_lastFetchSecond = g_fetchSecond;
     return true;
 }
 
@@ -851,7 +835,12 @@ void CoverPrefetch(const std::string& game_id, int rank) {
     }
 }
 
-std::string ModTileCoverId(const std::string& tile_key) { return ModCoverId(tile_key); }
+std::string ModTileCoverId(const std::string& tile_key) {
+    if (g_lock == LWP_MUTEX_NULL) return {};
+    Lock lock;
+    const auto it = g_modCoverIds.find(tile_key);
+    return it == g_modCoverIds.end() ? std::string() : it->second;
+}
 
 std::string ReadTileArtFrom(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -864,7 +853,7 @@ std::string ReadTileArtFrom(const std::string& path) {
 }
 
 bool WriteTileArtFrom(const std::string& path, const std::string& entry) {
-    return WriteAll(path, std::vector<std::uint8_t>(entry.begin(), entry.end()));
+    return WriteArtFile(path, std::vector<std::uint8_t>(entry.begin(), entry.end()));
 }
 
 unsigned ModCoverIdsCleared() {
@@ -927,8 +916,7 @@ void ForgetCover(const std::string& game_id) {
 }
 
 void ForgetGameCoversBeforeUsb() {
-    g_ownReads.clear();
-    // Loader checks are cleared under the lock below.  // the drive may have the player's PNGs
+    g_ownReads.clear();  // The drive may have the player's PNGs.
     ForgetUsbCoversFolder();
     if (g_lock == LWP_MUTEX_NULL) return;
     Lock lock;
@@ -944,7 +932,6 @@ void ForgetGameCoversBeforeUsb() {
 
 void ForgetAllCovers() {
     g_ownReads.clear();
-    // Loader checks are cleared under the lock below.
     if (g_lock == LWP_MUTEX_NULL) return;
     Lock lock;
     g_loaderReads.clear();
@@ -994,7 +981,7 @@ void CoverLoaderRelease() {
 bool DecodePngRgba(const std::vector<std::uint8_t>& png, std::vector<std::uint8_t>& rgba, int& w, int& h,
                    std::string& error) {
     std::uint32_t width = 0, height = 0;
-    if (!decode_png(png.data(), png.size(), &Inflate, 1024, rgba, width, height, error)) return false;
+    if (!decode_png(png.data(), png.size(), &InflateCoverPng, 1024, rgba, width, height, error)) return false;
     w = static_cast<int>(width);
     h = static_cast<int>(height);
     return true;

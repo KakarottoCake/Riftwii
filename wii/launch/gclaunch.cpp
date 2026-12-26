@@ -9,7 +9,6 @@
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -20,6 +19,7 @@
 #include "gc_card.h"
 #include "externalcard.hpp"
 #include "i18n.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/gccard.hpp"
 #include <ctime>
@@ -45,24 +45,13 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/imagecache.hpp"
+#include "riftwii/textlines.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
 #include "umsdev.hpp"
 
 namespace riftwii::wii {
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-bool ends_with(const std::string& s, const char* tail) {
-    const std::size_t n = std::strlen(tail);
-    if (s.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(s[s.size() - n + i])) != tail[i]) return false;
-    return true;
-}
 
 // A file on the card read with stdio.
 class CardFile final : public ByteSource {
@@ -115,7 +104,7 @@ private:
 
 // The image file at `path`, on the card or the USB drive; null when it
 // cannot be opened.
-std::shared_ptr<ByteSource> open_image_file(const std::string& path) {
+std::unique_ptr<ByteSource> open_image_file(const std::string& path) {
     std::unique_ptr<ByteSource> file;
     if (GcImageOnUsb(path)) {
         std::unique_ptr<UsbFile> usb(new UsbFile(path));
@@ -124,21 +113,8 @@ std::shared_ptr<ByteSource> open_image_file(const std::string& path) {
         std::unique_ptr<CardFile> card(new CardFile(path));
         if (card->ok()) file = std::move(card);
     }
-    return std::shared_ptr<ByteSource>(std::move(file));
+    return file;
 }
-
-// A file shared with what else reads it (an RVZ's reader), as the disc.
-class SharedFile final : public ByteSource {
-public:
-    explicit SharedFile(std::shared_ptr<ByteSource> file) : file_(std::move(file)) {}
-    std::uint64_t size() const override { return file_->size(); }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        return file_->read(offset, destination, length);
-    }
-
-private:
-    std::shared_ptr<ByteSource> file_;
-};
 
 // "SD" or "USB", for the scan's lines.
 const char* drive_of(const std::string& path) { return GcImageOnUsb(path) ? "USB" : "SD"; }
@@ -161,7 +137,7 @@ struct GcHead {
 bool read_gc_head(const std::string& path, GcHead& out) {
     out = GcHead{};
     out.rvz = GcImageIsRvz(path);
-    const std::shared_ptr<ByteSource> file = open_image_file(path);
+    const std::unique_ptr<ByteSource> file = open_image_file(path);
     if (!file) return false;
     if (out.rvz) {
         RvzHead head;
@@ -182,6 +158,16 @@ bool read_gc_head(const std::string& path, GcHead& out) {
     }
     out.header_read = true;
     return be32(out.bytes + 0x1C) == 0xC2339F3Du;
+}
+
+// The image's format, and for an RVZ whether RiftWii plays it.
+void take_rvz_verdict(const GcHead& head, ImageGame& game) {
+    game.format = head.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
+    if (!head.rvz) return;
+    game.rvz_support = head.verdict.support;
+    game.rvz_reasons = head.verdict.reasons;
+    game.rvz_disc_bytes = head.disc_bytes;
+    game.rvz_chunk_bytes = head.chunk_bytes;
 }
 
 // The first 0x20 bytes say what the image is: its ID and the GameCube magic.
@@ -282,10 +268,6 @@ public:
                 error = "external file '" + sd_path + "' " + to_string(status) + ": " + error;
                 return status;
             }
-            if (file.entry.is_directory) {
-                error = "'" + key + "' is a directory";
-                return OpenStatus::Invalid;
-            }
             found = files_.emplace(key, std::move(file)).first;
         }
         out = std::make_unique<SdSource>(found->second);
@@ -383,36 +365,27 @@ bool to_pieces(const AppliedFile& file, std::vector<GcPiece>& out, std::string& 
             p.source = range->disc_offset() + x.source_offset;
             p.length = x.length;
             out.push_back(p);
-        } else if (const auto* usb = dynamic_cast<const UsbPackSource*>(x.source)) {
+        } else {
+            const auto* usb = dynamic_cast<const UsbPackSource*>(x.source);
+            const auto* sd = usb ? nullptr : dynamic_cast<const SdSource*>(x.source);
+            if (!usb && !sd) {
+                error = "a pack's piece is not on the SD card or the USB drive";
+                return false;
+            }
             // A file NTFS keeps inside its file table has no sectors of its
             // own for the game to read during play.
-            if (usb->file().fragments.empty()) {
+            if (usb && usb->file().fragments.empty()) {
                 error = usb->path() + " is kept inside the NTFS drive's file table (a file of a few hundred "
                         "bytes), where a GameCube game cannot read it: put the pack on the SD card, or on a "
                         "FAT32 drive";
                 return false;
             }
+            const auto& fragments = usb ? usb->file().fragments : sd->file().fragments;
             std::vector<PlacedRun> runs;
-            if (!place_on_fragments(usb->file().fragments, x.source_offset, x.length, runs, error)) return false;
+            if (!place_on_fragments(fragments, x.source_offset, x.length, runs, error)) return false;
             for (const PlacedRun& r : runs) {
                 GcPiece p;
-                p.kind = GcPiece::Kind::UsbDevice;
-                p.source = r.source;
-                p.skip = r.skip;
-                p.length = r.length;
-                out.push_back(p);
-            }
-        } else {
-            const auto* sd = dynamic_cast<const SdSource*>(x.source);
-            if (!sd) {
-                error = "a pack's piece is not on the SD card or the USB drive";
-                return false;
-            }
-            std::vector<PlacedRun> runs;
-            if (!place_on_fragments(sd->file().fragments, x.source_offset, x.length, runs, error)) return false;
-            for (const PlacedRun& r : runs) {
-                GcPiece p;
-                p.kind = GcPiece::Kind::Device;
+                p.kind = usb ? GcPiece::Kind::UsbDevice : GcPiece::Kind::Device;
                 p.source = r.source;
                 p.skip = r.skip;
                 p.length = r.length;
@@ -422,8 +395,6 @@ bool to_pieces(const AppliedFile& file, std::vector<GcPiece>& out, std::string& 
     }
     return true;
 }
-
-bool read_text(const std::string& path, std::string& text) { return ReadWholeFile(path, text); }
 
 // A pack's <memory> patches for a GameCube game, each valuefile read now
 // while the card is mounted, into `memory` after those of the packs
@@ -482,7 +453,7 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
         const std::string& xml = pack.xml_sd_path;
         const bool pack_on_usb = riftwii::is_usb_path(xml);
         std::string text;
-        if (pack_on_usb ? !read_usb_text(xml, text) : !read_text(xml, text)) {
+        if (pack_on_usb ? !read_usb_text(xml, text) : !ReadWholeFile(xml, text)) {
             error = "cannot open " + xml;
             return false;
         }
@@ -499,9 +470,6 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             }
         }
         PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_memory = true;
-        allowed.allow_folders = true;
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) {
             error = xml + ": " + error;
@@ -582,22 +550,22 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
 
 }  // namespace
 
-bool GcImageIsRvz(const std::string& path) { return ends_with(path, ".rvz"); }
+bool GcImageIsRvz(const std::string& path) { return ends_with_no_case(path, ".rvz"); }
 
 bool GcImageOnUsb(const std::string& path) { return riftwii::is_usb_path(path); }
 
 bool OpenGcDisc(const std::string& path, std::unique_ptr<ByteSource>& out, std::string& error) {
-    const std::shared_ptr<ByteSource> file = open_image_file(path);
+    std::unique_ptr<ByteSource> file = open_image_file(path);
     if (!file) {
         error = "cannot open " + path;
         return false;
     }
     if (!GcImageIsRvz(path)) {
-        out.reset(new SharedFile(file));
+        out = std::move(file);
         return true;
     }
     std::unique_ptr<RvzDiscSource> disc;
-    if (!RvzDiscSource::open(file, disc, error)) {
+    if (!RvzDiscSource::open(std::move(file), disc, error)) {
         error = path + ": " + error;
         return false;
     }
@@ -706,21 +674,11 @@ void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vect
     ImageGame g;
     g.device = GcImageOnUsb(full) ? ImageDevice::Usb : ImageDevice::Sd;
     g.path = full;
-    g.format = found.rvz ? UsbImageFormat::Rvz : UsbImageFormat::Iso;
-    if (found.rvz) {
-        g.rvz_support = found.verdict.support;
-        g.rvz_reasons = found.verdict.reasons;
-        g.rvz_disc_bytes = found.disc_bytes;
-        g.rvz_chunk_bytes = found.chunk_bytes;
-    }
-    g.id.assign(reinterpret_cast<const char*>(head), 6);
-    if (!valid_gc_image_id(g.id)) {
+    take_rvz_verdict(found, g);
+    if (!DecodeGcImageHeader(head, g)) {
         skipped.note(full, "its game ID cannot safely name a folder, so it is not listed");
         return;
     }
-    g.disc_number = head[6];
-    g.revision = head[7];
-    g.title.assign(reinterpret_cast<const char*>(head + 0x20), strnlen(reinterpret_cast<const char*>(head + 0x20), 0x40));
     g.checked = true;
     g.gamecube = true;
     logf("%s scan: GameCube %s \"%s\" at %s\n", drive_of(full), g.id.c_str(), g.title.c_str(), full.c_str());
@@ -887,10 +845,7 @@ void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out
 // Whether `directory` is one of `walked`, in any case (FAT names are).
 bool gc_folder_walked(const std::vector<std::string>& walked, const std::string& directory) {
     return std::any_of(walked.begin(), walked.end(), [&](const std::string& w) {
-        return w.size() == directory.size() &&
-               std::equal(w.begin(), w.end(), directory.begin(), [](char a, char b) {
-                   return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-               });
+        return same_no_case(w, directory);
     });
 }
 
@@ -981,16 +936,22 @@ void finish_gc_scan(ImageDevice device, std::vector<ImageGame>& games, GcScanCou
 
 }  // namespace
 
+bool DecodeGcImageHeader(const std::uint8_t* head, ImageGame& game) {
+    const std::string id(reinterpret_cast<const char*>(head), 6);
+    if (!valid_gc_image_id(id)) return false;
+    game.id = id;
+    game.disc_number = head[6];
+    game.revision = head[7];
+    const char* title = reinterpret_cast<const char*>(head + 0x20);
+    game.title.assign(title, strnlen(title, 0x40));
+    return true;
+}
+
 bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     GcHead head;
     if (!read_gc_head(path, head)) return false;
-    std::string id(reinterpret_cast<const char*>(head.bytes), 6);
-    if (!valid_gc_image_id(id)) return false;
-    game.id = id;
-    game.disc_number = head.bytes[6];
-    game.revision = head.bytes[7];
-    game.title.assign(reinterpret_cast<const char*>(head.bytes + 0x20),
-                      strnlen(reinterpret_cast<const char*>(head.bytes + 0x20), 0x40));
+    if (!DecodeGcImageHeader(head.bytes, game)) return false;
+    take_rvz_verdict(head, game);
     return true;
 }
 
@@ -1197,6 +1158,7 @@ bool ready_usb(GcImage& image, const UsbCheck& pack_check, std::string& error) {
     // Wii game.
     std::string first_error;
     std::vector<D2xSlotFailure> usb_failures;
+    if (!image.cios_note.empty()) logf("cIOS: %s\n", image.cios_note.c_str());
     const std::vector<int> cios_order = image_cios_order(game, image.cios_slot, true);
     std::string slots;
     for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);
@@ -1309,7 +1271,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         const GameSettings& game = choices.game;
         image.progressive = gc_progressive_on(game, image.id, console);
         image.line240 = gc_line240_on(game, image.id, console);
-        image.widescreen = kGcWidescreenReady && gc_widescreen_on(game, image.id, console);
+        image.widescreen = gc_widescreen_on(game, image.id, console);
         image.language = gc_language_number(game, console);
         image.sharp = game.gc_sharp == "on";
         image.sixty_hz = gc_sixty_hz_on(game, image.id);
@@ -1351,8 +1313,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              "the Wii's TV %s), Game language %s (Settings' %s, the Wii's language %d)\n",
              game.gc_progressive.c_str(), console.wii_progressive ? "on" : "off",
              console.component_cable ? "plugged in" : "not seen", gc_pal_game(image.id) ? ", a PAL game never gets 480p" : "",
-             !kGcWidescreenReady ? "held back from this release"
-             : gc_widescreen_off(image.id) != GcWidescreenOff::no
+             gc_widescreen_off(image.id) != GcWidescreenOff::no
                  ? "off for this game (its screen effects copy the picture over the scene, gxpatches.cpp)"
                  : game.gc_widescreen.c_str(),
              console.aspect.c_str(), console.wii_widescreen ? "16:9" : "4:3", game.gc_language.c_str(),

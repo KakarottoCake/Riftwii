@@ -44,11 +44,6 @@ constexpr std::size_t kMaxTextures = 256;
 constexpr std::size_t kMaxTextureBytes = 4u << 20;
 std::size_t g_textureBytes = 0;
 constexpr std::size_t kMaxWidthCache = 1024;
-// The bottom bar's flat ends and body, as Home's (rift_menu.cpp's HomeBar).
-constexpr int kBarFlat = 140;
-constexpr int kBarBody = 8;
-// A page's bottom band, as rift_menu.cpp's PageControlsBand.
-constexpr int kFooterTop = 410;
 
 struct Texture {
     u8* data = nullptr;  // GX_TF_RGBA8, padded to multiples of 4
@@ -84,11 +79,6 @@ GXColor Colour(uint32_t value, int alpha) {
     }
     c.a = static_cast<u8>(c.a * alpha / 255);
     return c;
-}
-
-GXColor Scaled(GXColor c, float k) {
-    const auto s = [k](u8 v) { return static_cast<u8>(std::clamp(v * k, 0.0f, 255.0f)); };
-    return GXColor{s(c.r), s(c.g), s(c.b), c.a};
 }
 
 const char* ButtonName(uint32_t key) {
@@ -342,21 +332,7 @@ private:
                 const int side = (qr_.size + 4) * module;
                 // Whole pixels a module: the code is centred in the box asked for.
                 const float left = x + (c.w - side) / 2, top = y + (c.w - side) / 2;
-                Menu_DrawRectangle(left, top, side, side, skinns::WithAlpha(skinns::kWhite, alpha), 1);
-                const GXColor dark{0, 0, 0, static_cast<u8>(alpha)};
-                for (int r = 0; r < qr_.size; ++r) {
-                    for (int col = 0; col < qr_.size;) {
-                        if (!qr_.at(col, r)) {
-                            ++col;
-                            continue;
-                        }
-                        int end = col;
-                        while (end < qr_.size && qr_.at(end, r)) ++end;
-                        Menu_DrawRectangle(left + 2 * module + col * module, top + 2 * module + r * module, (end - col) * module,
-                                           module, dark, 1);
-                        col = end;
-                    }
-                }
+                skinns::DrawQr(qr_, left, top, module, alpha);
                 break;
             }
             case RWP_DRAW_BUTTON: {
@@ -375,20 +351,6 @@ private:
         const float x = c.x, y = c.y, w = c.w, h = c.h;
         const bool lit = (c.flags & RWP_LIT) != 0;
         switch (c.arg) {
-            case RWP_SKIN_BAR: {
-                f32 vx, vy, vw, vh;
-                Menu_VisibleArea(&vx, &vy, &vw, &vh);
-                const skinns::Tex& picture = skinns::WideMenu() && skinns::barWide.data ? skinns::barWide : skinns::bar;
-                skinns::DrawExtended(picture, 320.0f - picture.w / 2.0f, y, vx, y, vx + vw, vy + vh, kBarFlat, kBarBody);
-                break;
-            }
-            case RWP_SKIN_ROUND:
-            case RWP_SKIN_ROUND_LIT: {
-                const skinns::Tex& t = c.arg == RWP_SKIN_ROUND_LIT || lit ? skinns::roundBtnOver : skinns::roundBtn;
-                const float scale = w > 0 && t.w > 4 ? w / (t.w - 4) : 1.0f;
-                skinns::Draw(t, x - 2 * scale, y - 2 * scale, alpha, scale);
-                break;
-            }
             case RWP_SKIN_PILL:
             case RWP_SKIN_PILL_LIT: {
                 const skinns::Tex& t = c.arg == RWP_SKIN_PILL_LIT || lit ? skinns::pillOver : skinns::pill;
@@ -402,13 +364,7 @@ private:
                 skinns::Draw(lit ? skinns::arrowRightOver : skinns::arrowRight, x - 2, y - 2, alpha);
                 break;
             case RWP_SKIN_FOOTER: {
-                // As a menu page's (rift_menu.cpp's PageControlsBand).
-                Menu_FillScreen(kFooterTop, 1000, skinns::WithAlpha(skinns::kBar, alpha));
-                for (int at = kFooterTop; at < 480; at += 8)
-                    Menu_FillScreen(at, 8, skinns::WithAlpha(Scaled(skinns::kBar, 1.0f - 0.05f * (at - kFooterTop) / 70.0f), alpha));
-                Menu_FillScreen(kFooterTop - 3, 3, skinns::WithAlpha(skinns::kDivider, 45 * alpha / 255));
-                Menu_FillScreen(kFooterTop, 2, skinns::WithAlpha(skinns::kAccent, alpha));
-                Menu_FillScreen(kFooterTop + 2, 1, skinns::WithAlpha(skinns::kCard, 180 * alpha / 255));
+                skinns::DrawControlsBand(alpha);
                 break;
             }
             case RWP_SKIN_PICTURE: {
@@ -428,15 +384,7 @@ private:
                 break;
             }
             case RWP_SKIN_TITLE_BAND: {
-                // As a menu page's (rift_menu.cpp's TitleBand), `h` high.
-                const int band = c.h > 8 ? c.h : 70;
-                Menu_FillScreen(-1000, 1000 + band, skinns::WithAlpha(skinns::kBar, alpha));
-                for (int at = 0; at < band - 4; at += 6)
-                    Menu_FillScreen(at, 6, skinns::WithAlpha(Scaled(skinns::kBar, 1.0f - 0.05f * at / band), alpha));
-                Menu_FillScreen(band - 5, 2, skinns::WithAlpha(skinns::kCard, 180 * alpha / 255));
-                Menu_FillScreen(band - 3, 3, skinns::WithAlpha(skinns::kAccent, alpha));
-                Menu_FillScreen(band, 2, GXColor{0, 0, 0, static_cast<u8>(26 * alpha / 255)});
-                Menu_FillScreen(band + 2, 3, GXColor{0, 0, 0, static_cast<u8>(12 * alpha / 255)});
+                skinns::DrawTitleBand(c.h > 8 ? c.h : 70, alpha);
                 break;
             }
             default:
@@ -456,9 +404,6 @@ private:
     std::vector<std::pair<uint32_t, std::string>> promptList_;
     int promptEdge_ = 600;
     rwp_input input_{};
-    // The A waiting in input_.pressed is the A prompt's: kept until the plugin
-    // takes its input, so a later controller's update (or a later frame with
-    // the pointer still on the prompt) does not drop it.
     volatile uint32_t frames_ = 0;
 };
 
@@ -479,16 +424,12 @@ int32_t Open(rwp_screen_info* out) {
     if (g_canvas != nullptr || !H().halt || !H().resume || !H().window || !H().window()) return -1;
     H().halt();
     g_canvas = new Canvas();
-    {
-        f32 safeX = 0, safeW = 640;
-        Menu_SafeArea(&safeX, &safeW);
-        g_canvas->SetPromptEdge(static_cast<int>(safeX + safeW * 0.95f));
-    }
+    f32 safeX = 0, safeW = 640;
+    Menu_SafeArea(&safeX, &safeW);
+    g_canvas->SetPromptEdge(static_cast<int>(safeX + safeW * 0.95f));
     H().window()->Append(g_canvas);
     H().resume();
     if (out != nullptr) {
-        f32 safeX = 0, safeW = 640;
-        Menu_SafeArea(&safeX, &safeW);
         f32 vx = 0, vy = 0, vw = 640, vh = 480;
         Menu_VisibleArea(&vx, &vy, &vw, &vh);
         out->left = static_cast<int32_t>(safeX);
@@ -606,6 +547,19 @@ void Sound(uint32_t which) {
     }
 }
 
+static void PauseForQuestion() {
+    H().halt();
+    if (g_canvas) g_canvas->SetState(STATE::DISABLED);
+}
+
+static void ResumeAfterQuestion() {
+    if (g_canvas) {
+        g_canvas->SetState(STATE::DEFAULT);
+        g_canvas->ForgetInput();
+    }
+    H().resume();
+}
+
 int32_t AskSearch(char* text, uint32_t bytes,
                   void (*typed)(const char* text, char* line, uint32_t line_bytes, char* matches, uint32_t matches_bytes,
                                 char* next, uint32_t next_bytes, void* arg),
@@ -631,14 +585,9 @@ int32_t AskSearch(char* text, uint32_t bytes,
         next = keys;
         return line;
     };
-    H().halt();
-    if (g_canvas) g_canvas->SetState(STATE::DISABLED);
+    PauseForQuestion();
     const bool confirmed = H().search(entry, filter, typed != nullptr ? tr("Search apps") : tr("Type here"));
-    if (g_canvas) {
-        g_canvas->SetState(STATE::DEFAULT);
-        g_canvas->ForgetInput();
-    }
-    H().resume();
+    ResumeAfterQuestion();
     if (!confirmed) return 0;
     std::snprintf(text, bytes, "%s", entry.c_str());
     return 1;
@@ -646,28 +595,18 @@ int32_t AskSearch(char* text, uint32_t bytes,
 
 int32_t AskChoice(const char* title, const char* text, const char* yes, const char* no) {
     if (!H().popup) return 0;
-    H().halt();
-    if (g_canvas) g_canvas->SetState(STATE::DISABLED);
+    PauseForQuestion();
     const int answer = H().popup(title ? title : "", text ? text : "", yes ? yes : tr("OK"), no ? no : "");
-    if (g_canvas) {
-        g_canvas->SetState(STATE::DEFAULT);
-        g_canvas->ForgetInput();
-    }
-    H().resume();
+    ResumeAfterQuestion();
     // ShowPopup: 0 the first button, 1 the second.
     return answer == 0 ? 1 : 0;
 }
 
 int32_t AskRisky(const char* title, const char* text, const char* safe, const char* risky) {
     if (!H().popup_safe_first || !safe || !risky) return 0;
-    H().halt();
-    if (g_canvas) g_canvas->SetState(STATE::DISABLED);
+    PauseForQuestion();
     const int answer = H().popup_safe_first(title ? title : "", text ? text : "", safe, risky);
-    if (g_canvas) {
-        g_canvas->SetState(STATE::DEFAULT);
-        g_canvas->ForgetInput();
-    }
-    H().resume();
+    ResumeAfterQuestion();
     return answer == 1 ? 1 : 0;
 }
 

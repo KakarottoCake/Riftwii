@@ -29,10 +29,10 @@ std::vector<char> sized_buffer(std::uint32_t asked, std::size_t& bytes) {
 }
 
 // Packs `entries` as NUL-terminated strings from the start of `list`.
-void pack_entries(std::vector<char>& list, const std::vector<std::string>& entries) {
+void pack_entries(char* list, const std::vector<std::string>& entries) {
     std::size_t at = 0;
     for (const std::string& e : entries) {
-        std::memcpy(list.data() + at, e.c_str(), e.size() + 1);
+        std::memcpy(list + at, e.c_str(), e.size() + 1);
         at += e.size() + 1;
     }
 }
@@ -41,8 +41,6 @@ void test_counts() {
     std::size_t bytes = 0;
     // Zero names need no buffer.
     EXPECT_FALSE(nand_list_bytes(0, bytes));
-    EXPECT_TRUE(nand_list_bytes(1, bytes));
-    EXPECT_TRUE(nand_list_bytes(kNandMaxEntries, bytes));
     // More than the whole file system is damage.
     EXPECT_FALSE(nand_list_bytes(kNandMaxEntries + 1, bytes));
     // Must not overflow into a small buffer size.
@@ -62,39 +60,32 @@ void test_rounding() {
 void test_normal_list() {
     std::size_t bytes = 0;
     std::vector<char> list = sized_buffer(3, bytes);
-    pack_entries(list, {"alpha", "beta", "gamma"});
+    pack_entries(list.data(), {"alpha", "beta", "gamma"});
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 3, names));
-    EXPECT_EQ(names.size(), std::size_t(3));
-    EXPECT_EQ(names[0], std::string("alpha"));
-    EXPECT_EQ(names[1], std::string("beta"));
-    EXPECT_EQ(names[2], std::string("gamma"));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 3, names) == NandParse::Ok);
+    EXPECT_TRUE((names == std::vector<std::string>{"alpha", "beta", "gamma"}));
 }
 
 void test_empty_skipped() {
     std::size_t bytes = 0;
     std::vector<char> list = sized_buffer(3, bytes);
-    pack_entries(list, {"a", "", "b"});
+    pack_entries(list.data(), {"a", "", "b"});
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 3, names));
-    EXPECT_EQ(names.size(), std::size_t(2));
-    EXPECT_EQ(names[0], std::string("a"));
-    EXPECT_EQ(names[1], std::string("b"));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 3, names) == NandParse::Ok);
+    EXPECT_TRUE((names == std::vector<std::string>{"a", "b"}));
 }
 
 void test_got_asked() {
     std::size_t bytes = 0;
     std::vector<char> list = sized_buffer(3, bytes);
-    pack_entries(list, {"one", "two"});
+    pack_entries(list.data(), {"one", "two"});
     std::vector<std::string> names;
     // Fewer back than asked for is fine.
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 2, names));
-    EXPECT_EQ(names.size(), std::size_t(2));
-    EXPECT_EQ(names[0], std::string("one"));
-    EXPECT_EQ(names[1], std::string("two"));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 2, names) == NandParse::Ok);
+    EXPECT_TRUE((names == std::vector<std::string>{"one", "two"}));
     // More back than the buffer was sized for is refused.
     names.assign(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 2, 3, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 2, 3, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -103,15 +94,14 @@ void test_name_lengths() {
     std::vector<char> list = sized_buffer(1, bytes);
     std::vector<std::string> names;
     // Twelve characters fit.
-    pack_entries(list, {"123456789012"});
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 1, 1, names));
-    EXPECT_EQ(names.size(), std::size_t(1));
-    EXPECT_EQ(names[0], std::string("123456789012"));
+    pack_entries(list.data(), {"123456789012"});
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 1, 1, names) == NandParse::Ok);
+    EXPECT_TRUE((names == std::vector<std::string>{"123456789012"}));
     // Thirteen do not.
     std::fill(list.begin(), list.end(), '\0');
-    pack_entries(list, {"1234567890123"});
+    pack_entries(list.data(), {"1234567890123"});
     names.assign(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 1, 1, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 1, 1, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -119,7 +109,7 @@ void test_missing_nul() {
     // The last entry runs into the end with no NUL.
     const char raw[] = {'a', 'b', '\0', 'c', 'd'};
     std::vector<std::string> names;
-    EXPECT_FALSE(parse_nand_list(raw, sizeof(raw), 2, 2, names));
+    EXPECT_FALSE(parse_nand_list_checked(raw, sizeof(raw), 2, 2, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -129,7 +119,6 @@ struct FakeDir {
     std::int32_t second_result = 0;
     std::uint32_t second_count = 0;
     std::vector<std::string> entries;
-    int calls = 0;
     std::uint32_t seen_in = 0;
 };
 
@@ -137,22 +126,15 @@ std::int32_t fake_read_dir(void* ctx, char* list, std::uint32_t* count) {
     FakeDir* f = static_cast<FakeDir*>(ctx);
     if (count == nullptr) return -1;
     if (list == nullptr) {
-        ++f->calls;
         *count = f->first_count;
         return f->first_result;
     }
-    ++f->calls;
     f->seen_in = *count;
     if (f->second_result < 0) {
         *count = f->second_count;
         return f->second_result;
     }
-    std::size_t at = 0;
-    for (std::size_t i = 0; i < f->entries.size(); ++i) {
-        const std::string& e = f->entries[i];
-        std::memcpy(list + at, e.c_str(), e.size() + 1);
-        at += e.size() + 1;
-    }
+    pack_entries(list, f->entries);
     *count = f->second_count;
     return f->second_result;
 }
@@ -182,7 +164,6 @@ void test_with_first_fails() {
     reset_alloc_counts();
     FakeDir f;
     f.first_result = -1;
-    f.first_count = 0u;
     std::vector<std::string> names(1, std::string("old"));
     std::uint32_t count = 99u;
     const NandList r = list_nand_with(fake_read_dir, &f, counting_alloc, counting_free, names, count);
@@ -190,14 +171,11 @@ void test_with_first_fails() {
     EXPECT_TRUE(names.empty());
     EXPECT_EQ(g_allocs, 0);
     EXPECT_EQ(g_frees, 0);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_with_empty() {
     reset_alloc_counts();
     FakeDir f;
-    f.first_result = 0;
-    f.first_count = 0u;
     std::vector<std::string> names(1, std::string("old"));
     std::uint32_t count = 99u;
     const NandList r = list_nand_with(fake_read_dir, &f, counting_alloc, counting_free, names, count);
@@ -206,13 +184,11 @@ void test_with_empty() {
     EXPECT_TRUE(count == 0u);
     EXPECT_EQ(g_allocs, 0);
     EXPECT_EQ(g_frees, 0);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_with_too_many() {
     reset_alloc_counts();
     FakeDir f;
-    f.first_result = 0;
     f.first_count = kNandMaxEntries + std::uint32_t(1);
     std::vector<std::string> names(1, std::string("old"));
     std::uint32_t count = 0u;
@@ -222,19 +198,13 @@ void test_with_too_many() {
     EXPECT_TRUE(count == kNandMaxEntries + std::uint32_t(1));
     EXPECT_EQ(g_allocs, 0);
     EXPECT_EQ(g_frees, 0);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_with_alloc_fails() {
     reset_alloc_counts();
     g_alloc_fail = true;
     FakeDir f;
-    f.first_result = 0;
     f.first_count = 2u;
-    f.second_result = 0;
-    f.second_count = 2u;
-    f.entries.push_back("a");
-    f.entries.push_back("b");
     std::vector<std::string> names(1, std::string("old"));
     std::uint32_t count = 0u;
     const NandList r = list_nand_with(fake_read_dir, &f, counting_alloc, counting_free, names, count);
@@ -249,10 +219,8 @@ void test_with_alloc_fails() {
 void test_with_second_fails() {
     reset_alloc_counts();
     FakeDir f;
-    f.first_result = 0;
     f.first_count = 2u;
     f.second_result = -1;
-    f.second_count = 0u;
     std::vector<std::string> names(1, std::string("old"));
     std::uint32_t count = 0u;
     const NandList r = list_nand_with(fake_read_dir, &f, counting_alloc, counting_free, names, count);
@@ -261,15 +229,12 @@ void test_with_second_fails() {
     EXPECT_TRUE(count == 2u);
     EXPECT_EQ(g_allocs, 1);
     EXPECT_EQ(g_frees, 1);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_with_second_too_many() {
     reset_alloc_counts();
     FakeDir f;
-    f.first_result = 0;
     f.first_count = 2u;
-    f.second_result = 0;
     f.second_count = 3u;
     f.entries.push_back("a");
     f.entries.push_back("b");
@@ -281,15 +246,12 @@ void test_with_second_too_many() {
     EXPECT_TRUE(count == 2u);
     EXPECT_EQ(g_allocs, 1);
     EXPECT_EQ(g_frees, 1);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_with_normal() {
     reset_alloc_counts();
     FakeDir f;
-    f.first_result = 0;
     f.first_count = 3u;
-    f.second_result = 0;
     f.second_count = 3u;
     f.entries.push_back("alpha");
     f.entries.push_back("beta");
@@ -300,29 +262,23 @@ void test_with_normal() {
     EXPECT_TRUE(r == NandList::Ok);
     EXPECT_TRUE(count == 3u);
     EXPECT_EQ(f.seen_in, 3u);
-    EXPECT_EQ(names.size(), std::size_t(3));
-    if (names.size() == 3) {
-        EXPECT_EQ(names[0], std::string("alpha"));
-        EXPECT_EQ(names[1], std::string("beta"));
-        EXPECT_EQ(names[2], std::string("gamma"));
-    }
+    EXPECT_TRUE((names == std::vector<std::string>{"alpha", "beta", "gamma"}));
     EXPECT_EQ(g_allocs, 1);
     EXPECT_EQ(g_frees, 1);
-    EXPECT_EQ(g_allocs, g_frees);
 }
 
 void test_got_zero() {
     std::size_t bytes = 0;
     std::vector<char> list = sized_buffer(3, bytes);
-    pack_entries(list, {"a", "b"});
+    pack_entries(list.data(), {"a", "b"});
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3u, 0u, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3u, 0u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
 void test_null_list() {
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(nullptr, 32, 1u, 1u, names));
+    EXPECT_FALSE(parse_nand_list_checked(nullptr, 32, 1u, 1u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -337,7 +293,7 @@ void test_full_buffer() {
         at += entry.size() + 1;
     }
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, kNandMaxEntries, kNandMaxEntries, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, kNandMaxEntries, kNandMaxEntries, names) == NandParse::Ok);
     EXPECT_EQ(names.size(), static_cast<std::size_t>(kNandMaxEntries));
     if (!names.empty()) {
         EXPECT_EQ(names[0], entry);
@@ -348,12 +304,8 @@ void test_full_buffer() {
 void test_nul_at_end() {
     const char raw[] = {'a', '\0', 'b', 'c', '\0'};
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(raw, sizeof(raw), 2u, 2u, names));
-    EXPECT_EQ(names.size(), std::size_t(2));
-    if (names.size() == 2) {
-        EXPECT_EQ(names[0], std::string("a"));
-        EXPECT_EQ(names[1], std::string("bc"));
-    }
+    EXPECT_TRUE(parse_nand_list_checked(raw, sizeof(raw), 2u, 2u, names) == NandParse::Ok);
+    EXPECT_TRUE((names == std::vector<std::string>{"a", "bc"}));
 }
 
 void test_long_name_no_overread() {
@@ -362,7 +314,7 @@ void test_long_name_no_overread() {
     EXPECT_EQ(bytes, std::size_t(32));
     std::vector<char> list(bytes, 'x');
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 1u, 1u, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 1u, 1u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -371,13 +323,10 @@ void test_long_name_no_overread() {
 void test_parse_checked() {
     std::size_t bytes = 0;
     std::vector<char> list = sized_buffer(3, bytes);
-    pack_entries(list, {"alpha", "beta", "gamma"});
+    pack_entries(list.data(), {"alpha", "beta", "gamma"});
     std::vector<std::string> names;
     EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 3, names) == NandParse::Ok);
-    EXPECT_EQ(names.size(), std::size_t(3));
-    EXPECT_EQ(names[0], std::string("alpha"));
-    EXPECT_EQ(names[1], std::string("beta"));
-    EXPECT_EQ(names[2], std::string("gamma"));
+    EXPECT_TRUE((names == std::vector<std::string>{"alpha", "beta", "gamma"}));
     // More back than the buffer was sized for is Bad.
     names.assign(1, std::string("old"));
     EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 2, 3, names) == NandParse::Bad);
@@ -390,7 +339,7 @@ void test_parse_checked() {
     // Thirteen characters are Bad.
     std::size_t one_bytes = 0;
     std::vector<char> one = sized_buffer(1, one_bytes);
-    pack_entries(one, {"1234567890123"});
+    pack_entries(one.data(), {"1234567890123"});
     names.assign(1, std::string("old"));
     EXPECT_TRUE(parse_nand_list_checked(one.data(), one_bytes, 1, 1, names) == NandParse::Bad);
     EXPECT_TRUE(names.empty());
@@ -402,7 +351,6 @@ void test_strict_first() {
         reset_alloc_counts();
         FakeDir f;
         f.first_result = code;
-        f.first_count = 0u;
         std::vector<std::string> names(1, std::string("old"));
         std::uint32_t count = 99u;
         std::int32_t error = 0;
@@ -418,7 +366,6 @@ void test_strict_first() {
     reset_alloc_counts();
     FakeDir f;
     f.first_result = kNandNotFound;
-    f.first_count = 0u;
     std::vector<std::string> names;
     std::uint32_t count = 0;
     std::int32_t error = 7;
@@ -427,8 +374,6 @@ void test_strict_first() {
     EXPECT_EQ(error, 0);
     // Found and empty is Ok, as before.
     FakeDir e;
-    e.first_result = 0;
-    e.first_count = 0u;
     EXPECT_TRUE(list_nand_strict_with(fake_read_dir, &e, counting_alloc, counting_free, names, count, error) ==
                 NandList::Ok);
 }

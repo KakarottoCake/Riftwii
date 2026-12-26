@@ -7,6 +7,9 @@
 
 namespace riftwii::wii {
 
+bool ReadSteamGridKey(std::string& key);
+bool SteamGridJson(const std::string& path, const std::string& key, std::string& json, std::string& error);
+std::string SteamGridSearchTitle(const std::string& title);
 // Publishes a bounded copy for the cover loader and download threads.
 void ConfigureEmulatorCovers(const EmulatorCatalog& catalog);
 bool EmulatorCoverWanted(const std::string& id);

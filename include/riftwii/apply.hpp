@@ -43,33 +43,10 @@ public:
     virtual OpenStatus list_external(const std::string& sd_dir, std::vector<ExternalEntry>& out, std::string& error);
 };
 
-// Reads a directory of the native file system (a host path, or "sd:/..."
-// on the console) into entries; DirectoryProvider and the Wii provider
-// share it.
-OpenStatus list_native_directory(const std::string& native_path, std::vector<ExternalEntry>& out, std::string& error);
-
 // A file macOS leaves on a FAT card: "._name" (AppleDouble, one beside
 // every copied file), .DS_Store, .Trashes, .Spotlight-V100, .fseventsd.
 // Never mod content or a game; the folder patches and the game scan skip them.
 bool is_mac_metadata(const std::string& name);
-
-// Maps absolute disc/sd paths onto two host (or sd:/) directory prefixes by
-// plain string concatenation. Resolved planner paths never contain "..",
-// so joining cannot escape the roots.
-class DirectoryProvider final : public ContentProvider {
-public:
-    DirectoryProvider(std::string disc_root, std::string sd_root);
-    OpenStatus open_disc(const std::string& disc_path, std::unique_ptr<ByteSource>& out,
-                         std::string& error) override;
-    OpenStatus open_external(const std::string& sd_path, std::unique_ptr<ByteSource>& out,
-                             std::string& error) override;
-    OpenStatus list_external(const std::string& sd_dir, std::vector<ExternalEntry>& out, std::string& error) override;
-
-private:
-    static std::string join(const std::string& root, const std::string& abs_path);
-    std::string disc_root_;
-    std::string sd_root_;
-};
 
 // One contiguous piece of a fully composed replacement, after every layer
 // has been resolved: bytes come from the untouched disc file, from an

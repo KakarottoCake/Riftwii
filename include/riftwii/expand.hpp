@@ -57,7 +57,7 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 //     `create` is set; multi-region packages use this for other regions.
 //   - An empty `disc` is a filename search: every file of the external
 //     folder replaces every disc file of that name, wherever it is;
-//     subfolders are not entered. A bare name (not rooted) is treated the
+//     `recursive` includes subfolders. A bare name (not rooted) works the
 //     same way, since the documentation gives it no folder meaning.
 //   - `resize` and `length` carry over to each file patch.
 //   - An external folder that is not on the card skips the patch (as

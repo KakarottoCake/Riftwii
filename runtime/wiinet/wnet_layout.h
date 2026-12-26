@@ -9,7 +9,7 @@
 /* The blob's header, which the loader checks. Raise the version when the
  * header or the context changes. */
 #define RT_WNET_MAGIC 0x52574E54 /* "RWNT" */
-#define RT_WNET_VERSION 7
+#define RT_WNET_VERSION 8
 
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58 /* "RWNX" */
 #define RT_WNET_CONTEXT_BYTES 172

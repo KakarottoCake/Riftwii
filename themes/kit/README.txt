@@ -10,7 +10,7 @@ What's in here
   MyTheme/theme.ini      A starter theme. Every setting is listed with
                          RiftWii's default value and what it changes.
   guide/                 Pictures of the menu with every picture and
-                         colour you can change marked by its name: start
+                         colour you can change marked by its name. Start
                          here to find what you want to change.
   templates/Default/     Every picture a theme can replace, exactly as
                          RiftWii draws them in its default look.
@@ -21,9 +21,9 @@ What's in here
                          the names a theme uses for them.
   Midnight/, Bookshelf/, The three sample themes (in the kit's zip; on
   Indigo/                GitHub they are in the themes folder, next to
-                         this one). Midnight is colours only; Bookshelf
-                         has its own pictures and the iOS 6 HOME Menu;
-                         Indigo has its own glass pictures.
+                         this one). Midnight is colours only, Bookshelf
+                         has its own pictures and the iOS 6 HOME Menu,
+                         and Indigo has its own glass pictures.
   THEMES.md              The full reference (docs/THEMES.md on GitHub):
                          every setting, every picture, its size and
                          where it shows.
@@ -89,7 +89,7 @@ Backgrounds
 -----------
 
 background.png (640x480) replaces the whole backdrop, stripes included.
-All of these are optional; each falls back to background.png:
+All of these are optional, and each falls back to background.png:
 
   background_wide.png        856x480, for a widescreen (16:9) menu.
   background_channels.png    Home in the Channels view (Bookshelf puts a
@@ -99,7 +99,7 @@ All of these are optional; each falls back to background.png:
                              page): Bookshelf's wall without the shelves.
 
 Each has a _wide version too (856x480). bar.png (640x124) and
-bar_wide.png (856x124) are Home's bottom bar; keep its dip under the
+bar_wide.png (856x124) are Home's bottom bar. Keep its dip under the
 clock, as the Wii Menu's, so the clock and buttons sit right.
 
 A theme can also loop a short animation instead of every wall picture:
@@ -110,7 +110,7 @@ Music
 -----
 
 Put a music.ogg in your theme's folder and it plays, looping, in the menu
-instead of RiftWii's tune. It is one song per theme (no playlists); each
+instead of RiftWii's tune. It is one song per theme (no playlists). Each
 theme can bring its own, so switching themes switches the music.
 
   Format   Ogg Vorbis (.ogg) only. MP3, WAV, FLAC, M4A and Opus files
@@ -118,7 +118,7 @@ theme can bring its own, so switching themes switches the music.
            Audacity: File > Export Audio, format "Ogg Vorbis", quality
            3 to 5 is plenty for a TV.
   Size     6 MB at most. The whole file is loaded into the Wii's memory
-           when the menu starts; a bigger one is skipped and RiftWii's
+           when the menu starts. A bigger one is skipped and RiftWii's
            tune plays instead (session.log says "Menu music: ... at most
            ... are played").
   Length   Anything that fits in 6 MB: at quality 4 (about 128 kbit/s)
@@ -146,12 +146,12 @@ they play instead of RiftWii's own:
   Format   WAV (or AIFF), 16-bit PCM, mono or stereo, any rate from
            4 000 to 48 000 Hz (44.1 or 48 kHz is best). In Audacity:
            File > Export Audio, "WAV (Microsoft)", "Signed 16-bit PCM".
-  Size     1 MB and 5 seconds at most each; a longer sound is cut at
-           5 seconds. Keep hover.wav very short (a fraction of a second):
-           it plays every time the selection moves.
+  Size     1 MB and 5 seconds at most each. A longer sound is cut at
+           5 seconds. Keep hover.wav very short (a fraction of a second),
+           because it plays every time the selection moves.
 
 The sounds/ folder has RiftWii's own four as a starting point. Each one is
-optional: leave one out and RiftWii's plays. Settings > Menu sounds sets
+optional. Leave one out and RiftWii's plays. Settings > Menu sounds sets
 how loud they are (Quiet softens hover.wav). A sound RiftWii can't read is
 skipped, and session.log says why (lines starting "Theme:").
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wiinetsearch.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/symsearch.hpp"
@@ -16,17 +17,24 @@ namespace {
 
 bool read_u32(const CodeRange& r, std::size_t off, std::uint32_t& out) {
     if (off + 4 > r.size) return false;
-    const std::uint8_t* p = r.bytes + off;
-    out = (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-          (static_cast<std::uint32_t>(p[2]) << 8) | static_cast<std::uint32_t>(p[3]);
+    out = be32(r.bytes + off);
     return true;
 }
 
+// Read relative to the matched code, never across a range boundary. For
+// overlapping ranges the last successful read wins, as in the movie scans.
+std::uint32_t word_from(const std::vector<CodeRange>& text, std::uint32_t base, std::uint32_t offset) {
+    std::uint32_t word = 0;
+    for (const CodeRange& range : text) {
+        if (base >= range.address && base - range.address < range.size)
+            read_u32(range, base - range.address + offset, word);
+    }
+    return word;
+}
+
 bool decode_bl(std::uint32_t insn, std::uint32_t at, std::uint32_t& target) {
-    if ((insn & 0xFC000003u) != 0x48000001u) return false;
-    std::int32_t delta = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
-    if (delta & 0x02000000) delta -= 0x04000000;
-    target = at + static_cast<std::uint32_t>(delta);
+    if (!codescan::is_call(insn)) return false;
+    target = codescan::branch_target(insn, at);
     return true;
 }
 
@@ -264,8 +272,6 @@ bool is_li_one(std::uint32_t insn) {
     return (insn & 0xFFFFu) == 1u;
 }
 
-bool is_bl(std::uint32_t insn) { return (insn & 0xFC000003u) == 0x48000001u; }
-
 std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
     // BOOL SCFindByteArrayItem(void* dst, u32 len, SCItemID id) in the
     // Revolution SDK: it saves the three arguments, looks the item id up in
@@ -366,7 +372,7 @@ std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
                 std::size_t call_at = 0;
                 bool saw_call = false;
                 for (std::size_t j = pi + 1; j <= pi + 3 && j < words; ++j) {
-                    if (is_bl(word(j))) {
+                    if (codescan::is_call(word(j))) {
                         call_at = j;
                         saw_call = true;
                         break;
@@ -407,7 +413,7 @@ std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
                                 if (dm == 5u && sm == len_reg) saw_len = true;
                                 continue;
                             }
-                            if (is_bl(x)) {
+                            if (codescan::is_call(x)) {
                                 if (saw_dst && saw_len) {
                                     for (std::size_t k = 1; k <= 2u && j + k < end; ++k) {
                                         if (is_li_one(word(j + k))) copied = true;
@@ -896,6 +902,243 @@ std::uint32_t find_force_load_loop(const std::vector<CodeRange>& text) {
         {0x4182FFDCu, kExact},      // beq again
     };
     return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x38000078u, kExact},          // li r0, 120
+        {0x900D0000u, kKeepRegisters},  // stw r0, the retraces left(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, waited(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, reading(r13)
+        {0x48000001u, kCallOnly},       // bl OSDisableInterrupts
+        {0x7C7E1B78u, kExact},          // mr r30, r3
+        {0x3C600000u, kKeepRegisters},  // lis r3, the retrace callback
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, the retrace callback
+        {0x48000001u, kCallOnly},       // bl VISetPostRetraceCallback
+    };
+    return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x800D0000u, kKeepRegisters},  // again: lwz r0, let the game go on meanwhile(r13)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x41820008u, kExact},          // beq the look
+        {0x48000001u, kCallOnly},       // bl the wait for the next frame
+        {0x38610000u, kKeepRegisters},  // the look: addi r3, r1, the read
+        {0x48000001u, kCallOnly},       // bl DVDGetCommandBlockStatus
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x4082FFE4u, kExact},          // bne again
+    };
+    constexpr std::size_t kCall = 5;
+    std::uint32_t found = 0;
+    for (const CodeRange& r : text) {
+        std::uint32_t word = 0;
+        for (std::uint32_t at = 0; read_u32(r, at, word); at += 4) {
+            std::uint32_t call = 0, target = 0;
+            if (!matches_shape(r, at, shape, sizeof(shape) / sizeof(shape[0]))) continue;
+            if (!read_u32(r, at + kCall * 4, call)) return 0;
+            if (!decode_bl(call, r.address + at + static_cast<std::uint32_t>(kCall * 4), target)) return 0;
+            if (found != 0 && found != target) return 0;
+            found = target;
+        }
+    }
+    // It saves its return address first, and the hook goes right after that.
+    constexpr ShapeWord start[] = {
+        {0x94210000u, 0xFFFF0000u},  // stwu r1, -frame(r1)
+        {0x7C0802A6u, kExact},       // mflr r0
+        {0x90010000u, 0xFFFF0000u},  // stw r0, frame + 4(r1)
+    };
+    if (found == 0) return 0;
+    for (const CodeRange& r : text) {
+        if (found < r.address || found - r.address >= r.size) continue;
+        if (!matches_shape(r, found - r.address, start, sizeof(start) / sizeof(start[0]))) return 0;
+        return found + 12;
+    }
+    return 0;
+}
+
+std::uint32_t find_first_waiting_read(const std::vector<CodeRange>& text, std::uint32_t status) {
+    constexpr std::uint32_t kFunctionBytes = 0x100;
+    std::uint32_t found = 0;
+    if (status == 0) return 0;
+    for (const CodeRange& r : text) {
+        if (status < r.address || status - r.address >= r.size) continue;
+        const std::uint32_t start = status - r.address;
+        std::uint32_t call = 0, compare = 0, target = 0;
+        for (std::uint32_t at = start; at < start + kFunctionBytes && read_u32(r, at, call); at += 4) {
+            if (call == 0x4E800020u) break;  // blr
+            if (!read_u32(r, at + 4, compare) || compare != 0x2C030000u) continue;  // cmpwi r3, 0
+            if (!decode_bl(call, r.address + at, target)) continue;
+            if (found != 0) return 0;
+            found = target;
+        }
+    }
+    return found;
+}
+
+namespace {
+
+std::uint32_t branch(std::uint32_t from, std::uint32_t to, bool call) {
+    return 0x48000000u | ((to - from) & 0x03FFFFFCu) | (call ? 1u : 0u);
+}
+
+// The changes for the previews (MoviePlayer::preview); false when the code
+// isn't the one we know.
+bool find_preview_player(const std::vector<CodeRange>& text, std::uint32_t wait_retrace, MoviePlayer::Word* out) {
+    // The thread, after a picture: on to the next, then round until the
+    // retrace count is two further.
+    constexpr ShapeWord thread[] = {
+        {0x7C1D0040u, kExact},     // cmplw r29, r0
+        {0x41800008u, kExact},     // blt +8
+        {0x3BA00000u, kExact},     // li r29, 0
+        {0x48000001u, kCallOnly},  // again: bl the retraces so far
+        {0x80010008u, kExact},     // lwz r0, 8(r1)
+        {0x7C030040u, kExact},     // cmplw r3, r0
+        {0x4080FF04u, kExact},     // bge the next picture
+        {0x4BFFFFF0u, kExact},     // b again
+    };
+    // The reader: a piece begins, and a frame passes for as long as it takes.
+    constexpr ShapeWord reader[] = {
+        {0x3B600000u, kExact},          // li r27, 0
+        {0x4800000Cu, kExact},          // b look
+        {0x3B7B0001u, kExact},          // again: addi r27, r27, 1
+        {0x48000001u, kCallOnly},       // bl a frame passes
+        {0x806D0000u, kKeepRegisters},  // look: lwz r3, the player(r13)
+        {0x3863005Cu, kExact},          // addi r3, r3, 92
+        {0x48000001u, kCallOnly},       // bl DVDGetCommandBlockStatus
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x4082FFE8u, kExact},          // bne again
+    };
+    std::uint32_t count = find_one_shape(text, thread, sizeof(thread) / sizeof(thread[0]));
+    const std::uint32_t read = find_one_shape(text, reader, sizeof(reader) / sizeof(reader[0]));
+    if (count == 0 || read == 0) return false;
+    count += 12;
+    // Before the picture it goes round until the picture's size, then the
+    // picture, has been read.
+    const std::uint32_t size = count - 0x84u, picture = count - 0x4Cu, look = size - 0x1Cu;
+    const std::uint32_t size_word = word_from(text, look, size - look);
+    const std::uint32_t picture_word = word_from(text, look, picture - look);
+    const std::uint32_t yield_word = word_from(text, read, 12);
+    std::uint32_t yield = 0;
+    if (size_word != 0x4181FFE4u || picture_word != 0x4181FFD0u || !decode_bl(yield_word, read + 12, yield)) return false;
+    constexpr std::uint32_t kBgt = 0x41810000u, kNothing = 0x60000000u;
+    const std::uint32_t sleep = count + 12;
+    const MoviePlayer::Word words[MoviePlayer::kPreviewWords] = {
+        // Two retraces for each picture; without its data, one more look at each retrace.
+        {count, branch(count, wait_retrace, true)},
+        {count + 4, branch(count + 4, wait_retrace, true)},
+        {count + 8, branch(count + 8, count + 12 - 0xFCu, false)},
+        {sleep, branch(sleep, wait_retrace, true)},
+        {sleep + 4, branch(sleep + 4, look, false)},
+        {size, kBgt | (sleep - size)},
+        {picture, kBgt | (sleep - picture)},
+        // One frame for each piece, and then until it's there.
+        {read, branch(read, yield, true)},
+        {read + 4, kNothing},
+        {read + 8, kNothing},
+        {read + 12, kNothing},
+    };
+    std::copy(words, words + MoviePlayer::kPreviewWords, out);
+    return true;
+}
+
+}  // namespace
+
+MoviePlayer find_movie_player(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord check[] = {
+        {0x3C600000u, kKeepRegisters},  // lis r3, the player
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, the player
+        {0x3C600000u, kKeepRegisters},  // the same again
+        {0x38630000u, kKeepRegisters},
+        {0x80030190u, kExact},          // lwz r0, the sound buffer to fill(r3)
+        {0x1C00000Cu, kExact},          // mulli r0, r0, 12
+        {0x7C630214u, kExact},          // add r3, r3, r0
+        {0x80030174u, kExact},          // lwz r0, its samples left(r3)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x40820000u, 0xFFFF8003u},     // bne not yet (forward)
+        {0x3BE00000u, kExact},          // li r31, 0
+    };
+    static_assert(sizeof(check) / sizeof(check[0]) == MoviePlayer::kPaceWords + 1, "the words replaced, and the one after");
+    // The start of a movie. It clears a word nothing reads.
+    constexpr ShapeWord start[] = {
+        {0x38C02000u, kExact},          // li r6, the stack of the thread that decodes
+        {0x48000001u, kCallOnly},       // bl the start of that thread
+        {0x906D0000u, kKeepRegisters},  // stw r3, the thread(r13)
+        {0x38000000u, kExact},          // li r0, 0
+        {0x900D0000u, kKeepRegisters},  // stw r0, the word(r13)
+        {0x38000001u, kExact},          // li r0, 1
+        {0xB00D0000u, kKeepRegisters},  // sth r0, playing(r13)
+    };
+    // The loop of the thread that decodes: a picture, then the next retrace.
+    constexpr ShapeWord decode[] = {
+        {0xA80D0000u, kKeepRegisters},  // again: lha r0, the state(r13)
+        {0x2C000002u, kExact},          // cmpwi r0, 2
+        {0x4182002Cu, kExact},          // beq the end
+        {0x38600000u, kExact},          // li r3, 0
+        {0x48000001u, kCallOnly},       // bl the next picture
+        {0x2C030001u, kExact},          // cmpwi r3, 1: a picture that can't be decoded is only
+        {0x40820014u, kExact},          // bne on     reported, to a log nobody sees
+        {0x3C600000u, kKeepRegisters},  // lis r3, the message
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, the message
+        {0x4CC63182u, kExact},          // crclr 6
+        {0x48000001u, kCallOnly},       // bl OSReport
+        {0x48000001u, kCallOnly},       // on: bl VIWaitForRetrace
+        {0x4BFFFFD0u, kExact},          // b again
+    };
+    // The start of a movie waits for its reads, a frame at a time.
+    constexpr ShapeWord wait[] = {
+        {0x3800FFFFu, 0xFC1FFFFFu},     // li the result, -1 (the read didn't begin)
+        {0x48000018u, kExact},          // b past the wait
+        {0x48000001u, kCallOnly},       // again: bl a frame passes
+        {0x800D0000u, kKeepRegisters},  // lwz r0, ended(r13)
+        {0x2C000000u, kExact},          // cmpwi r0, 0
+        {0x4182FFF4u, kExact},          // beq again
+        {0x800D0000u, 0xFC1F0000u},     // lwz the result(r13)
+    };
+    MoviePlayer out;
+    const std::uint32_t at = find_one_shape(text, check, sizeof(check) / sizeof(check[0]));
+    const std::uint32_t clear = find_one_shape(text, start, sizeof(start) / sizeof(start[0]));
+    const std::uint32_t loop = find_one_shape(text, decode, sizeof(decode) / sizeof(decode[0]));
+    if (at == 0 || clear == 0 || loop == 0) return out;
+    const std::uint32_t high = word_from(text, at, 0);
+    const std::uint32_t low = word_from(text, at, 4);
+    const std::uint32_t not_yet = word_from(text, at, 36);
+    const std::uint32_t store = word_from(text, clear, 16);
+    unsigned uses = 0, waits = 0;
+    const std::uint32_t offset = store & 0xFFFFu;
+    for (const CodeRange& r : text) {
+        std::uint32_t word = 0;
+        for (std::uint32_t i = 0; read_u32(r, i, word); i += 4) {
+            uses += (word & 0x001FFFFFu) == (0x000D0000u | offset);
+            if (!matches_shape(r, i, wait, sizeof(wait) / sizeof(wait[0]))) continue;
+            if (waits < 2) out.yields[waits] = r.address + i + 8;
+            ++waits;
+        }
+    }
+    if (uses != 1 || waits != 2) return out;
+    const std::uint32_t wait_word = word_from(text, loop, 44);
+    std::uint32_t wait_retrace = 0;
+    if (!decode_bl(wait_word, loop + 44, wait_retrace) || !find_preview_player(text, wait_retrace, out.preview)) return out;
+    // All 121 movies of Mario Party 8 have 24.976 pictures a second: 5 in 12
+    // retraces of a 60 Hz picture. The word counts down from picture to
+    // picture, and the first comes at once.
+    const std::uint32_t words[MoviePlayer::kPaceWords] = {
+        0x808D0000u | offset,                      // lwz r4, the word(r13)
+        0x3484FFFBu,                               // addic. r4, r4, -5
+        0x40800008u,                               // bge store
+        0x3884000Cu,                               // addi r4, r4, 12
+        0x908D0000u | offset,                      // store: stw r4, the word(r13)
+        0x40800000u | ((not_yet & 0x7FFCu) + 16),  // bge not yet
+        0x60000000u, 0x60000000u, 0x60000000u, 0x60000000u,
+    };
+    std::copy(words, words + MoviePlayer::kPaceWords, out.pace_words);
+    out.reading = (high << 16) + static_cast<std::uint32_t>(static_cast<std::int16_t>(low & 0xFFFFu)) + 0xB0u;
+    out.loop = loop + 20;
+    out.pace = at;
+    return out;
 }
 
 std::uint32_t find_acc_gravity_unit(const std::vector<CodeRange>& text) {

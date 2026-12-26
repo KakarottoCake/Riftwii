@@ -77,7 +77,9 @@ void test_keep_and_restore() {
     std::map<std::string, std::string> fs = {{"net/data", "netplay"}, {"sd/data", "mine"}};
     SavePublishOps ops;
     ops.exists = [&](const std::string& p) { return fs.count(p) != 0; };
+    int fail_on_move = 0;
     ops.move = [&](const std::string& from, const std::string& to) {
+        if (fail_on_move > 0 && --fail_on_move == 0) return false;
         if (!fs.count(from) || fs.count(to)) return false;
         fs[to] = fs[from];
         fs.erase(from);
@@ -93,13 +95,7 @@ void test_keep_and_restore() {
     assert(fs["sd/data"] == "mine" && fs[second] == "netplay" && !fs.count(backup));
     // A failed move into place puts the old save back.
     fs = {{"net/data", "netplay"}, {"sd/data", "mine"}};
-    int moves = 0;
-    ops.move = [&](const std::string& from, const std::string& to) {
-        if (++moves == 2 || !fs.count(from) || fs.count(to)) return false;
-        fs[to] = fs[from];
-        fs.erase(from);
-        return true;
-    };
+    fail_on_move = 2;
     assert(!save_publish("net/data", "sd/data", "sd/data.before-20261219-075200-1", true, ops, error));
     assert(fs["sd/data"] == "mine" && fs["net/data"] == "netplay");
 }

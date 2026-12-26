@@ -10,7 +10,6 @@
 #include <cstring>
 #include <utility>
 
-#include "codebuilds.hpp"
 #include "log.hpp"
 #include "mem1tail.h"
 #include "sdwritecheck.hpp"
@@ -38,6 +37,9 @@ bool g_prioritizePlay = false;
 // Only the menu thread requests and starts scans. Readers on other threads
 // use g_done under the lock, which is false while a request waits too.
 bool g_pending = false;
+// The look asked for: written by RequestDriveScan while no worker runs,
+// then the worker's.
+DriveScanRequest g_request;
 bool (*g_wait)() = nullptr;  // SetDriveScanWait
 // Only the scan uses it: this start's clean-up below has been tried.
 bool g_copiesCleaned = false;
@@ -100,7 +102,13 @@ void RemoveLastSessionsCopies() {
 
 void ReadSdCard(DriveScanPart& part) {
     SetStatus("Reading the SD card...");
-    part.ok = scan_sd_games(part.catalog, part.error);
+    part.look = g_request.look;
+    if (part.look == DriveLook::Everything) {
+        part.ok = scan_sd_games(part.catalog, part.error);
+    } else {
+        part.catalog = std::move(g_request.saved_sd);
+        part.ok = open_saved_sd_games(part.catalog, part.error);
+    }
     mem::CheckHeap("after the SD scan");
     RemoveLastSessionsCopies();
     std::string channelStatus;
@@ -119,6 +127,35 @@ void ReadSdCard(DriveScanPart& part) {
     }
     part.unreadable_wads = list_wad_channels(false, part.channels);
     part.packs = ReadPackIndex(part.package_catalog);
+    mem::CheckHeap("after the pack index");
+}
+
+// The scan's last part when the saved list is kept: `card_packs` is null
+// for a look with no SD part. Never deferred, as it lists no games.
+void ReadUsbForSavedList(DriveScanPart& part, const PackageCatalog* card_packs) {
+    part.look = g_request.look;
+    part.catalog = std::move(g_request.saved_usb);
+    part.catalog.device = ImageDevice::Usb;
+    if (part.look == DriveLook::SavedList) {
+        logf("Home: the USB drive is left alone until something needs it (Settings: Look for games at start is off)\n");
+        check_saved_usb_cios(part.catalog);
+        part.ok = true;
+    } else {
+        SetStatus("Reading the USB drive... (a big drive takes a moment)");
+        part.ok = open_saved_usb_games(part.catalog, part.error);
+    }
+    if (!(part.look == DriveLook::SavedList && g_request.usb_waits)) {
+        part.network_note = RefreshNetworkPacks([](const char* line) { SetStatus(line); },
+                                                card_packs ? &card_packs->network_xmls : nullptr);
+        if (!part.network_note.empty()) logf("%s\n", part.network_note.c_str());
+    }
+    part.extras_listed = part.look != DriveLook::OpenUsb || g_request.usb_extras;
+    if (part.extras_listed) {
+        if (part.look != DriveLook::SavedList) part.unreadable_wads = list_wad_channels(true, part.channels);
+        ScanEmulators(part.emulators);
+    }
+    mem::CheckHeap("after the USB drive was opened");
+    part.packs = ReadPackIndex(part.package_catalog, card_packs);
     mem::CheckHeap("after the pack index");
 }
 
@@ -151,7 +188,9 @@ void ReadUsbDrive(DriveScanPart& part, const PackageCatalog& card_packs) {
     mem::CheckHeap("after the pack index");
 }
 
-void* ScanMain(void* stack) {
+// The SD card's part, handed over as soon as it is done. Its pack catalog
+// comes back for the USB drive's part.
+PackageCatalog ReadSdPart() {
     // The probe finishes before the scan can reload IOS.
     // The menu waits for the scan before unmounting.
     {
@@ -167,13 +206,19 @@ void* ScanMain(void* stack) {
     // change choices until the complete pack catalog is ready.
     PackageCatalog card_packs = std::move(sd.package_catalog);
     sd.package_catalog = PackageCatalog{};
-    {
-        Lock lock;
-        g_sd = std::move(sd);
-        g_sdReady = true;
-    }
+    Lock lock;
+    g_sd = std::move(sd);
+    g_sdReady = true;
+    return card_packs;
+}
+
+void* ScanMain(void* stack) {
+    const bool has_sd_part = g_request.look != DriveLook::OpenUsb;
+    PackageCatalog card_packs;
+    if (has_sd_part) card_packs = ReadSdPart();
     DriveScanPart usb;
-    ReadUsbDrive(usb, card_packs);
+    if (g_request.look == DriveLook::Everything) ReadUsbDrive(usb, card_packs);
+    else ReadUsbForSavedList(usb, has_sd_part ? &card_packs : nullptr);
     // Its texts (up to 2 MiB) go before the part is handed over.
     card_packs = PackageCatalog{};
     if (stack) {
@@ -197,8 +242,9 @@ void* ScanMain(void* stack) {
 
 }  // namespace
 
-void RequestDriveScan() {
+void RequestDriveScan(DriveScanRequest request) {
     WaitDriveScan();
+    g_request = std::move(request);
     if (g_lock == LWP_MUTEX_NULL) LWP_MutexInit(&g_lock, false);
     {
         Lock lock;
@@ -206,7 +252,8 @@ void RequestDriveScan() {
         g_usbReady = false;
         g_done = false;
         g_prioritizePlay = false;
-        g_status = "Reading the SD card...";
+        g_status = g_request.look == DriveLook::OpenUsb ? "Reading the USB drive... (a big drive takes a moment)"
+                                                        : "Reading the SD card...";
     }
     g_pending = true;
     if (NetBackgroundBusy())
@@ -216,7 +263,7 @@ void RequestDriveScan() {
 void PrioritizeDriveScanForPlay() {
     if (g_lock == LWP_MUTEX_NULL) return;
     Lock lock;
-    if (!g_done) g_prioritizePlay = true;
+    if (!g_done && g_request.look == DriveLook::Everything) g_prioritizePlay = true;
 }
 
 void SetDriveScanWait(bool (*ready)()) { g_wait = ready; }
@@ -228,7 +275,12 @@ void StartDriveScan() {
     // finished, before the scan can reset the volumes; Home keeps running.
     NetWaitForBackground();
     g_pending = false;
-    logf("Home: looking for games on the SD card, then the USB drive, while the menu runs\n");
+    if (g_request.look == DriveLook::Everything)
+        logf("Home: looking for games on the SD card, then the USB drive, while the menu runs\n");
+    else if (g_request.look == DriveLook::OpenUsb)
+        logf("Home: opening the USB drive while the menu runs\n");
+    else
+        logf("Home: keeping the games of the last look; reading the packs and channels while the menu runs\n");
     // Below the GUI thread (70) and the menu's, as the cover loader is: the
     // scan mostly waits on the drives, and the menu answers meanwhile.
     auto* stack = riftwii_home_scan_stack;
@@ -246,25 +298,19 @@ std::string DriveScanStatus() {
     return g_status;
 }
 
-bool TakeSdScan(DriveScanPart& out) {
+static bool TakeScan(DriveScanPart& part, bool& ready, DriveScanPart& out) {
     if (g_lock == LWP_MUTEX_NULL) return false;
     Lock lock;
-    if (!g_sdReady) return false;
-    out = std::move(g_sd);
-    g_sd = DriveScanPart{};
-    g_sdReady = false;
+    if (!ready) return false;
+    out = std::move(part);
+    part = DriveScanPart{};
+    ready = false;
     return true;
 }
 
-bool TakeUsbScan(DriveScanPart& out) {
-    if (g_lock == LWP_MUTEX_NULL) return false;
-    Lock lock;
-    if (!g_usbReady) return false;
-    out = std::move(g_usb);
-    g_usb = DriveScanPart{};
-    g_usbReady = false;
-    return true;
-}
+bool TakeSdScan(DriveScanPart& out) { return TakeScan(g_sd, g_sdReady, out); }
+
+bool TakeUsbScan(DriveScanPart& out) { return TakeScan(g_usb, g_usbReady, out); }
 
 bool DriveScanDone() {
     if (g_lock == LWP_MUTEX_NULL) return true;
@@ -273,9 +319,7 @@ bool DriveScanDone() {
 }
 
 bool DriveScanFinished() {
-    if (g_lock == LWP_MUTEX_NULL) return false;
-    Lock lock;
-    return g_done;
+    return g_lock != LWP_MUTEX_NULL && DriveScanDone();
 }
 
 void WaitDriveScan() {

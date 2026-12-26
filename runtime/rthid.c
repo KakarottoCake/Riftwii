@@ -22,8 +22,6 @@ void rthid_builtin(rthid_mapping* m, uint32_t vid_pid, uint16_t report_bytes) {
     volatile uint8_t* bytes = (volatile uint8_t*)m;  /* volatile: not turned into a memset call */
     uint32_t i;
     for (i = 0; i < sizeof(*m); ++i) bytes[i] = 0;
-    m->version = RTHID_VERSION;
-    m->bytes = sizeof(*m);
     m->vid = (uint16_t)(vid_pid >> 16);
     m->pid = (uint16_t)vid_pid;
     m->report_bytes = report_bytes;
@@ -51,7 +49,7 @@ static int valid_offset(uint16_t offset, uint16_t bytes) {
 
 int rthid_valid(const rthid_mapping* m) {
     uint32_t i;
-    if (!m || m->version != RTHID_VERSION || m->bytes != sizeof(*m) || !m->vid || !m->pid ||
+    if (!m || !m->vid || !m->pid ||
         !m->report_bytes || m->report_bytes > RTHID_REPORT_MAX || m->polltype > 1 ||
         m->dpad > 1 || m->dpad_mask > 255 || m->digital_lr > 2 || m->multi_in > 1 ||
         m->multi_value > 255 || m->rumble_type > 1) return 0;

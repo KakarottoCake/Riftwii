@@ -167,26 +167,52 @@ Bytes archive(const Bytes& commands = {0x81, 0, 60, 127, 0, 0xff}, const Bytes& 
     return file;
 }
 
+Bytes wave_container() {
+    Bytes container(40);
+    file_header(container, "RWSD", 0x103);
+    section(container, 16, 32, 8, "DATA");
+    return container;
+}
+
+Bytes archive_wave(const Bytes& wave) {
+    Bytes wave_archive(64 + wave.size());
+    file_header(wave_archive, "RWAR");
+    section(wave_archive, 16, 32, 24, "TABL");
+    section(wave_archive, 24, 56, 8 + wave.size(), "DATA");
+    word(wave_archive, 40, 1);
+    reference(wave_archive, 44, 8);
+    word(wave_archive, 52, static_cast<std::uint32_t>(wave.size()));
+    std::copy(wave.begin(), wave.end(), wave_archive.begin() + 64);
+    return wave_archive;
+}
+
 void test_wave() {
     std::string error;
     BannerSound sound;
     const Bytes file = rwav();
-    EXPECT(decode_menu_rwav(view(file), sound, error));
+    const Bytes container = wave_container();
+    const auto decode = [&](const Bytes& wave, std::size_t max_frames = 48000 * 5) {
+        const Bytes archive = archive_wave(wave);
+        SoundBytes metadata, samples;
+        return menu_wave_at(view(container), view(archive), 0, metadata, samples, error) &&
+               decode_menu_wave(metadata, samples, sound, error, max_frames);
+    };
+    EXPECT(decode(file));
     EXPECT(sound.rate == 8000 && sound.frames() == 4);
     EXPECT(sound.pcm[0] == 1000 && sound.pcm[1] == 1000 && sound.pcm[2] == -1000);
     for (std::size_t size = 0; size < file.size(); ++size)
-        EXPECT(!decode_menu_rwav({file.data(), size}, sound, error));
+        EXPECT(!decode(Bytes(file.begin(), file.begin() + size)));
     for (const unsigned at : {8u, 16u, 20u, 24u, 28u, 52u, 56u, 68u, 72u}) {
         Bytes damaged = file;
         word(damaged, at, 0xffffffff);
-        EXPECT(!decode_menu_rwav(view(damaged), sound, error));
+        EXPECT(!decode(damaged));
     }
     Bytes adpcm = rwav(2);
-    EXPECT(decode_menu_rwav(view(adpcm), sound, error));
+    EXPECT(decode(adpcm));
     EXPECT(sound.frames() == 14 && sound.pcm[0] == 256 && sound.pcm[2] == -256);
     adpcm[144] = 0xf0;
-    EXPECT(!decode_menu_rwav(view(adpcm), sound, error));
-    EXPECT(!decode_menu_rwav(view(file), sound, error, 3));
+    EXPECT(!decode(adpcm));
+    EXPECT(!decode(file, 3));
 }
 
 void test_wave_containers() {
@@ -229,18 +255,8 @@ void test_wave_containers() {
     }
 
     // Modern RWSD has no WAVE section; its audio group is a RWAR.
-    Bytes container(40);
-    file_header(container, "RWSD", 0x103);
-    section(container, 16, 32, 8, "DATA");
-    const Bytes wave = rwav();
-    Bytes wave_archive(64 + wave.size());
-    file_header(wave_archive, "RWAR");
-    section(wave_archive, 16, 32, 24, "TABL");
-    section(wave_archive, 24, 56, 8 + wave.size(), "DATA");
-    word(wave_archive, 40, 1);
-    reference(wave_archive, 44, 8);
-    word(wave_archive, 52, static_cast<std::uint32_t>(wave.size()));
-    std::copy(wave.begin(), wave.end(), wave_archive.begin() + 64);
+    const Bytes container = wave_container();
+    const Bytes wave_archive = archive_wave(rwav());
     EXPECT(menu_wave_at(view(container), view(wave_archive), 0, metadata, samples, error));
     EXPECT(decode_menu_wave(metadata, samples, decoded, error));
     EXPECT(decoded.frames() == 4 && decoded.pcm[0] == 1000);

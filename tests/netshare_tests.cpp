@@ -33,11 +33,6 @@ void little(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t valu
     for (unsigned i = 0; i < count; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (i * 8));
 }
 
-std::uint32_t get_little(const std::uint8_t* bytes) {
-    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
-           (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
-}
-
 void append32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     const auto at = bytes.size();
     bytes.resize(at + 4);
@@ -545,7 +540,7 @@ Bytes own_md4(const Bytes& in) {
     const Bytes m = md_pad(in);
     for (std::size_t at = 0; at < m.size(); at += 64) {
         std::uint32_t x[16];
-        for (unsigned i = 0; i < 16; ++i) x[i] = get_little(&m[at + 4 * i]);
+        for (unsigned i = 0; i < 16; ++i) x[i] = riftwii::le32(&m[at + 4 * i]);
         const std::uint32_t a0 = a, b0 = b, c0 = c, d0 = d;
         static const unsigned order2[16] = {0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15};
         static const unsigned order3[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
@@ -578,7 +573,7 @@ Bytes own_md5(const Bytes& in) {
     const Bytes m = md_pad(in);
     for (std::size_t at = 0; at < m.size(); at += 64) {
         std::uint32_t x[16];
-        for (unsigned i = 0; i < 16; ++i) x[i] = get_little(&m[at + 4 * i]);
+        for (unsigned i = 0; i < 16; ++i) x[i] = riftwii::le32(&m[at + 4 * i]);
         const std::uint32_t a0 = a, b0 = b, c0 = c, d0 = d;
         for (unsigned i = 0; i < 64; ++i) {
             std::uint32_t f;
@@ -753,7 +748,7 @@ public:
         // first that doesn't.
         bool fields_ok = true;
         const auto field = [&](std::size_t at, std::uint32_t& offset) {
-            offset = get_little(blob + at + 4);
+            offset = riftwii::le32(blob + at + 4);
             const auto field_length = static_cast<std::uint32_t>(blob[at] | (blob[at + 1] << 8));
             if (offset > auth_buffer || field_length > auth_buffer - offset) fields_ok = false;
             return field_length;
@@ -763,7 +758,7 @@ public:
         const auto domain_length = field(28, domain_at);
         const auto user_length = field(36, user_at);
         const auto key_length = field(52, key_at);
-        auth_flags = get_little(blob + 60);
+        auth_flags = riftwii::le32(blob + 60);
         EXPECT(fields_ok && nt_length >= 16);
         if (!fields_ok || nt_length < 16) {
             proof_ok = false;
@@ -856,9 +851,9 @@ public:
         if (command == 3) ++tree_connects;
         if (command == 1 && challenge && !saw_auth && length >= 4 + 0x58 + 16 &&
             std::memcmp(request + 4 + 0x58, "NTLMSSP\0", 8) == 0) {
-            negotiate_flags = get_little(request + 4 + 0x58 + 12);
+            negotiate_flags = riftwii::le32(request + 4 + 0x58 + 12);
         }
-        last_smb_message = get_little(request + 28) | (std::uint64_t{get_little(request + 32)} << 32);
+        last_smb_message = riftwii::le32(request + 28) | (std::uint64_t{riftwii::le32(request + 32)} << 32);
         std::size_t body_size = 8;
         if (command == 0) body_size = 64;
         if (command == 3) body_size = 16;
@@ -924,8 +919,8 @@ public:
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
         }
         if (command == 8) {
-            EXPECT(length >= 84 && get_little(request + 72) >= 4);
-            saw_high_offset = get_little(request + 80) != 0;
+            EXPECT(length >= 84 && riftwii::le32(request + 72) >= 4);
+            saw_high_offset = riftwii::le32(request + 80) != 0;
             reply[body + 2] = 80;
             little(reply, body + 4, 4);
             std::memcpy(reply.data() + body + 16, "data", 4);
@@ -958,7 +953,7 @@ public:
             if (encrypt_data) reply[body + 2] |= 4;  // SessionFlags: ENCRYPT_DATA
         }
         const bool after_login = command != 0 && command != 1;
-        const bool is_error = get_little(reply.data() + 12) != 0;
+        const bool is_error = riftwii::le32(reply.data() + 12) != 0;
         const bool leave_unsigned = (after_login && (unsigned_replies || (unsigned_errors && is_error))) ||
                                     (final_setup && unsigned_final);
         if (command == pending_command && async_final && (command != 1 || final_setup)) {
@@ -1621,7 +1616,7 @@ void smb_signing() {
         EXPECT(server.proof_ok && server.have_key);
         EXPECT(server.auth_message.size() == server.auth_buffer);
         EXPECT(server.auth_message.size() >= 16 &&
-               get_little(server.auth_message.data() + 56) + 16 == server.auth_buffer);  // the key is last
+               riftwii::le32(server.auth_message.data() + 56) + 16 == server.auth_buffer);  // the key is last
         char data[4] = {};
         EXPECT(client.read("game.iso", 0, data, 4, error) && server.signed_requests > 0);
     }

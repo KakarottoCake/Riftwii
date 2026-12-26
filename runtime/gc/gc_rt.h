@@ -111,7 +111,7 @@ struct gc_rt_header {
     uint32_t replay_boot_dol;
     uint32_t continue_boot_dol;
     uint32_t hook_stop_motor;       /* DVDLowStopMotor(cb): gc_on_stop_motor (a two-disc game's change, gc_disc.h) */
-    uint32_t hook_si_probe;         /* SIProbe(chan): the original, then gc_on_si_probe (gc_ports_probe) */
+    uint32_t hook_si_probe;         /* SIProbe(chan): the original, then gc_on_si_probe (rt_si_probe) */
     uint32_t replay_si_probe;
     uint32_t continue_si_probe;
     /* A program the game loaded itself starts (gc_programs.h): its first
@@ -552,7 +552,6 @@ struct gc_rt_context {
     uint32_t load_post;       /* post(request): hands the request to the loading thread */
     uint32_t load_group;      /* old = group(id): the heaps' group ID for what is allocated next */
     uint32_t load_alloc;      /* alloc(length, alignment) from the current heap */
-    uint32_t loads_steered;   /* buffers allocated from the heap their load was queued from */
     uint32_t load_heap_offset; /* JKRHeap's current heap: its offset from r13 (the game's small data) */
     uint32_t load_saved_heap; /* the temporary heap the callbacks interrupted; 0: no steering */
     uint32_t load_next;       /* the next slot of load_request/load_heap to take */
@@ -630,7 +629,6 @@ struct gc_rt_context {
     uint32_t crash_card;      /* the crash screen's card and strip, GC_CRASH_SCREEN_BYTES (loader-placed), 0: none */
     uint32_t leave_card_activity; /* the memory card's activity at the last pad read */
     uint32_t leave_card_quiet;    /* since when the card has had no write or erase (timebase) */
-    uint32_t ipc_no_timeout;      /* 1: the request being sent waits for its reply however long (the launch) */
     uint32_t crash_a_was_down;    /* the crash screen: A was down at the last look */
     /* The picture options (the game's Options: 480p, 16:9). */
     uint32_t vi_configures;
@@ -729,21 +727,19 @@ struct gc_rt_context {
     uint32_t io_stream_restart; /* a leave discarded an unpublished ring top-up */
     uint8_t io_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     /* Programs the game loads itself (gc_programs.h): their struct
-     * gc_programs in MEM2 (loader-placed, 0: none), how many have started,
+     * gc_programs in MEM2 (loader-placed, 0: none),
      * the one running (0: the disc's own) and the patches put into reads. */
     uint32_t programs;
-    uint32_t program_starts;
     uint32_t program_current;
     uint32_t program_patches;
     /* The PAD sampling stand-in (gc_sample_tick): the program's SDK
      * SamplingHandler(interrupt, context), loader-found (0: none, and the
      * stand-in stays off), pad_reads at its last tick, its ticks in a row
-     * with no PADRead from elsewhere, the calls it made, and whether its
+     * with no PADRead from elsewhere, and whether its
      * alarm is in the OS's queue. */
     uint32_t pad_sampling;
     uint32_t sample_reads;
     uint32_t sample_quiet;
-    uint32_t samples_stood_in;
     uint32_t sample_queued;
     /* Volume boost (gc_volume.h): the gain in 1/256ths each AI buffer is
      * scaled by in gc_on_ai_dma (loader-filled; 0 or GC_VOLUME_UNITY: off),
@@ -752,7 +748,6 @@ struct gc_rt_context {
      * that fell behind replays its last) is not made louder twice. */
     uint32_t volume_gain;
     uint32_t volume_last;
-    uint32_t volume_buffers;  /* buffers scaled, for a memory dump */
     /* A Triforce arcade game: its boards' struct gc_tri (gc_tri.h,
      * loader-placed in MEM2); 0: a GameCube game. In the bytes the alarm's
      * 32-byte alignment pads to anyway, so the context's size stays. */
@@ -779,8 +774,8 @@ GC_FLAG_CHECK(gc_rt_context_fits, sizeof(struct gc_rt_context) <= GC_RT_CONTEXT_
  * projection by the game's GXSetProjection, which reads MEM2 as well as
  * MEM1. None of it differs between the programs a game loads
  * (gc_programs.h), so it needs no part in their switch, and the loader
- * sets the MEM2 probe (mem2_code, docs/GCMEM2.md), the bonus disc menu's
- * hook and TGC locations, and the crash screen's MEM1 bounds. */
+ * sets the bonus disc menu's hook and TGC locations, and the crash
+ * screen's MEM1 bounds. */
 struct gc_rt_cold {
     uint32_t ipc[16] __attribute__((aligned(32)));      /* the IPC request */
     uint32_t vec[8] __attribute__((aligned(32)));       /* three vectors */
@@ -813,14 +808,6 @@ struct gc_rt_cold {
     uint32_t ar_alarm_queued;
     uint32_t ar_held;
     uint32_t ar_release_at;
-    /* Test builds (sd:/riftwii/gc/test/mem2code, docs/GCMEM2.md): a few
-     * instructions the loader puts here, in MEM2, that the first pad read
-     * calls once the game's OS is up, to prove MEM2 still runs code after
-     * OSInit. mem2_code_ran gets what they return (GC_MEM2_CODE_RAN); a
-     * MEM2 that no longer runs code stops at the crash screen instead (an
-     * ISI at this address). Zero words: no test. */
-    uint32_t mem2_code[7] __attribute__((aligned(32)));
-    uint32_t mem2_code_ran;
     /* 1: a bonus disc menu's start routine is hooked (gc_on_tgc_start),
      * so the game it starts goes back through RiftWii from there, with
      * the arguments the menu hands it, and its reads of a TGC start
@@ -854,10 +841,6 @@ struct gc_rt_cold {
     uint8_t bba_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     uint32_t bba_alarm_set;
     uint32_t bba_net;               /* struct gc_bbanet_state* (gc_bbanet.h), 0: stage 2 drop mode */
-    int32_t bba_socket;             /* UDP socket, -1 when off */
-    int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
-    uint32_t bba_ip;                /* this Wii's IPv4 address */
-    uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
     uint32_t bba_trace_beats;       /* heartbeats since the last LAN record (GC_TRACE_BBA) */
     uint32_t bba_traced_sum;        /* the counts that record held, summed (0: none written) */
     /* EXILock's callback from a caller refused because channel 0 was
@@ -875,7 +858,6 @@ struct gc_rt_cold {
      * again anyway. */
     uint32_t chan0_sdk_retries;
 };
-#define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
  * lines each: every one starts on a line, and the struct is whole lines, so
  * nothing after it shares the last one (the loader places it 32-aligned). */

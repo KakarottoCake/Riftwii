@@ -6,9 +6,7 @@
 other:
 
 - the themes RiftWii comes with ("RIFTWII THEMES 1"): every folder in
-  themes/ but the kit. RETIRED lists themes RiftWii came with once and no
-  longer does, with the theme a player using one is moved to and the
-  files it shipped with (only those are removed);
+  themes/ but the kit;
 - the release zip's sd:/apps files besides RiftWii's own boot.dol,
   meta.xml and music.ogg ("RIFTWII APPS 1"): the channel installer's
   folder, RiftWii's icon, its plugins (riftwii/plugins/, each checked
@@ -26,22 +24,16 @@ import zipfile
 
 import make_plugin
 import pack_dol
+from make_release_zip import PLUGIN_FILE, REQUIRED_PLUGINS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 THEMES = ROOT / "themes"
 SKIP = {"kit"}
-# (name, replacement or "-", [files])
-RETIRED = []
 
 NAME = re.compile(r"^[A-Za-z0-9_\- ]{1,64}$")
 FILE = re.compile(r"^[A-Za-z0-9_\-. ]{1,64}$")
 APPS = "sd-card/apps/"
 PLUGINS = "riftwii/plugins/"
-PLUGIN_FILE = re.compile(r"^([A-Za-z0-9_-]{1,16})\.([A-Za-z0-9_-]{1,32})\.rwp$")
-# Plugins a release's DOL cannot do without (docs/PLUGINS.md): a zip
-# missing one would give its players a RiftWii whose GameCube games, or
-# CTGP-R's native launch or its updates, say the add-on is missing.
-REQUIRED_PLUGINS = ("gamecube", "gcnet", "ctgpr", "ctgpupd", "pads", "appstore", "netplay", "wiinet", "mp3")
 # The full menu font (wii/menu/fullfont.hpp): the in-app update writes it
 # next to the new DOL with the plugins, before the DOL.
 MENU_FONT = "riftwii/font.ttf"
@@ -74,8 +66,6 @@ def file_entry(path, data):
 
 def themes_part():
     parts = [b"RIFTWII THEMES 1\n"]
-    for name, replacement, files in RETIRED:
-        parts.append(("retire %s %s %s\n" % (name, replacement, " ".join(files))).rstrip().encode() + b"\n")
     count = 0
     tracked = tracked_theme_files()
     for theme in sorted(p for p in THEMES.iterdir() if p.is_dir() and p.name not in SKIP):
@@ -168,8 +158,7 @@ def apps_part(zip_path):
         parts.append(file_entry(path, data))
         count += 1
     parts.extend(others)
-    # The installer the channel prompt runs, by name: three files of any
-    # kind used to be enough.
+    # Check for the installer files the channel prompt needs by name.
     for needed in ("riftwii_channel/boot.dol", "riftwii_channel/meta.xml"):
         if needed not in found:
             fail("the zip has no %s%s" % (APPS, needed))

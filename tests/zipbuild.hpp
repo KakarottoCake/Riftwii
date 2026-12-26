@@ -8,8 +8,8 @@
 
 #include "riftwii/zipread.hpp"
 
-// A small zip writer for the tests: stored entries, or "deflated" ones whose
-// deflate stream is one stored block (all a test needs from the inflater).
+// Method 8 defaults to a single stored block. Save installs also exercise
+// real compressed streams by supplying their own raw deflater.
 namespace ziptest {
 
 using namespace riftwii;
@@ -24,16 +24,23 @@ struct TestFile {
     bool bad_crc = false;
 };
 
-inline std::vector<std::uint8_t> make_zip(const std::vector<TestFile>& files) {
+using Deflater = std::string (*)(const std::string&);
+
+inline std::vector<std::uint8_t> make_zip(const std::vector<TestFile>& files, Deflater deflate = nullptr) {
     std::vector<std::uint8_t> out, directory;
     for (const TestFile& f : files) {
         std::vector<std::uint8_t> packed;
-        if (f.method == 8) {
-            packed.push_back(0x01);  // final stored block
-            put16(packed, static_cast<unsigned>(f.data.size()));
-            put16(packed, static_cast<unsigned>(~f.data.size()) & 0xFFFF);
+        if (f.method == 8 && deflate) {
+            const auto compressed = deflate(f.data);
+            packed.assign(compressed.begin(), compressed.end());
+        } else {
+            if (f.method == 8) {
+                packed.push_back(0x01);  // final stored block
+                put16(packed, static_cast<unsigned>(f.data.size()));
+                put16(packed, static_cast<unsigned>(~f.data.size()) & 0xFFFF);
+            }
+            packed.insert(packed.end(), f.data.begin(), f.data.end());
         }
-        packed.insert(packed.end(), f.data.begin(), f.data.end());
         std::uint32_t crc = zip_crc32_update(0, reinterpret_cast<const std::uint8_t*>(f.data.data()), f.data.size());
         if (f.bad_crc) crc ^= 1;
         const std::uint32_t offset = static_cast<std::uint32_t>(out.size());

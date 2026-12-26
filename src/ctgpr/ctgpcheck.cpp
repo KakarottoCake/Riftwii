@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
 
 namespace {
@@ -14,10 +16,6 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
     out.push_back(std::uint8_t(value >> 16));
     out.push_back(std::uint8_t(value >> 8));
     out.push_back(std::uint8_t(value));
-}
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
 }
 
 std::array<std::uint8_t, 8> name_bytes(const std::string& name) {
@@ -100,7 +98,6 @@ bool ctgp_check_parse_reply(const std::uint8_t* data, std::size_t size, CtgpChec
     out = CtgpCheckReply();
     out.timestamp = be32(data + 0x4C);
     out.status = data[0x50];
-    out.flag = data[0x51];
     if (be32(data) == kReplyWithUpdate) {
         const std::uint32_t second = be32(data + 0x56);
         if (second > kMaxSignature || 0x5A + second > total) {

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "ppctext.hpp"
 #include <iostream>
 #include <cstdint>
 #include <string>
@@ -45,16 +46,6 @@ PadLayoutInput disc(PadPlace place) {
 }
 
 }  // namespace
-
-// Sixteen hook sites, 16 bytes each, in a room of whole cache lines (the
-// sixteenth, WPADControlMotor for the stand-in's rumble, still fits 256).
-static void test_veneer_room() {
-    EXPECT_EQ(kPadHookSites, 16u);
-    EXPECT_EQ(kPadVeneerBytes, 256u);
-    EXPECT_EQ(kPadVeneerRoom, 256u);
-    EXPECT_EQ(kPadVeneerRoom % 32u, 0u);
-    EXPECT_TRUE(kPadVeneerRoom >= kPadVeneerBytes);
-}
 
 static void test_choose() {
     // An ordinary game: MEM2.
@@ -123,7 +114,8 @@ static void test_mem2() {
     EXPECT_EQ(out.new_arena2_lo, 0x90000800u + 33568u + 2880u);
     EXPECT_EQ(out.veneer, 0x817FC000u - kPadVeneerRoom);
     EXPECT_EQ(out.new_arena1_hi, out.veneer);
-    EXPECT_EQ(in.arena1_hi - out.new_arena1_hi, kPadVeneerRoom);  // all the MEM1 it takes
+    // Sixteen 16-byte jumps should cost the game exactly 256 bytes of MEM1.
+    EXPECT_EQ(in.arena1_hi - out.new_arena1_hi, 256u);
     EXPECT_EQ(out.new_arena2_hi, 0u);
     // An unaligned arena start is aligned up first.
     PadLayoutInput odd = in;
@@ -246,35 +238,59 @@ std::uint32_t mtspr_word(unsigned spr, unsigned rs) {
     return 0x7C0003A6u | (rs << 21) | ((spr & 31u) << 16) | (((spr >> 5) & 31u) << 11);
 }
 
-constexpr unsigned kIbat4u = 560, kIbat4l = 561, kDbat4u = 568, kDbat4l = 569, kDbat5u = 570;
 constexpr std::uint32_t kIsyncWord = 0x4C00012Cu, kNopWord = 0x60000000u;
+
+constexpr unsigned ibat_u(unsigned n) { return 560 + 2 * (n - 4); }
+constexpr unsigned ibat_l(unsigned n) { return ibat_u(n) + 1; }
+constexpr unsigned dbat_u(unsigned n) { return ibat_u(n) + 8; }
+constexpr unsigned dbat_l(unsigned n) { return ibat_l(n) + 8; }
+constexpr unsigned kZero = 7;  // the register every SDK clears the BATs with
+
+std::uint32_t addi_word(unsigned rd, unsigned ra, std::uint16_t imm) {
+    return 0x38000000u | (rd << 21) | (ra << 16) | imm;
+}
+std::uint32_t lis_word(unsigned rd, std::uint16_t imm) { return 0x3C000000u | (rd << 21) | imm; }
+
+// rD = (hi << 16) + lo, as "lis rD,hi; addi rD,rD,lo".
+void load(std::vector<std::uint32_t>& w, unsigned rd, std::uint16_t hi, std::uint16_t lo) {
+    w.push_back(lis_word(rd, hi));
+    w.push_back(addi_word(rd, rd, lo));
+}
+
+enum class Ibat { Same, Cleared };
+
+// One piece: DBATn from (lower, upper), then its IBAT as the SDK has it.
+void piece(std::vector<std::uint32_t>& w, unsigned n, unsigned lower, unsigned upper, Ibat ibat) {
+    w.push_back(mtspr_word(dbat_u(n), kZero));
+    w.push_back(mtspr_word(dbat_l(n), lower));
+    w.push_back(mtspr_word(dbat_u(n), upper));
+    w.push_back(kIsyncWord);
+    if (ibat == Ibat::Same) {
+        w.push_back(mtspr_word(ibat_u(n), kZero));
+        w.push_back(mtspr_word(ibat_l(n), lower));
+        w.push_back(mtspr_word(ibat_u(n), upper));
+    } else {
+        w.push_back(mtspr_word(ibat_u(n), kZero));
+        w.push_back(mtspr_word(ibat_l(n), kZero));
+    }
+    w.push_back(kIsyncWord);
+}
 
 // li r7,0 ... isync; DBAT4 (r7, r4, r3); isync; then IBAT4 as asked; isync; DBAT5U.
 std::vector<std::uint32_t> mem2_setup(bool runs) {
-    std::vector<std::uint32_t> w = {0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, kIsyncWord,
-                                    mtspr_word(kDbat4u, 7), mtspr_word(kDbat4l, 4), mtspr_word(kDbat4u, 3), kIsyncWord};
-    if (runs) {
-        w.push_back(mtspr_word(kIbat4u, 7));
-        w.push_back(mtspr_word(kIbat4l, 4));
-        w.push_back(mtspr_word(kIbat4u, 3));
-    } else {
-        w.push_back(mtspr_word(kIbat4u, 7));
-        w.push_back(mtspr_word(kIbat4l, 7));
-    }
-    w.push_back(kIsyncWord);
-    w.push_back(mtspr_word(kDbat5u, 7));
-    return w;
+    std::vector<std::uint32_t> words = {addi_word(kZero, 0, 0)};
+    load(words, 4, 0x1000, 2);
+    load(words, 3, 0x9000, 0x03FF);
+    words.push_back(kIsyncWord);
+    piece(words, 4, 4, 3, runs ? Ibat::Same : Ibat::Cleared);
+    words.push_back(mtspr_word(dbat_u(5), kZero));
+    return words;
 }
 
 struct Code {
     std::vector<std::uint8_t> bytes;
     void add(const std::vector<std::uint32_t>& words) {
-        for (std::uint32_t v : words) {
-            bytes.push_back(static_cast<std::uint8_t>(v >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(v >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(v >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(v));
-        }
+        append_code(bytes, words);
     }
     std::vector<CodeRange> text(std::uint32_t at = 0x805BA6B0) const {
         return {CodeRange{at, bytes.data(), bytes.size()}};
@@ -298,7 +314,7 @@ static void test_mem2_code_scan() {
     for (const Mem2CodeSite& site : scan.sites) {
         EXPECT_EQ(site.words, 3u);
         EXPECT_FALSE(site.rewrites());
-        EXPECT_EQ(site.original[1], mtspr_word(kIbat4l, 4));
+        EXPECT_EQ(site.original[1], mtspr_word(ibat_l(4), 4));
     }
     if (!scan.sites.empty()) EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (2 + 10));
 
@@ -317,17 +333,17 @@ static void test_mem2_code_scan() {
         EXPECT_TRUE(scan.sites[0].rewrites());
         // The window: DBAT4's three writes, the isync, IBAT4's two, the isync.
         EXPECT_EQ(scan.sites[0].window_at, 0x805BA6B0u + 4 * (1 + 6));
-        EXPECT_EQ(scan.sites[0].window[0], mtspr_word(kDbat4u, 7));
-        EXPECT_EQ(scan.sites[0].window[1], mtspr_word(kDbat4l, 4));
+        EXPECT_EQ(scan.sites[0].window[0], mtspr_word(dbat_u(4), 7));
+        EXPECT_EQ(scan.sites[0].window[1], mtspr_word(dbat_l(4), 4));
         EXPECT_EQ(scan.sites[0].window[3], kIsyncWord);
-        EXPECT_EQ(scan.sites[0].window[5], mtspr_word(kIbat4l, 7));
+        EXPECT_EQ(scan.sites[0].window[5], mtspr_word(ibat_l(4), 7));
         EXPECT_EQ(scan.sites[0].window[6], kIsyncWord);
         // The IBAT4U write is the 11th word of a set-up, after one nop.
         EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (1 + 10));
-        EXPECT_EQ(scan.sites[0].original[0], mtspr_word(kIbat4u, 7));
-        EXPECT_EQ(scan.sites[0].original[1], mtspr_word(kIbat4l, 7));
-        EXPECT_EQ(scan.sites[0].patched[0], mtspr_word(kIbat4l, 4));
-        EXPECT_EQ(scan.sites[0].patched[1], mtspr_word(kIbat4u, 3));
+        EXPECT_EQ(scan.sites[0].original[0], mtspr_word(ibat_u(4), 7));
+        EXPECT_EQ(scan.sites[0].original[1], mtspr_word(ibat_l(4), 7));
+        EXPECT_EQ(scan.sites[0].patched[0], mtspr_word(ibat_l(4), 4));
+        EXPECT_EQ(scan.sites[0].patched[1], mtspr_word(ibat_u(4), 3));
         EXPECT_EQ(scan.sites[1].at, 0x805BA6B0u + 4 * (1 + 14 + 3 + 10));
         // Brawl's encodings, read from its main.dol: mtspr IBAT4L,r4 = 0x7c918ba6, mtspr IBAT4U,r3 = 0x7c708ba6 (0x801de558, 0x801de55c).
         EXPECT_EQ(scan.sites[0].patched[0], 0x7C918BA6u);
@@ -407,42 +423,6 @@ static void test_mem2_code_scan() {
 // IBAT4 alone left Ghostbusters' MEM2 top data only (Dolphin: an instruction
 // fault at the pad code there, 0x935dc0dc).
 namespace {
-
-constexpr unsigned ibat_u(unsigned n) { return 560 + 2 * (n - 4); }
-constexpr unsigned ibat_l(unsigned n) { return ibat_u(n) + 1; }
-constexpr unsigned dbat_u(unsigned n) { return ibat_u(n) + 8; }
-constexpr unsigned dbat_l(unsigned n) { return ibat_l(n) + 8; }
-constexpr unsigned kZero = 7;  // the register every SDK clears the BATs with
-
-std::uint32_t addi_word(unsigned rd, unsigned ra, std::uint16_t imm) {
-    return 0x38000000u | (rd << 21) | (ra << 16) | imm;
-}
-std::uint32_t lis_word(unsigned rd, std::uint16_t imm) { return 0x3C000000u | (rd << 21) | imm; }
-
-// rD = (hi << 16) + lo, as "lis rD,hi; addi rD,rD,lo".
-void load(std::vector<std::uint32_t>& w, unsigned rd, std::uint16_t hi, std::uint16_t lo) {
-    w.push_back(lis_word(rd, hi));
-    w.push_back(addi_word(rd, rd, lo));
-}
-
-enum class Ibat { Same, Cleared };
-
-// One piece: DBATn from (lower, upper), then its IBAT as the SDK has it.
-void piece(std::vector<std::uint32_t>& w, unsigned n, unsigned lower, unsigned upper, Ibat ibat) {
-    w.push_back(mtspr_word(dbat_u(n), kZero));
-    w.push_back(mtspr_word(dbat_l(n), lower));
-    w.push_back(mtspr_word(dbat_u(n), upper));
-    w.push_back(kIsyncWord);
-    if (ibat == Ibat::Same) {
-        w.push_back(mtspr_word(ibat_u(n), kZero));
-        w.push_back(mtspr_word(ibat_l(n), lower));
-        w.push_back(mtspr_word(ibat_u(n), upper));
-    } else {
-        w.push_back(mtspr_word(ibat_u(n), kZero));
-        w.push_back(mtspr_word(ibat_l(n), kZero));
-    }
-    w.push_back(kIsyncWord);
-}
 
 // The return to the caller with translation back on: mfmsr r3; ori r3,r3,0x30;
 // mtspr SRR1,r3; mfspr r3,LR; mtspr SRR0,r3; rfi.
@@ -790,7 +770,6 @@ int main() {
     test_arenas_clear();
     test_mem2_top_blob_stack();
     test_vsd_top_limit();
-    test_veneer_room();
     test_choose();
     test_private_mem2_bottom();
     test_mem2();

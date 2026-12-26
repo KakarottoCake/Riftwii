@@ -84,6 +84,7 @@ private:
     // Whether `k` can be pressed: an action, or a character still available.
     bool Live(const Key& k) const;
     int KeyAt(int x, int y) const;
+    int NearestKey(int row, int x, bool centres) const;
     int Neighbour(int from, int dRow) const;
     int Y(int row) const;
 
@@ -101,11 +102,10 @@ private:
     std::string available;  // SetAvailable's characters
     bool limited = false;   // SetAvailable was called
     std::size_t maxLength = kMaxLength;
-    bool hex = false;
-    bool naming = false;  // the name mode
-    bool pin = false;     // the PIN mode
-    bool secret = false; // the API key mode
-    bool network = false;
+    Mode mode = Mode::Search;
+    bool UsesShift() const {
+        return mode == Mode::Name || mode == Mode::Secret || mode == Mode::Network;
+    }
     bool masked = false;
     bool symbols = false;
     riftwii::NameShift shift = riftwii::NameShift::Off;  // the name mode: what the next key types

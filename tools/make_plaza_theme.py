@@ -43,7 +43,6 @@ build is left in the theme; naming pictures (or "music", "sounds",
 """
 import math
 import pathlib
-import subprocess
 import sys
 import tempfile
 
@@ -51,7 +50,6 @@ import numpy as np
 
 import themepaint as tp
 
-HERE = pathlib.Path(__file__).resolve().parent
 TAU = 2 * math.pi
 
 LOOP_W, LOOP_H, LOOP_FRAMES, LOOP_FPS = 320, 180, 36, 8
@@ -186,9 +184,7 @@ def ghost_tile(c, x, y, cx, cy, half, blur, a):
     tp.over(c, (210, 216, 224), np.exp(-((d - t) / (blur * 1.2)) ** 2) * a * 0.4)
 
 
-def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
-    if scale is None:
-        scale = H / LOOP_H
+def wall(W, H, t, u0=0.0, u1=1.0, *, scale):
     x, y = tp.grid(W, H)
     u = u0 + (u1 - u0) * x / W
     v = y / H
@@ -249,22 +245,6 @@ def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
     return c
 
 
-def wall_smooth(W, H, t, u0=0.0, u1=1.0, ss=3):
-    big = wall(W * ss, H * ss, t, u0, u1, scale=H * ss / LOOP_H)
-    out = tp.canvas(W, H)
-    out[..., :3] = big[..., :3].reshape(H, ss, W, ss, 3).mean(axis=(1, 3))
-    out[..., 3] = 1.0
-    return out
-
-
-def loop_frames(out):
-    paths = []
-    for k in range(LOOP_FRAMES):
-        img = tp.to_image(wall_smooth(LOOP_W, LOOP_H, k / LOOP_FRAMES), seed=300 + k, opaque=True)
-        paths.append(tp.save(img, out / f"backdrop_{k:02d}.png"))
-    return paths
-
-
 def background(W):
     span = 0.75 if W == 640 else 1.0
     u0 = 0.5 - span / 2
@@ -281,22 +261,9 @@ def frame(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, circle=False, th
     round its inside edge and a pale face sunk inside it (`face`); the whole
     shape solid glass when `face` is off. `primary`: aqua glass. Lit: a cyan
     rim and a cyan glow round it."""
-    x, y = tp.grid(cw, ch)
-    if circle:
-        d = tp.circle(x, y, x0 + w / 2, y0 + h / 2, w / 2)
-    else:
-        d, _, _ = tp.rrect(x, y, x0, y0, w, h, r)
-    cov = tp.coverage(d)
-    c = tp.canvas(cw, ch)
-    if shadow > 0:
-        sh = tp.shadow_of(cov, 3, shadow, dy=3)
-        tp.over(c, (40, 52, 66), sh[..., 3])
-    if lit:
-        g = tp.canvas(cw, ch)
-        g[..., :3] = CYAN_GLOW
-        g[..., 3] = cov
-        g = tp.blur(g, tp.fit_radius(cov, glow_size))
-        tp.over(c, CYAN_GLOW, g[..., 3] * 0.85)
+    x, y, d, cov, c = tp.glass_base(
+        cw, ch, x0, y0, w, h, r, circle_shape=circle, shadow=shadow,
+        depth=3, glow=CYAN_GLOW if lit else None, strength=0.85, size=glow_size, shade=(40, 52, 66))
     u = np.clip((x - x0) / w, 0, 1)
     v = np.clip((y - y0) / h, 0, 1)
     diag = tp.smooth(0.35 * u + 0.65 * v)
@@ -340,10 +307,6 @@ def frame(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, circle=False, th
     return c
 
 
-def img(c):
-    return tp.to_image(c)
-
-
 def bar(W):
     """W x 124: a strip of frosted glass with a bright rim and a fine cyan
     line along its curved top, a gloss under the edge, dipping under the
@@ -364,7 +327,7 @@ def bar(W):
 
 
 def tile(lit=False):
-    return img(frame(140, 100, 8, 7, 124, 84, 16, lit=lit, thick=8))
+    return tp.to_image(frame(140, 100, 8, 7, 124, 84, 16, lit=lit, thick=8))
 
 
 def tile_empty():
@@ -383,25 +346,25 @@ def cover_tile(lit=False):
     """96x128: the bezel round a cover (the cover, 80x112, fills its middle,
     so the bezel is the 6 pixels round it; 2 clear outside, so neighbouring
     covers' bezels keep a gap)."""
-    return img(frame(96, 128, 2, 2, 92, 124, 12, lit=lit, thick=6, glow_size=2, ring_w=2.4))
+    return tp.to_image(frame(96, 128, 2, 2, 92, 124, 12, lit=lit, thick=6, glow_size=2, ring_w=2.4))
 
 
 def tile9(lit=False, primary=False):
-    return img(frame(64, 64, 8, 8, 48, 48, 13, lit=lit, primary=primary, thick=4.5, gloss=0.5))
+    return tp.to_image(frame(64, 64, 8, 8, 48, 48, 13, lit=lit, primary=primary, thick=4.5, gloss=0.5))
 
 
 def pill(lit=False, primary=False):
-    return img(frame(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, thick=4.5, glow_size=2))
+    return tp.to_image(frame(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, thick=4.5, glow_size=2))
 
 
 def home_button(lit=False):
-    return img(frame(264, 88, 8, 8, 248, 72, 36, lit=lit, thick=6, glow_size=3))
+    return tp.to_image(frame(264, 88, 8, 8, 248, 72, 36, lit=lit, thick=6, glow_size=3))
 
 
 def round_button(lit=False):
     """80x80: a white glass disc with a grey rim and a deep gloss."""
     c = frame(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, thick=6, glow_size=2, gloss=0.7)
-    return img(c)
+    return tp.to_image(c)
 
 
 def chip(on):
@@ -412,7 +375,7 @@ def chip(on):
         tp.over(c, (210, 240, 252), tp.coverage(d - 1.5) * 0.85)
         tp.over(c, (255, 255, 255), (1 - tp.smooth(((y - 2) / 30 - 0.45) / 0.06)) * tp.coverage(d - 1.5) * 0.4)
         tp.over(c, CYAN, np.clip(1.0 - np.abs(d - 0.8) / 0.9, 0, 1) * tp.coverage(d) * 0.9)
-    return img(c)
+    return tp.to_image(c)
 
 
 def row_focus():
@@ -432,7 +395,7 @@ def round_arrow(direction, lit):
     c = frame(44, 44, 4, 4, 34, 34, 17, lit=lit, circle=True, face=False, shadow=0.22, glow_size=2, ring_w=2.4,
               gloss=0.6)
     tp.chevron(c, 22, 22, 12, direction, rgb=CYAN_DEEP if lit else (104, 112, 124), width=2.8)
-    return img(c)
+    return tp.to_image(c)
 
 
 def switch(on):
@@ -459,21 +422,14 @@ def switch(on):
 
 
 def panel(h):
-    return img(frame(580, h, 4, 4, 572, h - 8, 20, thick=7, shadow=0.22, gloss=0.25))
+    return tp.to_image(frame(580, h, 4, 4, 572, h - 8, 20, thick=7, shadow=0.22, gloss=0.25))
 
 
 def popup():
     def bands(v, yy):
-        head = yy < 44
-        foot = yy > 276 - 18
-        rgb = np.where(head[..., None], np.asarray((236, 242, 247), np.float32),
-                       np.asarray((226, 232, 239), np.float32))
-        k = np.where(head | foot, 1.0, 0.0)
-        line = np.abs(yy - 44) < 0.8
-        rgb = np.where(line[..., None], np.asarray(CYAN, np.float32), rgb)
-        k = np.where(line, 0.9, k)
-        return rgb, k
-    return img(frame(580, 284, 4, 4, 572, 276, 20, face=False, shadow=0.28, bands=bands, gloss=0.2))
+        return tp.popup_bands(yy, (236, 242, 247), (226, 232, 239), CYAN, 1.0, 0.9)
+
+    return tp.to_image(frame(580, 284, 4, 4, 572, 276, 20, face=False, shadow=0.28, bands=bands, gloss=0.2))
 
 
 def banner_stripes():
@@ -627,18 +583,18 @@ def blank_back():
 RATE = 32000
 
 
-def mallet(freq, dur, vol=1.0, rate=RATE):
+def mallet(freq, dur):
     """A soft mallet note: a sine with a quickly fading fourth partial and a
     touch of the second, as a marimba bar."""
-    n = int(rate * dur)
-    t = np.arange(n) / rate
+    n = int(RATE * dur)
+    t = np.arange(n) / RATE
     s = (np.sin(TAU * freq * t) * np.exp(-t / 0.45)
          + 0.35 * np.sin(TAU * freq * 4.0 * t) * np.exp(-t / 0.05)
          + 0.12 * np.sin(TAU * freq * 2.0 * t) * np.exp(-t / 0.12))
     s *= np.clip(t / 0.003, 0, 1)
     # A 10 ms release, so a note cut at `dur` ends at silence, not in a click.
-    s *= np.clip((n - 1 - np.arange(n)) / (rate * 0.010), 0, 1)
-    return vol * s
+    s *= np.clip((n - 1 - np.arange(n)) / (RATE * 0.010), 0, 1)
+    return s
 
 
 def sounds(out):
@@ -647,16 +603,9 @@ def sounds(out):
     click = 0.28 * mallet(1047, 0.3)
     second = 0.22 * mallet(1568, 0.25)
     click[1100:1100 + second.size] += second[:click.size - 1100]
-    up = np.zeros(int(rate * 0.8))
-    down = np.zeros(int(rate * 0.8))
-    for k, f in enumerate((1047, 1319, 1568, 2093)):
-        note = 0.22 * mallet(f, 0.5)
-        up[k * 2300:k * 2300 + note.size] += note[:up.size - k * 2300]
-        g = (2093, 1568, 1319, 1047)[k]
-        note = 0.22 * mallet(g, 0.5)
-        down[k * 2300:k * 2300 + note.size] += note[:down.size - k * 2300]
-    for name, s in (("hover", hover), ("click", click), ("home_open", up), ("home_close", down)):
-        tp.write_wav(out / f"{name}.wav", s, rate)
+    up, down = tp.chimes(int(rate * 0.8), 2300, (1047, 1319, 1568, 2093),
+                         lambda pitch: 0.22 * mallet(pitch, 0.5))
+    tp.menu_sounds(out, rate, hover, click, up, down)
 
 
 def music(out):
@@ -679,8 +628,8 @@ def music(out):
     def put(sig, at, pan=0.5):
         i = int(round(at * rate)) % n
         idx = (i + np.arange(sig.size)) % n
-        np.add.at(left, idx, sig * (1 - pan) * 2 * 0.5)
-        np.add.at(right, idx, sig * pan * 2 * 0.5)
+        np.add.at(left, idx, sig * (1 - pan))
+        np.add.at(right, idx, sig * pan)
 
     prog_a = ((65, 69, 72), (62, 65, 69), (58, 62, 65), (60, 64, 67))   # F Dm Bb C
     prog_b = ((65, 69, 72), (57, 60, 64), (58, 62, 65), (55, 60, 64))   # F Am Bb C/G
@@ -752,89 +701,7 @@ def music(out):
 
 
 def main():
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "build-themes" / "Plaza"
-    only = set(sys.argv[2:])
-    pictures = {
-        "background": lambda: background(640),
-        "background_wide": lambda: background(856),
-        "bar": lambda: bar(640),
-        "bar_wide": lambda: bar(856),
-        "tile": lambda: tile(False),
-        "tile_over": lambda: tile(True),
-        "tile_empty": tile_empty,
-        "cover_tile": lambda: cover_tile(False),
-        "cover_tile_over": lambda: cover_tile(True),
-        "tile9": lambda: tile9(),
-        "tile9_over": lambda: tile9(lit=True),
-        "tile9_primary": lambda: tile9(primary=True),
-        "tile9_primary_over": lambda: tile9(lit=True, primary=True),
-        "pill": lambda: pill(),
-        "pill_over": lambda: pill(lit=True),
-        "pill_primary": lambda: pill(primary=True),
-        "pill_primary_over": lambda: pill(lit=True, primary=True),
-        "home_button": lambda: home_button(False),
-        "home_button_over": lambda: home_button(True),
-        "round_button": lambda: round_button(False),
-        "round_button_over": lambda: round_button(True),
-        "chip_off": lambda: chip(False),
-        "chip_on": lambda: chip(True),
-        "row_focus": row_focus,
-        "step_back": lambda: round_arrow("left", False),
-        "step_back_over": lambda: round_arrow("left", True),
-        "step_forward": lambda: round_arrow("right", False),
-        "step_forward_over": lambda: round_arrow("right", True),
-        "scroll_up": lambda: round_arrow("up", False),
-        "scroll_up_over": lambda: round_arrow("up", True),
-        "scroll_down": lambda: round_arrow("down", False),
-        "scroll_down_over": lambda: round_arrow("down", True),
-        "switch_on": lambda: switch(True),
-        "switch_off": lambda: switch(False),
-        "panel_game": lambda: panel(240),
-        "panel_settings": lambda: panel(284),
-        "popup": popup,
-        "banner_stripes": banner_stripes,
-        "arrow_left": lambda: page_arrow("left", False),
-        "arrow_left_over": lambda: page_arrow("left", True),
-        "arrow_right": lambda: page_arrow("right", False),
-        "arrow_right_over": lambda: page_arrow("right", True),
-        "shelf": shelf,
-        "blank_cover": blank_cover,
-        "blank_back": blank_back,
-    }
-    # Names that are neither a picture nor a part stop the run before
-    # anything is written: a typo would otherwise leave the old file in place.
-    unknown = sorted(only - set(pictures) - {"loop", "sounds", "music"})
-    if unknown:
-        raise SystemExit("not a picture or part of this theme: " + ", ".join(unknown))
-    # A full build goes into an empty folder, so nothing left from an
-    # older build (a sound, a frame, music) ends up in the theme.
-    if not only and out.exists() and any(out.iterdir()):
-        raise SystemExit(f"{out} is not empty: build the whole theme into a new folder")
-    out.mkdir(parents=True, exist_ok=True)
-    # theme.ini and LICENSE: always on a full build; a run for some parts
-    # only adds them when they are missing.
-    for name, text in (("theme.ini", INI.replace("\n", "\r\n")), ("LICENSE", LICENSE)):
-        if not only or not (out / name).exists():
-            (out / name).write_bytes(text.encode("utf-8"))
-    written = []
-    for name, paint in pictures.items():
-        if only and name not in only:
-            continue
-        written.append(tp.save(paint(), out / (name + ".png")))
-        print(name)
-    if not only or "loop" in only:
-        loop_paths = loop_frames(out)
-        print(f"loop: {len(loop_paths)} frames")
-        written += loop_paths
-    if not only or "sounds" in only:
-        sounds(out)
-        print("sounds")
-    if not only or "music" in only:
-        music(out)
-        print("music")
-    if written:
-        shrinker = str(HERE / "shrink_theme_pictures.py")
-        subprocess.run([sys.executable, shrinker, "--"] + written, check=True)
+    tp.build_theme(sys.modules[__name__], "Plaza", loop_seed=300)
 
 
 if __name__ == "__main__":

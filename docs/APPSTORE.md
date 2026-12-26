@@ -159,7 +159,7 @@ download. A problem with one app leaves that app on its pin and the rest
 still move.
 
 The Apps repository's daily job runs `update`, then the same check
-`publish` runs. New pins that pass go straight into the store; one that
+`publish` runs. New pins that pass go straight into the store, and one that
 fails is held on its `update/pins` branch for a maintainer, and the app
 gets an issue. A file that changes behind a pin before the next `update`
 fails `build`, so it is never published.

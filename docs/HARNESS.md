@@ -92,8 +92,7 @@ Dolphin after SECS. Dolphin log lands in
   folder expand notes, FST/virtual-window lines, memory notes,
   `R`/`M` DI lines). Start `tools/dolphin/gecko_log.py` before
   booting, or use `run.sh`.
-- Screen scraping (`tools/dolphin/shot.ps1`) loses to focus fights
-  on a busy desktop. Deterministic alternative: set
+- To capture frames without relying on window focus, set
   `[Settings] DumpFrames = True` in the user `Config/GFX.ini`,
   reboot, kill Dolphin to flush, extract frames with ffmpeg
   (`ffmpeg -ss <sec> -i <avi> -frames:v 1 out.png`). Turn dumping
@@ -105,11 +104,6 @@ Dolphin after SECS. Dolphin log lands in
   slow machine are suspected). Proven instead: throwaway staged
   catalog statuses in `MenuSource` (a local-only hack, always
   reverted and rebuilt before committing).
-- DTM movies: `tools/dolphin/make_dtm.py` writes the header plus
-  Wiimote frames (`01 00` empty, `03 01 <b> <d>` pressed). Button
-  byte guess (A=0x01, B=0x02, 1=0x04, 2=0x08, -=0x10, +=0x20,
-  d-pad byte separate) is UNCONFIRMED. The prebuilt
-  `build-dolphin/ui_menu.dtm` predates this workflow.
 
 ## Quirks
 

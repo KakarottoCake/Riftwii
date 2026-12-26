@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -14,28 +15,13 @@ bool is_lower_or_digit(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c
 
 bool ends_with_png(const std::string& path) {
     if (path.size() < 4) return false;
-    std::string tail = path.substr(path.size() - 4);
-    for (char& c : tail)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return tail == ".png";
-}
-
-// The length of `text` cut to at most `limit` bytes without splitting a
-// UTF-8 character (a continuation byte is never the first one kept out).
-std::size_t utf8_cut(const std::string& text, std::size_t limit) {
-    if (text.size() <= limit) return text.size();
-    std::size_t at = limit;
-    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
-    return at;
+    return path_fold_case(path.substr(path.size() - 4)) == ".png";
 }
 
 }  // namespace
 
 bool plausible_game_id(const std::string& id) {
-    if (id.size() < 4 || id.size() > 6) return false;
-    for (char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return id.size() >= 4 && id.size() <= 6 && game_id_characters(id);
 }
 
 std::string normalize_gametdb_id(std::string id) {
@@ -172,11 +158,6 @@ std::vector<const Profile*> ProfileList::for_game(const std::string& game_id) co
     for (const Profile& p : profiles_)
         if (p.game_id == game_id) out.push_back(&p);
     return out;
-}
-
-std::vector<const Profile*> ProfileList::tiles_for(const std::string& game_id, bool on_drive) const {
-    if (!on_drive) return {};
-    return for_game(game_id);
 }
 
 std::string launched_choices_key(const std::string& launched_id, const std::string& last_tile_text) {

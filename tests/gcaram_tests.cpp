@@ -3,6 +3,7 @@
 // A sound engine's ARAM pool clamped to ARGetSize() (riftwii/gcaram.hpp).
 // The code here is made up instruction by instruction in the shape MusyX's
 // ARAM setup has in Doshin the Giant PAL (GKDP01).
+#include "ppctext.hpp"
 #include "riftwii/gcaram.hpp"
 
 #include <cstdint>
@@ -28,22 +29,7 @@ std::uint32_t stw_r13(unsigned reg, std::int16_t offset) {
 }
 std::uint32_t cmplw(unsigned a, unsigned b) { return 0x7C000040u | (a << 16) | (b << 11); }
 
-struct Text {
-    std::vector<std::uint32_t> words;
-    std::vector<std::uint8_t> bytes;
-    std::uint32_t here() const { return kBase + 4 * static_cast<std::uint32_t>(words.size()); }
-    void add(std::uint32_t w) { words.push_back(w); }
-    std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t w : words) {
-            bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(w));
-        }
-        return {riftwii::CodeRange{kBase, bytes.data(), bytes.size()}};
-    }
-};
+using Text = PpcText<kBase>;
 
 constexpr std::int16_t kSizeVar = -29620;  // __AR_Size, as Doshin keeps it
 constexpr std::int16_t kTopVar = -30120;   // the pool's top
@@ -71,24 +57,17 @@ std::uint32_t add_clamp(Text& t, std::uint32_t getter, unsigned top_reg, std::in
 // Doshin's own words at 0x8008e384-0x8008e398, and its ARGetSize at
 // 0x80098a60, read from the game: the finder must take exactly these.
 void test_doshin_words() {
-    std::vector<std::uint32_t> words((0x80098a68 - kBase) / 4, kNop);
-    std::vector<std::uint8_t> bytes;
-    auto put = [&](std::uint32_t at, std::uint32_t w) { words[(at - kBase) / 4] = w; };
-    put(0x8008e384, 0x4800A6DD);
-    put(0x8008e388, 0x800D8A58);
-    put(0x8008e38c, 0x7C001840);
-    put(0x8008e390, 0x4081000C);
-    put(0x8008e394, 0x4800A6CD);
-    put(0x8008e398, 0x906D8A58);
-    put(0x80098a60, 0x806D8C4C);
-    put(0x80098a64, kBlr);
-    for (std::uint32_t w : words) {
-        bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-        bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-        bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-        bytes.push_back(static_cast<std::uint8_t>(w));
-    }
-    const auto found = riftwii::find_gc_aram_size_clamps({riftwii::CodeRange{kBase, bytes.data(), bytes.size()}});
+    Text text;
+    text.words.assign((0x80098a68 - kBase) / 4, kNop);
+    text.put(0x8008e384, 0x4800A6DD);
+    text.put(0x8008e388, 0x800D8A58);
+    text.put(0x8008e38c, 0x7C001840);
+    text.put(0x8008e390, 0x4081000C);
+    text.put(0x8008e394, 0x4800A6CD);
+    text.put(0x8008e398, 0x906D8A58);
+    text.put(0x80098a60, 0x806D8C4C);
+    text.put(0x80098a64, kBlr);
+    const auto found = riftwii::find_gc_aram_size_clamps(text.ranges());
     EXPECT_EQ(found.size(), 1u);
     if (found.size() == 1) {
         EXPECT_EQ(found[0].first_call, 0x8008e384u);
@@ -277,7 +256,6 @@ void test_finds_end_after_base() {
     Text other_getter = t;
     other_getter.words[(getter - kBase) / 4] = 0x38608000;  // li r3,-0x8000
     EXPECT_TRUE(riftwii::find_gc_aram_ends_after_base(other_getter.ranges()).empty());
-    (void)call;
 }
 
 void test_paged_heap() {

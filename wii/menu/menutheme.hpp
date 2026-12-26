@@ -27,11 +27,11 @@ struct ThemeEntry {
 // The themes on the card, by name; Default is not in the list.
 std::vector<ThemeEntry> ListMenuThemes();
 
+// Whether the theme in use has `name`.png (not read or checked).
+bool ThemeImageExists(const char* name);
 // The theme's <name>.png as RGBA rows, when it has one of exactly w x h
 // pixels. Anything else (none, unreadable, another size) is false; all
 // but "none" are logged.
-// Whether the theme in use has `name`.png (not read or checked).
-bool ThemeImageExists(const char* name);
 bool LoadThemeImage(const char* name, int w, int h, std::vector<std::uint8_t>& rgba);
 
 // The theme's <name>.png at whatever size, for callers that check the size

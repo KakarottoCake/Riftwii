@@ -27,6 +27,7 @@
 
 #include "boot.hpp"
 #include "gcadapter.hpp"
+#include "textfile.hpp"
 #include "usbinput.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -42,6 +43,7 @@
 #include "riftwii/problemreport.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wpadlog.hpp"
 #include "riftwii/timetext.hpp"
 #include "rtwlog.h"
@@ -167,9 +169,9 @@ std::string crash_stamp() {
     return std::to_string(static_cast<long long>(st.st_mtime)) + " " + std::to_string(static_cast<long long>(st.st_size));
 }
 
-std::string asked_stamp(bool& known) {
+std::string asked_stamp() {
     std::string text;
-    known = read_text(kStateFile, text);
+    if (!read_text(kStateFile, text)) return "";
     const std::size_t at = text.find("crash ");
     if (at == std::string::npos) return "";
     return text.substr(at + 6, text.find('\n', at) - at - 6);
@@ -493,18 +495,13 @@ void DeleteFolder(const std::string& path) {
 }
 
 bool LogFolderName(const std::string& name) {
-    std::size_t suffix = 15;
-    if (name.rfind("undated-", 0) == 0) {
-        suffix = 7;
-    } else {
-        if (name.size() < 15 || name[8] != '-') return false;
-        for (std::size_t i = 0; i < 15; ++i) {
-            if (i != 8 && (name[i] < '0' || name[i] > '9')) return false;
-        }
-        if (name.size() == 15) return true;
+    if (name.rfind("undated", 0) == 0) return true;
+    if (name.size() < 15 || name[8] != '-') return false;
+    for (std::size_t index = 0; index < 15; ++index) {
+        if (index != 8 && (name[index] < '0' || name[index] > '9')) return false;
     }
-    if (name.size() <= suffix + 1 || name[suffix] != '-') return false;
-    return name.find_first_not_of("0123456789", suffix + 1) == std::string::npos;
+    if (name.size() == 15) return true;
+    return name.size() > 16 && name[15] == '-' && name.find_first_not_of("0123456789", 16) == std::string::npos;
 }
 
 struct LogFolder {
@@ -517,7 +514,7 @@ void PruneLogFolders(const std::string& current) {
     if (DIR* dir = opendir(kLogDir)) {
         while (const dirent* entry = readdir(dir)) {
             const std::string name = entry->d_name;
-            if (!LogFolderName(name) && name.rfind("undated", 0) != 0) continue;
+            if (!LogFolderName(name)) continue;
             const std::string path = std::string(kLogDir) + "/" + name;
             struct stat st;
             folders.push_back({name, stat(path.c_str(), &st) == 0 ? st.st_mtime : 0});
@@ -559,23 +556,12 @@ void CopyNewDiagnostic(const char* source, const std::string& folder, const char
     if (!read_text(source, contents) || contents.size() != static_cast<std::size_t>(info.st_size)) return;
     const Sha256Digest digest = sha256(reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size());
     std::string fingerprint = std::to_string(static_cast<long long>(info.st_mtime)) + " ";
-    constexpr char hex[] = "0123456789abcdef";
-    for (std::uint8_t byte : digest) {
-        fingerprint.push_back(hex[byte >> 4]);
-        fingerprint.push_back(hex[byte & 15]);
-    }
+    fingerprint += hex_bytes(digest.data(), digest.size());
     const std::string marker = std::string(kLogDir) + "/" + name + ".last";
     std::string previous;
     if (read_text(marker, previous) && previous == fingerprint) return;
     if (!CopyFile(source, folder + "/" + name)) return;
-    const std::string temp = marker + ".part";
-    FILE* file = std::fopen(temp.c_str(), "wb");
-    if (!file) return;
-    bool ok = std::fwrite(fingerprint.data(), 1, fingerprint.size(), file) == fingerprint.size();
-    if (std::fflush(file) != 0 || fsync(fileno(file)) != 0) ok = false;
-    if (std::fclose(file) != 0) ok = false;
-    if (ok) PublishFile(temp, marker);
-    std::remove(temp.c_str());
+    ReplaceWholeFile(marker, fingerprint.data(), fingerprint.size());
 }
 
 }  // namespace
@@ -667,6 +653,28 @@ std::string DescribeControllers() {
     return out + "; " + DescribePadPairings(pairings);
 }
 
+static void save_game_crash(const std::string& text, const char* source) {
+    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
+        std::fputs(text.c_str(), f);
+        std::fclose(f);
+    }
+    g_game_crashed = true;
+    const std::string first = text.substr(0, text.find('\n'));
+    if (source) {
+        logf("Game crash: %s (from %s, saved as %s)\n", first.c_str(), source, kGameCrashFile);
+    } else {
+        logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
+    }
+    // The whole record in the log too, so an older report still has it.
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t end = text.find('\n', at);
+        logf("  %s\n", text.substr(at, end - at).c_str());
+        if (end == std::string::npos) break;
+        at = end + 1;
+    }
+}
+
 // A GameCube game's crash: its loader's trace (riftwii/gccrash.hpp), kept
 // as trace-crash.bin once read so it is asked about once; the next launch
 // makes a new trace.bin. The game's ID from the launch's log.
@@ -687,19 +695,7 @@ static bool import_gc_crash() {
     if (!describe_gc_crash(trace, id, text)) return false;
     std::remove(kKept);
     std::rename(kTrace, kKept);
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    logf("Game crash: %s (from %s, saved as %s)\n", text.substr(0, text.find('\n')).c_str(), kTrace, kGameCrashFile);
-    std::size_t line = 0;
-    while (line < text.size()) {
-        const std::size_t end = text.find('\n', line);
-        logf("  %s\n", text.substr(line, end - line).c_str());
-        if (end == std::string::npos) break;
-        line = end + 1;
-    }
+    save_game_crash(text, kTrace);
     return true;
 }
 
@@ -739,6 +735,22 @@ void ImportNetplayWaits() {
                      "%u TV refreshes given up, longest %u ms.\n",
                      static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.extra_reads) {
+                logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
+                     "went on shared.\n", static_cast<unsigned>(stats.extra_reads));
+                // Finished loads and calls to the Wii's own memory are held like
+                // disc reads, but have no size, and their place is an older read's.
+                if (stats.extra_bytes)
+                    logf("Wii netplay: the first, at update %u, was a disc read: %u bytes from word 0x%08x of the disc.\n",
+                         static_cast<unsigned>(stats.extra_frame), static_cast<unsigned>(stats.extra_bytes),
+                         static_cast<unsigned>(stats.extra_word));
+                else
+                    logf("Wii netplay: the first, at update %u, was not a disc read, but the end of a load or a call to "
+                         "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
+            }
+            if (stats.failed_reads)
+                logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
+                     static_cast<unsigned>(stats.failed_reads));
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
@@ -748,7 +760,17 @@ void ImportNetplayWaits() {
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                     : stats.reason == WNET_END_DISC      ? "a disc read took this console more than 5 seconds"
                                                           : "this console left the game");
+            // An older build's record has nothing here.
+            if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
+                logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
+                     "with more than two) and had its number %u; %u were refused as damaged or old. IOS's last "
+                     "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
+                     "report, the same numbers tell whose packets got lost.\n",
+                     static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),
+                     static_cast<unsigned>(stats.other_words[2]),
+                     static_cast<int>(stats.own_words[1]), static_cast<int>(stats.other_words[1]));
             static const char* const kStages[] = {
                 "it was still playing",
                 "it started to leave for the menu, but didn't get as far as telling the other consoles",
@@ -786,21 +808,7 @@ void ImportGameCrash() {
         logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
         return;
     }
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    const std::string first = text.substr(0, text.find('\n'));
-    logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
-    // The whole record in the log too, so an older report still has it.
-    std::size_t at = 0;
-    while (at < text.size()) {
-        const std::size_t end = text.find('\n', at);
-        logf("  %s\n", text.substr(at, end - at).c_str());
-        if (end == std::string::npos) break;
-        at = end + 1;
-    }
+    save_game_crash(text, nullptr);
 }
 
 void ImportWpadLog() {
@@ -844,8 +852,7 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     const RestartNote& note = CurrentRestartNote();
-    bool known = false;
-    const std::string asked = asked_stamp(known);
+    const std::string asked = asked_stamp();
     const std::string stamp = crash_stamp();
     if (note.kind == RestartKind::Crashed) {
         what = "crash";
@@ -860,11 +867,6 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     if (stamp.empty() || stamp == asked) return false;
-    // The first run with reports: an old crash.txt is not asked about.
-    if (!known) {
-        save_asked(stamp);
-        return false;
-    }
     what = "crash";
     return true;
 }
@@ -921,11 +923,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             out.bytes = small.size();
             std::string().swap(small);
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
-                bool partial = false;
-                out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
-                // A 206 means the site cut the paste short, even when the
-                // whole report was sent.
-                out.partial = out.sent && partial;
+                out.sent = paste_link(status, answer, out.link, why, "dpaste.com");
             }
             if (!out.sent) {
                 add_failure(out.error, site_failure("dpaste.com", why));
@@ -965,7 +963,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
         } else {
             out.bytes = report.size();
             if (HttpPost(kCnetUrl, "text/plain; charset=utf-8", report, status, answer, why))
-                out.sent = paste_link(status, answer, out.link, out.partial, why, "paste.c-net.org");
+                out.sent = paste_link(status, answer, out.link, why, "paste.c-net.org");
         }
         std::string().swap(report);
         // Every failure is kept, the first 5xx too, so a later out-of-memory
@@ -1011,11 +1009,10 @@ bool TestPasteSites() {
         std::string link;
         bool sent = false;
         if (HttpPost(site.url, site.type, site.body, status, answer, why)) {
-            bool partial = false;
             if (std::strcmp(site.name, "mclo.gs") == 0) {
                 sent = mclogs_link(status, answer, link, why);
             } else {
-                sent = paste_link(status, answer, link, partial, why, site.name);
+                sent = paste_link(status, answer, link, why, site.name);
             }
         }
         if (sent) {

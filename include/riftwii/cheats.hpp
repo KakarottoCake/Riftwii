@@ -94,9 +94,6 @@ struct CheatFile {
     std::string game_id;
     std::string title;
     std::vector<Cheat> cheats;
-    // The revisions the file has headings for, in the order they come,
-    // whether or not their cheats were read.
-    std::vector<std::uint8_t> revisions;
     // Cheats left out because they are for another revision.
     std::size_t other_revision_cheats = 0;
 };
@@ -265,9 +262,7 @@ struct KeptOutScan {
 // in `gct`: `scan->jump_out_line` says which.
 // Its note of the list's jumps and its list of the codes found try for their memory
 // first (checkedalloc.hpp): with no room, nothing is returned and `scan->out_of_memory` says so.
-std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
-// The same for the `size` bytes of a list at `gct`, read where they are
+// Reads the `size` bytes of a list at `gct`, read where they are
 // (the list as installed, with no copy to make), returning at most
 // `max_found` codes (`scan->more` says when there were more), so the
 // result's memory doesn't grow with the list. `with_unknown` returns the

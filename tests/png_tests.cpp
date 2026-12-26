@@ -4,6 +4,7 @@
 // filters, Adam7, transparency and gamma, against images this file
 // writes itself (zlib "stored" blocks, so the host needs no zlib).
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/zipread.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -28,7 +29,7 @@ void Chunk(Bytes& png, const char* type, const Bytes& data, bool break_crc = fal
     const std::size_t start = png.size();
     png.insert(png.end(), type, type + 4);
     png.insert(png.end(), data.begin(), data.end());
-    std::uint32_t crc = riftwii::png_crc32(png.data() + start, data.size() + 4);
+    std::uint32_t crc = riftwii::zip_crc32_update(0, png.data() + start, data.size() + 4);
     if (break_crc) crc ^= 1;
     Put32(png, crc);
 }
@@ -133,12 +134,12 @@ void SetBits(std::uint8_t* row, std::size_t index, unsigned depth, unsigned v) {
 }
 
 // The IDAT data: whole rows, or Adam7's seven passes.
-Bytes Raw(const Image& im, bool interlace, int only_filter = -1) {
+Bytes Raw(const Image& im, bool interlace) {
     static const unsigned kPass[7][4] = {{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4},
                                          {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}};
     const std::size_t full = RowBytes(im, im.w);
     const unsigned ch = Channels(im.type);
-    if (!interlace) return Filter(im.samples, full, Bpp(im), only_filter);
+    if (!interlace) return Filter(im.samples, full, Bpp(im));
     Bytes out;
     for (const auto& p : kPass) {
         if (im.w <= p[0] || im.h <= p[1]) continue;
@@ -152,7 +153,7 @@ Bytes Raw(const Image& im, bool interlace, int only_filter = -1) {
                                                im.depth);
                     SetBits(&rows[py * rb], px * ch + c, im.depth, v);
                 }
-        const Bytes f = Filter(rows, rb, Bpp(im), only_filter);
+        const Bytes f = Filter(rows, rb, Bpp(im));
         out.insert(out.end(), f.begin(), f.end());
     }
     return out;
@@ -165,18 +166,23 @@ struct Extra {
     bool break_crc = false;
 };
 
-Bytes Png(const Image& im, bool interlace, const std::vector<Extra>& extras = {}, int split_idat = 1,
-          bool break_idat_crc = false) {
+Bytes PngHeader(unsigned width, unsigned height, unsigned depth = 8, unsigned type = 0, bool interlace = false) {
     Bytes png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     Bytes ihdr;
-    Put32(ihdr, im.w);
-    Put32(ihdr, im.h);
-    ihdr.push_back(std::uint8_t(im.depth));
-    ihdr.push_back(std::uint8_t(im.type));
+    Put32(ihdr, width);
+    Put32(ihdr, height);
+    ihdr.push_back(std::uint8_t(depth));
+    ihdr.push_back(std::uint8_t(type));
     ihdr.push_back(0);
     ihdr.push_back(0);
     ihdr.push_back(interlace ? 1 : 0);
     Chunk(png, "IHDR", ihdr);
+    return png;
+}
+
+Bytes Png(const Image& im, bool interlace, const std::vector<Extra>& extras = {}, int split_idat = 1,
+          bool break_idat_crc = false) {
+    Bytes png = PngHeader(im.w, im.h, im.depth, im.type, interlace);
     for (const Extra& e : extras)
         if (!e.after_idat) Chunk(png, e.type, e.data, e.break_crc);
     const Bytes z = Zlib(Raw(im, interlace));
@@ -235,12 +241,7 @@ static void test_rgb8_filters() {
     EXPECT_TRUE(again == rgba);
     // Paeth's tie: left 0, up 30, corner 10 has |p-up| == |p-corner|, and
     // up wins.
-    Bytes paeth = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    Bytes ihdr;
-    Put32(ihdr, 2);
-    Put32(ihdr, 2);
-    ihdr.insert(ihdr.end(), {8, 0, 0, 0, 0});
-    Chunk(paeth, "IHDR", ihdr);
+    Bytes paeth = PngHeader(2, 2);
     Chunk(paeth, "IDAT", Zlib(Filter({10, 30, 0, 77}, 2, 1, 4)));
     Chunk(paeth, "IEND", {});
     EXPECT_TRUE(Decode(paeth, rgba, w, h, error));
@@ -391,22 +392,12 @@ static void test_refusals() {
     // A damaged IDAT.
     EXPECT_TRUE(!Decode(Png(im, false, {}, 1, true), rgba, w, h, error));
     // A bad filter byte.
-    Bytes bad_filter = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    Bytes ihdr;
-    Put32(ihdr, 1);
-    Put32(ihdr, 1);
-    ihdr.insert(ihdr.end(), {8, 0, 0, 0, 0});
-    Chunk(bad_filter, "IHDR", ihdr);
+    Bytes bad_filter = PngHeader(1, 1);
     Chunk(bad_filter, "IDAT", Zlib({5, 0}));
     Chunk(bad_filter, "IEND", {});
     EXPECT_TRUE(!Decode(bad_filter, rgba, w, h, error));
     // Too big, a bad depth, palette images without a palette.
-    Bytes big = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    Bytes big_ihdr;
-    Put32(big_ihdr, 1025);
-    Put32(big_ihdr, 1);
-    big_ihdr.insert(big_ihdr.end(), {8, 0, 0, 0, 0});
-    Chunk(big, "IHDR", big_ihdr);
+    Bytes big = PngHeader(1025, 1);
     Chunk(big, "IEND", {});
     EXPECT_TRUE(!Decode(big, rgba, w, h, error));
     EXPECT_TRUE(!Decode(Png(Pattern(2, 2, 3, 8), false), rgba, w, h, error));
@@ -414,15 +405,14 @@ static void test_refusals() {
     odd.depth = 4;
     EXPECT_TRUE(!Decode(Png(odd, false), rgba, w, h, error));
     // IDATs with a chunk between them.
-    Bytes gap = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    Chunk(gap, "IHDR", ihdr);
+    Bytes gap = PngHeader(1, 1);
     const Bytes z = Zlib({0, 7});
     Chunk(gap, "IDAT", Bytes(z.begin(), z.begin() + 4));
     Chunk(gap, "tEXt", {'a', 0});
     Chunk(gap, "IDAT", Bytes(z.begin() + 4, z.end()));
     Chunk(gap, "IEND", {});
     EXPECT_TRUE(!Decode(gap, rgba, w, h, error));
-    EXPECT_EQ(riftwii::png_crc32(reinterpret_cast<const std::uint8_t*>("IEND"), 4), 0xAE426082u);
+    EXPECT_EQ(riftwii::zip_crc32_update(0, reinterpret_cast<const std::uint8_t*>("IEND"), 4), 0xAE426082u);
 }
 
 // decode_png_in: the same picture from a caller's block, which is all it
@@ -451,7 +441,7 @@ static void test_block_decode() {
 }
 
 static void test_header_plausible() {
-    // A real PNG's first bytes, from the encoder this suite already uses.
+    // A hand-written PNG header.
     const std::vector<std::uint8_t> head = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R',
                                             0, 0, 0x01, 0x60, 0, 0, 0x02, 0x00};  // 352 x 512
     EXPECT_TRUE(riftwii::png_header_plausible(head.data(), head.size(), 1024));

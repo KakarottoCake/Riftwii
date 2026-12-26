@@ -49,15 +49,7 @@ private:
     // The guide to internet play when the router didn't open the port.
     bool guide = false;
     const char* note = nullptr;  // a message over the room, which goes on behind it
-    uint32_t not_starting = 0;   // when a frame last showed anything but the wait for the start
     char code[meet::kCodeLen + 2]{}, ip[16]{}, port[6]{};  // the code with its dash
-
-    // A host gives the word or calls the start off within timeout_ms. A guest
-    // still waiting well after that may leave: any sooner, and the host could
-    // be starting the game with it at that moment.
-    bool stuck(uint32_t now) const {
-        return session.page == Page::Starting && !session.hosting && now - not_starting >= timeout_ms + 3000;
-    }
 
     rwp_draw& draw(unsigned kind, int x = 0, int y = 0, int wide = 0, int high = 0) {
         commands.emplace_back();
@@ -133,8 +125,8 @@ void Screen::hub() {
         const int start = left + column + 16;
         const int wide = width - column - 16;
         draw(RWP_DRAW_CARD, start, 135, wide, 254);
-        text(start + 14, 159, wide - 28, tr("Netplay"), 24, RWP_COLOR_ACCENT);
-        text(start + 20, 209, wide - 40, tr("Play a game with other Wiis on your network."), 18, RWP_COLOR_INK, 3);
+        text(start + 14, 159, wide - 28, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
+        text(start + 20, 209, wide - 40, tr("Play with friends on other Wiis, at home or online."), 18, RWP_COLOR_INK, 3);
         text(start + 20, 293, wide - 40, tr("Use the same game and revision as the host."), 17, RWP_COLOR_INK_SOFT, 4);
     }
 }
@@ -190,10 +182,15 @@ void Screen::room(uint32_t now) {
     const int right = left + column + 10;
     const int side = width - column - 10;
     draw(RWP_DRAW_CARD, left, 82, column, 78);
+    // A room code needs no open port, so the router's guide is only offered
+    // once a friend couldn't connect with it. It used to be the first thing
+    // the host's cursor stood on, and A told them to forward a port.
+    bool code_is_enough = false;
     if (session.hosting) {
         bool is_code;
         const std::string code_text = session.code_text(is_code);
         if (is_code) {
+            code_is_enough = !session.codes.missed_any_friend();
             text(left + 8, 87, column - 16, title, 17);
             text(left + 8, 111, column - 16, std::string(tr("Room code")) + ": " + code_text, 20, RWP_COLOR_ACCENT);
             text(left + 8, 139, column - 16, session.codes.missed_friend(now)
@@ -222,7 +219,7 @@ void Screen::room(uint32_t now) {
         text(right + 5, 137, side - 10, tr("Checking the router..."), 14, RWP_COLOR_INK_SOFT);
     } else if (session.hosting && internet && !opened) {
         text(right + 5, 137, side - 10, tr("If the port is forwarded"), 14, RWP_COLOR_INK_SOFT);
-    } else if (session.hosting && !internet) {
+    } else if (session.hosting && !internet && !code_is_enough) {
         // A small button, not a line of text: it opens the guide.
         button(edit_room ? Guide : None, right + 4, 134, side - 8, 22, tr("Set up internet play"));
     }
@@ -344,7 +341,7 @@ void Screen::note_card() {
     focus = 0;
     draw(RWP_DRAW_RECT, view.left, 0, view.width, 480).color = 0x00000088;
     draw(RWP_DRAW_CARD, 79, 140, 482, 200);
-    text(95, 156, 450, tr("Netplay"), 24, RWP_COLOR_ACCENT);
+    text(95, 156, 450, tr("RiftPlay"), 24, RWP_COLOR_ACCENT);
     text(95, 194, 450, note, 17, RWP_COLOR_INK, 4);
     button(CloseNote, 245, 288, 150, 40, tr("OK"), true);
 }
@@ -364,7 +361,7 @@ void Screen::port_guide() {
     draw(RWP_DRAW_CARD, x, 84, wide, 318);
     text(x + 16, 96, wide - 32, tr("Play over the internet"), 24, RWP_COLOR_ACCENT);
     const char* why = session.rechecked ? tr("The router still didn't open the port.")
-                                        : tr("Your router didn't open the port for netplay by itself.");
+                                        : tr("Your router didn't open the port for RiftPlay by itself.");
     text(x + 18, 132, wide - 36, why, 16, RWP_COLOR_INK, 2);
     text(x + 18, 160, wide - 36, tr("In your router's settings, forward this port to this Wii:"), 16,
          RWP_COLOR_INK, 2);
@@ -391,10 +388,10 @@ void Screen::frame(uint32_t now) {
     draw(RWP_DRAW_SKIN, view.left, 410, view.width, 70).arg = RWP_SKIN_FOOTER;
     const Page page = session.page;
     const bool in_room = page == Page::Room || page == Page::Starting || page == Page::Ready;
-    const char* heading = in_room ? tr("Netplay room") : tr("Netplay");
+    const char* heading = in_room ? tr("RiftPlay room") : tr("RiftPlay");
     if (page == Page::Join) heading = session.identity.members[0].seats ? tr("Join a room") : tr("Watch");
     text(left, 27, width, heading, 28, RWP_COLOR_ON_BAND);
-    if (page != Page::Ready && (page != Page::Starting || stuck(now))) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
+    if (page != Page::Ready && (page != Page::Starting || session.stuck(now))) prompt(RWP_KEY_B, in_room ? tr("Leave room") : tr("Back"));
     if (page == Page::Hub) hub();
     else if (page == Page::Join) join(now);
     else if (page == Page::Connecting) text(left, 214, width, tr("Connecting..."), 24);
@@ -525,7 +522,7 @@ bool Screen::loop() {
             session.leave(false);
             guide = false;
             focus = 0;
-            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+            host().ask_choice(tr("RiftPlay"), why, tr("OK"), nullptr);
         }
         if (session.notice) {
             note = session.notice;
@@ -533,7 +530,6 @@ bool Screen::loop() {
             guide = false;
         }
         if (session.page != Page::Room) note = nullptr;
-        if (session.page != Page::Starting) not_starting = now;
         if (session.page == Page::Ready && now - session.started >= 3000) {
             launch = true;
             break;
@@ -543,7 +539,7 @@ bool Screen::loop() {
         if (host().screen_frame(commands.data(), commands.size(), &keys) != 0) break;
         if (session.page == Page::Ready) continue;
         if (session.page == Page::Starting) {
-            if (stuck(now) && (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME))) {
+            if (session.stuck(now) && (keys.pressed & (RWP_KEY_B | RWP_KEY_HOME))) {
                 session.leave(false);
                 guide = false;
                 focus = 0;
