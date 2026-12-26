@@ -3,6 +3,7 @@
 #include "riftwii/patch.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/textlines.hpp"
 #include <pugixml.hpp>
 #include <algorithm>
 #include <cctype>
@@ -92,12 +93,8 @@ bool ParseU64(const std::string& s, std::uint64_t& out) {
         if (s.size() > 18) return false;
         std::uint64_t v = 0;
         for (std::size_t i = 2; i < s.size(); ++i) {
-            char c = s[i];
-            unsigned digit = 0;
-            if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-            else if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A' + 10);
-            else return false;
+            const int digit = hex_digit(s[i]);
+            if (digit < 0) return false;
             if (v > (std::numeric_limits<std::uint64_t>::max() - digit) / 16) return false;
             v = v * 16 + digit;
         }
@@ -117,34 +114,31 @@ bool ParseU64(const std::string& s, std::uint64_t& out) {
     out = v;
     return true;
 }
-bool SameNoCase(const std::string& a, const char* b) {
-    std::size_t i = 0;
-    for (; i < a.size() && b[i] != '\0'; ++i) {
-        char x = a[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
-        if (x != b[i]) return false;
+
+bool SameFolded(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (ascii_lower(a[i]) != ascii_lower(b[i])) return false;
     }
-    return i == a.size() && b[i] == '\0';
+    return true;
 }
+
 // Riivolution reads "yes" and "true", in any case, as yes and every other
 // value as no. `known` is false for a value that is neither yes/true nor
 // no/false, so the caller can say how it was read.
 bool ParseBool(const std::string& s, bool& out, bool& known) {
-    out = SameNoCase(s, "yes") || SameNoCase(s, "true");
-    known = out || SameNoCase(s, "no") || SameNoCase(s, "false");
+    out = SameFolded(s, "yes") || SameFolded(s, "true");
+    known = out || SameFolded(s, "no") || SameFolded(s, "false");
     return true;
 }
 // Hex string: optional 0x prefix, hex digits, at least one byte. An odd
 // last digit is left out (`odd` is set), as Riivolution counts whole bytes.
-bool IsHexDigit(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
 bool ParseHex(const std::string& s, std::vector<std::uint8_t>& out, bool& odd) {
     std::size_t start = 0;
     if (s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) start = 2;
     const std::size_t digits = s.size() - start;
     odd = (digits % 2) != 0;
-    if (odd && !IsHexDigit(s.back())) return false;
+    if (odd && hex_digit(s.back()) < 0) return false;
     if (digits < 2) return false;
     const std::size_t end = s.size() - (odd ? 1 : 0);
     std::vector<std::uint8_t> bytes;
@@ -154,12 +148,8 @@ bool ParseHex(const std::string& s, std::vector<std::uint8_t>& out, bool& odd) {
     for (std::size_t i = start; i < end; i += 2) {
         unsigned v = 0;
         for (std::size_t k = 0; k < 2; ++k) {
-            char c = s[i + k];
-            unsigned digit = 0;
-            if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-            else if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A' + 10);
-            else return false;
+            const int digit = hex_digit(s[i + k]);
+            if (digit < 0) return false;
             v = v * 16 + digit;
         }
         bytes.push_back(static_cast<std::uint8_t>(v));
@@ -175,178 +165,26 @@ bool IsWhitespaceOnly(const char* s) {
     }
     return true;
 }
-bool HasDoctype(const std::string& xml) {
-    std::size_t n = xml.size();
-    std::size_t i = 0;
-    while (i < n) {
-        if (xml.compare(i, 4, "<!--") == 0) {
-            std::size_t e = xml.find("-->", i + 4);
-            if (e == std::string::npos) return true;
-            i = e + 3;
-            continue;
-        }
-        if (xml.compare(i, 9, "<![CDATA[") == 0) {
-            std::size_t e = xml.find("]]>", i + 9);
-            if (e == std::string::npos) return true;
-            i = e + 3;
-            continue;
-        }
-        if (i + 9 <= n) {
-            const char* needle = "<!doctype";
-            bool hit = true;
-            for (std::size_t k = 0; k < 9; ++k) {
-                char a = xml[i + k];
-                char b = needle[k];
-                if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-                if (a != b) { hit = false; break; }
-            }
-            if (hit) return true;
-        }
-        ++i;
-    }
-    return false;
-}
-// Rejects processing instructions except a single leading XML declaration
-// (optionally preceded by a UTF-8 BOM and whitespace), which every published
-// patch file carries.
-bool HasForbiddenPi(const std::string& xml, std::string& error) {
-    std::size_t n = xml.size();
-    std::size_t i = 0;
-    if (n >= 3 && static_cast<unsigned char>(xml[0]) == 0xEF &&
-        static_cast<unsigned char>(xml[1]) == 0xBB && static_cast<unsigned char>(xml[2]) == 0xBF) {
-        i = 3;
-    }
-    while (i < n && (xml[i] == ' ' || xml[i] == '\t' || xml[i] == '\n' || xml[i] == '\r')) ++i;
-    if (xml.compare(i, 5, "<?xml") == 0 && i + 5 < n &&
-        (xml[i + 5] == ' ' || xml[i + 5] == '\t' || xml[i + 5] == '\n' || xml[i + 5] == '\r')) {
-        std::size_t e = xml.find("?>", i + 5);
-        if (e == std::string::npos) {
-            error = "unterminated xml declaration";
-            return true;
-        }
-        i = e + 2;
-    }
-    while (i < n) {
-        if (xml.compare(i, 4, "<!--") == 0) {
-            std::size_t e = xml.find("-->", i + 4);
-            if (e == std::string::npos) {
-                error = "unterminated comment";
+// Check skipped subtrees too, and report only the first duplicate in file order.
+// Searching all the preceding attributes for every name would be quadratic.
+std::string DuplicateAttribute(pugi::xml_document& doc) {
+    std::string warning;
+    doc.find_node([&](pugi::xml_node node) {
+        if (node.type() != pugi::node_element) return false;
+        std::string_view names[kMaxAttributes];
+        std::size_t count = 0;
+        for (auto attribute : node.attributes()) {
+            const std::string_view name = attribute.name();
+            if (std::find(names, names + count, name) != names + count) {
+                warning = std::string("duplicate attribute '") + attribute.name() + "' in element '" +
+                          node.name() + "' (the first is used)";
                 return true;
             }
-            i = e + 3;
-            continue;
+            if (count < kMaxAttributes) names[count++] = name;
         }
-        if (xml.compare(i, 9, "<![CDATA[") == 0) {
-            std::size_t e = xml.find("]]>", i + 9);
-            if (e == std::string::npos) {
-                error = "unterminated CDATA";
-                return true;
-            }
-            i = e + 3;
-            continue;
-        }
-        if (i + 2 <= n && xml[i] == '<' && xml[i + 1] == '?') {
-            error = "processing instruction not allowed";
-            return true;
-        }
-        ++i;
-    }
-    return false;
-}
-bool CheckDuplicateAttrs(const std::string& xml, std::string& error) {
-    std::size_t n = xml.size();
-    std::size_t i = 0;
-    while (i < n) {
-        if (xml[i] != '<') { ++i; continue; }
-        if (i + 4 <= n && xml.compare(i, 4, "<!--") == 0) {
-            std::size_t e = xml.find("-->", i + 4);
-            if (e == std::string::npos) return true;
-            i = e + 3;
-            continue;
-        }
-        if (i + 9 <= n && xml.compare(i, 9, "<![CDATA[") == 0) {
-            std::size_t e = xml.find("]]>", i + 9);
-            if (e == std::string::npos) return true;
-            i = e + 3;
-            continue;
-        }
-        if (i + 2 <= n && xml[i + 1] == '?') {
-            std::size_t e = xml.find("?>", i + 2);
-            if (e == std::string::npos) return true;
-            i = e + 2;
-            continue;
-        }
-        if (i + 2 <= n && xml[i + 1] == '!') {
-            std::size_t j = i + 2;
-            char q = 0;
-            while (j < n) {
-                char c = xml[j];
-                if (q != 0) {
-                    if (c == q) q = 0;
-                } else {
-                    if (c == '"' || c == '\'') q = c;
-                    else if (c == '>') break;
-                }
-                ++j;
-            }
-            if (j >= n) return true;
-            i = j + 1;
-            continue;
-        }
-        std::size_t j = i + 1;
-        char q = 0;
-        while (j < n) {
-            char c = xml[j];
-            if (q != 0) {
-                if (c == q) q = 0;
-            } else {
-                if (c == '"' || c == '\'') q = c;
-                else if (c == '>') break;
-            }
-            ++j;
-        }
-        if (j >= n) return true;
-        std::string inner = xml.substr(i + 1, j - i - 1);
-        i = j + 1;
-        std::size_t m = inner.size();
-        std::size_t p = 0;
-        while (p < m && (inner[p] == ' ' || inner[p] == '\t' || inner[p] == '\n' || inner[p] == '\r')) ++p;
-        if (p < m && inner[p] == '/') continue;
-        std::size_t ns = p;
-        while (p < m && inner[p] != ' ' && inner[p] != '\t' && inner[p] != '\n' && inner[p] != '\r' && inner[p] != '/' && inner[p] != '>') ++p;
-        std::string tag = inner.substr(ns, p - ns);
-        if (tag.empty()) continue;
-        if (!tag.empty() && tag[0] == '/') continue;
-        std::vector<std::string> names;
-        while (p < m) {
-            while (p < m && (inner[p] == ' ' || inner[p] == '\t' || inner[p] == '\n' || inner[p] == '\r')) ++p;
-            if (p >= m) break;
-            if (inner[p] == '/') { ++p; continue; }
-            std::size_t an_s = p;
-            while (p < m && inner[p] != '=' && inner[p] != ' ' && inner[p] != '\t' && inner[p] != '\n' && inner[p] != '\r' && inner[p] != '/' && inner[p] != '>') ++p;
-            std::string aname = inner.substr(an_s, p - an_s);
-            if (aname.empty()) { ++p; continue; }
-            std::size_t t = p;
-            while (t < m && (inner[t] == ' ' || inner[t] == '\t' || inner[t] == '\n' || inner[t] == '\r')) ++t;
-            if (t >= m || inner[t] != '=') continue;
-            p = t + 1;
-            while (p < m && (inner[p] == ' ' || inner[p] == '\t' || inner[p] == '\n' || inner[p] == '\r')) ++p;
-            if (p >= m) break;
-            char qq = inner[p];
-            if (qq != '"' && qq != '\'') break;
-            ++p;
-            while (p < m && inner[p] != qq) ++p;
-            if (p < m) ++p;
-            for (const auto& e : names) {
-                if (e == aname) {
-                    error = "duplicate attribute '" + aname + "' in element '" + tag + "'";
-                    return false;
-                }
-            }
-            if (names.size() < kMaxAttributes) names.push_back(aname);
-        }
-    }
-    return true;
+        return false;
+    });
+    return warning;
 }
 // Splits on '/' and reports a "." or ".." segment. A name such as "a..b" is
 // fine; only whole segments are traversal.
@@ -489,9 +327,6 @@ bool CheckNoText(pugi::xml_node node, std::string& error) {
                 error = std::string("unexpected text in element '") + node.name() + "'";
                 return false;
             }
-        } else if (t == pugi::node_pi || t == pugi::node_doctype || t == pugi::node_declaration) {
-            error = "processing instruction or doctype not allowed";
-            return false;
         }
     }
     return true;
@@ -529,6 +364,11 @@ void WarnUnknownChild(Ctx& ctx, const std::string& label, pugi::xml_node child) 
     };
     if (is_dlc(child) || child.find_node(is_dlc)) ctx.stray_dlc = true;
     Warn(ctx, label + ": ignoring unsupported element '" + child.name() + "'");
+}
+void WarnUnknownChildren(Ctx& ctx, const std::string& label, pugi::xml_node parent) {
+    for (auto child : parent.children()) {
+        if (child.type() == pugi::node_element) WarnUnknownChild(ctx, label, child);
+    }
 }
 void ReadBool(pugi::xml_node n, const char* name, const std::string& label, bool& out, Ctx& ctx) {
     if (!AttrPresent(n, name)) return;
@@ -589,9 +429,7 @@ bool ReadExternal(pugi::xml_node n, const char* name, const std::string& label, 
 bool ParseFileNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"disc", "external", "resize", "create", "offset", "length", "fileoffset", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "file", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "file", c);
-    }
+    WarnUnknownChildren(ctx, "file", n);
     if (!AttrPresent(n, "disc")) { error = "file missing disc"; return false; }
     FilePatch f;
     f.disc = TidyDiscPath(AttrValue(n, "disc"));
@@ -612,9 +450,7 @@ bool ParseFileNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::str
 bool ParseFolderNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"disc", "external", "resize", "create", "recursive", "length", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "folder", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "folder", c);
-    }
+    WarnUnknownChildren(ctx, "folder", n);
     FolderPatch f;
     f.disc = TidyDiscPath(AttrValue(n, "disc"));
     {
@@ -633,9 +469,7 @@ bool ParseFolderNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::s
 bool ParseMemoryNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"offset", "value", "valuefile", "original", "ocarina", "search", "align", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "memory", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "memory", c);
-    }
+    WarnUnknownChildren(ctx, "memory", n);
     MemoryPatch m;
     m.has_offset = AttrPresent(n, "offset");
     if (!ReadU64(n, "offset", "memory", m.offset, error)) return false;
@@ -667,9 +501,7 @@ bool ParseMemoryNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::s
 bool ParseSavegameNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"external", "clone", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "savegame", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "savegame", c);
-    }
+    WarnUnknownChildren(ctx, "savegame", n);
     SavegamePatch s;
     if (!ReadExternal(n, "external", "savegame", true, s.external, error)) return false;
     ReadBool(n, "clone", "savegame", s.clone, ctx);
@@ -680,9 +512,7 @@ bool ParseSavegameNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std:
 bool ParseDlcNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"external", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "dlc", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "dlc", c);
-    }
+    WarnUnknownChildren(ctx, "dlc", n);
     // The title and the folder are the game's own; `external` is where the
     // game's DLC comes from, resolved like every other external path. An
     // element without it would be dropped and the game would start without
@@ -716,9 +546,7 @@ bool ReadShiftPath(pugi::xml_node n, const char* name, std::string& out, std::st
 bool ParseShiftNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"source", "destination", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "shift", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "shift", c);
-    }
+    WarnUnknownChildren(ctx, "shift", n);
     ShiftPatch s;
     if (!ReadShiftPath(n, "source", s.source, error)) return false;
     if (!ReadShiftPath(n, "destination", s.destination, error)) return false;
@@ -729,9 +557,7 @@ bool ParseShiftNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::st
 bool ParseNetworkNode(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"protocol", "address", "port", "log", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "network", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "network", c);
-    }
+    WarnUnknownChildren(ctx, "network", n);
     const std::string protocol = AttrPresent(n, "protocol") ? AttrValue(n, "protocol") : "riifs";
     if (protocol != "riifs") {
         Warn(ctx, "network: ignoring protocol '" + protocol + "' (only riifs is supported)");
@@ -804,9 +630,7 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
 bool ParseParam(pugi::xml_node n, std::vector<Param>& out, Ctx& ctx, int depth, std::string& error) {
     static const char* const allowed[] = {"name", "value", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "param", error)) return false;
-    for (auto c : n.children()) {
-        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "param", c);
-    }
+    WarnUnknownChildren(ctx, "param", n);
     if (!AttrPresent(n, "name")) { error = "param missing name"; return false; }
     Param p;
     p.name = AttrValue(n, "name");
@@ -1042,9 +866,7 @@ bool ParseRegionNode(pugi::xml_node c, DiscFilter& filter, Ctx& ctx, int depth, 
     // <wiidisc> (Spectral); both spellings feed the same filter.
     static const char* const region_allowed[] = {"type", nullptr};
     if (!EnterElement(c, ctx, depth, region_allowed, "region", error)) return false;
-    for (auto gc : c.children()) {
-        if (gc.type() == pugi::node_element) WarnUnknownChild(ctx, "region", gc);
-    }
+    WarnUnknownChildren(ctx, "region", c);
     // A region Riftwii cannot read is ignored with a warning (it then
     // does not narrow the filter), like any other malformed element.
     if (!AttrPresent(c, "type")) {
@@ -1116,11 +938,7 @@ bool ParseId(pugi::xml_node n, DiscFilter& filter, Ctx& ctx, int depth, std::str
 }
 }  // namespace
 bool DiscFilter::matches(const DiscIdentity& disc) const {
-    if (disc.id.size() != 6) return false;
-    for (char ch : disc.id) {
-        bool ok = (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
-        if (!ok) return false;
-    }
+    if (disc.id.size() != 6 || !IsAlnumUpper(disc.id)) return false;
     if (!game.empty()) {
         if (game.size() > 6) return false;
         if (disc.id.compare(0, game.size(), game) != 0) return false;
@@ -1347,22 +1165,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         error = "xml too large";
         return false;
     }
-    if (HasDoctype(xml)) {
-        error = "doctype not allowed";
-        return false;
-    }
-    {
-        std::string piErr;
-        if (HasForbiddenPi(xml, piErr)) {
-            error = piErr;
-            return false;
-        }
-    }
-    // pugixml keeps every copy of a repeated attribute and reads the
-    // first, as Riivolution's reader does; say so rather than refuse.
-    std::string duplicate_attr;
-    if (!CheckDuplicateAttrs(xml, duplicate_attr)) duplicate_attr += " (the first is used)";
-    else duplicate_attr.clear();
     pugi::xml_document doc;
     pugi::xml_parse_result res = doc.load_buffer(xml.data(), xml.size(), pugi::parse_full);
     std::string mended;
@@ -1370,8 +1172,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         pugi::xml_document again;
         if (again.load_buffer(mended.data(), mended.size(), pugi::parse_full)) {
             res = doc.load_buffer(mended.data(), mended.size(), pugi::parse_full);
-            if (!CheckDuplicateAttrs(mended, duplicate_attr)) duplicate_attr += " (the first is used)";
-            else duplicate_attr.clear();
         }
     }
     if (!res) {
@@ -1379,6 +1179,14 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         error = "xml parse error on line " + std::to_string(1 + std::count(xml.begin(), stopped, '\n')) + ": " +
                 res.description();
         if (res.status == pugi::status_bad_attribute) error += " (a value needs \"quotation marks\")";
+        return false;
+    }
+    // Only the XML declaration, which every published patch file carries.
+    const pugi::xml_node forbidden = doc.find_node([](pugi::xml_node node) {
+        return node.type() == pugi::node_doctype || node.type() == pugi::node_pi;
+    });
+    if (forbidden) {
+        error = forbidden.type() == pugi::node_doctype ? "doctype not allowed" : "processing instruction not allowed";
         return false;
     }
     bool seenDecl = false;
@@ -1392,10 +1200,6 @@ bool parse_package(const std::string& input, Package& output, std::string& error
             }
             seenDecl = true;
             continue;
-        }
-        if (t == pugi::node_pi || t == pugi::node_doctype) {
-            error = "processing instruction or doctype not allowed";
-            return false;
         }
         if (t == pugi::node_pcdata || t == pugi::node_cdata) {
             if (!IsWhitespaceOnly(c.value())) {
@@ -1423,6 +1227,8 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     tmp.root = folder;
     Ctx ctx{tmp, 1, {}, false, {}};
     if (trimmed) Warn(ctx, "ignoring what follows the last '>'");
+    // pugixml keeps every copy and reads the first, as Riivolution does.
+    const std::string duplicate_attr = DuplicateAttribute(doc);
     if (!duplicate_attr.empty()) Warn(ctx, duplicate_attr);
     // Resized files move into the virtual window, so shiftfiles has no effect.
     static const char* const root_allowed[] = {"version",
@@ -1628,17 +1434,6 @@ bool savegame_folder_allowed(const std::string& resolved) {
 }
 
 namespace {
-
-bool SameFolded(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
-        if (x != y) return false;
-    }
-    return true;
-}
 
 // Index of the single candidate whose name matches exactly, else the
 // single one matching case-insensitively; npos for none or several.

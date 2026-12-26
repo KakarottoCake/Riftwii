@@ -198,7 +198,7 @@ public:
         store_.StartList();
         bool leave = false;
         while (!leave) {
-            store_.Pump(input_.frame);
+            store_.Pump();
             TakeFinishedInstall();
             frame_.Clear();
             hits_.clear();
@@ -220,7 +220,7 @@ public:
         // page that says so: the plugin may not be unloaded under its job.
         store_.Shutdown();
         while (store_.Busy()) {
-            store_.Pump(input_.frame);  // takes the last job's answer, starts nothing
+            store_.Pump();  // takes the last job's answer, starts nothing
             frame_.Clear();
             frame_.Skin(RWP_SKIN_TITLE_BAND, info_.left, 0, info_.width, kBand);
             Message(tr("Finishing..."));
@@ -1260,19 +1260,15 @@ std::int32_t RunStore(rwp_appstore_request& request) {
         return RWP_LAUNCH_FAILED;
     }
     std::int32_t result;
-    bool changed;
-    bool check_update;
     {
         request.game_id[sizeof(request.game_id) - 1] = '\0';
         request.game_name[sizeof(request.game_name) - 1] = '\0';
         StoreScreen screen(info, request.console, request.game_id, request.game_name);
         result = screen.Run();
-        changed = screen.Changed();
-        check_update = screen.CheckUpdate();
+        request.changed = screen.Changed() ? 1 : 0;
+        request.check_update = screen.CheckUpdate() ? 1 : 0;
     }
     Host().screen_close();
-    request.changed = changed ? 1 : 0;
-    request.check_update = check_update ? 1 : 0;
     return result;
 }
 

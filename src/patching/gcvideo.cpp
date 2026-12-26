@@ -5,35 +5,14 @@
 #include <algorithm>
 #include <map>
 
+#include "codescan.hpp"
 #include "gc_video.h"
 
 namespace riftwii {
 namespace {
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 unsigned opcode(std::uint32_t w) { return w >> 26; }
 unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31; }
@@ -70,15 +49,6 @@ bool takes_bit(const Words& code, std::uint32_t a, std::uint32_t take) {
     for (std::uint32_t b = a + 4; b <= a + 16; b += 4)
         if (is_rlwinm_of(code.at(b), loaded, take)) return true;
     return false;
-}
-
-// `bl` (opcode 18, link set, not absolute) and where it goes; 0 for any
-// other word.
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if (opcode(w) != 18 || (w & 3) != 1) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    return at + static_cast<std::uint32_t>(offset);
 }
 
 bool is_extsb_of(std::uint32_t w, unsigned source) {

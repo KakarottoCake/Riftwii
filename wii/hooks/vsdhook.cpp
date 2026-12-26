@@ -311,11 +311,7 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     if (known_functions != nullptr) {
         for (unsigned e = 0; e < VSD_ENTRIES; ++e) out.functions[e] = known_functions[e];
     } else {
-        std::vector<CodeRange> text;
-        for (std::size_t i = 0; i < kDolTextSections; ++i) {
-            const DolSection& s = dol.sections[i];
-            if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-        }
+        const auto text = loaded_ranges(dol, DolRanges::Text);
         IpcSymbols symbols;
         IpcApi api;
         if (!find_ipc_symbols(text, symbols, why) || !find_ipc_api(text, symbols, api, why)) {

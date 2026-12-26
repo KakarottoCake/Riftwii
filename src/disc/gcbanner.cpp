@@ -131,27 +131,12 @@ bool read_gc_disc_file(const ByteSource& disc, const std::string& path, std::vec
         return false;
     }
     const std::uint32_t fst_offset = be32(header + 0x424), fst_size = be32(header + 0x428);
-    if (fst_size == 0 || fst_size > (8u << 20) || std::uint64_t(fst_offset) + fst_size > disc.size()) {
+    if (fst_size == 0 || std::uint64_t(fst_offset) + fst_size > disc.size()) {
         error = "the disc's FST is out of bounds";
         return false;
     }
-    std::vector<std::uint8_t> fst_bytes;
-    if (!try_resize(fst_bytes, fst_size)) {
-        error = "out of memory for the disc's FST";
-        return false;
-    }
-    if (!disc.read(fst_offset, fst_bytes.data(), fst_bytes.size())) {
-        error = "cannot read the disc's FST";
-        return false;
-    }
-    Fst fst;
-    if (!Fst::parse(fst_bytes.data(), fst_bytes.size(), false, fst, error)) return false;
-    const std::uint32_t index = fst.find(path, true);
-    if (index == Fst::npos || fst.entries()[index].is_directory) {
-        error = path + " is not on the disc";
-        return false;
-    }
-    const FstEntry& entry = fst.entries()[index];
+    FstEntry entry;
+    if (!find_disc_file(disc, path, fst_offset, fst_size, false, entry, error)) return false;
     if (entry.size > max_size || entry.offset + entry.size > disc.size()) {
         error = path + " is too large or past the image's end";
         return false;

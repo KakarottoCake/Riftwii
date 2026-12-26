@@ -8696,26 +8696,8 @@ def main():
     if not check(repo):
         raise SystemExit(1)
     root = os.path.join(repo, "wii", "lang")
-    for i, lang in enumerate(LANGS):
-        lines = [
-            "# RiftWii menu: %s. Written by tools/lang_source.py; edit the table there." % NAMES[lang],
-            "# A copy at sd:/riftwii/lang/%s.po overrides these entries on the Wii." % lang,
-            'msgid ""',
-            'msgstr "Content-Type: text/plain; charset=UTF-8\\n"',
-            "",
-        ]
-        for msgid, row in T.items():
-            lines.append('msgid "%s"' % escape(msgid))
-            lines.append('msgstr "%s"' % escape(row[i]))
-            lines.append("")
-        with open(os.path.join(root, lang + ".po"), "w", encoding="utf-8", newline="\n") as f:
-            f.write("\n".join(lines))
-    for lang, table in MORE.items():
-        unknown = [k for k in table if k not in T]
-        for k in unknown:
-            print("%s: not a msgid of the table:" % lang, k)
-        if unknown:
-            raise SystemExit(1)
+
+    def write_language(lang, table):
         lines = [
             "# RiftWii menu: %s. Written by tools/lang_source.py; edit the table there." % NAMES[lang],
             "# A copy at sd:/riftwii/lang/%s.po overrides these entries on the Wii." % lang,
@@ -8729,6 +8711,16 @@ def main():
             lines.append("")
         with open(os.path.join(root, lang + ".po"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines))
+
+    for i, lang in enumerate(LANGS):
+        write_language(lang, {msgid: row[i] for msgid, row in T.items()})
+    for lang, table in MORE.items():
+        unknown = [k for k in table if k not in T]
+        for k in unknown:
+            print("%s: not a msgid of the table:" % lang, k)
+        if unknown:
+            raise SystemExit(1)
+        write_language(lang, table)
         print("%s: %d of %d translated" % (lang, sum(1 for k in T if table.get(k)), len(T)))
     print("%d entries, %d languages" % (len(T), len(LANGS) + len(MORE)))
     # The whole menu face stays in MEM2, so Japanese text must exist in it.

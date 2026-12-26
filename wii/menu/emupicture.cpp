@@ -31,18 +31,6 @@ bool api_text(const std::string& path, const std::string& key, std::string& text
     return !NetCancelRequested();
 }
 
-bool read_png(const std::string& path, std::vector<std::uint8_t>& png) {
-    struct stat info {};
-    if (lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
-        static_cast<std::uint64_t>(info.st_size) > kEmulatorCoverMax) return false;
-    FILE* file = std::fopen(path.c_str(), "rb");
-    if (!file) return false;
-    const bool ok = try_resize(png, static_cast<std::size_t>(info.st_size)) &&
-                    std::fread(png.data(), 1, png.size(), file) == png.size();
-    std::fclose(file);
-    return ok;
-}
-
 bool make_parents(const std::string& path) {
     for (auto slash = path.find('/', 4); slash != std::string::npos; slash = path.find('/', slash + 1)) {
         const std::string directory = path.substr(0, slash);
@@ -139,7 +127,8 @@ OwnPicture OwnPictureState(const std::string& path) {
     if (lstat(path.c_str(), &info) != 0) return errno == ENOENT ? OwnPicture::Missing : OwnPicture::Hand;
     std::vector<std::uint8_t> png;
     std::string marker;
-    if (read_png(path, png) && ReadTextFile(path + ".pick", marker, 96) && picture_pick_marker_matches(png, marker))
+    if (S_ISREG(info.st_mode) && info.st_size > 0 && ReadBoundedFile(path, kEmulatorCoverMax, png) &&
+        ReadTextFile(path + ".pick", marker, 96) && picture_pick_marker_matches(png, marker))
         return OwnPicture::Picker;
     return OwnPicture::Hand;
 }

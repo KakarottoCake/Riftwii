@@ -20,6 +20,7 @@
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/pngencode.hpp"
 #include "riftwii/pngdecode.hpp"
 
@@ -310,7 +311,7 @@ bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::strin
             return false;
         }
     }
-    if (url == libretro_cover_url("Example") || url == libretro_title_url("Example")) {
+    if (url == libretro_cover_url("Example") || url == picture_libretro_url(PictureSource::Title, "Example")) {
         const std::string index = "<a href=\"Unrelated.png\">Unrelated</a>";
         body.assign(index.begin(), index.end());
         return true;

@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "emunandmanage.hpp"
+#include "loadersettings.hpp"
 #include "riftwii/titles.hpp"
-#include "sharednandfind.hpp"
 #include "riftwii/emunand.hpp"
 #include "riftwii/sha1.hpp"
 
@@ -500,8 +500,10 @@ void NandClose() {}
 bool open_nand_permissions(const char*) { return true; }
 void close_nand_permissions(const char*) {}
 void logf(const char*, ...) {}
-SharedNandLookup look_up_shared_nand(const std::string&) { return {}; }
-SharedNandLookup look_up_channel_nand() { return {}; }
+LoaderSettings& Settings() {
+    static LoaderSettings settings;
+    return settings;
+}
 bool mount_usb_nand_folder(const std::string&, std::string&, std::string&) { return false; }
 void unmount_usb_nand_folder() {}
 }  // namespace riftwii::wii

@@ -350,8 +350,8 @@ the order file contains no connection settings. Password changes do not
 move a tile.
 
 `StartNetShareScan()` starts work only on the existing network worker.
-Wait until `NetSharesBusy()` is false before reading `NetShareGames()` and
-`NetShareError()`; the accessors join the worker before returning.
+Wait until `NetSharesBusy()` is false, then call `TakeNetShareGames()` once.
+It joins the worker and returns the game list and any error.
 
 The libraries and exact upstream commits are recorded in
 [NOTICE.md](../NOTICE.md) and each vendor folder's `README.riftwii.md`.

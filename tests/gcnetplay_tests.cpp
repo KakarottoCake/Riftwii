@@ -869,16 +869,14 @@ int main(int argc, char** argv) {
         if (period == 1 || sender.delay <= latency + 1) CHECK(gc_net_due(&sender, 0));
     }
     for (unsigned players = 2; players <= 4; ++players) {
-        gc_net_judge judge{};
-        judge.frame = 60;
-        gc_net_digest digest{};
-        CHECK(!gc_net_vote(&judge, players, 1, 120, &digest));
-        for (unsigned player = 1; player <= players; ++player) {
-            if (player == players) digest.random[2] = 1;
-            CHECK(gc_net_vote(&judge, players, player, 60, &digest) == (player == players));
-            CHECK(!gc_net_vote(&judge, players, player, 60, &digest));
-        }
-        CHECK(judge.differences == 4);
+        gc_netplay& group = fresh();
+        group.links = players - 1;
+        group.frame = group.peer_frame = 60;
+        group.peers[0].digest.inputs = 1;
+        group.peers[players - 2].digest.random[2] = 1;
+        gc_net_checkpoint(&group, 0);
+        CHECK(group.report.differences == (8 | 4));
+        CHECK(group.report.peer.random[2] == 1 && group.mismatch == 60);
     }
     gc_netplay& stalled = fresh();
     stalled.role = GC_NET_HOST;

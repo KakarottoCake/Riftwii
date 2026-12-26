@@ -97,46 +97,8 @@ unsigned half(const std::uint8_t* data) {
 
 }  // namespace
 
-std::string address(std::uint32_t ip) {
-    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 255) + "." +
-           std::to_string((ip >> 8) & 255) + "." + std::to_string(ip & 255);
-}
-
-bool parse_ipv4(View text, std::uint32_t& ip) {
-    std::uint32_t value = 0;
-    for (unsigned index = 0; index < 4; ++index) {
-        const auto dot = text.find('.');
-        unsigned part = 0;
-        if ((index == 3) != (dot == View::npos) || !number(text.substr(0, dot), 255, part)) return false;
-        value = value * 256 + part;
-        if (index != 3) text.remove_prefix(dot + 1);
-    }
-    ip = value;
-    return true;
-}
-
-AddressClass classify_address(std::uint32_t ip) {
-    if (ip == 0) return AddressClass::Zero;
-    const std::uint32_t a = ip >> 24;
-    const std::uint32_t b = (ip >> 16) & 0xFFu;
-    if (a == 10u || (a == 172u && b >= 16u && b <= 31u) || (a == 192u && b == 168u)) {
-        return AddressClass::Private;
-    }
-    if (a == 100u && b >= 64u && b <= 127u) {
-        return AddressClass::CarrierShared;
-    }
-    if (a == 0u || a == 127u || (a == 169u && b == 254u) || a >= 224u) {
-        return AddressClass::OtherReserved;
-    }
-    return AddressClass::Public;
-}
-
 bool is_behind_another_router(AddressClass cls) {
     return cls == AddressClass::Private || cls == AddressClass::CarrierShared;
-}
-
-std::string masked_address(std::uint32_t ip) {
-    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 255) + ".x.x";
 }
 
 bool location(View reply, std::uint32_t gateway, Endpoint& endpoint) {

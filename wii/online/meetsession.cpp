@@ -29,12 +29,6 @@ std::uint32_t now_ms() {
     return static_cast<std::uint32_t>(ticks_to_millisecs(gettime()));
 }
 
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size here straight through (net_bind and net_connect fix
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
-
 class SocketSink final : public meet::Sink {
 public:
     explicit SocketSink(std::int32_t sock) : sock_(sock) {}
@@ -381,8 +375,6 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     bind_addr.sin_family = AF_INET;
     bind_addr.sin_port = htons(request.local.port);
     bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
-    constexpr u32 kIosNonBlock = 4u;
     const s32 flags = net_bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr)) < 0
                           ? -1
                           : net_fcntl(sock, F_GETFL, 0);

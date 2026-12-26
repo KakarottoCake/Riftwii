@@ -2,6 +2,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rtfs.h"
 
+#include "rtbytes.h"
+
 #define RTFS_MODE_READ 0x01u
 #define RTFS_MODE_WRITE 0x02u
 enum { PATH_OUTSIDE = RTFS_PATH_OUTSIDE, PATH_DIR = RTFS_PATH_DIR, PATH_FILE = RTFS_PATH_FILE, PATH_BAD = RTFS_PATH_BAD };
@@ -178,21 +180,14 @@ static int riivo_device_name(const char* p) {
     return p != 0 && p[0] == 'f' && p[1] == 'i' && p[2] == 'l' && p[3] == 'e';
 }
 
-static void put_be32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
 static void put_stats(uint32_t out, uint32_t id, uint32_t size, uint32_t is_dir) {
     uint8_t* s = (uint8_t*)(uintptr_t)out;
-    put_be32(s, 0);
-    put_be32(s + 4, id);
-    put_be32(s + 8, 0);
-    put_be32(s + 12, size);
-    put_be32(s + 16, 0);
-    put_be32(s + 20, is_dir ? RTFS_RIIVO_MODE_DIR : RTFS_RIIVO_MODE_FILE);
+    rt_put_be32(s, 0);
+    rt_put_be32(s + 4, id);
+    rt_put_be32(s + 8, 0);
+    rt_put_be32(s + 12, size);
+    rt_put_be32(s + 16, 0);
+    rt_put_be32(s + 20, is_dir ? RTFS_RIIVO_MODE_DIR : RTFS_RIIVO_MODE_FILE);
 }
 
 /* What a failed request answers: opens say "not opened". */

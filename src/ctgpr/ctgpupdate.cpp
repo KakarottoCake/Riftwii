@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpupdate.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgpdsa.hpp"
 #include "riftwii/ctgpyaz0.hpp"
@@ -18,11 +19,6 @@ namespace {
 
 constexpr std::uint32_t kCtgpDiaHeaderBytes = 0x64;
 constexpr std::size_t kCtgpDifMaxHeader = 0x1000;
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) |
-           (std::uint32_t(p[2]) << 8) | std::uint32_t(p[3]);
-}
 
 bool need(std::size_t size, std::size_t offset, std::size_t length) {
     return offset <= size && length <= size - offset;
@@ -377,6 +373,23 @@ bool dif_layout_ok(const std::uint8_t* data, std::size_t size, std::string& erro
     return true;
 }
 
+bool dif_flags_unknown(std::uint32_t flags, std::string& error) {
+    if ((flags & ~kCtgpDifFlagsKnown) == 0) return false;
+    char text[64];
+    std::snprintf(text, sizeof text, "DIF0 uses a feature RiftWii doesn't know (flags %08x)", unsigned(flags));
+    error = text;
+    return true;
+}
+
+bool base_flags_unknown(std::uint32_t entry_flags, std::string& error) {
+    if ((entry_flags & ~kCtgpDifFlagPacked) == 0) return false;
+    char text[80];
+    std::snprintf(text, sizeof text, "DIF0 base file uses a feature RiftWii doesn't know (flags %08x)",
+                  unsigned(entry_flags));
+    error = text;
+    return true;
+}
+
 }  // namespace
 
 bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, bool* unsupported,
@@ -394,10 +407,7 @@ bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, bo
     const std::uint32_t count = be32(data + 0x1C);
     // Checked after the layout, so a damaged header is never taken for a
     // new feature.
-    if ((flags & ~kCtgpDifFlagsKnown) != 0) {
-        char text[64];
-        std::snprintf(text, sizeof text, "DIF0 uses a feature RiftWii doesn't know (flags %08x)", unsigned(flags));
-        error = text;
+    if (dif_flags_unknown(flags, error)) {
         if (unsupported != nullptr) *unsupported = true;
         return false;
     }
@@ -421,11 +431,7 @@ bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, bo
             return false;
         }
         const std::uint32_t entry_flags = be32(entry + 12);
-        if ((entry_flags & ~kCtgpDifFlagPacked) != 0) {
-            char text[80];
-            std::snprintf(text, sizeof text, "DIF0 base file uses a feature RiftWii doesn't know (flags %08x)",
-                          unsigned(entry_flags));
-            error = text;
+        if (base_flags_unknown(entry_flags, error)) {
             if (unsupported != nullptr) *unsupported = true;
             out = CtgpDif();
             return false;
@@ -541,19 +547,12 @@ bool ctgp_dif_apply(const std::uint8_t* data, std::size_t size, const CtgpDif& s
         const std::uint8_t opcode = control & 0x0F;
         const std::uint8_t high = control >> 4;
 
-        auto read_u8 = [&](std::uint8_t& value) {
-            if (offset >= end) {
-                return false;
+        auto read_be = [&](unsigned width, std::uint32_t& value) {
+            if (width > end - offset) return false;
+            value = 0;
+            for (unsigned byte = 0; byte < width; ++byte) {
+                value = (value << 8) | data[offset++];
             }
-            value = data[offset++];
-            return true;
-        };
-        auto read_u32 = [&](std::uint32_t& value) {
-            if (offset + 4 > end) {
-                return false;
-            }
-            value = be32(data + offset);
-            offset += 4;
             return true;
         };
         // 64 bits: the four-byte length plus its bias can pass 32 bits, and
@@ -631,60 +630,28 @@ bool ctgp_dif_apply(const std::uint8_t* data, std::size_t size, const CtgpDif& s
             ok = literal(high + 1ull);
             break;
         case 0x1: {
-            std::uint64_t count = 0;
             if (control == 0xF1) {
                 done = true;
                 break;
             }
-            if (control == 0x01) {
-                std::uint8_t value = 0;
-                ok = read_u8(value) && (count = 0x11u + value, true);
-            } else if (control == 0x11) {
-                std::uint8_t a = 0, b = 0;
-                ok = read_u8(a) && read_u8(b) && (count = 0x111u + (std::uint32_t(a) << 8) + b, true);
-            } else if (control == 0x21) {
-                std::uint8_t a = 0, b = 0, c = 0;
-                ok = read_u8(a) && read_u8(b) && read_u8(c) &&
-                     (count = 0x10111u + (std::uint32_t(a) << 16) + (std::uint32_t(b) << 8) + c, true);
-            } else if (control == 0x31) {
-                std::uint8_t a = 0, b = 0, c = 0, d = 0;
-                ok = read_u8(a) && read_u8(b) && read_u8(c) && read_u8(d) &&
-                     (count = 0x1010111ull + (std::uint64_t(a) << 24) + (std::uint64_t(b) << 16) +
-                                      (std::uint64_t(c) << 8) + d,
-                      true);
-            } else {
-                ok = false;
-            }
-            if (ok && !done) {
-                ok = literal(count);
-            }
+            // Each longer form starts just past the previous form's largest count.
+            constexpr std::uint64_t first[] = {0x11, 0x111, 0x10111, 0x1010111};
+            std::uint32_t length = 0;
+            ok = high < 4 && read_be(high + 1, length) && literal(first[high] + length);
             break;
         }
         case 0x3:
             ok = window_copy(high + 2u);
             break;
-        case 0x4: {
-            std::uint8_t value = 0;
-            ok = read_u8(value) && base_copy(high, 6u + value);
-            break;
-        }
-        case 0x5: {
-            std::uint8_t a = 0, b = 0;
-            ok = read_u8(a) && read_u8(b) && base_copy(high, 0x106u + (std::uint32_t(a) << 8) + b);
-            break;
-        }
-        case 0x6: {
-            std::uint8_t a = 0, b = 0, c = 0;
-            ok = read_u8(a) && read_u8(b) && read_u8(c) &&
-                 base_copy(high, 0x10106u + (std::uint32_t(a) << 16) + (std::uint32_t(b) << 8) + c);
-            break;
-        }
+        case 0x4:
+        case 0x5:
+        case 0x6:
         case 0x7: {
-            std::uint8_t a = 0, b = 0, c = 0, d = 0;
-            ok = read_u8(a) && read_u8(b) && read_u8(c) && read_u8(d);
+            constexpr std::uint64_t first[] = {6, 0x106, 0x10106, 0x1010106};
+            std::uint32_t length = 0;
+            ok = read_be(opcode - 3, length);
             if (ok) {
-                const std::uint64_t count = 0x1010106ull + (std::uint64_t(a) << 24) +
-                                            (std::uint64_t(b) << 16) + (std::uint64_t(c) << 8) + d;
+                const std::uint64_t count = first[opcode - 4] + length;
                 ok = count <= target - position && base_copy(high, std::uint32_t(count));
             }
             break;
@@ -692,82 +659,31 @@ bool ctgp_dif_apply(const std::uint8_t* data, std::size_t size, const CtgpDif& s
         case 0x8:
             distance = high + 1u;
             break;
-        case 0x9: {
-            std::uint8_t value = 0;
-            ok = read_u8(value);
-            if (ok) {
-                if (high == 0) {
-                    distance = value + 1u;
-                } else if (high <= bases.size()) {
-                    base_position[high] -= std::int64_t(value) + 1;
-                } else {
-                    ok = false;
-                }
-            }
-            break;
-        }
-        case 0xA: {
-            std::uint8_t a = 0, b = 0;
-            ok = read_u8(a) && read_u8(b);
-            if (ok) {
-                const std::uint32_t amount = (std::uint32_t(a) << 8) + b + 0x101u;
-                if (high == 0) {
-                    distance = amount;
-                } else if (high <= bases.size()) {
-                    base_position[high] -= std::int64_t(amount);
-                } else {
-                    ok = false;
-                }
-            }
-            break;
-        }
-        case 0xB: {
-            std::uint32_t value = 0;
-            ok = read_u32(value);
-            if (ok) {
-                if (high == 0 || high > bases.size()) {
-                    ok = false;
-                } else {
-                    base_position[high] = std::int64_t(value);
-                }
-            }
-            break;
-        }
-        case 0xD: {
-            std::uint8_t value = 0;
-            ok = read_u8(value);
-            if (ok) {
-                if (high == 0 || high > bases.size()) {
-                    ok = false;
-                } else {
-                    base_position[high] += std::int64_t(value) + 1;
-                }
-            }
-            break;
-        }
+        case 0x9:
+        case 0xA:
+        case 0xD:
         case 0xE: {
-            std::uint8_t a = 0, b = 0;
-            ok = read_u8(a) && read_u8(b);
-            if (ok) {
-                const std::uint32_t amount = (std::uint32_t(a) << 8) + b + 0x101u;
-                if (high == 0 || high > bases.size()) {
-                    ok = false;
-                } else {
-                    base_position[high] += std::int64_t(amount);
-                }
+            const bool backward = opcode == 0x9 || opcode == 0xA;
+            const bool wide = opcode == 0xA || opcode == 0xE;
+            std::uint32_t value = 0;
+            ok = read_be(wide ? 2 : 1, value);
+            if (!ok) break;
+            const std::uint32_t amount = value + (wide ? 0x101u : 1u);
+            // Only a backward seek can set the window's copy distance.
+            if (high == 0 && backward) {
+                distance = amount;
+            } else if (high == 0 || high > bases.size()) {
+                ok = false;
+            } else {
+                base_position[high] += backward ? -std::int64_t(amount) : std::int64_t(amount);
             }
             break;
         }
+        case 0xB:
         case 0xF: {
-            std::uint8_t a = 0, b = 0, c = 0;
-            ok = read_u8(a) && read_u8(b) && read_u8(c);
-            if (ok) {
-                if (high == 0 || high > bases.size()) {
-                    ok = false;
-                } else {
-                    base_position[high] = std::int64_t((std::uint32_t(a) << 16) | (std::uint32_t(b) << 8) | c);
-                }
-            }
+            std::uint32_t value = 0;
+            ok = read_be(opcode == 0xB ? 4 : 3, value) && high != 0 && high <= bases.size();
+            if (ok) base_position[high] = value;
             break;
         }
         case 0x2:
@@ -904,24 +820,13 @@ bool dif_head_unsupported(const std::uint8_t* head, std::size_t size, std::size_
     std::string layout_error;
     if (size < 0x20 || !dif_layout_ok(head, section_size, layout_error)) return false;
     const std::uint32_t flags = be32(head + 0x14);
-    if ((flags & ~kCtgpDifFlagsKnown) != 0) {
-        char text[64];
-        std::snprintf(text, sizeof text, "DIF0 uses a feature RiftWii doesn't know (flags %08x)", unsigned(flags));
-        why = text;
-        return true;
-    }
+    if (dif_flags_unknown(flags, why)) return true;
     const std::uint32_t count = be32(head + 0x1C);
     for (std::uint32_t i = 0; i < count && i < kCtgpDifMaxEntries && 0x30u + i * 16 <= size; ++i) {
         // As the parse: an entry whose path lies outside is damage.
         if (be32(head + 0x20 + i * 16 + 8) >= section_size) return false;
         const std::uint32_t entry_flags = be32(head + 0x20 + i * 16 + 12);
-        if ((entry_flags & ~kCtgpDifFlagPacked) != 0) {
-            char text[80];
-            std::snprintf(text, sizeof text, "DIF0 base file uses a feature RiftWii doesn't know (flags %08x)",
-                          unsigned(entry_flags));
-            why = text;
-            return true;
-        }
+        if (base_flags_unknown(entry_flags, why)) return true;
     }
     return false;
 }

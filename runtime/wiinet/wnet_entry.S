@@ -2,40 +2,40 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Wii netplay blob header and PowerPC trampolines (wnet_hook.h). */
 #include "wnet_layout.h"
-    .section .text.wnet_entry, "ax", @progbits
-    .globl _wnet_blob_start
-_wnet_blob_start:
+    .section .text.rt_entry, "ax", @progbits
+    .globl _rt_blob_start
+_rt_blob_start:
 /* Only the loader reads the header, from its original copy. The game uses
  * the same bytes for the context after the blob has been installed. */
 wnet_context_data:
-    .long RT_WNET_MAGIC, RT_WNET_VERSION, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
-    .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
-    .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
-    .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
-    .long wnet_hook_ioctl - _wnet_blob_start, wnet_replay_ioctl - _wnet_blob_start, wnet_continue_ioctl - _wnet_blob_start
-    .long wnet_hook_ostime - _wnet_blob_start, wnet_replay_ostime - _wnet_blob_start, wnet_continue_ostime - _wnet_blob_start
-    .long wnet_hook_ostick - _wnet_blob_start, wnet_replay_ostick - _wnet_blob_start, wnet_continue_ostick - _wnet_blob_start
-    .long wnet_hook_ossystime - _wnet_blob_start, wnet_replay_ossystime - _wnet_blob_start, wnet_continue_ossystime - _wnet_blob_start
-    .long wnet_hook_scfind - _wnet_blob_start, wnet_replay_scfind - _wnet_blob_start, wnet_continue_scfind - _wnet_blob_start
-    .long wnet_hook_asyncend - _wnet_blob_start, wnet_replay_asyncend - _wnet_blob_start, wnet_continue_asyncend - _wnet_blob_start
-    .long wnet_hook_loaddone - _wnet_blob_start, wnet_replay_loaddone - _wnet_blob_start, wnet_continue_loaddone - _wnet_blob_start
-    .long wnet_hook_motor - _wnet_blob_start, wnet_replay_motor - _wnet_blob_start, wnet_continue_motor - _wnet_blob_start
-    .long wnet_hook_beat - _wnet_blob_start, wnet_replay_beat - _wnet_blob_start, wnet_continue_beat - _wnet_blob_start
-    .long wnet_hook_spkctrl - _wnet_blob_start, wnet_replay_spkctrl - _wnet_blob_start, wnet_continue_spkctrl - _wnet_blob_start
-    .long wnet_hook_sendstream - _wnet_blob_start, wnet_replay_sendstream - _wnet_blob_start, wnet_continue_sendstream - _wnet_blob_start
-    .long wnet_hook_canstream - _wnet_blob_start, wnet_replay_canstream - _wnet_blob_start, wnet_continue_canstream - _wnet_blob_start
-    .long wnet_hook_spkenabled - _wnet_blob_start, wnet_replay_spkenabled - _wnet_blob_start, wnet_continue_spkenabled - _wnet_blob_start
-    .long wnet_hook_leave - _wnet_blob_start, wnet_replay_leave - _wnet_blob_start, wnet_continue_leave - _wnet_blob_start
-    .long wnet_hook_scene - _wnet_blob_start, wnet_replay_scene - _wnet_blob_start, wnet_continue_scene - _wnet_blob_start
-    .long wnet_hook_info - _wnet_blob_start, wnet_replay_info - _wnet_blob_start, wnet_continue_info - _wnet_blob_start
-    .long wnet_hook_motion - _wnet_blob_start, wnet_replay_motion - _wnet_blob_start, wnet_continue_motion - _wnet_blob_start
-    .long wnet_hook_ipc - _wnet_blob_start, wnet_replay_ipc - _wnet_blob_start, wnet_continue_ipc - _wnet_blob_start
-    .long wnet_hook_gravity - _wnet_blob_start, wnet_replay_gravity - _wnet_blob_start, wnet_continue_gravity - _wnet_blob_start
-    .long wnet_hook_force - _wnet_blob_start, wnet_replay_force - _wnet_blob_start, wnet_continue_force - _wnet_blob_start
-    .long wnet_hook_retrace - _wnet_blob_start
-    .long wnet_on_movie_picture - _wnet_blob_start
-    .long wnet_complete_net - _wnet_blob_start
-    .long wnet_complete_di - _wnet_blob_start
+    .long RT_WNET_MAGIC, RT_WNET_VERSION, _rt_blob_end - _rt_blob_start, wnet_context_data - _rt_blob_start
+    .long wnet_hook_kpad - _rt_blob_start, wnet_replay_kpad - _rt_blob_start, wnet_continue_kpad - _rt_blob_start
+    .long wnet_hook_probe - _rt_blob_start, wnet_replay_probe - _rt_blob_start, wnet_continue_probe - _rt_blob_start
+    .long wnet_hook_unified - _rt_blob_start, wnet_replay_unified - _rt_blob_start, wnet_continue_unified - _rt_blob_start
+    .long wnet_hook_ioctl - _rt_blob_start, wnet_replay_ioctl - _rt_blob_start, wnet_continue_ioctl - _rt_blob_start
+    .long wnet_hook_ostime - _rt_blob_start, wnet_replay_ostime - _rt_blob_start, wnet_continue_ostime - _rt_blob_start
+    .long wnet_hook_ostick - _rt_blob_start, wnet_replay_ostick - _rt_blob_start, wnet_continue_ostick - _rt_blob_start
+    .long wnet_hook_ossystime - _rt_blob_start, wnet_replay_ossystime - _rt_blob_start, wnet_continue_ossystime - _rt_blob_start
+    .long wnet_hook_scfind - _rt_blob_start, wnet_replay_scfind - _rt_blob_start, wnet_continue_scfind - _rt_blob_start
+    .long wnet_hook_asyncend - _rt_blob_start, wnet_replay_asyncend - _rt_blob_start, wnet_continue_asyncend - _rt_blob_start
+    .long wnet_hook_loaddone - _rt_blob_start, wnet_replay_loaddone - _rt_blob_start, wnet_continue_loaddone - _rt_blob_start
+    .long wnet_hook_motor - _rt_blob_start, wnet_replay_motor - _rt_blob_start, wnet_continue_motor - _rt_blob_start
+    .long wnet_hook_beat - _rt_blob_start, wnet_replay_beat - _rt_blob_start, wnet_continue_beat - _rt_blob_start
+    .long wnet_hook_spkctrl - _rt_blob_start, wnet_replay_spkctrl - _rt_blob_start, wnet_continue_spkctrl - _rt_blob_start
+    .long wnet_hook_sendstream - _rt_blob_start, wnet_replay_sendstream - _rt_blob_start, wnet_continue_sendstream - _rt_blob_start
+    .long wnet_hook_canstream - _rt_blob_start, wnet_replay_canstream - _rt_blob_start, wnet_continue_canstream - _rt_blob_start
+    .long wnet_hook_spkenabled - _rt_blob_start, wnet_replay_spkenabled - _rt_blob_start, wnet_continue_spkenabled - _rt_blob_start
+    .long wnet_hook_leave - _rt_blob_start, wnet_replay_leave - _rt_blob_start, wnet_continue_leave - _rt_blob_start
+    .long wnet_hook_scene - _rt_blob_start, wnet_replay_scene - _rt_blob_start, wnet_continue_scene - _rt_blob_start
+    .long wnet_hook_info - _rt_blob_start, wnet_replay_info - _rt_blob_start, wnet_continue_info - _rt_blob_start
+    .long wnet_hook_motion - _rt_blob_start, wnet_replay_motion - _rt_blob_start, wnet_continue_motion - _rt_blob_start
+    .long wnet_hook_ipc - _rt_blob_start, wnet_replay_ipc - _rt_blob_start, wnet_continue_ipc - _rt_blob_start
+    .long wnet_hook_gravity - _rt_blob_start, wnet_replay_gravity - _rt_blob_start, wnet_continue_gravity - _rt_blob_start
+    .long wnet_hook_force - _rt_blob_start, wnet_replay_force - _rt_blob_start, wnet_continue_force - _rt_blob_start
+    .long wnet_hook_retrace - _rt_blob_start
+    .long wnet_on_movie_picture - _rt_blob_start
+    .long wnet_complete_net - _rt_blob_start
+    .long wnet_complete_di - _rt_blob_start
     .if (. - wnet_context_data) < RT_WNET_CONTEXT_BYTES
     .error "Netplay context outgrew the loader header"
     .endif

@@ -625,10 +625,10 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     s->delay = (uint8_t)delay;
     s->max_batch = (uint8_t)max_batch;
     s->flags = (uint8_t)flags;
-    s->latest_local_frame = WNET_NO_FRAME;
-    s->last_sent_frame = WNET_NO_FRAME;
-    s->remote_recv_frame = WNET_NO_FRAME;
-    seed = delay > 0u ? delay - 1u : WNET_NO_FRAME;
+    seed = wnet_delay_seed(s);
+    s->latest_local_frame = seed;
+    s->last_sent_frame = seed;
+    s->remote_recv_frame = seed;
     for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) s->seat_recv[seat] = seed;
     remote = wnet_total_mask(s) & ~wnet_local_mask(s);
     if (remote != 0u) {
@@ -639,7 +639,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     for (i = 0u; i < WNET_RING_FRAMES; ++i) {
         struct wnet_frame_slot* sl = &s->ring[i];
         sl->frame = WNET_NO_FRAME;
-        sl->remote_reads = 0u;
         for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) wnet_init_rest_seat(&sl->seats[seat]);
     }
     /* Seed startup frames 0..delay-1 deterministically on both consoles. */
@@ -648,8 +647,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
         sl->frame = i;
         sl->local_ready = 1u;
         sl->remote_ready = 1u;
-        sl->local_reads = 0u;
-        sl->remote_reads = 0u;
         /* Some games stop calling KPADRead when every probe reports disconnected.
          * Keep assigned seats neutral until their first delayed samples arrive. */
         for (seat = 0u; seat < map->total_players && seat < WNET_MAX_SEATS; ++seat) {
@@ -657,11 +654,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
             sl->seats[seat].wpad_err = 0;
             sl->seats[seat].acc_y = -32;
         }
-    }
-    if (delay > 0u) {
-        s->latest_local_frame = delay - 1u;
-        s->last_sent_frame = delay - 1u;
-        s->remote_recv_frame = delay - 1u;
     }
 }
 

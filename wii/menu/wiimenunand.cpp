@@ -88,13 +88,11 @@ bool ReadMenuContentFromNand(const TmdContent& content, const MenuContentAllocat
                              std::size_t& size, const char* who, std::string& why,
                              NandPermissionSession& permissions) {
     size = 0;
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         why = "the NAND could not be opened";
         return false;
     }
-    struct NandUse {
-        ~NandUse() { NandClose(); }
-    } nand_use;
     const bool permissions_open = permissions.Open();
     char path[64];
     if (!ContentPath(content, path, sizeof path, who, permissions_open, why)) return false;

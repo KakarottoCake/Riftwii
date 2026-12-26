@@ -9,25 +9,23 @@
 #include <unordered_map>
 
 namespace riftwii {
+
+std::string fixed_name(const std::uint8_t* data, std::size_t size) {
+    std::size_t length = 0;
+    while (length < size && data[length]) ++length;
+    return std::string(reinterpret_cast<const char*>(data), length);
+}
+
+bool append_banner_name(const std::uint8_t* data, std::size_t room, std::vector<std::string>& names) {
+    constexpr std::size_t kMaxNameBytes = 255;
+    std::size_t length = 0;
+    while (length < room && length <= kMaxNameBytes && data[length]) ++length;
+    if (length == room || length > kMaxNameBytes) return false;
+    names.emplace_back(reinterpret_cast<const char*>(data), length);
+    return true;
+}
+
 namespace {
-
-// A section can alias one long string many times, and lists can repeat.
-// Bound the copied names across all texture/font sections of each kind.
-constexpr std::size_t kMaxListNames = 1024;
-constexpr std::size_t kMaxListNameBytes = 255;
-
-float bef(const std::uint8_t* p) {
-    const std::uint32_t v = be32(p);
-    float f;
-    std::memcpy(&f, &v, 4);
-    return f;
-}
-
-std::string fixed_name(const std::uint8_t* p, std::size_t n) {
-    std::size_t len = 0;
-    while (len < n && p[len]) ++len;
-    return std::string(reinterpret_cast<const char*>(p), len);
-}
 
 LytColor rgba(const std::uint8_t* p) { return {p[0], p[1], p[2], p[3]}; }
 
@@ -38,7 +36,7 @@ bool name_list(const std::uint8_t* s, std::size_t len, std::vector<std::string>&
         return false;
     }
     const std::uint16_t n = be16(s + 8);
-    if (n > kMaxListNames || out.size() > kMaxListNames - n) {
+    if (n > kMaxBannerNames || out.size() > kMaxBannerNames - n) {
         error = "too many texture or font names in the layout";
         return false;
     }
@@ -54,17 +52,10 @@ bool name_list(const std::uint8_t* s, std::size_t len, std::vector<std::string>&
             error = "name points outside its list";
             return false;
         }
-        const std::uint8_t* name = table + off;
-        const std::size_t name_room = room - off;
-        std::size_t name_bytes = 0;
-        while (name_bytes < name_room && name_bytes <= kMaxListNameBytes && name[name_bytes] != 0) {
-            ++name_bytes;
-        }
-        if (name_bytes == name_room || name_bytes > kMaxListNameBytes) {
+        if (!append_banner_name(table + off, room - off, out)) {
             error = "layout texture or font name is too long or has no terminator";
             return false;
         }
-        out.emplace_back(reinterpret_cast<const char*>(name), name_bytes);
     }
     return true;
 }

@@ -27,6 +27,7 @@
 
 #include "boot.hpp"
 #include "gcadapter.hpp"
+#include "textfile.hpp"
 #include "usbinput.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -42,6 +43,7 @@
 #include "riftwii/problemreport.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wpadlog.hpp"
 #include "riftwii/timetext.hpp"
 #include "rtwlog.h"
@@ -493,18 +495,13 @@ void DeleteFolder(const std::string& path) {
 }
 
 bool LogFolderName(const std::string& name) {
-    std::size_t suffix = 15;
-    if (name.rfind("undated-", 0) == 0) {
-        suffix = 7;
-    } else {
-        if (name.size() < 15 || name[8] != '-') return false;
-        for (std::size_t i = 0; i < 15; ++i) {
-            if (i != 8 && (name[i] < '0' || name[i] > '9')) return false;
-        }
-        if (name.size() == 15) return true;
+    if (name.rfind("undated", 0) == 0) return true;
+    if (name.size() < 15 || name[8] != '-') return false;
+    for (std::size_t index = 0; index < 15; ++index) {
+        if (index != 8 && (name[index] < '0' || name[index] > '9')) return false;
     }
-    if (name.size() <= suffix + 1 || name[suffix] != '-') return false;
-    return name.find_first_not_of("0123456789", suffix + 1) == std::string::npos;
+    if (name.size() == 15) return true;
+    return name.size() > 16 && name[15] == '-' && name.find_first_not_of("0123456789", 16) == std::string::npos;
 }
 
 struct LogFolder {
@@ -517,7 +514,7 @@ void PruneLogFolders(const std::string& current) {
     if (DIR* dir = opendir(kLogDir)) {
         while (const dirent* entry = readdir(dir)) {
             const std::string name = entry->d_name;
-            if (!LogFolderName(name) && name.rfind("undated", 0) != 0) continue;
+            if (!LogFolderName(name)) continue;
             const std::string path = std::string(kLogDir) + "/" + name;
             struct stat st;
             folders.push_back({name, stat(path.c_str(), &st) == 0 ? st.st_mtime : 0});
@@ -559,23 +556,12 @@ void CopyNewDiagnostic(const char* source, const std::string& folder, const char
     if (!read_text(source, contents) || contents.size() != static_cast<std::size_t>(info.st_size)) return;
     const Sha256Digest digest = sha256(reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size());
     std::string fingerprint = std::to_string(static_cast<long long>(info.st_mtime)) + " ";
-    constexpr char hex[] = "0123456789abcdef";
-    for (std::uint8_t byte : digest) {
-        fingerprint.push_back(hex[byte >> 4]);
-        fingerprint.push_back(hex[byte & 15]);
-    }
+    fingerprint += hex_bytes(digest.data(), digest.size());
     const std::string marker = std::string(kLogDir) + "/" + name + ".last";
     std::string previous;
     if (read_text(marker, previous) && previous == fingerprint) return;
     if (!CopyFile(source, folder + "/" + name)) return;
-    const std::string temp = marker + ".part";
-    FILE* file = std::fopen(temp.c_str(), "wb");
-    if (!file) return;
-    bool ok = std::fwrite(fingerprint.data(), 1, fingerprint.size(), file) == fingerprint.size();
-    if (std::fflush(file) != 0 || fsync(fileno(file)) != 0) ok = false;
-    if (std::fclose(file) != 0) ok = false;
-    if (ok) PublishFile(temp, marker);
-    std::remove(temp.c_str());
+    ReplaceWholeFile(marker, fingerprint.data(), fingerprint.size());
 }
 
 }  // namespace
@@ -667,6 +653,28 @@ std::string DescribeControllers() {
     return out + "; " + DescribePadPairings(pairings);
 }
 
+static void save_game_crash(const std::string& text, const char* source) {
+    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
+        std::fputs(text.c_str(), f);
+        std::fclose(f);
+    }
+    g_game_crashed = true;
+    const std::string first = text.substr(0, text.find('\n'));
+    if (source) {
+        logf("Game crash: %s (from %s, saved as %s)\n", first.c_str(), source, kGameCrashFile);
+    } else {
+        logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
+    }
+    // The whole record in the log too, so an older report still has it.
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t end = text.find('\n', at);
+        logf("  %s\n", text.substr(at, end - at).c_str());
+        if (end == std::string::npos) break;
+        at = end + 1;
+    }
+}
+
 // A GameCube game's crash: its loader's trace (riftwii/gccrash.hpp), kept
 // as trace-crash.bin once read so it is asked about once; the next launch
 // makes a new trace.bin. The game's ID from the launch's log.
@@ -687,19 +695,7 @@ static bool import_gc_crash() {
     if (!describe_gc_crash(trace, id, text)) return false;
     std::remove(kKept);
     std::rename(kTrace, kKept);
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    logf("Game crash: %s (from %s, saved as %s)\n", text.substr(0, text.find('\n')).c_str(), kTrace, kGameCrashFile);
-    std::size_t line = 0;
-    while (line < text.size()) {
-        const std::size_t end = text.find('\n', line);
-        logf("  %s\n", text.substr(line, end - line).c_str());
-        if (end == std::string::npos) break;
-        line = end + 1;
-    }
+    save_game_crash(text, kTrace);
     return true;
 }
 
@@ -812,21 +808,7 @@ void ImportGameCrash() {
         logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
         return;
     }
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    const std::string first = text.substr(0, text.find('\n'));
-    logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
-    // The whole record in the log too, so an older report still has it.
-    std::size_t at = 0;
-    while (at < text.size()) {
-        const std::size_t end = text.find('\n', at);
-        logf("  %s\n", text.substr(at, end - at).c_str());
-        if (end == std::string::npos) break;
-        at = end + 1;
-    }
+    save_game_crash(text, nullptr);
 }
 
 void ImportWpadLog() {

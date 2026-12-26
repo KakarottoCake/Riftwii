@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgphashupdate.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgphash.hpp"
 #include "riftwii/ctgpjournal.hpp"
@@ -11,10 +12,6 @@
 
 namespace riftwii {
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | std::uint32_t(p[3]);
-}
 
 bool collect(void* user, const std::uint8_t* data, std::size_t length) {
     auto* out = static_cast<std::vector<std::uint8_t>*>(user);

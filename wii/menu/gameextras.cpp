@@ -27,6 +27,7 @@
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/playtime.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -362,7 +363,7 @@ bool ReadHomeOrderFile(std::vector<std::string>& order) {
     if (cut)
         logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", kHomeOrderPath,
              static_cast<unsigned>(kHomeOrderMaxBytes >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
-    order = parse_home_order(home_order_whole_lines(head, cut));
+    order = parse_home_order(whole_lines(head, cut));
     return true;
 }
 

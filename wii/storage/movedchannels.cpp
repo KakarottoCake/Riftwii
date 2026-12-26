@@ -393,28 +393,36 @@ bool write_staged(const std::vector<std::string>& paths) {
     return true;
 }
 
-// The TMD the Wii keeps for the title, as ES gives it.
-bool read_stored_tmd(std::uint64_t title_id, TmdContents& out, std::string& error) {
+}  // namespace
+
+bool read_stored_tmd(std::uint64_t title, TmdContents& out, std::string& error,
+                     const char* failure, std::vector<std::uint8_t>* raw) {
     constexpr u32 kMaxTmdBytes = 0x10000;
     u32 size = 0;
-    if (ES_GetStoredTMDSize(title_id, &size) < 0 || size < 0x1E4 || size > kMaxTmdBytes) {
-        error = "the Wii's TMD for it could not be read";
+    if (ES_GetStoredTMDSize(title, &size) < 0 || size < 0x1E4 || size > kMaxTmdBytes) {
+        error = failure;
         return false;
     }
+    if (raw) logf("Wii channels: reading %u bytes of title metadata through ES.\n", static_cast<unsigned>(size));
     AlignedBuffer tmd = aligned(size);
-    if (!tmd || ES_GetStoredTMD(title_id, reinterpret_cast<signed_blob*>(tmd.get()), size) < 0) {
-        error = "the Wii's TMD for it could not be read";
+    if (!tmd || ES_GetStoredTMD(title, reinterpret_cast<signed_blob*>(tmd.get()), size) < 0 ||
+        (raw && !try_assign_range(*raw, tmd.get(), tmd.get() + size))) {
+        error = failure;
         return false;
     }
     return parse_tmd_contents(tmd.get(), size, out, error);
 }
+
+namespace {
+
+constexpr const char* kMovedTmdError = "the Wii's TMD for it could not be read";
 
 // Whether each of the title's own contents is on the Wii at its full
 // size, so it starts without the card's copy.
 bool title_contents_on_wii(std::uint64_t title_id, bool permissions_open) {
     TmdContents tmd;
     std::string ignored;
-    if (!read_stored_tmd(title_id, tmd, ignored)) return false;
+    if (!read_stored_tmd(title_id, tmd, ignored, kMovedTmdError)) return false;
     for (const TmdContent& c : tmd.contents) {
         if ((c.type & 0x8000) != 0) continue;  // shared: in /shared1, never moved
         if (nand_file_size(nand_content_path(title_id, c.id), permissions_open) != static_cast<s64>(c.size)) return false;
@@ -472,7 +480,8 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
     // The Wii's TMD is the one the game is started by: a content.bin from
     // before the channel was updated, or of another copy, is not used.
     TmdContents installed;
-    if (!read_stored_tmd(title_id, installed, error) || !content_bin_matches_tmd(tmd_, installed, error)) return false;
+    if (!read_stored_tmd(title_id, installed, error, kMovedTmdError) ||
+        !content_bin_matches_tmd(tmd_, installed, error)) return false;
     if (!content_bin_places(layout, tmd_, places_, error)) return false;
     console_id_ = layout.console_id;
     if (!key_for(layout.console_id, key_, error)) return false;
@@ -646,13 +655,11 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
         return true;
     }
     logf("Wii channels: opening the Wii filesystem to stage %s.\n", code.c_str());
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         error = "the Wii's memory could not be opened";
         return false;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     // The title's content folder belongs to ES: the running IOS refuses it
     // to an app, both what is there and writing to it, until the
     // permission check is opened. RiftWii writes there only for this.

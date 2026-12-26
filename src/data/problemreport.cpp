@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/problemreport.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/cheats.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
@@ -119,19 +121,15 @@ std::string ctgp_update_header_report(const std::uint8_t* data, std::size_t size
     std::string out = "File size: " + std::to_string(file_size) + " bytes\n";
     if (data == nullptr || size < 32) return out + "Update header: fewer than 32 bytes could be read\n";
     if (std::memcmp(data, "DIA0", 4) != 0) return out + "Update header: not DIA0\n";
-    const auto word = [data](std::size_t at) {
-        return (std::uint32_t(data[at]) << 24) | (std::uint32_t(data[at + 1]) << 16) |
-               (std::uint32_t(data[at + 2]) << 8) | std::uint32_t(data[at + 3]);
-    };
-    const std::uint32_t declared_size = word(4);
+    const std::uint32_t declared_size = be32(data + 4);
     out += "Declared size: " + std::to_string(declared_size) + " bytes";
     out += declared_size == file_size ? " (matches file)\n" : " (DOES NOT match file)\n";
     // Hex keeps arbitrary on-card identifiers out of the report's text and
     // distinguishes the full eight-byte package ID, including region suffixes.
     char identity[96];
     std::snprintf(identity, sizeof(identity), "Package ID: %08lx%08lx; version: %08lx\n",
-                  static_cast<unsigned long>(word(16)), static_cast<unsigned long>(word(20)),
-                  static_cast<unsigned long>(word(24)));
+                  static_cast<unsigned long>(be32(data + 16)), static_cast<unsigned long>(be32(data + 20)),
+                  static_cast<unsigned long>(be32(data + 24)));
     out += identity;
     out += "Header metadata only; payload and signature were not checked.\n";
     return out;
@@ -275,11 +273,7 @@ namespace {
 // The game ID that starts `text` (up to the next space), or "".
 std::string game_id_at(const std::string& text) {
     const std::string id = text.substr(0, text.find(' '));
-    if (id.size() != 4 && id.size() != 6) return "";
-    for (char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return "";
-    }
-    return id;
+    return loader_file_id(id) ? id : "";
 }
 
 // Whether `line` sets `name` (its key starting at `at`): the name whole,

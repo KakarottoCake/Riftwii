@@ -12,6 +12,23 @@
 
 namespace riftwii::wii {
 
+bool FileExists(const std::string& path) {
+    struct stat info;
+    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
+}
+
+bool ReadBoundedFile(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& bytes) {
+    struct stat status;
+    if (stat(path.c_str(), &status) != 0 || status.st_size < 0 ||
+        static_cast<std::uint64_t>(status.st_size) > limit || !S_ISREG(status.st_mode)) return false;
+    if (!try_resize(bytes, static_cast<std::size_t>(status.st_size))) return false;
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    bool ok = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    ok = std::fclose(file) == 0 && ok;
+    return ok;
+}
+
 bool ReadTextFile(const std::string& path, std::string& out, std::size_t cap) {
     out.clear();
     struct stat st;
@@ -95,22 +112,15 @@ bool ReadWholeFile(const std::string& path, std::string& out) { return read_whol
 
 bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& out) { return read_whole(path, out); }
 
-bool WriteWholeFile(const std::string& path, const void* data, std::size_t size) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return false;
-    const std::size_t written = size == 0 ? 0 : std::fwrite(data, 1, size, f);
-    const bool closed = std::fclose(f) == 0;
-    return written == size && closed;
-}
-
 // libfat's rename refuses a name that is taken, so the old file is moved
 // aside before the new one takes its name (and a .bak from an earlier save
 // is removed first).
-bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size) {
+FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size) {
     const std::string temp = path + ".part";
-    if (!WriteWholeFile(temp, data, size)) {
+    const FileResult written = WriteFileResult(temp, data, size);
+    if (written != FileResult::Ok) {
         std::remove(temp.c_str());
-        return false;
+        return written;
     }
     const std::string backup = path + ".bak";
     struct stat present;
@@ -119,15 +129,19 @@ bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t siz
         std::remove(backup.c_str());
         if (std::rename(path.c_str(), backup.c_str()) != 0) {
             std::remove(temp.c_str());
-            return false;
+            return FileResult::RenameFailed;
         }
     }
     if (std::rename(temp.c_str(), path.c_str()) != 0) {
         if (had_old) std::rename(backup.c_str(), path.c_str());
-        return false;
+        return FileResult::RenameFailed;
     }
     std::remove(backup.c_str());
-    return true;
+    return FileResult::Ok;
+}
+
+bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size) {
+    return ReplaceFileResult(path, data, size) == FileResult::Ok;
 }
 
 bool ReplaceKeepingReadableBackup(const std::string& path, const void* data, std::size_t size, bool from_backup) {

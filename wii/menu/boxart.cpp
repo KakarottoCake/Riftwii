@@ -128,7 +128,7 @@ CoverFetch FetchBoxNow(const std::string& game_id, const std::string& tile_match
             std::vector<std::uint8_t> png;
             std::string why;
             // A full cover is around a megabyte.
-            if (!HttpGet(coverfull_url(region, art_id), png, why, 3u << 20, 15000)) {
+            if (!HttpGet(gametdb_url("coverfull", region, art_id), png, why, 3u << 20, 15000)) {
                 // A refusal means none in this region (the covers' rule,
                 // riftwii/coverart.hpp); anything else is no answer at all.
                 if (cover_answer_means_missing(http_answered_status(why))) continue;

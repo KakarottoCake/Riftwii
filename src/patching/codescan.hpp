@@ -20,6 +20,16 @@
 namespace riftwii {
 namespace codescan {
 
+// The word at `address` in any of `ranges`.
+inline bool word_at(const std::vector<CodeRange>& ranges, std::uint32_t address, std::uint32_t& out) {
+    for (const CodeRange& r : ranges) {
+        if (r.bytes == nullptr || r.size < 4 || address < r.address || address - r.address > r.size - 4) continue;
+        out = be32(r.bytes + (address - r.address));
+        return true;
+    }
+    return false;
+}
+
 inline std::int32_t simm(std::uint32_t insn) { return static_cast<std::int16_t>(insn & 0xFFFFu); }
 inline std::uint32_t opcode(std::uint32_t insn) { return insn >> 26; }
 inline std::uint32_t reg_d(std::uint32_t insn) { return (insn >> 21) & 31u; }
@@ -45,7 +55,52 @@ inline bool lr_saved_before_frame(const std::uint8_t* bytes, std::size_t start) 
 }
 inline bool is_call(std::uint32_t insn) { return opcode(insn) == 18 && (insn & 3u) == 1u; }    // bl
 
-bool writes_register(std::uint32_t insn, std::uint32_t reg);
+// Where a b, bl or bc at `address` goes. An absolute one is given address 0.
+// b and bl carry a signed 26-bit displacement, including the two low zeros.
+inline std::uint32_t branch_target(std::uint32_t insn, std::uint32_t address) {
+    if (opcode(insn) == 16) return address + static_cast<std::int16_t>(insn & 0xFFFCu);
+    std::uint32_t offset = insn & 0x03FFFFFCu;
+    if (offset & 0x02000000u) offset |= 0xFC000000u;
+    return address + offset;
+}
+
+// Target of a `bl` at `address`, or zero for any other instruction.
+inline std::uint32_t bl_target(std::uint32_t address, std::uint32_t insn) {
+    return is_call(insn) ? branch_target(insn, address) : 0;
+}
+
+// The game's code read by address; one outside the loaded ranges reads as zero.
+class Words {
+public:
+    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
+
+    bool has(std::uint32_t address) const {
+        std::uint32_t word;
+        return word_at(text_, address, word);
+    }
+
+    std::uint32_t at(std::uint32_t address) const {
+        std::uint32_t word = 0;
+        word_at(text_, address, word);
+        return word;
+    }
+
+    template <class Visitor>
+    void each(Visitor visit) const {
+        for (const CodeRange& range : text_) {
+            for (std::size_t index = 0; index < range.size / 4; ++index) {
+                visit(range.address + static_cast<std::uint32_t>(4 * index), be32(range.bytes + 4 * index));
+            }
+        }
+    }
+
+private:
+    const std::vector<CodeRange>& text_;
+};
+
+// The general registers `insn` writes, one bit each.
+std::uint32_t written_registers(std::uint32_t insn);
+inline bool writes_register(std::uint32_t insn, std::uint32_t reg) { return (written_registers(insn) >> reg) & 1u; }
 
 std::size_t function_end(const std::uint8_t* bytes, std::size_t start, std::size_t next);
 

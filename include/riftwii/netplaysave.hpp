@@ -333,10 +333,6 @@ private:
         std::uint32_t resend_at = 0;    // the last resend
         std::uint32_t progress_at = 0;  // the last status that was news
     };
-    bool passed(std::uint32_t now, std::uint32_t then, std::uint32_t ticks) const {
-        return static_cast<std::uint32_t>(now - then) >= ticks;
-    }
-
     NetSaveClock clock_;
     Peer peers_[kNetSaveMaxPeers];
     unsigned count_;
@@ -375,10 +371,6 @@ public:
     NetSaveReceiver& receiver() { return receiver_; }
 
 private:
-    bool passed(std::uint32_t now, std::uint32_t then, std::uint32_t ticks) const {
-        return static_cast<std::uint32_t>(now - then) >= ticks;
-    }
-
     NetSaveReceiver receiver_;
     NetSaveClock clock_;
     std::uint32_t tps_;

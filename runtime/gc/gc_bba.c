@@ -5,6 +5,8 @@
  * both host tests and the GameCube blob's MEM2 body. */
 #include "gc_bba.h"
 
+#include "gc_bbanet.h"
+
 /* Default EXI bridge values reported by hardware and Dolphin's
  * EXI_DeviceEthernet.h. */
 #define GC_BBA_DEFAULT_DEVID 0xD107u
@@ -19,13 +21,6 @@ static void bba_zero(uint8_t* dst, uint32_t len) {
     uint32_t i;
     for (i = 0; i < len; ++i) {
         dst[i] = 0u;
-    }
-}
-
-static void bba_copy(uint8_t* dst, const uint8_t* src, uint32_t len) {
-    uint32_t i;
-    for (i = 0; i < len; ++i) {
-        dst[i] = src[i];
     }
 }
 
@@ -90,7 +85,7 @@ static void bba_sync_interrupts(struct gc_bba* bba) {
 static void bba_soft_reset(struct gc_bba* bba) {
     uint8_t mac[6];
     uint8_t nways;
-    bba_copy(mac, &bba->mem[GC_BBA_REG_PAR0], 6u);
+    bbanet_copy(mac, &bba->mem[GC_BBA_REG_PAR0], 6u);
     nways = bba->mem[GC_BBA_REG_NWAYS];
 
     bba_zero(bba->mem, GC_BBA_MEM_BYTES);
@@ -101,7 +96,7 @@ static void bba_soft_reset(struct gc_bba* bba) {
     bba->tx_frame_len = 0u;
     bba->tx_ready = 0u;
 
-    bba_copy(&bba->mem[GC_BBA_REG_PAR0], mac, 6u);
+    bbanet_copy(&bba->mem[GC_BBA_REG_PAR0], mac, 6u);
     bba->mem[GC_BBA_REG_NCRB] = GC_BBA_NCRB_PR;
     bba->mem[GC_BBA_REG_NWAYC] = GC_BBA_NWAYC_LTE | GC_BBA_NWAYC_ANE;
     bba->mem[GC_BBA_REG_NWAYS] = nways;
@@ -180,7 +175,7 @@ static void bba_finish_tx(struct gc_bba* bba) {
     if (bba->tx_ready != 0u) {
         bba->tx_dropped++;
     }
-    bba_copy(bba->tx_frame, bba->tx_fifo, bba->tx_fifo_len);
+    bbanet_copy(bba->tx_frame, bba->tx_fifo, bba->tx_fifo_len);
     bba->tx_frame_len = bba->tx_fifo_len;
     bba->tx_ready = 1u;
     bba->tx_frames++;
@@ -412,24 +407,24 @@ static uint8_t bba_give_byte(struct gc_bba* bba) {
 static void bba_transfer_byte(struct gc_bba* bba, uint8_t* byte, uint32_t type) {
     const int header_done = bba->cmd_len != 0u && bba->cmd_count >= bba->cmd_len;
     if (!header_done) {
-        if (type != GC_BBA_EXI_READ) {
+        if (type != GC_EXI_READ) {
             bba_take_byte(bba, *byte);
         }
-        if (type != GC_BBA_EXI_WRITE) {
+        if (type != GC_EXI_WRITE) {
             *byte = 0u;
         }
         return;
     }
     if (bba->cmd_is_write != 0u) {
-        if (type != GC_BBA_EXI_READ) {
+        if (type != GC_EXI_READ) {
             bba_take_byte(bba, *byte);
         }
-        if (type != GC_BBA_EXI_WRITE) {
+        if (type != GC_EXI_WRITE) {
             *byte = 0u;
         }
         return;
     }
-    if (type != GC_BBA_EXI_WRITE) {
+    if (type != GC_EXI_WRITE) {
         *byte = bba_give_byte(bba);
     }
 }
@@ -484,7 +479,7 @@ int gc_bba_imm(struct gc_bba* bba, uint8_t* buf, uint32_t len, uint32_t type) {
     if (bba == 0 || bba->selected == 0u || buf == 0 || len == 0u || len > 4u) {
         return 0;
     }
-    if (type > GC_BBA_EXI_READ_WRITE) {
+    if (type > GC_EXI_READ_WRITE) {
         return 0;
     }
     for (i = 0u; i < len; ++i) {
@@ -501,13 +496,13 @@ int gc_bba_dma(struct gc_bba* bba, uint8_t* buf, uint32_t len, uint32_t type) {
     if (bba->cmd_len == 0u || bba->cmd_count < bba->cmd_len) {
         return 0;
     }
-    if (type == GC_BBA_EXI_READ) {
+    if (type == GC_EXI_READ) {
         for (i = 0u; i < len; ++i) {
             buf[i] = bba_give_byte(bba);
         }
         return 1;
     }
-    if (type == GC_BBA_EXI_WRITE) {
+    if (type == GC_EXI_WRITE) {
         for (i = 0u; i < len; ++i) {
             bba_take_byte(bba, buf[i]);
         }
@@ -602,7 +597,7 @@ uint32_t gc_bba_take_sent_frame(struct gc_bba* bba, uint8_t* out, uint32_t max) 
     if (len == 0u || len > GC_BBA_MAX_FRAME || len > max) {
         return 0u;
     }
-    bba_copy(out, bba->tx_frame, len);
+    bbanet_copy(out, bba->tx_frame, len);
     bba->tx_ready = 0u;
     bba->tx_frame_len = 0u;
     return len;

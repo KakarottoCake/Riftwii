@@ -16,6 +16,7 @@
 #include "log.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/pluginfile.hpp"
+#include "plugins.hpp"
 #include "skin.hpp"
 #include "usbcatalog.hpp"
 
@@ -117,16 +118,9 @@ bool LibraryReady() {
     return true;
 }
 
-std::string RunningDolPath() {
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
-        return __system_argv->argv[0];
-    }
-    return "";
-}
-
 std::string FontPath(const char* filename) {
-    const std::string full = menu_font_path_for(RunningDolPath());
+    const char* launch_path = ReadArgv0();
+    const std::string full = menu_font_path_for(launch_path ? launch_path : "");
     return full.substr(0, full.rfind('/') + 1) + filename;
 }
 

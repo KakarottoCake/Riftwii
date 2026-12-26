@@ -20,6 +20,11 @@
 // console's common key decrypts (riftwii/wadfile.hpp).
 namespace riftwii::wii {
 
+inline bool plain_sd_nand_folder(const std::string& folder) {
+    return folder.compare(0, 4, "sd:/") == 0 && folder.size() > 4 && folder.find("..") == std::string::npos &&
+           folder.find('\\', 4) == std::string::npos && folder.find(':', 3) == std::string::npos;
+}
+
 // Where players put WAD files, as other loaders and installers expect;
 // "wads" too, which a tester named theirs and found none listed.
 constexpr const char* kWadFolders[] = {"sd:/wad", "sd:/wads"};

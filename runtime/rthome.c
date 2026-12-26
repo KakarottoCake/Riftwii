@@ -3,6 +3,8 @@
 /* The HOME Menu from a GameCube controller's decisions (rthome.h). */
 #include "rthome.h"
 
+#include "rtppc.h"
+
 /* PADStatus: buttons (big-endian), stick x/y, C-stick x/y, analog L/R,
  * analog A/B, the error byte. Its button bits (the SDK's PAD_BUTTON_*). */
 #define RTHOME_PAD_STATUS_BYTES 12u
@@ -21,22 +23,7 @@
 #define RTHOME_GC_START 0x1000u
 #define RTHOME_COMBO (RTHOME_GC_START | RTHOME_GC_L | RTHOME_GC_R | RTHOME_GC_Z)
 
-/* A GameCube stick rests a few units off centre, which the HOME Menu's
- * pointer creeps on (the Kamen Rider: Super Climax Heroes pad pack, on
- * hardware, 19 Oct): inside this it reads 0. Then full tilt, and a fully
- * pressed analog trigger. */
-#define RTHOME_STICK_DEAD 10
-#define RTHOME_STICK_FULL 72
-#define RTHOME_CSTICK_FULL 59
-#define RTHOME_TRIGGER_FULL 180
-
 static uint32_t pad_buttons(const uint8_t* s) { return ((uint32_t)s[0] << 8) | s[1]; }
-
-/* Ticks since a time noted with its low bit set (so 0 can mean "none"):
- * the bit comes off first, or a time noted at an even tick would be one
- * tick in the future, and the unsigned difference would wrap to the
- * largest there is (the stand-in ended at once in Dolphin). */
-static uint32_t elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
 
 /* The first port, with no error, holding the combo; RTHOME_CHANNELS: none.
  * With the stand-in, not a port `map` marks RTHOME_PORT_NO_COMBO. */
@@ -83,12 +70,27 @@ static uint32_t free_channel(const struct rthome* h) {
 }
 #endif
 
-static void keep_pad(struct rthome* h, const uint8_t* status) {
-    const uint8_t* s = status + h->port * RTHOME_PAD_STATUS_BYTES;
+static void keep_pad(struct rthome* h, const uint8_t* s) {
     uint32_t i;
     for (i = 0; i < RTHOME_PAD_STATUS_BYTES; ++i) h->pad[i] = s[i];
     h->stale &= pad_buttons(s);  /* a combo button once let go counts again */
     ++h->samples;
+}
+
+static void start_home(struct rthome* h, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now) {
+    h->port = port;
+    h->stale = stale;
+    h->last = 0;
+    h->samples = 0;
+    h->worked = 0xFFFFFFFFu;  /* none yet */
+    h->aside_home = 0;
+    h->selected = RTHOME_NO_SELECTION;
+    h->menu_seen = 0;
+    h->remote_last = 0;
+    h->pointer[0] = h->pointer[1] = 0;  /* the screen's centre */
+    h->phase = RTHOME_PRESSING;
+    h->since = now | 1u;
+    keep_pad(h, pad);
 }
 
 #ifdef RT_PAD_STANDIN
@@ -110,7 +112,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
         return;
     }
     if (h->phase != RTHOME_IDLE) {
-        keep_pad(h, status);
+        keep_pad(h, status + h->port * RTHOME_PAD_STATUS_BYTES);
         return;
     }
     if (port == RTHOME_CHANNELS) {
@@ -127,7 +129,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
      * about 70 s, so no hold time is out of reach. */
     if (h->hold == RTHOME_NO_COMBO) return;
 #endif
-    if (elapsed(now, h->since) < h->hold) return;
+    if (rt_elapsed(now, h->since) < h->hold) return;
 #ifdef RT_PAD_STANDIN
     h->channel = free_channel(h, port, own, real, map);
 #else
@@ -137,19 +139,8 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
         h->phase = RTHOME_DONE;  /* every channel has a controller: its own HOME works */
         return;
     }
-    h->port = port;
-    h->stale = pad_buttons(status + port * RTHOME_PAD_STATUS_BYTES);
-    h->last = 0;
-    h->samples = 0;
-    h->worked = 0xFFFFFFFFu;  /* none yet */
-    h->aside_home = 0;
-    h->selected = RTHOME_NO_SELECTION;
-    h->menu_seen = 0;
-    h->remote_last = 0;
-    h->pointer[0] = h->pointer[1] = 0;  /* the screen's centre */
-    h->phase = RTHOME_PRESSING;
-    h->since = now | 1u;
-    keep_pad(h, status);
+    const uint8_t* pad = status + port * RTHOME_PAD_STATUS_BYTES;
+    start_home(h, port, pad, pad_buttons(pad), now);
 }
 
 #ifdef RT_PAD_STANDIN
@@ -160,11 +151,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
     defined(RT_PAD_FORM_POINTING)
-/* As rthome_pads_map starts the stand-in once the combo has been held, on
- * the channel and port given (kept apart from it so the builds that read no
- * Classic Controllers stay as they were). */
 int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now) {
-    uint32_t i;
     if (channel >= RTHOME_CHANNELS || port >= RTHOME_CHANNELS) return 0;
     /* Done (the last menu closed, or the game refused): a new HOME press is
      * a fresh ask, as the combo's once let go is, not one to wait out
@@ -172,22 +159,7 @@ int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t*
     if (h->phase == RTHOME_DONE) h->phase = RTHOME_IDLE;
     if (h->phase != RTHOME_IDLE) return 0;
     h->channel = channel;
-    h->port = port;
-    h->stale = stale;
-    h->last = 0;
-    h->samples = 0;
-    h->worked = 0xFFFFFFFFu;  /* none yet */
-    h->aside_home = 0;
-    h->selected = RTHOME_NO_SELECTION;
-    h->menu_seen = 0;
-    h->remote_last = 0;
-    h->pointer[0] = h->pointer[1] = 0;  /* the screen's centre */
-    h->phase = RTHOME_PRESSING;
-    h->since = now | 1u;
-    /* keep_pad's, from the pad given */
-    for (i = 0; i < RTHOME_PAD_STATUS_BYTES; ++i) h->pad[i] = pad[i];
-    h->stale &= pad_buttons(pad);
-    ++h->samples;
+    start_home(h, port, pad, stale, now);
     return 1;
 }
 #endif
@@ -215,13 +187,14 @@ void rthome_selected(struct rthome* h, int32_t button) { h->selected = (uint32_t
 uint32_t rthome_stand_in(struct rthome* h, uint32_t now) {
     /* The menu's last frame, once the linger has passed it: called at each
      * PADRead and probe, so well before the time base wraps round. */
-    if (h->menu_seen != 0 && elapsed(now, h->menu_seen) >= h->linger) h->menu_over = h->menu_seen;
-    if (h->phase == RTHOME_PRESSING && elapsed(now, h->since) >= h->announce + h->press) {
+    if (h->menu_seen != 0 && rt_elapsed(now, h->menu_seen) >= h->linger) h->menu_over = h->menu_seen;
+    if (h->phase == RTHOME_PRESSING && rt_elapsed(now, h->since) >= h->announce + h->press) {
         h->phase = h->menu_seen != 0 ? RTHOME_OPEN : RTHOME_WAITING;
         h->since = now | 1u;
     }
-    if (h->phase == RTHOME_WAITING && elapsed(now, h->since) >= h->wait) h->phase = RTHOME_DONE;  /* the game refused */
-    if (h->phase == RTHOME_OPEN && elapsed(now, h->menu_seen) >= h->linger) {
+    if (h->phase == RTHOME_WAITING && rt_elapsed(now, h->since) >= h->wait)
+        h->phase = RTHOME_DONE;  /* the game refused */
+    if (h->phase == RTHOME_OPEN && rt_elapsed(now, h->menu_seen) >= h->linger) {
         /* Closed (HBMGetSelectBtnNum answered 0, for Close and for HOME),
          * or gone to a screen of its own (any other answer: the Operations
          * Guide; Wii Menu and Reset leave the game anyway), which HOME
@@ -230,7 +203,7 @@ uint32_t rthome_stand_in(struct rthome* h, uint32_t now) {
         h->phase = closed ? RTHOME_DONE : RTHOME_ASIDE;
         h->aside_home = 0;
     }
-    if (h->phase == RTHOME_ASIDE && h->aside_home != 0 && elapsed(now, h->aside_home) >= h->wait)
+    if (h->phase == RTHOME_ASIDE && h->aside_home != 0 && rt_elapsed(now, h->aside_home) >= h->wait)
         h->phase = RTHOME_DONE;  /* HOME closed that screen, and the menu didn't come back */
     if (h->phase == RTHOME_PRESSING || h->phase == RTHOME_WAITING || h->phase == RTHOME_OPEN ||
         h->phase == RTHOME_ASIDE)
@@ -241,7 +214,7 @@ uint32_t rthome_stand_in(struct rthome* h, uint32_t now) {
 int rthome_menu_open(const struct rthome* h) { return h->phase == RTHOME_OPEN; }
 
 int rthome_menu_runs(const struct rthome* h, uint32_t now, uint32_t window) {
-    return h->menu_seen != 0 && h->menu_seen != h->menu_over && elapsed(now, h->menu_seen) < window;
+    return h->menu_seen != 0 && h->menu_seen != h->menu_over && rt_elapsed(now, h->menu_seen) < window;
 }
 
 int rthome_reads_pads(const struct rthome* h, uint32_t now, uint32_t window) {
@@ -367,7 +340,7 @@ void rthome_classic(struct rthome* h, uint32_t now, uint32_t* hold, uint32_t* tr
     uint32_t i, buttons, remote;
     if (h->phase == RTHOME_PRESSING) {
         /* Nothing pressed while it announces itself, then HOME. */
-        const int announcing = elapsed(now, h->since) < h->announce;
+        const int announcing = rt_elapsed(now, h->since) < h->announce;
         buttons = announcing ? 0u : RTHOME_CL_HOME;
         remote = announcing ? 0u : RTHOME_WR_HOME;
         for (i = 0; i < 6; ++i) axes[i] = 0;

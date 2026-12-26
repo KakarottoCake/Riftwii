@@ -63,11 +63,11 @@ CFLAGS  := -Os -mcpu=750 -meabi -msoft-float -msdata=none \
            -DRT_TARGET_PPC -I$(SRC) -Iruntime $(RT_DEFINES)
 # --gc-sections drops what the trampolines do not reach (the table
 # validator only runs in the loader; the host tests use the rest).
-LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld
+LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections
 
 # The compiler writes down which headers each object uses (a .d file beside
 # it, read back at the end of this file), so a changed header rebuilds every
-# object that has it, also one missing from the lists below.
+# object that uses it.
 DEPS    := -MMD -MP
 
 OBJS    := $(OUT)/rt_entry.o $(OUT)/rt_hook.o $(OUT)/rtable.o $(OUT)/rtfat.o $(OUT)/rtfs.o
@@ -75,23 +75,17 @@ OBJS    := $(OUT)/rt_entry.o $(OUT)/rt_hook.o $(OUT)/rtable.o $(OUT)/rtfat.o $(O
 # The GameCube adapter blob (runtime/pad): PADRead and PADControlMotor
 # hooks with the WUP-028 driver, installed only when the option is on.
 PADSRC  := runtime/pad
-PADOUT  := $(OUT)/pad
 PADBLOB := $(OUT)/riftwii_pad.bin
-PADOBJS := $(PADOUT)/pad_entry.o $(PADOUT)/pad_hook.o $(PADOUT)/rtgcad.o $(PADOUT)/rthid.o $(PADOUT)/rtleave.o $(PADOUT)/rthome.o $(PADOUT)/rtrestart.o
 
 # The same blob for a game where the adapter is the only USB controller
 # that can be used (wiiu#45): built with GCAD_ADAPTER_ONLY, which leaves
 # out the code for other USB pads (HID, Xbox 360, Switch Pro).
-PADAOUT  := $(OUT)/pada
 PADABLOB := $(OUT)/riftwii_pada.bin
-PADAOBJS := $(PADAOUT)/pad_entry.o $(PADAOUT)/pad_hook.o $(PADAOUT)/rtgcad.o $(PADAOUT)/rtleave.o $(PADAOUT)/rthome.o $(PADAOUT)/rtrestart.o
 
 # And for a code build started with USB pads but no adapter, Switch Pro
 # Controller or DualShock 3 (#496): built with GCAD_PADS_ONLY, which leaves
 # out the adapter's own code and those two pads' start-ups.
-PADPOUT  := $(OUT)/padp
 PADPBLOB := $(OUT)/riftwii_padp.bin
-PADPOBJS := $(PADPOUT)/pad_entry.o $(PADPOUT)/pad_hook.o $(PADPOUT)/rtgcad.o $(PADPOUT)/rthid.o $(PADPOUT)/rtleave.o $(PADPOUT)/rthome.o
 
 # Each pad build's link (phase 3 diet: LTO, then segments). One LTO pass
 # over its objects to a plain object (riftwii_<name>.lto.o), with
@@ -131,33 +125,28 @@ endef
 # aside, which both have), for code builds
 # and with Settings > Leaving a game on HOME only (padhook.cpp picks).
 # Only the one picked goes into the game. $(1): its folder and name,
-# $(2): its defines, $(3): rthid.o for the two with other USB pads.
+# $(2): controller defines, $(3): objects after rtgcad.o in link order,
+# $(4): build description, $(5): optional HOME Menu switch for the hooks.
 # Their recipes read $$(CFLAGS) when they run, as the other rules do, so
 # the flags set per target (LTO and the stack reports, below) reach them;
 # the stand-ins' macro does the same.
-define PAD_NOHOME_BLOB
+define PAD_PLAIN_BLOB
 $(OUT)/$(1):
 	@mkdir -p $$@
 
 $(OUT)/$(1)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $$(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) $(DEPS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) $(5) -I$(PADSRC) $(DEPS) -c -o $$@ $$<
 
 $(OUT)/$(1)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtsiprobe.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $$(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) $(DEPS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) $(5) -I$(PADSRC) $(DEPS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(OUT)/$(1)
 	$(CC) $$(CFLAGS) $(2) $(DEPS) -c -o $$@ $$<
 
-$(OUT)/$(1)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h | $(OUT)/$(1)
+$(OUT)/$(1)/%.o: runtime/%.c | $(OUT)/$(1)
 	$(CC) $$(CFLAGS) $(DEPS) -c -o $$@ $$<
 
-$(OUT)/$(1)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(OUT)/$(1)
-	$(CC) $$(CFLAGS) $(DEPS) -c -o $$@ $$<
-
-$(OUT)/$(1)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $$(CFLAGS) $(DEPS) -c -o $$@ $$<
-
-$$(eval $$(call PAD_LINK,$(1),$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o),no HOME Menu))
+$$(eval $$(call PAD_LINK,$(1),$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3)),$(4)))
 endef
 # And the lean one (GCAD_NO_SPECIAL, padln): the full one without the Switch
 # Pro Controller's and DualShock 3's start-ups, for a code build started with
@@ -546,106 +535,44 @@ $(OUT)/%.padz: $(OUT)/%.bin $(PADDICT)
 $(OUT):
 	@mkdir -p $(OUT)
 
-$(OUT)/rt_entry.o: $(SRC)/rt_entry.S $(SRC)/rt_hook.h | $(OUT)
+# Compile a blob's own sources and the common runtime sources separately:
+# $(1) output folder, $(2) source folder, $(3) build switches, $(4) local includes.
+define BLOB_OBJECTS
+$(1)/%.o: $(2)/%.S | $(1)
+	$(CC) $$(CFLAGS) $(3) $(4) $(DEPS) -c -o $$@ $$<
+
+$(1)/%.o: $(2)/%.c | $(1)
+	$(CC) $$(CFLAGS) $(3) $(4) $(DEPS) -c -o $$@ $$<
+
+$(1)/%.o: runtime/%.c | $(1)
+	$(CC) $$(CFLAGS) $(3) $(DEPS) -c -o $$@ $$<
+endef
+
+$(eval $(call BLOB_OBJECTS,$(OUT),$(SRC)))
+$(eval $(call BLOB_OBJECTS,$(RVZOUT),$(SRC),-DRT_RVZ))
+$(eval $(call BLOB_OBJECTS,$(GCOUT),$(GCSRC),,-I$(GCSRC)))
+$(eval $(call BLOB_OBJECTS,$(GCRVZOUT),$(GCSRC),-DRT_RVZ,-I$(GCSRC)))
+$(eval $(call BLOB_OBJECTS,$(GCNETOUT),$(GCSRC),-DGC_NETPLAY=1,-I$(GCSRC)))
+$(eval $(call BLOB_OBJECTS,$(GCNETRVZOUT),$(GCSRC),-DGC_NETPLAY=1 -DRT_RVZ,-I$(GCSRC)))
+$(eval $(call BLOB_OBJECTS,$(SHOTOUT),$(SHOTSRC),$(SHOT_DEFINES),-I$(SHOTSRC)))
+$(eval $(call BLOB_OBJECTS,$(WNETOUT),$(WNETSRC),,-I$(WNETSRC)))
+$(eval $(call BLOB_OBJECTS,$(FAULTOUT),$(FAULTSRC),,-I$(FAULTSRC)))
+$(eval $(call BLOB_OBJECTS,$(WLOGOUT),$(WLOGSRC),,-I$(WLOGSRC) -Iruntime))
+$(eval $(call BLOB_OBJECTS,$(VSDOUT),$(VSDSRC),,-I$(VSDSRC)))
+
+$(GCRVZOUT)/rthid.o: runtime/rthid.c | $(GCRVZOUT)
 	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
 
-$(OUT)/rt_hook.o: $(SRC)/rt_hook.c $(SRC)/rt_hook.h runtime/rtable.h runtime/rtfs.h runtime/rtfat.h runtime/rtnet.h | $(OUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
+$(SHOTOBJS): $(RT_RECORD_STAMP)
+$(GCOBJS) $(GCRVZOBJS) $(GCNETOBJS) $(GCNETRVZOBJS) $(OBJS) $(RVZOBJS): $(RT_TEST_STAMP)
 
-$(OUT)/rtable.o: runtime/rtable.c runtime/rtable.h | $(OUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
+$(eval $(call PAD_PLAIN_BLOB,pad,,rthid.o rtleave.o rthome.o rtrestart.o,the full one))
+$(eval $(call PAD_PLAIN_BLOB,pada,-DGCAD_ADAPTER_ONLY,rtleave.o rthome.o rtrestart.o,adapter only))
+$(eval $(call PAD_PLAIN_BLOB,padp,-DGCAD_PADS_ONLY,rthid.o rtleave.o rthome.o,USB pads only))
 
-$(OUT)/rtfat.o: runtime/rtfat.c runtime/rtfat.h | $(OUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(OUT)/rtfs.o: runtime/rtfs.c runtime/rtfs.h runtime/rtfat.h | $(OUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(OUT)/riftwii_rt.elf: $(OBJS) $(SRC)/rt.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(OBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes); the blob would not be position independent"; bad = 1 } END { exit bad }'
-
-$(OUT)/riftwii_rt_alt.elf: $(OBJS) $(SRC)/rt.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(OBJS) -lgcc
-
-$(BLOB): $(OUT)/riftwii_rt.elf $(OUT)/riftwii_rt_alt.elf
-	$(OBJCOPY) -O binary $(OUT)/riftwii_rt.elf $@
-	$(OBJCOPY) -O binary $(OUT)/riftwii_rt_alt.elf $(OUT)/riftwii_rt_alt.bin
-	@cmp $@ $(OUT)/riftwii_rt_alt.bin || { echo "runtime: blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "runtime blob: $$(stat -c %s $@) bytes"
-
-$(PADOUT):
-	@mkdir -p $(PADOUT)
-
-$(PADOUT)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(PADOUT)
-	$(CC) $(CFLAGS) -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtsiprobe.h runtime/rtrestart.h | $(PADOUT)
-	$(CC) $(CFLAGS) -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h | $(PADOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(PADOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(PADOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADOUT)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(PADOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(eval $(call PAD_LINK,pad,$(PADOBJS),the full one))
-
-$(PADAOUT):
-	@mkdir -p $(PADAOUT)
-
-$(PADAOUT)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(PADAOUT)
-	$(CC) $(CFLAGS) -DGCAD_ADAPTER_ONLY -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADAOUT)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtsiprobe.h runtime/rtrestart.h | $(PADAOUT)
-	$(CC) $(CFLAGS) -DGCAD_ADAPTER_ONLY -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADAOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(PADAOUT)
-	$(CC) $(CFLAGS) -DGCAD_ADAPTER_ONLY $(DEPS) -c -o $@ $<
-
-$(PADAOUT)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(PADAOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADAOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADAOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADAOUT)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(PADAOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(eval $(call PAD_LINK,pada,$(PADAOBJS),adapter only))
-
-$(PADPOUT):
-	@mkdir -p $(PADPOUT)
-
-$(PADPOUT)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(PADPOUT)
-	$(CC) $(CFLAGS) -DGCAD_PADS_ONLY -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADPOUT)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtsiprobe.h runtime/rtrestart.h | $(PADPOUT)
-	$(CC) $(CFLAGS) -DGCAD_PADS_ONLY -I$(PADSRC) $(DEPS) -c -o $@ $<
-
-$(PADPOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(PADPOUT)
-	$(CC) $(CFLAGS) -DGCAD_PADS_ONLY $(DEPS) -c -o $@ $<
-
-$(PADPOUT)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(PADPOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(PADPOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADPOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(eval $(call PAD_LINK,padp,$(PADPOBJS),USB pads only))
-
-$(PADPOUT)/rthid.o: runtime/rthid.c runtime/rthid.h | $(PADPOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
+define PAD_NOHOME_BLOB
+$(call PAD_PLAIN_BLOB,$(1),$(2),$(3) rtleave.o,no HOME Menu,-DRT_PAD_NO_HOME)
+endef
 $(eval $(call PAD_NOHOME_BLOB,padn,,rthid.o rtrestart.o))
 $(eval $(call PAD_NOHOME_BLOB,padan,-DGCAD_ADAPTER_ONLY,rtrestart.o))
 $(eval $(call PAD_NOHOME_BLOB,padpn,-DGCAD_PADS_ONLY,rthid.o))
@@ -661,103 +588,8 @@ $(eval $(call PAD_STANDIN_BLOB,padapt,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_POINTIN
 $(eval $(call PAD_STANDIN_BLOB,padgc,,rthid.o,-DRT_PAD_FORM_GAMECUBE))
 $(eval $(call PAD_STANDIN_BLOB,padagc,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_GAMECUBE))
 
-
-
-
-$(GCOUT):
-	@mkdir -p $(GCOUT)
-
-$(GCOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/gc_tri.o: $(GCSRC)/gc_tri.c $(GCSRC)/gc_tri.h $(GCSRC)/gc_rt.h | $(GCOUT)
-	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(GCOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(GCOBJS) $(GCRVZOBJS) $(GCNETOBJS) $(GCNETRVZOBJS) $(OBJS) $(RVZOBJS): $(RT_TEST_STAMP)
-
-$(GCOUT)/riftwii_gc.elf: $(GCOBJS) $(GCSRC)/gc.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(GCSRC)/gc.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(GCOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the gc blob"; bad = 1 } END { exit bad }'
-
-$(GCOUT)/riftwii_gc_alt.elf: $(GCOBJS) $(GCSRC)/gc.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(GCSRC)/gc.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(GCOBJS) -lgcc
-
-$(GCBLOB): $(GCOUT)/riftwii_gc.elf $(GCOUT)/riftwii_gc_alt.elf
-	$(OBJCOPY) -O binary $(GCOUT)/riftwii_gc.elf $@
-	$(OBJCOPY) -O binary $(GCOUT)/riftwii_gc_alt.elf $(GCOUT)/riftwii_gc_alt.bin
-	@cmp $@ $(GCOUT)/riftwii_gc_alt.bin || { echo "runtime: gc blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "gc blob: $$(stat -c %s $@) bytes"
-
-$(GCRVZOUT):
-	@mkdir -p $(GCRVZOUT)
-
-$(GCRVZOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_rvz.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_tri.o: $(GCSRC)/gc_tri.c $(GCSRC)/gc_tri.h $(GCSRC)/gc_rt.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/gc_rvz.o: $(GCSRC)/gc_rvz.c $(GCSRC)/gc_rvz.h runtime/rtrvz.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCRVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(GCRVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
+$(GCOUT) $(GCRVZOUT) $(GCNETOUT) $(GCNETRVZOUT) $(SHOTOUT) $(WNETOUT) $(FAULTOUT) $(WLOGOUT) $(VSDOUT) $(RVZOUT):
+	@mkdir -p $@
 
 # The RVZ decoder alone is built at -O2: it runs while the game loads, and
 # -O2 makes it about 44% faster for 5 KB more than -Os (still about 35 KB
@@ -765,193 +597,8 @@ $(GCRVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(GCRVZOUT)
 $(GCRVZOUT)/rt_zstd.o: $(SRC)/rt_zstd.c $(SRC)/rt_hook.h runtime/rtzstd.c runtime/rtzstd.h | $(GCRVZOUT)
 	$(CC) $(subst -Os,-O2,$(CFLAGS)) -DRT_RVZ -DRT_GC_IO -ffixed-r31 $(DEPS) -c -o $@ $<
 
-$(GCRVZOUT)/riftwii_gc_rvz.elf: $(GCRVZOBJS) $(GCSRC)/gc_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -Wl,--emit-relocs \
-		-T $(GCSRC)/gc_rvz.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(GCRVZOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the GameCube RVZ blob"; bad = 1 } END { exit bad }'
-
-$(GCRVZOUT)/riftwii_gc_rvz_alt.elf: $(GCRVZOBJS) $(GCSRC)/gc_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections \
-		-T $(GCSRC)/gc_rvz.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(GCRVZOBJS) -lgcc
-
-$(GCRVZBLOB) $(GCRVZREL): $(GCRVZOUT)/riftwii_gc_rvz.elf $(GCRVZOUT)/riftwii_gc_rvz_alt.elf tools/rtreloc.py
-	$(OBJCOPY) -O binary -j .text $(GCRVZOUT)/riftwii_gc_rvz.elf $(GCRVZBLOB)
-	$(OBJCOPY) -O binary -j .text $(GCRVZOUT)/riftwii_gc_rvz_alt.elf $(GCRVZOUT)/riftwii_gc_rvz_alt.bin
-	@$(PYTHON) tools/rtreloc.py $(GCRVZOUT)/riftwii_gc_rvz.elf $(GCRVZBLOB) $(GCRVZOUT)/riftwii_gc_rvz_alt.bin 0x12340000 $(GCRVZREL) \
-		|| { rm -f $(GCRVZBLOB) $(GCRVZREL); exit 1; }
-	@echo "GameCube RVZ blob: $$(stat -c %s $(GCRVZBLOB)) bytes"
-
-$(GCNETOUT):
-	@mkdir -p $(GCNETOUT)
-
-$(GCNETOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCNETOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_netplay.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCNETOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCNETOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETOUT)/gc_netplay.o: $(GCSRC)/gc_netplay.c $(GCSRC)/gc_netplay.h | $(GCNETOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETOUT)/riftwii_gc_net.elf: $(GCNETOBJS) $(GCSRC)/gc.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(GCSRC)/gc.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(GCNETOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the gc netplay blob"; bad = 1 } END { exit bad }'
-
-$(GCNETOUT)/riftwii_gc_net_alt.elf: $(GCNETOBJS) $(GCSRC)/gc.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(GCSRC)/gc.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(GCNETOBJS) -lgcc
-
-$(GCNETBLOB): $(GCNETOUT)/riftwii_gc_net.elf $(GCNETOUT)/riftwii_gc_net_alt.elf
-	$(OBJCOPY) -O binary $(GCNETOUT)/riftwii_gc_net.elf $@
-	$(OBJCOPY) -O binary $(GCNETOUT)/riftwii_gc_net_alt.elf $(GCNETOUT)/riftwii_gc_net_alt.bin
-	@cmp $@ $(GCNETOUT)/riftwii_gc_net_alt.bin || { echo "runtime: gc netplay blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "gc netplay blob: $$(stat -c %s $@) bytes"
-
-$(GCNETRVZOUT):
-	@mkdir -p $(GCNETRVZOUT)
-
-$(GCNETRVZOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCNETRVZOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETRVZOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_netplay.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_rvz.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCNETRVZOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETRVZOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCNETRVZOUT)
-	$(CC) $(CFLAGS) -DGC_NETPLAY=1 -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
-
-$(GCNETRVZOUT)/riftwii_gc_net_rvz.elf: $(GCNETRVZOBJS) $(GCSRC)/gc_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -Wl,--emit-relocs \
-		-T $(GCSRC)/gc_rvz.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(GCNETRVZOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the GameCube netplay RVZ blob"; bad = 1 } END { exit bad }'
-
-$(GCNETRVZOUT)/riftwii_gc_net_rvz_alt.elf: $(GCNETRVZOBJS) $(GCSRC)/gc_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections \
-		-T $(GCSRC)/gc_rvz.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(GCNETRVZOBJS) -lgcc
-
-$(GCNETRVZBLOB) $(GCNETRVZREL): $(GCNETRVZOUT)/riftwii_gc_net_rvz.elf $(GCNETRVZOUT)/riftwii_gc_net_rvz_alt.elf tools/rtreloc.py
-	$(OBJCOPY) -O binary -j .text $(GCNETRVZOUT)/riftwii_gc_net_rvz.elf $(GCNETRVZBLOB)
-	$(OBJCOPY) -O binary -j .text $(GCNETRVZOUT)/riftwii_gc_net_rvz_alt.elf $(GCNETRVZOUT)/riftwii_gc_net_rvz_alt.bin
-	@$(PYTHON) tools/rtreloc.py $(GCNETRVZOUT)/riftwii_gc_net_rvz.elf $(GCNETRVZBLOB) $(GCNETRVZOUT)/riftwii_gc_net_rvz_alt.bin 0x12340000 $(GCNETRVZREL) \
-		|| { rm -f $(GCNETRVZBLOB) $(GCNETRVZREL); exit 1; }
-	@echo "GameCube netplay RVZ blob: $$(stat -c %s $(GCNETRVZBLOB)) bytes"
-
-$(SHOTOUT):
-	@mkdir -p $(SHOTOUT)
-
-$(SHOTOUT)/shot_entry.o: $(SHOTSRC)/shot_entry.S $(SHOTSRC)/shot_hook.h $(RT_RECORD_STAMP) | $(SHOTOUT)
-	$(CC) $(CFLAGS) $(SHOT_DEFINES) -I$(SHOTSRC) $(DEPS) -c -o $@ $<
-
-$(SHOTOUT)/shot_hook.o: $(SHOTSRC)/shot_hook.c $(SHOTSRC)/shot_hook.h runtime/rtshot.h $(RT_RECORD_STAMP) | $(SHOTOUT)
-	$(CC) $(CFLAGS) $(SHOT_DEFINES) -I$(SHOTSRC) $(DEPS) -c -o $@ $<
-
-$(SHOTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h $(RT_RECORD_STAMP) | $(SHOTOUT)
-	$(CC) $(CFLAGS) $(SHOT_DEFINES) $(DEPS) -c -o $@ $<
-
-$(SHOTOUT)/riftwii_shot.elf: $(SHOTOBJS) $(SHOTSRC)/shot.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SHOTSRC)/shot.ld 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SHOTOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the shot blob"; bad = 1 } END { exit bad }'
-
-$(SHOTOUT)/riftwii_shot_alt.elf: $(SHOTOBJS) $(SHOTSRC)/shot.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SHOTSRC)/shot.ld 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(SHOTOBJS) -lgcc
-
-$(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
-	$(OBJCOPY) -O binary $(SHOTOUT)/riftwii_shot.elf $@
-	$(OBJCOPY) -O binary $(SHOTOUT)/riftwii_shot_alt.elf $(SHOTOUT)/riftwii_shot_alt.bin
-	@cmp $@ $(SHOTOUT)/riftwii_shot_alt.bin || { echo "runtime: shot blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "shot blob: $$(stat -c %s $@) bytes"
-
-$(WNETOUT):
-	@mkdir -p $(WNETOUT)
-
-$(OUT)/netcrypt.o: runtime/netcrypt.c runtime/netcrypt.h | $(OUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h $(WNETSRC)/wnet_layout.h | $(WNETOUT)
-	$(CC) $(CFLAGS) -I$(WNETSRC) $(DEPS) -c -o $@ $<
-
-$(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h $(WNETSRC)/wnet_layout.h runtime/rtwnet.h | $(WNETOUT)
-	$(CC) $(CFLAGS) -I$(WNETSRC) $(DEPS) -c -o $@ $<
-
-$(WNETOUT)/rtwnet.o: runtime/rtwnet.c runtime/rtwnet.h | $(WNETOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(WNETOUT)/riftwii_wnet.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WNETOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wiinet blob"; bad = 1 } END { exit bad }'
-
-$(WNETOUT)/riftwii_wnet_alt.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WNETOBJS) -lgcc
-
-$(WNETBLOB): $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf
-	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet.elf $@
-	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet_alt.elf $(WNETOUT)/riftwii_wnet_alt.bin
-	@cmp $@ $(WNETOUT)/riftwii_wnet_alt.bin || { echo "runtime: wiinet blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "wiinet blob: $$(stat -c %s $@) bytes"
-
-$(FAULTOUT):
-	@mkdir -p $(FAULTOUT)
-
-$(FAULTOUT)/fault_entry.o: $(FAULTSRC)/fault_entry.S $(FAULTSRC)/fault_hook.h | $(FAULTOUT)
-	$(CC) $(CFLAGS) -I$(FAULTSRC) $(DEPS) -c -o $@ $<
-
-$(FAULTOUT)/fault_hook.o: $(FAULTSRC)/fault_hook.c $(FAULTSRC)/fault_hook.h runtime/rtfault.h runtime/rtshot.h | $(FAULTOUT)
-	$(CC) $(CFLAGS) -I$(FAULTSRC) $(DEPS) -c -o $@ $<
-
-$(FAULTOUT)/rtfault.o: runtime/rtfault.c runtime/rtfault.h runtime/rtshot.h | $(FAULTOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(FAULTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h | $(FAULTOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(FAULTOUT)/riftwii_fault.elf: $(FAULTOBJS) $(FAULTSRC)/fault.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(FAULTSRC)/fault.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(FAULTOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the fault blob"; bad = 1 } END { exit bad }'
-
-$(FAULTOUT)/riftwii_fault_alt.elf: $(FAULTOBJS) $(FAULTSRC)/fault.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(FAULTSRC)/fault.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(FAULTOBJS) -lgcc
-
-$(FAULTBLOB): $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf tools/check_fault_stack.py
-	$(OBJCOPY) -O binary $(FAULTOUT)/riftwii_fault.elf $@
-	$(OBJCOPY) -O binary $(FAULTOUT)/riftwii_fault_alt.elf $(FAULTOUT)/riftwii_fault_alt.bin
-	@cmp $@ $(FAULTOUT)/riftwii_fault_alt.bin || { echo "runtime: fault blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@$(PYTHON) tools/check_fault_stack.py $(FAULTOUT)/riftwii_fault.elf $(PREFIX)objdump $(FAULTSRC)/fault_hook.h
-	@echo "fault blob: $$(stat -c %s $@) bytes"
-
-$(WLOGOUT):
-	@mkdir -p $(WLOGOUT)
-
-$(WLOGOUT)/wlog_entry.o: $(WLOGSRC)/wlog_entry.S $(WLOGSRC)/wlog_hook.h runtime/rtwlog.h runtime/rtpro.h | $(WLOGOUT)
-	$(CC) $(CFLAGS) -I$(WLOGSRC) -Iruntime $(DEPS) -c -o $@ $<
-
-$(WLOGOUT)/wlog_hook.o: $(WLOGSRC)/wlog_hook.c $(WLOGSRC)/wlog_hook.h runtime/rtwlog.h runtime/rtshot.h runtime/rtpro.h | $(WLOGOUT)
-	$(CC) $(CFLAGS) -I$(WLOGSRC) -Iruntime $(DEPS) -c -o $@ $<
-
-$(WLOGOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h | $(WLOGOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(WLOGOUT)/rtpro.o: runtime/rtpro.c runtime/rtpro.h | $(WLOGOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(WLOGOUT)/riftwii_wlog.elf: $(WLOGOBJS) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WLOGOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wlog blob"; bad = 1 } END { exit bad }'
-
-$(WLOGOUT)/riftwii_wlog_alt.elf: $(WLOGOBJS) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WLOGOBJS) -lgcc
-
-$(WLOGBLOB): $(WLOGOUT)/riftwii_wlog.elf $(WLOGOUT)/riftwii_wlog_alt.elf
-	$(OBJCOPY) -O binary $(WLOGOUT)/riftwii_wlog.elf $@
-	$(OBJCOPY) -O binary $(WLOGOUT)/riftwii_wlog_alt.elf $(WLOGOUT)/riftwii_wlog_alt.bin
-	@cmp $@ $(WLOGOUT)/riftwii_wlog_alt.bin || { echo "runtime: wlog blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "wlog blob: $$(stat -c %s $@) bytes"
+$(RVZOUT)/rt_zstd.o: $(SRC)/rt_zstd.c $(SRC)/rt_hook.h runtime/rtzstd.c runtime/rtzstd.h | $(RVZOUT)
+	$(CC) $(subst -Os,-O2,$(CFLAGS)) -DRT_RVZ $(DEPS) -c -o $@ $<
 
 # Both smaller images use the same source, layout selector and link checks.
 # Separate object folders keep feature flags from leaking between images.
@@ -968,100 +615,62 @@ $(OUT)/wlog-$(1)/wlog_hook.o: $(WLOGSRC)/wlog_hook.c $(WLOGSRC)/wlog_hook.h runt
 $(OUT)/wlog-$(1)/$(3).o: runtime/$(3).c runtime/$(3).h | $(OUT)/wlog-$(1)
 	$(CC) $(CFLAGS) -flto=auto $(DEPS) -c -o $$@ $$<
 
-$(OUT)/wlog-$(1)/riftwii_wlog_$(1).elf: $(4) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $$@ $(4) -lgcc
-	@$(SIZE) -A $$@ | awk '$$$$1 ~ /^\.(rodata|data|bss)$$$$/ && $$$$2 != 0 { print "runtime: nonempty section in wlog $(1)"; bad = 1 } END { exit bad }'
-
-$(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf: $(4) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $$@ $(4) -lgcc
-
-$(OUT)/riftwii_wlog_$(1).bin: $(OUT)/wlog-$(1)/riftwii_wlog_$(1).elf $(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf
-	$(OBJCOPY) -O binary $$< $$@
-	$(OBJCOPY) -O binary $(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf $(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.bin
-	@cmp $$@ $(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.bin || { echo "runtime: wlog $(1) differs between link bases"; rm -f $$@; exit 1; }
-	@echo "wlog $(1) blob: $$$$(stat -c %s $$@) bytes"
 endef
 
-$(eval $(call WLOG_VARIANT,trace,RT_WLOG_TRACE_ONLY,rtshot,$(WLOGTRACEOBJS)))
-$(eval $(call WLOG_VARIANT,translate,RT_WLOG_TRANSLATE_ONLY,rtpro,$(WLOGTRANSLATEOBJS)))
+$(eval $(call WLOG_VARIANT,trace,RT_WLOG_TRACE_ONLY,rtshot))
+$(eval $(call WLOG_VARIANT,translate,RT_WLOG_TRANSLATE_ONLY,rtpro))
 
-$(VSDOUT):
-	@mkdir -p $(VSDOUT)
+# Link twice. Only RVZ images can carry read-only data, and their relocation
+# list must account for every difference between the two copies. The sizes come
+# from wc: macOS's stat has no -c.
+# $(1) variable prefix, $(2) linker script, $(3) description.
+define LINK_BLOB
+$(1)_IMAGE := $($(1)OUT)/$(basename $(notdir $($(1)BLOB)))
+$$($(1)_IMAGE).elf: $($(1)OBJS) $(2)
+	$(CC) $$(CFLAGS) $(LDFLAGS) $(if $($(1)REL),$(EMIT_RELOCS)) -T $(2) \
+		-Wl,--defsym,RT_BASE=0x00000000 -o $$@ $($(1)OBJS) -lgcc
+	@sections=$$$$($(SIZE) -A $$@) || exit 1; \
+	printf '%s\n' "$$$$sections" | awk '$$$$1 ~ /^\.($(if $($(1)REL),,rodata|)data|bss)$$$$/ && $$$$2 != 0 { \
+		print "runtime: section " $$$$1 " is not empty (" $$$$2 " bytes) in the $(3) blob"; bad = 1 } END { exit bad }'
 
-$(VSDOUT)/vsd_entry.o: $(VSDSRC)/vsd_entry.S $(VSDSRC)/vsd_hook.h runtime/rtvsd.h runtime/rtvsdra.h | $(VSDOUT)
-	$(CC) $(CFLAGS) -I$(VSDSRC) $(DEPS) -c -o $@ $<
+$$($(1)_IMAGE)_alt.elf: $($(1)OBJS) $(2)
+	$(CC) $$(CFLAGS) $(LDFLAGS) -T $(2) -Wl,--defsym,RT_BASE=0x12340000 -o $$@ $($(1)OBJS) -lgcc
 
-$(VSDOUT)/vsd_hook.o: $(VSDSRC)/vsd_hook.c $(VSDSRC)/vsd_hook.h runtime/rtvsd.h runtime/rtvsdra.h | $(VSDOUT)
-	$(CC) $(CFLAGS) -I$(VSDSRC) $(DEPS) -c -o $@ $<
+ifneq ($($(1)REL),)
+$($(1)BLOB) $($(1)REL) &: $$($(1)_IMAGE).elf $$($(1)_IMAGE)_alt.elf tools/rtreloc.py tools/make_plugin.py
+	$(OBJCOPY) -O binary -j .text $$< $($(1)BLOB)
+	$(OBJCOPY) -O binary -j .text $$($(1)_IMAGE)_alt.elf $$($(1)_IMAGE)_alt.bin
+	@$(PYTHON) tools/rtreloc.py $$< $($(1)BLOB) $$($(1)_IMAGE)_alt.bin 0x12340000 $($(1)REL) \
+		|| { rm -f $($(1)BLOB) $($(1)REL); exit 1; }
+	@echo "$(3) blob: $$$$(wc -c < $($(1)BLOB) | tr -d ' ') bytes"
+else
+$($(1)BLOB): $$($(1)_IMAGE).elf $$($(1)_IMAGE)_alt.elf $($(1)_CHECK_TOOL)
+	$(OBJCOPY) -O binary $$< $$@
+	$(OBJCOPY) -O binary $$($(1)_IMAGE)_alt.elf $$($(1)_IMAGE)_alt.bin
+	@cmp $$@ $$($(1)_IMAGE)_alt.bin || { \
+		echo "runtime: $(3) blob differs between link bases; not position independent"; rm -f $$@; exit 1; }
+	$$($(1)_CHECK)
+	@echo "$(3) blob: $$$$(wc -c < $$@ | tr -d ' ') bytes"
+endif
+endef
 
-$(VSDOUT)/rtvsd.o: runtime/rtvsd.c runtime/rtvsd.h | $(VSDOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
+EMIT_RELOCS := -Wl,--emit-relocs
+FAULT_CHECK_TOOL := tools/check_fault_stack.py tools/check_pad_stack.py
+FAULT_CHECK = @$(PYTHON) tools/check_fault_stack.py $< $(PREFIX)objdump $(FAULTSRC)/fault_hook.h
 
-$(VSDOUT)/rtvsdra.o: runtime/rtvsdra.c runtime/rtvsdra.h runtime/rtvsd.h | $(VSDOUT)
-	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
-
-$(VSDOUT)/riftwii_vsd.elf: $(VSDOBJS) $(VSDSRC)/vsd.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(VSDSRC)/vsd.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(VSDOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the vsd blob"; bad = 1 } END { exit bad }'
-
-$(VSDOUT)/riftwii_vsd_alt.elf: $(VSDOBJS) $(VSDSRC)/vsd.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(VSDSRC)/vsd.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(VSDOBJS) -lgcc
-
-$(VSDBLOB): $(VSDOUT)/riftwii_vsd.elf $(VSDOUT)/riftwii_vsd_alt.elf
-	$(OBJCOPY) -O binary $(VSDOUT)/riftwii_vsd.elf $@
-	$(OBJCOPY) -O binary $(VSDOUT)/riftwii_vsd_alt.elf $(VSDOUT)/riftwii_vsd_alt.bin
-	@cmp $@ $(VSDOUT)/riftwii_vsd_alt.bin || { echo "runtime: vsd blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@# wc, not GNU stat's -c (macOS's stat has none, and printed nothing).
-	@echo "vsd blob: $$(wc -c < $@ | tr -d ' ') bytes"
-$(RVZOUT):
-	@mkdir -p $(RVZOUT)
-
-$(RVZOUT)/rt_entry.o: $(SRC)/rt_entry.S $(SRC)/rt_hook.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rt_hook.o: $(SRC)/rt_hook.c $(SRC)/rt_hook.h runtime/rtable.h runtime/rtfs.h runtime/rtfat.h runtime/rtrvz.h runtime/rtnet.h runtime/rtaes.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtable.o: runtime/rtable.c runtime/rtable.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtfat.o: runtime/rtfat.c runtime/rtfat.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtfs.o: runtime/rtfs.c runtime/rtfs.h runtime/rtfat.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(RVZOUT)
-	$(CC) $(CFLAGS) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/rt_zstd.o: $(SRC)/rt_zstd.c $(SRC)/rt_hook.h runtime/rtzstd.c runtime/rtzstd.h | $(RVZOUT)
-	$(CC) $(subst -Os,-O2,$(CFLAGS)) -DRT_RVZ $(DEPS) -c -o $@ $<
-
-$(RVZOUT)/riftwii_rt_rvz.elf: $(RVZOBJS) $(SRC)/rt_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -Wl,--emit-relocs \
-		-T $(SRC)/rt_rvz.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(RVZOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the RVZ blob"; bad = 1 } END { exit bad }'
-
-$(RVZOUT)/riftwii_rt_rvz_alt.elf: $(RVZOBJS) $(SRC)/rt_rvz.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections \
-		-T $(SRC)/rt_rvz.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(RVZOBJS) -lgcc
-
-$(RVZBLOB) $(RVZREL): $(RVZOUT)/riftwii_rt_rvz.elf $(RVZOUT)/riftwii_rt_rvz_alt.elf tools/rtreloc.py
-	$(OBJCOPY) -O binary -j .text $(RVZOUT)/riftwii_rt_rvz.elf $(RVZBLOB)
-	$(OBJCOPY) -O binary -j .text $(RVZOUT)/riftwii_rt_rvz_alt.elf $(RVZOUT)/riftwii_rt_rvz_alt.bin
-	@$(PYTHON) tools/rtreloc.py $(RVZOUT)/riftwii_rt_rvz.elf $(RVZBLOB) $(RVZOUT)/riftwii_rt_rvz_alt.bin 0x12340000 $(RVZREL) \
-		|| { rm -f $(RVZBLOB) $(RVZREL); exit 1; }
-	@echo "RVZ runtime blob: $$(stat -c %s $(RVZBLOB)) bytes"
+$(eval $(call LINK_BLOB,,$(SRC)/rt.ld,runtime))
+$(eval $(call LINK_BLOB,RVZ,$(SRC)/rt_rvz.ld,RVZ runtime))
+$(eval $(call LINK_BLOB,GC,$(GCSRC)/gc.ld,gc))
+$(eval $(call LINK_BLOB,GCRVZ,$(GCSRC)/gc_rvz.ld,GameCube RVZ))
+$(eval $(call LINK_BLOB,GCNET,$(GCSRC)/gc.ld,gc netplay))
+$(eval $(call LINK_BLOB,GCNETRVZ,$(GCSRC)/gc_rvz.ld,GameCube netplay RVZ))
+$(eval $(call LINK_BLOB,SHOT,$(SRC)/rt.ld,shot))
+$(eval $(call LINK_BLOB,WNET,$(SRC)/rt.ld,wiinet))
+$(eval $(call LINK_BLOB,FAULT,$(SRC)/rt.ld,fault))
+$(eval $(call LINK_BLOB,WLOG,$(SRC)/rt.ld,wlog))
+$(eval $(call LINK_BLOB,WLOGTRACE,$(SRC)/rt.ld,wlog trace))
+$(eval $(call LINK_BLOB,WLOGTRANSLATE,$(SRC)/rt.ld,wlog translate))
+$(eval $(call LINK_BLOB,VSD,$(SRC)/rt.ld,vsd))
 
 -include $(wildcard $(OUT)/*.d $(OUT)/*/*.d)
 

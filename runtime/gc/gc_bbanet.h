@@ -16,6 +16,19 @@
 extern "C" {
 #endif
 
+static inline void bbanet_copy(uint8_t* dst, const uint8_t* src, uint32_t len) {
+    while (len--) *dst++ = *src++;
+}
+
+static inline uint16_t bbanet_be16(const uint8_t* p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static inline void bbanet_put16(uint8_t* p, uint16_t v) {
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)(v & 0xFFu);
+}
+
 /* Unassigned UDP port in the dynamic/private range (49152-65535). */
 #define GC_BBA_NET_PORT 53780u
 

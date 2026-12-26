@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcrouter.hpp"
+#include "riftwii/meet.hpp"
 
 #include <cstdio>
 
@@ -110,9 +111,9 @@ int main() {
     CHECK(is_behind_another_router(AddressClass::CarrierShared));
     CHECK(!is_behind_another_router(AddressClass::Public));
     CHECK(!is_behind_another_router(AddressClass::OtherReserved));
-    CHECK(masked_address(ipv4(10, 20, 30, 40)) == "10.20.x.x");
-    CHECK(masked_address(ipv4(100, 64, 12, 34)) == "100.64.x.x");
-    CHECK(masked_address(ipv4(192, 168, 1, 99)) == "192.168.x.x");
+    CHECK(riftwii::meet::log_ip(ipv4(10, 20, 30, 40)) == "10.20.x.x");
+    CHECK(riftwii::meet::log_ip(ipv4(100, 64, 12, 34)) == "100.64.x.x");
+    CHECK(riftwii::meet::log_ip(ipv4(192, 168, 1, 99)) == "192.168.x.x");
 
     // SOAP fault code parsing, lease-0 retry request, and 718/606/724/727 classification.
     unsigned error_code = 999;

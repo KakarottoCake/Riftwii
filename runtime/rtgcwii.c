@@ -13,9 +13,7 @@
 #include "rtshape.h"
 
 #include "rthome.h"
-
-/* Ticks since a time noted with its low bit set (so 0 can mean "none"). */
-static uint32_t rtgcwii_elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
+#include "rtppc.h"
 
 /* `channel`'s latest sample as the shapes read it: the source's, with the
  * sticks of the game's own layout that plays there applied
@@ -149,10 +147,10 @@ uint32_t rtgcwii_usb_ports(const struct rtgcwii* w, uint32_t channels) {
 int rtgcwii_should_read(struct rtgcwii* w, uint32_t now, uint32_t ticks_per_ms) {
     if (w->reading) return 0;
     if (w->game_read != 0) {
-        if (rtgcwii_elapsed(now, w->game_read) <= 50u * ticks_per_ms) return 0;
+        if (rt_elapsed(now, w->game_read) <= 50u * ticks_per_ms) return 0;
         w->game_read = 0;
     }
-    if (w->own_read != 0 && rtgcwii_elapsed(now, w->own_read) < 8u * ticks_per_ms) return 0;
+    if (w->own_read != 0 && rt_elapsed(now, w->own_read) < 8u * ticks_per_ms) return 0;
     w->own_read = now | 1u;
     return 1;
 }

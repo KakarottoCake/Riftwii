@@ -25,13 +25,13 @@ constexpr std::uint32_t kMem2ArenaFloor = 0x90800000;  // never stage below 8 Mi
 constexpr std::uint32_t kMem2End = 0x94000000;
 constexpr std::uint32_t kReserveGranule = 32;  // every MEM2 byte counts: the game's heaps live in this arena
 
+}  // namespace
+
 std::string hex32(std::uint32_t v) {
     char buf[11];
     std::snprintf(buf, sizeof(buf), "0x%08x", static_cast<unsigned>(v));
     return buf;
 }
-
-}  // namespace
 
 bool apply_resident_relocs(std::uint8_t* blob, std::size_t blob_bytes, const std::uint8_t* relocs,
                            std::size_t reloc_bytes, std::uint32_t base, std::string& error) {
@@ -62,13 +62,9 @@ bool apply_resident_relocs(std::uint8_t* blob, std::size_t blob_bytes, const std
         if (type == kAddr16Hi) value = address >> 16;
         if (type == kAddr16Ha) value = ((address + 0x8000u) >> 16) & 0xFFFFu;
         if (type == kAddr32) {
-            p[0] = static_cast<std::uint8_t>(value >> 24);
-            p[1] = static_cast<std::uint8_t>(value >> 16);
-            p[2] = static_cast<std::uint8_t>(value >> 8);
-            p[3] = static_cast<std::uint8_t>(value);
+            put_be32(p, value);
         } else {
-            p[0] = static_cast<std::uint8_t>(value >> 8);
-            p[1] = static_cast<std::uint8_t>(value);
+            put_be16(p, static_cast<std::uint16_t>(value));
         }
     }
     error.clear();

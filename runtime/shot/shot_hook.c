@@ -3,6 +3,8 @@
 /* The screenshot blob's C side (shot_hook.h). */
 #include "shot_hook.h"
 
+#include "../rtppc.h"
+
 uint32_t shot_on_ioctlv(struct rt_shot_context* c, uint32_t* args);
 int32_t shot_after_ioctlv(struct rt_shot_context* c, uint32_t slot, int32_t result);
 void shot_on_pad(struct rt_shot_context* c, uint8_t* status);
@@ -11,14 +13,10 @@ int32_t shot_on_bt(struct rt_shot_context* c, int32_t result, uint32_t tag);
 int32_t shot_on_nand(struct rt_shot_context* c, int32_t result);
 
 /* /dev/fs (wiibrew). */
-#define FS_CREATE_DIR 3u
 #define FS_GET_ATTR 6u
 #define FS_DELETE 7u
 #define FS_RENAME 8u
-#define FS_CREATE_FILE 9u
-#define FS_EXISTS (-105)
 #define FS_NOT_FOUND (-106)
-#define FS_OPEN_WRITE 2u
 
 typedef int32_t (*shot_open_fn)(const char* path, uint32_t mode, uint32_t callback, uint32_t user);
 typedef int32_t (*shot_close_fn)(int32_t fd, uint32_t callback, uint32_t user);
@@ -31,28 +29,10 @@ typedef int32_t (*shot_callback_fn)(int32_t result, uint32_t user);
 #include "shot_host.h"
 #else
 #define SHOT_API(type, address) ((type)(uintptr_t)(address))
-static uint32_t interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-
-static void interrupts_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
-
-static uint32_t now(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
-}
-
-static void flush(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
+static uint32_t interrupts_off(void) { return rt_interrupts_off(); }
+static void interrupts_restore(uint32_t msr) { rt_interrupts_restore(msr); }
+static uint32_t now(void) { return rt_ticks(); }
+static void flush(const void* data, uint32_t length) { rt_flush(data, length); }
 #endif
 
 /* Cached RAM the game may pass: MEM1 and MEM2. */

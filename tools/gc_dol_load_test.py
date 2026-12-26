@@ -25,6 +25,10 @@ HARNESS = r'''
 #include <utility>
 #include <vector>
 
+#include "riftwii/byteorder.hpp"
+
+using riftwii::be32;
+
 struct ByteSource {
     std::uint8_t header[0x100] = {};
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const {
@@ -96,7 +100,7 @@ def main():
         if constant is None:
             raise RuntimeError(f"loader constant {name} not found")
         constants.append(constant.group())
-    start = source.index("std::uint32_t be32(")
+    start = source.index("struct Section {")
     end = source.index("#if GC_PROGRAMS\nstd::string hex32(", start)
     code = "\n".join(constants) + "\n" + source[start:end]
     with tempfile.TemporaryDirectory(prefix="riftwii-gc-dol-") as directory:
@@ -105,7 +109,7 @@ def main():
         binary = temporary / "dol.exe"
         test.write_text(HARNESS.replace("// LOADER_CODE", code))
         subprocess.run([args.cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                        str(test), "-o", str(binary)], check=True)
+                        "-I", str(ROOT / "include"), str(test), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
 
 

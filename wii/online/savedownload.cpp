@@ -19,6 +19,7 @@
 #include "netsock.hpp"
 #include "sdfile.hpp"
 #include "skin.hpp"
+#include "textfile.hpp"
 #include "usbnand.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcbackup.hpp"
@@ -58,18 +59,6 @@ bool room_on_drive(const std::string& path, std::uint64_t need) {
     return unit != 0 && static_cast<std::uint64_t>(info.f_bavail) >= (need + unit - 1) / unit;
 }
 
-bool read_file(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& bytes) {
-    struct stat status;
-    if (stat(path.c_str(), &status) != 0 || status.st_size < 0 ||
-        static_cast<std::uint64_t>(status.st_size) > limit || !S_ISREG(status.st_mode)) return false;
-    if (!try_resize(bytes, static_cast<std::size_t>(status.st_size))) return false;
-    FILE* file = std::fopen(path.c_str(), "rb");
-    if (!file) return false;
-    bool ok = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    ok = std::fclose(file) == 0 && ok;
-    return ok;
-}
-
 #ifdef RIFTWII_TEST_BUILD
 // A save at https://riftwii.test/<name>: sd:/riftwii/test_files/<name> copied
 // to the download's place, with its length and SHA-256 as a download has.
@@ -107,7 +96,7 @@ bool fetch_list() {
 #ifdef RIFTWII_TEST_BUILD
     // The test build only: a list on the card stands in for the published
     // one (Dolphin tests before the catalogue is up, or of records it lacks).
-    if (read_file("sd:/riftwii/test_saves.json", kSaveListMaxBytes, text)) {
+    if (ReadBoundedFile("sd:/riftwii/test_saves.json", kSaveListMaxBytes, text)) {
         logf("Test build: the save list is sd:/riftwii/test_saves.json (%u bytes)\n",
              static_cast<unsigned>(text.size()));
         read = true;
@@ -117,7 +106,7 @@ bool fetch_list() {
         FileDownload got;
         if (!HttpDownloadToFile(kSaveListUrl, kList, kSaveListMaxBytes, got, g_error, 15000, {},
                                 HttpRedirects::SameHost)) return false;
-        read = read_file(kList, kSaveListMaxBytes, text);
+        read = ReadBoundedFile(kList, kSaveListMaxBytes, text);
         std::remove(kList);
     }
     if (!read || stopped()) {
@@ -160,7 +149,7 @@ bool install_gci() {
     const bool got_gci = save_read_gci(g_pick, read, &inflater, gci, g_error);
     std::fclose(download);
     if (!got_gci) return false;
-    if (existed && !read_file(g_destination, kGcBackupMaxBytes, card)) {
+    if (existed && !ReadBoundedFile(g_destination, kGcBackupMaxBytes, card)) {
         g_error = "the downloaded save or the memory card could not be read";
         return false;
     }

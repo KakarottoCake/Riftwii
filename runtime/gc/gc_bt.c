@@ -3,6 +3,7 @@
 /* Wii Remotes as GameCube controllers (gc_bt.h). Same rules as the rest
  * of the blob: no globals, no constant data, no library calls. */
 #include "gc_bt.h"
+#include "gc_bbanet.h"
 #include "gc_ports.h"
 #include "gc_rt.h"
 
@@ -61,9 +62,6 @@ static uint32_t bt_le16(const uint8_t* p) { return p[0] | ((uint32_t)p[1] << 8);
 static void bt_put16(uint8_t* p, uint32_t v) {
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
-}
-static void bt_copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
-    while (n--) *dst++ = *src++;
 }
 static int bt_same(const uint8_t* a, const uint8_t* b, uint32_t n) {
     while (n--)
@@ -170,7 +168,7 @@ static void bt_command(struct gc_bt* bt, uint32_t opcode, const uint8_t* params,
     c = bt->commands[(bt->command_head + bt->command_count) % GC_BT_COMMANDS];
     bt_put16(c, opcode);
     c[2] = (uint8_t)length;
-    bt_copy(c + 3, params, length);
+    bbanet_copy(c + 3, params, length);
     bt->command_count++;
 }
 
@@ -179,7 +177,7 @@ static void bt_send_commands(struct gc_bt* bt) {
         const uint8_t* c = bt->commands[bt->command_head];
         const uint32_t length = 3u + c[2];
         struct gc_bt_rq* rq = &bt->write;
-        bt_copy(bt->out, c, length);
+        bbanet_copy(bt->out, c, length);
         /* A class request to the device (bmRequestType 0x20), the fields
          * little-endian as USB has them. */
         rq->setup[0] = 0x20;
@@ -227,7 +225,7 @@ static int bt_acl(struct gc_bt* bt, uint32_t handle, uint32_t cid, const uint8_t
     bt_put16(bt->out + 2, length + 4);
     bt_put16(bt->out + 4, length);
     bt_put16(bt->out + 6, cid);
-    bt_copy(bt->out + 8, payload, length);
+    bbanet_copy(bt->out + 8, payload, length);
     gc_flush((uint32_t)(uintptr_t)bt->out, sizeof(bt->out));
     bt_transfer(bt, rq, GC_USB_BLKMSG, GC_BT_EP_ACL_OUT, bt->out, length + 8);
     rq->data = 0;
@@ -281,7 +279,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
     uint8_t reply[24];
     uint32_t i;
     if (bt->event_count < 4) {
-        bt_copy(bt->event_log[bt->event_count], e, 8);
+        bbanet_copy(bt->event_log[bt->event_count], e, 8);
         bt->event_lengths |= (length > 255 ? 255 : length) << (24 - 8 * bt->event_count);
     }
     bt->event_count++;
@@ -311,14 +309,15 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
         return;
     }
     if (code == GC_EV_RETURN_LINK_KEYS) {
-        for (i = 0; i < p[0] && bt->key_count < GC_BT_KEYS; ++i) bt_copy(bt->keys[bt->key_count++], p + 1 + 22 * i, 22);
+        for (i = 0; i < p[0] && bt->key_count < GC_BT_KEYS; ++i)
+            bbanet_copy(bt->keys[bt->key_count++], p + 1 + 22 * i, 22);
         if (bt->key_count != 0) bt->progress |= GC_BT_SEEN_KEYS;
         return;
     }
     if (code == GC_EV_CONNECTION_REQUEST) {
         bt->progress |= GC_BT_SEEN_CONN_REQUEST;
         bt->connecting++;
-        bt_copy(reply, p, 6);
+        bbanet_copy(reply, p, 6);
         reply[6] = 0x00;  /* become the master: several remotes share this end */
         bt_command(bt, GC_HCI_ACCEPT_CONNECTION, reply, 7);
         return;
@@ -342,7 +341,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
         }
         r->used = 1;
         r->handle = bt_le16(p + 1) & 0x0FFFu;
-        bt_copy(r->bdaddr, p + 3, 6);
+        bbanet_copy(r->bdaddr, p + 3, 6);
         bt->connects++;
         /* As the menu's stack does: authenticate with the stored key. */
         bt_put16(reply, r->handle);
@@ -372,21 +371,21 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
         bt->progress |= GC_BT_SEEN_KEY_REQUEST;
         for (i = 0; i < bt->key_count; ++i)
             if (bt_same(bt->keys[i], p, 6)) {
-                bt_copy(reply, bt->keys[i], 22);
+                bbanet_copy(reply, bt->keys[i], 22);
                 bt_command(bt, GC_HCI_LINK_KEY_REPLY, reply, 22);
                 return;
             }
         /* Not among the keys the controller returned: the remote is then
          * asked for a PIN, which is refused below. */
         bt->progress |= GC_BT_SEEN_NO_KEY;
-        bt_copy(reply, p, 6);
+        bbanet_copy(reply, p, 6);
         bt_command(bt, GC_HCI_LINK_KEY_NEGATIVE, reply, 6);
         return;
     }
     if (code == GC_EV_PIN_REQUEST) {
         /* Syncing is the Wii Menu's job; a remote that is not synced is refused. */
         bt->progress |= GC_BT_SEEN_PIN_REQUEST;
-        bt_copy(reply, p, 6);
+        bbanet_copy(reply, p, 6);
         bt_command(bt, GC_HCI_PIN_NEGATIVE, reply, 6);
     }
 }
@@ -400,7 +399,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
 static int bt_report(struct gc_bt* bt, const struct gc_bt_remote* r, const uint8_t* data, uint32_t length) {
     uint8_t packet[24];
     packet[0] = 0xA2;
-    bt_copy(packet + 1, data, length);
+    bbanet_copy(packet + 1, data, length);
     if (length >= 2) packet[2] = (uint8_t)((packet[2] & ~1u) | (r->rumble & 1u));
     return bt_acl(bt, r->handle, r->intr_cid, packet, length + 1);
 }
@@ -455,7 +454,7 @@ static void bt_set_mode(struct gc_bt* bt, const struct gc_bt_remote* r) {
  * the next PADRead (gc_controls.h's shake). */
 static void bt_on_accel(struct gc_bt_remote* r, const uint8_t* reading) {
     if (r->accel_known && gc_shake_jolt(r->accel, reading)) r->jolted = 1;
-    bt_copy(r->accel, reading, 3);
+    bbanet_copy(r->accel, reading, 3);
     r->accel_known = 1;
 }
 
@@ -598,10 +597,10 @@ static void bt_on_input(struct gc_bt* bt, struct gc_bt_remote* r, const uint8_t*
         bt->progress |= GC_BT_SEEN_DATA;
     }
     if ((id == 0x31 || id == 0x35) && length >= 7) bt_on_accel(r, p + 4);
-    if (id == 0x32 && length >= 10) bt_copy(r->ext, p + 4, 6);
-    if (id == 0x35 && length >= 13) bt_copy(r->ext, p + 7, 6);
+    if (id == 0x32 && length >= 10) bbanet_copy(r->ext, p + 4, 6);
+    if (id == 0x35 && length >= 13) bbanet_copy(r->ext, p + 7, 6);
     if (id == GC_PRO_MODE && length >= GC_PRO_EXT_OFFSET + GC_PRO_BYTES && r->ext_kind == GC_BT_EXT_PRO) {
-        bt_copy(r->ext, p + GC_PRO_EXT_OFFSET, GC_PRO_BYTES);
+        bbanet_copy(r->ext, p + GC_PRO_EXT_OFFSET, GC_PRO_BYTES);
         bt_note_pro_range(bt, r->ext);
     }
 }
@@ -658,7 +657,7 @@ static void bt_on_signal(struct gc_bt* bt, struct gc_bt_remote* r, uint32_t slot
             out[0] = GC_L2_DISCONNECT_RSP;
             out[1] = (uint8_t)ident;
             bt_put16(out + 2, 4);
-            bt_copy(out + 4, d, 4);
+            bbanet_copy(out + 4, d, 4);
             bt_acl(bt, r->handle, GC_L2_SIGNALLING, out, 8);
             r->ready = 0;
             r->chans = 0;
@@ -666,7 +665,7 @@ static void bt_on_signal(struct gc_bt* bt, struct gc_bt_remote* r, uint32_t slot
             out[0] = GC_L2_INFO_RSP;
             out[1] = (uint8_t)ident;
             bt_put16(out + 2, 4);
-            bt_copy(out + 4, d, 2);
+            bbanet_copy(out + 4, d, 2);
             bt_put16(out + 6, 1);  /* not supported */
             bt_acl(bt, r->handle, GC_L2_SIGNALLING, out, 8);
         }

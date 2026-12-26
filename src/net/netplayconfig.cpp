@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "riftwii/gcrouter.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -31,27 +33,6 @@ bool ParseNumber(const std::string& text, unsigned& value) {
     }
     value = result;
     return true;
-}
-
-bool ValidIpv4(const std::string& host) {
-    unsigned parts = 0;
-    std::size_t start = 0;
-    while (start <= host.size()) {
-        const std::size_t end = host.find('.', start);
-        const std::size_t length = (end == std::string::npos ? host.size() : end) - start;
-        if (length == 0 || length > 3) return false;
-        unsigned value = 0;
-        for (std::size_t i = 0; i < length; ++i) {
-            const char c = host[start + i];
-            if (c < '0' || c > '9') return false;
-            value = value * 10 + static_cast<unsigned>(c - '0');
-        }
-        if (value > 255) return false;
-        ++parts;
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return parts == 4;
 }
 
 }  // namespace
@@ -123,7 +104,8 @@ bool NormalizePeer(const std::string& typed, std::uint16_t default_port, std::st
     }
     // Both readers take dotted IPv4 addresses only (the GameCube side reads
     // peers with sscanf and Wii netplay's parse_ipv4 does too).
-    if (!ValidIpv4(host)) {
+    std::uint32_t ip = 0;
+    if (!gcrouter::parse_dotted_ipv4(host, ip)) {
         error = bad;
         return false;
     }

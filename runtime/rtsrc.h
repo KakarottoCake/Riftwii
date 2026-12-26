@@ -12,6 +12,9 @@
 
 #include <stdint.h>
 
+/* Integer square root, rounded down, for stick and motion lengths. */
+uint32_t rtsrc_isqrt(uint32_t value);
+
 #define RTSRC_PORTS 4u
 #define RTSRC_PAD_BYTES 12u  /* a PADStatus */
 #define RTSRC_PAD_ERR 10u    /* PADStatus' error byte: 0, a report */

@@ -468,6 +468,25 @@ def read_hosted(path):
     return items
 
 
+def install_rules(entry, archive, name, log):
+    # Paths are relative to the pack root, so a long top folder does not
+    # count against each rule's limit.
+    root = archive["root"]
+    if len(root.encode()) > MAX_ROOT:
+        log(f"  {name}: its folder in the archive is too long ({root})")
+        return None
+    if root:
+        entry["root"] = root
+    rules = [{"from": archive["riivolution"], "to": "riivolution/"}]
+    rules += [{"from": top + "/", "to": top + "/"} for top in archive["folders"]]
+    for rule in rules:
+        if max(len(rule["from"].encode()), len(rule["to"].encode())) > app_list.LIMITS["rule"]:
+            log(f"  {name}: a path too long for the store ({rule['from']})")
+            return None
+    entry["install"] = rules
+    return entry
+
+
 def hosted_entry(item, v, log):
     """A rehosted mod's entry: its makers credited (the author field takes as
     many as fit, then "and others"; the description names them all)."""
@@ -498,19 +517,7 @@ def hosted_entry(item, v, log):
         "program": v["program"],
         "data_folders": v["folders"],
     }
-    if v["root"]:
-        if len(v["root"].encode()) > MAX_ROOT:
-            log(f"  {item['name']}: its folder in the archive is too long ({v['root']})")
-            return None
-        e["root"] = v["root"]
-    rules = [{"from": v["riivolution"], "to": "riivolution/"}]
-    rules += [{"from": top + "/", "to": top + "/"} for top in v["folders"]]
-    for rule in rules:
-        if len(rule["from"].encode()) > app_list.LIMITS["rule"]:
-            log(f"  {item['name']}: a path too long for the store ({rule['from']})")
-            return None
-    e["install"] = rules
-    return e
+    return install_rules(e, v, item["name"], log)
 
 
 class Builder:
@@ -742,20 +749,7 @@ class Builder:
             e["data_folders"] = v["folders"]
             e["download"]["files"] = v["files"]
             e["download"]["unpacked_size"] = v["unpacked"]
-            # The rules are under `root`, the folder in the archive that
-            # holds the pack, so a long top folder doesn't make them too long.
-            if len(v["root"].encode()) > MAX_ROOT:
-                self.log(f"  {name}: its folder in the archive is too long ({v['root']})")
-                return None
-            if v["root"]:
-                e["root"] = v["root"]
-            rules = [{"from": v["riivolution"], "to": "riivolution/"}]
-            rules += [{"from": top + "/", "to": top + "/"} for top in v["folders"]]
-            for rule in rules:
-                if len(rule["from"].encode()) > app_list.LIMITS["rule"] or len(rule["to"].encode()) > app_list.LIMITS["rule"]:
-                    self.log(f"  {name}: a path too long for the store ({rule['from']})")
-                    return None
-            e["install"] = rules
+            return install_rules(e, v, name, self.log)
         return e
 
 

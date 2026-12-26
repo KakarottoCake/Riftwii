@@ -40,6 +40,7 @@
 
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/menumotion.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
@@ -1480,10 +1481,9 @@ static std::string TileDetailsId(const FrontendState& state)
 // cache knows (riftwii/parental.hpp).
 static int RatedAgeFor(const std::string& id, bool channel)
 {
-	std::string system, rating;
 	const std::string key = GameInfoKey(id, channel);
-	if (key.empty() || !riftwii::wii::PeekGameRating(key, system, rating)) return -1;
-	return riftwii::rating_minimum_age(system, rating);
+	const auto* info = key.empty() ? nullptr : riftwii::wii::PeekGameInfo(key);
+	return info ? riftwii::rating_minimum_age(info->rating_system, info->rating) : -1;
 }
 
 // What parental controls (riftwii/parental.hpp) do with the game `id`
@@ -1690,13 +1690,12 @@ static std::vector<std::size_t> HomeFilterCounts(const FrontendState& state)
 // none for an emulator's game, or before GameTDB's database was read.
 static std::vector<std::string> HomeRowGenres(const HomeRow& row)
 {
-	std::vector<std::string> genres;
-	if (row.entry.kind == HomeEntry::Kind::Channel && row.id.size() >= 4)
-		// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
-		riftwii::wii::PeekGameGenres(row.id.substr(0, 4), genres);
-	else if (row.entry.kind != HomeEntry::Kind::Emulator && row.entry.kind != HomeEntry::Kind::App && !row.id.empty())
-		riftwii::wii::PeekGameGenres(row.id, genres);
-	return genres;
+	if (row.entry.kind == HomeEntry::Kind::Emulator || row.entry.kind == HomeEntry::Kind::App || row.id.empty())
+		return {};
+	// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
+	const bool channel = row.entry.kind == HomeEntry::Kind::Channel;
+	const auto* info = riftwii::wii::PeekGameInfo(channel ? row.id.substr(0, 4) : row.id);
+	return info ? info->genres : std::vector<std::string>();
 }
 
 // The genres of the games the view shows, the most common first: what B
@@ -1803,8 +1802,8 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		// GameTDB lists a channel under its four-letter key ("WBME"), and
 		// the game details keep it there; the player's file still goes by
 		// the whole ID.
-		std::string databaseCase;
-		riftwii::wii::PeekCaseColour(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel), databaseCase);
+		const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel));
+		const std::string databaseCase = details ? details->case_colour : "";
 		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
@@ -6100,16 +6099,6 @@ static bool FolderHasEntries(const std::string& dir, bool* unread = nullptr)
 	return any;
 }
 
-static bool MakeFolders(const std::string& path)
-{
-	for (std::size_t i = path.find('/'); i != std::string::npos; i = path.find('/', i + 1)) {
-		if (i == 0 || path[i - 1] == ':') continue;
-		const std::string parent = path.substr(0, i);
-		if (mkdir(parent.c_str(), 0777) != 0 && errno != EEXIST) return false;
-	}
-	return mkdir(path.c_str(), 0777) == 0 || errno == EEXIST;
-}
-
 static std::string SaveBackupStamp()
 {
 	const time_t now = time(nullptr);
@@ -6223,7 +6212,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
 	}
 	std::string error;
-	if (backup.empty() || !MakeFolders(titleDir)) {
+	if (backup.empty() || !riftwii::make_folders(titleDir)) {
 		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
 		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
 		return false;
@@ -15795,8 +15784,8 @@ static std::string PageCoverName(const FrontendState& state) {
 // shelf): from GameTDB's details, or the player's own pick.
 static GXColor PageCaseColour(const FrontendState& state) {
 	std::uint8_t rgb[3];
-	std::string databaseCase;
-	riftwii::wii::PeekCaseColour(GameInfoKey(state.game_id, state.use_channel), databaseCase);
+	const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(state.game_id, state.use_channel));
+	const std::string databaseCase = details ? details->case_colour : "";
 	riftwii::resolve_case_colour(state.game_id, SelectedGcGame(state) != nullptr, riftwii::wii::PlayerCaseColours(),
 				     databaseCase, rgb);
 	return {rgb[0], rgb[1], rgb[2], 255};
@@ -25916,15 +25905,6 @@ static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii
 	return ok;
 }
 
-// A package version as CTGP-R shows it: 0x01031193 is "1.03.1193".
-static std::string CtgpVersionText(std::uint32_t version)
-{
-	char text[16];
-	snprintf(text, sizeof text, "%x.%02x.%04x", unsigned(version >> 24), unsigned((version >> 16) & 0xFF),
-		unsigned(version & 0xFFFF));
-	return text;
-}
-
 // Moves sd:/ctgpr/update.dif out of the way (riftwii/ctgppending.hpp).
 // False, and the file still there, when the rename failed.
 static bool MoveCtgpUpdate(const char* to)
@@ -26181,7 +26161,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			return true;
 		case riftwii::CtgpPendingStep::Retire:
 			logf("CTGP-R update: %s is %s, which is already installed\n", update_path,
-				CtgpVersionText(info.version).c_str());
+				riftwii::ctgp_version_text(info.version).c_str());
 			if (!MoveCtgpUpdate("sd:/ctgpr/update.dif.installed")) {
 				ShowPopup(tr("CTGP-R update"),
 					tr("The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now."),
@@ -26195,18 +26175,18 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 				break;
 			}
 			logf("CTGP-R update: %s updates %s, but the pack is %s\n", update_path,
-				CtgpVersionText(info.base_version).c_str(), CtgpVersionText(info.pack_version).c_str());
+				riftwii::ctgp_version_text(info.base_version).c_str(), riftwii::ctgp_version_text(info.pack_version).c_str());
 			if (!MoveCtgpUpdate("sd:/ctgpr/update.dif.bad")) {
 				ShowPopup(tr("CTGP-R update failed"),
 					tr("The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.",
-						{CtgpVersionText(info.base_version), CtgpVersionText(info.pack_version)}),
+						{riftwii::ctgp_version_text(info.base_version), riftwii::ctgp_version_text(info.pack_version)}),
 					tr("OK"));
 				return true;
 			}
 			logf("CTGP-R update: set aside as update.dif.bad\n");
 			ShowPopup(tr("CTGP-R update"),
 				tr("The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.",
-					{CtgpVersionText(info.base_version), CtgpVersionText(info.pack_version)}),
+					{riftwii::ctgp_version_text(info.base_version), riftwii::ctgp_version_text(info.pack_version)}),
 				tr("OK"));
 			break;
 		case riftwii::CtgpPendingStep::Install:
@@ -26378,7 +26358,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			agreed = true;
 		}
 		logf("CTGP-R update: step %s: %s %s -> %s (%llu bytes, %u files)\n", number.c_str(), info.component.c_str(),
-			CtgpVersionText(info.pack_version).c_str(), CtgpVersionText(info.version).c_str(),
+			riftwii::ctgp_version_text(info.pack_version).c_str(), riftwii::ctgp_version_text(info.version).c_str(),
 			(unsigned long long)info.bytes, unsigned(info.files));
 		const riftwii::CtgpChainVerdict verdict = chain.offer(info.component, info.version, info.pack_version);
 		if (verdict != riftwii::CtgpChainVerdict::Take) {
@@ -26389,8 +26369,8 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 				: verdict == riftwii::CtgpChainVerdict::Repeat ? "offered again after it was installed"
 				: "the chain's step limit";
 			logf("CTGP-R update: the chain stops: %s %s is %s\n", info.component.c_str(),
-				CtgpVersionText(info.version).c_str(), why);
-			const std::string offered = CtgpVersionText(info.version);
+				riftwii::ctgp_version_text(info.version).c_str(), why);
+			const std::string offered = riftwii::ctgp_version_text(info.version);
 			switch (verdict) {
 			case riftwii::CtgpChainVerdict::NotOurs:
 				failed = tr("the server offered an update for {1}, which RiftWii doesn't install", {info.component});
@@ -26425,7 +26405,8 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 		const bool hash = info.component == "HASH";
 		const std::string heading = hash
 			? tr("Update {1}: CTGP-R's hash lists", {number})
-			: tr("Update {1}: CTGP-R {2} to {3}", {number, CtgpVersionText(info.pack_version), CtgpVersionText(info.version)});
+			: tr("Update {1}: CTGP-R {2} to {3}",
+				{number, riftwii::ctgp_version_text(info.pack_version), riftwii::ctgp_version_text(info.version)});
 		// What the install has to work with, and (below) what it left.
 		riftwii::wii::mem::LogUsage("CTGP-R update start");
 		riftwii::wii::mem::CheckHeap("CTGP-R update start");
@@ -26514,7 +26495,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			break;
 		}
 		logf("CTGP-R update: step %s done: %s is %s\n", number.c_str(), info.component.c_str(),
-			CtgpVersionText(info.version).c_str());
+			riftwii::ctgp_version_text(info.version).c_str());
 		chain.installed(info.component, info.pack_version, info.version);
 		list_trouble.clear();
 		// The last update's file goes first: FAT does not rename onto a file
@@ -26530,7 +26511,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 	// One summary for the whole chain. A failed step never stops the game:
 	// CTGP-R starts on what is installed.
 	const std::size_t done = chain.steps().size();
-	const std::string reached = chain.ctgpr_to() != 0 ? CtgpVersionText(chain.ctgpr_to()) : std::string();
+	const std::string reached = chain.ctgpr_to() != 0 ? riftwii::ctgp_version_text(chain.ctgpr_to()) : std::string();
 	if (done > 0) logf("CTGP-R update: the chain installed %zu update(s)%s%s\n", done, reached.empty() ? "" : ", CTGPR now ",
 		reached.c_str());
 	// With the native launch on, RiftWii itself starts CTGP-R, and nothing
@@ -26558,7 +26539,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 		// versions; its own English sentence is in the log above.
 		const std::string reason = list_label != 0
 			? tr("The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.",
-				{CtgpVersionText(list_update_version), CtgpVersionText(list_label)})
+				{riftwii::ctgp_version_text(list_update_version), riftwii::ctgp_version_text(list_label)})
 			: std::string(tr("The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."));
 		ShowFullPopup(tr("CTGP-R update failed"), reason + " " + cause + " " +
 			tr("CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update."));

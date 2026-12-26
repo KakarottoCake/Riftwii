@@ -21,44 +21,17 @@
 #include "memlimits.hpp"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgprsave.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/nandlist.hpp"
 #include "riftwii/netplaysave.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/sharednand.hpp"
 
 namespace riftwii::wii {
 namespace {
-
-std::string hex8(std::uint32_t v) {
-    char text[9] = {};
-    std::snprintf(text, sizeof(text), "%08x", static_cast<unsigned>(v));
-    return text;
-}
-
-bool is_dir(const std::string& path) {
-    struct stat st = {};
-    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-// mkdir -p: each level of `path` (sd:/a/b/c).
-bool make_dirs(const std::string& path) {
-    // From the first folder after the drive ("sd:/", "rwnand:/").
-    const std::size_t root = path.find(":/");
-    if (root == std::string::npos) return false;
-    for (std::size_t at = path.find('/', root + 2); ; at = path.find('/', at + 1)) {
-        const std::string part = at == std::string::npos ? path : path.substr(0, at);
-        if (!is_dir(part) && mkdir(part.c_str(), 0777) != 0 && !is_dir(part)) return false;
-        if (at == std::string::npos) return true;
-    }
-}
-
-bool write_file(const std::string& path, const std::uint8_t* data, std::size_t size) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (f == nullptr) return false;
-    const bool ok = size == 0 || std::fwrite(data, 1, size, f) == size;
-    return std::fclose(f) == 0 && ok;
-}
 
 // A NAND file into `out`, under the menu's IOS (its permission check
 // opened for a game's save, as for the menu font, and closed once the save
@@ -151,7 +124,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         why = nand + " lists a damaged folder";
         return false;
     }
-    if (!make_dirs(sd)) {
+    if (!make_folders(sd)) {
         why = "cannot create " + sd;
         card_failed = true;
         return false;
@@ -190,7 +163,7 @@ bool copy_nand_tree(const std::string& nand, const std::string& sd, unsigned& fi
         }
         std::vector<std::uint8_t> bytes;
         if (!read_nand_file(from, bytes, permissions_open, why)) return false;
-        if (!write_file(to, bytes.data(), bytes.size())) {
+        if (!WriteWholeFile(to, bytes.data(), bytes.size())) {
             why = "cannot write " + to;
             card_failed = true;
             return false;
@@ -227,8 +200,7 @@ NandList ListNandSaveFolderStrict(const std::string& path, std::vector<std::stri
 }
 
 std::string own_save_data_dir(const std::string& dir, std::uint64_t title_id) {
-    return dir + "/title/" + hex8(static_cast<std::uint32_t>(title_id >> 32)) + "/" +
-           hex8(static_cast<std::uint32_t>(title_id)) + "/data";
+    return dir + save_title_dir(title_id) + "/data";
 }
 
 bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::string& error) {
@@ -243,7 +215,7 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
         errno = 0;
         while (dirent* e = next_save_entry(d, seen)) {
             const std::string n = e->d_name;
-            if (n != "." && n != ".." && n != "riftwii.cln" && !is_dir(dir + "/" + n)) flat.push_back(n);
+            if (n != "." && n != ".." && n != "riftwii.cln" && !folder_exists(dir + "/" + n)) flat.push_back(n);
             errno = 0;
         }
         const bool whole = errno == 0;
@@ -258,7 +230,7 @@ bool move_flat_saves(const std::string& dir, const std::string& data_dir, std::s
         return false;
     }
     if (flat.empty()) return true;
-    if (!make_dirs(data_dir)) {
+    if (!make_folders(data_dir)) {
         error = "cannot create the save folder " + data_dir;
         return false;
     }
@@ -303,17 +275,16 @@ bool copy_wii_save(std::uint64_t title_id, const std::string& data_dir, bool cut
     must_stop = true;
     if (cut_short && !set_aside_cut_copy(data_dir, error)) return false;
     const std::string marker = data_dir + "/riftwii.cln";
-    if (!make_dirs(data_dir)) {
+    if (!make_folders(data_dir)) {
         error = "cannot create the save folder " + data_dir;
         return false;
     }
-    if (!write_file(marker, nullptr, 0)) {
+    if (!WriteWholeFile(marker, nullptr, 0)) {
         rmdir(data_dir.c_str());
         error = "cannot create the clone marker " + marker;
         return false;
     }
-    const std::string nand = "/title/" + hex8(static_cast<std::uint32_t>(title_id >> 32)) + "/" +
-                             hex8(static_cast<std::uint32_t>(title_id)) + "/data";
+    const std::string nand = own_save_data_dir("", title_id);
     unsigned files = 0;
     bool card_failed = false;
     std::string why;
@@ -399,25 +370,24 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
         error = "the save folder " + data + " couldn't be read";
         return false;
     }
-    const bool had_save = is_dir(data) && !cut_short && !(clone_into_empty && save_folder_empty(data));
+    const bool had_save = folder_exists(data) && !cut_short && !(clone_into_empty && save_folder_empty(data));
     // The emulated NAND's folders USB Loader GX makes before it turns d2x's
     // emulation on (d2x makes the rest).
     for (const char* sub : {"/import", "/meta", "/shared1", "/shared2", "/sys", "/ticket", "/tmp"}) {
-        if (!make_dirs(dir + sub)) {
+        if (!make_folders(dir + sub)) {
             error = "cannot create " + dir + sub;
             return false;
         }
     }
     if (!move_flat_saves(dir, data, error)) return false;
-    const std::string content = dir + "/title/" + hex8(static_cast<std::uint32_t>(game.title_id >> 32)) + "/" +
-                                hex8(static_cast<std::uint32_t>(game.title_id)) + "/content";
-    if (!make_dirs(content)) {
+    const std::string content = dir + save_title_dir(game.title_id) + "/content";
+    if (!make_folders(content)) {
         error = "cannot create " + content;
         return false;
     }
     struct stat st = {};
     const std::string tmd = content + "/title.tmd";
-    if (!game.tmd.empty() && stat(tmd.c_str(), &st) != 0 && !write_file(tmd, game.tmd.data(), game.tmd.size())) {
+    if (!game.tmd.empty() && stat(tmd.c_str(), &st) != 0 && !WriteWholeFile(tmd, game.tmd.data(), game.tmd.size())) {
         error = "cannot write " + tmd;
         return false;
     }
@@ -432,7 +402,7 @@ bool prepare_folder(const ImageGame& game, const std::string& dir, bool clone, b
     }
     // Made here, by libfat: d2x would otherwise make it while libfat still
     // has the card mounted (two FAT drivers allocating on one card).
-    if (!make_dirs(data)) {
+    if (!make_folders(data)) {
         error = "cannot create the save folder " + data;
         return false;
     }
@@ -531,7 +501,7 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why) {
     if (region == 0) return true;  // not a game CTGP-R starts
     const std::string folder = ctgpr_sd_save_folder(region);
     const std::string nand = ctgpr_nand_data_dir(region);
-    const bool existed = is_dir(folder);
+    const bool existed = folder_exists(folder);
     std::vector<std::string> on_card;
     // A folder that is there but cannot be read may hold the player's save:
     // it is left alone rather than taken for an empty one.
@@ -543,14 +513,12 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why) {
         logf("CTGP-R save: %s/rksys.dat is on the card; the folder is left as it is\n", folder.c_str());
         return true;
     }
-    if (NandOpen() < 0) {
+    // /dev/fs is closed on every way out, so no handle goes on into the probe and the IOS reload.
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         why = "the Wii's save could not be read (ISFS)";
         return false;
     }
-    // /dev/fs is closed on every way out, so no handle goes on into the probe and the IOS reload.
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     NandPermissionSession permissions("CTGP-R save copy");
     std::vector<std::string> nand_names;
     std::uint32_t count = 0;
@@ -571,7 +539,7 @@ bool SeedCtgprSdSave(const std::string& game_id, std::string& why) {
     // No save on the Wii (a new player): the folder alone, as Riivolution
     // makes it; the game starts a save in it.
     if (listed == NandList::NotThere) nand_names.clear();
-    if (!existed && !make_dirs(folder)) {
+    if (!existed && !make_folders(folder)) {
         why = "cannot create " + folder;
         return false;
     }

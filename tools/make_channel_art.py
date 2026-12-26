@@ -75,9 +75,13 @@ def sparkle(size):
     return np.clip(core + arms * 0.9, 0, 1)
 
 
-def ring(size, seed):
+def ring(size, seed, room=1.0):
     """A thin energy ring broken into uneven arcs, so its spin shows."""
-    x, y = grid(size, size)
+    # The logo leaves room for the glow to fade before the edge.
+    side = round(size * room)
+    x, y = grid(side, side)
+    x *= room
+    y *= room
     d = np.sqrt(x * x + y * y)
     ang = np.arctan2(y, x)
     band = np.exp(-((d - 0.86) / 0.035) ** 2) + 0.35 * np.exp(-((d - 0.86) / 0.11) ** 2)
@@ -115,19 +119,23 @@ def streak(w, h):
     return np.exp(-(x / 0.35) ** 2) * np.clip(1 - np.abs(y), 0, 1) ** 1.5
 
 
-def nebula(w, h):
-    """The backdrop: deep indigo, a violet cloud and a cyan haze, darker at
-    the edges. RGB."""
-    x, y = grid(w, h)
-    n1 = smooth_noise(w, h, 4, 11)
-    n2 = smooth_noise(w, h, 3, 23)
+def nebula_rgb(x, y, n1, n2):
     t = (y + 1) / 2
     base = np.stack([10 + 12 * (1 - t), 12 + 10 * (1 - t), 34 + 30 * (1 - t)], -1)
     violet = np.clip((n1 - 0.45) * 2.4, 0, 1)[..., None] * np.array([70, 26, 110])
     cyan = np.clip((n2 - 0.5) * 2.4, 0, 1)[..., None] * np.array([10, 70, 110])
     centre = np.exp(-(x * x * 1.6 + y * y * 2.2))[..., None] * np.array([18, 40, 70])
     vignette = (1 - 0.55 * np.clip(x * x * 0.7 + y * y, 0, 1))[..., None]
-    rgb = np.clip((base + violet + cyan + centre) * vignette, 0, 255).astype(np.uint8)
+    return np.clip((base + violet + cyan + centre) * vignette, 0, 255)
+
+
+def nebula(w, h):
+    """The backdrop: deep indigo, a violet cloud and a cyan haze, darker at
+    the edges. RGB."""
+    x, y = grid(w, h)
+    n1 = smooth_noise(w, h, 4, 11)
+    n2 = smooth_noise(w, h, 3, 23)
+    rgb = nebula_rgb(x, y, n1, n2).astype(np.uint8)
     return Image.fromarray(rgb)
 
 

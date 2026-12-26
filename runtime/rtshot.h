@@ -199,6 +199,12 @@ void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, c
 uint32_t rtshot_motion_file(const struct rtshot_motion* m, uint8_t* out, const uint8_t* game_id,
                             uint32_t ticks_per_second);
 
+/* /dev/fs requests, the existing-file result and the write-only mode (wiibrew). */
+#define FS_CREATE_DIR 3u
+#define FS_CREATE_FILE 9u
+#define FS_EXISTS (-105)
+#define FS_OPEN_WRITE 2u
+
 /* The /dev/fs attribute block (0x4C bytes) for CreateDir and CreateFile
  * of `path`: read and write for everyone, so the menu, which runs under
  * another title's ids, can read and delete it. */

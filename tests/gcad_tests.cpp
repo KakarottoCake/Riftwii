@@ -496,6 +496,15 @@ static void TestHelpers() {
     EXPECT_EQ(static_cast<int>(pad.stick_x), -128);
     EXPECT_EQ(static_cast<int>(pad.stick_y), 127);
 
+    const auto listed_adapter = [](unsigned version, const std::vector<std::uint8_t>& list, int count) {
+        FakeHid hid;
+        hid.adapter = false;
+        Driver driver;
+        Start(hid, driver, version);
+        std::memcpy(driver.g->change, list.data(), list.size());
+        gcad_on_reply(driver.g, hid.waiting_list.front().tag, count, driver.now);
+        return driver.g->dev_id;
+    };
     std::vector<std::uint8_t> v4(0x600, 0);
     gcad_put32(v4.data(), 0x44);
     gcad_put32(v4.data() + 4, 0);
@@ -504,17 +513,23 @@ static void TestHelpers() {
     gcad_put32(v4.data() + 0x48, 5);
     gcad_put32(v4.data() + 0x54, GCAD_VID_PID);
     gcad_put32(v4.data() + 0x8C, 0xFFFFFFFF);
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), 5);
+    EXPECT_EQ(listed_adapter(4, v4, 0), 5);
     gcad_put32(v4.data() + 0x44, 0xFFFFFFFF);
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), -1);
+    EXPECT_EQ(listed_adapter(4, v4, 0), -1);
     gcad_put32(v4.data(), 3);  // a broken size ends the walk
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), -1);
+    EXPECT_EQ(listed_adapter(4, v4, 0), -1);
+
+    // The v4 list can hold more devices than the saved descriptor table.
+    for (unsigned index = 0; index <= 32; ++index) gcad_put32(v4.data() + index * 20, 20);
+    gcad_put32(v4.data() + 32 * 20 + 4, 7);
+    gcad_put32(v4.data() + 32 * 20 + 16, GCAD_VID_PID);
+    EXPECT_EQ(listed_adapter(4, v4, 0), 7);
 
     std::vector<std::uint8_t> v5(0x180, 0);
     gcad_put32(v5.data() + 12, 0x00020007);
     gcad_put32(v5.data() + 16, GCAD_VID_PID);
-    EXPECT_EQ(gcad_find_v5(v5.data(), 2), 0x00020007);
-    EXPECT_EQ(gcad_find_v5(v5.data(), 1), -1);
+    EXPECT_EQ(listed_adapter(5, v5, 2), 0x00020007);
+    EXPECT_EQ(listed_adapter(5, v5, 1), -1);
 }
 
 // What keeps the screen lit: a button, or a stick or trigger moved

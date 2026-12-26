@@ -20,6 +20,11 @@
 // are removed again at RiftWii's next start.
 namespace riftwii::wii {
 
+// Both installed and moved channels keep their metadata on the Wii. Only
+// the launch needs the original bytes as well as the parsed contents.
+bool read_stored_tmd(std::uint64_t title, TmdContents& out, std::string& error,
+                     const char* failure = "its TMD could not be read", std::vector<std::uint8_t>* raw = nullptr);
+
 // sd:/private/wii/title/<code>/content.bin when the card has it, else empty.
 std::string moved_channel_file(const std::string& code);
 

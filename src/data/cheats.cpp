@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/launch.hpp"
@@ -1330,8 +1331,6 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
         return switched_off;
     }
     const std::size_t end = gct.size() - 8;
-    // A goto's line count is a signed 16-bit number.
-    constexpr std::uint32_t kGotoMaxLines = 0x7FFF;
     // Where the walk had to stop: the rest is still looked through, word
     // by word, for anything that reaches slot B, so a code it couldn't
     // switch off is at least reported.
@@ -1357,15 +1356,11 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
         // C0, C2 and C4, and the same through the pointer (D0, D2, D4).
         const std::uint32_t without_pointer = type & ~0x10u;
         const bool runs_instructions = without_pointer >= 0xC0 && without_pointer <= 0xC4;
-        if (runs_instructions && extra != 0 && extra <= kGotoMaxLines && reaches_slot_b(gct, at + 8, extra * 2)) {
+        if (runs_instructions && extra != 0 && extra <= kMaxGotoLines && reaches_slot_b(gct, at + 8, extra * 2)) {
             // 66 2 0 NNNN: goto, always, NNNN lines forward: over the
             // instructions, so a C2's branch is never written either.
-            const std::uint32_t goto_line = 0x66200000u | static_cast<std::uint32_t>(extra);
-            gct[at] = static_cast<std::uint8_t>(goto_line >> 24);
-            gct[at + 1] = static_cast<std::uint8_t>(goto_line >> 16);
-            gct[at + 2] = static_cast<std::uint8_t>(goto_line >> 8);
-            gct[at + 3] = static_cast<std::uint8_t>(goto_line);
-            for (std::size_t i = 4; i < 8; ++i) gct[at + i] = 0;
+            put_be32(gct.data() + at, goto_over(static_cast<std::uint32_t>(extra)));
+            put_be32(gct.data() + at + 4, 0);
             // Off whatever comes next: only its line in boot.log needs
             // memory. The list grows twofold, its room tried first, so a
             // full heap leaves a code unlisted rather than stop RiftWii.

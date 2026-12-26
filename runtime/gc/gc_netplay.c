@@ -38,18 +38,6 @@ static uint32_t gc_net_differences(const struct gc_net_digest* left, const struc
     return mask;
 }
 
-int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
-                uint32_t frame, const struct gc_net_digest* digest) {
-    uint32_t bit;
-    if (players < 2 || players > 4 || !player || player > players || frame != judge->frame) return 0;
-    bit = 1u << (player - 1);
-    if (judge->reports & bit) return 0;
-    if (!judge->reports) judge->reference = *digest;
-    judge->differences |= gc_net_differences(&judge->reference, digest);
-    judge->reports |= bit;
-    return judge->reports == (1u << players) - 1;
-}
-
 static uint32_t gc_net_mix(uint32_t hash, uint32_t value) {
     return (hash ^ value) * 16777619u;
 }
@@ -344,23 +332,19 @@ int gc_net_due(const struct gc_netplay* play, uint32_t elapsed) {
 }
 
 static void gc_net_compare(struct gc_netplay* play) {
-    struct gc_net_judge judge;
+    uint32_t differences = 0;
     if (!play->hash_frame || play->peer_frame != play->hash_frame || play->compared == play->hash_frame) return;
-    judge.frame = play->hash_frame;
-    judge.reports = 0;
-    judge.differences = 0;
-    const unsigned links = play->links;
-    gc_net_vote(&judge, links + 1, 1, judge.frame, &play->report.own);
-    for (unsigned index = 0; index < links; ++index) {
+    for (unsigned index = 0; index < play->links; ++index) {
         const struct gc_net_link* peer = &play->peers[index];
-        gc_net_vote(&judge, links + 1, index + 2, judge.frame, &peer->digest);
-        if (peer->hash != play->hash || gc_net_differences(&play->report.own, &peer->digest))
+        const uint32_t changed = gc_net_differences(&play->report.own, &peer->digest);
+        differences |= changed;
+        if (peer->hash != play->hash || changed) {
             play->report.peer = peer->digest;
-        if (peer->hash != play->hash) play->mismatch = judge.frame;
+            play->mismatch = play->hash_frame;
+        }
     }
-    play->compared = judge.frame;
-    play->report.differences = judge.differences;
-    if (judge.differences) play->mismatch = judge.frame;
+    play->compared = play->hash_frame;
+    play->report.differences = differences;
     play->urgent = 1;
     ++play->comparisons;
 }

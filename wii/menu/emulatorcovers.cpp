@@ -24,9 +24,11 @@
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/homebrewmatch.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/textlines.hpp"
 #include "textfile.hpp"
 #include "usbcatalog.hpp"
 
@@ -74,13 +76,7 @@ bool FindGame(const std::string& id, CoverGame& game) {
 
 std::string Hash(const std::string& text) {
     const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string result;
-    for (const auto byte : digest) {
-        result += hex[byte >> 4];
-        result += hex[byte & 15];
-    }
-    return result;
+    return hex_bytes(digest.data(), digest.size());
 }
 
 std::string CoverPath(const std::string& id) {
@@ -280,8 +276,8 @@ Asked NamedCover(const CoverGame& game, const std::string& name, std::vector<std
                  std::string& error, const char*& source) {
     Asked asked;
     source = "libretro";
-    asked.own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
-                            file, error, game.banner, game.wide);
+    const auto kind = game.banner ? PictureSource::Title : PictureSource::Boxart;
+    asked.own = DownloadPng(picture_libretro_url(kind, game.covers, name), file, error, game.banner, game.wide);
     if (asked.own == Download::Found || libretro_mirror_repo(game.covers).empty()) return asked;
     const std::string own_error = error;
     error.clear();
@@ -333,7 +329,7 @@ bool ReadCachedIndex(const std::string& path, std::time_t now, std::time_t& modi
 
 bool LoadOwnIndex(const std::string& system, bool banner, std::vector<std::string>& names, std::string& error) {
     std::vector<std::uint8_t> body;
-    const std::string url = banner ? libretro_title_url(system) : libretro_cover_url(system);
+    const std::string url = picture_libretro_url(banner ? PictureSource::Title : PictureSource::Boxart, system);
     if (!HttpGet(url, body, error, kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never)) return false;
     std::string text;
     if (!try_reserve(text, body.size())) {

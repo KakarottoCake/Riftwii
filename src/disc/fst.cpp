@@ -4,6 +4,7 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <utility>
 
@@ -24,17 +25,8 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t v) {
     out.push_back(static_cast<std::uint8_t>(v));
 }
 
-char fold(char c) {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
 bool names_equal(const std::string& a, const std::string& b, bool case_insensitive) {
-    if (a.size() != b.size()) return false;
-    if (!case_insensitive) return a == b;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (fold(a[i]) != fold(b[i])) return false;
-    }
-    return true;
+    return case_insensitive ? same_no_case(a, b) : a == b;
 }
 
 bool valid_name(const std::string& name, std::uint32_t max_name) {
@@ -308,14 +300,8 @@ bool Fst::patch_image(std::vector<std::uint8_t>& image, std::string& error) cons
             error = "fst entry " + std::to_string(i) + " offset cannot be encoded";
             return false;
         }
-        e[4] = static_cast<std::uint8_t>(encoded >> 24);
-        e[5] = static_cast<std::uint8_t>(encoded >> 16);
-        e[6] = static_cast<std::uint8_t>(encoded >> 8);
-        e[7] = static_cast<std::uint8_t>(encoded);
-        e[8] = static_cast<std::uint8_t>(entries_[i].size >> 24);
-        e[9] = static_cast<std::uint8_t>(entries_[i].size >> 16);
-        e[10] = static_cast<std::uint8_t>(entries_[i].size >> 8);
-        e[11] = static_cast<std::uint8_t>(entries_[i].size);
+        put_be32(e + 4, encoded);
+        put_be32(e + 8, entries_[i].size);
     }
     error.clear();
     return true;

@@ -289,8 +289,9 @@ void RunAutorun() {
             NetWaitForBackground();
             ok = StartNetShareScan();
             if (ok) {
-                NetWaitForBackground();
-                for (const auto& game : NetShareGames()) {
+                std::vector<netshare::Game> games;
+                TakeNetShareGames(games, error);
+                for (const auto& game : games) {
                     logf("  %s | %s | %llu bytes | %s | %s | %s\n",
                          game.share.label().c_str(), game.path.c_str(),
                          static_cast<unsigned long long>(game.size),
@@ -298,7 +299,6 @@ void RunAutorun() {
                          game.format == netshare::Format::Rvz ? "RVZ" : "WBFS",
                          game.id.c_str(), game.title.c_str());
                 }
-                error = NetShareError();
                 ok = error.empty();
             } else {
                 error = "the network share scan could not start";

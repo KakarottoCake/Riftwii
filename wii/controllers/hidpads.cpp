@@ -14,6 +14,7 @@
 #include "riftwii/builtinpads.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/hidconfig.hpp"
+#include "riftwii/hidimport.hpp"
 #include "rtgcad.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
@@ -329,16 +330,21 @@ void HidPadsRememberVen(const rthid_device* devices, unsigned count) {
     }
 }
 
-void HidPadsRefreshVen() {
-    static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));
-    std::uint8_t count = 0;
-    if (USB_GetDeviceListUnfiltered(list, RTHID_DEVICE_MAX, 0xFF, &count) < 0) return;
+void HidPadsRememberList(const usb_device_entry* list, unsigned count, bool ven) {
     if (count > RTHID_DEVICE_MAX) count = RTHID_DEVICE_MAX;
     rthid_device devices[RTHID_DEVICE_MAX];
     for (unsigned i = 0; i < count; ++i) {
         devices[i] = {list[i].device_id, (static_cast<std::uint32_t>(list[i].vid) << 16) | list[i].pid};
     }
-    HidPadsRememberVen(devices, count);
+    if (ven) HidPadsRememberVen(devices, count);
+    else HidPadsRemember(devices, count);
+}
+
+void HidPadsRefreshVen() {
+    static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));
+    std::uint8_t count = 0;
+    if (USB_GetDeviceListUnfiltered(list, RTHID_DEVICE_MAX, 0xFF, &count) < 0) return;
+    HidPadsRememberList(list, count, true);
 }
 
 std::uint32_t HidPadsXboxPlugged() {
@@ -396,12 +402,7 @@ void HidPadsPreload(bool refresh_devices) {
         }
     }
     if (result >= 0) {
-        if (count > RTHID_DEVICE_MAX) count = RTHID_DEVICE_MAX;
-        rthid_device devices[RTHID_DEVICE_MAX];
-        for (unsigned i = 0; i < count; ++i) {
-            devices[i] = {list[i].device_id, (static_cast<std::uint32_t>(list[i].vid) << 16) | list[i].pid};
-        }
-        HidPadsRemember(devices, count);
+        HidPadsRememberList(list, count, false);
     } else {
         // A previous menu list cannot prove a pad is still connected.
         HidPadsRemember(nullptr, 0);
@@ -410,12 +411,7 @@ void HidPadsPreload(bool refresh_devices) {
     // that is not HID, the libogc way (any class but HID).
     count = 0;
     if (result >= 0 && USB_GetDeviceListUnfiltered(list, RTHID_DEVICE_MAX, 0xFF, &count) >= 0) {
-        if (count > RTHID_DEVICE_MAX) count = RTHID_DEVICE_MAX;
-        rthid_device devices[RTHID_DEVICE_MAX];
-        for (unsigned i = 0; i < count; ++i) {
-            devices[i] = {list[i].device_id, (static_cast<std::uint32_t>(list[i].vid) << 16) | list[i].pid};
-        }
-        HidPadsRememberVen(devices, count);
+        HidPadsRememberList(list, count, true);
     } else {
         HidPadsRememberVen(nullptr, 0);
     }
@@ -436,27 +432,8 @@ void HidPadsPreload(bool refresh_devices) {
         while (g_catalog.count < RTHID_CONFIG_MAX && visited++ < 512) {
             const dirent* entry = readdir(directory);
             if (!entry) break;
-            if (std::strlen(entry->d_name) != 13 || entry->d_name[4] != '_' ||
-                entry->d_name[9] != '.' ||
-                (entry->d_name[10] != 'i' && entry->d_name[10] != 'I') ||
-                (entry->d_name[11] != 'n' && entry->d_name[11] != 'N') ||
-                (entry->d_name[12] != 'i' && entry->d_name[12] != 'I')) continue;
             std::uint32_t id = 0;
-            bool valid = true;
-            for (unsigned i = 0; i < 9; ++i) {
-                if (i == 4) continue;
-                const char c = entry->d_name[i];
-                unsigned digit = 16;
-                if (c >= '0' && c <= '9') digit = c - '0';
-                if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
-                if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-                if (digit == 16) {
-                    valid = false;
-                    break;
-                }
-                id = (id << 4) | digit;
-            }
-            if (!valid || id == 0x057E0337u || rthid_find(&g_catalog, id)) continue;
+            if (!hid_filename_id(entry->d_name, id) || id == 0x057E0337u || rthid_find(&g_catalog, id)) continue;
             rthid_mapping mapping{};
             if (LoadConfig(id, mapping)) StoreMapping(mapping);
         }

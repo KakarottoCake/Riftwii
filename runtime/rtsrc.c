@@ -7,10 +7,8 @@
 #include "rtsrc.h"
 
 #include "rthome.h"
+#include "rtppc.h"
 
-
-/* Ticks since a time noted with its low bit set (so 0 can mean "none"). */
-static uint32_t rtsrc_elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
 
 enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* status, uint32_t grace, uint32_t now) {
     uint32_t bit, k;
@@ -26,7 +24,7 @@ enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* statu
         return arrived ? RTSRC_ARRIVED : RTSRC_REPORT;
     }
     if (!(s->present & bit)) return RTSRC_NOTHING;
-    if (rtsrc_elapsed(now, s->seen[port]) >= grace) {
+    if (rt_elapsed(now, s->seen[port]) >= grace) {
         s->present &= ~bit;
         s->seen[port] = 0;
         return RTSRC_GONE;
@@ -67,16 +65,8 @@ void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out
 
 /* --- A real Classic Controller as a source (the "GameCube controller" choice). */
 
-/* The GameCube controller's ranges as rthome.c reads them (rthome_classic_axes:
- * the control stick full at 72 from centre, the C-stick at 59, a dead zone of
- * 10, the analog triggers full at 180): a sample is written back the same
- * way, so the game's PADRead sees a GameCube controller pushed as far as
- * the Classic Controller is. */
-#define RTSRC_STICK_DEAD 10
-#define RTSRC_STICK_FULL 72
-#define RTSRC_CSTICK_FULL 59
-#define RTSRC_TRIGGER_FULL 180
-
+/* Use the HOME Menu's ranges in reverse so PADRead sees a GameCube
+ * controller pushed as far as the Classic Controller is. */
 /* A stick's numerator as the GameCube controller's byte: past the dead
  * zone, rounded up, so a numerator read back with rthome's rounding down
  * comes out the same. */
@@ -85,7 +75,7 @@ static uint8_t rtsrc_stick_byte(int32_t numerator, int32_t full) {
     int32_t raw;
     if (magnitude == 0) return 0;
     if (magnitude > RTHOME_AXIS_FULL) magnitude = RTHOME_AXIS_FULL;
-    raw = RTSRC_STICK_DEAD + (magnitude * (full - RTSRC_STICK_DEAD) + RTHOME_AXIS_FULL - 1) / RTHOME_AXIS_FULL;
+    raw = RTHOME_STICK_DEAD + (magnitude * (full - RTHOME_STICK_DEAD) + RTHOME_AXIS_FULL - 1) / RTHOME_AXIS_FULL;
     return (uint8_t)(numerator < 0 ? -raw : raw);
 }
 
@@ -93,18 +83,18 @@ static uint8_t rtsrc_trigger_byte(int32_t numerator, int clicked) {
     int32_t raw;
     if (numerator < 0) numerator = 0;
     if (numerator > RTHOME_AXIS_FULL) numerator = RTHOME_AXIS_FULL;
-    raw = (numerator * RTSRC_TRIGGER_FULL + RTHOME_AXIS_FULL - 1) / RTHOME_AXIS_FULL;
-    if (clicked && raw < RTSRC_TRIGGER_FULL) raw = RTSRC_TRIGGER_FULL;
+    raw = (numerator * RTHOME_TRIGGER_FULL + RTHOME_AXIS_FULL - 1) / RTHOME_AXIS_FULL;
+    if (clicked && raw < RTHOME_TRIGGER_FULL) raw = RTHOME_TRIGGER_FULL;
     return (uint8_t)raw;
 }
 
 void rtsrc_encode(const struct rtsrc_sample* sample, uint8_t* status) {
     status[0] = (uint8_t)(sample->buttons >> 8);
     status[1] = (uint8_t)sample->buttons;
-    status[2] = rtsrc_stick_byte(sample->axes[0], RTSRC_STICK_FULL);
-    status[3] = rtsrc_stick_byte(sample->axes[1], RTSRC_STICK_FULL);
-    status[4] = rtsrc_stick_byte(sample->axes[2], RTSRC_CSTICK_FULL);
-    status[5] = rtsrc_stick_byte(sample->axes[3], RTSRC_CSTICK_FULL);
+    status[2] = rtsrc_stick_byte(sample->axes[0], RTHOME_STICK_FULL);
+    status[3] = rtsrc_stick_byte(sample->axes[1], RTHOME_STICK_FULL);
+    status[4] = rtsrc_stick_byte(sample->axes[2], RTHOME_CSTICK_FULL);
+    status[5] = rtsrc_stick_byte(sample->axes[3], RTHOME_CSTICK_FULL);
     status[6] = rtsrc_trigger_byte(sample->axes[4], (sample->buttons & RTSRC_L) != 0);
     status[7] = rtsrc_trigger_byte(sample->axes[5], (sample->buttons & RTSRC_R) != 0);
     status[8] = 0;  /* the analog A and B: 0, as most GameCube controllers give */
@@ -196,7 +186,7 @@ static int32_t rtsrc_raw_axis(int32_t value, int32_t rest, int32_t span) {
 }
 
 /* The integer square root, rounded down. */
-static uint32_t rtsrc_isqrt(uint32_t value) {
+uint32_t rtsrc_isqrt(uint32_t value) {
     uint32_t root = 0, bit = 1u << 30;
     while (bit > value) bit >>= 2;
     while (bit != 0) {
@@ -337,7 +327,7 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
          * (its HOME, - and +) are cleared now, whether or not it gets a port
          * this read, so a port freed after the clock wraps back to the old
          * sample's time can't bring them back. */
-        if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
+        if (rt_elapsed(now, c->seen[chan]) >= grace) {
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) c->pad[chan][k] = 0;
             c->hold[chan] = 0;
         }

@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <zlib.h>
 
 #include <cstring>
 #include <iostream>
@@ -8,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/appcatalog.hpp"
+#include "riftwii/saveinflate.hpp"
 #include "zipbuild.hpp"
 
 static int g_failures = 0;
@@ -225,34 +225,6 @@ void test_install_plan() {
     EXPECT_TRUE(!app_plan_install(a, entries, plan, error));
 }
 
-// zlib's raw inflater, as the plugin's (which reaches zlib through RiftWii).
-class ZlibStream : public ZipInflateStream {
-public:
-    bool begin() override {
-        std::memset(&z_, 0, sizeof(z_));
-        return inflateInit2(&z_, -MAX_WBITS) == Z_OK;
-    }
-    Step feed(const std::uint8_t* in, std::size_t size, const ZipSink& sink) override {
-        z_.next_in = const_cast<Bytef*>(in);
-        z_.avail_in = static_cast<uInt>(size);
-        std::uint8_t out[4096];
-        for (;;) {
-            z_.next_out = out;
-            z_.avail_out = sizeof(out);
-            const int result = inflate(&z_, Z_NO_FLUSH);
-            const std::size_t made = sizeof(out) - z_.avail_out;
-            if (made > 0 && !sink(out, made)) return Step::Bad;
-            if (result == Z_STREAM_END) return Step::Done;
-            if (result != Z_OK && result != Z_BUF_ERROR) return Step::Bad;
-            if (z_.avail_in == 0 && z_.avail_out != 0) return Step::More;
-        }
-    }
-    void end() override { inflateEnd(&z_); }
-
-private:
-    z_stream z_;
-};
-
 void test_zip_read_in_pieces() {
     // Several reads, but still within one stored deflate block.
     std::string data;
@@ -270,7 +242,7 @@ void test_zip_read_in_pieces() {
     EXPECT_TRUE(zip_read_directory_at(read, zip.size(), entries, error));
     EXPECT_EQ(entries.size(), 1u);
     std::string unpacked;
-    ZlibStream zlib;
+    SaveZipInflater zlib;
     EXPECT_TRUE(zip_extract_at(read, entries[0], &zlib, [&](const std::uint8_t* bytes, std::size_t size) {
         unpacked.append(reinterpret_cast<const char*>(bytes), size);
         return true;

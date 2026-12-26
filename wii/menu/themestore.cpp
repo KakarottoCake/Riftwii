@@ -26,6 +26,7 @@
 #include "zipinflate.hpp"
 #include "riftwii/pngdecode.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/theme.hpp"
 #include "riftwii/themelist.hpp"
 #include "riftwii/zipread.hpp"
@@ -267,27 +268,9 @@ bool RemoveTree(const std::string& path, int depth = 0) {
 }
 
 bool WriteRecords(const std::string& text) {
-    const std::string temp = std::string(kRecordsPath) + ".part";
-    if (!WriteWholeFile(temp, text.data(), text.size())) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    std::remove(kRecordsPath);  // FAT's rename does not replace
-    if (std::rename(temp.c_str(), kRecordsPath) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    return true;
-}
-
-std::string HexOf(const Sha256Digest& digest) {
-    static const char* const kDigits = "0123456789abcdef";
-    std::string out;
-    for (std::uint8_t byte : digest) {
-        out += kDigits[byte >> 4];
-        out += kDigits[byte & 15];
-    }
-    return out;
+    if (ReplaceWholeFile(kRecordsPath, text.data(), text.size())) return true;
+    std::remove((std::string(kRecordsPath) + ".part").c_str());
+    return false;
 }
 
 // ---- Jobs (on the network's background thread) ----
@@ -383,7 +366,8 @@ bool InstallTheme(const ThemeListing& theme, MemoryGet& get, std::string& error)
         return false;
     }
     const std::uint8_t* zip = get.buffer + get.body_offset;
-    if (HexOf(sha256(zip, get.body_length)) != theme.sha256) {
+    const auto digest = sha256(zip, get.body_length);
+    if (hex_bytes(digest.data(), digest.size()) != theme.sha256) {
         error = "the download is not the file the theme list names (its SHA-256 differs)";
         return false;
     }

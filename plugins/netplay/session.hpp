@@ -16,10 +16,7 @@ namespace riftwii::lobby {
 using plugin::host;
 inline const char* tr(const char* text) { return host().translate(text); }
 
-struct Endpoint {
-    uint32_t ip = 0;
-    uint16_t port = 0;
-};
+using Endpoint = meet::Addr;
 
 // Room codes: this console's talk with the meeting server
 // (riftwii/meet.hpp), which hands out the code and tells the two sides
@@ -32,9 +29,8 @@ public:
     void look_up();
     // Forgets a look-up that failed, so the next one can start. Only while
     // none runs.
-    void look_again() { looked_up_ = server_found_.load(); lookup_seen_ = false; }
-    // Counts from the first call after the look-up failed.
-    bool lookup_failed_for(uint32_t now, uint32_t milliseconds);
+    void look_again() { looked_up_ = server_found_.load(); }
+    bool lookup_failed_for(uint32_t now, uint32_t milliseconds) const;
     bool looked_up() const { return looked_up_; }
     bool server_found() const { return server_found_; }
 
@@ -62,8 +58,8 @@ private:
     meet::Addr server_{};
     // Written by the network thread, server_ first.
     std::atomic<bool> looked_up_{false}, server_found_{false};
-    bool ended_ = false, missed_ = false, logged_room_ = false, lookup_seen_ = false;
-    uint32_t ended_at_ = 0, missed_at_ = 0, lookup_seen_at_ = 0;
+    bool ended_ = false, missed_ = false, logged_room_ = false;
+    uint32_t ended_at_ = 0, missed_at_ = 0, lookup_failed_at_ = 0;
 #ifdef RT_TEST_BUILD
     bool told_ = false;
     uint32_t told_at_ = 0;
@@ -157,6 +153,7 @@ struct Session {
     void leave(bool launch);
     bool save();
     void send(Packet packet, Type type, Endpoint target);
+    void send_roster(Type type, uint32_t now);
     void receive(Packet& packet, Endpoint sender, uint32_t now);
     void wait();
     void recheck();

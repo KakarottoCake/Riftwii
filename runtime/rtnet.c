@@ -9,6 +9,8 @@
  */
 #include "rtnet.h"
 
+#include "rtbytes.h"
+
 enum {
     RTNET_ST_IDLE = 0,
     RTNET_ST_MARK,  /* the 4-byte record marker (NetBIOS length, RPC record mark) */
@@ -62,13 +64,6 @@ static void rtnet_put_le64(uint8_t* p, uint64_t v) {
     rtnet_put_le32(p + 4, (uint32_t)(v >> 32));
 }
 
-static void rtnet_put_be32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
 static uint32_t rtnet_le16(const uint8_t* p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8;
 }
@@ -79,10 +74,6 @@ static uint32_t rtnet_le32(const uint8_t* p) {
 
 static uint64_t rtnet_le64(const uint8_t* p) {
     return (uint64_t)rtnet_le32(p) | (uint64_t)rtnet_le32(p + 4) << 32;
-}
-
-static uint32_t rtnet_be32(const uint8_t* p) {
-    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | (uint32_t)p[3];
 }
 
 static void rtnet_zero(uint8_t* p, uint32_t n) {
@@ -134,40 +125,40 @@ static uint32_t rtnet_nfs_request(struct rtnet_conn* c, uint64_t offset, uint32_
     /* The RPC call (RFC 5531 9): XID, CALL, RPC version 2, program,
      * version, procedure, AUTH_SYS credentials (no machine name, no other
      * groups), an empty verifier. */
-    rtnet_put_be32(p, c->xid);
-    rtnet_put_be32(p + 4, 0u);
-    rtnet_put_be32(p + 8, 2u);
-    rtnet_put_be32(p + 12, RTNET_NFS_PROGRAM);
-    rtnet_put_be32(p + 16, RTNET_NFS_VERSION);
-    rtnet_put_be32(p + 20, RTNET_NFS_COMPOUND);
-    rtnet_put_be32(p + 24, RTNET_NFS_AUTH_SYS);
-    rtnet_put_be32(p + 28, 20u);
-    rtnet_put_be32(p + 32, 0u);  /* stamp */
-    rtnet_put_be32(p + 36, 0u);  /* machine name, empty */
-    rtnet_put_be32(p + 40, c->uid);
-    rtnet_put_be32(p + 44, c->gid);
-    rtnet_put_be32(p + 48, 0u);  /* other groups */
-    rtnet_put_be32(p + 52, 0u);  /* verifier: AUTH_NONE */
-    rtnet_put_be32(p + 56, 0u);
+    rt_put_be32(p, c->xid);
+    rt_put_be32(p + 4, 0u);
+    rt_put_be32(p + 8, 2u);
+    rt_put_be32(p + 12, RTNET_NFS_PROGRAM);
+    rt_put_be32(p + 16, RTNET_NFS_VERSION);
+    rt_put_be32(p + 20, RTNET_NFS_COMPOUND);
+    rt_put_be32(p + 24, RTNET_NFS_AUTH_SYS);
+    rt_put_be32(p + 28, 20u);
+    rt_put_be32(p + 32, 0u);  /* stamp */
+    rt_put_be32(p + 36, 0u);  /* machine name, empty */
+    rt_put_be32(p + 40, c->uid);
+    rt_put_be32(p + 44, c->gid);
+    rt_put_be32(p + 48, 0u);  /* other groups */
+    rt_put_be32(p + 52, 0u);  /* verifier: AUTH_NONE */
+    rt_put_be32(p + 56, 0u);
     /* COMPOUND4args: an empty tag, minor version 0, two operations. */
-    rtnet_put_be32(p + 60, 0u);
-    rtnet_put_be32(p + 64, 0u);
-    rtnet_put_be32(p + 68, 2u);
-    rtnet_put_be32(p + 72, RTNET_NFS_OP_PUTFH);
-    rtnet_put_be32(p + 76, c->fh_len);
+    rt_put_be32(p + 60, 0u);
+    rt_put_be32(p + 64, 0u);
+    rt_put_be32(p + 68, 2u);
+    rt_put_be32(p + 72, RTNET_NFS_OP_PUTFH);
+    rt_put_be32(p + 76, c->fh_len);
     p += 80;
     for (i = 0; i < c->fh_len; ++i) p[i] = c->fh[i];
     for (i = 0; i < fh_pad; ++i) p[c->fh_len + i] = 0;
     p += c->fh_len + fh_pad;
     /* READ4args: the anonymous stateid (all zeros), offset, count. */
-    rtnet_put_be32(p, RTNET_NFS_OP_READ);
+    rt_put_be32(p, RTNET_NFS_OP_READ);
     rtnet_zero(p + 4, 16u);
-    rtnet_put_be32(p + 20, (uint32_t)(offset >> 32));
-    rtnet_put_be32(p + 24, (uint32_t)offset);
-    rtnet_put_be32(p + 28, count);
+    rt_put_be32(p + 20, (uint32_t)(offset >> 32));
+    rt_put_be32(p + 24, (uint32_t)offset);
+    rt_put_be32(p + 28, count);
     p += 32;
     body = (uint32_t)(p - (out + 4));
-    rtnet_put_be32(out, RTNET_RPC_LAST_FRAGMENT | body);
+    rt_put_be32(out, RTNET_RPC_LAST_FRAGMENT | body);
     c->expect_id = c->xid;
     c->xid++;
     return 4u + body;
@@ -312,31 +303,31 @@ static int rtnet_nfs_header(struct rtnet_conn* c) {
     const uint8_t* w = c->head + 4;
     const uint32_t have = c->head_want;
     if (have < 12u) return rtnet_fail(c, RTNET_ERR_FORMAT);
-    if (rtnet_be32(w) != (uint32_t)c->expect_id) return rtnet_fail(c, RTNET_ERR_ID);
-    if (rtnet_be32(w + 4) != 1u) return rtnet_fail(c, RTNET_ERR_FORMAT); /* REPLY */
-    if (rtnet_be32(w + 8) != 0u) {
+    if (rt_be32(w) != (uint32_t)c->expect_id) return rtnet_fail(c, RTNET_ERR_ID);
+    if (rt_be32(w + 4) != 1u) return rtnet_fail(c, RTNET_ERR_FORMAT); /* REPLY */
+    if (rt_be32(w + 8) != 0u) {
         /* MSG_DENIED: the server refused the call itself. */
-        c->status = 0x80000000u | rtnet_be32(w + 8);
+        c->status = 0x80000000u | rt_be32(w + 8);
         return rtnet_fail(c, RTNET_ERR_STATUS);
     }
     /* A verifier with a body would move everything after it. */
-    if (have < 24u || rtnet_be32(w + 16) != 0u) return rtnet_fail(c, RTNET_ERR_FORMAT);
-    if (rtnet_be32(w + 20) != 0u) {
-        c->status = 0x40000000u | rtnet_be32(w + 20); /* accept_stat */
+    if (have < 24u || rt_be32(w + 16) != 0u) return rtnet_fail(c, RTNET_ERR_FORMAT);
+    if (rt_be32(w + 20) != 0u) {
+        c->status = 0x40000000u | rt_be32(w + 20); /* accept_stat */
         return rtnet_fail(c, RTNET_ERR_STATUS);
     }
     if (have < 28u) return rtnet_fail(c, RTNET_ERR_FORMAT);
-    if (rtnet_be32(w + 24) != 0u) {
+    if (rt_be32(w + 24) != 0u) {
         /* The COMPOUND failed (in PUTFH or READ): its status says why. */
-        c->status = rtnet_be32(w + 24);
+        c->status = rt_be32(w + 24);
         return rtnet_fail(c, RTNET_ERR_STATUS);
     }
-    if (have < RTNET_NFS_READ_HEAD || rtnet_be32(w + 28) != 0u || rtnet_be32(w + 32) != 2u ||
-        rtnet_be32(w + 36) != RTNET_NFS_OP_PUTFH || rtnet_be32(w + 40) != 0u ||
-        rtnet_be32(w + 44) != RTNET_NFS_OP_READ || rtnet_be32(w + 48) != 0u) {
+    if (have < RTNET_NFS_READ_HEAD || rt_be32(w + 28) != 0u || rt_be32(w + 32) != 2u ||
+        rt_be32(w + 36) != RTNET_NFS_OP_PUTFH || rt_be32(w + 40) != 0u ||
+        rt_be32(w + 44) != RTNET_NFS_OP_READ || rt_be32(w + 48) != 0u) {
         return rtnet_fail(c, RTNET_ERR_FORMAT);
     }
-    c->data_len = rtnet_be32(w + 56);
+    c->data_len = rt_be32(w + 56);
     if (c->data_len > c->want) return rtnet_fail(c, RTNET_ERR_SIZE);
     c->skip = 0;
     c->tail = rtnet_xdr_pad(c->data_len);
@@ -346,7 +337,7 @@ static int rtnet_nfs_header(struct rtnet_conn* c) {
 
 /* The record marker is in: how much header to collect. */
 static int rtnet_marked(struct rtnet_conn* c) {
-    const uint32_t mark = rtnet_be32(c->head);
+    const uint32_t mark = rt_be32(c->head);
     uint32_t full;
     uint32_t largest;
     if (c->protocol == RTNET_SMB2) {

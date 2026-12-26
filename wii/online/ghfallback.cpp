@@ -89,25 +89,12 @@ const char* UserAgent() {
 }
 
 bool WriteFileAtomic(const std::string& path, const std::uint8_t* data, std::size_t size, std::string& error) {
+    const FileResult result = ReplaceFileResult(path, data, size);
+    if (result == FileResult::Ok) return true;
     const std::string temp = path + ".part";
-    FILE* file = std::fopen(temp.c_str(), "wb");
-    if (!file) {
-        error = "cannot write " + temp;
-        return false;
-    }
-    const bool written = std::fwrite(data, 1, size, file) == size;
-    const bool closed = std::fclose(file) == 0;
-    if (!written || !closed) {
-        std::remove(temp.c_str());
-        error = "cannot write " + temp + " (card full?)";
-        return false;
-    }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        error = "cannot rename " + temp;
-        return false;
-    }
-    return true;
+    error = result == FileResult::RenameFailed ? "cannot rename " + temp : "cannot write " + temp;
+    if (result == FileResult::WriteFailed) error += " (card full?)";
+    return false;
 }
 
 bool WriteIndex(const GameHackingIndex& index, std::string& error) {

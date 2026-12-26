@@ -6,6 +6,8 @@
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
 
+#include "riftwii/textlines.hpp"
+
 #include "log.hpp"
 
 namespace riftwii::wii {
@@ -43,9 +45,8 @@ bool ReadCodeModsFile(CodeModAnswers& answers, riftwii::CodeModCrashLogs& crash_
     if (cut)
         logf("Code mods: %s is larger than %u bytes, so only its first %u are read\n", kCodeModsPath,
              static_cast<unsigned>(kCodeModsMaxBytes), static_cast<unsigned>(kCodeModsMaxBytes));
-    const std::string whole = code_mods_whole_lines(head, cut);
-    answers = parse_code_mods(whole);
-    crash_logs = parse_code_mod_crash_logs(whole);
+    const std::string whole = whole_lines(head, cut);
+    answers = parse_code_mods(whole, &crash_logs);
     return true;
 }
 

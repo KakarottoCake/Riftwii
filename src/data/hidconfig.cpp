@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "riftwii/textlines.hpp"
+
 #include "rtgcad.h"
 
 namespace riftwii {
@@ -23,10 +25,7 @@ bool number(std::string_view text, unsigned base, std::uint32_t limit, std::uint
     if (text.empty()) return false;
     value = 0;
     for (const char c : text) {
-        unsigned digit = 16;
-        if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-        if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a' + 10);
-        if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A' + 10);
+        const unsigned digit = static_cast<unsigned>(hex_digit(c));
         if (digit >= base || digit > limit || value > (limit - digit) / base) return false;
         value = value * base + digit;
     }

@@ -67,7 +67,7 @@ CoverFetch FetchNow(const std::string& game_id, std::string& error) {
         for (const std::string& region : cover_regions(game_id, MenuLanguage())) {
             std::vector<std::uint8_t> png;
             std::string why;
-            if (!HttpGet(disc_art_url(region, art_id), png, why, kMaxPng, 15000)) {
+            if (!HttpGet(gametdb_url("disc", region, art_id), png, why, kMaxPng, 15000)) {
                 // A refusal means none in this region (the covers' rule,
                 // riftwii/coverart.hpp); anything else is no answer at all.
                 if (cover_answer_means_missing(http_answered_status(why))) continue;

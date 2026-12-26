@@ -6,33 +6,13 @@
 #include <cstring>
 #include <set>
 
+#include "codescan.hpp"
+
 namespace riftwii {
 namespace {
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 constexpr std::uint32_t kBlr = 0x4E800020;
 constexpr std::uint32_t kMflrR0 = 0x7C0802A6;
@@ -57,14 +37,6 @@ std::uint32_t function_start(const Words& code, std::uint32_t a) {
         if (code.has(b - 4) && code.at(b - 4) == kBlr) return b;
     }
     return 0;
-}
-
-// Where a `bl` at `a` goes, 0 if the word is not one.
-std::uint32_t bl_target(std::uint32_t a, std::uint32_t w) {
-    if (opcode(w) != 18 || (w & 3) != 1) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    return a + static_cast<std::uint32_t>(offset);
 }
 
 // The functions with a `bl` to `target`.
@@ -231,14 +203,8 @@ bool gc_pack_exec_args(std::vector<std::uint8_t>& bi2, const std::vector<std::st
     constexpr std::size_t kBi2Bytes = 0x2000;
     constexpr std::size_t kUpperHalf = 0x1000;
     if (bi2.size() != kBi2Bytes) return false;
-    auto put32 = [&](std::size_t at, std::uint32_t v) {
-        bi2[at] = static_cast<std::uint8_t>(v >> 24);
-        bi2[at + 1] = static_cast<std::uint8_t>(v >> 16);
-        bi2[at + 2] = static_cast<std::uint8_t>(v >> 8);
-        bi2[at + 3] = static_cast<std::uint8_t>(v);
-    };
     if (args.empty()) {
-        put32(8, 0);
+        put_be32(bi2.data() + 8, 0);
         return true;
     }
     // The strings from the top down, the last first, as the SDK does.
@@ -257,11 +223,11 @@ bool gc_pack_exec_args(std::vector<std::uint8_t>& bi2, const std::vector<std::st
     std::fill(bi2.begin() + kUpperHalf, bi2.end(), 0);
     for (std::size_t i = 0; i < args.size(); ++i) {
         std::copy(args[i].begin(), args[i].end(), bi2.begin() + offsets[i]);
-        put32(list + 4 * i, offsets[i]);
+        put_be32(bi2.data() + list + 4 * i, offsets[i]);
     }
-    put32(list + 4 * args.size(), 0);
-    put32(argc_at, static_cast<std::uint32_t>(args.size()));
-    put32(8, static_cast<std::uint32_t>(argc_at));
+    put_be32(bi2.data() + list + 4 * args.size(), 0);
+    put_be32(bi2.data() + argc_at, static_cast<std::uint32_t>(args.size()));
+    put_be32(bi2.data() + 8, static_cast<std::uint32_t>(argc_at));
     return true;
 }
 

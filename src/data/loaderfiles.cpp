@@ -4,14 +4,6 @@
 
 namespace riftwii {
 
-bool loader_file_id(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    for (const char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    }
-    return true;
-}
-
 std::vector<std::string> loader_cover_paths(const std::string& id) {
     if (!loader_file_id(id)) return {};
     // Folder names only, from USB Loader GX's public configuration defaults:

@@ -307,12 +307,6 @@ void show_seats(unsigned first, unsigned count) {
     ProgressNote(message.c_str(), english.c_str());
 }
 
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size given here straight through (only net_bind fixes
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
-
 // A request names the first missing byte. Send a small burst so a full
 // card doesn't need one round trip per chunk. After loss or reordering
 // the guest retries from the first gap, without buffering later chunks.
@@ -867,8 +861,6 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return;
     }
 
-    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
-    constexpr u32 kIosNonBlock = 4u;
     const s32 flags = net_fcntl(sock, F_GETFL, 0);
     if (flags < 0 || net_fcntl(sock, F_SETFL, static_cast<u32>(flags) | kIosNonBlock) < 0) {
         logf("GameCube: Broadband Adapter socket could not be made nonblocking; sent frames will be dropped.\n");
@@ -931,6 +923,19 @@ s32 bind_udp(s32 sock, std::uint32_t& port) {
         }
     }
     return rc;
+}
+
+// A test launch can continue after a setup failure, so close immediately,
+// not just when the launch guard goes out of scope.
+void close_lan_socket(rwp_gc_launch& request, bool& started) {
+    if (request.bba_socket >= 0) {
+        net_close(request.bba_socket);
+        request.bba_socket = -1;
+    }
+    if (started) {
+        NetStop();
+        started = false;
+    }
 }
 
 // When LAN play is selected (or the test switch is set in a test build),
@@ -1047,8 +1052,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     const u32 host_ip = (cfg_rc >= 0 && local_ip.s_addr != 0) ? ntohl(local_ip.s_addr) : net_gethostip();
     if (host_ip == 0) {
         logf("GameCube: Broadband Adapter could not read this Wii's IP address; sent frames will be dropped.\n");
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("The Wii did not get an IP address. Check your network connection and try again."));
     }
 
@@ -1075,8 +1079,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
             if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
                 logf("GameCube: LAN play could not find host \"%s\" (%s).\n", join_target.host.c_str(),
                      resolve_error.c_str());
-                NetStop();
-                net_started = false;
+                close_lan_socket(request, net_started);
                 error = tr("Could not find \"{1}\". Check the host address and your internet connection.",
                            {join_target.host});
                 return false;
@@ -1090,10 +1093,11 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (sock < 0) {
         logf("GameCube: Broadband Adapter UDP socket could not be opened (%d); sent frames will be dropped.\n",
              static_cast<int>(sock));
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open the network connection for LAN play. Try again."));
     }
+
+    request.bba_socket = sock;
 
     // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
     // it is, and IOS's socket options have no broadcast switch, so asking
@@ -1106,23 +1110,17 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (bind_rc < 0) {
         logf("GameCube: Broadband Adapter socket could not bind UDP port %u (%d); sent frames will be dropped.\n",
              static_cast<unsigned>(bind_port), static_cast<int>(bind_rc));
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open UDP port {1} for LAN play. Try again.", {std::to_string(bind_port)}));
     }
     // bind_port is now the real, non-zero port: the in-game recovery binds
     // bba_local_port again after a drop, and the host (or a router path
     // opened through the meeting server) knows only this one.
 
-    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
-    constexpr u32 kIosNonBlock = 4u;
     const s32 flags = net_fcntl(sock, F_GETFL, 0);
     if (flags < 0 || net_fcntl(sock, F_SETFL, static_cast<u32>(flags) | kIosNonBlock) < 0) {
         logf("GameCube: Broadband Adapter socket could not be made nonblocking; sent frames will be dropped.\n");
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
 
@@ -1142,9 +1140,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         const bool code_ok = meet::parse_room_code(join_target.host, code);
         if (!code_ok) error = tr("Enter a room code or the host's address in LAN play before starting.");
         if (!code_ok || !MeetJoinRoom(sock, code, room, room_host, error)) {
-            net_close(sock);
-            NetStop();
-            net_started = false;
+            close_lan_socket(request, net_started);
             return false;
         }
         request.bba_host_ip = room_host.ip;
@@ -1156,13 +1152,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (net_fd < 0) {
         logf("GameCube: IOS network device did not open (%d); sent frames will be dropped.\n",
              static_cast<int>(net_fd));
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open the Wii network service for LAN play. Try again."));
     }
 
-    request.bba_socket = sock;
     request.bba_net_fd = net_fd;
     request.bba_ip = host_ip;
     request.bba_broadcast_ip = broadcast_ip;
@@ -1252,8 +1245,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     std::array<std::uint8_t, 12> physical_id{};
     // A card still locked is unlocked on the DSP, which music kept playing
     // for the launch would hold (MenuAudioOffForCard says why).
-    if (image.real_card || image.real_card_b_as_a || image.real_card_b) LaunchMusicEnd("a memory card is opened");
-    if (image.real_card || image.real_card_b_as_a) {
+    const bool physical_slot_a = image.real_card || image.real_card_b_as_a;
+    if (physical_slot_a || image.real_card_b) {
+        LaunchMusicEnd("a memory card is opened");
         // Slot B's card as slot A is read from slot B, and its ID goes to
         // SRAM's slot A, where the game looks.
         const int slot = image.real_card ? 0 : 1;
@@ -1277,27 +1271,17 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         // Pass this physical header's ID, preserving its serial/saves.
         if (slot == 0)
             logf("GameCube: the game will use the real memory card in slot A because the Memory card option (the game's, or Settings' when it is Default) selects it.\n");
-        else
-            logf("GameCube: the game will use the real memory card in slot B as its slot A, and find slot B empty, because the game's Memory card option selects it.\n");
-    } else {
-        // Slot B's real card: the loader only takes over slot A, so the
-        // card reaches the game as it is; SRAM gets its ID, as for slot A.
-        if (image.real_card_b) {
-            GcRealCard physical;
-            std::vector<std::uint8_t> system;
-            GcCardSpace space;
-            if (physical.Open(1) < 0 || physical.ReadSystem(system) < 0 ||
-                !gc_card_space(system, physical.Bytes(), space, error) || !gc_card_flash_id(system, physical_id)) {
-                error = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
-                return false;
-            }
-            if ((system[0x25] != 0) != gc_card_shift_jis(image.id)) {
-                error = tr("This card uses the other text encoding. Japanese and Western cards cannot be mixed.");
-                return false;
-            }
+        else if (image.real_card_b_as_a)
+            logf("GameCube: the game will use the real memory card in slot B as its slot A, and find slot B empty, "
+                 "because the game's Memory card option selects it.\n");
+        else {
+            // The loader only takes over slot A, so slot B reaches the game
+            // as it is; SRAM gets its ID, as for slot A.
             logf("GameCube: the real memory card in slot B is passed through to the game, beside its own card in "
                  "slot A, because the Memory card option (the game's, or Settings' when it is Default) selects it.\n");
         }
+    }
+    if (!physical_slot_a) {
         if (!image.external_card.empty()) {
             logf("GameCube: using the backed-up external memory card %s in place.\n", image.external_card_path.c_str());
         } else if (!guest && !recover_card(image.id, shared, card, error)) return false;
@@ -1455,14 +1439,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
                 IOS_Close(req.bba_net_fd);
                 req.bba_net_fd = -1;
             }
-            if (req.bba_socket >= 0) {
-                net_close(req.bba_socket);
-                req.bba_socket = -1;
-            }
-            if (started) {
-                NetStop();
-                started = false;
-            }
+            close_lan_socket(req, started);
         }
     } bba_net_guard{request, bba_net_started, mapping};
     if (!bba_ok) return false;

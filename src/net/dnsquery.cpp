@@ -4,6 +4,9 @@
 
 #include <algorithm>
 
+#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -35,19 +38,11 @@ constexpr std::size_t kMaxAliases = 8;
 // Big-endian 16-bit value at `p`.
 std::uint16_t read16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
 
-// Big-endian 32-bit value at `p`.
-std::uint32_t read32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-// ASCII lowercase of `c`.
-char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
 // Host names compare without case and without a final dot.
 std::string normalized(const std::string& host) {
     std::string name;
     name.reserve(host.size());
-    for (char c : host) name += lower(c);
+    for (char c : host) name += ascii_lower(c);
     if (!name.empty() && name.back() == '.') name.pop_back();
     return name;
 }
@@ -85,7 +80,7 @@ bool read_name(const std::uint8_t* data, std::size_t size, std::size_t pos, std:
         if ((length & 0xC0) != 0 || cursor + 1 + length > size) return false;
         if (name.size() + length + 1 > kMaxName + 1) return false;
         if (!name.empty()) name += '.';
-        for (std::size_t i = 0; i < length; ++i) name += lower(static_cast<char>(data[cursor + 1 + i]));
+        for (std::size_t i = 0; i < length; ++i) name += ascii_lower(static_cast<char>(data[cursor + 1 + i]));
         cursor += 1 + length;
     }
 }
@@ -108,7 +103,7 @@ std::vector<std::uint32_t> saved_dns_servers(const std::uint8_t* config, std::si
         // Servers from the router are the ones IOS already asks.
         if ((connection[0] & kNetFlagDnsFromDhcp) != 0) return servers;
         for (std::size_t offset : {kFirstDnsOffset, kSecondDnsOffset}) {
-            const std::uint32_t ip = read32(connection + offset);
+            const std::uint32_t ip = be32(connection + offset);
             if (!usable_server(ip)) continue;
             if (std::find(servers.begin(), servers.end(), ip) == servers.end()) servers.push_back(ip);
         }
@@ -204,7 +199,7 @@ DnsReply parse_dns_reply(const std::uint8_t* data, std::size_t size, const std::
         if (record_class != kClassIn) continue;
         if (std::find(names.begin(), names.end(), owner) == names.end()) continue;
         if (type == kTypeA && length == 4) {
-            ip = read32(data + data_at);
+            ip = be32(data + data_at);
             return DnsReply::Address;
         }
         if (type == kTypeCname && names.size() < kMaxAliases) {

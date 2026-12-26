@@ -79,6 +79,26 @@ extern "C" {
 #define GCAD_SWITCH_ANSWER_MS 1000u /* a Switch Pro start-up message's answer is waited for this long */
 #define GCAD_SETTLE_MS 500u       /* v5: a newly listed adapter is set up this long after the change */
 
+static inline int8_t gcad_relative(uint8_t raw, uint8_t origin) {
+    const int32_t v = (int32_t)raw - (int32_t)origin;
+    return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
+}
+
+/* Whether one of a report's six analog bytes (stick x, y, substick x, y,
+ * L, R) reads as a pad at rest: a stick near the middle, a trigger let
+ * go. */
+static inline int gcad_axis_at_rest(uint32_t axis, uint8_t value) {
+    if (axis >= 4) return value <= GCAD_ORIGIN_TRIGGER_MAX;
+    return value >= 128 - GCAD_ORIGIN_SPREAD && value <= 128 + GCAD_ORIGIN_SPREAD;
+}
+
+static inline uint8_t gcad_steady_reads(uint32_t axis, uint8_t value, uint8_t previous, uint8_t reads) {
+    const int change = (int)value - (int)previous;
+    if (!gcad_axis_at_rest(axis, value)) return 0;
+    if (change < -GCAD_ORIGIN_STEADY_STEP || change > GCAD_ORIGIN_STEADY_STEP) return 1;
+    return reads < GCAD_ORIGIN_STEADY_READS ? (uint8_t)(reads + 1) : reads;
+}
+
 /* /dev/usb/hid ioctls. */
 #define GCAD_V4_GET_DEVICE_CHANGE 0u
 #define GCAD_V4_CONTROL 2u
@@ -532,10 +552,6 @@ int gcad_idle(const gcad* g);
 /* Pure helpers (the host tests use them too). */
 uint32_t gcad_get32(const uint8_t* p);
 void gcad_put32(uint8_t* p, uint32_t v);
-/* The adapter in a v4 list: its device id, or -1. */
-int32_t gcad_find_v4(const uint8_t* list, uint32_t list_bytes);
-/* The adapter in a v5 list of `count` entries: its device id, or -1. */
-int32_t gcad_find_v5(const uint8_t* list, uint32_t count);
 /* A report's port: 1 and `out` when a controller is plugged in. */
 int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out);
 /* 1 when `now` differs from `before` the way the SDK's PADRead counts a

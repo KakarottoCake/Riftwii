@@ -3,8 +3,11 @@
 #include "riftwii/netshare.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/gclan.hpp"
+#include "riftwii/jsonreader.hpp"
 #include "riftwii/source.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wbfspart.hpp"
 
@@ -14,47 +17,6 @@
 
 namespace riftwii::netshare {
 namespace {
-
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-bool utf8_valid(const std::string& text) {
-    std::size_t i = 0;
-    while (i < text.size()) {
-        const unsigned char first = text[i++];
-        if (first < 0x80) continue;
-        unsigned continuation = 0;
-        std::uint32_t code = 0;
-        std::uint32_t minimum = 0;
-        if (first >= 0xc2 && first <= 0xdf) {
-            continuation = 1;
-            code = first & 0x1f;
-            minimum = 0x80;
-        } else if (first >= 0xe0 && first <= 0xef) {
-            continuation = 2;
-            code = first & 0x0f;
-            minimum = 0x800;
-        } else if (first >= 0xf0 && first <= 0xf4) {
-            continuation = 3;
-            code = first & 7;
-            minimum = 0x10000;
-        } else {
-            return false;
-        }
-        if (continuation > text.size() - i) return false;
-        for (unsigned j = 0; j < continuation; ++j) {
-            const unsigned char next = text[i++];
-            if ((next & 0xc0) != 0x80) return false;
-            code = (code << 6) | (next & 0x3f);
-        }
-        if (code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
-    }
-    return true;
-}
 
 bool decode(const std::string& encoded, std::size_t limit, std::string& out) {
     out.clear();
@@ -92,39 +54,9 @@ std::string escape(const std::string& text, bool keep_slashes = false) {
 }
 
 bool valid_host(const std::string& host) {
-    if (host.empty() || host.size() > 253) return false;
-    bool numeric = true;
-    std::size_t label_length = 0;
-    unsigned char previous = 0;
-    for (unsigned char c : host) {
-        if (c == '.') {
-            if (label_length == 0 || label_length > 63 || previous == '-') return false;
-            label_length = 0;
-            continue;
-        }
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') || c == '-')) return false;
-        if (label_length == 0 && c == '-') return false;
-        numeric = numeric && c >= '0' && c <= '9';
-        previous = c;
-        ++label_length;
-    }
-    if (label_length == 0 || label_length > 63) return false;
-    if (!numeric) return host.front() != '-' && host.back() != '-';
-    unsigned parts = 0;
-    std::size_t start = 0;
-    while (start < host.size()) {
-        const auto end = host.find('.', start);
-        const auto length = (end == std::string::npos ? host.size() : end) - start;
-        if (length > 3) return false;
-        unsigned value = 0;
-        for (std::size_t i = 0; i < length; ++i) value = value * 10 + unsigned(host[start + i] - '0');
-        if (value > 255) return false;
-        ++parts;
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return parts == 4;
+    bool numeric = false;
+    std::uint32_t ip = 0;
+    return validate_host(host, numeric, ip);
 }
 
 bool ascii_credentials(const std::string& text) {
@@ -243,7 +175,7 @@ bool valid_name(const std::string& name) {
     for (unsigned char c : name) {
         if (c < 32 || c == 127 || c == '/' || c == '\\' || c == ':') return false;
     }
-    return utf8_valid(name);
+    return utf8_ok(name);
 }
 
 bool valid_path(const std::string& path) {
@@ -375,9 +307,7 @@ bool encode_address(const Address& address, std::string& out, std::string& error
     std::string encoded = smb ? "smb://" : "nfs://";
     if (!address.user.empty()) encoded += escape(address.user) + ":" + escape(address.password) + "@";
     encoded += address.host + "/";
-    for (char c : path) {
-        encoded += c == '/' ? "/" : escape(std::string(1, c));
-    }
+    encoded += escape(path, true);
     Address checked;
     if (!parse_address(encoded, checked, error)) {
         error = "The encoded share address must fit in 2048 bytes and use valid text.";
@@ -512,14 +442,15 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
               Log log, void* context, Stop stop) {
     out.clear();
     error.clear();
+    const auto fail = [&](const char* reason) {
+        error = reason;
+        out.clear();
+        return false;
+    };
     std::vector<std::string> folders{std::string()};
     std::size_t examined = 0;
     for (std::size_t i = 0; i < folders.size(); ++i) {
-        if (stop && stop()) {
-            error = "the share scan was stopped";
-            out.clear();
-            return false;
-        }
+        if (stop && stop()) return fail("the share scan was stopped");
         std::vector<Entry> entries;
         std::string why;
         if (!share.list(folders[i], entries, why) || !validate_listing(entries, why)) {
@@ -528,26 +459,14 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             error = why;
             return false;
         }
-        if (entries.size() > kMaxScanEntries - examined) {
-            error = "the share scan exceeds 16384 entries";
-            out.clear();
-            return false;
-        }
+        if (entries.size() > kMaxScanEntries - examined) return fail("the share scan exceeds 16384 entries");
         examined += entries.size();
         for (const Entry& entry : entries) {
-            if (stop && stop()) {
-                error = "the share scan was stopped";
-                out.clear();
-                return false;
-            }
+            if (stop && stop()) return fail("the share scan was stopped");
             const std::string path = folders[i].empty() ? entry.name : folders[i] + "/" + entry.name;
             if (!valid_path(path)) continue;
             if (entry.is_folder) {
-                if (i == 0 && !try_push_back(folders, path)) {
-                    error = "not enough memory for the game folders";
-                    out.clear();
-                    return false;
-                }
+                if (i == 0 && !try_push_back(folders, path)) return fail("not enough memory for the game folders");
                 continue;
             }
             if (split_piece(entry.name)) {
@@ -589,20 +508,13 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             game.gamecube = header.gamecube_magic;
             game.rvz_support = verdict.support;
             game.rvz_reasons = std::move(verdict.reasons);
-            if (out.size() == kMaxGames || !try_push_back(out, std::move(game))) {
-                error = "the game list exceeds its memory or 2048-game limit";
-                out.clear();
-                return false;
-            }
+            if (out.size() == kMaxGames || !try_push_back(out, std::move(game)))
+                return fail("the game list exceeds its memory or 2048-game limit");
         }
     }
     // A stop asked for during the last folder's listing, which may have
     // come back empty, still discards what was found.
-    if (stop && stop()) {
-        error = "the share scan was stopped";
-        out.clear();
-        return false;
-    }
+    if (stop && stop()) return fail("the share scan was stopped");
     return true;
 }
 

@@ -47,6 +47,15 @@
 #define RTHOME_WR_A 0x0800u
 #define RTHOME_WR_HOME 0x8000u
 
+/* A GameCube stick rests a few units off centre, which the HOME Menu's
+ * pointer creeps on (the Kamen Rider: Super Climax Heroes pad pack, on
+ * hardware, 19 Oct): inside this it reads 0. Then full tilt, and a fully
+ * pressed analog trigger. */
+#define RTHOME_STICK_DEAD 10
+#define RTHOME_STICK_FULL 72
+#define RTHOME_CSTICK_FULL 59
+#define RTHOME_TRIGGER_FULL 180
+
 #define RTHOME_CHANNELS 4u
 #define RTHOME_NO_SELECTION 0xFFFFFFFFu
 #define RTHOME_NO_CHANNEL 0xFFFFFFFFu

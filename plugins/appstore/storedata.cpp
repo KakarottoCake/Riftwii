@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "storedata.hpp"
 
+#include <strings.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/saveinflate.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/zipread.hpp"
 #include "rwpruntime.hpp"
 
@@ -36,25 +39,6 @@ void ReplaceAll(std::string& text, const char* mark, const std::string& with) {
         text.replace(at, length, with);
 }
 
-int CompareNames(const AppListing& a, const AppListing& b) {
-    for (std::size_t i = 0;; ++i) {
-        char x = a.name[i], y = b.name[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x + 32);
-        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y + 32);
-        if (x != y || x == '\0') return static_cast<unsigned char>(x) - static_cast<unsigned char>(y);
-    }
-}
-
-std::string Hex(const std::uint8_t* bytes, std::size_t size) {
-    static const char kDigits[] = "0123456789abcdef";
-    std::string out;
-    for (std::size_t i = 0; i < size; ++i) {
-        out += kDigits[bytes[i] >> 4];
-        out += kDigits[bytes[i] & 15];
-    }
-    return out;
-}
-
 bool IsFolder(const std::string& path) {
     rwp_path_info info;
     return Host().path_info(path.c_str(), &info) == 0 && info.is_directory;
@@ -75,12 +59,10 @@ bool MakeParents(const std::string& path) {
     return true;
 }
 
-struct Listing {
-    std::vector<std::pair<std::string, bool>> entries;
-};
+using Listing = std::vector<std::pair<std::string, bool>>;
 
 void Collect(const char* name, std::uint32_t is_directory, void* arg) {
-    static_cast<Listing*>(arg)->entries.emplace_back(name, is_directory != 0);
+    static_cast<Listing*>(arg)->emplace_back(name, is_directory != 0);
 }
 
 // A folder and everything in it. Depth is bounded: an app's folder is not
@@ -89,7 +71,7 @@ bool RemoveTree(const std::string& folder, int depth = 0) {
     if (depth > 16) return false;
     Listing listing;
     if (Host().list_directory(folder.c_str(), Collect, &listing) < 0) return false;
-    for (const auto& entry : listing.entries) {
+    for (const auto& entry : listing) {
         const std::string path = folder + "/" + entry.first;
         if (entry.second ? !RemoveTree(path, depth + 1) : Host().remove_path(path.c_str()) != 0) return false;
     }
@@ -210,7 +192,7 @@ void PruneEmpty(const std::string& card_path, const std::string& top) {
 
 bool HasEntries(const std::string& folder) {
     Listing listing;
-    return Host().list_directory(folder.c_str(), Collect, &listing) >= 0 && !listing.entries.empty();
+    return Host().list_directory(folder.c_str(), Collect, &listing) >= 0 && !listing.empty();
 }
 
 // A staged file and where it goes.
@@ -316,34 +298,6 @@ bool PngInflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, s
     return whole;
 }
 
-// zlib's raw inflater through RiftWii's copy (rwp_host's zlib_*).
-class ZlibStream final : public ZipInflateStream {
-public:
-    bool begin() override {
-        std::memset(&z_, 0, sizeof(z_));
-        return inflateInit2(&z_, -MAX_WBITS) == Z_OK;
-    }
-    Step feed(const std::uint8_t* in, std::size_t size, const ZipSink& sink) override {
-        z_.next_in = const_cast<Bytef*>(in);
-        z_.avail_in = static_cast<uInt>(size);
-        for (;;) {
-            z_.next_out = out_;
-            z_.avail_out = sizeof(out_);
-            const int result = inflate(&z_, Z_NO_FLUSH);
-            const std::size_t made = sizeof(out_) - z_.avail_out;
-            if (made > 0 && !sink(out_, made)) return Step::Bad;
-            if (result == Z_STREAM_END) return Step::Done;
-            if (result != Z_OK && result != Z_BUF_ERROR) return Step::Bad;
-            if (z_.avail_in == 0 && z_.avail_out != 0) return Step::More;
-        }
-    }
-    void end() override { inflateEnd(&z_); }
-
-private:
-    z_stream z_;
-    std::uint8_t out_[16384];
-};
-
 }  // namespace
 
 const rwp_host& Host() { return riftwii::plugin::host(); }
@@ -384,7 +338,7 @@ void Store::Start(Job job, std::size_t index) {
     if (Host().background_start(run_job, this) != 0) job_ = Job::None;  // asked again next frame
 }
 
-void Store::Pump(std::uint32_t frame) {
+void Store::Pump() {
     if (job_ != Job::None && !Host().background_running()) Finish();
     if (job_ != Job::None || shutting_down_) return;
     if (queued_job_ != Job::None) {
@@ -414,7 +368,6 @@ void Store::Pump(std::uint32_t frame) {
         if (job_ == Job::None) icon_queue_.push_back(index);  // the network's thread is busy: later
         break;
     }
-    (void)frame;
 }
 
 void Store::WantIcons(const std::vector<std::size_t>& shown, std::uint32_t frame) {
@@ -541,7 +494,7 @@ bool Store::StartOrQueue(Job job, std::size_t index) {
     // network work): this waits for it and starts next (Pump).
     queued_job_ = job;
     queued_index_ = index;
-    Pump(0);
+    Pump();
     return true;
 }
 
@@ -617,7 +570,7 @@ void Store::RunList() {
     apps.assign(count, App{});
     for (std::size_t i = 0; i < count; ++i) apps[i].listing = &listings[i];
     std::sort(apps.begin(), apps.end(),
-              [](const App& a, const App& b) { return CompareNames(*a.listing, *b.listing) < 0; });
+              [](const App& a, const App& b) { return strcasecmp(a.listing->name, b.listing->name) < 0; });
     for (std::size_t i = 0; i < count; ++i) Refresh(i);
     Host().log("the list has %u apps (%u left out for breaking a rule)", static_cast<unsigned>(count),
                static_cast<unsigned>(skipped));
@@ -687,7 +640,7 @@ void Store::RunInstall() {
     if (!Host().http_download(app.url, kDownloadFile, app.size, digest, downloaded, this, error, sizeof(error)))
         return fail(Stopped() ? "stopped" : error);
     progress.SetStage(InstallStage::Check);
-    if (Hex(digest, sizeof(digest)) != app.sha256)
+    if (hex_bytes(digest, sizeof(digest)) != app.sha256)
         return fail("the download is not the file the app list approved (it may have been changed)");
 
     // Everything is first written into the staging folder, where a failure,
@@ -719,7 +672,7 @@ void Store::RunInstall() {
             return fail(why);
         }
         progress.Set(InstallStage::Unpack, 0, static_cast<std::uint32_t>(plan.size()));
-        ZlibStream inflater;
+        SaveZipInflater inflater;
         for (std::size_t i = 0; i < plan.size(); ++i) {
             const std::string staged = staging + "/" + std::to_string(i) + ".part";
             FILE* out = std::fopen(staged.c_str(), "wb");
@@ -791,9 +744,7 @@ void Store::RunInstall() {
     // The store's note, staged with the files: which file this is, for
     // updates, and what it put on the card.
     const std::string note_staged = staging + "/note.part";
-    FILE* note = std::fopen(note_staged.c_str(), "wb");
-    const bool noted = note && std::fwrite(record.data(), 1, record.size(), note) == record.size();
-    if ((note && std::fclose(note) != 0) || !noted) return fail("the SD card could not be written (is it full?)");
+    if (!WriteText(note_staged, record)) return fail("the SD card could not be written (is it full?)");
     moves.push_back({note_staged, RecordPath(app)});
 
     // Stop and the move in race here; whichever takes the gate first wins.

@@ -317,11 +317,11 @@ struct Mode {
     std::uint8_t bytes[GC_RM_BYTES] = {};
     Mode(std::uint32_t tv_mode, unsigned fb_width, unsigned x, unsigned width, std::uint32_t xfb_mode,
          std::uint8_t field_rendering = 0) {
-        gc_video_put32(bytes + GC_RM_TV_MODE, tv_mode);
+        rt_put_be32(bytes + GC_RM_TV_MODE, tv_mode);
         gc_video_put16(bytes + GC_RM_FB_WIDTH, fb_width);
         gc_video_put16(bytes + GC_RM_VI_X, x);
         gc_video_put16(bytes + GC_RM_VI_WIDTH, width);
-        gc_video_put32(bytes + GC_RM_XFB_MODE, xfb_mode);
+        rt_put_be32(bytes + GC_RM_XFB_MODE, xfb_mode);
         bytes[GC_RM_FIELD_RENDERING] = field_rendering;
         bytes[50] = 21;  // something past the fields changed, copied as it is
     }
@@ -341,8 +341,8 @@ void test_video_pick() {
         // 480p: interlaced whole frames become progressive, single field.
         const Mode ntsc(GC_VI_NTSC_INTERLACED, 640, 40, 640, GC_VI_XFB_DOUBLE);
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 1, 0, copy), 1u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_XFB_MODE), GC_VI_XFB_SINGLE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_XFB_MODE), GC_VI_XFB_SINGLE);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 640u);
         // A field at a time, or a PAL mode: left alone.
         const Mode fields(GC_VI_NTSC_INTERLACED, 640, 40, 640, GC_VI_XFB_DOUBLE, 1);
@@ -356,7 +356,7 @@ void test_video_pick() {
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 0, 720, copy), 1u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 720u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_X), 0u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_INTERLACED);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_INTERLACED);
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 0, 704, copy), 1u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 704u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_X), 8u);
@@ -370,7 +370,7 @@ void test_video_pick() {
         EXPECT_EQ(gc_video_width_kept(wide.bytes, 0), 0u);
         // Both at once.
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 1, 720, copy), 1u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 720u);
         // Already that wide: nothing to change.
         const Mode full(GC_VI_NTSC_INTERLACED, 640, 0, 720, GC_VI_XFB_DOUBLE);

@@ -5,8 +5,10 @@
 #include <algorithm>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/coverart.hpp"
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -35,8 +37,6 @@ bool gametdb_region(const std::string& region) {
     return (region.size() == 2 || region.size() == 4) && std::all_of(region.begin(), region.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
 }
 
-constexpr const char* kGameTDBArt = "https://art.gametdb.com/wii/";
-
 std::size_t source_count(const std::vector<PictureCandidate>& candidates, PictureSource source) {
     return static_cast<std::size_t>(std::count_if(candidates.begin(), candidates.end(), [&](const PictureCandidate& item) {
         return item.source == source;
@@ -57,12 +57,6 @@ std::string picture_libretro_url(PictureSource source, const std::string& system
             url.replace(folder, 15, "/Named_Snaps/");
             break;
         case PictureSource::Boxart: break;
-        case PictureSource::SteamGrid:
-        case PictureSource::GameTDB:
-        case PictureSource::GameTDBSecond:
-        case PictureSource::GameTDBMod:
-        case PictureSource::GameTDBThird:
-        case PictureSource::GameTDBFourth: return "";
         default: return "";
     }
     return url;
@@ -120,7 +114,7 @@ bool picture_add_steamgrid(std::vector<PictureCandidate>& candidates, const std:
 
 std::string picture_gametdb_url(const std::string& game_id, const std::string& region, PictureSource source) {
     if (!gametdb_id(game_id) || !gametdb_region(region) || !gametdb_source(source)) return "";
-    return std::string(kGameTDBArt) + gametdb_folder(source) + "/" + region + "/" + game_id + ".png";
+    return gametdb_url(gametdb_folder(source), region, game_id);
 }
 
 bool picture_add_gametdb(std::vector<PictureCandidate>& candidates, const std::string& game_id,
@@ -176,13 +170,7 @@ bool picture_save_path_valid(const std::string& path) {
 std::string picture_pick_marker(const std::vector<std::uint8_t>& png) {
     if (png.empty() || png.size() > kEmulatorCoverMax) return "";
     const auto digest = sha256(png.data(), png.size());
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string marker = "RIFTWII-PICTURE-1\n";
-    for (const auto byte : digest) {
-        marker += hex[byte >> 4];
-        marker += hex[byte & 15];
-    }
-    return marker + "\n";
+    return "RIFTWII-PICTURE-1\n" + hex_bytes(digest.data(), digest.size()) + "\n";
 }
 
 bool picture_pick_marker_matches(const std::vector<std::uint8_t>& png, const std::string& marker) {

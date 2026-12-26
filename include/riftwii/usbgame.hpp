@@ -12,6 +12,7 @@
 #include "riftwii/fat32.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/overlay.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
@@ -57,6 +58,9 @@ struct UsbImagePiece {
 
 // Rvz: Dolphin's compressed format (riftwii/rvz.hpp).
 enum class UsbImageFormat { Iso, Wbfs, Rvz };
+
+// A nonempty stem followed by the extension (lower case, with its dot), in any case.
+bool has_extension(const std::string& name, const char* extension);
 
 // The Wii scan's folder rules: games (Iso) takes ISO and RVZ; wbfs
 // (Wbfs) and custom folders (Rvz) also take WBFS. Case does not matter.
@@ -193,8 +197,6 @@ CiosReadiness cios_readiness(const CiosSlotState* slots, std::size_t count);
 // from a Mac) are not images.
 bool is_ciso_image_name(const std::string& name);
 
-// A path as FAT and NTFS compare names: ASCII letters in lower case.
-std::string path_fold_case(const std::string& path);
 // True when a scan of `folder` reaches the file at `path`, case ignored:
 // a file in the folder, or with `nested` one in a folder directly inside
 // it ("sd:/Wii Games" reaches "sd:/wii games/x/a.iso", not ".../x/y/a.iso"),
