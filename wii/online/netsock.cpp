@@ -22,6 +22,7 @@
 #include "log.hpp"
 #include "netconfig.hpp"
 #include "riftwii/dnsquery.hpp"
+#include "riftwii/gcrouter.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -236,20 +237,6 @@ bool read_decimal(const char*& text, unsigned max_digits, unsigned& value) {
     }
     return digits > 0;
 }
-
-// Reads a dotted IPv4 address ("192.168.1.20") at `text` and moves `text`
-// past it.
-bool read_ipv4(const char*& text, std::uint32_t& ip) {
-    ip = 0;
-    for (int part = 0; part < 4; ++part) {
-        if (part > 0 && *text++ != '.') return false;
-        unsigned octet = 0;
-        if (!read_decimal(text, 3, octet) || octet > 255) return false;
-        ip = (ip << 8) | octet;
-    }
-    return true;
-}
-
 
 // DNS servers answer on this port.
 constexpr std::uint16_t kDnsPort = 53;
@@ -577,22 +564,15 @@ bool NetStart(std::string& error, bool retry) {
     s32 rc = -EAGAIN;
     for (int tries = 0; tries < 200 && rc == -EAGAIN; ++tries) {
         // A cancelled job stops within a tenth of a second, not after 20 s.
-        if (cancelled()) {
-            // Not a failure of the network: the next start tries at once,
-            // from a closed service (net_init answers at once while its
-            // handle is still open).
-            if (g_needs_cleanup) shut_down_stack();
-            g_failed = false;
-            error = "stopped before the network started";
-            return false;
-        }
+        if (cancelled()) break;
         g_needs_cleanup = true;
         rc = net_init();
         if (rc == -EAGAIN) usleep(100 * 1000);
     }
     if (rc < 0) {
         // A job cancelled meanwhile leaves no failure behind: whoever
-        // starts the network next tries it for themselves.
+        // starts the network next tries it for themselves. Close the
+        // service first: net_init answers at once while its handle is open.
         if (cancelled()) {
             if (g_needs_cleanup) shut_down_stack();
             g_failed = false;
@@ -725,10 +705,11 @@ std::string NetServer::folder() const {
 }
 
 bool ParseServerFolder(const std::string& name, NetServer& out) {
-    const char* text = name.c_str();
+    const std::size_t underscore = name.find('_');
     std::uint32_t ip = 0;
     unsigned port = 0;
-    if (!read_ipv4(text, ip) || *text++ != '_') return false;
+    if (underscore == std::string::npos || !gcrouter::parse_dotted_ipv4(name.substr(0, underscore), ip)) return false;
+    const char* text = name.c_str() + underscore + 1;
     if (!read_decimal(text, 5, port) || *text != '\0') return false;
     if (port == 0 || port > 65535) return false;
     out.ip = ip;
@@ -737,9 +718,8 @@ bool ParseServerFolder(const std::string& name, NetServer& out) {
 }
 
 bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error, bool can_stop) {
-    const char* text = address.c_str();
     std::uint32_t dotted = 0;
-    if (read_ipv4(text, dotted) && *text == '\0') {
+    if (gcrouter::parse_dotted_ipv4(address, dotted)) {
         out.ip = dotted;
         out.port = port;
         return true;

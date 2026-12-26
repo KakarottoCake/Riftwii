@@ -172,7 +172,7 @@ class Elf:
         bss_bytes = max(0, bss_end - image_bytes)
         return bytes(image), bss_bytes
 
-    def relocations(self, image_bytes):
+    def relocations(self, image_bytes, *, section=None):
         symtab = [s for _, s in self.sections if s[1] == SHT_SYMTAB]
         if len(symtab) != 1:
             fail("%s: no symbol table" % self.path)
@@ -184,7 +184,10 @@ class Elf:
             if s[1] != SHT_RELA:
                 continue
             target_name, target = self.sections[s[7]]
-            if not target[2] & SHF_ALLOC:
+            if section is not None:
+                if target_name != section:
+                    continue
+            elif not target[2] & SHF_ALLOC:
                 continue  # relocations of debug sections
             for i in range(s[5] // 12):
                 r_offset, r_info, r_addend = struct.unpack_from(">IIi", self.data, s[4] + i * 12)

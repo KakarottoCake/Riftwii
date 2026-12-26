@@ -3,17 +3,12 @@
 /* The Wii Remote log blob's C side (wlog_hook.h). */
 #include "wlog_hook.h"
 
+#include "../rtppc.h"
 #include "rtshot.h"
 
 /* The mode log in the file has the translator's own layout. */
 typedef char rtpro_mode_log_matches_rtwlog[(RTPRO_MODE_LOG == RTWLOG_MODE_LOG &&
                                             sizeof(struct rtpro_mode_log) == sizeof(struct rtwlog_mode)) ? 1 : -1];
-
-/* /dev/fs's requests (as in runtime/fault) and an open file's mode. */
-#define FS_CREATE_DIR 3u
-#define FS_CREATE_FILE 9u
-#define FS_EXISTS (-105)
-#define FS_OPEN_WRITE 2u
 
 typedef int32_t (*ios_open_fn)(const char* path, uint32_t mode);
 typedef int32_t (*ios_close_fn)(int32_t fd);
@@ -47,17 +42,6 @@ int32_t wlog_test_ioctl(int32_t fd, uint32_t ioctl, void* in, uint32_t in_length
 #define EVENT_COMPLETED_PACKETS 0x13u
 
 #ifdef RT_TARGET_PPC
-/* The prints come from game threads and from the Bluetooth stack's
- * callbacks alike: external interrupts are off while one is kept. */
-static uint32_t interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-
-static void interrupts_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
-
 #ifndef RT_WLOG_TRANSLATE_ONLY
 /* The time base in units of 256 ticks: about 4 us, five hours before it
  * wraps (the low word alone wraps every 70 s). */
@@ -75,17 +59,12 @@ static uint32_t now(void) {
 #else
 /* Host tests supply a deterministic clock and Wii-addressed memory. */
 uint32_t wlog_test_now(void);
-static uint32_t interrupts_off(void) { return 0; }
-static void interrupts_restore(uint32_t msr) { (void)msr; }
+static uint32_t rt_interrupts_off(void) { return 0; }
+static void rt_interrupts_restore(uint32_t msr) { (void)msr; }
 #ifndef RT_WLOG_TRANSLATE_ONLY
 static uint32_t now(void) { return wlog_test_now(); }
 #endif
 #endif
-
-/* Whether a pointer argument can be read: MEM1 or MEM2, cached. */
-static int readable(uint32_t address) {
-    return (address >= 0x80000000u && address < 0x81800000u) || (address >= 0x90000000u && address < 0x94000000u);
-}
 
 #ifndef RT_WLOG_TRANSLATE_ONLY
 /* The caller checked the first byte; a missing terminator must not
@@ -135,7 +114,7 @@ static void copy_strings(struct rtwlog_entry* e) {
             continue;
         }
         if (gpr >= RTWLOG_ARGS) break;
-        if (conversion == 's' && kept < RTWLOG_STRINGS && readable(e->args[gpr])) {
+        if (conversion == 's' && kept < RTWLOG_STRINGS && rt_in_ram(e->args[gpr])) {
             copy_text(e->strings[kept], (const char*)(uintptr_t)e->args[gpr], RTWLOG_STRING_BYTES);
             ++kept;
         }
@@ -166,15 +145,15 @@ void wlog_on_print(struct rt_wlog_context* c, const uint32_t* words) {
     const uint32_t* args = words + 1;
     struct rtwlog_entry* e;
     uint32_t msr, i;
-    if (!readable(format)) return;
-    msr = interrupts_off();
+    if (!rt_in_ram(format)) return;
+    msr = rt_interrupts_off();
     start_log(c, f);
     if (f->total > 0) {
         /* The same message as the last one: counted, not kept again. */
         struct rtwlog_entry* last = &f->entries[rtwlog_slot(f->total - 1u)];
         if (last->format == format && same_numbers(last, args)) {
             last->repeat++;
-            interrupts_restore(msr);
+            rt_interrupts_restore(msr);
             return;
         }
     }
@@ -187,7 +166,7 @@ void wlog_on_print(struct rt_wlog_context* c, const uint32_t* words) {
     for (i = 0; i < RTWLOG_STRINGS; ++i) e->strings[i][0] = 0;
     copy_strings(e);
     f->total++;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
 }
 
 #endif /* !RT_WLOG_TRANSLATE_ONLY */
@@ -364,7 +343,7 @@ static void trace_event(struct rt_wlog_state* st, const uint8_t* addresses, uint
  * endpoint's 16-bit length in, and the data vector's size). */
 #ifndef RT_WLOG_TRACE_ONLY
 static void set_out_size(uint32_t* vec, uint32_t size) {
-    if (vec[3] == 2u && readable(vec[2])) *(uint16_t*)(uintptr_t)vec[2] = (uint16_t)size;
+    if (vec[3] == 2u && rt_in_ram(vec[2])) *(uint16_t*)(uintptr_t)vec[2] = (uint16_t)size;
     vec[5] = size;
 }
 
@@ -386,26 +365,26 @@ uint32_t wlog_on_ioctlv(struct rt_wlog_context* c, uint32_t* a) {
     const uint32_t* vec;
     uint32_t msr, i, endpoint;
     /* a: fd, ioctl, in count, io count, vectors, callback, user data. */
-    if (a[1] > USBV0_INTRMSG || !readable(a[4])) return 0;
+    if (a[1] > USBV0_INTRMSG || !rt_in_ram(a[4])) return 0;
     vec = (const uint32_t*)(uintptr_t)a[4];
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     st = bt_state(c);
     if (a[1] == USBV0_CTRLMSG) {
         /* Six inputs (the setup packet's fields), the data last. */
-        if (a[2] == 6u && a[3] == 1u && readable(vec[0]) && readable(vec[12]) && vec[13] >= 3u &&
+        if (a[2] == 6u && a[3] == 1u && rt_in_ram(vec[0]) && rt_in_ram(vec[12]) && vec[13] >= 3u &&
             *(const uint8_t*)(uintptr_t)vec[0] == HCI_COMMAND_REQUEST) {
             st->bt_fd = (int32_t)a[0];
 #ifndef RT_WLOG_TRANSLATE_ONLY
             trace(st, RTWLOG_BT_COMMAND, 0, 0, 0, (const uint8_t*)(uintptr_t)vec[12], vec[13]);
 #endif
         }
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
     /* Bulk and interrupt: the endpoint and the length in, the data. */
-    if (a[2] != 2u || a[3] != 1u || !readable(vec[0]) || !readable(vec[4]) || vec[5] < 4u ||
+    if (a[2] != 2u || a[3] != 1u || !rt_in_ram(vec[0]) || !rt_in_ram(vec[4]) || vec[5] < 4u ||
         (st->bt_fd >= 0 && (int32_t)a[0] != st->bt_fd)) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
     endpoint = *(const uint8_t*)(uintptr_t)vec[0];
@@ -436,11 +415,11 @@ uint32_t wlog_on_ioctlv(struct rt_wlog_context* c, uint32_t* a) {
 #else
         trace_acl(st, RTWLOG_BT_OUT, 0, acl, vec[5]);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
     if (!((endpoint == EP_EVENTS && a[1] == USBV0_INTRMSG) || (endpoint == EP_ACL_IN && a[1] == USBV0_BLKMSG))) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return 0;
     }
     for (i = 0; i < RT_WLOG_WATCHES; ++i) {
@@ -454,10 +433,10 @@ uint32_t wlog_on_ioctlv(struct rt_wlog_context* c, uint32_t* a) {
         w->endpoint = endpoint;
         a[5] = c->complete_bt;
         a[6] = (uint32_t)(uintptr_t)w;
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         return i + 1u;
     }
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     return 0;  /* all busy: this read goes by unseen */
 }
 
@@ -477,7 +456,7 @@ int32_t wlog_on_bt(struct rt_wlog_context* c, int32_t result, uint32_t tag) {
     callback = w->callback;
     user = w->user;
     if (result > 0) {
-        const uint32_t msr = interrupts_off();
+        const uint32_t msr = rt_interrupts_off();
         uint8_t* data = (uint8_t*)(uintptr_t)w->data;
         const uint32_t size = (uint32_t)result < w->length ? (uint32_t)result : w->length;
         bt_state(c);
@@ -511,7 +490,7 @@ int32_t wlog_on_bt(struct rt_wlog_context* c, int32_t result, uint32_t tag) {
 #if !defined(RT_WLOG_TRANSLATE_ONLY) && !defined(RT_WLOG_TRACE_ONLY)
         copy_counts(st);
 #endif
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
     }
     w->in_use = 0;
     if (callback == 0) return 0;

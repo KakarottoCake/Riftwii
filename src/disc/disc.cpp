@@ -264,10 +264,7 @@ bool encode_partition_data_fields(const PartitionDataHeader& header, std::uint8_
             return false;
         }
         const std::uint32_t words = static_cast<std::uint32_t>(values[i] >> 2);
-        out[i * 4 + 0] = static_cast<std::uint8_t>(words >> 24);
-        out[i * 4 + 1] = static_cast<std::uint8_t>(words >> 16);
-        out[i * 4 + 2] = static_cast<std::uint8_t>(words >> 8);
-        out[i * 4 + 3] = static_cast<std::uint8_t>(words);
+        put_be32(out + i * 4, words);
     }
     error.clear();
     return true;

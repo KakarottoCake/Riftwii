@@ -2,12 +2,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rtrvz.h"
 
+#include "rtbytes.h"
+
 #define JUNK_BYTES (4u * RTRVZ_JUNK_WORDS)
 #define JUNK_BLOCK 0x8000u
-
-static uint32_t be32(const uint8_t* p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
 
 static void junk_advance(rtrvz_junk* j) {
     uint32_t i;
@@ -17,7 +15,7 @@ static void junk_advance(rtrvz_junk* j) {
 
 void rtrvz_junk_seed(rtrvz_junk* j, const uint8_t seed[RTRVZ_SEED_BYTES]) {
     uint32_t i;
-    for (i = 0; i < 17u; ++i) j->buf[i] = be32(seed + 4u * i);
+    for (i = 0; i < 17u; ++i) j->buf[i] = rt_be32(seed + 4u * i);
     for (i = 17u; i < RTRVZ_JUNK_WORDS; ++i) {
         j->buf[i] = (j->buf[i - 17u] << 23) ^ (j->buf[i - 16u] >> 9) ^ j->buf[i - 1u];
     }
@@ -94,7 +92,7 @@ int rtrvz_unpack_yield(const uint8_t* in, uint32_t in_len, uint64_t data_offset,
         int junk;
         uint64_t from, to;
         if (in_len - at < 4u) return RTRVZ_ERR_SHORT;
-        size = be32(in + at);
+        size = rt_be32(in + at);
         at += 4u;
         junk = (size & 0x80000000u) != 0;
         size &= 0x7FFFFFFFu;

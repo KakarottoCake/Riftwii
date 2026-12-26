@@ -203,7 +203,6 @@ public:
         if (!list_sd_directory("sd:" + abs, entries, missing, error)) {
             return missing ? OpenStatus::NotFound : OpenStatus::IoError;
         }
-        out.clear();
         out.reserve(entries.size());
         for (const Fat32Entry& e : entries) {
             ExternalEntry x;

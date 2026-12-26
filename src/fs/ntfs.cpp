@@ -706,7 +706,7 @@ bool NtfsVolume::resolve(const std::string& path, DirEntry& out, std::string& er
                 hit = &d;
                 break;
             }
-            if (hit == nullptr && same_path_name(d.entry.name, part)) hit = &d;
+            if (hit == nullptr && same_no_case(d.entry.name, part)) hit = &d;
         }
         if (hit == nullptr) {
             error = "no such file or directory '" + path + "'";

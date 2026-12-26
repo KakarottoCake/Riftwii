@@ -13,9 +13,9 @@
 #include <string>
 #include <vector>
 
-#include "programfile.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/osrestart.hpp"
+#include "programfile.hpp"
 #include "riftwii/wiinetsearch.hpp"
 
 namespace {

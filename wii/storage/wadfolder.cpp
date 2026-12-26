@@ -13,8 +13,8 @@
 
 #include "loadersettings.hpp"
 #include "log.hpp"
-#include "textfile.hpp"
 #include "sharednandfind.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 #include "wadinstall.hpp"
 #include "riftwii/checkedalloc.hpp"

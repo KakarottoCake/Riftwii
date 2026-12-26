@@ -26,11 +26,11 @@
 #include "textfile.hpp"
 #include "wadfolder.hpp"
 #include "wadinstall.hpp"
+#include "riftwii/makefolders.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/wadfile.hpp"
 #include "riftwii/channelchecks.hpp"
 #include "riftwii/checkedalloc.hpp"
-#include "riftwii/makefolders.hpp"
-#include "riftwii/netsavekeep.hpp"
 
 namespace riftwii::wii {
 namespace {

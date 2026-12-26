@@ -5,6 +5,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -503,7 +504,7 @@ bool Fat32Volume::find_in_directory(std::uint32_t directory_cluster, const std::
     const std::vector<Fat32Entry>* entries = nullptr;
     if (!directory_entries(directory_cluster, entries, error)) return false;
     for (const Fat32Entry& e : *entries) {
-        if (same_path_name(e.name, name) || same_path_name(e.short_name, name)) {
+        if (same_no_case(e.name, name) || same_no_case(e.short_name, name)) {
             out = e;
             found = true;
             break;

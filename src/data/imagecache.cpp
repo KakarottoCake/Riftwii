@@ -5,6 +5,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 
 #include <algorithm>
@@ -17,14 +18,6 @@ constexpr const char* kFirstLine = "imagecache 2";
 constexpr const char* kLastLineStart = "end ";
 constexpr std::size_t kFieldsInLine = 8;
 constexpr std::size_t kMaxPath = 1024;
-
-bool has_control_character(const std::string& text) {
-    for (const char c : text) {
-        const unsigned char byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7F) return true;
-    }
-    return false;
-}
 
 bool valid_id(const std::string& id) {
     if (id.empty() || id.size() > 6 || id == "." || id == "..") return false;
@@ -59,14 +52,6 @@ bool valid_cached_image(const CachedImage& entry) {
     return entry.id.size() == 6 && is_gc_image_name(entry.path.substr(entry.path.rfind('/') + 1));
 }
 
-// The decimal number `text` is, when it is one of at most `max` (no
-// leading zeros, as the file never writes them).
-bool parse_number(const std::string& text, std::uint64_t max, std::uint64_t& out) {
-    if (text.empty() || text.size() > 20) return false;
-    if (text.size() > 1 && text[0] == '0') return false;
-    return decimal_value(text, max, out);
-}
-
 std::size_t digits(std::uint64_t value) {
     std::size_t n = 1;
     while (value >= 10) { value /= 10; ++n; }
@@ -86,25 +71,16 @@ constexpr std::size_t kMaxLine = 20 + 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 7;
 
 bool parse_entry_line(const std::string& line, CachedImage& entry) {
     std::string fields[kFieldsInLine];
-    std::size_t field = 0;
-    std::size_t start = 0;
-    for (;;) {
-        if (field == kFieldsInLine) return false;  // more fields than an entry has
-        const std::size_t tab = line.find('\t', start);
-        fields[field++] = line.substr(start, tab == std::string::npos ? std::string::npos : tab - start);
-        if (tab == std::string::npos) break;
-        start = tab + 1;
-    }
-    if (field != kFieldsInLine) return false;
+    if (!split_tab_fields(line, fields)) return false;
 
     entry = CachedImage{};
     std::uint64_t revision = 0;
     std::uint64_t disc_number = 0;
-    if (!parse_number(fields[0], UINT64_MAX, entry.size)) return false;
-    if (!parse_number(fields[1], UINT64_MAX, entry.modified)) return false;
+    if (!parse_cache_number(fields[0], UINT64_MAX, entry.size)) return false;
+    if (!parse_cache_number(fields[1], UINT64_MAX, entry.modified)) return false;
     entry.id = fields[2];
-    if (!parse_number(fields[3], 255, revision)) return false;
-    if (!parse_number(fields[4], 255, disc_number)) return false;
+    if (!parse_cache_number(fields[3], 255, revision)) return false;
+    if (!parse_cache_number(fields[4], 255, disc_number)) return false;
     entry.revision = static_cast<std::uint8_t>(revision);
     entry.disc_number = static_cast<std::uint8_t>(disc_number);
     if (fields[5] == "g") entry.gamecube = true;
@@ -211,7 +187,8 @@ bool parse_image_cache(const std::string& text, std::vector<CachedImage>& out) {
         }
         if (line.compare(0, 4, kLastLineStart) == 0) {
             std::uint64_t count = 0;
-            if (!parse_number(line.substr(4), kImageCacheMaxEntries, count) || count != entries.size()) return false;
+            if (!parse_cache_number(line.substr(4), kImageCacheMaxEntries, count) || count != entries.size())
+                return false;
             ended = true;
             continue;
         }

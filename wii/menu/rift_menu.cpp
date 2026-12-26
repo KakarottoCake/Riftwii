@@ -40,6 +40,7 @@
 
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/menumotion.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
@@ -200,7 +201,6 @@
 #include "riftwii/timetext.hpp"
 #include "riftwii/netsavekeep.hpp"
 #include "riftwii/saveinstall.hpp"
-#include "riftwii/makefolders.hpp"
 #include "boundeddir.hpp"
 #include "d2xsave.hpp"
 #include "netsavepack.hpp"

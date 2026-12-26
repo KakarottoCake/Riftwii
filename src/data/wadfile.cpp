@@ -272,10 +272,8 @@ bool encode_wad_cache(const WadCacheRecord& record, std::vector<std::uint8_t>& o
         bytes[28 + i] = static_cast<std::uint8_t>(record.modified >> (56 - i * 8));
         bytes[36 + i] = static_cast<std::uint8_t>(record.title_id >> (56 - i * 8));
     }
-    for (unsigned i = 0; i < 4; ++i) {
-        bytes[44 + i] = static_cast<std::uint8_t>(record.banner_size >> (24 - i * 8));
-        bytes[48 + i] = static_cast<std::uint8_t>(record.banner_head.size() >> (24 - i * 8));
-    }
+    put_be32(bytes.data() + 44, record.banner_size);
+    put_be32(bytes.data() + 48, static_cast<std::uint32_t>(record.banner_head.size()));
     std::copy(record.banner_head.begin(), record.banner_head.end(), bytes.begin() + 52);
     const Sha1Digest hash = sha1(bytes.data(), bytes.size() - 20);
     std::copy(hash.begin(), hash.end(), bytes.end() - 20);

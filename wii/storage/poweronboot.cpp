@@ -18,8 +18,8 @@
 #include "nandchannels.hpp"
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
-#include "textfile.hpp"
 #include "online.hpp"
+#include "textfile.hpp"
 #include "riftwii/priiloaderboot.hpp"
 
 namespace riftwii::wii {

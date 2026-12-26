@@ -3,6 +3,8 @@
 /* The virtual SD card (rtvsd.h). */
 #include "rtvsd.h"
 
+#include "rtbytes.h"
+
 /* Card states (R1 bits 9-12). */
 #define STATE_IDLE 0u
 #define STATE_READY 1u
@@ -59,16 +61,11 @@ static uint32_t page_of(const struct rtvsd_card* card, uint32_t sector) {
     return lo;
 }
 
-/* The page's bytes are the device's, big-endian whatever the CPU. */
-static uint32_t load_be32(const uint8_t* p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
 static void page_extent(const uint8_t* page, uint32_t i, struct rtvsd_extent* out) {
     const uint8_t* p = page + i * 12u;
-    out->file_sector = load_be32(p);
-    out->device_sector = load_be32(p + 4);
-    out->count = load_be32(p + 8);
+    out->file_sector = rt_be32(p);
+    out->device_sector = rt_be32(p + 4);
+    out->count = rt_be32(p + 8);
 }
 
 uint32_t rtvsd_page_wanted(struct rtvsd_card* card, uint32_t sector, uint32_t* device_sector, uint8_t** slot_address) {
@@ -123,7 +120,7 @@ static int extent_of(const struct rtvsd_card* card, uint32_t sector, struct rtvs
         if (bytes == 0) return 0;
         while (hi - lo > 1u) {
             const uint32_t mid = lo + ((hi - lo) >> 1);
-            if (load_be32(bytes + mid * 12u) <= sector) lo = mid;
+            if (rt_be32(bytes + mid * 12u) <= sector) lo = mid;
             else hi = mid;
         }
         page_extent(bytes, lo, out);

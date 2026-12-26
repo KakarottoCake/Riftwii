@@ -27,6 +27,7 @@
 
 #include "boot.hpp"
 #include "gcadapter.hpp"
+#include "textfile.hpp"
 #include "usbinput.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -35,7 +36,6 @@
 #include "online.hpp"
 #include "plugins.hpp"
 #include "restart.hpp"
-#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gamefault.hpp"
 #include "riftwii/gccrash.hpp"

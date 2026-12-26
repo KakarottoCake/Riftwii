@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 // Kept small: the menu's program sits under the 16 MiB line with little
 // room to spare (wii/core/mem1tail.ld). Lists are walked in place, and
@@ -27,11 +28,7 @@ void put_word(std::string& out, std::uint32_t word) {
 
 // At most kNetPackNameBytes, never ending inside a UTF-8 character.
 void put_text(std::string& out, std::string_view text) {
-    std::size_t size = text.size();
-    if (size > kNetPackNameBytes) {
-        size = kNetPackNameBytes;
-        while (size > 0 && (static_cast<std::uint8_t>(text[size]) & 0xC0) == 0x80) --size;
-    }
+    const std::size_t size = utf8_cut(text, kNetPackNameBytes);
     out += static_cast<char>(size);
     out.append(text.data(), size);
 }

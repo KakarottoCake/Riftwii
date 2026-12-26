@@ -275,7 +275,7 @@ plugins: runtime-blob
 # The resident runtime (runtime/resident) is a separate freestanding build
 # whose blobs are embedded in the loader as riftwii_rt_bin and, for RVZ
 # games, riftwii_rt_rvz_bin with its relocations riftwii_rt_rvz_rel.
-runtime-blob:
+runtime-blob: runtime/rtbytes.h runtime/rtppc.h
 	@$(MAKE) --no-print-directory -f Makefile.runtime
 
 bearssl-lib:

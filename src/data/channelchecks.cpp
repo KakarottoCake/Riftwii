@@ -16,17 +16,11 @@ constexpr const char* kFirstLine = "channelchecks 1";
 constexpr const char* kLastLineStart = "end ";
 // Title ID, stamp, rule and reason, with the tabs between them.
 constexpr std::size_t kMaxLine = 16 + 1 + 40 + 1 + 1 + 1 + kChannelCheckMaxReason;
-constexpr char kHex[] = "0123456789abcdef";
 
 void put_be(Sha1& hash, std::uint64_t value, int bytes) {
     std::uint8_t out[8];
     for (int i = 0; i < bytes; ++i) out[i] = static_cast<std::uint8_t>(value >> (8 * (bytes - 1 - i)));
     hash.update(out, static_cast<std::size_t>(bytes));
-}
-
-// Into text whose room is already reserved, so nothing is allocated.
-void append_hex(std::string& text, std::uint64_t value, int digits) {
-    for (int i = digits - 1; i >= 0; --i) text += kHex[(value >> (4 * i)) & 0xF];
 }
 
 // The file is written in lower case only.
@@ -143,6 +137,7 @@ std::string serialize_channel_checks(const std::vector<ChannelCheckEntry>& entri
         if (written == kept) break;
         if (!valid_entry(entry)) continue;
         ++written;
+        // The space reserved above covers both hex fields without another allocation.
         append_hex(text, entry.title_id, 16);
         text += '\t';
         for (const std::uint8_t byte : entry.stamp) append_hex(text, byte, 2);

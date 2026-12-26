@@ -15,23 +15,60 @@
 // the streams' rules exactly, so the parsers behave as they did.
 namespace riftwii {
 
+// File names and settings compare without regard to ASCII case, as FAT, NTFS
+// and WFS do, also after a zero byte in a name a pack gives.
 inline char ascii_lower(char letter) {
     return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
 }
 
-// FAT, NTFS and WFS names compare without regard to ASCII case, including
-// bytes after an embedded zero in a name supplied by a pack.
-inline std::string path_fold_case(std::string path) {
-    for (char& letter : path) letter = ascii_lower(letter);
-    return path;
+inline std::string path_fold_case(std::string text) {
+    for (char& letter : text) letter = ascii_lower(letter);
+    return text;
 }
 
-inline bool same_path_name(const std::string& left, const std::string& right) {
+inline bool same_no_case(std::string_view left, std::string_view right) {
     if (left.size() != right.size()) return false;
-    for (std::size_t index = 0; index < left.size(); ++index) {
+    for (std::size_t index = 0; index < left.size(); ++index)
         if (ascii_lower(left[index]) != ascii_lower(right[index])) return false;
-    }
     return true;
+}
+
+inline bool ends_with_no_case(std::string_view text, std::string_view suffix) {
+    return text.size() >= suffix.size() && same_no_case(text.substr(text.size() - suffix.size()), suffix);
+}
+
+// A partial read must not turn a cut-off name into a different game.
+inline std::string whole_lines(const std::string& head, bool cut) {
+    if (!cut) return head;
+    const std::size_t lastNewline = head.rfind('\n');
+    return lastNewline == std::string::npos ? std::string() : head.substr(0, lastNewline + 1);
+}
+
+inline void append_hex(std::string& out, std::uint64_t value, int digits) {
+    static const char kDigits[] = "0123456789abcdef";
+    for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4) out += kDigits[(value >> shift) & 0xF];
+}
+
+inline bool has_control_character(std::string_view text) {
+    for (const char c : text) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || byte == 0x7F) return true;
+    }
+    return false;
+}
+
+template <std::size_t Count>
+bool split_tab_fields(const std::string& line, std::string (&fields)[Count]) {
+    std::size_t field = 0;
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t tab = line.find('\t', start);
+        if (field == Count) return false;
+        fields[field++] = line.substr(start, tab == std::string::npos ? std::string::npos : tab - start);
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    return field == Count;
 }
 
 // Only decimal digits. The file format decides the length and whether leading zeros are allowed.
@@ -46,6 +83,14 @@ inline bool decimal_value(std::string_view text, std::uint64_t max, std::uint64_
     }
     out = value;
     return true;
+}
+
+// The decimal number `text` is, when it is one of at most `max` (no
+// leading zeros, as the cache files never write them).
+inline bool parse_cache_number(std::string_view text, std::uint64_t max, std::uint64_t& out,
+                               std::size_t max_digits = 20) {
+    if (text.size() > max_digits || (text.size() > 1 && text[0] == '0')) return false;
+    return decimal_value(text, max, out);
 }
 
 // std::getline over a string: each call gives the text up to the next
@@ -169,7 +214,7 @@ inline void append_utf8(std::string& out, std::uint32_t code) {
 
 // The length of `text` cut to at most `limit` bytes without splitting a
 // UTF-8 character (a continuation byte is never the first one kept out).
-inline std::size_t utf8_cut(const std::string& text, std::size_t limit) {
+inline std::size_t utf8_cut(std::string_view text, std::size_t limit) {
     if (text.size() <= limit) return text.size();
     std::size_t at = limit;
     while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;

@@ -28,6 +28,7 @@
 #include "riftwii/sha256.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/textlines.hpp"
 #include "textfile.hpp"
 #include "usbcatalog.hpp"
 
@@ -75,13 +76,7 @@ bool FindGame(const std::string& id, CoverGame& game) {
 
 std::string Hash(const std::string& text) {
     const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string result;
-    for (const auto byte : digest) {
-        result += hex[byte >> 4];
-        result += hex[byte & 15];
-    }
-    return result;
+    return hex_bytes(digest.data(), digest.size());
 }
 
 std::string CoverPath(const std::string& id) {

@@ -286,11 +286,6 @@ static uint32_t diagnostic_step(uint32_t step) {
     return GCAD_HID_POLL;
 }
 
-static int8_t relative(uint8_t raw, uint8_t origin) {
-    const int32_t v = (int32_t)raw - (int32_t)origin;
-    return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
-}
-
 static uint8_t above(uint8_t raw, uint8_t origin) { return raw > origin ? (uint8_t)(raw - origin) : 0; }
 
 int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out) {
@@ -314,10 +309,10 @@ int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out) {
     /* The SDK reports sticks and triggers against the origin the pad
      * sent when it was plugged in; the adapter sends raw values
      * (sticks centred near 128). */
-    out->stick_x = relative(raw[3], origin[0]);
-    out->stick_y = relative(raw[4], origin[1]);
-    out->substick_x = relative(raw[5], origin[2]);
-    out->substick_y = relative(raw[6], origin[3]);
+    out->stick_x = gcad_relative(raw[3], origin[0]);
+    out->stick_y = gcad_relative(raw[4], origin[1]);
+    out->substick_x = gcad_relative(raw[5], origin[2]);
+    out->substick_y = gcad_relative(raw[6], origin[3]);
     out->trigger_l = above(raw[7], origin[4]);
     out->trigger_r = above(raw[8], origin[5]);
     out->wireless = (status & 0x10) == 0;
@@ -406,18 +401,10 @@ static void set_stale(gcad* g) {
     }
 }
 
-/* Whether one of a report's six analog bytes (stick x, y, substick x, y,
- * L, R) reads as a pad at rest: a stick near the middle, a trigger let
- * go. */
-static int axis_at_rest(uint32_t axis, uint8_t value) {
-    if (axis >= 4) return value <= GCAD_ORIGIN_TRIGGER_MAX;
-    return value >= 128 - GCAD_ORIGIN_SPREAD && value <= 128 + GCAD_ORIGIN_SPREAD;
-}
-
 static int pad_at_rest(const uint8_t analog[6]) {
     uint32_t axis;
     for (axis = 0; axis < 6; ++axis) {
-        if (!axis_at_rest(axis, analog[axis])) return 0;
+        if (!gcad_axis_at_rest(axis, analog[axis])) return 0;
     }
     return 1;
 }
@@ -430,14 +417,7 @@ static int count_steady(gcad* g, uint32_t port, const uint8_t analog[6]) {
     int all = 1;
     for (axis = 0; axis < 6; ++axis) {
         uint8_t* reads = &g->port[port].steady_reads[axis];
-        const int d = (int)analog[axis] - (int)g->port[port].steady[axis];
-        if (!axis_at_rest(axis, analog[axis])) {
-            *reads = 0;
-        } else if (*reads != 0 && d <= GCAD_ORIGIN_STEADY_STEP && d >= -GCAD_ORIGIN_STEADY_STEP) {
-            if (*reads < GCAD_ORIGIN_STEADY_READS) ++*reads;
-        } else {
-            *reads = 1;
-        }
+        *reads = gcad_steady_reads(axis, analog[axis], g->port[port].steady[axis], *reads);
         g->port[port].steady[axis] = analog[axis];
         if (*reads < GCAD_ORIGIN_STEADY_READS) all = 0;
     }

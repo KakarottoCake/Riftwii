@@ -3,6 +3,8 @@
 /* The game crash blob's C side (fault_hook.h). */
 #include "fault_hook.h"
 
+#include "../rtppc.h"
+
 typedef char rt_fault_context_size_check[sizeof(struct rt_fault_context) == RT_FAULT_CONTEXT_BYTES ? 1 : -1];
 
 void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t* context, uint32_t dsisr,
@@ -26,11 +28,6 @@ void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
 #define IOS_WRITE 4u
 #define IOS_IOCTL 6u
 
-#define FS_CREATE_DIR 3u
-#define FS_CREATE_FILE 9u
-#define FS_EXISTS (-105)
-#define FS_OPEN_WRITE 2u
-
 #define FAULT_STEP_FS 1u
 #define FAULT_STEP_DIR 2u
 #define FAULT_STEP_FILE 3u
@@ -43,25 +40,7 @@ void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
 #ifdef RTFAULT_HOST_TEST
 #include "fault_host.h"
 #else
-static uint32_t now(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
-}
-
-static void flush(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
-static void invalidate(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbi 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
+static void flush(const void* data, uint32_t length) { rt_flush(data, length); }
 
 static uint32_t physical(const void* p) { return (uint32_t)(uintptr_t)p & 0x3FFFFFFFu; }
 
@@ -90,22 +69,22 @@ static uint32_t take_signals(void) {
 static int32_t call(struct rt_fault_context* c, uint32_t* request) {
     const uint32_t limit = c->ticks_per_second;
     const uint32_t phys = physical(request);
-    uint32_t start = now();
+    uint32_t start = rt_ticks();
     flush(request, 64u);
     /* A request of the game's IOS has not taken yet goes first. */
     while (IPC_PPCCTRL & CTRL_X1) {
         take_signals();
-        if (now() - start > limit) return TIMED_OUT;
+        if (rt_ticks() - start > limit) return TIMED_OUT;
     }
     IPC_PPCMSG = phys;
     control(CTRL_X1);
-    start = now();
+    start = rt_ticks();
     for (;;) {
         if (take_signals() == phys) {
-            invalidate(request, 64u);
+            rt_invalidate(request, 64u);
             return (int32_t)request[1];
         }
-        if (now() - start > limit) return TIMED_OUT;
+        if (rt_ticks() - start > limit) return TIMED_OUT;
     }
 }
 

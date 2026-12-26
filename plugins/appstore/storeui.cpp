@@ -1258,19 +1258,15 @@ std::int32_t RunStore(rwp_appstore_request& request) {
         return RWP_LAUNCH_FAILED;
     }
     std::int32_t result;
-    bool changed;
-    bool check_update;
     {
         request.game_id[sizeof(request.game_id) - 1] = '\0';
         request.game_name[sizeof(request.game_name) - 1] = '\0';
         StoreScreen screen(info, request.console, request.game_id, request.game_name);
         result = screen.Run();
-        changed = screen.Changed();
-        check_update = screen.CheckUpdate();
+        request.changed = screen.Changed() ? 1 : 0;
+        request.check_update = screen.CheckUpdate() ? 1 : 0;
     }
     Host().screen_close();
-    request.changed = changed ? 1 : 0;
-    request.check_update = check_update ? 1 : 0;
     return result;
 }
 

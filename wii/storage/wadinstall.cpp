@@ -13,13 +13,13 @@
 #include <memory>
 
 #include "log.hpp"
-#include "textfile.hpp"
 #include "otpkey.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
-#include "riftwii/netsavekeep.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/makefolders.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/wadfile.hpp"
 
 namespace riftwii::wii {

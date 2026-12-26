@@ -11,13 +11,13 @@
 #include <set>
 
 #include "log.hpp"
-#include "plugins.hpp"
-#include "riftwii/usbgame.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/usbgame.hpp"
 #include "riftwii/wiiflowplugin.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "plugins.hpp"
 #include "textfile.hpp"
 #include "usbcatalog.hpp"
 

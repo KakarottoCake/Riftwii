@@ -20,20 +20,10 @@ using codescan::bl_target;
 // Where any relative branch goes, linked or not, conditional or not (b, bl,
 // bc, bcl): a tail call reaches a function as surely as a call does. 0 for
 // anything else and for absolute branches.
-std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t w) {
-    const unsigned op = w >> 26;
-    if ((w & 2) != 0) return 0;  // AA: an absolute address, not code reached from here
-    if (op == 18) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-        if (d & 0x02000000) d -= 0x04000000;
-        return at + d;
-    }
-    if (op == 16) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0xFFFC);
-        if (d & 0x8000) d -= 0x10000;
-        return at + d;
-    }
-    return 0;
+std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t word) {
+    const unsigned op = codescan::opcode(word);
+    if ((word & 2) != 0 || (op != 16 && op != 18)) return 0;
+    return codescan::branch_target(word, at);
 }
 
 std::uint32_t function_start(const Words& code, std::uint32_t at) {
@@ -233,7 +223,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
             if (op == 36 && (x & 0xFFFF) == 20) stores_length = true;
             if (x == 0x3860FFFF) fn.minus_one = true;  // li r3,-1
             if (op == 14 && (x & 0xFFFF) == 0x30C0) fn.probe_times = true;
-            if (std::uint32_t t = bl_target(a, x)) fn.calls.push_back(t);
+            if (std::uint32_t t = codescan::bl_target(a, x)) fn.calls.push_back(t);
             if (x == 0x4E800020) {
                 fn.size = a + 4 - f;
                 break;
@@ -333,7 +323,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         bool minus_one = false;
         for (std::uint32_t a = after; after != 0 && code.has(a) && a < after + 0x100; a += 4) {
             const std::uint32_t x = code.at(a);
-            if (bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
+            if (codescan::bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
             if ((x >> 26) == 14 && (x & 0xFFFF) == 0x30C0) probe_times = true;
             if (x == 0x3860FFFF) minus_one = true;
             if (x == 0x4E800020) break;

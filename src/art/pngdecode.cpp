@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/pngdecode.hpp"
-#include "riftwii/zipread.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/zipread.hpp"
 #include "riftwii/zipread.hpp"
 
 #include <algorithm>

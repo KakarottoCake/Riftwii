@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "riftwii/dol.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "riftwii/dol.hpp"
 
 // Finds the SDK's IPC entry points in a loaded game without SDK-specific
 // byte patterns. The DVD driver issues every disc command as

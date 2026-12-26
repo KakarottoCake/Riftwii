@@ -3219,8 +3219,7 @@ void TestPinLaunchCios() {
     h.xmls = {"krsch_gcpad.xml"};
     h.gct = "sd:/codes/SKHJAF.gct";
     h.reset = true;
-    // No cios key (the game's setting is the global one): one is added,
-    // before the keys that end a request, and reads back.
+    // The global setting adds a key at the end, and the request still reads back.
     std::vector<std::string> args = headless_launch_arguments(h);
     EXPECT_TRUE(pin_launch_cios(args, 251));
     HeadlessLaunch back;
@@ -3229,13 +3228,12 @@ void TestPinLaunchCios() {
     EXPECT_EQ(back.settings.cios, std::string("251"));
     EXPECT_EQ(back.gct, h.gct);
     EXPECT_TRUE(back.reset);
-    EXPECT_EQ(args.back(), std::string("reset=1"));
-    EXPECT_TRUE(std::find(args.begin(), args.end(), std::string("cios=251")) + 3 == args.end());  // then gct, reset
+    EXPECT_EQ(args.back(), std::string("cios=251"));
     // Once is enough: the request now names it.
     EXPECT_FALSE(pin_launch_cios(args, 251));
 
     // A Reset of a code build started with RiftWii's extras (#386) says so,
-    // just before reset=, and reads back; the cios goes before both.
+    // just before reset=, and reads back with the pinned slot at the end.
     HeadlessLaunch with = h;
     with.code_build_extras = true;
     std::vector<std::string> with_args = headless_launch_arguments(with);
@@ -3247,7 +3245,7 @@ void TestPinLaunchCios() {
     EXPECT_TRUE(with_back.code_build_extras);
     EXPECT_FALSE(with_back.code_build_crash_logs);  // off unless switched on (#496)
     EXPECT_EQ(with_back.settings.cios, std::string("251"));
-    EXPECT_TRUE(std::find(with_args.begin(), with_args.end(), std::string("cios=251")) + 4 == with_args.end());
+    EXPECT_EQ(with_args.back(), std::string("cios=251"));
     // Only "with" is a value for it.
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SKHJAF", "extras=without"}, with_back, error));
     // Its crash logs (#496) come back too, and only "on" is a value.

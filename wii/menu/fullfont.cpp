@@ -14,9 +14,9 @@
 
 #include "FreeTypeGX.h"
 #include "log.hpp"
-#include "plugins.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/pluginfile.hpp"
+#include "plugins.hpp"
 #include "skin.hpp"
 #include "usbcatalog.hpp"
 

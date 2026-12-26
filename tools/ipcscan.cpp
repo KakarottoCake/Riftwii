@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include "programfile.hpp"
 #include "riftwii/hbmsearch.hpp"
+#include "programfile.hpp"
 #include "riftwii/osrestart.hpp"
 
 int main(int argc, char** argv) {

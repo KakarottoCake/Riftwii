@@ -17,6 +17,7 @@
 #include "tls.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -477,12 +478,7 @@ bool HttpDownloadToFile(const std::string& url, const std::string& path, std::ui
 }
 
 bool DigestMatches(const Sha256Digest& digest, const std::string& expected) {
-    if (expected.size() != 2 * digest.size()) return false;
-    static const char hex[] = "0123456789abcdef";
-    for (std::size_t i = 0; i < digest.size(); ++i) {
-        if (expected[2 * i] != hex[digest[i] >> 4] || expected[2 * i + 1] != hex[digest[i] & 15]) return false;
-    }
-    return true;
+    return expected == hex_bytes(digest.data(), digest.size());
 }
 
 }  // namespace riftwii::wii

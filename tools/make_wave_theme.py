@@ -38,7 +38,6 @@ build is left in the theme; naming pictures (or "music", "sounds",
 """
 import math
 import pathlib
-import subprocess
 import sys
 import tempfile
 
@@ -46,7 +45,6 @@ import numpy as np
 
 import themepaint as tp
 
-HERE = pathlib.Path(__file__).resolve().parent
 
 # The loop: 36 frames of 320x180 at 8 a second, 4.5 seconds, 4.0 MiB.
 LOOP_W, LOOP_H, LOOP_FRAMES, LOOP_FPS = 320, 180, 36, 8
@@ -253,26 +251,6 @@ def wall(W, H, t, u0=0.0, u1=1.0, *, scale):
     return c
 
 
-def wall_smooth(W, H, t):
-    """The wall drawn at ss times the size and averaged down, so the fine
-    lines stay smooth at the loop's small size."""
-    ss = 3
-    big = wall(W * ss, H * ss, t, scale=H * ss / LOOP_H)
-    small = big[..., :3].reshape(H, ss, W, ss, 3).mean(axis=(1, 3))
-    out = tp.canvas(W, H)
-    out[..., :3] = small
-    out[..., 3] = 1.0
-    return out
-
-
-def loop_frames(out):
-    paths = []
-    for k in range(LOOP_FRAMES):
-        img = tp.to_image(wall_smooth(LOOP_W, LOOP_H, k / LOOP_FRAMES), seed=100 + k, opaque=True)
-        paths.append(tp.save(img, out / f"backdrop_{k:02d}.png"))
-    return paths
-
-
 def background(W):
     # The 16:9 picture's middle on 4:3; the whole of it on 16:9.
     span = 0.75 if W == 640 else 1.0
@@ -288,22 +266,9 @@ def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, alpha=0.62, shee
     translucent body (lighter at the top), a faint sheen on its upper half
     and a fine light rim; lit, a brighter blue body, a bright rim and a
     white glow around it; `primary` a little bluer."""
-    x, y = tp.grid(cw, ch)
-    if circle:
-        d = tp.circle(x, y, x0 + w / 2, y0 + h / 2, w / 2)
-    else:
-        d, _, _ = tp.rrect(x, y, x0, y0, w, h, r)
-    cov = tp.coverage(d)
-    c = tp.canvas(cw, ch)
-    if shadow > 0:
-        sh = tp.shadow_of(cov, 2, shadow, dy=2)
-        tp.over(c, (0, 0, 0), sh[..., 3])
-    if lit:
-        g = tp.canvas(cw, ch)
-        g[..., :3] = GLOW
-        g[..., 3] = cov
-        g = tp.blur(g, tp.fit_radius(cov, glow_size or 3))
-        tp.over(c, GLOW, g[..., 3] * 0.9)
+    x, y, d, cov, c = tp.glass_base(
+        cw, ch, x0, y0, w, h, r, circle_shape=circle, shadow=shadow,
+        depth=2, glow=GLOW if lit else None, strength=0.9, size=glow_size or 3)
     v = np.clip((y - y0) / h, 0, 1)
     if pale:
         # Pale frosted glass, for buttons whose labels RiftWii draws dark
@@ -501,20 +466,7 @@ def banner_stripes():
 def page_arrow(direction, lit):
     """48x48: Home's triangular page buttons, white glass triangles with a
     glow when lit."""
-    c = tp.canvas(48, 48)
-    if direction == "left":
-        pts = ((34, 8), (13, 24), (34, 40))
-    else:
-        pts = ((14, 8), (35, 24), (14, 40))
-    if lit:
-        g = tp.canvas(48, 48)
-        tp.triangle(g, pts, GLOW, 1.0)
-        g = tp.blur(g, 3)
-        tp.over(c, GLOW, g[..., 3])
-    shadow = tp.canvas(48, 48)
-    tp.triangle(shadow, [(px, py + 2) for px, py in pts], (0, 0, 0), 0.45)
-    shadow = tp.blur(shadow, 1)
-    tp.over(c, (0, 0, 0), shadow[..., 3])
+    c, pts = tp.arrow_base(direction, GLOW if lit else None, 0.45)
     tp.triangle(c, pts, (238, 244, 255) if lit else (200, 216, 240), 0.95 if lit else 0.80)
     # A soft sheen on its upper half.
     sheen = tp.canvas(48, 48)
@@ -622,14 +574,8 @@ def soft_tone(freq, dur, attack=0.004, decay=0.05, harmonics=((1, 1.0), (2, 0.25
 def sounds(out):
     hover = 0.22 * soft_tone(1760, 0.07, decay=0.018)
     click = 0.30 * (soft_tone(988, 0.25, decay=0.06) + 0.7 * np.pad(soft_tone(1480, 0.21, decay=0.05), (1280, 0)))
-    up = np.zeros(int(RATE * 0.9))
-    down = np.zeros(int(RATE * 0.9))
-    for k, f in enumerate((784, 988, 1175, 1568)):
-        note = 0.20 * soft_tone(f, 0.6, attack=0.006, decay=0.18)
-        up[k * 2600:k * 2600 + note.size] += note
-        g = (1568, 1175, 988, 784)[k]
-        note = 0.20 * soft_tone(g, 0.6, attack=0.006, decay=0.18)
-        down[k * 2600:k * 2600 + note.size] += note
+    up, down = tp.chimes(int(RATE * 0.9), 2600, (784, 988, 1175, 1568),
+                         lambda pitch: 0.20 * soft_tone(pitch, 0.6, attack=0.006, decay=0.18))
     # A soft airy swell under the notes.
     rng = np.random.default_rng(9)
     air = rng.normal(0, 1, up.size)
@@ -637,8 +583,7 @@ def sounds(out):
     swell = np.sin(np.linspace(0, math.pi, up.size)) ** 2
     up += 0.05 * air * swell
     down += 0.05 * air * swell
-    for name, s in (("hover", hover), ("click", click), ("home_open", up), ("home_close", down)):
-        tp.write_wav(out / f"{name}.wav", s, RATE)
+    tp.menu_sounds(out, RATE, hover, click, up, down)
 
 
 def music(out):
@@ -712,89 +657,7 @@ def music(out):
 
 
 def main():
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "build-themes" / "Wave"
-    only = set(sys.argv[2:])
-    pictures = {
-        "background": lambda: background(640),
-        "background_wide": lambda: background(856),
-        "bar": lambda: bar(640),
-        "bar_wide": lambda: bar(856),
-        "tile": lambda: tile(False),
-        "tile_over": lambda: tile(True),
-        "tile_empty": tile_empty,
-        "cover_tile": lambda: cover_tile(False),
-        "cover_tile_over": lambda: cover_tile(True),
-        "tile9": lambda: tile9(),
-        "tile9_over": lambda: tile9(lit=True),
-        "tile9_primary": lambda: tile9(primary=True),
-        "tile9_primary_over": lambda: tile9(lit=True, primary=True),
-        "pill": lambda: pill(),
-        "pill_over": lambda: pill(lit=True),
-        "pill_primary": lambda: pill(primary=True),
-        "pill_primary_over": lambda: pill(lit=True, primary=True),
-        "home_button": lambda: home_button(False),
-        "home_button_over": lambda: home_button(True),
-        "round_button": lambda: round_button(False),
-        "round_button_over": lambda: round_button(True),
-        "chip_off": lambda: chip(False),
-        "chip_on": lambda: chip(True),
-        "row_focus": row_focus,
-        "step_back": lambda: round_arrow("left", False),
-        "step_back_over": lambda: round_arrow("left", True),
-        "step_forward": lambda: round_arrow("right", False),
-        "step_forward_over": lambda: round_arrow("right", True),
-        "scroll_up": lambda: round_arrow("up", False),
-        "scroll_up_over": lambda: round_arrow("up", True),
-        "scroll_down": lambda: round_arrow("down", False),
-        "scroll_down_over": lambda: round_arrow("down", True),
-        "switch_on": lambda: switch(True),
-        "switch_off": lambda: switch(False),
-        "panel_game": lambda: panel(240),
-        "panel_settings": lambda: panel(284),
-        "popup": popup,
-        "banner_stripes": banner_stripes,
-        "arrow_left": lambda: page_arrow("left", False),
-        "arrow_left_over": lambda: page_arrow("left", True),
-        "arrow_right": lambda: page_arrow("right", False),
-        "arrow_right_over": lambda: page_arrow("right", True),
-        "shelf": shelf,
-        "blank_cover": blank_cover,
-        "blank_back": blank_back,
-    }
-    # Names that are neither a picture nor a part stop the run before
-    # anything is written: a typo would otherwise leave the old file in place.
-    unknown = sorted(only - set(pictures) - {"loop", "sounds", "music"})
-    if unknown:
-        raise SystemExit("not a picture or part of this theme: " + ", ".join(unknown))
-    # A full build goes into an empty folder, so nothing left from an
-    # older build (a sound, a frame, music) ends up in the theme.
-    if not only and out.exists() and any(out.iterdir()):
-        raise SystemExit(f"{out} is not empty: build the whole theme into a new folder")
-    out.mkdir(parents=True, exist_ok=True)
-    # theme.ini and LICENSE: always on a full build; a run for some parts
-    # only adds them when they are missing.
-    for name, text in (("theme.ini", INI.replace("\n", "\r\n")), ("LICENSE", LICENSE)):
-        if not only or not (out / name).exists():
-            (out / name).write_bytes(text.encode("utf-8"))
-    written = []
-    for name, paint in pictures.items():
-        if only and name not in only:
-            continue
-        written.append(tp.save(paint(), out / (name + ".png")))
-        print(name)
-    if not only or "loop" in only:
-        loop_paths = loop_frames(out)
-        print(f"loop: {len(loop_paths)} frames")
-        written += loop_paths
-    if not only or "sounds" in only:
-        sounds(out)
-        print("sounds")
-    if not only or "music" in only:
-        music(out)
-        print("music")
-    if written:
-        shrinker = str(HERE / "shrink_theme_pictures.py")
-        subprocess.run([sys.executable, shrinker, "--"] + written, check=True)
+    tp.build_theme(sys.modules[__name__], "Wave", loop_seed=100)
 
 
 if __name__ == "__main__":

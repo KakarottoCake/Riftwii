@@ -25,10 +25,10 @@
 #include "netsock.hpp"
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_sync.hpp"
 #include "riftwii/imagevolume.hpp"
-#include "riftwii/makefolders.hpp"
 
 namespace riftwii::wii {
 namespace {

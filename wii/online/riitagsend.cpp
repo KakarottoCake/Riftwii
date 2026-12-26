@@ -9,9 +9,9 @@
 #include "log.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
-#include "textfile.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/riitag.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {

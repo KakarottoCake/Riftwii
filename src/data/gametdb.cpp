@@ -9,6 +9,7 @@
 #include <cstring>
 #include <strings.h>
 
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 
 #include "pugixml.hpp"
@@ -37,15 +38,6 @@ std::string clean_case_colour(const std::string& in) {
     return colour;
 }
 
-bool is_game_id(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    for (char c : id) {
-        const bool ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-        if (!ok) return false;
-    }
-    return true;
-}
-
 // Text as data: control characters dropped (a newline kept where
 // `newlines`), spaces trimmed, cut at `limit` bytes without splitting a
 // UTF-8 character.
@@ -63,11 +55,7 @@ std::string clean(const std::string& in, std::size_t limit, bool newlines = fals
     const std::size_t first = out.find_first_not_of(" \n");
     if (first == std::string::npos) return "";
     out = out.substr(first, out.find_last_not_of(" \n") - first + 1);
-    if (out.size() > limit) {
-        std::size_t cut = limit;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
-        out.resize(cut);
-    }
+    out.resize(utf8_cut(out, limit));
     return out;
 }
 
@@ -226,7 +214,7 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
     if (!game) return false;
     GameInfo info;
     info.id = clean(game.child_value("id"), 8);
-    if (!is_game_id(info.id)) return false;
+    if (!loader_file_id(info.id)) return false;
     std::string type = clean(game.child_value("type"), 16);
     for (char& c : type) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     info.custom = type == "CUSTOM";
@@ -312,7 +300,7 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
         if (line.empty() || line[0] == '#') continue;
         if (line[0] == '[') {
             const std::string id = line.size() > 2 && line.back() == ']' ? line.substr(1, line.size() - 2) : "";
-            current = is_game_id(id) ? &out[id] : nullptr;
+            current = loader_file_id(id) ? &out[id] : nullptr;
             if (current) current->id = id;
             continue;
         }

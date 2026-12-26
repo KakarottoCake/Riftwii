@@ -4,6 +4,8 @@
  * calls beyond Zstandard's, like the rest of the GameCube blob. */
 #include "gc_rvz.h"
 
+#include "../rtbytes.h"
+
 #ifdef RT_TARGET_PPC
 void gc_io_checkpoint(void* io);
 /* Zstandard for the blob (runtime/resident/rt_zstd.c): addresses are
@@ -36,18 +38,6 @@ static int32_t gc_rvz_zstd_decode(uintptr_t dctx, uint8_t* dst, uint32_t capacit
     return rtzstd_decode((void*)dctx, dst, capacity, src, length);
 }
 #endif
-
-static uint32_t gc_rvz_be32(const uint8_t* p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-static void gc_rvz_copy_bytes(uint8_t* dst, const uint8_t* src, uint32_t n) {
-    while (n--) *dst++ = *src++;
-}
-
-static void gc_rvz_zero(uint8_t* dst, uint32_t n) {
-    while (n--) *dst++ = 0;
-}
 
 static int gc_rvz_fail(struct gc_rvz* rvz, uint32_t error) {
     rvz->failures++;
@@ -107,8 +97,8 @@ static int gc_rvz_entry(struct gc_rvz* rvz, void* io, uint32_t group, uint32_t* 
     }
     /* Big endian in the file, whatever reads it. */
     entry = (const uint8_t*)rvz->entries + 8u * (group % GC_RVZ_ENTRIES_PER_SECTOR);
-    *word0 = gc_rvz_be32(entry);
-    *word1 = gc_rvz_be32(entry + 4);
+    *word0 = rt_be32(entry);
+    *word1 = rt_be32(entry + 4);
     return 1;
 }
 
@@ -183,7 +173,7 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
         if (group >= rvz->group_count) return gc_rvz_fail(rvz, GC_RVZ_ERR_PAST_END);
         if (!gc_rvz_load(rvz, io, slot, group, payload)) return 0;
         if (slot->data == 0) {
-            gc_rvz_zero(dst, n);
+            rt_clear_bytes(dst, n);
         } else if (slot->packed) {
             /* Unpacked straight into the game's buffer. GameCube padding
              * is generated from disc offsets: the group's start is where
@@ -200,7 +190,7 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
                 return gc_rvz_fail(rvz, GC_RVZ_ERR_DATA);
             }
         } else {
-            gc_rvz_copy_bytes(dst, (const uint8_t*)(slot->data + within), n);
+            rt_copy_bytes(dst, (const uint8_t*)(slot->data + within), n);
         }
         dst += n;
         offset += n;
@@ -210,7 +200,7 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
      * first group. */
     if (start < GC_RVZ_HEADER_BYTES) {
         const uint32_t end = offset < GC_RVZ_HEADER_BYTES ? offset : GC_RVZ_HEADER_BYTES;
-        gc_rvz_copy_bytes(start_dst, rvz->header + start, end - start);
+        rt_copy_bytes(start_dst, rvz->header + start, end - start);
     }
     return 1;
 }

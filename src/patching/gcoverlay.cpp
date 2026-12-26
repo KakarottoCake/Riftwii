@@ -268,7 +268,7 @@ void apply_gc_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, std:
                      std::vector<std::string>& notes) {
     const auto file_named = [&files](const std::string& path) -> GcFile* {
         for (GcFile& f : files) {
-            if (same_path_name(f.disc_path, path)) return &f;
+            if (same_no_case(f.disc_path, path)) return &f;
         }
         return nullptr;
     };

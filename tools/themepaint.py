@@ -11,7 +11,9 @@ pictures from these.
 A canvas is a float32 array of shape (h, w, 4): straight RGB in 0..255 and
 alpha in 0..1. `over` composites one RGBA layer on another.
 """
+import pathlib
 import subprocess
+import sys
 import wave as wavefile
 
 import numpy as np
@@ -314,3 +316,163 @@ def barcode(c, x0, y0, x1, y1, seed=7):
         box(c, x, y0 + 2, x + w, y1 - 4, (16, 16, 16))
         x += w + 0.6 + rng.random() * 1.4
     box(c, x0 + 2, y1 - 3, x1 - 2, y1 - 2.4, (90, 90, 90))
+
+
+def glass_base(cw, ch, x0, y0, w, h, radius, *, circle_shape, shadow, depth, glow, strength, size,
+               shade=(0, 0, 0)):
+    """Lay down the shadow and optional glow before the theme paints its glass."""
+    x, y = grid(cw, ch)
+    if circle_shape:
+        distance = circle(x, y, x0 + w / 2, y0 + h / 2, w / 2)
+    else:
+        distance, _, _ = rrect(x, y, x0, y0, w, h, radius)
+    mask = coverage(distance)
+    base = canvas(cw, ch)
+    if shadow > 0:
+        over(base, shade, shadow_of(mask, depth, shadow, dy=depth)[..., 3])
+    if glow is not None:
+        light = canvas(cw, ch)
+        light[..., :3] = glow
+        light[..., 3] = mask
+        light = blur(light, fit_radius(mask, size))
+        over(base, glow, light[..., 3] * strength)
+    return x, y, distance, mask, base
+
+
+def popup_bands(yy, top, bottom, stripe, opacity, line_opacity):
+    head = yy < 44
+    foot = yy > 276 - 18
+    rgb = np.where(head[..., None], np.asarray(top, np.float32), np.asarray(bottom, np.float32))
+    alpha = np.where(head | foot, opacity, 0.0)
+    line = np.abs(yy - 44) < 0.8
+    return np.where(line[..., None], np.asarray(stripe, np.float32), rgb), np.where(line, line_opacity, alpha)
+
+
+def arrow_base(direction, glow, opacity):
+    base = canvas(48, 48)
+    points = ((34, 8), (13, 24), (34, 40)) if direction == "left" else ((14, 8), (35, 24), (14, 40))
+    if glow is not None:
+        light = canvas(48, 48)
+        triangle(light, points, glow, 1.0)
+        over(base, glow, blur(light, 3)[..., 3])
+    shadow = canvas(48, 48)
+    triangle(shadow, [(px, py + 2) for px, py in points], (0, 0, 0), opacity)
+    over(base, (0, 0, 0), blur(shadow, 1)[..., 3])
+    return base, points
+
+
+def chimes(samples, spacing, pitches, play):
+    up = np.zeros(samples)
+    down = np.zeros(samples)
+    for index, (rising, falling) in enumerate(zip(pitches, reversed(pitches))):
+        start = index * spacing
+        for track, pitch in ((up, rising), (down, falling)):
+            note = play(pitch)
+            track[start:start + note.size] += note[:samples - start]
+    return up, down
+
+
+def menu_sounds(out, rate, hover, click, up, down):
+    for name, sound in (("hover", hover), ("click", click), ("home_open", up), ("home_close", down)):
+        write_wav(out / f"{name}.wav", sound, rate)
+
+
+def loop_frames(out, wall, width, height, count, seed):
+    """Average down a triple-size wall so fine lines stay smooth in the small loop."""
+    paths = []
+    for index in range(count):
+        big = wall(width * 3, height * 3, index / count, scale=3.0)
+        frame = canvas(width, height)
+        frame[..., :3] = big[..., :3].reshape(height, 3, width, 3, 3).mean(axis=(1, 3))
+        frame[..., 3] = 1.0
+        image = to_image(frame, seed=seed + index, opaque=True)
+        paths.append(save(image, out / f"backdrop_{index:02d}.png"))
+    return paths
+
+
+def build_theme(theme, theme_name, *, loop_seed=None):
+    here = pathlib.Path(__file__).resolve().parent
+    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else here.parent / "build-themes" / theme_name
+    only = set(sys.argv[2:])
+    pictures = {
+        "background": lambda: theme.background(640),
+        "background_wide": lambda: theme.background(856),
+        "bar": lambda: theme.bar(640),
+        "bar_wide": lambda: theme.bar(856),
+        "tile": lambda: theme.tile(False),
+        "tile_over": lambda: theme.tile(True),
+        "tile_empty": theme.tile_empty,
+        "cover_tile": lambda: theme.cover_tile(False),
+        "cover_tile_over": lambda: theme.cover_tile(True),
+        "tile9": lambda: theme.tile9(),
+        "tile9_over": lambda: theme.tile9(lit=True),
+        "tile9_primary": lambda: theme.tile9(primary=True),
+        "tile9_primary_over": lambda: theme.tile9(lit=True, primary=True),
+        "pill": lambda: theme.pill(),
+        "pill_over": lambda: theme.pill(lit=True),
+        "pill_primary": lambda: theme.pill(primary=True),
+        "pill_primary_over": lambda: theme.pill(lit=True, primary=True),
+        "home_button": lambda: theme.home_button(False),
+        "home_button_over": lambda: theme.home_button(True),
+        "round_button": lambda: theme.round_button(False),
+        "round_button_over": lambda: theme.round_button(True),
+        "chip_off": lambda: theme.chip(False),
+        "chip_on": lambda: theme.chip(True),
+        "row_focus": theme.row_focus,
+        "step_back": lambda: theme.round_arrow("left", False),
+        "step_back_over": lambda: theme.round_arrow("left", True),
+        "step_forward": lambda: theme.round_arrow("right", False),
+        "step_forward_over": lambda: theme.round_arrow("right", True),
+        "scroll_up": lambda: theme.round_arrow("up", False),
+        "scroll_up_over": lambda: theme.round_arrow("up", True),
+        "scroll_down": lambda: theme.round_arrow("down", False),
+        "scroll_down_over": lambda: theme.round_arrow("down", True),
+        "switch_on": lambda: theme.switch(True),
+        "switch_off": lambda: theme.switch(False),
+        "panel_game": lambda: theme.panel(240),
+        "panel_settings": lambda: theme.panel(284),
+        "popup": theme.popup,
+        "banner_stripes": theme.banner_stripes,
+        "arrow_left": lambda: theme.page_arrow("left", False),
+        "arrow_left_over": lambda: theme.page_arrow("left", True),
+        "arrow_right": lambda: theme.page_arrow("right", False),
+        "arrow_right_over": lambda: theme.page_arrow("right", True),
+        "shelf": theme.shelf,
+        "blank_cover": theme.blank_cover,
+        "blank_back": theme.blank_back,
+    }
+    # Names that are neither a picture nor a part stop the run before
+    # anything is written: a typo would otherwise leave the old file in place.
+    parts = {"sounds"} if loop_seed is None else {"loop", "sounds", "music"}
+    unknown = sorted(only - set(pictures) - parts)
+    if unknown:
+        raise SystemExit("not a picture or part of this theme: " + ", ".join(unknown))
+    # A full build goes into an empty folder, so nothing left from an
+    # older build (a sound, a frame, music) ends up in the theme.
+    if not only and out.exists() and any(out.iterdir()):
+        raise SystemExit(f"{out} is not empty: build the whole theme into a new folder")
+    out.mkdir(parents=True, exist_ok=True)
+    # theme.ini and LICENSE: always on a full build; a run for some parts
+    # only adds them when they are missing.
+    for name, text in (("theme.ini", theme.INI.replace("\n", "\r\n")), ("LICENSE", theme.LICENSE)):
+        if not only or not (out / name).exists():
+            (out / name).write_bytes(text.encode("utf-8"))
+    written = []
+    for name, paint in pictures.items():
+        if only and name not in only:
+            continue
+        written.append(save(paint(), out / (name + ".png")))
+        print(name)
+    if loop_seed is not None and (not only or "loop" in only):
+        loop_paths = loop_frames(out, theme.wall, theme.LOOP_W, theme.LOOP_H, theme.LOOP_FRAMES, loop_seed)
+        print(f"loop: {len(loop_paths)} frames")
+        written += loop_paths
+    if not only or "sounds" in only:
+        theme.sounds(out)
+        print("sounds")
+    if loop_seed is not None and (not only or "music" in only):
+        theme.music(out)
+        print("music")
+    if written:
+        shrinker = str(here / "shrink_theme_pictures.py")
+        subprocess.run([sys.executable, shrinker, "--"] + written, check=True)

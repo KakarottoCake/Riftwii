@@ -64,6 +64,7 @@ target_compile_options(zstddec PRIVATE -w)
 # way. Its Zstandard is the host library here.
 add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
     runtime/resident/rt_hook.c runtime/resident/rt_zstd.c runtime/vsd/vsd_hook.c runtime/gc/gc_rvz.c)
+target_sources(riftwii_runtime PRIVATE runtime/rtbytes.h runtime/rtppc.h)
 target_include_directories(riftwii_runtime PUBLIC runtime runtime/resident runtime/vsd PRIVATE vendor-zstd runtime/gc)
 target_compile_definitions(riftwii_runtime PRIVATE RT_RVZ)
 # Share the test-only resident state layout with its host test callers.
@@ -104,13 +105,13 @@ add_executable(finderscan tools/finderscan.cpp)
 target_link_libraries(finderscan PRIVATE riftwii)
 
 # Host tool: an RVZ's verdict and the stub d2x would boot (tools/rvzstub.cpp).
-add_executable(rvzstub tools/rvzstub.cpp)
+add_executable(rvzstub tools/rvzstub.cpp tools/streamsource.hpp)
 target_link_libraries(rvzstub PRIVATE riftwii)
 # Host tool: the memory-card EXI finder on a GameCube ISO or RVZ (tools/gc_exi_scan.cpp).
-add_executable(gc_exi_scan tools/gc_exi_scan.cpp)
+add_executable(gc_exi_scan tools/gc_exi_scan.cpp tools/streamsource.hpp)
 target_link_libraries(gc_exi_scan PRIVATE riftwii)
 # Host tool: a game's banner and icon, drawn as RiftWii draws them (tools/bannerdump.cpp).
-add_executable(bannerdump tools/bannerdump.cpp)
+add_executable(bannerdump tools/bannerdump.cpp tools/streamsource.hpp)
 target_link_libraries(bannerdump PRIVATE riftwii)
 # Host tool: the theme kit's template pictures and starter theme.ini
 # (tools/theme_kit.cpp, packed by tools/make_theme_kit.py).

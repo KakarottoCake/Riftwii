@@ -18,6 +18,11 @@ inline bool loader_file_id(const std::string& id) {
     return (id.size() == 4 || id.size() == 6) && game_id_characters(id);
 }
 
+// Saved choices and tile order also allow five-character IDs.
+inline bool saved_game_id(const std::string& id) {
+    return id.size() >= 4 && id.size() <= 6 && game_id_characters(id);
+}
+
 std::vector<std::string> loader_cover_paths(const std::string& id);
 
 }  // namespace riftwii

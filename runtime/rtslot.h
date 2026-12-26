@@ -11,6 +11,8 @@
 
 #include <stdint.h>
 
+#include "rtppc.h"
+
 #define RTSLOT_SLOTS 4u
 #define RTSLOT_NO_SLOT 0xFFFFFFFFu
 #define RTSLOT_RETELLS 30u
@@ -444,7 +446,7 @@ static inline int rtslot_maybe_ours(const struct rtslot_wpad* s, uint32_t slot) 
  * the one caller is the pad code's poll, where every byte counts. */
 static inline int rtslot_reads_stopped(uint32_t* stamp, uint32_t now, uint32_t quiet) {
     if (*stamp == 0) return 1;
-    if (now - (*stamp & ~1u) < quiet) return 0;
+    if (rt_elapsed(now, *stamp) < quiet) return 0;
     *stamp = 0;
     return 1;
 }

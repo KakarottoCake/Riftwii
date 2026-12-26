@@ -6,6 +6,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/langfile.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/byteorder.hpp"
 
@@ -356,13 +357,13 @@ bool collect_split_pieces(const std::string& dir, const std::string& primary_lea
         const std::string want = stem + ".wbf" + std::to_string(n);
         bool present = false;
         for (const std::string& s : siblings) {
-            if (same_path_name(s, want)) { present = true; break; }
+            if (same_no_case(s, want)) { present = true; break; }
         }
         if (!present) {
             for (unsigned later = n + 1; later < 1000; ++later) {
                 const std::string later_want = stem + ".wbf" + std::to_string(later);
                 for (const std::string& s : siblings) {
-                    if (same_path_name(s, later_want)) {
+                    if (same_no_case(s, later_want)) {
                         error = "WBFS split image is missing " + want;
                         return false;
                     }

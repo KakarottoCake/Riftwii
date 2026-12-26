@@ -7,6 +7,7 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {

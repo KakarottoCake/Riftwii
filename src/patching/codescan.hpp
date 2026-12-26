@@ -55,8 +55,10 @@ inline bool lr_saved_before_frame(const std::uint8_t* bytes, std::size_t start) 
 }
 inline bool is_call(std::uint32_t insn) { return opcode(insn) == 18 && (insn & 3u) == 1u; }    // bl
 
-// Relative b and bl carry a signed 26-bit displacement, including the two low zeros.
+// Where a b, bl or bc at `address` goes. An absolute one is given address 0.
+// b and bl carry a signed 26-bit displacement, including the two low zeros.
 inline std::uint32_t branch_target(std::uint32_t insn, std::uint32_t address) {
+    if (opcode(insn) == 16) return address + static_cast<std::int16_t>(insn & 0xFFFCu);
     std::uint32_t offset = insn & 0x03FFFFFCu;
     if (offset & 0x02000000u) offset |= 0xFC000000u;
     return address + offset;

@@ -4,9 +4,6 @@
  * (rtslot.h): the stand-ins' one place for those decisions. */
 #include "rtslot.h"
 
-/* Ticks since a time noted with its low bit set (so 0 can mean "none"). */
-static uint32_t rtslot_elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
-
 uint32_t rtslot_probe_count(const struct rtslot* s, uint32_t channel) {
     return channel < RTSLOT_SLOTS ? s->probe_counts[channel] : 0u;
 }
@@ -76,20 +73,20 @@ void rtslot_wii_read(struct rtslot* s, uint32_t now) {
 int rtslot_quiet_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms) {
     if (s->quiet_reached) return 1;
     if (s->wii_read != 0) {
-        s->quiet_reached = rtslot_elapsed(now, s->wii_read) >= 3000u * ticks_per_ms;
+        s->quiet_reached = rt_elapsed(now, s->wii_read) >= 3000u * ticks_per_ms;
         return (int)s->quiet_reached;
     }
     if (s->quiet_from == 0) {
         s->quiet_from = now | 1u;
         return 0;
     }
-    s->quiet_reached = rtslot_elapsed(now, s->quiet_from) >= 5000u * ticks_per_ms;
+    s->quiet_reached = rt_elapsed(now, s->quiet_from) >= 5000u * ticks_per_ms;
     return (int)s->quiet_reached;
 }
 
 int rtslot_real_check_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms) {
     if (s->real == 0) return 0;
-    if (s->real_checked != 0 && rtslot_elapsed(now, s->real_checked) < 250u * ticks_per_ms) return 0;
+    if (s->real_checked != 0 && rt_elapsed(now, s->real_checked) < 250u * ticks_per_ms) return 0;
     s->real_checked = now | 1u;
     return 1;
 }
@@ -160,7 +157,7 @@ void rtslot_kpad_read(struct rtslot* s, uint32_t channel, int32_t result, int32_
             s->empty_since[channel] = now | 1u;
             s->empty_reads[channel] = 1;
         } else if (++s->empty_reads[channel] >= RTSLOT_EMPTY_READS &&
-                   rtslot_elapsed(now, s->empty_since[channel]) >= s->grace) {
+                   rt_elapsed(now, s->empty_since[channel]) >= s->grace) {
             s->empty_since[channel] = 0;
             s->empty_reads[channel] = 0;
             rtslot_probed(s, channel, -1);
@@ -190,7 +187,7 @@ void rtslot_retell(struct rtslot* s, uint32_t now) {
             s->told_at[i] = now | 1u;
             continue;
         }
-        if (rtslot_elapsed(now, s->told_at[i]) < s->retell_ticks || s->retells[i] >= RTSLOT_RETELLS) continue;
+        if (rt_elapsed(now, s->told_at[i]) < s->retell_ticks || s->retells[i] >= RTSLOT_RETELLS) continue;
         s->retell |= bit;
         s->told_at[i] = 0;
         ++s->retells[i];
@@ -410,7 +407,7 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
      * 8), which would make the slot look like RiftWii's. */
     if (format != was && was >= RTSLOT_FORMAT_CLASSIC &&
         (format < RTSLOT_FORMAT_CLASSIC || was <= RTSLOT_FORMAT_KNOWN_LAST) && s->asked[slot] != 0 &&
-        rtslot_elapsed(now, s->asked[slot]) < interval)
+        rt_elapsed(now, s->asked[slot]) < interval)
         return;
     s->format[slot] = (uint8_t)format;
 }
@@ -457,7 +454,7 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
      * most until then. With a Classic Controller of RiftWii's there, its
      * format is the one wanted, and the bit waits for it to go. */
     if (want == s->format[slot] && (classic || !((s->restore >> slot) & 1u))) return RTSLOT_NO_FORMAT;
-    if (s->asked[slot] != 0 && rtslot_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
+    if (s->asked[slot] != 0 && rt_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
     s->asked[slot] = now | 1u;
     s->busy |= bit;
     return want;

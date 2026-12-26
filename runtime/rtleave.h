@@ -10,6 +10,8 @@
 
 #include <stdint.h>
 
+#include "rtppc.h"
+
 #define RTLEAVE_BUTTONS 0x1070u  /* Start, L, R, Z (PADStatus button bits) */
 #define RTLEAVE_PADS 4u
 #define RTLEAVE_STATUS_BYTES 12u /* PADStatus: buttons, sticks, triggers, analog A/B, err, pad */
@@ -151,7 +153,7 @@ static inline int rtleave_own_context(uint32_t running, uint32_t current_context
  * a fresh one first, so it leaves only on a recent one, whose check would
  * have taken the ask back had the combo been let go. */
 static inline int rtleave_sample_fresh(uint32_t now, uint32_t last_read, uint32_t max_age) {
-    return last_read != 0 && now - (last_read & ~1u) <= max_age;
+    return last_read != 0 && rt_elapsed(now, last_read) <= max_age;
 }
 
 /* Whether the way back, asked for at `asked` (low bit set) by a read on
@@ -165,7 +167,7 @@ static inline int rtleave_sample_fresh(uint32_t now, uint32_t last_read, uint32_
 static inline int rtleave_read_leaves(uint32_t running, uint32_t pad_thread, uint32_t asked, uint32_t now,
                                       uint32_t fallback, int from_thread) {
     if (!from_thread || asked == 0 || pad_thread == 0 || running != pad_thread) return 0;
-    return now - (asked & ~1u) >= fallback;
+    return rt_elapsed(now, asked) >= fallback;
 }
 
 #endif

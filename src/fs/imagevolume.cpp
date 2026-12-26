@@ -111,7 +111,7 @@ std::size_t score_volume(const ImageVolume& volume, const std::vector<std::strin
         name = name.substr(0, name.find('/'));
         if (name.empty()) continue;
         for (const VolumeEntry& entry : top) {
-            if (entry.is_directory && same_path_name(entry.name, name)) {
+            if (entry.is_directory && same_no_case(entry.name, name)) {
                 score += wanted.size() - i;
                 break;
             }
