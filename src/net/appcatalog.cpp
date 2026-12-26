@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/appcatalog.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/jsonreader.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -30,14 +32,6 @@ constexpr AppCategory kCategories[] = {
 };
 constexpr std::size_t kCategoryCount = sizeof(kCategories) / sizeof(kCategories[0]);
 
-char Lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
-
-std::string Lowered(const char* text) {
-    std::string out(text);
-    for (char& c : out) c = Lower(c);
-    return out;
-}
-
 bool IsWordBreak(char c) {
     return c == ' ' || c == '-' || c == '_' || c == '.' || c == '(' || c == ')' || c == '/' || c == ',' || c == ':';
 }
@@ -58,7 +52,7 @@ std::vector<std::string> Words(const std::string& typed) {
             if (!word.empty()) words.push_back(word);
             word.clear();
         } else {
-            word += Lower(c);
+            word += ascii_lower(c);
         }
     }
     if (!word.empty()) words.push_back(word);
@@ -68,14 +62,6 @@ std::vector<std::string> Words(const std::string& typed) {
 bool Fail(std::string& error, const char* why) {
     error = why;
     return false;
-}
-
-bool IsHex(const std::string& text) {
-    if (text.size() != 64) return false;
-    for (char c : text) {
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
-    }
-    return true;
 }
 
 }  // namespace
@@ -151,9 +137,8 @@ bool IsProgramFile(const AppListing& app, const std::string& lower) {
     if (app.mod) programs.push_back(app.program);
     else
         for (const char* name : kAppProgramFiles) programs.push_back(OwnFolder(app) + name);
-    for (std::string program : programs) {
-        for (char& c : program) c = Lower(c);
-        if (lower == program) return true;
+    for (const std::string& program : programs) {
+        if (lower == path_fold_case(program)) return true;
     }
     return false;
 }
@@ -219,7 +204,7 @@ bool app_record_parse(const std::string& text, AppRecord& out) {
             }
         }
     }
-    return IsHex(out.sha256);
+    return sha256_hex_ok(out.sha256);
 }
 
 const AppRecordFile* app_record_find(const AppRecord& record, const std::string& path) {
@@ -235,8 +220,7 @@ bool app_install_replaces(const AppListing& app, const std::string& path, AppFil
     // under the new version's note.
     // Case ignored, as app_plan_install does: FAT does not tell BOOT.DOL
     // from boot.dol.
-    std::string lower = path;
-    for (char& c : lower) c = Lower(c);
+    const std::string lower = path_fold_case(path);
     if (IsProgramFile(app, lower)) return true;
     switch (on_card) {
         case AppFileOnCard::Absent:
@@ -326,8 +310,8 @@ bool app_matches(const AppListing& app, const std::string& typed) { return app_m
 int app_match_rank(const AppListing& app, const std::string& typed) {
     const std::vector<std::string> words = Words(typed);
     if (words.empty()) return 1;
-    const std::string name = Lowered(app.name), author = Lowered(app.author);
-    const std::string category = Lowered(kCategories[app_category_index(app.category)].name);
+    const std::string name = path_fold_case(app.name), author = path_fold_case(app.author);
+    const std::string category = path_fold_case(kCategories[app_category_index(app.category)].name);
     int rank = 0;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::string& word = words[i];
@@ -366,8 +350,7 @@ bool app_plan_install(const AppListing& app, const std::vector<ZipEntry>& entrie
     const std::uint32_t max_files = std::min(app.files, kAppMaxFiles);
     const std::uint64_t max_bytes = std::min(app.unpacked_size, kAppMaxUnpackedBytes);
     // Lower case as `key` is: FAT does not tell WiiMedic from wiimedic.
-    std::string own = std::string("apps/") + app.id + "/";
-    for (char& c : own) c = Lower(c);
+    const std::string own = path_fold_case(OwnFolder(app));
     std::vector<std::string> seen;
     std::uint64_t total = 0;
     bool has_boot = false;
@@ -376,8 +359,7 @@ bool app_plan_install(const AppListing& app, const std::vector<ZipEntry>& entrie
         if (entry.directory) continue;
         std::string path;
         if (!app_install_path(app, entry.name, path)) continue;  // no rule covers it
-        std::string key = path;
-        for (char& c : key) c = Lower(c);
+        const std::string key = path_fold_case(path);
         if (std::find(seen.begin(), seen.end(), key) != seen.end())
             return Fail(error, "the zip file holds one file name twice");
         seen.push_back(key);

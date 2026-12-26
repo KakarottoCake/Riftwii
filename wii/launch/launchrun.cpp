@@ -105,14 +105,9 @@ std::string ctgpr_native_file() {
     return folder + "ctgpnative.txt";
 }
 
-bool file_present(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
-
 bool ctgpr_native_opted() {
     if (g_force_ctgpr_native) return true;
-    return file_present(ctgpr_native_file());
+    return FileExists(ctgpr_native_file());
 }
 
 // The native CTGP-R launch, only when opted into (ctgpnative.txt).

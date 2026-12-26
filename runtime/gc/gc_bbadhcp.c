@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "gc_bbadhcp.h"
+#include "gc_bbanet.h"
 
 #define GC_DHCP_ETH_BYTES 14u
 #define GC_DHCP_IP_MIN_BYTES 20u
@@ -9,15 +10,6 @@
 #define GC_DHCP_REPLY_BOOTP 300u
 #define GC_DHCP_REPLY_UDP (GC_DHCP_UDP_BYTES + GC_DHCP_REPLY_BOOTP)
 #define GC_DHCP_REPLY_IP (GC_DHCP_IP_MIN_BYTES + GC_DHCP_REPLY_UDP)
-
-static uint16_t dhcp_be16(const uint8_t* p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
-
-static void dhcp_put16(uint8_t* p, uint16_t v) {
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xFFu);
-}
 
 void gc_bbadhcp_ip_from_mac(const uint8_t mac[6], uint8_t ip_out[4]) {
     uint8_t x = (uint8_t)(mac[3] ^ mac[4]);
@@ -59,15 +51,15 @@ int gc_bbadhcp_handle(const uint8_t* frame, uint32_t frame_len, const uint8_t ow
     if ((frame[14] >> 4) != 4u) return 0;
     ihl = (uint32_t)(frame[14] & 0x0Fu) * 4u;
     if (ihl < GC_DHCP_IP_MIN_BYTES) return 0;
-    ip_total = dhcp_be16(frame + 16);
+    ip_total = bbanet_be16(frame + 16);
     if (ip_total < ihl + GC_DHCP_UDP_BYTES + GC_DHCP_BOOTP_HEADER) return 0;
     if (GC_DHCP_ETH_BYTES + ip_total > frame_len) return 0;
-    if ((frame[20] & 0x20u) != 0u || (dhcp_be16(frame + 20) & 0x1FFFu) != 0u) return 0;
+    if ((frame[20] & 0x20u) != 0u || (bbanet_be16(frame + 20) & 0x1FFFu) != 0u) return 0;
     if (frame[23] != 17u) return 0;
 
     udp_off = GC_DHCP_ETH_BYTES + ihl;
-    if (dhcp_be16(frame + udp_off) != 68u || dhcp_be16(frame + udp_off + 2u) != 67u) return 0;
-    udp_len = dhcp_be16(frame + udp_off + 4u);
+    if (bbanet_be16(frame + udp_off) != 68u || bbanet_be16(frame + udp_off + 2u) != 67u) return 0;
+    udp_len = bbanet_be16(frame + udp_off + 4u);
     if (udp_len < GC_DHCP_UDP_BYTES + GC_DHCP_BOOTP_HEADER || udp_len > ip_total - ihl) return 0;
 
     dhcp = frame + udp_off + GC_DHCP_UDP_BYTES;
@@ -109,8 +101,8 @@ int gc_bbadhcp_handle(const uint8_t* frame, uint32_t frame_len, const uint8_t ow
 
     ip = out_reply + GC_DHCP_ETH_BYTES;
     ip[0] = 0x45u;
-    dhcp_put16(ip + 2, (uint16_t)GC_DHCP_REPLY_IP);
-    dhcp_put16(ip + 4, 1u);
+    bbanet_put16(ip + 2, (uint16_t)GC_DHCP_REPLY_IP);
+    bbanet_put16(ip + 4, 1u);
     ip[8] = 64u;
     ip[9] = 17u;
     ip[12] = 169u;
@@ -122,17 +114,17 @@ int gc_bbadhcp_handle(const uint8_t* frame, uint32_t frame_len, const uint8_t ow
     ip[18] = 255u;
     ip[19] = 255u;
     for (i = 0u; i < GC_DHCP_IP_MIN_BYTES; i += 2u) {
-        sum += (uint32_t)dhcp_be16(ip + i);
+        sum += (uint32_t)bbanet_be16(ip + i);
     }
     while ((sum >> 16) != 0u) {
         sum = (sum & 0xFFFFu) + (sum >> 16);
     }
-    dhcp_put16(ip + 10, (uint16_t)(~sum & 0xFFFFu));
+    bbanet_put16(ip + 10, (uint16_t)(~sum & 0xFFFFu));
 
     udp = ip + GC_DHCP_IP_MIN_BYTES;
-    dhcp_put16(udp + 0, 67u);
-    dhcp_put16(udp + 2, 68u);
-    dhcp_put16(udp + 4, (uint16_t)GC_DHCP_REPLY_UDP);
+    bbanet_put16(udp + 0, 67u);
+    bbanet_put16(udp + 2, 68u);
+    bbanet_put16(udp + 4, (uint16_t)GC_DHCP_REPLY_UDP);
 
     gc_bbadhcp_ip_from_mac(own_mac, assigned_ip);
     b = udp + GC_DHCP_UDP_BYTES;

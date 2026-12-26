@@ -20,6 +20,16 @@
 namespace riftwii {
 namespace codescan {
 
+// The word at `address` in any of `ranges`.
+inline bool word_at(const std::vector<CodeRange>& ranges, std::uint32_t address, std::uint32_t& out) {
+    for (const CodeRange& r : ranges) {
+        if (r.bytes == nullptr || address < r.address || address - r.address + 4 > r.size) continue;
+        out = be32(r.bytes + (address - r.address));
+        return true;
+    }
+    return false;
+}
+
 inline std::int32_t simm(std::uint32_t insn) { return static_cast<std::int16_t>(insn & 0xFFFFu); }
 inline std::uint32_t opcode(std::uint32_t insn) { return insn >> 26; }
 inline std::uint32_t reg_d(std::uint32_t insn) { return (insn >> 21) & 31u; }
@@ -45,7 +55,16 @@ inline bool lr_saved_before_frame(const std::uint8_t* bytes, std::size_t start) 
 }
 inline bool is_call(std::uint32_t insn) { return opcode(insn) == 18 && (insn & 3u) == 1u; }    // bl
 
-bool writes_register(std::uint32_t insn, std::uint32_t reg);
+// Relative b and bl carry a signed 26-bit displacement, including the two low zeros.
+inline std::uint32_t branch_target(std::uint32_t insn, std::uint32_t address) {
+    std::uint32_t offset = insn & 0x03FFFFFCu;
+    if (offset & 0x02000000u) offset |= 0xFC000000u;
+    return address + offset;
+}
+
+// The general registers `insn` writes, one bit each.
+std::uint32_t written_registers(std::uint32_t insn);
+inline bool writes_register(std::uint32_t insn, std::uint32_t reg) { return (written_registers(insn) >> reg) & 1u; }
 
 std::size_t function_end(const std::uint8_t* bytes, std::size_t start, std::size_t next);
 

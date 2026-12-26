@@ -409,13 +409,6 @@ bool is_ciso_image_name(const std::string& name) {
     return true;
 }
 
-std::string path_fold_case(const std::string& path) {
-    std::string folded = path;
-    for (char& c : folded)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return folded;
-}
-
 bool scan_reaches_path(const std::string& folder, const std::string& path, bool nested) {
     std::string inside = path_fold_case(folder);
     while (!inside.empty() && inside.back() == '/') inside.pop_back();

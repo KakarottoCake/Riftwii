@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netlobby.hpp"
+#include "riftwii/gcrouter.hpp"
 
 #include <cstring>
 
@@ -151,11 +152,7 @@ bool Room::ready() const {
 }
 
 std::string address(uint32_t ip, unsigned port) {
-    std::string result;
-    for (int shift = 24; shift >= 0; shift -= 8) {
-        if (shift != 24) result += '.';
-        result += std::to_string((ip >> shift) & 255);
-    }
+    std::string result = gcrouter::address(ip);
     if (port) result += ":" + std::to_string(port);
     return result;
 }
@@ -165,29 +162,10 @@ bool public_ipv4(const char* text, unsigned length, uint32_t& ip) {
     const auto space = [](char byte) { return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n'; };
     unsigned at = 0;
     while (at < length && space(text[at])) ++at;
+    while (length > at && space(text[length - 1])) --length;
     uint32_t value = 0;
-    for (int part = 0; part < 4; ++part) {
-        if (part != 0) {
-            if (at >= length || text[at] != '.') return false;
-            ++at;
-        }
-        unsigned number = 0, digits = 0;
-        while (at < length && text[at] >= '0' && text[at] <= '9' && digits < 4) {
-            number = number * 10 + static_cast<unsigned>(text[at] - '0');
-            ++digits;
-            ++at;
-        }
-        if (digits == 0 || digits > 3 || number > 255) return false;
-        value = (value << 8) | number;
-    }
-    while (at < length && space(text[at])) ++at;
-    if (at != length) return false;
-    const unsigned first = value >> 24, second = (value >> 16) & 255;
-    const bool unreachable = first == 0 || first == 10 || first == 127 || first >= 224 ||
-                             (first == 100 && second >= 64 && second < 128) ||
-                             (first == 169 && second == 254) || (first == 172 && second >= 16 && second < 32) ||
-                             (first == 192 && second == 168);
-    if (unreachable) return false;
+    if (!gcrouter::parse_dotted_ipv4({text + at, length - at}, value)) return false;
+    if (gcrouter::classify_address(value) != gcrouter::AddressClass::Public) return false;
     ip = value;
     return true;
 }

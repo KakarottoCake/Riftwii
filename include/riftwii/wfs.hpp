@@ -101,7 +101,7 @@ public:
     };
 
 private:
-    void decrypt_block0(std::vector<std::uint8_t>& block, std::uint32_t sectors) const;
+    void decrypt_block(std::vector<std::uint8_t>& block, std::uint32_t sectors, std::uint32_t iv) const;
     bool read_block(std::uint32_t physical, std::uint32_t data_bytes, std::uint32_t iv,
                     bool encrypted, std::vector<std::uint8_t>& out, std::string& error) const;
     bool metadata_block(const Area& area, std::uint32_t area_block, std::uint8_t log2,
@@ -142,8 +142,5 @@ private:
     };
     mutable std::list<Cached> cache_;
 };
-
-// Lowercase, as WFS keeps names (ASCII only, as the console does).
-std::string wfs_lower(const std::string& name);
 
 }  // namespace riftwii

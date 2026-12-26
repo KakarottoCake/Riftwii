@@ -15,22 +15,6 @@ static int bbanet_bytes_eq(const uint8_t* a, const uint8_t* b, uint32_t len) {
     return 1;
 }
 
-static void bbanet_copy(uint8_t* dst, const uint8_t* src, uint32_t len) {
-    uint32_t i;
-    for (i = 0u; i < len; ++i) {
-        dst[i] = src[i];
-    }
-}
-
-static uint16_t bbanet_be16(const uint8_t* p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
-
-static void bbanet_put16(uint8_t* p, uint16_t v) {
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xFFu);
-}
-
 static void bbanet_put_header(uint8_t* out, uint8_t kind, uint16_t payload_len) {
     out[0] = GC_BBA_NET_MAGIC0;
     out[1] = GC_BBA_NET_MAGIC1;

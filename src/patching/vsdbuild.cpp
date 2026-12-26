@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/vsdbuild.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -703,17 +704,6 @@ std::uint32_t vsd_csd_sectors(const std::uint32_t csd[4]) {
     const std::uint32_t unit_log2 = r.get(49, 3) + 2u + r.get(83, 4);
     return unit_log2 >= 9u ? units << (unit_log2 - 9u) : units >> (9u - unit_log2);
 }
-
-namespace {
-
-void put_be32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-
-}  // namespace
 
 std::vector<std::uint8_t> vsd_piece_list(const std::vector<rtvsd_extent>& extents) {
     const std::size_t pages = rtvsd_page_count(extents.size());

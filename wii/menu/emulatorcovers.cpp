@@ -23,6 +23,7 @@
 #include "riftwii/loaderfiles.hpp"
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/homebrewmatch.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -280,8 +281,8 @@ Asked NamedCover(const CoverGame& game, const std::string& name, std::vector<std
                  std::string& error, const char*& source) {
     Asked asked;
     source = "libretro";
-    asked.own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
-                            file, error, game.banner, game.wide);
+    const auto kind = game.banner ? PictureSource::Title : PictureSource::Boxart;
+    asked.own = DownloadPng(picture_libretro_url(kind, game.covers, name), file, error, game.banner, game.wide);
     if (asked.own == Download::Found || libretro_mirror_repo(game.covers).empty()) return asked;
     const std::string own_error = error;
     error.clear();
@@ -333,7 +334,7 @@ bool ReadCachedIndex(const std::string& path, std::time_t now, std::time_t& modi
 
 bool LoadOwnIndex(const std::string& system, bool banner, std::vector<std::string>& names, std::string& error) {
     std::vector<std::uint8_t> body;
-    const std::string url = banner ? libretro_title_url(system) : libretro_cover_url(system);
+    const std::string url = picture_libretro_url(banner ? PictureSource::Title : PictureSource::Boxart, system);
     if (!HttpGet(url, body, error, kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never)) return false;
     std::string text;
     if (!try_reserve(text, body.size())) {

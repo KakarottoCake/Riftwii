@@ -437,6 +437,10 @@ struct CtgpPackWriter::Impl {
     // the update stays on the card rather than being deleted.)
     bool find(const std::string& path, Dirent& out, std::string& error, bool* missing = nullptr) const {
         if (missing != nullptr) *missing = false;
+        if (image == nullptr) {
+            error = "the package disk is not open";
+            return false;
+        }
         if (path.empty() || path[0] != '/') {
             error = "a package path must be absolute";
             return false;
@@ -472,6 +476,10 @@ struct CtgpPackWriter::Impl {
                 return false;
             }
             if (end == path.size()) {
+                if (found.directory) {
+                    error = path + " is a folder";
+                    return false;
+                }
                 out = found;
                 return true;
             }
@@ -484,6 +492,24 @@ struct CtgpPackWriter::Impl {
         }
         error = "the package does not hold " + path;
         return false;
+    }
+
+    bool whole_chain(const std::string& path, const Dirent& entry, std::vector<std::uint32_t>& chain,
+                     std::string& error) const {
+        bool chain_clean = false;
+        if (!walk_chain(entry.cluster, chain, error, &chain_clean)) {
+            return false;
+        }
+        // The old chain must be whole before it is written over: it ends at an
+        // end mark, on the disk, and holds the old size. A shorter one means the
+        // file table is damaged, and replacing over it would hide that. An empty
+        // file with no cluster has no chain at all.
+        const bool no_chain = entry.cluster == 0 && entry.size == 0;
+        if (!no_chain && (!chain_clean || std::uint64_t(chain.size()) * cluster_bytes() < entry.size)) {
+            error = "the package disk's chain for " + path + " is damaged";
+            return false;
+        }
+        return true;
     }
 
     // Whether the first clusters of a file's chain, as many as `size` bytes
@@ -645,44 +671,6 @@ struct CtgpPackWriter::Impl {
         }
         return first;
     }
-
-    bool read_chain(std::uint32_t first, std::uint32_t size, std::vector<std::uint8_t>& out,
-                    std::string& error) const {
-        out.clear();
-        if (size == 0) {
-            return true;
-        }
-        // The size comes from a directory entry: checked before it is asked for.
-        if (size > kCtgpPackMaxFileBytes) {
-            error = "a package file is larger than any the updater reads";
-            return false;
-        }
-        if (!file_chain_ok(first, size, error)) {
-            return false;
-        }
-        if (!can_allocate(size)) {
-            error = "there is not enough memory to read a package file";
-            return false;
-        }
-        out.reserve(size);
-        std::uint32_t cluster = first;
-        while (out.size() < size && cluster >= 2 && cluster < max_cluster) {
-            const std::uint64_t base = cluster_offset(cluster);
-            const std::size_t take = std::min<std::size_t>(cluster_bytes(), size - out.size());
-            const std::size_t old = out.size();
-            out.resize(old + take);
-            if (!image->read(base, out.data() + old, take)) {
-                error = "could not read a package file";
-                return false;
-            }
-            cluster = next_cluster(cluster);
-        }
-        if (out.size() < size) {
-            error = "a package file runs past the end of the disk";
-            return false;
-        }
-        return true;
-    }
 };
 
 CtgpPackWriter::CtgpPackWriter() : impl_(new Impl()) {}
@@ -796,10 +784,6 @@ bool CtgpPackWriter::replace_file(const std::string& path, std::size_t size, con
     if (!d.find(path, entry, error)) {
         return false;
     }
-    if (entry.directory) {
-        error = path + " is a folder";
-        return false;
-    }
     // Asked for before the file table changes, so no room leaves it as it was.
     std::vector<std::uint8_t> block;
     if (!d.cluster_block(block, error)) {
@@ -810,19 +794,7 @@ bool CtgpPackWriter::replace_file(const std::string& path, std::size_t size, con
     // only a growth asks for new ones. The chain is extended first, then the
     // data is written over it and the entry is switched to the new size.
     std::vector<std::uint32_t> chain;
-    bool chain_clean = false;
-    if (!d.walk_chain(entry.cluster, chain, error, &chain_clean)) {
-        return false;
-    }
-    // The old chain must be whole before it is written over: it ends at an
-    // end mark, on the disk, and holds the old size. A shorter one means the
-    // file table is damaged, and replacing over it would hide that. An empty
-    // file with no cluster has no chain at all.
-    const bool no_chain = entry.cluster == 0 && entry.size == 0;
-    if (!no_chain && (!chain_clean || std::uint64_t(chain.size()) * d.cluster_bytes() < entry.size)) {
-        error = "the package disk's chain for " + path + " is damaged";
-        return false;
-    }
+    if (!d.whole_chain(path, entry, chain, error)) return false;
     // A cluster another file's chain also runs into is not this file's to
     // write over or free.
     bool shared = false;
@@ -920,35 +892,31 @@ bool CtgpPackWriter::replace_file(const std::string& path, std::size_t size, con
 }
 
 bool CtgpPackWriter::read_file(const std::string& path, std::vector<std::uint8_t>& out, std::string& error) {
-    error.clear();
-    if (impl_->image == nullptr) {
-        error = "the package disk is not open";
-        return false;
-    }
-    Dirent entry;
-    if (!impl_->find(path, entry, error)) {
-        return false;
-    }
-    if (entry.directory) {
-        error = path + " is a folder";
-        return false;
-    }
-    return impl_->read_chain(entry.cluster, entry.size, out, error);
+    out.clear();
+    std::uint32_t size = 0;
+    const Sink append = [&](const std::uint8_t* bytes, std::size_t count) {
+        if (out.empty()) {
+            // The size comes from a directory entry: checked before it is asked for.
+            if (size > kCtgpPackMaxFileBytes) {
+                error = "a package file is larger than any the updater reads";
+                return false;
+            }
+            if (!try_reserve(out, size)) {
+                error = "there is not enough memory to read a package file";
+                return false;
+            }
+        }
+        out.insert(out.end(), bytes, bytes + count);
+        return true;
+    };
+    return read_file(path, append, &size, error);
 }
 
 bool CtgpPackWriter::read_file(const std::string& path, const Sink& sink, std::uint32_t* size,
                                std::string& error) {
     error.clear();
-    if (impl_->image == nullptr) {
-        error = "the package disk is not open";
-        return false;
-    }
     Dirent entry;
     if (!impl_->find(path, entry, error)) {
-        return false;
-    }
-    if (entry.directory) {
-        error = path + " is a folder";
         return false;
     }
     if (size != nullptr) {
@@ -993,10 +961,6 @@ bool CtgpPackWriter::stat_file(const std::string& path, bool& present, std::uint
     present = false;
     size = 0;
     if (clusters != nullptr) *clusters = 0;
-    if (impl_->image == nullptr) {
-        error = "the package disk is not open";
-        return false;
-    }
     Dirent entry;
     bool missing = false;
     if (!impl_->find(path, entry, error, &missing)) {
@@ -1004,22 +968,9 @@ bool CtgpPackWriter::stat_file(const std::string& path, bool& present, std::uint
         error.clear();
         return true;
     }
-    if (entry.directory) {
-        error = path + " is a folder";
-        return false;
-    }
     if (clusters != nullptr) {
-        // The same whole-chain check as replace_file: a chain that runs off
-        // the image or holds less than the size is damage, not capacity.
         std::vector<std::uint32_t> chain;
-        bool chain_clean = false;
-        if (!impl_->walk_chain(entry.cluster, chain, error, &chain_clean)) return false;
-        const bool no_chain = entry.cluster == 0 && entry.size == 0;
-        if (!no_chain &&
-            (!chain_clean || std::uint64_t(chain.size()) * impl_->cluster_bytes() < entry.size)) {
-            error = "the package disk's chain for " + path + " is damaged";
-            return false;
-        }
+        if (!impl_->whole_chain(path, entry, chain, error)) return false;
         *clusters = std::uint32_t(chain.size());
     }
     present = true;
@@ -1038,13 +989,7 @@ std::uint32_t CtgpPackWriter::free_clusters() const {
     // given, and allocate (which asks again) refuses with its own error.
     std::vector<std::uint8_t> linked;
     impl_->linked_clusters(linked);
-    std::uint32_t free = 0;
-    for (std::uint32_t cluster = 2; cluster < impl_->max_cluster; ++cluster) {
-        if (impl_->usable(cluster, linked)) {
-            ++free;
-        }
-    }
-    return free;
+    return impl_->free_up_to(impl_->max_cluster, linked);
 }
 
 }  // namespace riftwii

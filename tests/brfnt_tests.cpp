@@ -167,9 +167,11 @@ static void test_u8() {
     Bytes a(0x60, 0);
     put32(a, 0, 0x55AA382D);
     put32(a, 4, 0x20);
+    put32(a, 8, 3 * 12 + 15);  // the nodes and the names
     a[0x20] = 1;
     put32(a, 0x28, 3);  // three nodes
     put32(a, 0x2C, 0x01000001);
+    put32(a, 0x34, 3);  // the folder ends after the last node
     put32(a, 0x38, 0x00000004);  // file, its name at 4
     // The names start after the three nodes, at 0x44.
     const char names[] = "\0d\0\0wbf1.brfna";
@@ -182,6 +184,13 @@ static void test_u8() {
     EXPECT_EQ(len, 3u);
     EXPECT_FALSE(u8_find_file(a.data(), a.size(), "wbf2.brfna", at, len));
     EXPECT_FALSE(u8_find_file(a.data(), a.size(), "wbf1", at, len));
+    // No folder around it, as in the Wii's own font content: the root's node
+    // and the file's are left, the folder's skipped as an empty one.
+    put32(a, 0x34, 2);
+    at = len = 0;
+    EXPECT_TRUE(u8_find_file(a.data(), a.size(), "wbf1.brfna", at, len));
+    EXPECT_EQ(at, 0x58u);
+    EXPECT_EQ(len, 3u);
 }
 
 int main() {

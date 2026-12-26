@@ -286,31 +286,6 @@ static uint32_t diagnostic_step(uint32_t step) {
     return GCAD_HID_POLL;
 }
 
-int32_t gcad_find_v4(const uint8_t* list, uint32_t list_bytes) {
-    /* Entries: [total size][device id][descriptors...], sizes counted in
-     * bytes and padded to 4; 0xFFFFFFFF ends the list. The device
-     * descriptor's third word holds VID and PID (wiibrew). */
-    uint32_t at = 0;
-    while (at + 20 <= list_bytes) {
-        const uint32_t size = gcad_get32(list + at);
-        if (size == 0xFFFFFFFFu || size < 20 || (size & 3) != 0 || size > list_bytes - at) break;
-        if (gcad_get32(list + at + 16) == GCAD_VID_PID) return (int32_t)gcad_get32(list + at + 4);
-        at += size;
-    }
-    return -1;
-}
-
-int32_t gcad_find_v5(const uint8_t* list, uint32_t count) {
-    /* Entries of 12 bytes: device id, VID, PID, ... (wiibrew). */
-    uint32_t i;
-    if (count > 32) count = 32;
-    for (i = 0; i < count; ++i) {
-        const uint8_t* e = list + i * 12;
-        if (gcad_get32(e + 4) == GCAD_VID_PID) return (int32_t)gcad_get32(e);
-    }
-    return -1;
-}
-
 static int8_t relative(uint8_t raw, uint8_t origin) {
     const int32_t v = (int32_t)raw - (int32_t)origin;
     return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
@@ -1472,6 +1447,7 @@ void gcad_tick(gcad* g, uint32_t now) {
 }
 
 static void on_change(gcad* g, int32_t result, uint32_t now) {
+    const uint8_t* first_adapter = 0;
     int32_t found;
     int start = 0;
     uint32_t i, count = 0;
@@ -1493,30 +1469,38 @@ static void on_change(gcad* g, int32_t result, uint32_t now) {
     if (g->version == 4) {
         uint32_t at = 0;
         g->listed = 0;
+        /* v4 entries give a padded size, id and descriptors (wiibrew).
+         * Look for the first adapter even beyond the saved device table. */
         while (at + 20 <= 0x600) {
             const uint32_t size = gcad_get32(g->change + at);
             if (size == 0xFFFFFFFFu || size < 20 || (size & 3) != 0 || size > 0x600 - at) break;
-            gcad_env_event(g, GCAD_EV_DEVICE, gcad_get32(g->change + at + 4), (int32_t)gcad_get32(g->change + at + 16));
+            const int32_t id = (int32_t)gcad_get32(g->change + at + 4);
+            const uint32_t vid_pid = gcad_get32(g->change + at + 16);
+            gcad_env_event(g, GCAD_EV_DEVICE, (uint32_t)id, (int32_t)vid_pid);
+            if (!first_adapter && vid_pid == GCAD_VID_PID) first_adapter = g->change + at + 4;
             if (count < RTHID_DEVICE_MAX) {
-                devices[count].id = (int32_t)gcad_get32(g->change + at + 4);
+                devices[count].id = id;
                 zero(&g->descriptors[count], sizeof(gcad_descriptor));
                 read_descriptors(&g->descriptors[count], g->change + at, size, 8);
-                devices[count++].vid_pid = gcad_get32(g->change + at + 16);
+                devices[count++].vid_pid = vid_pid;
             }
             ++g->listed;
             at += size;
         }
-        found = gcad_find_v4(g->change, 0x600);
     } else {
         g->listed = (uint32_t)result > 32 ? 32 : (uint32_t)result;
         for (i = 0; i < g->listed; ++i) {
-            gcad_env_event(g, GCAD_EV_DEVICE, gcad_get32(g->change + i * 12),
-                           (int32_t)gcad_get32(g->change + i * 12 + 4));
-            devices[count].id = (int32_t)gcad_get32(g->change + i * 12);
-            devices[count++].vid_pid = gcad_get32(g->change + i * 12 + 4);
+            /* v5: 12 bytes per entry, starting with id, VID and PID (wiibrew). */
+            const uint8_t* entry = g->change + i * 12;
+            const uint32_t vid_pid = gcad_get32(entry + 4);
+            devices[i].id = (int32_t)gcad_get32(entry);
+            devices[i].vid_pid = vid_pid;
+            gcad_env_event(g, GCAD_EV_DEVICE, (uint32_t)devices[i].id, (int32_t)vid_pid);
+            if (!first_adapter && vid_pid == GCAD_VID_PID) first_adapter = entry;
         }
-        found = gcad_find_v5(g->change, g->listed);
+        count = g->listed;
     }
+    found = first_adapter ? (int32_t)gcad_get32(first_adapter) : GCAD_NO_DEVICE;
     /* Two adapters: the one in use stays while it is still listed, and
      * another is taken only once it's gone. Taking the first listed one
      * dropped the second adapter, controllers and all, when the first
@@ -1888,26 +1872,11 @@ void gcad_rumble(gcad* g, uint32_t port, uint32_t command) {
 /* gcad_stop's cancels, one at a time on the STOP slot. */
 static void stop_next(gcad* g) {
     if (g->busy & BIT(GCAD_TAG_STOP)) return;
-    if (g->version == 4) {
-        if ((g->busy & BIT(GCAD_TAG_CHANGE)) && !(g->stopping & 2)) {
-            g->stopping |= 2;
-            ioctl_(g, GCAD_TAG_STOP, GCAD_STEP_CANCEL, GCAD_V4_SHUTDOWN, 0, 0, 0, 0);
-            return;
-        }
-        if ((g->busy & BIT(GCAD_TAG_IN)) && g->dev_id != GCAD_NO_DEVICE && !(g->stopping & 4)) {
-            g->stopping |= 4;
-            cancel_transfer(g, GCAD_TAG_IN);
-            return;
-        }
-        if ((g->busy & BIT(GCAD_TAG_OUT)) && g->dev_id != GCAD_NO_DEVICE && !(g->stopping & 8)) {
-            g->stopping |= 8;
-            cancel_transfer(g, GCAD_TAG_OUT);
-        }
-        return;
-    }
-    if ((g->busy & BIT(GCAD_TAG_CHANGE)) && g->change_step == GCAD_STEP_CHANGE && !(g->stopping & 2)) {
+    if ((g->busy & BIT(GCAD_TAG_CHANGE)) && !(g->stopping & 2) &&
+        (g->version == 4 || g->change_step == GCAD_STEP_CHANGE)) {
         g->stopping |= 2;
-        ioctl_(g, GCAD_TAG_STOP, GCAD_STEP_CANCEL, GCAD_V5_SHUTDOWN, 0, 0, 0, 0);
+        const uint32_t command = g->version == 4 ? GCAD_V4_SHUTDOWN : GCAD_V5_SHUTDOWN;
+        ioctl_(g, GCAD_TAG_STOP, GCAD_STEP_CANCEL, command, 0, 0, 0, 0);
         return;
     }
     if ((g->busy & BIT(GCAD_TAG_IN)) && g->dev_id != GCAD_NO_DEVICE && !(g->stopping & 4)) {

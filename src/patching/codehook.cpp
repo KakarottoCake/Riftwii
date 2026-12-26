@@ -2,23 +2,13 @@
 // SPDX-FileCopyrightText: USB Loader GX contributors <https://github.com/wiidev/usbloadergx>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/codehook.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <array>
 
 namespace riftwii {
 namespace {
-
-std::uint32_t word(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-void put(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
 
 // In the retrace handler: mr r3,r7; addi r4,r7,0x34; addi r5,r7,0x38;
 // addi r6,r7,0x4C (its callback arguments).
@@ -50,12 +40,12 @@ constexpr std::size_t kDebuggerRunLoadOffset = 0x758;
 constexpr std::uint32_t kLisR12 = 0x3D800000, kOriR12 = 0x618C0000;
 
 bool loads_address(const std::uint8_t* at, std::uint32_t lis, std::uint32_t ori, std::uint32_t address) {
-    return word(at) == (lis | (address >> 16)) && word(at + 4) == (ori | (address & 0xFFFF));
+    return be32(at) == (lis | (address >> 16)) && be32(at + 4) == (ori | (address & 0xFFFF));
 }
 
 void load_address(std::uint8_t* at, std::uint32_t lis, std::uint32_t ori, std::uint32_t address) {
-    put(at, lis | (address >> 16));
-    put(at + 4, ori | (address & 0xFFFF));
+    put_be32(at, lis | (address >> 16));
+    put_be32(at + 4, ori | (address & 0xFFFF));
 }
 
 }  // namespace
@@ -66,10 +56,10 @@ std::uint32_t find_code_hook(const std::vector<CodeRange>& text, CodeHook hook) 
         if (r.bytes == nullptr || r.size < 16) continue;
         for (std::size_t at = 0; at + 16 <= r.size; at += 4) {
             bool match = true;
-            for (std::size_t i = 0; i < 4 && match; ++i) match = word(r.bytes + at + 4 * i) == pattern[i];
+            for (std::size_t i = 0; i < 4 && match; ++i) match = be32(r.bytes + at + 4 * i) == pattern[i];
             if (!match) continue;
             for (std::size_t b = at + 16; b + 4 <= r.size && b - at < kMaxDistance; b += 4) {
-                if (word(r.bytes + b) == kBlr) return r.address + static_cast<std::uint32_t>(b);
+                if (be32(r.bytes + b) == kBlr) return r.address + static_cast<std::uint32_t>(b);
             }
         }
     }
@@ -92,7 +82,7 @@ std::vector<std::uint32_t> find_dol_jumps(const std::vector<CodeRange>& text) {
         if (r.bytes == nullptr || r.size < 16) continue;
         for (std::size_t at = 0; at + 16 <= r.size; at += 4) {
             bool match = true;
-            for (std::size_t i = 0; i < 4 && match; ++i) match = word(r.bytes + at + 4 * i) == kJump[i];
+            for (std::size_t i = 0; i < 4 && match; ++i) match = be32(r.bytes + at + 4 * i) == kJump[i];
             if (match) found.push_back(r.address + static_cast<std::uint32_t>(at + 12));
         }
     }
@@ -105,7 +95,7 @@ std::uint32_t find_builtin_handler_branch(const std::vector<CodeRange>& text) {
     for (const CodeRange& r : text) {
         if (r.bytes == nullptr) continue;
         for (std::size_t at = 0; at + 4 <= r.size; at += 4) {
-            const std::uint32_t instruction = word(r.bytes + at);
+            const std::uint32_t instruction = be32(r.bytes + at);
             // A relative branch, with or without the link bit.
             if ((instruction & kOpcodeAndAbsolute) != kBranchOpcode) continue;
             const std::uint32_t from = r.address + static_cast<std::uint32_t>(at);
@@ -125,11 +115,8 @@ std::uint32_t encode_b(std::uint32_t from, std::uint32_t to) {
 bool relocate_code_list(std::uint8_t* handler, std::size_t size, std::uint32_t address) {
     if (handler == nullptr || size < kListLoadOffset + 8) return false;
     std::uint8_t* lis = handler + kListLoadOffset;
-    std::uint8_t* ori = lis + 4;
-    const std::uint32_t expected_hi = kCodeListAddress >> 16, expected_lo = kCodeListAddress & 0xFFFF;
-    if (word(lis) != (kLisR15 | expected_hi) || word(ori) != (kOriR15 | expected_lo)) return false;
-    put(lis, kLisR15 | (address >> 16));
-    put(ori, kOriR15 | (address & 0xFFFF));
+    if (!loads_address(lis, kLisR15, kOriR15, kCodeListAddress)) return false;
+    load_address(lis, kLisR15, kOriR15, address);
     return true;
 }
 
@@ -137,11 +124,11 @@ bool relocate_code_handler(std::uint8_t* handler, std::size_t size, std::uint32_
     if (handler == nullptr || size < kDataLoadOffset + 4) return false;
     if (address < 0x80000000u || address + kHandlerDataOffset > 0x80008000u) return false;
     std::uint8_t* ori = handler + kDataLoadOffset;
-    if (word(ori) != (kOriR7R31 | ((kCodeHandlerAddress + kHandlerDataOffset) & 0xFFFF))) return false;
+    if (be32(ori) != (kOriR7R31 | ((kCodeHandlerAddress + kHandlerDataOffset) & 0xFFFF))) return false;
     std::uint8_t* first_register = handler + kHandlerDataOffset;
-    if (word(first_register) != kFrozenValueAddress) return false;
-    put(ori, kOriR7R31 | ((address + kHandlerDataOffset) & 0xFFFF));
-    put(first_register, kFrozenValueAddress - kCodeHandlerAddress + address);
+    if (be32(first_register) != kFrozenValueAddress) return false;
+    put_be32(ori, kOriR7R31 | ((address + kHandlerDataOffset) & 0xFFFF));
+    put_be32(first_register, kFrozenValueAddress - kCodeHandlerAddress + address);
     return true;
 }
 

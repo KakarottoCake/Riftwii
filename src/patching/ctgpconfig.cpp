@@ -1,25 +1,20 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpconfig.hpp"
+#include "riftwii/textlines.hpp"
 
-#include <cctype>
 #include <vector>
 
 namespace riftwii {
 namespace {
 
-std::string trim(const std::string& s) {
-    const auto first = s.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) return std::string();
-    const auto last = s.find_last_not_of(" \t\r\n");
-    return s.substr(first, last - first + 1);
-}
+constexpr std::string_view kIniSpace = " \t\r\n";
 
 // INI section and key names do not depend on case.
 bool same_name(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+        if (ascii_lower(a[i]) != ascii_lower(b[i])) return false;
     }
     return true;
 }
@@ -41,10 +36,10 @@ bool ini_add_default(std::string& text, const std::string& section, const std::s
     bool inside = false;
     std::size_t last_in_section = std::string::npos;  // offset after the section's last non-empty line
     for (const auto& line : lines) {
-        const std::string t = trim(text.substr(line.first, line.second - line.first));
+        const std::string t = trim_text(text.substr(line.first, line.second - line.first), kIniSpace);
         if (!t.empty() && t[0] == '[') {
             const auto close = t.find(']');
-            inside = close != std::string::npos && same_name(trim(t.substr(1, close - 1)), section);
+            inside = close != std::string::npos && same_name(trim_text(t.substr(1, close - 1), kIniSpace), section);
             if (inside) last_in_section = line.second;
             continue;
         }
@@ -54,7 +49,7 @@ bool ini_add_default(std::string& text, const std::string& section, const std::s
         }
         last_in_section = line.second;
         const auto eq = t.find('=');
-        if (same_name(trim(t.substr(0, eq)), key)) return false;
+        if (same_name(trim_text(t.substr(0, eq), kIniSpace), key)) return false;
     }
     const std::string entry = key + " = " + value;
     if (last_in_section != std::string::npos) {
@@ -84,14 +79,15 @@ bool ini_set(std::string& text, const std::string& section, const std::string& k
         if (end == std::string::npos) end = text.size();
         if (end > at && text[end - 1] == '\r') --end;
         const std::string line = text.substr(at, end - at);
-        const std::string t = trim(line);
+        const std::string t = trim_text(line, kIniSpace);
         if (!t.empty() && t[0] == '[') {
             const auto close = t.find(']');
-            inside = close != std::string::npos && same_name(trim(t.substr(1, close - 1)), section);
+            inside = close != std::string::npos && same_name(trim_text(t.substr(1, close - 1), kIniSpace), section);
         } else if (inside && !t.empty() && t[0] != '#' && t[0] != ';') {
             const auto eq = line.find('=');
-            if (same_name(trim(line.substr(0, eq)), key)) {
-                const std::string old = eq == std::string::npos ? std::string() : trim(line.substr(eq + 1));
+            if (same_name(trim_text(line.substr(0, eq), kIniSpace), key)) {
+                const std::string old =
+                    eq == std::string::npos ? std::string() : trim_text(line.substr(eq + 1), kIniSpace);
                 if (old_value) *old_value = old;
                 if (old == value) return false;
                 // The key's own indentation stays; the rest of the line

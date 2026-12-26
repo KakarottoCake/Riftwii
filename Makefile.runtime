@@ -673,19 +673,19 @@ $(GCOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(
 $(GCOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCOUT)
+$(GCOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bbanet.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCOUT)
+$(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCOUT)
+$(GCOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bbanet.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
@@ -726,19 +726,19 @@ $(GCRVZOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h
 $(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_rvz.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCRVZOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCRVZOUT)
+$(GCRVZOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bbanet.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCRVZOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCRVZOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCRVZOUT)
+$(GCRVZOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCRVZOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
-$(GCRVZOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCRVZOUT)
+$(GCRVZOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bbanet.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) $(DEPS) -c -o $@ $<
 
 $(GCRVZOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
@@ -851,12 +851,14 @@ $(SHOTOUT)/shot_hook.o: $(SHOTSRC)/shot_hook.c $(SHOTSRC)/shot_hook.h runtime/rt
 $(SHOTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h $(RT_RECORD_STAMP) | $(SHOTOUT)
 	$(CC) $(CFLAGS) $(SHOT_DEFINES) $(DEPS) -c -o $@ $<
 
-$(SHOTOUT)/riftwii_shot.elf: $(SHOTOBJS) $(SHOTSRC)/shot.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SHOTSRC)/shot.ld 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SHOTOBJS) -lgcc
+$(SHOTOUT)/riftwii_shot.elf: $(SHOTOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
+		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SHOTOBJS) -lgcc
 	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the shot blob"; bad = 1 } END { exit bad }'
 
-$(SHOTOUT)/riftwii_shot_alt.elf: $(SHOTOBJS) $(SHOTSRC)/shot.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SHOTSRC)/shot.ld 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(SHOTOBJS) -lgcc
+$(SHOTOUT)/riftwii_shot_alt.elf: $(SHOTOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
+		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(SHOTOBJS) -lgcc
 
 $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 	$(OBJCOPY) -O binary $(SHOTOUT)/riftwii_shot.elf $@
@@ -879,12 +881,14 @@ $(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h $(WNETSRC)
 $(WNETOUT)/rtwnet.o: runtime/rtwnet.c runtime/rtwnet.h | $(WNETOUT)
 	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
 
-$(WNETOUT)/riftwii_wnet.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WNETOBJS) -lgcc
+$(WNETOUT)/riftwii_wnet.elf: $(WNETOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
+		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WNETOBJS) -lgcc
 	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wiinet blob"; bad = 1 } END { exit bad }'
 
-$(WNETOUT)/riftwii_wnet_alt.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WNETOBJS) -lgcc
+$(WNETOUT)/riftwii_wnet_alt.elf: $(WNETOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
+		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WNETOBJS) -lgcc
 
 $(WNETBLOB): $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf
 	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet.elf $@
@@ -907,13 +911,13 @@ $(FAULTOUT)/rtfault.o: runtime/rtfault.c runtime/rtfault.h runtime/rtshot.h | $(
 $(FAULTOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h | $(FAULTOUT)
 	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
 
-$(FAULTOUT)/riftwii_fault.elf: $(FAULTOBJS) $(FAULTSRC)/fault.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(FAULTSRC)/fault.ld \
+$(FAULTOUT)/riftwii_fault.elf: $(FAULTOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(FAULTOBJS) -lgcc
 	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the fault blob"; bad = 1 } END { exit bad }'
 
-$(FAULTOUT)/riftwii_fault_alt.elf: $(FAULTOBJS) $(FAULTSRC)/fault.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(FAULTSRC)/fault.ld \
+$(FAULTOUT)/riftwii_fault_alt.elf: $(FAULTOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(FAULTOBJS) -lgcc
 
 $(FAULTBLOB): $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf tools/check_fault_stack.py
@@ -938,13 +942,13 @@ $(WLOGOUT)/rtshot.o: runtime/rtshot.c runtime/rtshot.h | $(WLOGOUT)
 $(WLOGOUT)/rtpro.o: runtime/rtpro.c runtime/rtpro.h | $(WLOGOUT)
 	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
 
-$(WLOGOUT)/riftwii_wlog.elf: $(WLOGOBJS) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
+$(WLOGOUT)/riftwii_wlog.elf: $(WLOGOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WLOGOBJS) -lgcc
 	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wlog blob"; bad = 1 } END { exit bad }'
 
-$(WLOGOUT)/riftwii_wlog_alt.elf: $(WLOGOBJS) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
+$(WLOGOUT)/riftwii_wlog_alt.elf: $(WLOGOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WLOGOBJS) -lgcc
 
 $(WLOGBLOB): $(WLOGOUT)/riftwii_wlog.elf $(WLOGOUT)/riftwii_wlog_alt.elf
@@ -968,13 +972,13 @@ $(OUT)/wlog-$(1)/wlog_hook.o: $(WLOGSRC)/wlog_hook.c $(WLOGSRC)/wlog_hook.h runt
 $(OUT)/wlog-$(1)/$(3).o: runtime/$(3).c runtime/$(3).h | $(OUT)/wlog-$(1)
 	$(CC) $(CFLAGS) -flto=auto $(DEPS) -c -o $$@ $$<
 
-$(OUT)/wlog-$(1)/riftwii_wlog_$(1).elf: $(4) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
+$(OUT)/wlog-$(1)/riftwii_wlog_$(1).elf: $(4) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $$@ $(4) -lgcc
 	@$(SIZE) -A $$@ | awk '$$$$1 ~ /^\.(rodata|data|bss)$$$$/ && $$$$2 != 0 { print "runtime: nonempty section in wlog $(1)"; bad = 1 } END { exit bad }'
 
-$(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf: $(4) $(WLOGSRC)/wlog.ld
-	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WLOGSRC)/wlog.ld \
+$(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf: $(4) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -flto=auto -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $$@ $(4) -lgcc
 
 $(OUT)/riftwii_wlog_$(1).bin: $(OUT)/wlog-$(1)/riftwii_wlog_$(1).elf $(OUT)/wlog-$(1)/riftwii_wlog_$(1)_alt.elf
@@ -1002,13 +1006,13 @@ $(VSDOUT)/rtvsd.o: runtime/rtvsd.c runtime/rtvsd.h | $(VSDOUT)
 $(VSDOUT)/rtvsdra.o: runtime/rtvsdra.c runtime/rtvsdra.h runtime/rtvsd.h | $(VSDOUT)
 	$(CC) $(CFLAGS) $(DEPS) -c -o $@ $<
 
-$(VSDOUT)/riftwii_vsd.elf: $(VSDOBJS) $(VSDSRC)/vsd.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(VSDSRC)/vsd.ld \
+$(VSDOUT)/riftwii_vsd.elf: $(VSDOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(VSDOBJS) -lgcc
 	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the vsd blob"; bad = 1 } END { exit bad }'
 
-$(VSDOUT)/riftwii_vsd_alt.elf: $(VSDOBJS) $(VSDSRC)/vsd.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(VSDSRC)/vsd.ld \
+$(VSDOUT)/riftwii_vsd_alt.elf: $(VSDOBJS) $(SRC)/rt.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(VSDOBJS) -lgcc
 
 $(VSDBLOB): $(VSDOUT)/riftwii_vsd.elf $(VSDOUT)/riftwii_vsd_alt.elf

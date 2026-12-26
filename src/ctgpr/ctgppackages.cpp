@@ -1,15 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgppackages.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
-namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-}  // namespace
 
 bool ctgp_parse_packages(const std::uint8_t* data, std::size_t size,
                          std::vector<CtgpPackage>& out, std::string& error) {

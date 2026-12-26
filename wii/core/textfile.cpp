@@ -12,6 +12,23 @@
 
 namespace riftwii::wii {
 
+bool FileExists(const std::string& path) {
+    struct stat info;
+    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
+}
+
+bool ReadBoundedFile(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& bytes) {
+    struct stat status;
+    if (stat(path.c_str(), &status) != 0 || status.st_size < 0 ||
+        static_cast<std::uint64_t>(status.st_size) > limit || !S_ISREG(status.st_mode)) return false;
+    if (!try_resize(bytes, static_cast<std::size_t>(status.st_size))) return false;
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    bool ok = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    ok = std::fclose(file) == 0 && ok;
+    return ok;
+}
+
 bool ReadTextFile(const std::string& path, std::string& out, std::size_t cap) {
     out.clear();
     struct stat st;

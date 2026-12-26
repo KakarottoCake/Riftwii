@@ -14,6 +14,23 @@
 // the streams' rules exactly, so the parsers behave as they did.
 namespace riftwii {
 
+inline int ascii_hex_digit(unsigned char digit) {
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    return -1;
+}
+
+inline char ascii_lower(char letter) {
+    return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
+}
+
+// FAT, NTFS and WFS compare paths without regard to ASCII letter case.
+inline std::string path_fold_case(std::string path) {
+    for (char& letter : path) letter = ascii_lower(letter);
+    return path;
+}
+
 // std::getline over a string: each call gives the text up to the next
 // delimiter (the delimiter itself is dropped). The last piece is given
 // even without a delimiter after it, and false comes only when nothing is

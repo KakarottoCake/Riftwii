@@ -39,6 +39,7 @@
 #include "riftwii/sha256.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "textfile.hpp"
 #include "umsdev.hpp"
 #include "zstd.h"
 #include "zstd_errors.h"
@@ -682,11 +683,6 @@ std::string ReadArgv0() {
         return __system_argv->argv[0];
     }
     return "";
-}
-
-bool FileExists(const std::string& path) {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
 }
 
 // Another version's file of `name` in `directory` ("" when none): an

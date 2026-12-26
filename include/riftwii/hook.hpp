@@ -16,6 +16,9 @@
 // them; wii/launch/resident.cpp performs the actual copies and cache flushes.
 namespace riftwii {
 
+// A game address in launch messages, including the 0x prefix and all eight digits.
+std::string hex32(std::uint32_t address);
+
 constexpr std::size_t kResidentIpcEntries = 14;
 
 // The blob header, validated (see rt_blob_header).

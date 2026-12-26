@@ -532,10 +532,6 @@ int gcad_idle(const gcad* g);
 /* Pure helpers (the host tests use them too). */
 uint32_t gcad_get32(const uint8_t* p);
 void gcad_put32(uint8_t* p, uint32_t v);
-/* The adapter in a v4 list: its device id, or -1. */
-int32_t gcad_find_v4(const uint8_t* list, uint32_t list_bytes);
-/* The adapter in a v5 list of `count` entries: its device id, or -1. */
-int32_t gcad_find_v5(const uint8_t* list, uint32_t count);
 /* A report's port: 1 and `out` when a controller is plugged in. */
 int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out);
 /* 1 when `now` differs from `before` the way the SDK's PADRead counts a

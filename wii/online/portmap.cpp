@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "portmap.hpp"
+#include "riftwii/meet.hpp"
 
 #include <cstring>
 #include <fcntl.h>
@@ -322,7 +323,7 @@ bool PortMap::pmp(bool remove, PortMapResult& result) {
         if (gcrouter::public_ipv4(reply, got, ext_ip) && ext_ip != 0) {
             result.external_ip = gcrouter::address(ext_ip);
             result.address_class = gcrouter::classify_address(ext_ip);
-            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+            result.masked_external_ip = meet::log_ip(ext_ip);
         }
     }
     return true;
@@ -346,7 +347,7 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
             status == 200 && gcrouter::external_ip(response, ext_ip) && ext_ip != 0) {
             result.external_ip = gcrouter::address(ext_ip);
             result.address_class = gcrouter::classify_address(ext_ip);
-            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+            result.masked_external_ip = meet::log_ip(ext_ip);
         }
     }
     const bool pmp_ok = !upnp && pmp(false, result);

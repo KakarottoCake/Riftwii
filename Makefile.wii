@@ -394,14 +394,14 @@ TEST_USERS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(shell grep -l -
 TEST_USERS += resident.o
 $(shell [ "$$(cat $(TEST_STAMP) 2>/dev/null)" = "TEST=$(TEST) $(WII_DEFINES)" ] || echo "TEST=$(TEST) $(WII_DEFINES)" > $(TEST_STAMP))
 $(TEST_USERS): $(TEST_STAMP)
-# This rule links in binary data with .ttf, .png, .ogg and .pcm extensions
-%.ttf.o %_ttf.h : %.ttf
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.lang.o %_lang.h : %.lang
-	@echo $(notdir $<)
-	$(bin2o)
+# Expand the recipe only when make knows the input file. The .rel files
+# hold the RVZ runtime blob's relocations (tools/rtreloc.py).
+define embed_rule
+%.$(1).o %_$(1).h : %.$(1)
+	@echo $$(notdir $$<)
+	$$(bin2o)
+endef
+$(foreach ext,ttf lang png ogg pcm bin rel,$(eval $(call embed_rule,$(ext))))
 
 # The menu's translations (wii/core/i18n.cpp) and the GPL
 # (credits.cpp) are zstd-compressed into the start-up stash (above) and
@@ -437,27 +437,6 @@ builtinpads.zst : $(PROJECT_ROOT)/tools/make_builtin_pads.py $(PROJECT_ROOT)/src
 	@echo $(notdir $@)
 	@$(PYTHON) $(PROJECT_ROOT)/tools/make_builtin_pads.py --text builtinpads.txt
 	@zstd -q -19 -f -o $@ builtinpads.txt
-
-%.png.o %_png.h : %.png
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.ogg.o %_ogg.h : %.ogg
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.pcm.o %_pcm.h : %.pcm
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.bin.o %_bin.h : %.bin
-	@echo $(notdir $<)
-	$(bin2o)
-
-# The RVZ runtime blob's relocations (tools/rtreloc.py).
-%.rel.o %_rel.h : %.rel
-	@echo $(notdir $<)
-	$(bin2o)
 
 # Everything is built for size (CFLAGS above): the DOL, its start-up stash
 # and its heap must all fit below the apploader at 0x81200000, and -O2 for

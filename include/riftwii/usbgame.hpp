@@ -11,6 +11,7 @@
 
 #include "riftwii/fat32.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/overlay.hpp"
 
 namespace riftwii {
@@ -193,8 +194,6 @@ CiosReadiness cios_readiness(const CiosSlotState* slots, std::size_t count);
 // from a Mac) are not images.
 bool is_ciso_image_name(const std::string& name);
 
-// A path as FAT and NTFS compare names: ASCII letters in lower case.
-std::string path_fold_case(const std::string& path);
 // True when a scan of `folder` reaches the file at `path`, case ignored:
 // a file in the folder, or with `nested` one in a folder directly inside
 // it ("sd:/Wii Games" reaches "sd:/wii games/x/a.iso", not ".../x/y/a.iso"),

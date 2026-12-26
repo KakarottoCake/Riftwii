@@ -20,6 +20,25 @@ constexpr int kJsonMaxDepth = 6;
 // Keep only a bounded amount of text. Read through longer strings and flag them.
 constexpr std::size_t kJsonMaxStringBytes = 1024;
 
+// The caller checks for surrogate halves and values above U+10FFFF.
+inline void append_utf8_codepoint(std::string& out, unsigned code) {
+    if (code < 0x80) {
+        out += static_cast<char>(code);
+    } else if (code < 0x800) {
+        out += static_cast<char>(0xc0 | (code >> 6));
+        out += static_cast<char>(0x80 | (code & 63));
+    } else if (code < 0x10000) {
+        out += static_cast<char>(0xe0 | (code >> 12));
+        out += static_cast<char>(0x80 | ((code >> 6) & 63));
+        out += static_cast<char>(0x80 | (code & 63));
+    } else {
+        out += static_cast<char>(0xf0 | (code >> 18));
+        out += static_cast<char>(0x80 | ((code >> 12) & 63));
+        out += static_cast<char>(0x80 | ((code >> 6) & 63));
+        out += static_cast<char>(0x80 | (code & 63));
+    }
+}
+
 class JsonReader {
 public:
     JsonReader(const char* text, std::size_t size) : text_(text), size_(size) {}
@@ -95,7 +114,7 @@ public:
                     else return false;
                 }
                 if (code >= 0xD800 && code <= 0xDFFF) out += '?';
-                else append_utf8(out, code);
+                else append_utf8_codepoint(out, code);
                 break;
             }
             default: return false;
@@ -164,18 +183,6 @@ public:
     }
 
 private:
-    static void append_utf8(std::string& out, unsigned code) {
-        if (code < 0x80) {
-            out += static_cast<char>(code);
-        } else if (code < 0x800) {
-            out += static_cast<char>(0xC0 | (code >> 6));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else {
-            out += static_cast<char>(0xE0 | (code >> 12));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        }
-    }
     const char* text_;
     std::size_t size_;
     std::size_t at_ = 0;

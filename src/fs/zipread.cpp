@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/zipread.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
@@ -34,11 +34,32 @@ bool Fail(std::string& error, const char* why) {
     return false;
 }
 
-std::string Lower(const std::string& text) {
-    std::string out = text;
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+struct CheckedOutput {
+    const ZipEntry& entry;
+    const ZipSink& sink;
+    std::uint64_t produced = 0;
+    std::uint32_t crc = 0;
+    bool sink_failed = false;
+
+    bool operator()(const std::uint8_t* bytes, std::size_t count) {
+        if (produced + count > entry.unpacked_size) return false;  // more than it said
+        crc = zip_crc32_update(crc, bytes, count);
+        produced += count;
+        if (!sink(bytes, count)) {
+            sink_failed = true;
+            return false;
+        }
+        return true;
+    }
+
+    bool finish(bool ran, std::string& error) const {
+        if (sink_failed) return Fail(error, "a file could not be written");
+        if (!ran) return Fail(error, "a file in the zip is damaged");
+        if (produced != entry.unpacked_size) return Fail(error, "a file in the zip is not the size it says");
+        if (crc != entry.crc) return Fail(error, "a file in the zip is damaged");
+        return true;
+    }
+};
 
 }  // namespace
 
@@ -196,7 +217,7 @@ bool zip_plan_theme(const std::vector<ZipEntry>& entries, const std::string& fol
         std::string file;
         if (!zip_theme_path_ok(entry.name, folder, file))
             return Fail(error, "the zip file holds a path outside the theme's folder");
-        const std::string key = Lower(file);
+        const std::string key = path_fold_case(file);
         if (std::find(seen.begin(), seen.end(), key) != seen.end())
             return Fail(error, "the zip file holds one file name twice");
         seen.push_back(key);
@@ -216,19 +237,8 @@ bool zip_extract(const std::uint8_t* data, std::size_t size, const ZipEntry& ent
     if (entry.data_offset > size || entry.packed_size > size - entry.data_offset)
         return Fail(error, "the zip file's directory is damaged");
     const std::uint8_t* packed = data + entry.data_offset;
-    std::uint64_t produced = 0;
-    std::uint32_t crc = 0;
-    bool sink_failed = false;
-    const ZipSink counted = [&](const std::uint8_t* bytes, std::size_t count) {
-        if (produced + count > entry.unpacked_size) return false;  // more than it said
-        crc = zip_crc32_update(crc, bytes, count);
-        produced += count;
-        if (!sink(bytes, count)) {
-            sink_failed = true;
-            return false;
-        }
-        return true;
-    };
+    CheckedOutput output{entry, sink};
+    const ZipSink counted = std::ref(output);
     bool ran = true;
     if (entry.method == 0) {
         for (std::size_t at = 0; ran && at < entry.packed_size; at += kChunk)
@@ -236,28 +246,13 @@ bool zip_extract(const std::uint8_t* data, std::size_t size, const ZipEntry& ent
     } else {
         ran = inflate && inflate(packed, entry.packed_size, entry.unpacked_size, counted);
     }
-    if (sink_failed) return Fail(error, "a file could not be written");
-    if (!ran) return Fail(error, "a file in the zip is damaged");
-    if (produced != entry.unpacked_size) return Fail(error, "a file in the zip is not the size it says");
-    if (crc != entry.crc) return Fail(error, "a file in the zip is damaged");
-    return true;
+    return output.finish(ran, error);
 }
 
 bool zip_extract_at(const ZipReadAt& read, const ZipEntry& entry, ZipInflateStream* inflater, const ZipSink& sink,
                     std::string& error) {
-    std::uint64_t produced = 0;
-    std::uint32_t crc = 0;
-    bool sink_failed = false;
-    const ZipSink counted = [&](const std::uint8_t* bytes, std::size_t count) {
-        if (produced + count > entry.unpacked_size) return false;  // more than it said
-        crc = zip_crc32_update(crc, bytes, count);
-        produced += count;
-        if (!sink(bytes, count)) {
-            sink_failed = true;
-            return false;
-        }
-        return true;
-    };
+    CheckedOutput output{entry, sink};
+    const ZipSink counted = std::ref(output);
     std::vector<std::uint8_t> chunk;
     if (!try_resize(chunk, kChunk)) return Fail(error, "there is not enough memory to unpack the ZIP file");
     if (entry.method != 0 && (inflater == nullptr || !inflater->begin()))
@@ -288,11 +283,7 @@ bool zip_extract_at(const ZipReadAt& read, const ZipEntry& entry, ZipInflateStre
         // An empty deflated file still has its end block.
         if (entry.packed_size == 0) ran = false;
     }
-    if (sink_failed) return Fail(error, "a file could not be written");
-    if (!ran || !done) return Fail(error, "a file in the zip is damaged");
-    if (produced != entry.unpacked_size) return Fail(error, "a file in the zip is not the size it says");
-    if (crc != entry.crc) return Fail(error, "a file in the zip is damaged");
-    return true;
+    return output.finish(ran && done, error);
 }
 
 }  // namespace riftwii

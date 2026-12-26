@@ -9,6 +9,11 @@
 
 namespace riftwii::wii {
 
+bool FileExists(const std::string& path);
+
+// A regular file, including an empty one. A short read or a failed close is an error.
+bool ReadBoundedFile(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& bytes);
+
 // A text file of RiftWii's own (settings, history, choices, a language
 // override, meta.xml) read whole. One larger than `cap` is not read: the
 // menu's heap is about a megabyte, and a stray huge file must not take it

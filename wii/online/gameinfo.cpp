@@ -17,8 +17,8 @@
 #include "netsock.hpp"
 #include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/saveinflate.hpp"
 #include "riftwii/textlines.hpp"
-#include "riftwii/zipstream.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -35,6 +35,7 @@ constexpr const char* kWiitdbUrl = "https://www.gametdb.com/wiitdb.zip?FALLBACK=
 // (2026); room to grow, and a stop for anything that unpacks without end.
 constexpr std::size_t kMaxZip = 24u << 20;
 constexpr std::uint64_t kMaxXml = 160ull << 20;
+constexpr std::size_t kProgressBytes = 64u << 10;
 
 // Other loaders keep the same database here; read when RiftWii has none.
 const char* const kOtherDatabases[] = {
@@ -270,7 +271,7 @@ bool ScanXml(const std::string& path, WiitdbScanner& scanner, std::string& error
     }
     struct stat st;
     const double total = Stat(path.c_str(), st) ? static_cast<double>(st.st_size) : 1.0;
-    std::vector<char> piece(64u << 10);
+    std::vector<char> piece(kProgressBytes);
     std::uint64_t done = 0;
     std::size_t got;
     bool ok = true;
@@ -300,15 +301,45 @@ bool ScanXml(const std::string& path, WiitdbScanner& scanner, std::string& error
     return ok && ScanComplete(path, scanner, error);
 }
 
-// Keep scanner results private until the complete entry passes its length
-// and CRC checks; FindGameInfo only updates the cache after success.
+// The database is the zip's first entry. Keep scanner results private until
+// the complete entry passes its length and CRC checks; FindGameInfo only
+// updates the cache after success.
 bool ScanZip(const std::string& path, WiitdbScanner& scanner, std::string& error, const Progress& progress) {
-    const ZipSink feed = [&](const std::uint8_t* bytes, std::size_t count) {
-        scanner.feed(reinterpret_cast<const char*>(bytes), count);
-        return true;
+    struct stat st;
+    FILE* file = Stat(path.c_str(), st) ? std::fopen(path.c_str(), "rb") : nullptr;
+    if (!file) {
+        error = "cannot open " + path;
+        return false;
+    }
+    const ZipReadAt read = [file](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
+        return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(out, 1, bytes, file) == bytes;
     };
-    return zip_stream_first(path, kMaxZip, kMaxXml, feed, error, progress) &&
-           ScanComplete(path, scanner, error);
+    std::vector<ZipEntry> entries;
+    bool ok = false;
+    bool stopped = false;
+    if (static_cast<std::uint64_t>(st.st_size) > kMaxZip) {
+        error = path + " is larger than a database would be";
+    } else if (zip_read_directory_at(read, static_cast<std::uint64_t>(st.st_size), entries, error)) {
+        const std::uint64_t total = entries.empty() ? 0 : entries[0].unpacked_size;
+        std::uint64_t done = 0, reported = 0;
+        const auto stop = [&] {
+            reported = done;
+            stopped = progress && !progress(static_cast<double>(done) / static_cast<double>(total));
+            return stopped;
+        };
+        // The menu draws a frame for each report, so not every piece makes one.
+        const ZipSink feed = [&](const std::uint8_t* bytes, std::size_t count) {
+            scanner.feed(reinterpret_cast<const char*>(bytes), count);
+            done += count;
+            return (done - reported < kProgressBytes && done != total) || !stop();
+        };
+        SaveZipInflater inflater;
+        if (total == 0 || total > kMaxXml) error = path + " does not start with a database";
+        else ok = !stop() && zip_extract_at(read, entries[0], &inflater, feed, error);
+    }
+    std::fclose(file);
+    if (stopped) error = "stopped";
+    return ok && ScanComplete(path, scanner, error);
 }
 
 }  // namespace

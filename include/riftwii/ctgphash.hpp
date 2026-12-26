@@ -85,6 +85,12 @@ bool ctgp_core_code_is_tested(const std::string& file, const std::array<std::uin
 bool ctgp_hash_list_signature_ok(const std::uint8_t* list, std::size_t size, std::string& error,
                                  const CtgpDsaKey* key = nullptr);
 
+constexpr std::size_t kCtgpHashBody = 0x60;
+
+// Checks the header, package name and body digest, not the signature or version.
+bool ctgp_hash_list_body_ok(const std::uint8_t* list, std::size_t size, const std::string& package,
+                            std::array<std::uint8_t, 20>& body, std::string& error);
+
 // Checks `file` as the list of package `package` (at most 8 characters) in the
 // version `version` (from PACKAGES.BIN): the DSA signature against CTGP-R's
 // public key, then the magic, the size, the name and the body's SHA-1. The

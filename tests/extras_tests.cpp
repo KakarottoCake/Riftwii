@@ -2724,7 +2724,7 @@ void TestCoverArt() {
     EXPECT_EQ(file[8 + tile + 1], 0xFF);
     EXPECT_TRUE(make_cover_file(white.data(), 4, 4).empty());
     // The shelf's box from a full cover: the spine between back and front.
-    EXPECT_EQ(coverfull_url("US", "RMCE01"), "https://art.gametdb.com/wii/coverfull/US/RMCE01.png");
+    EXPECT_EQ(gametdb_url("coverfull", "US", "RMCE01"), "https://art.gametdb.com/wii/coverfull/US/RMCE01.png");
     int sx0 = 0, sx1 = 0;
     EXPECT_TRUE(spine_strip(1024, 680, sx0, sx1));
     EXPECT_EQ(sx0, 483);
@@ -2793,7 +2793,7 @@ void TestCoverArt() {
 
     // A 3D cover: GameTDB's 176x248 kept as it is, see-through parts and all.
     {
-        EXPECT_EQ(cover3d_url("US", "RSBE01"), "https://art.gametdb.com/wii/cover3D/US/RSBE01.png");
+        EXPECT_EQ(gametdb_url("cover3D", "US", "RSBE01"), "https://art.gametdb.com/wii/cover3D/US/RSBE01.png");
         std::vector<std::uint8_t> pic(176 * 248 * 4, 0);  // see-through
         for (int y = 100; y < 248; ++y)
             for (int x = 20; x < 156; ++x) {
@@ -2820,7 +2820,7 @@ void TestCoverArt() {
     // Disc art: GameTDB's picture made a texture at its own size, its
     // see-through corners kept; a size that isn't whole tiles is padded.
     {
-        EXPECT_EQ(disc_art_url("EN", "RMCP01"), "https://art.gametdb.com/wii/disc/EN/RMCP01.png");
+        EXPECT_EQ(gametdb_url("disc", "EN", "RMCP01"), "https://art.gametdb.com/wii/disc/EN/RMCP01.png");
         std::vector<std::uint8_t> pic(160 * 160 * 4, 0);  // see-through
         for (int y = 40; y < 120; ++y)
             for (int x = 40; x < 120; ++x) {

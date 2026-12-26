@@ -119,6 +119,12 @@ CtgpUpdater::~CtgpUpdater() {
 }
 
 bool CtgpUpdater::run(CtgpUpdRequest& request, std::string& error) {
+    if (request.op == CtgpUpdOp::Check || request.op == CtgpUpdOp::Download) {
+        request.io.send = [this](const std::uint8_t* data, std::size_t size) { return conn_.send(data, size); };
+        request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
+            return conn_.receive_some(out, max, got);
+        };
+    }
     bad_update_ = false;
     channel_installs_ = false;
     channel_form_ = false;
@@ -245,19 +251,9 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
         }
         return false;
     };
-    request.disconnect = [this]() {
-        conn_.close();
-        connected_ = false;
-    };
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
-    request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return conn_.receive_some(out, max, got);
-    };
+    request.disconnect = [this] { close_connection(); };
     if (!run(request, error)) {
-        if (connected_) {
-            conn_.close();
-            connected_ = false;
-        }
+        close_connection();
         return false;
     }
     reply = request.reply;
@@ -302,13 +298,8 @@ bool CtgpUpdater::download_now(std::uint32_t size, const CtgpDownloadProgress& p
     request.op = CtgpUpdOp::Download;
     request.download_bytes = size;
     request.download_progress = progress;
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) { return conn_.send(d, n); };
-    request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return conn_.receive_some(out, max, got);
-    };
     const bool ok = run(request, error);
-    conn_.close();
-    connected_ = false;
+    close_connection();
     if (!ok) std::remove(kCtgpUpdatePartPath);
     return ok;
 }
@@ -331,8 +322,6 @@ bool CtgpUpdater::install(const CtgpDiscBase& disc, const CtgpUpdateStep& step, 
 }
 
 namespace {
-
-bool recover_blob_journal(std::string& error);
 
 // The start-up undo of a HASH update cut off inside jelly.bin. The journal
 // holds jelly.bin's bytes as they lie on the card, so the replay needs no
@@ -404,24 +393,6 @@ bool recover_jelly_journal(std::string& error) {
     return true;
 }
 
-}  // namespace
-
-bool CtgpRecoverPackJournal(std::string& error) {
-    remove_scratch_files();
-    // Both are tried, whatever the other gives: one that can't be undone
-    // now must not leave the other half written.
-    std::string jelly_error;
-    const bool jelly_ok = recover_jelly_journal(jelly_error);
-    const bool blob_ok = recover_blob_journal(error);
-    if (!jelly_ok) {
-        error = jelly_error;
-        return false;
-    }
-    return blob_ok;
-}
-
-namespace {
-
 bool recover_blob_journal(std::string& error) {
     switch (presence(kCtgpJournalPath)) {
     case Presence::Absent:
@@ -485,6 +456,20 @@ bool recover_blob_journal(std::string& error) {
 }
 
 }  // namespace
+
+bool CtgpRecoverPackJournal(std::string& error) {
+    remove_scratch_files();
+    // Both are tried, whatever the other gives: one that can't be undone
+    // now must not leave the other half written.
+    std::string jelly_error;
+    const bool jelly_ok = recover_jelly_journal(jelly_error);
+    const bool blob_ok = recover_blob_journal(error);
+    if (!jelly_ok) {
+        error = jelly_error;
+        return false;
+    }
+    return blob_ok;
+}
 
 bool CtgpUndoWaiting() {
     return presence(kCtgpJournalPath) != Presence::Absent || presence(kCtgpJellyJournalPath) != Presence::Absent;

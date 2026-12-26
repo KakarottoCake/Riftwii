@@ -403,7 +403,7 @@ reader helpers stay beside their source.
 | `gccard_text`, `sjis_table.inc` | A card's save names and comments as UTF-8 (Shift-JIS through the table `tools/make_sjis_table.py` makes, or Windows-1252) |
 | `gcimport` | Importing GameCube saves from Dolphin folders and Nintendont card images |
 | `sdhotplug` | Debounced SD insertion/removal decisions; mounting stays on the Wii side |
-| `zipread`, `zipstream` | Bounded ZIP readers: entries from memory, or a streamed database with size/CRC checks |
+| `zipread` | Bounded ZIP reader: entries from memory or a file, with size/CRC checks |
 | `sdwrite` | The SD card write probe's decisions: which error means full, locked or faulty, probed once per start |
 
 ### `src/net/`: HTTP, RiiFS, the update check, RiiTag

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wfstitle.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/byteorder.hpp"
 
 #include <cstdio>
@@ -23,14 +24,10 @@ bool printable(const std::string& s) {
 
 // A meta file's title ID: 16 hex digits, then ".tmd".
 bool tmd_name(const std::string& name, std::uint64_t& title_id) {
-    if (name.size() != 20 || wfs_lower(name.substr(16)) != ".tmd") return false;
+    if (name.size() != 20 || path_fold_case(name.substr(16)) != ".tmd") return false;
     title_id = 0;
     for (std::size_t i = 0; i < 16; ++i) {
-        const char c = name[i];
-        int digit = -1;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        const int digit = ascii_hex_digit(name[i]);
         if (digit < 0) return false;
         title_id = (title_id << 4) | static_cast<std::uint64_t>(digit);
     }
@@ -124,11 +121,8 @@ bool parse_wfs_key(const std::uint8_t* data, std::size_t size, std::uint8_t out[
         std::size_t digits = 0;
         for (std::size_t i = 0; i < size; ++i) {
             const std::uint8_t c = data[i];
-            int value = -1;
-            if (c >= '0' && c <= '9') value = c - '0';
-            else if (c >= 'a' && c <= 'f') value = c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') value = c - 'A' + 10;
-            else if (c == ' ' || c == ':' || c == '\t' || c == '\r' || c == '\n') continue;
+            const int value = ascii_hex_digit(c);
+            if (c == ' ' || c == ':' || c == '\t' || c == '\r' || c == '\n') continue;
             if (value < 0 || digits == 2 * sizeof key) return false;
             key[digits / 2] = static_cast<std::uint8_t>(key[digits / 2] << 4 | value);
             ++digits;

@@ -4,8 +4,6 @@
 
 #include "ctgpupdatenet.hpp"
 
-#include <sys/stat.h>
-
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -22,17 +20,13 @@
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/update.hpp"
 #include "sdfile.hpp"
+#include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 // The plugin that builds the plan (docs/PLUGINS.md, "The ctgpr plugin").
 constexpr const char* kPluginName = "ctgpr";
-
-bool exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
-}
 
 // The launch's big buffers (BOOT.BIN and BOAT.BIN as read and as linked, the
 // page table, the package and hash lists) live in one MEM2 block, so they do
@@ -66,25 +60,19 @@ void reserve_launch_arena() {
 // block goes back whole.
 void release_launch_arena(bool stopped = false) {
     if (g_launch_arena_block == nullptr) return;
+    if (!stopped && g_launch_arena.live_blocks() != 0) return;
+    const std::size_t peak = g_launch_arena.peak();
     if (stopped) {
         // The plugin left through its escape and gave back every heap block
         // it held, the arena's bookkeeping nodes among them: the arena is
         // started afresh in place (not cleared, which would free those nodes
         // again), and the block goes back whole.
         logf("CTGP-R: the stopped plan's MEM2 buffers go back whole\n");
-        const std::size_t peak = g_launch_arena.peak();
         new (&g_launch_arena) CtgpArena();
-        logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n", static_cast<unsigned>(peak / 1024));
-        g_ctgp_arena = nullptr;
-        std::free(g_launch_arena_block);
-        g_launch_arena_block = nullptr;
-        return;
     }
-    if (g_launch_arena.live_blocks() != 0) return;
-    logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n",
-         static_cast<unsigned>(g_launch_arena.peak() / 1024));
+    logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n", static_cast<unsigned>(peak / 1024));
     g_ctgp_arena = nullptr;
-    g_launch_arena.detach();
+    if (!stopped) g_launch_arena.detach();
     std::free(g_launch_arena_block);
     g_launch_arena_block = nullptr;
 }
@@ -111,7 +99,7 @@ bool ctgpr_native_wanted() {
     // CTGP-R's own files are on the card: its installer put them there. The
     // launch needs nothing of its own, so their presence is what turns the
     // native launch on.
-    return exists(kCtgprBlobPath) && exists(kCtgprJellyPath);
+    return FileExists(kCtgprBlobPath) && FileExists(kCtgprJellyPath);
 }
 
 namespace {
@@ -120,11 +108,6 @@ constexpr const char* kReturnNotePath = "sd:/riftwii/ctgpr-return.txt";
 constexpr const char* kReturnNoteTemp = "sd:/riftwii/ctgpr-return.tmp";
 // The path this launch wrote into CTGP-R, for the note at the handover.
 std::string g_return_path;
-
-bool card_file(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
 
 }  // namespace
 
@@ -151,7 +134,7 @@ std::string take_ctgpr_return_note() {
     const std::size_t got = std::fread(text, 1, sizeof(text) - 1, f);
     std::fclose(f);
     std::remove(kReturnNotePath);
-    return ctgpr_return_note_path(std::string(text, got), RIFTWII_VERSION, card_file);
+    return ctgpr_return_note_path(std::string(text, got), RIFTWII_VERSION, FileExists);
 }
 
 bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const CtgpLaunchPlan>& out,
@@ -248,7 +231,6 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
     }
     request.plan = nullptr;
     plan.reset();  // its deleter gives the MEM2 block back once nothing is in it
-    release_launch_arena();
     if (result == RWP_LAUNCH_NO_MEMORY) {
         // Out of memory before the plan started (no room to track its heap
         // blocks): nothing was taken.

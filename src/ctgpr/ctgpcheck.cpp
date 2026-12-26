@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpcheck.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -14,10 +15,6 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
     out.push_back(std::uint8_t(value >> 16));
     out.push_back(std::uint8_t(value >> 8));
     out.push_back(std::uint8_t(value));
-}
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
 }
 
 std::array<std::uint8_t, 8> name_bytes(const std::string& name) {

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wiinetconfig.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/gcrouter.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 
 #include "rtwnet.h"
@@ -44,12 +45,8 @@ std::uint32_t parse_hex_u32(const std::string& text) {
     if (at + 1 < text.size() && text[at] == '0' && (text[at + 1] == 'x' || text[at + 1] == 'X')) at += 2;
     std::uint64_t value = 0;
     for (; at < text.size(); ++at) {
-        const char ch = text[at];
-        unsigned digit = 0;
-        if (ch >= '0' && ch <= '9') digit = static_cast<unsigned>(ch - '0');
-        else if (ch >= 'a' && ch <= 'f') digit = static_cast<unsigned>(ch - 'a' + 10);
-        else if (ch >= 'A' && ch <= 'F') digit = static_cast<unsigned>(ch - 'A' + 10);
-        else break;
+        const int digit = ascii_hex_digit(text[at]);
+        if (digit < 0) break;
         value = (value << 4) | digit;
         if (value > 0xFFFFFFFFull) value = 0xFFFFFFFFull;
     }
@@ -67,23 +64,7 @@ bool parse_ipv4(const std::string& text, std::uint32_t& out_ip, std::uint16_t& o
     } else if (!has_default_port) {
         return false;
     }
-    std::uint32_t octets[4] = {};
-    std::size_t at = 0;
-    for (unsigned part = 0; part < 4; ++part) {
-        const std::size_t dot = host.find('.', at);
-        if (part < 3 && dot == std::string::npos) return false;
-        if (part == 3 && dot != std::string::npos) return false;
-        const std::string piece = part < 3 ? host.substr(at, dot - at) : host.substr(at);
-        if (!parse_number(piece, 255u, octets[part])) return false;
-        at = dot + 1;
-    }
-    out_ip = (octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3];
-    return true;
-}
-
-std::string lower_ascii(std::string s) {
-    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return s;
+    return gcrouter::parse_dotted_ipv4(host, out_ip, host.size());
 }
 
 // The next word of `line` from `at` on (spaces and tabs between words);
@@ -128,14 +109,14 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
         std::size_t word_at = 0;
         std::string key = next_word(line, word_at);
         if (key.empty()) continue;
-        key = lower_ascii(key);
+        key = path_fold_case(key);
         const std::string val = next_word(line, word_at);
         if (val.empty()) {
             error = "sd:/riftwii/netplay.txt line " + std::to_string(line_no) + " is missing a value for " + key;
             return false;
         }
         if (key == "role") {
-            const std::string v = lower_ascii(val);
+            const std::string v = path_fold_case(val);
             if (v == "host") out.role = WNET_ROLE_HOST;
             else if (v == "guest") out.role = WNET_ROLE_GUEST;
             else if (v == "watch") out.role = WNET_ROLE_WATCH;
@@ -207,7 +188,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             }
             out.watcher_ips[out.watcher_count++] = wip;
         } else if (key == "save") {
-            const std::string v = lower_ascii(val);
+            const std::string v = path_fold_case(val);
             if (v == "fresh") out.fresh_save = true;
             else if (v == "host") out.fresh_save = false;
             else {

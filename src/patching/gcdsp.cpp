@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: FIX94 and the Nintendont contributors, used with permission <https://github.com/FIX94/Nintendont>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcdsp.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <cstring>
 #include <vector>
@@ -13,22 +14,12 @@ namespace riftwii {
 namespace {
 
 // A DSP word: 16 bits, big-endian. A word address is a byte offset halved.
-void store_word(std::uint8_t* p, std::uint16_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 8);
-    p[1] = static_cast<std::uint8_t>(value & 0xFF);
-}
-
 std::uint32_t load_pair(const std::uint8_t* base, std::uint32_t word_at) {
-    const std::uint8_t* p = base + 2 * word_at;
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
+    return be32(base + 2 * word_at);
 }
 
 void store_pair(std::uint8_t* base, std::uint32_t word_at, std::uint32_t value) {
-    std::uint8_t* p = base + 2 * word_at;
-    p[0] = static_cast<std::uint8_t>(value >> 24);
-    p[1] = static_cast<std::uint8_t>(value >> 16);
-    p[2] = static_cast<std::uint8_t>(value >> 8);
-    p[3] = static_cast<std::uint8_t>(value & 0xFF);
+    put_be32(base + 2 * word_at, value);
 }
 
 bool fits(std::size_t available, std::uint32_t word_at, std::uint32_t words) {
@@ -170,7 +161,7 @@ bool gcdsp_apply_ax(std::uint8_t* program, std::size_t available, std::uint16_t 
     // The moved tail ends with a ret; the helper starts right after it.
     std::uint32_t source = dup1 + kMoveWords;
     std::uint32_t target = helper;
-    store_word(program + 2 * (target - 1), 0x02DF);
+    put_be16(program + 2 * (target - 1), 0x02DF);
     --target;
     while (source >= std::uint32_t(dup1) + 1) {
         source -= 2;
@@ -184,7 +175,7 @@ bool gcdsp_apply_ax(std::uint8_t* program, std::size_t available, std::uint16_t 
             store_pair(program, target, 0x03400003u);
             store_pair(program, target + 2, 0x8100009Eu);
             store_pair(program, target + 4, 0x200002CAu);
-            store_word(program + 2 * (target + 6), 0x1FFEu);
+            put_be16(program + 2 * (target + 6), 0x1FFEu);
             pair |= 0x00010100u;
         }
         target -= 2;
@@ -212,12 +203,12 @@ bool gcdsp_apply_ax(std::uint8_t* program, std::size_t available, std::uint16_t 
     const std::uint32_t moved_load = load_pair(program, dup1 + 0x98);
     store_pair(program, dup1 + 0x98, call_word(helper));
     store_pair(program, dup2 + dup2_call, call_word(helper));
-    store_word(program + 2 * helper, static_cast<std::uint16_t>(moved_load >> 16));
+    put_be16(program + 2 * helper, static_cast<std::uint16_t>(moved_load >> 16));
     store_pair(program, helper + 1, 0x27D10340u);
     store_pair(program, helper + 3, 0x00038100u);
     store_pair(program, helper + 5, 0x009E1FFFu);
-    store_word(program + 2 * (helper + 7), 0x02CAu);
-    store_word(program + 2 * (helper + 8), static_cast<std::uint16_t>(moved_load & 0xFFFFu));
+    put_be16(program + 2 * (helper + 7), 0x02CAu);
+    put_be16(program + 2 * (helper + 8), static_cast<std::uint16_t>(moved_load & 0xFFFFu));
     store_pair(program, helper + 9, 0x3D0002DFu);
     if (dup3 == kGcDspNoDup3) return true;
     store_pair(program, dup3, call_word(dup1 + kCallWords));
@@ -225,11 +216,11 @@ bool gcdsp_apply_ax(std::uint8_t* program, std::size_t available, std::uint16_t 
     store_pair(program, dup3 + 4, 0x27D10340u);
     store_pair(program, dup3 + 6, 0x00038100u);
     store_pair(program, dup3 + 8, 0x009E1FFFu);
-    store_word(program + 2 * (dup3 + 0x0A), 0x02CAu);
+    put_be16(program + 2 * (dup3 + 0x0A), 0x02CAu);
     const std::uint32_t third_first = load_pair(program, dup3 + 0x5D);
-    store_word(program + 2 * (dup3 + 0x0B), static_cast<std::uint16_t>(third_first >> 16));
-    store_word(program + 2 * (dup3 + 0x0C), 0x3D00u);
-    store_word(program + 2 * (dup3 + 0x0D), static_cast<std::uint16_t>(third_first & 0xFFFFu));
+    put_be16(program + 2 * (dup3 + 0x0B), static_cast<std::uint16_t>(third_first >> 16));
+    put_be16(program + 2 * (dup3 + 0x0C), 0x3D00u);
+    put_be16(program + 2 * (dup3 + 0x0D), static_cast<std::uint16_t>(third_first & 0xFFFFu));
     const std::uint32_t third_second = load_pair(program, dup3 + 0x5F);
     store_pair(program, dup3 + 0x0E, third_second);
     store_pair(program, dup3 + 0x5D, jump_word(dup3 + kCallWords));
