@@ -43,7 +43,6 @@ static uint32_t combo_port(const uint8_t* status) {
     return RTHOME_CHANNELS;
 }
 
-#ifdef RT_PAD_STANDIN
 /* The lowest empty channel, else the lowest the game never asked about. */
 static uint32_t free_channel(const struct rthome* h, uint32_t port, uint32_t own, uint32_t real, uint32_t map) {
     uint32_t i;
@@ -58,17 +57,6 @@ static uint32_t free_channel(const struct rthome* h, uint32_t port, uint32_t own
         if (!(((h->probed | own | real) >> i) & 1u)) return i;
     return RTHOME_NO_CHANNEL;
 }
-#else
-/* The lowest empty channel, else the lowest the game never asked about. */
-static uint32_t free_channel(const struct rthome* h) {
-    uint32_t i;
-    for (i = 0; i < RTHOME_CHANNELS; ++i)
-        if (((h->probed & h->free) >> i) & 1u) return i;
-    for (i = 0; i < RTHOME_CHANNELS; ++i)
-        if (!((h->probed >> i) & 1u)) return i;
-    return RTHOME_NO_CHANNEL;
-}
-#endif
 
 static void keep_pad(struct rthome* h, const uint8_t* s) {
     uint32_t i;
@@ -133,7 +121,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 #ifdef RT_PAD_STANDIN
     h->channel = free_channel(h, port, own, real, map);
 #else
-    h->channel = free_channel(h);
+    h->channel = free_channel(h, port, 0u, 0u, 0u);
 #endif
     if (h->channel == RTHOME_NO_CHANNEL) {
         h->phase = RTHOME_DONE;  /* every channel has a controller: its own HOME works */
@@ -240,7 +228,6 @@ static int32_t trigger(uint32_t v) {
     return out > RTHOME_AXIS_FULL ? RTHOME_AXIS_FULL : out;
 }
 
-#ifdef RT_PAD_STANDIN
 uint32_t rthome_map_classic(uint32_t b, uint32_t start) {
     uint32_t c = 0;
     if (b & RTHOME_GC_A) c |= RTHOME_CL_A;
@@ -261,6 +248,7 @@ uint32_t rthome_map_classic(uint32_t b, uint32_t start) {
 /* The HOME Menu's stand-in: Start closes the menu, as HOME. */
 static uint32_t mapped(uint32_t b) { return rthome_map_classic(b, RTHOME_CL_HOME); }
 
+#ifdef RT_PAD_STANDIN
 void rthome_classic_axes(const uint8_t* pad, int32_t axes[6]) {
     axes[0] = stick((int8_t)pad[2], RTHOME_STICK_FULL);
     axes[1] = stick((int8_t)pad[3], RTHOME_STICK_FULL);
@@ -268,23 +256,6 @@ void rthome_classic_axes(const uint8_t* pad, int32_t axes[6]) {
     axes[3] = stick((int8_t)pad[5], RTHOME_CSTICK_FULL);
     axes[4] = trigger(pad[6]);
     axes[5] = trigger(pad[7]);
-}
-#else
-static uint32_t mapped(uint32_t b) {
-    uint32_t c = 0;
-    if (b & RTHOME_GC_A) c |= RTHOME_CL_A;
-    if (b & RTHOME_GC_B) c |= RTHOME_CL_B;
-    if (b & RTHOME_GC_X) c |= RTHOME_CL_X;
-    if (b & RTHOME_GC_Y) c |= RTHOME_CL_Y;
-    if (b & RTHOME_GC_START) c |= RTHOME_CL_HOME;
-    if (b & RTHOME_GC_Z) c |= RTHOME_CL_ZR;
-    if (b & RTHOME_GC_L) c |= RTHOME_CL_L;
-    if (b & RTHOME_GC_R) c |= RTHOME_CL_R;
-    if (b & RTHOME_GC_UP) c |= RTHOME_CL_UP;
-    if (b & RTHOME_GC_DOWN) c |= RTHOME_CL_DOWN;
-    if (b & RTHOME_GC_LEFT) c |= RTHOME_CL_LEFT;
-    if (b & RTHOME_GC_RIGHT) c |= RTHOME_CL_RIGHT;
-    return c;
 }
 #endif
 
