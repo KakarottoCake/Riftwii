@@ -2106,9 +2106,6 @@ msgstr "{1}: {2}. 켜져 있습니다."
 msgid "Your cIOS is out of date"
 msgstr "cIOS가 오래되었습니다"
 
-msgid "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}"
-msgstr "IOS{1}은(는) {2}입니다. 오래된 cIOS를 쓰면 어떤 버그가 무엇 때문에 생기는지 알아내기 어려우므로 최신 cIOS(d2x v11 beta3)로 업데이트하세요. 이 가이드를 따르세요: {3}"
-
 msgid "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download."
 msgstr "아직 치트 파일이 없고 네트워크도 연결되지 않았습니다. Wii의 인터넷 설정을 확인한 뒤 다운로드를 선택하세요."
 
@@ -6812,3 +6809,18 @@ msgstr "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니�
 
 msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
 msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다."
+
+msgid "empty"
+msgstr "비어 있음"
+
+msgid "not d2x"
+msgstr "d2x 아님"
+
+msgid "Your cIOS installation is incomplete"
+msgstr "cIOS 설치가 완료되지 않았습니다"
+
+msgid "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}"
+msgstr "일부 cIOS 슬롯에만 최신 cIOS(d2x v11 beta3)가 있습니다. 게임마다 쓰는 슬롯이 다르므로 이 슬롯에도 필요합니다: {1}. 이 가이드를 따르세요: {2}"
+
+msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
+msgstr "이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}. 오래된 cIOS를 쓰면 버그의 원인을 찾기 어렵습니다. 이 가이드를 따르세요: {2}"

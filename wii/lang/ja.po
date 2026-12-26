@@ -2106,9 +2106,6 @@ msgstr "{1}: {2}。オンになっています。"
 msgid "Your cIOS is out of date"
 msgstr "cIOSが古くなっています"
 
-msgid "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}"
-msgstr "IOS{1}は{2}です。古いcIOSでは、どの不具合が何によって起きているのか調べにくくなります。最新のcIOS (d2x v11 beta3) に更新してください。手順はこのガイドを見てください: {3}"
-
 msgid "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download."
 msgstr "チートファイルがまだなく、ネットワークもつながっていません。Wiiのインターネット設定を確認してから「ダウンロード」を選んでください。"
 
@@ -6812,3 +6809,18 @@ msgstr "{1}はPCから来たMODで、まだ許可されていません。RiftWii
 
 msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
 msgstr "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。"
+
+msgid "empty"
+msgstr "空き"
+
+msgid "not d2x"
+msgstr "d2xではない"
+
+msgid "Your cIOS installation is incomplete"
+msgstr "cIOSのインストールが不完全です"
+
+msgid "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}"
+msgstr "最新のcIOS (d2x v11 beta3) が入っているのは一部のスロットだけです。ゲームによって使うスロットが違うので、これらにも必要です: {1}。手順はこのガイドを見てください: {2}"
+
+msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
+msgstr "これらのcIOSスロットには最新のcIOS (d2x v11 beta3) が必要です: {1}。古いcIOSでは不具合の原因を調べにくくなります。手順はこのガイドを見てください: {2}"

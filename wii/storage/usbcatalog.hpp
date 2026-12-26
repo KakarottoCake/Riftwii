@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "riftwii/bnr.hpp"
+#include "riftwii/d2xversion.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/netshare.hpp"
 #include "riftwii/redirect.hpp"
@@ -361,15 +362,17 @@ bool slot_known_not_d2x(int slot);
 bool d2x_slot_allowed(int slot, std::string& why);
 
 // The cIOS check for starting `game` (its cIOS `chosen`, 0 automatic), in
-// the menu before it closes: the slot the launch will take and whether it
-// is out of date (d2x v11 before beta3: started, after a reminder), or why
-// every slot was turned down. Always Ok in Dolphin.
+// the menu before it closes: the slot the launch will take, or why every
+// slot was turned down. Out of date or incomplete when the four slots the
+// guide fills (riftwii/d2xversion.hpp, kD2xSetupSlots), and the slot the
+// launch takes, are not all on d2x v11 beta3: the game still starts, after
+// a reminder that lists `behind`. Always Ok in Dolphin.
 struct CiosCheck {
-    enum class Verdict { Ok, OutOfDate, Refused };
+    enum class Verdict { Ok, OutOfDate, Incomplete, Refused };
     Verdict verdict = Verdict::Ok;
     int slot = 0;
-    std::string name;  // "d2x v11 beta2" when out of date
-    std::string why;   // when refused
+    std::vector<D2xSlotStatus> behind;  // when out of date or incomplete
+    std::string why;                    // when refused
 };
 // `riftwii_adapter` as for image_cios_order, so the check looks at the slot
 // the launch will take.

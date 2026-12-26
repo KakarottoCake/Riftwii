@@ -33,7 +33,7 @@ GameCube games currently keep their own Bluetooth connection order.
 - [ ] A **computer** to copy files to the SD card.
 - [ ] Your **games**: the disc, or game files (`.wbfs`, `.iso` or `.rvz`).
 - [ ] **Only if you play Wii games from files** (or any game from a USB
-  drive): the **d2x cIOS** v11 (beta3 is best) in slot 249, 250 or 251.
+  drive): the **d2x cIOS** v11 beta3 in slots 248, 249, 250 and 251.
   Follow [wii.hacks.guide/cios](https://wii.hacks.guide/cios) to install
   it. Discs, and GameCube games on the SD card, don't need it.
 
@@ -219,9 +219,13 @@ The rest of this guide explains everything in more detail.
   - `.wbfs` images (split `.wbf1`, `.wbf2`, ... too) or `.iso` images on
     the SD card or a USB drive. Wii images need a **d2x cIOS, v11 or
     newer** ([wii.hacks.guide/cios](https://wii.hacks.guide/cios)),
-    normally installed in slot 249, 250 or 251. Version v11 beta3 or
-    newer is recommended; earlier v11 betas get a reminder to update.
-    Older d2x versions and other cIOS types are refused. A USB drive may be FAT32 or NTFS, or a drive
+    installed in slots 248, 249, 250 and 251 as that guide does. Put
+    v11 beta3 (or newer) in all four. Different games use different
+    slots, so before a game from the SD card or a USB drive RiftWii
+    reminds you once a session when none of the four has it ("Your cIOS
+    is out of date") or only some do ("Your cIOS installation is
+    incomplete"). The game still starts. A game never starts on a slot
+    with a d2x older than v11 or another kind of cIOS. A USB drive may be FAT32 or NTFS, or a drive
     formatted as WBFS by a WBFS manager or USB loader (its games are
     listed straight from the drive). The SD card and the USB drive both
     need 512-byte sectors. A Wii U's own storage drive (formatted by the

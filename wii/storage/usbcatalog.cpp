@@ -48,6 +48,7 @@
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
 #include "riftwii/bnr.hpp"
@@ -3003,6 +3004,66 @@ const D2xInfo* slot_info(int slot) {
     return nullptr;
 }
 
+namespace {
+
+// What the slot holds, for the check of the guide's four slots:
+// slot_infos lists every slot that has a title, read or not.
+D2xSlotStatus slot_status(int slot) {
+    for (const SlotInfo& s : slot_infos())
+        if (s.slot == slot) return d2x_slot_status(slot, true, s.read ? &s.info : nullptr);
+    return d2x_slot_status(slot, false, nullptr);
+}
+
+void set_setup_verdict(const std::vector<D2xSlotStatus>& statuses, CiosCheck& check) {
+    const D2xSetup setup = d2x_setup_verdict(statuses, check.behind);
+    if (setup == D2xSetup::OutOfDate) check.verdict = CiosCheck::Verdict::OutOfDate;
+    else if (setup == D2xSetup::Incomplete) check.verdict = CiosCheck::Verdict::Incomplete;
+}
+
+#ifdef RIFTWII_TEST_BUILD
+// Test builds only (docs/DEVELOPING.md): sd:/riftwii/test_cios.txt stands
+// in for the cIOS slots in the check before a game starts, so its reminder
+// can be seen in Dolphin, which has no cIOS, and in Gecko, whose slots
+// can't be read. One slot a line: "249 current", "251 old d2x v5",
+// "250 notd2x" or "248 empty".
+bool test_cios_check(CiosCheck& check) {
+    std::string text;
+    if (!ReadWholeFile("sd:/riftwii/test_cios.txt", text)) return false;
+    std::vector<D2xSlotStatus> statuses;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        D2xSlotStatus status;
+        char state[16] = "";
+        int name_at = 0;
+        if (std::sscanf(line.c_str(), "%d %15s %n", &status.slot, state, &name_at) < 2) continue;
+        const std::string word = state;
+        if (word == "current") {
+            status.state = D2xSlotState::Current;
+            status.name = kD2xWantedName;
+        } else if (word == "old") {
+            status.state = D2xSlotState::OutOfDate;
+            if (name_at > 0 && static_cast<std::size_t>(name_at) <= line.size()) status.name = line.substr(name_at);
+        } else if (word == "notd2x") {
+            status.state = D2xSlotState::NotD2x;
+        } else if (word == "empty") {
+            status.state = D2xSlotState::Empty;
+        } else {
+            continue;
+        }
+        if (check.slot == 0 && status.state != D2xSlotState::Empty) check.slot = status.slot;
+        statuses.push_back(status);
+    }
+    logf("cIOS: TEST BUILD: %u slots from test_cios.txt stand in for the NAND's\n",
+         static_cast<unsigned>(statuses.size()));
+    set_setup_verdict(statuses, check);
+    return true;
+}
+#endif
+
+}  // namespace
+
 bool d2x_slot_allowed(int slot, std::string& why) {
     const D2xInfo* info = slot_info(slot);
     if (info == nullptr || d2x_allowed(*info)) return true;  // not read: the check cannot tell
@@ -3020,6 +3081,9 @@ bool d2x_slot_allowed(int slot, std::string& why) {
 
 CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
     CiosCheck check;
+#ifdef RIFTWII_TEST_BUILD
+    if (test_cios_check(check)) return check;
+#endif
     if (running_in_dolphin()) return check;
     for (int slot : image_cios_order(game, chosen, uses_sd, riftwii_adapter)) {
         if (!slot_has_ticket(slot)) continue;
@@ -3031,11 +3095,17 @@ CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool
         // The slot the launch will take (activate_image_game's order).
         check.slot = slot;
         check.why.clear();
-        const D2xInfo* info = slot_info(slot);
-        if (info != nullptr && !d2x_current(*info)) {
-            check.verdict = CiosCheck::Verdict::OutOfDate;
-            check.name = d2x_name(*info);
+        // The four slots the guide fills, and the launch's own slot when it
+        // is another one: all on the latest d2x, or a reminder listing the
+        // ones that are not.
+        std::vector<D2xSlotStatus> statuses;
+        bool launch_slot_listed = false;
+        for (const int setup_slot : kD2xSetupSlots) {
+            statuses.push_back(slot_status(setup_slot));
+            if (setup_slot == slot) launch_slot_listed = true;
         }
+        if (!launch_slot_listed) statuses.push_back(slot_status(slot));
+        set_setup_verdict(statuses, check);
         return check;
     }
     // No slot to start on: refused when one was turned down; otherwise
