@@ -529,17 +529,22 @@ static void TestSync() {
     EXPECT_TRUE(card.dirs.count(FakeCard::fold(root + "/riivolution/Pack/NoSave")) != 0);
     // After that the card's save is never touched, even inside a mirrored folder.
     server.files["/riivolution/Pack/SaveGame/data.bin"] = bytes("newer server save");
+    const auto writes_before = card.writes;
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, save, options, stats, error));
-    card.make_dirs(root + "/riivolution/Pack/SaveGame");
-    card.begin_file(root + "/riivolution/Pack/SaveGame/data.bin");
-    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
-    card.end_file(true);
+    EXPECT_EQ(card.writes, writes_before);
+    const std::string save_path = root + "/riivolution/Pack/SaveGame/data.bin";
+    EXPECT_EQ(card.text(save_path), "server save");
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/Pack/SaveGame"));
+    EXPECT_TRUE(card.begin_file(save_path));
+    EXPECT_TRUE(card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10));
+    EXPECT_TRUE(card.end_file(true));
+    EXPECT_EQ(card.text(save_path), "card save!");
     std::vector<riftwii::riifs::SyncItem> whole(1);
     whole[0].path = "/riivolution/Pack";
     whole[0].folder = true;
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, whole, options, stats, error));
-    EXPECT_EQ(card.text(root + "/riivolution/Pack/SaveGame/data.bin"), "card save!");
+    EXPECT_EQ(card.text(save_path), "card save!");
 
     // XML only, top level: the pack list.
     std::vector<riftwii::riifs::SyncItem> xmls(1);
@@ -547,9 +552,9 @@ static void TestSync() {
     xmls[0].folder = true;
     xmls[0].recursive = false;
     xmls[0].suffix = ".XML";
-    card.make_dirs(root + "/riivolution");
-    card.begin_file(root + "/riivolution/Old.xml");
-    card.end_file(true);
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution"));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/Old.xml"));
+    EXPECT_TRUE(card.end_file(true));
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, xmls, options, stats, error));
     EXPECT_TRUE(card.has(root + "/riivolution/Pack.xml"));
@@ -560,14 +565,14 @@ static void TestSync() {
     // A filtered folder the server does not have loses only what it was
     // named for (CodeRabbit on GitHub, 16 Dec): a pack's gestures folder
     // missing on the PC leaves another pack's save inside it alone.
-    card.make_dirs(root + "/riivolution/pad/gestures/save");
-    card.begin_file(root + "/riivolution/pad/gestures/old.txt");
-    card.end_file(true);
-    card.begin_file(root + "/riivolution/pad/gestures/save/data.bin");
-    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
-    card.end_file(true);
-    card.begin_file(root + "/riivolution/pad/gestures/notes.bin");
-    card.end_file(true);
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/gestures/save"));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/gestures/old.txt"));
+    EXPECT_TRUE(card.end_file(true));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/gestures/save/data.bin"));
+    EXPECT_TRUE(card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10));
+    EXPECT_TRUE(card.end_file(true));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/gestures/notes.bin"));
+    EXPECT_TRUE(card.end_file(true));
     std::vector<riftwii::riifs::SyncItem> gestures(1);
     gestures[0].path = "/riivolution/pad/gestures";
     gestures[0].folder = true;
@@ -581,9 +586,9 @@ static void TestSync() {
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
     // A file the PC doesn't have leaves a folder by that name on the card
     // alone (CodeRabbit on GitHub, 17 Dec).
-    card.make_dirs(root + "/riivolution/pad/layout.txt/save");
-    card.begin_file(root + "/riivolution/pad/layout.txt/save/data.bin");
-    card.end_file(true);
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/layout.txt/save"));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/layout.txt/save/data.bin"));
+    EXPECT_TRUE(card.end_file(true));
     std::vector<riftwii::riifs::SyncItem> layout(1);
     layout[0].path = "/riivolution/pad/layout.txt";
     stats = {};
@@ -601,11 +606,11 @@ static void TestSync() {
     card.list_fails.clear();
     // With subfolders too, a stale subfolder under the filter loses only its
     // matching files, and a kept save's folder nothing (CodeRabbit CLI).
-    card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");
-    card.end_file(true);
-    card.make_dirs(root + "/riivolution/pad/gestures/kept");
-    card.begin_file(root + "/riivolution/pad/gestures/kept/slot.txt");
-    card.end_file(true);
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/gestures/save/old.txt"));
+    EXPECT_TRUE(card.end_file(true));
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/gestures/kept"));
+    EXPECT_TRUE(card.begin_file(root + "/riivolution/pad/gestures/kept/slot.txt"));
+    EXPECT_TRUE(card.end_file(true));
     gestures[0].recursive = true;
     riftwii::riifs::SyncOptions keep_slot = options;
     keep_slot.keep.push_back("/riivolution/pad/gestures/kept");

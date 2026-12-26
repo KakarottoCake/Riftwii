@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netlobby.hpp"
 
+#undef NDEBUG
 #include <cassert>
 #include <cstring>
 

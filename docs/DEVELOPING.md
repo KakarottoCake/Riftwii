@@ -21,6 +21,11 @@ make -f Makefile.wii
 
 The host build needs zlib's headers and library (`zlib1g-dev` on Debian/Ubuntu,
 `zlib-devel` in devkitPro's MSYS2), for the streaming ZIP reader and its tests.
+With Python 3 installed, `ctest` also runs the offline tool tests and three
+GameCube loader checks. The theme picture test needs Pillow. Install it with
+`python3 -m pip install Pillow` or `py -3 -m pip install Pillow` on Windows. `vsd_entries`
+shows as skipped until the Wii build makes `build-runtime/riftwii_vsd.bin`.
+The Wii CI job requires that file and checks its entry points.
 
 The Wii build needs devkitPPC, libogc, libfat and the portlibs `Makefile.wii`
 lists (FreeType, zlib, libogg/tremor), and the `zstd` command-line
@@ -73,7 +78,7 @@ Things that bite:
 
 ## Tests
 
-`ctest` runs about 200 suites, one per area (`tests/<area>_tests.cpp`): the XML
+`ctest` runs nearly 300 suites, mostly one per area (`tests/<area>_tests.cpp`): the XML
 parser and planner, the patch engine, FST and disc parsing, FAT32 and
 NTFS walkers, the WBFS mapper and WBFS drives, the resident runtime's C code (compiled
 for the host with fake IOS calls), the FAT32 and NTFS engines, the

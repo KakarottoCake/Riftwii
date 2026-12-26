@@ -802,6 +802,7 @@ void TestCheats() {
     EXPECT_EQ(kept, 3u);
     EXPECT_EQ(held, 1u);
     EXPECT_TRUE(parse_cheat_text(guarded, file, error));
+    EXPECT_EQ(file.cheats.size(), 4u);
     if (file.cheats.size() == 4) {
         EXPECT_EQ(file.cheats[0].words[1], 0x60000000u);  // turned on: the old code
         EXPECT_EQ(file.cheats[2].name, "New one");        // new to the file: the download's
@@ -820,6 +821,7 @@ void TestCheats() {
         const std::string mixed = merge_cheat_text(two_new, two_old, kept, {"Twin (2)"}, &held);
         EXPECT_EQ(held, 1u);
         EXPECT_TRUE(parse_cheat_text(mixed, file, error));
+        EXPECT_EQ(file.cheats.size(), 2u);
         if (file.cheats.size() == 2) {
             EXPECT_EQ(file.cheats[0].words[1], 0x00000011u);  // not turned on: the download's
             EXPECT_EQ(file.cheats[1].words[1], 0x00000002u);  // turned on: the player's
@@ -1102,6 +1104,7 @@ void TestCheatRevisions() {
         EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_EQ(file.cheats[0].words[0], 0x04100964u);
         EXPECT_TRUE(parse_cheat_text(valued, file, error, 0));
+        EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_TRUE(file.cheats[0].needs_values);  // 1.0's still to fill
     }
 
@@ -1506,6 +1509,172 @@ void TestSettingsMusic() {
     s.parse("page_banner_sound = loud\ndisc_art = big\n");
     EXPECT_EQ(s.page_banner_sound, "on");
     EXPECT_EQ(s.disc_art, "on");
+}
+
+void TestWholeSettingsFile() {
+    LoaderSettings settings;
+    // Bind every member so adding a setting forces a decision about its
+    // saved form, even if the writer and reader both forgot it.
+    auto& [language, video_width, deflicker, borders, video_mode, aspect, game_language, game_cios,
+           wfc_server, wfc_domain, home_tiles, channel_corners, channel_background, grid_spacing,
+           page_peek, menu_widescreen, screen_size, wii_menu_sounds, wii_menu_music, menu_sounds,
+           menu_music, launch_music, launch_log, page_banner_sound, disc_art, music_file, play_history,
+           home_source, home_sort, start_last_game, home_start, home_disc, nand_non_games, theme, clock,
+           menu_font, return_to, screenshots, disc_light, online, emulator_covers, steamgrid_covers,
+           riitag_key, riitag_id, gc_rumble, wiimote_rumble, usb_input, gc_adapter, sd_games, usb_games,
+           start_scan, saves_every_game, emunand_folder, emunand_keeps, gc_card, gc_backups, leave_buttons,
+           nintendont_saves, usb_gecko_log, wiird_debugger, parental_pin, parental_mode, parental_age,
+           parental_unrated, parental_exits, parental_settings, favorites, game_folders, pack_folder, other] = settings;
+    language = "ja";
+    video_width = "704";
+    deflicker = "off";
+    borders = "remove";
+    video_mode = "pal60";
+    aspect = "16:9";
+    game_language = "de";
+    game_cios = "252";
+    wfc_server = "custom";
+    wfc_domain = "wfc.example";
+    home_tiles = "channels";
+    channel_corners = "square";
+    channel_background = "card";
+    grid_spacing = "roomy";
+    page_peek = "off";
+    menu_widescreen = "on";
+    screen_size = 93;
+    wii_menu_sounds = true;
+    wii_menu_music = true;
+    menu_sounds = "normal";
+    menu_music = "off";
+    launch_music = "on";
+    launch_log = "on";
+    page_banner_sound = "on";
+    disc_art = "on";
+    music_file = "usb:/My Music/Wii Shop.ogg";
+    play_history = "off";
+    home_source = "wii";
+    home_sort = "recent";
+    start_last_game = true;
+    home_start = "first";
+    home_disc = "off";
+    nand_non_games = true;
+    theme = "Indigo";
+    clock = "24";
+    menu_font = "wii";
+    return_to = "menu";
+    screenshots = "demo";
+    disc_light = true;
+    online = false;
+    emulator_covers = false;
+    steamgrid_covers = true;
+    riitag_key = "test-key";
+    riitag_id = "123456789012345678";
+    gc_rumble = "off";
+    wiimote_rumble = "off";
+    usb_input = "off";
+    gc_adapter = "demo";
+    sd_games = "off";
+    usb_games = "off";
+    start_scan = "off";
+    saves_every_game = "emunand";
+    emunand_folder = "usb";
+    emunand_keeps = "all";
+    gc_card = "shared";
+    gc_backups = "off";
+    leave_buttons = "off";
+    nintendont_saves = "asked";
+    usb_gecko_log = "on";
+    wiird_debugger = "pause";
+    parental_pin = "pbkdf2-sha256$10000$000102030405060708090a0b0c0d0e0f$"
+                   "91ea059bae0333a2969fc8ccd7c77851dda43f5adb96baeea246a624cdf489ec";
+    parental_mode = "hide";
+    parental_age = 16;
+    parental_unrated = "restrict";
+    parental_exits = "hide";
+    parental_settings = "pin";
+    favorites = {"SMNE01", "RMCE01"};
+    game_folders = {"/Wii Games", "usb:/iso"};
+    pack_folder = "usb:/mods/riivolution";
+    other = {{"future", "kept"}};
+
+    const std::string expected =
+        "# RiftWii settings\n"
+        "language = ja\n"
+        "video_width = 704\n"
+        "deflicker = off\n"
+        "borders = remove\n"
+        "video_mode = pal60\n"
+        "aspect = 16:9\n"
+        "game_language = de\n"
+        "game_cios = 252\n"
+        "wfc_server = custom\n"
+        "wfc_domain = wfc.example\n"
+        "home_tiles = channels\n"
+        "channel_corners = square\n"
+        "channel_background = card\n"
+        "grid_spacing = roomy\n"
+        "page_peek = off\n"
+        "menu_widescreen = on\n"
+        "screen_size = 93\n"
+        "wii_menu_sounds = on\n"
+        "wii_menu_music = on\n"
+        "menu_sounds = normal\n"
+        "menu_music = off\n"
+        "disc_light = on\n"
+        "launch_music_keep = on\n"
+        "launch_log = on\n"
+        "page_banner_sound = on\n"
+        "disc_art = on\n"
+        "music_file = usb:/My Music/Wii Shop.ogg\n"
+        "play_history = off\n"
+        "home_source = wii\n"
+        "home_sort = recent\n"
+        "home_start = first\n"
+        "start_last_game = on\n"
+        "home_disc = off\n"
+        "nand_non_games = on\n"
+        "theme = Indigo\n"
+        "clock = 24\n"
+        "menu_font = wii\n"
+        "return_to = menu\n"
+        "screenshots = demo\n"
+        "online = off\n"
+        "emulator_covers = off\n"
+        "steamgrid_covers = on\n"
+        "riitag_key = test-key\n"
+        "riitag_id = 123456789012345678\n"
+        "gc_rumble = off\n"
+        "wiimote_rumble = off\n"
+        "usb_input = off\n"
+        "gc_adapter = demo\n"
+        "sd_games = off\n"
+        "usb_games = off\n"
+        "start_scan = off\n"
+        "saves_every_game = emunand\n"
+        "emunand_folder = usb\n"
+        "emunand_keeps = all\n"
+        "gc_card = shared\n"
+        "gc_backups = off\n"
+        "leave_buttons = off\n"
+        "nintendont_saves = asked\n"
+        "usb_gecko_log = on\n"
+        "wiird_debugger = pause\n"
+        "parental_pin = pbkdf2-sha256$10000$000102030405060708090a0b0c0d0e0f$"
+        "91ea059bae0333a2969fc8ccd7c77851dda43f5adb96baeea246a624cdf489ec\n"
+        "parental_mode = hide\n"
+        "parental_age = 16\n"
+        "parental_unrated = restrict\n"
+        "parental_exits = hide\n"
+        "parental_settings = pin\n"
+        "favorites = RMCE01,SMNE01\n"
+        "game_folders = /Wii Games; usb:/iso\n"
+        "pack_folder = usb:/mods/riivolution\n"
+        "future = kept\n";
+    const std::string saved = settings.serialize();
+    EXPECT_EQ(saved, expected);
+    LoaderSettings restored;
+    restored.parse_saved(saved);
+    EXPECT_EQ(restored.serialize(), expected);
 }
 
 void TestSettings() {
@@ -4475,6 +4644,7 @@ int main() {
     TestVideoModes();
     TestKeepsPictureWidth();
     TestSettings();
+    TestWholeSettingsFile();
     TestPackFolders();
     TestSettingsSdGames();
     TestSettingsUsbGames();

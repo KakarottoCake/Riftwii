@@ -96,6 +96,7 @@ void Saving() {
     namespace fs = std::filesystem;
     // CTest gives this suite its own executable; do not use console paths.
     const fs::path folder = fs::current_path() / "hidimport-test-layouts";
+    fs::remove_all(folder);
     CHECK(fs::create_directory(folder));
     const std::string root = folder.generic_string();
     const fs::path target = folder / "ABCD_1234.ini";

@@ -143,12 +143,7 @@ bool in_blob(const std::vector<std::uint8_t>& b, std::uint32_t at, std::uint32_t
 
 std::int32_t simm(std::uint32_t word) { return static_cast<std::int16_t>(word & 0xFFFFu); }
 
-void check_blob_entries(const char* path) {
-    std::FILE* f = std::fopen(path, "rb");
-    if (f == nullptr) {
-        std::cout << "vsd: no blob at " << path << " (the Wii build makes it); entry check skipped" << std::endl;
-        return;
-    }
+void check_blob_entries(const char* path, std::FILE* f) {
     std::vector<std::uint8_t> blob;
     std::uint8_t chunk[4096];
     std::size_t got;
@@ -225,7 +220,15 @@ void check_blob_entries(const char* path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 1) check_blob_entries(argv[1]);
+    if (argc > 1) {
+        std::FILE* blob = std::fopen(argv[1], "rb");
+        if (!blob) {
+            std::perror(argv[1]);
+            return 77;  // CTest reports a skip; the Wii job runs this directly.
+        }
+        check_blob_entries(argv[1], blob);
+        return g_failures == 0 ? 0 : 1;
+    }
     // The loader's registers are the blob's old ones, word for word: every
     // size around the edges (the 8 MiB the loader accepts, each CSD 1.0
     // multiplier step, 1 GiB where the blocks grow, 2 GiB where SDHC

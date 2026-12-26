@@ -13,7 +13,6 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <thread>
 
 static int failures;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "Line " << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
@@ -610,8 +609,11 @@ void TestTileIdOutsideTheModList() {
     ForgetGameInfo();
     CHECK(StartGameInfoRead({"SMNE01"}, false) == GameInfoReadStart::NothingToRead);
     CHECK(StartGameInfoRead({"SMNE01", "RMCE01"}, false) == GameInfoReadStart::Started);
-    bool changed = false;
-    while (!TakeGameInfoRead(changed)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    bool changed = true;
+    // The mock runs the job before StartGameInfoRead returns. Only the
+    // mod list grew; no cached game's custom status or case colour changed.
+    CHECK(TakeGameInfoRead(changed));
+    CHECK(!changed);
     CHECK(LoadModTitles(list));
     CHECK(list.size() == 2);
     CHECK(StartGameInfoRead({"SMNE01", "RMCE01"}, false) == GameInfoReadStart::NothingToRead);

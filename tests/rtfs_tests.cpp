@@ -763,6 +763,70 @@ void TestHiddenMarker(Low& low) {
     EXPECT_TRUE(Run(fx, low, Open(Addr(low.data), 1)) >= static_cast<int>(RTFS_FD_BASE));
 }
 
+// Mistakes that only the comparison with the old engine (tests/reference)
+// used to notice.
+void TestSecondFileAndRenameOutside(Low& low) {
+    Fixture fx;
+    auto open_rw = [&](const std::string& name) {
+        CopyPath(low.data, fx.prefix + "/" + name);
+        return Run(fx, low, Open(Addr(low.data), 3));
+    };
+    const int banner = open_rw("banner.bin");
+    const int writer = open_rw("other.dat");
+    const int reader = open_rw("other.dat");
+    EXPECT_TRUE(reader >= static_cast<int>(RTFS_FD_BASE));
+    // A write to a file that was not opened first: the file's other
+    // descriptor sees the new size, and the first file keeps its own.
+    rtfs_ipc write{};
+    write.command = RTFS_CMD_WRITE;
+    write.fd = writer;
+    write.args.readwrite.data = Addr(low.data + 3072);
+    write.args.readwrite.length = 40;
+    EXPECT_EQ(Run(fx, low, write), 40);
+    auto size_of = [&](int fd) {
+        auto* stats = reinterpret_cast<std::uint32_t*>(low.data + 2048);
+        rtfs_ipc ipc{};
+        ipc.command = RTFS_CMD_IOCTL;
+        ipc.fd = fd;
+        ipc.args.ioctl.request = RTFS_IOCTL_GETFILESTATS;
+        ipc.args.ioctl.out = Addr(stats);
+        ipc.args.ioctl.out_len = 8;
+        EXPECT_EQ(Run(fx, low, ipc), RTFAT_OK);
+        return stats[0];
+    };
+    EXPECT_EQ(size_of(reader), 40u);
+    EXPECT_EQ(size_of(banner), 1061u);
+    // One whole sector asked for: one is read, not the next one too.
+    rtfs_ipc read{};
+    read.command = RTFS_CMD_READ;
+    read.fd = banner;
+    read.args.readwrite.data = Addr(low.data + 3072);
+    read.args.readwrite.length = 512;
+    EXPECT_EQ(Run(fx, low, read), 512);
+    EXPECT_EQ(low.request->fat.io_count, 1u);
+    // A rename into or out of the save folder is refused here: IOS knows
+    // only one of its two names. One wholly elsewhere is IOS's.
+    const std::string elsewhere = "/tmp/other.dat";
+    const struct { std::string from, to; std::uint32_t expected; } renames[] = {
+        {fx.prefix + "/other.dat", elsewhere, RTFS_COMPLETE},
+        {elsewhere, fx.prefix + "/other.dat", RTFS_COMPLETE},
+        {elsewhere, "/tmp/moved.dat", RTFS_PASS_THROUGH},
+    };
+    for (const auto& item : renames) {
+        CopyPath(low.data, item.from);
+        CopyPath(low.data + RTFS_PATH_BYTES, item.to);
+        rtfs_ipc rename{};
+        rename.command = RTFS_CMD_IOCTL;
+        rename.fd = 21;
+        rename.args.ioctl.request = RTFS_IOCTL_RENAME;
+        rename.args.ioctl.in = Addr(low.data);
+        rename.args.ioctl.in_len = 2 * RTFS_PATH_BYTES;
+        const int result = Run(fx, low, rename);
+        EXPECT_EQ(low.request->classification, item.expected);
+        if (item.expected == RTFS_COMPLETE) EXPECT_EQ(result, RTFAT_EINVAL);
+    }
+}
+
 // Riivolution's "file" device over the card's root: a folder with one
 // long-named file, as Pulsar keeps its settings.
 struct RiivoFixture {
@@ -891,9 +955,10 @@ void TestFileDeviceRead(Low& low) {
     EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
     EXPECT_EQ(RunR(fx, low, closedir), RTFS_RIIVO_ERROR);  // stale
     EXPECT_EQ(NextDir(fx, low, b), RTFS_RIIVO_ERROR);
-    // The same folder by Riivolution's mount name; the root itself.
-    EXPECT_TRUE(static_cast<std::uint32_t>(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/"))) >= RTFS_DIR_BASE);
-    EXPECT_TRUE(static_cast<std::uint32_t>(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/"))) >= RTFS_DIR_BASE);
+    // The same folder by Riivolution's mount name; the root itself. A handle is
+    // positive: compared unsigned, an error passed for one.
+    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/mnt/sd/PULSAR/")) >= static_cast<int>(RTFS_DIR_BASE));
+    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/")) >= static_cast<int>(RTFS_DIR_BASE));
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/nothing")), RTFS_RIIVO_NOT_OPENED);
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/settings.pul")), RTFS_RIIVO_NOT_OPENED);
     EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar/../pulsar")), RTFS_RIIVO_NOT_OPENED);
@@ -1114,6 +1179,25 @@ void TestFileDeviceSpaces(Low& low) {
 }
 #endif
 
+// Every folder handle there is can be open at once, one more is refused, and
+// a closed one is free again.
+void TestFileDeviceOpenFolders(Low& low) {
+    RiivoFixture fx;
+    RiivoBufs b(low);
+    std::int32_t handles[RTFS_MAX_DIRS];
+    for (std::int32_t& handle : handles) {
+        handle = RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar"));
+        EXPECT_TRUE(handle >= static_cast<int>(RTFS_DIR_BASE));
+    }
+    EXPECT_EQ(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")), RTFS_RIIVO_NOT_OPENED);
+    *b.handle = handles[0];
+    rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
+    closedir.args.ioctl.in = Addr(b.handle);
+    closedir.args.ioctl.in_len = 4;
+    EXPECT_EQ(RunR(fx, low, closedir), RTFAT_OK);
+    EXPECT_TRUE(RunR(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/pulsar")) >= static_cast<int>(RTFS_DIR_BASE));
+}
+
 // Off unless the loader turns it on: "file" is then someone else's.
 void TestFileDeviceOff(Low& low) {
     RiivoFixture fx(false);
@@ -1232,12 +1316,14 @@ int main(int argc, char** argv) {
     TestIoctlsAndDirectory(low);
     TestStatsRenameDeleteAndFailure(low);
     TestOpenFiles(low);
+    TestSecondFileAndRenameOutside(low);
     TestProbeAndFsFd(low);
     TestProbeMatrix(low);
     TestHiddenMarker(low);
     TestFileDeviceRead(low);
     TestFileDeviceWrite(low);
     TestFileDeviceLongListing(low);
+    TestFileDeviceOpenFolders(low);
 #ifndef RTFAT_REFERENCE
     TestFileDeviceSpaces(low);
 #endif

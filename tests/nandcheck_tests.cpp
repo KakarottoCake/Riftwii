@@ -92,7 +92,9 @@ int main() {
             EXPECT_EQ(whole_found, place % 2 == 0);
             EXPECT_EQ(touched.size() % 2, 0u);
             for (std::size_t i = 0; i + 1 < touched.size(); i += 2) EXPECT_TRUE(touched[i] == touched[i + 1]);
-            if (!whole_found || touched.empty()) continue;
+            if (!whole_found) continue;
+            EXPECT_TRUE(!touched.empty());
+            if (touched.empty()) continue;
             EXPECT_EQ(pieces, whole);
             const auto last = touched.back();
             EXPECT_EQ(last.first, (place / kPiece) * kPiece);

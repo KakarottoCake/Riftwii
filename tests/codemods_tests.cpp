@@ -69,7 +69,8 @@ static void TestBounds() {
         key.resize(riftwii::kCodeModsMaxKey, 'k');
         EXPECT_TRUE(riftwii::set_code_mod_answer(longest, "RSBE01", key, CodeModStart::Without));
     }
-    EXPECT_TRUE(!riftwii::set_code_mod_answer(longest, "RSBE01", std::string(riftwii::kCodeModsMaxKey + 1, 'k'),
+    CodeModAnswers empty;
+    EXPECT_TRUE(!riftwii::set_code_mod_answer(empty, "RSBE01", std::string(riftwii::kCodeModsMaxKey + 1, 'k'),
                                               CodeModStart::Without));
     EXPECT_TRUE(riftwii::serialize_code_mods(longest).size() <= riftwii::kCodeModsMaxBytes);
     // A full file takes no new mod's answer, and says so.
