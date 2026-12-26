@@ -189,8 +189,8 @@ The build compiles every folder into one, so no two files share a name.
 | `screenshot.cpp` | Menu screenshots and importing the games' ones |
 | `covers.cpp` | Cover art: download, cache, textures |
 | `madecover.cpp` | Made-up covers for games without one: the blank cover with the name printed on it |
-| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's. A start's first look also removes the copies an SD card channel game left on the Wii |
-| `homeremember.cpp` | The games of the last look, read from and written to `sd:/riftwii/homelist.txt`: Home shows them at once at the next start, while the drives are read again |
+| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's. Once Home has its whole library, the look only checks it: files that did not change stay closed, and it stops when something is opened and goes on later. A start's first look also removes the copies an SD card channel game left on the Wii |
+| `homeremember.cpp` | The library of the last look, read from and written to `sd:/riftwii/homelist.txt`: Home shows it at once at the next start, while the drives are checked behind it |
 | `artfolder.cpp` | "Is this picture stored?" for every game Home lists: each pictures folder listed once (an `ArtFolderLook`) instead of walked once per question |
 | `guiscript.cpp` | Scripted menu input for tests (`sd:/riftwii/guiscript.txt`) |
 | `drawtrace.cpp` | Where the GUI thread is drawing, for a freeze on a console: the GUI watch and the GX trace (`debug_gx`) |
@@ -458,7 +458,7 @@ reader helpers stay beside their source.
 | `namekeys` | The Shift of the keyboard a tile's name is typed on: what each key types with Shift off, on by itself (capitals) or pressed (capitals and symbols), and how Shift follows the name |
 | `homeorder` | `order.txt` and `homebrew-order.txt`: Home's own order and the Homebrew view's (Settings > Home order: Your order) |
 | `miidb` | The Wii's Mii database (`RFL_DB.dat`): its check, its Miis by name and ID, one Mii copied in or taken out (Manage emulated NAND > Miis) |
-| `homelist` | `homelist.txt`: the games Home found the last time it read the drives, shown at the next start until each drive is read again |
+| `homelist` | `homelist.txt`: the games, channels, WADs and emulator games Home found the last time it read the drives, which the next start shows at once |
 | `imagecache` | `imagecache.txt`: what the scan read from game images whose name has no ID and from GameCube images, by path, size and time, so the next start lists them without opening them |
 | `vsdbuildcache` | `vsdbuilds.txt`: the code builds found inside each virtual SD card on the SD card, by the image's files' size and time, so the next start lists them without mounting the image |
 | `foldernames` | A folder's file names kept as hashes, to answer "is this file there?" for many files from one listing |

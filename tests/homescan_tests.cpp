@@ -129,19 +129,44 @@ void ProbeSdWrite(bool) {
     ++probe_entries_into_probe;
 }
 
-bool scan_sd_games(ImageCatalog& out, std::string&) {
+// What the listings are asked to go by, and where a look is stopped.
+void (*during_sd_games)() = nullptr;
+void (*during_usb_search)() = nullptr;
+bool usb_keep_open = false;
+bool usb_drive_there = true;
+bool (*usb_search_stop)() = nullptr;
+bool usb_search_was_stopped = false;
+std::size_t known_channels_seen = 0;
+bool channels_were_known = false;
+int emu_lists = 0, card_wad_lists = 0;
+bool wii_titles_fail = false, emulator_folder_fails = false;
+
+void SetUsbSearchStop(bool (*stop)()) { usb_search_stop = stop; }
+bool usb_search_stopped() { return usb_search_was_stopped; }
+
+bool scan_sd_games(ImageCatalog& out, std::string&, bool (*stop)()) {
     EXPECT(!network_busy);
     EXPECT(!DriveScanDone());
-    EXPECT(probe_entries_into_probe == sd_reads + saved_sd_opens + 1);
     ++sd_reads;
+    EXPECT(stop && !stop());
+    if (during_sd_games) during_sd_games();
+    out.games.resize(1);
     out.status = "new SD result";
     return true;
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string&, bool (*defer_listing)()) {
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), bool keep_open) {
     EXPECT(!DriveScanDone());
     ++usb_reads;
-    EXPECT(defer_listing && !defer_listing());
+    usb_keep_open = keep_open;
+    usb_search_was_stopped = false;
+    if (during_usb_search) during_usb_search();
+    if (!usb_drive_there) {
+        usb_search_was_stopped = usb_search_stop && usb_search_stop();
+        error = "no drive";
+        return false;
+    }
+    if (defer_listing()) return true;
     if (play_during_usb_scan) {
         DriveScanPart card;
         EXPECT(TakeSdScan(card));
@@ -199,13 +224,19 @@ void UnstageMovedChannels() {
     ++cleanups;
 }
 
-bool list_nand_channels(std::vector<NandChannel>&, std::string&, bool) {
+bool list_nand_channels(std::vector<NandChannel>& out, std::string&, bool, const ChannelLook& look) {
+    channels_were_known = look.known != nullptr;
+    known_channels_seen = look.known ? look.known->size() : 0;
+    out.resize(1);
     EXPECT(cleanups == (leaving ? 0 : 1));
     EXPECT(write_holds == 0);
     ++channel_lists;
+    return !wii_titles_fail;
+}
+bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool, const ChannelLook&) {
+    ++emu_lists;
     return true;
 }
-bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool) { return true; }
 SharedNandLookup look_up_channel_nand() { return {}; }
 PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
     EXPECT(usb_limit_depth == 0);
@@ -224,14 +255,17 @@ PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
     }
     return catalog;
 }
-void ScanEmulators(EmulatorCatalog&, bool (*stop)()) {
-    EXPECT(saved_look ? stop == nullptr : stop && !stop());
+void ScanEmulators(EmulatorCatalog& out, bool (*stop)()) {
+    out.unread = emulator_folder_fails;
+    EXPECT(!saved_look && stop && !stop());
     EXPECT(usb_limit_depth == 0);
     ++emulators_listed;
 }
-unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, bool (*stop)()) {
+unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, const ChannelLook& look, std::vector<NandChannel>* hidden) {
+    EXPECT(hidden != nullptr);
+    EXPECT(!saved_look && !look.stopped());
+    if (!usb) ++card_wad_lists;
     if (usb) {
-        EXPECT(saved_look ? stop == nullptr : stop && !stop());
         EXPECT(usb_limit_depth == 0);
         // A legitimate listing can take longer than the removed 30 s cap.
         listing_milliseconds += 45000;
@@ -250,9 +284,10 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>&,
     EXPECT((known == nullptr) == expect_no_card);
     ++network_refreshes;
     if (saved_look) return {};
+    if (!usb_drive_there) return {};
     // A server's XML may live in the custom USB pack folder. The drive
     // must already be mounted when its network settings are read.
-    EXPECT(usb_reads == sd_reads);
+    EXPECT(usb_reads >= sd_reads);
     return {};
 }
 
@@ -429,6 +464,7 @@ int main(int argc, char** argv) {
     const int sd_reads_before = sd_reads, usb_reads_before = usb_reads;
     const int wads_before = wads_listed, emulators_before = emulators_listed;
     const int servers_before = network_refreshes;
+    const int channel_lists_before = channel_lists, card_wads_before = card_wad_lists;
     const auto saved = [](DriveLook look) {
         DriveScanRequest request;
         request.look = look;
@@ -446,14 +482,17 @@ int main(int argc, char** argv) {
     EXPECT(TakeSdScan(part));
     EXPECT(part.ok && part.look == DriveLook::SavedList);
     EXPECT(part.catalog.games.size() == 2 && part.catalog.status == "saved SD games");
+    // #862: the SD card's WADs and channels were still read here.
+    EXPECT(!part.extras_listed && part.channels.empty() && part.packs_read);
     EXPECT(TakeUsbScan(part));
     EXPECT(part.ok && part.look == DriveLook::SavedList && !part.library_deferred);
-    EXPECT(part.catalog.games.size() == 3 && part.extras_listed);
+    EXPECT(part.catalog.games.size() == 3 && !part.extras_listed);
     EXPECT(part.package_catalog.ready);
+    EXPECT(channel_lists == channel_lists_before && card_wad_lists == card_wads_before);
     EXPECT(saved_sd_opens == 1 && saved_usb_opens == 0 && saved_usb_cios == 1);
     EXPECT(network_refreshes == servers_before);
     EXPECT(wads_listed == wads_before);
-    EXPECT(emulators_listed == emulators_before + 1);
+    EXPECT(emulators_listed == emulators_before);
 
     // A game needs the drive: only it is opened, with no SD part, and
     // Home's emulator games stay.
@@ -467,7 +506,7 @@ int main(int argc, char** argv) {
     EXPECT(part.package_catalog.ready);
     EXPECT(saved_sd_opens == 1 && saved_usb_opens == 1);
     EXPECT(network_refreshes == servers_before + 1);
-    EXPECT(wads_listed == wads_before && emulators_listed == emulators_before + 1);
+    EXPECT(wads_listed == wads_before && emulators_listed == emulators_before);
 
     // It does not answer: its games stay listed, and the part says why.
     saved_usb_fails = true;
@@ -477,15 +516,15 @@ int main(int argc, char** argv) {
     EXPECT(!part.ok && part.error == "no drive" && part.catalog.games.size() == 3);
     saved_usb_fails = false;
 
-    // The start itself needs the drive (its WADs, the music).
+    // The start itself needs the drive (the music).
     expect_no_card = false;
     RequestDriveScan(saved(DriveLook::SavedListAndUsb));
     WaitDriveScan();
     EXPECT(TakeSdScan(part));
     EXPECT(TakeUsbScan(part));
-    EXPECT(part.ok && part.extras_listed && part.catalog.games.size() == 3);
+    EXPECT(part.ok && !part.extras_listed && part.catalog.games.size() == 3);
     EXPECT(saved_sd_opens == 2 && saved_usb_opens == 3);
-    EXPECT(wads_listed == wads_before + 1 && emulators_listed == emulators_before + 2);
+    EXPECT(wads_listed == wads_before && emulators_listed == emulators_before);
     EXPECT(sd_reads == sd_reads_before && usb_reads == usb_reads_before);
 
     // Look for games again reads everything, whatever came before.
@@ -494,12 +533,121 @@ int main(int argc, char** argv) {
     WaitDriveScan();
     EXPECT(sd_reads == sd_reads_before + 1 && usb_reads == usb_reads_before + 1);
     EXPECT(TakeSdScan(part));
-    EXPECT(part.look == DriveLook::Everything && part.catalog.games.empty());
+    EXPECT(part.look == DriveLook::Everything && part.catalog.games.size() == 1);
     EXPECT(TakeUsbScan(part));
     EXPECT(part.catalog.games.empty() && part.extras_listed);
     // Later looks list the channels again, but clean up nothing more.
-    EXPECT(channel_lists == sd_reads + saved_sd_opens);
+    EXPECT(channel_lists == sd_reads);
     EXPECT(cleanups == 1);
     EXPECT(write_holds == 0);
+
+    // Home has the whole library: the look only checks it.
+    const auto check = [](bool resume, bool usb_open) {
+        DriveScanRequest request;
+        request.stoppable = true;
+        request.resume = resume;
+        request.usb_open = usb_open;
+        request.channels.resize(4);
+        request.channels_known = true;
+        return request;
+    };
+    int packs = pack_catalogs_read, probes = probe_entries_into_probe, lists = channel_lists, wads = card_wad_lists;
+    RequestDriveScan(check(false, false));
+    WaitDriveScan();
+    EXPECT(channels_were_known && known_channels_seen == 4);
+    EXPECT(TakeSdScan(part));
+    EXPECT(!part.library_deferred && part.packs_read && part.catalog.games.size() == 1 && part.channels.size() == 1);
+    EXPECT(TakeUsbScan(part));
+    EXPECT(!part.library_deferred && part.packs_read && part.extras_listed && !usb_keep_open);
+    EXPECT(pack_catalogs_read == packs + 2 && probe_entries_into_probe == probes + 1);
+    EXPECT(channel_lists == lists + 1 && card_wad_lists == wads + 1);
+
+    // A game is picked while the SD card is checked: nothing more is listed,
+    // but the USB drive is opened and every pack is read.
+    during_sd_games = [] { PrioritizeDriveScanForPlay(); };
+    packs = pack_catalogs_read;
+    lists = channel_lists;
+    int drive_wads = wads_listed, emulators = emulators_listed;
+    RequestDriveScan(check(false, false));
+    WaitDriveScan();
+    during_sd_games = nullptr;
+    EXPECT(TakeSdScan(part));
+    EXPECT(part.ok && part.library_deferred && part.packs_read && part.catalog.games.empty() && part.channels.empty());
+    EXPECT(TakeUsbScan(part));
+    EXPECT(part.ok && part.library_deferred && part.packs_read && part.package_catalog.ready);
+    EXPECT(pack_catalogs_read == packs + 2 && channel_lists == lists);
+    EXPECT(wads_listed == drive_wads && emulators_listed == emulators);
+
+    // It goes on: the drive stays open, the packs stand, the rest is listed.
+    packs = pack_catalogs_read;
+    probes = probe_entries_into_probe;
+    int servers = network_refreshes;
+    RequestDriveScan(check(true, true));
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(!part.library_deferred && !part.packs_read && part.catalog.games.size() == 1 && part.channels.size() == 1);
+    EXPECT(TakeUsbScan(part));
+    EXPECT(!part.library_deferred && !part.packs_read && part.extras_listed && usb_keep_open);
+    EXPECT(pack_catalogs_read == packs && probe_entries_into_probe == probes && network_refreshes == servers);
+    EXPECT(channel_lists == lists + 1 && wads_listed == drive_wads + 1 && emulators_listed == emulators + 1);
+
+    // No USB drive the last time: the search for one is left too, and the
+    // look that goes on searches again. Found then, its packs are read.
+    usb_drive_there = false;
+    during_usb_search = [] { PrioritizeDriveScanForPlay(); };
+    DriveScanRequest none = check(false, false);
+    none.no_usb_expected = true;
+    RequestDriveScan(std::move(none));
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && !part.library_deferred);
+    EXPECT(TakeUsbScan(part));
+    EXPECT(!part.ok && part.usb_search_left && part.library_deferred && part.package_catalog.ready);
+    EXPECT(usb_search_stop == nullptr);
+    // A page about the USB drive wants it found.
+    during_usb_search = [] { PrioritizeDriveScanForPlay(true); };
+    none = check(false, false);
+    none.no_usb_expected = true;
+    RequestDriveScan(std::move(none));
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && TakeUsbScan(part));
+    EXPECT(!part.usb_search_left && part.library_deferred);
+    during_usb_search = nullptr;
+    usb_drive_there = true;
+    packs = pack_catalogs_read;
+    expect_no_card = true;  // the SD card's packs were read before
+    RequestDriveScan(check(true, false));
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && !part.packs_read);
+    EXPECT(TakeUsbScan(part));
+    EXPECT(part.ok && part.packs_read && !usb_keep_open && pack_catalogs_read == packs + 1);
+    expect_no_card = false;
+
+    // Without the whole library on screen, the SD card is read to its end.
+    during_sd_games = [] { PrioritizeDriveScanForPlay(); };
+    RequestDriveScan();
+    WaitDriveScan();
+    during_sd_games = nullptr;
+    EXPECT(!channels_were_known);
+    EXPECT(TakeSdScan(part) && !part.library_deferred && part.catalog.games.size() == 1);
+    EXPECT(TakeUsbScan(part) && part.library_deferred);
+
+    // A place that could not be read is told apart from an empty one, so
+    // that Home does not keep a list without its games for good.
+    RequestDriveScan();
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && !part.place_unread);
+    EXPECT(TakeUsbScan(part) && !part.place_unread);
+    wii_titles_fail = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    wii_titles_fail = false;
+    EXPECT(TakeSdScan(part) && part.place_unread && part.ok);
+    EXPECT(TakeUsbScan(part) && !part.place_unread);
+    emulator_folder_fails = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    emulator_folder_fails = false;
+    EXPECT(TakeSdScan(part) && !part.place_unread);
+    EXPECT(TakeUsbScan(part) && part.place_unread);
     return failures == 0 ? 0 : 1;
 }

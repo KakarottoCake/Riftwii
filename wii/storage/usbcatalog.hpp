@@ -111,7 +111,14 @@ struct LaunchSource {
 // Entries that cannot be proven to be Wii images are skipped with their first
 // failure retained in status. The USB volume must expose 512-byte sectors.
 // Mounts USB even if Home defers the game listing to start an SD game.
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)() = nullptr);
+// `keep_open`: a drive that is open already is listed as it is, not looked
+// for and mounted again.
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)() = nullptr, bool keep_open = false);
+// While no USB drive has been listed yet, the search for one (up to 10 s)
+// also ends when this says so. Null: only when its time is up.
+void SetUsbSearchStop(bool (*stop)());
+// The last search ended that way, so nothing is known of a drive.
+bool usb_search_stopped();
 // Waits up to `seconds` for USB to list a drive. A launch started at once
 // by another loader (a WiiFlow plugin) looks before the drive it just let
 // go of is listed again under the new IOS; the menu reads drives later.
@@ -123,12 +130,16 @@ bool mount_usb_files(std::string& error);
 // game_folders, then wbfs, games and riivolution. Other partitions are
 // scanned too, under numbered USB paths.
 std::vector<std::string> usb_wanted_folders();
-bool scan_sd_games(ImageCatalog& out, std::string& error);
+// `stop`: asked between games; true ends the listing, whose catalog is then
+// not the whole one. The card is mounted either way.
+bool scan_sd_games(ImageCatalog& out, std::string& error, bool (*stop)() = nullptr);
 // For a start that keeps the saved list (ImageGame::from_saved_list): the
 // drive is made ready to open its games, and no game folder is read. The
 // catalog keeps its games, whether the drive answers or not.
 bool open_saved_sd_games(ImageCatalog& catalog, std::string& error);
 bool open_saved_usb_games(ImageCatalog& catalog, std::string& error);
+// Which partition a saved game on a WBFS drive is in, once the drive is open.
+void place_saved_wbfs_games(ImageCatalog& catalog);
 // A saved game's format and WBFS slot, from its path.
 void prepare_saved_game(ImageGame& game);
 // Whether a cIOS that can start the USB drive's games is installed, for a

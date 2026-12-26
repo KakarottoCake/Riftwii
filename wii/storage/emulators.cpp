@@ -16,6 +16,7 @@
 #include "riftwii/wiiflowplugin.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "plugins.hpp"
+#include "sdfile.hpp"
 #include "textfile.hpp"
 #include "usbcatalog.hpp"
 
@@ -41,11 +42,38 @@ bool read_manifest(const std::string& path, std::string& text) {
 
 // stdio on SD, RiftWii's FAT/NTFS reader on USB. Symlinks are never
 // followed on host test cards; a folder cannot escape its declared root.
-bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
+// `unread` is set for a folder that is there and can't be read.
+bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries, bool& unread) {
     entries.clear();
-    if (riftwii::is_usb_path(path)) return list_usb_folder(path, entries);
+    if (riftwii::is_usb_path(path)) {
+        std::string error;
+        if (list_usb_folder(path, entries, &error)) return true;
+        if (!volume_folder_missing(error)) unread = true;
+        return false;
+    }
+    // The card's folder read once. A stat for each name, as below, walks the
+    // whole folder again every time, which a folder of a thousand games
+    // turned into many seconds. libfat lists a card this reader can't (FAT16).
+    std::vector<Fat32Entry> found_on_card;
+    bool missing = false;
+    std::string why;
+    if (list_sd_directory(path, found_on_card, missing, why)) {
+        for (const Fat32Entry& entry : found_on_card) {
+            VolumeEntry found = volume_entry_from_fat(entry);
+            if (found.name.empty() || found.name[0] == '.' || found.name.size() > 255) continue;
+            if (!emulator_path_valid(path + "/" + found.name)) continue;
+            if (!try_push_back(entries, std::move(found))) break;
+        }
+        std::sort(entries.begin(), entries.end(), [](const VolumeEntry& a, const VolumeEntry& b) { return a.name < b.name; });
+        return true;
+    }
+    if (missing) return false;
+    errno = 0;
     DIR* dir = opendir(path.c_str());
-    if (!dir) return false;
+    if (!dir) {
+        if (errno != ENOENT && errno != ENOTDIR) unread = true;
+        return false;
+    }
     std::size_t examined = 0;
     while (dirent* entry = readdir(dir)) {
         if (++examined > kMaxEntries) {
@@ -70,7 +98,7 @@ bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
 void discover(EmulatorCatalog& out, const std::string& root, bool (*stop)()) {
     if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
-    if (!list_folder(root, entries)) return;
+    if (!list_folder(root, entries, out.unread)) return;
     std::size_t count = 0;
     for (const auto& entry : entries) {
         if (stop && stop()) return;
@@ -92,6 +120,8 @@ void discover(EmulatorCatalog& out, const std::string& root, bool (*stop)()) {
         }
         for (const auto& warning : warnings) logf("Emulators: %s: %s\n", folder.c_str(), warning.c_str());
         addon.folder = folder;
+        addon.description = std::move(text);
+        addon.description_folder = folder;
         out.addons.push_back(std::move(addon));
     }
 }
@@ -167,6 +197,8 @@ void add_wiiflow_plugin(EmulatorCatalog& out, const std::string& ini, const std:
     // Keep the program's folder for its icon. Settings and game keys use
     // the configuration, since several plugins may share this program.
     addon.folder = addon.file.dol.substr(0, addon.file.dol.find_last_of('/'));
+    addon.description = std::move(text);
+    addon.description_folder = folder;
     logf("Emulators: %s from the WiiFlow plugin %s (%s).\n", addon.file.name.c_str(), ini.c_str(),
          addon.file.dol.c_str());
     out.addons.push_back(std::move(addon));
@@ -178,7 +210,7 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop
     if (stop && stop()) return;
     const std::string loader = riftwii_dol();
     std::vector<VolumeEntry> entries;
-    if (!list_folder(root, entries)) return;
+    if (!list_folder(root, entries, out.unread)) return;
     std::size_t files = 0;
     bool limited = false;
     // Past 512 entries or 48 emulators the rest is left out, and said so.
@@ -195,7 +227,7 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop
             continue;
         }
         std::vector<VolumeEntry> inner;
-        if (!list_folder(path, inner)) continue;
+        if (!list_folder(path, inner, out.unread)) continue;
         for (const auto& file : inner) {
             if (stop && stop()) return;
             if (full()) break;
@@ -227,7 +259,7 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
     }
     ++budget.folders;
     std::vector<VolumeEntry> entries;
-    if (!list_folder(folder, entries)) return;
+    if (!list_folder(folder, entries, out.unread)) return;
     for (const auto& entry : entries) {
         if (stop && stop()) return;
         if (++budget.entries > kMaxEntries || out.games.size() >= kMaxGames) {
@@ -243,14 +275,7 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
             continue;
         }
         if (!emulator_game_matches(out.addons[index].file, path) || !budget.games.insert(path).second) continue;
-        EmulatorGame game;
-        game.emulator = index;
-        game.path = path;
-        game.name = emulator_game_name(path);
-        const auto& addon = out.addons[index];
-        const std::string& identity = addon.plugin_identity.empty() ? addon.folder : addon.plugin_identity;
-        game.key = "emu-" + digest_key(identity + "\n" + path);
-        if (!try_push_back(out.games, std::move(game))) {
+        if (!add_emulator_game(out, index, path)) {
             budget.limited = true;
             break;
         }
@@ -259,8 +284,53 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
 
 }  // namespace
 
+bool emulator_game_present(const EmulatorGame& game) { return file_present(game.path); }
+
+bool add_emulator_game(EmulatorCatalog& out, std::size_t emulator, const std::string& path) {
+    EmulatorGame game;
+    game.emulator = emulator;
+    game.path = path;
+    game.name = emulator_game_name(path);
+    const auto& addon = out.addons[emulator];
+    const std::string& identity = addon.plugin_identity.empty() ? addon.folder : addon.plugin_identity;
+    game.key = "emu-" + digest_key(identity + "\n" + path);
+    return try_push_back(out.games, std::move(game));
+}
+
+bool restore_emulator(EmulatorCatalog& out, bool wiiflow, const std::string& description, const std::string& folder,
+                      const std::string& program) {
+    EmulatorAddon addon;
+    std::string error;
+    if (wiiflow) {
+        WiiflowPlugin plugin;
+        if (parse_wiiflow_plugin(description, folder, riftwii_dol(), plugin, error) != WiiflowPluginResult::Emulator)
+            return false;
+        // Where it was found then: at one of the places the file names, the
+        // last of them on any USB partition (add_wiiflow_plugin).
+        const auto& places = plugin.dol_candidates;
+        const bool named = std::find(places.begin(), places.end(), program) != places.end() ||
+                           (!places.empty() && places.back().rfind("usb:/", 0) == 0 && is_usb_path(program) &&
+                            image_volume_path(program) == image_volume_path(places.back()));
+        if (!named) return false;
+        addon.file = std::move(plugin.file);
+        // The identity below is made with it.
+        addon.file.dol = program;
+        addon.plugin_identity = wiiflow_plugin_identity(addon.file);
+        addon.folder = program.substr(0, program.find_last_of('/'));
+    } else {
+        std::vector<std::string> warnings;
+        if (!parse_emulator_file(description, folder, addon.file, error, warnings)) return false;
+        addon.folder = folder;
+    }
+    addon.description = description;
+    addon.description_folder = folder;
+    return try_push_back(out.addons, std::move(addon));
+}
+
 void ScanEmulators(EmulatorCatalog& out, bool (*stop)()) {
     out = {};
+    // A folder listing kept from before may lack what libfat wrote since.
+    forget_sd_layout();
     discover(out, "sd:/apps", stop);
     for (const auto& root : usb_volume_roots()) discover(out, root + "apps", stop);
     // After the apps: an emulator's own riftwii-emulator.ini wins over a
