@@ -242,7 +242,12 @@ void enter_cios() {
             if (ES_GetNumTicketViews(0x0000000100000000ull | slot, &views) < 0 || views == 0) continue;
             g_candidates[g_candidate_count++].slot = slot;
         }
-        if (next_cios()) return;
+        if (next_cios()) {
+            // The player allowed one unchecked start; a refused key must not
+            // lead to another one, which could freeze the console.
+            g_candidate_count = g_candidate_next;
+            return;
+        }
         installer::Log("No cIOS in slots 249, 250 or 251 could be started.\n");
         return;
     }
@@ -327,6 +332,12 @@ bool install_channel(const char* doing, std::string& error, std::string& note) {
             const bool started = next_cios();
             init_pads();  // the reload shut them down
             if (started) continue;
+        }
+        if (g_slots_unread) {
+            installer::Log("IOS%d refused the channel's key; no other unchecked cIOS is tried.\n", g_cios);
+            note = "\x1b[33mNo other cIOS was tried, as none could be checked. Start RiftWii\n"
+                   "  from the Homebrew Channel, then open this installer again.\x1b[37m";
+            return false;
         }
         installer::Log("No cIOS is left to try.\n");
         note = "\x1b[33mNo cIOS that could be started accepted the channel's key. Check\n"

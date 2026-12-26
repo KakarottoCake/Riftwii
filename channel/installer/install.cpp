@@ -122,8 +122,9 @@ void fakesign(u8* blob, u32 size, u32 counter_at) {
 }
 
 // The title key encrypted with the common key, done by ES (key handle 4)
-// so the key itself never leaves IOS. Checked by decrypting it again.
-bool encrypt_title_key(u64 title, u8 out[16], std::string& error) {
+// so the key itself never leaves IOS. Checked by decrypting it again;
+// `refused` is only for ES turning the encryption down, not for that check.
+bool encrypt_title_key(u64 title, u8 out[16], std::string& error, bool& refused) {
     static u32 iv[4] ATTRIBUTE_ALIGN(32);
     static u8 in[16] ATTRIBUTE_ALIGN(32);
     static u8 enc[16] ATTRIBUTE_ALIGN(32);
@@ -136,7 +137,8 @@ bool encrypt_title_key(u64 title, u8 out[16], std::string& error) {
     std::memcpy(in, kTitleKey, 16);
     reset_iv();
     const s32 r = ES_Encrypt(kCommonKeyHandle, iv, in, 16, enc);
-    if (r < 0) {
+    refused = r < 0;
+    if (refused) {
         error = "ES would not encrypt the channel's key (" + std::to_string(r) + ")";
         return false;
     }
@@ -275,11 +277,7 @@ bool Install(std::string& error, bool& key_refused) {
     Buffer certs;
     u32 certs_size = 0;
     u8 enc_key[16];
-    ok = ok && read_certs(certs, certs_size, error);
-    if (ok) {
-        ok = encrypt_title_key(pkg.title, enc_key, error);
-        key_refused = !ok;
-    }
+    ok = ok && read_certs(certs, certs_size, error) && encrypt_title_key(pkg.title, enc_key, error, key_refused);
     Buffer tmd, ticket;
     if (ok) {
         tmd = aligned_copy(pkg.parts[0].data, pkg.parts[0].size);

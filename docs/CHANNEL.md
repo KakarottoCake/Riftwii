@@ -56,7 +56,7 @@ When any slot information can be read, only identified d2x slots are tried,
 preferring base 58 for the SD card. d2x v11 and newer are tried before
 older d2x. If ES refuses to encrypt the channel's key under one
 cIOS (nothing has been written to the NAND by then), the installer moves on
-to the next slot. Its Homebrew Channel metadata asks for
+to the next identified slot. Its Homebrew Channel metadata asks for
 hardware access so it can read the slot information through IOS58's NAND
 permission check. The starting AHBPROT register and the chosen search path
 are saved to `sd:/riftwii/channel.log`.
@@ -69,7 +69,8 @@ The prompt waits at least about a second and for all Wii Remote, GameCube
 and RESET buttons to be released, so a held A from **Update now** cannot
 accept it. If buttons remain held for about three seconds, it goes back
 without reloading an unchecked cIOS. A accepts this unchecked fallback;
-B goes back without trying a cIOS. An accepted slot remains available for
+B goes back without trying a cIOS. Once an unchecked cIOS has started, no
+other one is tried, even if it refuses the channel's key. An accepted slot remains available for
 installing, but is labelled as not checked for d2x. Each attempt is shown
 and logged before the card is unmounted and IOS is reloaded; the card is
 mounted again afterwards, and a successful reload logs the IOS version
