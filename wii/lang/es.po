@@ -6768,6 +6768,12 @@ msgstr "Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UP
 msgid "I've forwarded it"
 msgstr "Ya lo he redirigido"
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "Esperando a las demás consolas ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Conectado con las demás consolas"
+
 msgid "empty"
 msgstr "vacío"
 

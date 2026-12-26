@@ -6768,6 +6768,12 @@ msgstr "Di solito è in Inoltro porte, Firewall o Avanzate. Oppure attiva UPnP, 
 msgid "I've forwarded it"
 msgstr "L'ho inoltrata"
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "In attesa delle altre console ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Connesso alle altre console"
+
 msgid "empty"
 msgstr "vuoto"
 

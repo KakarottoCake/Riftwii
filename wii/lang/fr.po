@@ -6768,6 +6768,12 @@ msgstr "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez
 msgid "I've forwarded it"
 msgstr "C'est fait"
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "En attente des autres consoles ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Connecté aux autres consoles"
+
 msgid "empty"
 msgstr "vide"
 
