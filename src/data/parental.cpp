@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/parental.hpp"
 
-#include <cctype>
 #include <cstring>
 #include <vector>
 
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -16,75 +16,12 @@ constexpr const char* kScheme = "pbkdf2-sha256";
 // for far more than that was not written by RiftWii.
 constexpr unsigned kMaxRounds = 200000;
 
-// Upper case, without the spaces GameTDB sometimes leaves around a value.
-std::string Normalise(const std::string& text) {
-    std::string out;
-    for (char ch : text) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if (std::isspace(c)) continue;
-        out += static_cast<char>(std::toupper(c));
-    }
-    return out;
-}
-
-struct Age {
-    const char* system;  // as GameTDB writes it, upper case
-    const char* value;
-    int age;
-};
-
-// Each board's ratings as the youngest age they are for. The ESRB's
-// Everyone is placed at 6, as the boards' comparison tables put it beside
-// PEGI 7 and USK 6. Korea's and Taiwan's boards under both their names, as
-// in ratingmark.cpp.
-constexpr Age kAges[] = {
-    {"ESRB", "EC", 3},    {"ESRB", "E", 6},       {"ESRB", "E10+", 10},  {"ESRB", "T", 13},
-    {"ESRB", "M", 17},    {"ESRB", "AO", 18},
-    {"CERO", "A", 0},     {"CERO", "B", 12},      {"CERO", "C", 15},     {"CERO", "D", 17},
-    {"CERO", "Z", 18},
-    {"GRB", "ALL", 0},    {"GRB", "12", 12},      {"GRB", "15", 15},     {"GRB", "18", 18},
-    {"GRB", "19", 18},    {"GRAC", "ALL", 0},     {"GRAC", "12", 12},    {"GRAC", "15", 15},
-    {"GRAC", "18", 18},   {"GRAC", "19", 18},
-    {"CSRR", "ALL", 0},   {"CSRR", "G", 0},       {"CSRR", "P", 6},      {"CSRR", "PG12", 12},
-    {"CSRR", "PG15", 15}, {"CSRR", "R", 18},      {"GSRR", "ALL", 0},    {"GSRR", "G", 0},
-    {"GSRR", "P", 6},     {"GSRR", "PG12", 12},   {"GSRR", "PG15", 15},  {"GSRR", "R", 18},
-};
-
-// A rating that is an age on its own (PEGI's, the USK's, Australia's
-// numbers): 0 to 21, at most two digits.
-int PlainAge(const std::string& value) {
-    if (value.empty() || value.size() > 2) return -1;
-    int age = 0;
-    for (char c : value) {
-        if (c < '0' || c > '9') return -1;
-        age = age * 10 + (c - '0');
-    }
-    return age <= 21 ? age : -1;
-}
-
-std::string ToHex(const std::uint8_t* data, std::size_t size) {
-    static const char kDigits[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(size * 2);
-    for (std::size_t i = 0; i < size; ++i) {
-        out += kDigits[data[i] >> 4];
-        out += kDigits[data[i] & 15];
-    }
-    return out;
-}
-
-int HexDigit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-}
-
 // Lower-case hex of exactly `size` bytes.
 bool FromHex(const std::string& text, std::uint8_t* out, std::size_t size) {
     if (text.size() != size * 2) return false;
     for (std::size_t i = 0; i < size; ++i) {
-        const int high = HexDigit(text[2 * i]);
-        const int low = HexDigit(text[2 * i + 1]);
+        const int high = lower_hex_digit(text[2 * i]);
+        const int low = lower_hex_digit(text[2 * i + 1]);
         if (high < 0 || low < 0) return false;
         out[i] = static_cast<std::uint8_t>(high * 16 + low);
     }
@@ -152,29 +89,13 @@ bool ParseRecord(const std::string& text, Record& out) {
     }
     if (parts.size() != 4 || parts[0] != kScheme) return false;
     const std::string& rounds = parts[1];
-    if (rounds.empty() || rounds.size() > 6) return false;
-    unsigned value = 0;
-    for (char c : rounds) {
-        if (c < '0' || c > '9') return false;
-        value = value * 10 + static_cast<unsigned>(c - '0');
-    }
-    if (value == 0 || value > kMaxRounds) return false;
-    out.rounds = value;
+    std::uint64_t value;
+    if (rounds.size() > 6 || !decimal_value(rounds, kMaxRounds, value) || value == 0) return false;
+    out.rounds = static_cast<unsigned>(value);
     return FromHex(parts[2], out.salt, kParentalSaltSize) && FromHex(parts[3], out.hash.data(), out.hash.size());
 }
 
 }  // namespace
-
-int rating_minimum_age(const std::string& system, const std::string& value) {
-    const std::string board = Normalise(system);
-    const std::string rating = Normalise(value);
-    if (rating.empty()) return -1;
-    for (const Age& entry : kAges) {
-        if (board == entry.system && rating == entry.value) return entry.age;
-    }
-    // PEGI, the USK and any other board that rates by age alone.
-    return PlainAge(rating);
-}
 
 bool parental_age_valid(int age) {
     for (int allowed : kParentalAges) {
@@ -195,8 +116,8 @@ std::string parental_pin_record(const std::string& pin, const std::uint8_t (&sal
                                  unsigned rounds) {
     if (!parental_pin_valid(pin) || rounds == 0 || rounds > kMaxRounds) return "";
     const Sha256Digest hash = Pbkdf2(pin, salt, kParentalSaltSize, rounds);
-    return std::string(kScheme) + "$" + std::to_string(rounds) + "$" + ToHex(salt, kParentalSaltSize) + "$" +
-           ToHex(hash.data(), hash.size());
+    return std::string(kScheme) + "$" + std::to_string(rounds) + "$" + hex_bytes(salt, kParentalSaltSize) + "$" +
+           hex_bytes(hash.data(), hash.size());
 }
 
 bool parental_record_valid(const std::string& record) {

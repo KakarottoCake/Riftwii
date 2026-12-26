@@ -78,8 +78,6 @@ constexpr std::uint32_t kDownloadableContent = 0x00010005;
 // of its code is not an ASCII letter or digit (it names a folder on the card).
 std::string dlc_title_code(std::uint64_t title_id);
 bool wad_is_dlc(const WadMetadata& metadata);
-bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
-                     const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error);
 
 // Providers return a title key, never an IOS common key. A successful read
 // is only a candidate: the banner's content hash must agree before use.

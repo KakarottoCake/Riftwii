@@ -12,14 +12,11 @@
 #include "skin.hpp"
 #include "gui_motion.hpp"
 
-// The home screen's games: a page of 12 tiles like the Wii Menu's
-// channels, either names (4x3 wide tiles) or box art (6x2 covers, the
-// lit game's name under them; a game without a cover shows its name), or
-// a shelf of game boxes standing spine out, the focused one pulled out
-// and turned to show its cover (wii/menu/gui_shelf.cpp).
-// Point and press A, or move the focus with the D-pad; stepping past the
-// left or right column, or the arrows at the sides, turns the page. The
-// widget covers the whole screen and lays tiles out itself.
+namespace riftwii::wii {
+// Consume one line at spaces or after hyphens, splitting long words only at character boundaries.
+std::string TakeTitleLine(GuiText& measure, std::string& rest, int widthLimit, bool* split = nullptr);
+}  // namespace riftwii::wii
+
 // A game's box on the shelf, in the shelf's own terms: where it stands
 // (x along the shelf, z out of it), how far it is turned and lifted.
 struct ShelfFlight {
@@ -44,6 +41,31 @@ void SetShelfFlying(const std::string& id);
 // GameTDB's full scan), flat at x, y, w x h on screen: the cover zoom of a
 // box turned round.
 void DrawMadeUpBoxBack(const u8* cover, GXColor hue, float x, float y, float w, float h, int alpha);
+// The game's box up close on its page (the cover close-up), in 3D: its
+// middle at (cx, cy) in menu units, `height` tall where its front would
+// stand facing you, turned `yaw` radians about its upright axis (0: the
+// front towards you, positive: turned to your right, pi: its back) and
+// tipped `pitch` radians (positive: its top towards you). `disc`, GameTDB's
+// picture of the game's disc (RGB5A3, discW x discH, round), slides out of
+// the case's open edge `discOut` of the way (0: inside, 1: out but for its
+// last part) and is turned `discTurn` radians. Drawn over everything, then
+// the 2D view back.
+struct BoxInspectPose {
+    std::string id;
+    std::string coverName;  // as ShelfFlight's
+    GXColor hue = {0, 0, 0, 255};
+    GXColor caseColour = {255, 255, 255, 255};
+    float cx = 320, cy = 240, height = 206, yaw = 0, pitch = 0;
+    const u8* disc = nullptr;
+    int discW = 0, discH = 0;
+    float discOut = 0, discTurn = 0;
+};
+void DrawBoxInspect(const BoxInspectPose& pose, int alpha);
+// How far to move the box's middle to your left so that it and its disc,
+// `discOut` of the way out, stay centred together: the disc comes out of
+// the open edge, which points right with the front towards you and left
+// with the back (negative: move right).
+float BoxInspectDiscShift(float yaw, float height, float discOut);
 
 struct GridItem {
     std::string title;  // the display name, fitted to the tile
@@ -81,6 +103,14 @@ const u8* MadeUpCoverFor(const GridItem& item, int textBottom = 95);
 // play count, mods): shared by the shelf and the covers grid.
 std::string GameCaptionInfo(const GridItem& item);
 
+// The home screen's games: a page of 12 tiles like the Wii Menu's
+// channels, either names (4x3 wide tiles) or box art (6x2 covers, the
+// lit game's name under them; a game without a cover shows its name), or
+// a shelf of game boxes standing spine out, the focused one pulled out
+// and turned to show its cover (wii/menu/gui_shelf.cpp).
+// Point and press A, or move the focus with the D-pad; stepping past the
+// left or right column, or the arrows at the sides, turns the page. The
+// widget covers the whole screen and lays tiles out itself.
 class GuiGameGrid : public GuiElement {
 public:
     static constexpr int kPerPage = 12;
@@ -166,7 +196,6 @@ public:
     // input). The pointer moving does not count, nor does a focus the menu
     // or the hover sets. Set on the GUI thread, read by the menu's.
     static const riftwii::PlayerActed& Acted() { return acted; }
-    static void MarkActed() { acted.mark(); }
     // The item A was pressed on since the last call, or -1.
     int GetClicked();
     // Moving games (Home order: Your order), as the Wii Menu moves its
@@ -294,7 +323,7 @@ private:
     void EaseShifts();
     int BaseX(int slot) const;  // a slot's place, without the slide or the glide
     int BaseY(int slot) const;
-    void DrawEmptyPlace(int slot, int alpha) const;
+    void DrawEmptyPlace(float x, float y, int alpha) const;
     int ArrowAt(int x, int y) const;  // -1 left, +1 right, 0 none
     void DrawNameTile(int index, Slot& s, float x, float y, bool on, int alpha);
     // Channels: the game's icon (or the disc drive's disc) in its channel
@@ -307,9 +336,7 @@ private:
     float PageStride() const;  // one page to the next, in menu units
     int PeekAlpha(float x, int alpha) const;  // a tile at x: dimmed the further out of the page's columns
     void DrawNeighbourPages(int alpha);
-    // A neighbouring page not laid out yet has no text slot: its cover or
-    // blank frame is drawn until the made-up cover is ready.
-    void DrawCoverTile(int index, Slot* text, float x, float y, float scale, bool on, int alpha);
+    void DrawCoverTile(int index, Slot& text, float x, float y, float scale, bool on, int alpha);
     void DrawCoverCaption(int alpha, int shown);
     // The cover zoom (CoverZoomed). zoomItem is the game zoomed (-1 none),
     // zoomSlot its tile (-1 on the shelf, which zooms from the box's middle
@@ -338,6 +365,9 @@ private:
         bool quad = false;
         float cornerX[4] = {}, cornerY[4] = {};
     };
+    void StepShelfPixels(float& pixels);
+    void AdvanceShelf();
+    void ChooseShelfBox(int index);
     void DrawShelf(int alpha);
     void DrawRing(int alpha);
     void DrawShelfCaption(int alpha);

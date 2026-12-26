@@ -34,10 +34,6 @@ static int32_t gc_ios_call(struct gc_rt_context* ctx, uint32_t command, uint32_t
     started = gc_timebase();
     if (gc_ipc_send(phys, ctx) != 0) return -1000;
     for (;;) {
-        /* The launch's reply never comes when IOS takes it (it reloads and
-         * the PPC is reset): with ipc_no_timeout the wait has no end, as a
-         * timeout would give the game back to a dead IOS; a refusal does
-         * come back as a reply. */
         for (polls = 0; !ctx->io_reply && (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y1) == 0; ++polls)
             if (!gc_ipc_wait(ctx, started, polls)) return -1000;
         if (ctx->io_reply) break;

@@ -3,13 +3,13 @@
 /* The game crash blob's header and trampoline (fault_hook.h). */
 #include "fault_hook.h"
 
-    .section .text.fault_entry, "ax", @progbits
-    .globl _fault_blob_start
-_fault_blob_start:
-    .long 0x52574642, 2, _fault_blob_end - _fault_blob_start, fault_context_data - _fault_blob_start
-    .long fault_hook - _fault_blob_start, fault_replay - _fault_blob_start, fault_continue - _fault_blob_start
-    .long fault_hook_ioctl - _fault_blob_start, fault_replay_ioctl - _fault_blob_start
-    .long fault_continue_ioctl - _fault_blob_start, fault_sink - _fault_blob_start
+    .section .text.rt_entry, "ax", @progbits
+    .globl _rt_blob_start
+_rt_blob_start:
+    .long 0x52574642, 2, _rt_blob_end - _rt_blob_start, fault_context_data - _rt_blob_start
+    .long fault_hook - _rt_blob_start, fault_replay - _rt_blob_start, fault_continue - _rt_blob_start
+    .long fault_hook_ioctl - _rt_blob_start, fault_replay_ioctl - _rt_blob_start
+    .long fault_continue_ioctl - _rt_blob_start, fault_sink - _rt_blob_start
 
 /* __OSUnhandledException(exception, context, dsisr, dar): the game's
  * registers are kept in the context, fault_on_exception(ctx, exception,

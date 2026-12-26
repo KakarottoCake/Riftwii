@@ -129,10 +129,4 @@ void StopDiscLight() {
     _CPU_ISR_Restore(level);
 }
 
-void DiscLightIosReloaded() {
-    // Also for a reload that then fails (it is called before the version is
-    // even checked): the old IOS may be half gone, so dark is right.
-    StopDiscLight();
-}
-
 }  // namespace riftwii::wii

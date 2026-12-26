@@ -138,10 +138,6 @@ struct rt_pad_standin_header {
     uint32_t hook_wmotor;
     uint32_t replay_wmotor;
     uint32_t continue_wmotor;
-    /* Where the Wii's own ports' code starts (its segment, .seg.native,
-     * pad.ld); 0 in a copy that left it out (padseg.hpp). The DOL only
-     * range-checks it with the other offsets (blob_whole). */
-    uint32_t native_from;
 };
 
 struct rt_pad_context {
@@ -156,7 +152,6 @@ struct rt_pad_context {
     uint32_t inited;           /* the driver state is set up (first PADRead) */
     uint32_t overlay_mask;     /* ports the last PADRead filled from the adapter */
     uint32_t reads;
-    uint32_t replies;
     uint32_t flags;            /* RT_PAD_FLAG_* (loader-filled) */
     int32_t known_dev;         /* the adapter's device id from the menu's USB list, -1: none */
     uint32_t idle_reset;       /* the game's screen-dimming reset for its controller ports, 0: not found */

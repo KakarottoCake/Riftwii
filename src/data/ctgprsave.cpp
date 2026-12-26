@@ -2,24 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgprsave.hpp"
 
-#include <cctype>
 #include <cstdio>
 #include <cstring>
+
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
 
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
-    return true;
-}
-
 bool has(const std::vector<std::string>& names, const std::string& name) {
     for (const std::string& n : names)
-        if (same_name(n, name)) return true;
+        if (same_no_case(n, name)) return true;
     return false;
 }
 
@@ -66,10 +59,10 @@ std::vector<std::string> ctgpr_seed_plan(const std::vector<std::string>& nand_na
             continue;
         // A leftover of an earlier copy that stopped: never taken for a save.
         if (n.size() > std::strlen(kTempEnding) &&
-            same_name(n.substr(n.size() - std::strlen(kTempEnding)), kTempEnding))
+            same_no_case(n.substr(n.size() - std::strlen(kTempEnding)), kTempEnding))
             continue;
         if (has(on_card, n) || has(plan, n)) continue;
-        if (same_name(n, "rksys.dat")) {
+        if (same_no_case(n, "rksys.dat")) {
             rksys = true;
             continue;
         }

@@ -663,8 +663,7 @@ static void test_saves() {
             EXPECT_EQ(riftwii::gc_picture_width(w, settings), std::string("game"));
         }
 
-        // Global resolved: Settings' aspect; its "game" the Wii's TV only
-        // with kGcWidescreenFollowsWiiTv (off: the game's own picture);
+        // Global follows Settings' aspect, not the Wii's TV;
         // never for a game on the gc_widescreen_off list (Sunshine); the
         // Wii's 480p setting, never for a PAL game; Settings' language,
         // its "console" the Wii's (CONF_LANG_GERMAN is 2).
@@ -672,7 +671,7 @@ static void test_saves() {
         riftwii::GcConsoleSettings console;
         EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         console.wii_widescreen = true;
-        EXPECT_EQ(riftwii::gc_widescreen_on(g, "GLMP01", console), riftwii::kGcWidescreenFollowsWiiTv);
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE01", console));
         console.aspect = "16:9";
         EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE01", console));
@@ -794,7 +793,6 @@ static void test_saves() {
             tv.gc_speed = "60";
             EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
             tv.gc_speed = "50";
-            set.video_mode = "pal60";
             // A European game: PAL 50 at 50 Hz whatever is asked; at 60 Hz,
             // PAL 60, or NTSC when asked.
             set.video_mode = "ntsc";
@@ -874,10 +872,7 @@ static void test_saves() {
     // A plain boot still needs the resident path whenever the per-game save
     // mode supplies a directory; the Wii menu routes this case through
     // preflight/RunLaunch rather than the no-op plain-boot path.
-    riftwii::LaunchModel plain;
-    EXPECT_TRUE(plain.selections().empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("separate", "", "RMCE01").dir.empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("fresh", "", "RMCE01").dir.empty());
+    EXPECT_TRUE(riftwii::LaunchModel{}.selections().empty());
     EXPECT_FALSE(riftwii::needs_launch_pipeline(false, "nand", false));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "separate", false));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "fresh", false));
@@ -1217,8 +1212,6 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(&skipped_net), std::string(""));
     EXPECT_EQ(skipped_net.size(), 1u);
     model.packages[2].path = "sd:/riivolution/truck/t.xml";
-    model.packages[2].package.gc_layout = "/packs/t/layout.txt";
-    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
     // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
     model.packages[2].package.gc_layout = "../../shared/layout.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));

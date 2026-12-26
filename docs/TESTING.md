@@ -110,6 +110,9 @@ For things that worked, a short "works" with the game, where it ran from
   Power off.
 - [ ] **Power button**: the console's and a Wii Remote's turn the Wii off.
 - [ ] **Look for games again** (Settings) finds a game you just copied.
+- [ ] With **Look for games at start** off (Settings > Drives), a restart
+      shows the same games without reading the USB drive, and a USB game
+      still opens and starts.
 - [ ] **Two USB drives** (Wii U: a drive in each port, or port 2 alone):
   the menu and the game read the drive with the games.
 - [ ] **Credits and license** (Settings) opens and scrolls.

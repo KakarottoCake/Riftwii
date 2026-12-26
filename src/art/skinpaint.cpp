@@ -124,21 +124,17 @@ struct Painter {
     // accent, a broad gloss, a darker tint for the edge.
     Canvas HomeButton(bool over) const {
         if (ios6) return IosButton(over, false);
-        const auto mix = [](Rgba a, Rgba b, float k) {
-            const auto m = [k](std::uint8_t x, std::uint8_t y) { return static_cast<std::uint8_t>(x + (y - x) * k); };
-            return Rgba{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 255};
-        };
         const int w = 248, h = 72, margin = 8;
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = margin, y = margin, r = h / 2.0f;
         // Pale whatever the theme, as the Wii's (its bars are black on every theme).
-        const Rgba fill = mix(Rgba{255, 255, 255, 255}, accent, over ? 0.32f : 0.22f);
+        const Rgba fill = Mix(Rgba{255, 255, 255, 255}, accent, over ? 0.32f : 0.22f);
         if (over) c.shadow(x - 1, y - 1, w + 2.0f, h + 2.0f, r + 1, margin - 1.0f, glow, 2.0f);
         c.shadow(x + 2, y + 4, static_cast<float>(w), static_cast<float>(h), r, 5, Rgba{0, 0, 0, 120}, 3.0f);
         c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), r, Shade(fill, 1.04f), Shade(fill, 0.90f));
         c.rounded_gradient(x + 10, y + 4, w - 20.0f, h * 0.42f, r - 8, Rgba{255, 255, 255, 170}, Rgba{255, 255, 255, 30});
         c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), r, over ? 3.0f : 1.5f,
-                         over ? accent : mix(accent, Rgba{0, 0, 0, 255}, 0.25f));
+                         over ? accent : Mix(accent, Rgba{0, 0, 0, 255}, 0.25f));
         return c;
     }
 
@@ -244,21 +240,17 @@ struct Painter {
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = static_cast<float>(margin), y = static_cast<float>(margin);
         radius = R(radius);
-        const auto shade = [](Rgba v, float k, std::uint8_t a) {
-            const auto ch = [k](std::uint8_t q) { return static_cast<std::uint8_t>(std::min(255.0f, q * k)); };
-            return Rgba{ch(v.r), ch(v.g), ch(v.b), a};
-        };
-        c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), radius, shade(backdrop, 0.97f, 255),
-                           shade(backdrop, 1.02f, 255));
+        c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), radius, Shade(backdrop, 0.97f, 255),
+                           Shade(backdrop, 1.02f, 255));
         for (int yy = margin + 3; yy < margin + h - 3; yy += 3)
-            c.rect(x + 3, static_cast<float>(yy), w - 6.0f, 1, shade(backdrop, 0.90f, 70));
-        c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, shade(edge, 1.0f, 200));
+            c.rect(x + 3, static_cast<float>(yy), w - 6.0f, 1, Shade(backdrop, 0.90f, 70));
+        c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, Shade(edge, 1.0f, 200));
         c.rounded_border(x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f, std::max(0.0f, radius - 1.5f), 1.5f, Rgba{0, 0, 0, 18});
         return c;
     }
 
     // A card: shadow, body, border; `over` adds the accent outline and glow.
-    Canvas Card(int w, int h, int margin, float radius, bool over, bool primary = false) const {
+    Canvas Card(int w, int h, int margin, float radius, bool over) const {
         // GX textures come in 4x4 tiles: pad right and bottom to fit.
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = static_cast<float>(margin), y = static_cast<float>(margin);
@@ -268,8 +260,8 @@ struct Painter {
         c.shadow(x, y + 2, static_cast<float>(w), static_cast<float>(h), radius, 4, shadow, 3.0f);
         c.rounded_rect(x, y, static_cast<float>(w), static_cast<float>(h), radius, card);
         Shine(c, x, y, static_cast<float>(w), static_cast<float>(h), radius);
-        if (over || primary) {
-            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, primary ? 3.0f : 2.5f, accent);
+        if (over) {
+            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 2.5f, accent);
         } else {
             c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, edge);
         }
@@ -278,10 +270,6 @@ struct Painter {
 
     Canvas Round(bool over) const {
         Canvas c(80, 80);
-        const auto shade = [](Rgba v, float k) {
-            const auto ch = [k](std::uint8_t x) { return static_cast<std::uint8_t>(std::min(255.0f, x * k)); };
-            return Rgba{ch(v.r), ch(v.g), ch(v.b), v.a};
-        };
         // Soft all round, the shadow a little lower: a hard dark circle a
         // pixel past the rim, under a dark edge, showed as a rough grey
         // border (uneven, thicker at the foot) on a tester's TV.
@@ -289,7 +277,7 @@ struct Painter {
         c.shadow(3, 4, 74, 74, 37, 2.5f, shadow, 2.0f);
         // The rim: the card's colour shaded top to bottom, a clear edge the
         // same all round it and a white line just inside.
-        c.rounded_gradient(3, 3, 74, 74, 37, shade(card, 1.0f), shade(card, 0.86f));
+        c.rounded_gradient(3, 3, 74, 74, 37, Shade(card, 1.0f), Shade(card, 0.86f));
         // Its edges fade over a pixel each side, so the line reads soft on
         // a TV rather than cut out. Darkened toward the theme's shadow, not
         // black, so it keeps the theme's hue (black made Bookshelf's olive
@@ -305,7 +293,7 @@ struct Painter {
         if (card.r + card.g + card.b > 3 * 128) c.ring(40, 40, 34, 1.0f, Rgba{255, 255, 255, 150});
         // The accent's ring, and the face inside it, light at the top.
         c.ring(40, 40, 31.5f, over ? 4.0f : 3.2f, accent);
-        c.rounded_gradient(11.5f, 11.5f, 57, 57, 28.5f, shade(card, 1.04f), shade(card, 0.90f));
+        c.rounded_gradient(11.5f, 11.5f, 57, 57, 28.5f, Shade(card, 1.04f), Shade(card, 0.90f));
         // The gloss: an oval of light over the face's top, inside the face,
         // brightest at the top and gone before the middle, soft all round.
         for (int y = 11; y < 42; ++y)
@@ -414,7 +402,8 @@ struct Painter {
     // A disc seen from above, `size` across: silver with a faint rainbow
     // that turns with the angle, two bright sweeps where the light catches
     // it, fine tracks, a darker rim, the clear hub and its hole.
-    static Canvas GlossyDisc(int size) {
+    static Canvas Disc() {
+        constexpr int size = 40;
         Canvas c(size, size);
         const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.8f;
         for (int y = 0; y < size; ++y)
@@ -462,8 +451,6 @@ struct Painter {
             }
         return c;
     }
-
-    Canvas Disc() const { return GlossyDisc(40); }
 
     // The Rift Store's button on Home's bar: Lucide's "shopping-bag" icon
     // (ISC license, https://lucide.dev, NOTICE.md), its outline on Lucide's

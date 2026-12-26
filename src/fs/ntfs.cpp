@@ -8,8 +8,10 @@
 #include <limits>
 #include <set>
 
+#include "riftwii/imagevolume.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -121,24 +123,6 @@ bool resident_value(const std::uint8_t* attr, std::uint32_t len, const std::uint
     return true;
 }
 
-void append_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 std::string utf16_to_utf8(const std::uint8_t* p, std::size_t units) {
     std::string out;
     for (std::size_t i = 0; i < units; ++i) {
@@ -157,17 +141,6 @@ std::string utf16_to_utf8(const std::uint8_t* p, std::size_t units) {
         append_utf8(out, c);
     }
     return out;
-}
-
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
-        if (x != y) return false;
-    }
-    return true;
 }
 
 const std::u16string kI30 = u"$I30";
@@ -389,10 +362,6 @@ bool NtfsVolume::read_runs(const std::vector<NtfsRun>& runs, std::uint64_t byte_
         const std::uint64_t clusters = std::min(run->length - (vcn - run->vcn), geo_.total_clusters - lcn);
         const std::uint64_t avail = clusters * cb - within;
         const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(length, avail));
-        if (take == 0) {
-            error = "NTFS read made no progress";
-            return false;
-        }
         if (!read_device(geo_.volume_lba * kBlock + lcn * cb + within, take, out)) {
             error = "NTFS device read failed";
             return false;
@@ -406,9 +375,7 @@ bool NtfsVolume::read_runs(const std::vector<NtfsRun>& runs, std::uint64_t byte_
 
 bool NtfsVolume::read_record(std::uint64_t record, std::vector<std::uint8_t>& out, std::string& error) const {
     out.assign(geo_.mft_record_bytes, 0);
-    if (record > std::numeric_limits<std::uint64_t>::max() / geo_.mft_record_bytes ||
-        !read_runs(mft_runs_, record * geo_.mft_record_bytes, out.size(), out.data(), error)) {
-        if (error.empty()) error = "NTFS record number out of range";
+    if (!read_runs(mft_runs_, record * geo_.mft_record_bytes, out.size(), out.data(), error)) {
         error = "MFT record " + std::to_string(record) + ": " + error;
         return false;
     }
@@ -739,7 +706,7 @@ bool NtfsVolume::resolve(const std::string& path, DirEntry& out, std::string& er
                 hit = &d;
                 break;
             }
-            if (hit == nullptr && same_name(d.entry.name, part)) hit = &d;
+            if (hit == nullptr && same_no_case(d.entry.name, part)) hit = &d;
         }
         if (hit == nullptr) {
             error = "no such file or directory '" + path + "'";
@@ -777,10 +744,7 @@ bool NtfsVolume::file_of(const DirEntry& d, VolumeFile& out, std::string& error)
     }
     // Larger than the volume: not a size to round up to sectors, where one
     // near 2^64 wrapped to none (MIN-02).
-    const std::uint64_t capacity = geo_.cluster_bytes == 0 ? 0
-                                   : geo_.total_clusters > std::numeric_limits<std::uint64_t>::max() / geo_.cluster_bytes
-                                       ? std::numeric_limits<std::uint64_t>::max()
-                                       : geo_.total_clusters * geo_.cluster_bytes;
+    const std::uint64_t capacity = geo_.total_clusters * geo_.cluster_bytes;
     if (geo_.cluster_bytes == 0 || data.data_size > capacity) {
         error = what + " says it is larger than the drive";
         return false;

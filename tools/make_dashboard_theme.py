@@ -41,15 +41,12 @@ build is left in the theme; naming pictures (or "sounds") repaints only
 those in place, and an unknown name stops the run.
 """
 import math
-import pathlib
-import subprocess
 import sys
 
 import numpy as np
 
 import themepaint as tp
 
-HERE = pathlib.Path(__file__).resolve().parent
 TAU = 2 * math.pi
 
 # The green glass: its body at the top and the foot. White text sits on the
@@ -224,21 +221,9 @@ def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, silver=False, al
     third; a fine bright rim. Lit: a brighter body, a lime and white rim and
     a soft glow round it. `bezel` adds a silver ring that many pixels wide
     round the edge (the round buttons)."""
-    x, y = tp.grid(cw, ch)
-    if circle:
-        d = tp.circle(x, y, x0 + w / 2, y0 + h / 2, w / 2)
-    else:
-        d, _, _ = tp.rrect(x, y, x0, y0, w, h, r)
-    cov = tp.coverage(d)
-    c = tp.canvas(cw, ch)
-    if shadow > 0:
-        tp.over(c, (0, 0, 0), tp.shadow_of(cov, 2, shadow, dy=2)[..., 3])
-    if lit:
-        g = tp.canvas(cw, ch)
-        g[..., :3] = GLOW
-        g[..., 3] = cov
-        g = tp.blur(g, tp.fit_radius(cov, glow_size))
-        tp.over(c, GLOW, g[..., 3] * 0.95)
+    x, y, d, cov, c = tp.glass_base(
+        cw, ch, x0, y0, w, h, r, circle_shape=circle, shadow=shadow,
+        depth=2, glow=GLOW if lit else None, strength=0.95, size=glow_size)
     v = np.clip((y - y0) / h, 0, 1)
     if silver:
         top, foot = ((255, 255, 255), (196, 204, 198)) if lit else (SILVER_TOP, SILVER_FOOT)
@@ -286,10 +271,6 @@ def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, silver=False, al
     return c
 
 
-def img(c):
-    return tp.to_image(c)
-
-
 # --- the pictures ------------------------------------------------------------------
 
 def bar(W):
@@ -312,7 +293,7 @@ def bar(W):
 
 
 def tile(lit=False):
-    return img(glass(140, 100, 8, 8, 124, 84, 11, lit=lit))
+    return tp.to_image(glass(140, 100, 8, 8, 124, 84, 11, lit=lit))
 
 
 def tile_empty():
@@ -409,7 +390,6 @@ def blank_back():
     c[..., :3] = tp.mix((224, 226, 224), (204, 206, 204), tp.smooth(y / H))
     c[..., 3] = 1.0
     tp.add_light(c, (255, 255, 255), 0.05 * np.exp(-((x - 60) / 60) ** 2))
-    # A faint frame where the pictures go, as printed borders.
     # The picture places, printed as soft grey panels with a white edge;
     # RiftWii covers them with box art, or the big one with the name.
     for x0, y0, x1, y1 in tp.BACK_PICTURES:
@@ -442,39 +422,39 @@ def blank_back():
 
 
 def tile9(lit=False, primary=False):
-    return img(glass(64, 64, 8, 8, 48, 48, 11, lit=lit, primary=primary))
+    return tp.to_image(glass(64, 64, 8, 8, 48, 48, 11, lit=lit, primary=primary))
 
 
 def pill(lit=False, primary=False):
-    return img(glass(252, 60, 4, 4, 244, 52, 22, lit=lit, primary=primary, glow_size=2, shadow=0.35))
+    return tp.to_image(glass(252, 60, 4, 4, 244, 52, 22, lit=lit, primary=primary, glow_size=2, shadow=0.35))
 
 
 def home_button(lit=False):
     # Silver: RiftWii writes the HOME Menu's labels in dark ink.
-    return img(glass(264, 88, 8, 8, 248, 72, 30, lit=lit, silver=True, glow_size=4, gloss=0.30))
+    return tp.to_image(glass(264, 88, 8, 8, 248, 72, 30, lit=lit, silver=True, glow_size=4, gloss=0.30))
 
 
 def round_button(lit=False):
-    return img(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35, bezel=5.5,
+    return tp.to_image(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35, bezel=5.5,
                      gloss=0.20))
 
 
 def chip(on):
     c = glass(212, 36, 2, 2, 208, 30, 9, primary=on, alpha=0.85, shadow=0.25, gloss=0.10)
-    return img(c)
+    return tp.to_image(c)
 
 
 def row_focus():
     """548x44: the lit row of a list: brighter green glass with a lime and
     white rim."""
-    return img(glass(548, 44, 1.5, 1.5, 545, 41, 10, lit=True, shadow=0.0, glow_size=1))
+    return tp.to_image(glass(548, 44, 1.5, 1.5, 545, 41, 10, lit=True, shadow=0.0, glow_size=1))
 
 
 def round_arrow(direction, lit):
     """44x44: a small silver orb with a green chevron."""
     c = glass(44, 44, 4, 4, 34, 34, 17, lit=lit, silver=True, circle=True, glow_size=2, shadow=0.3, gloss=0.25)
     tp.chevron(c, 22, 22, 12, direction, rgb=(30, 120, 20) if lit else (40, 96, 34), width=3.0)
-    return img(c)
+    return tp.to_image(c)
 
 
 def switch(on):
@@ -502,22 +482,14 @@ def switch(on):
 
 
 def panel(h):
-    return img(glass(580, h, 4, 4, 572, h - 8, 16, alpha=0.70, gloss=0.07, shadow=0.40))
+    return tp.to_image(glass(580, h, 4, 4, 572, h - 8, 16, alpha=0.70, gloss=0.07, shadow=0.40))
 
 
 def popup():
     def bands(v, yy):
-        head = yy < 44
-        foot = yy > 276 - 18
-        rgb = np.where(head[..., None], np.asarray((48, 140, 26), np.float32),
-                       np.asarray((14, 64, 8), np.float32))
-        k = np.where(head | foot, 0.9, 0.0)
-        line = np.abs(yy - 44) < 0.8
-        rgb = np.where(line[..., None], np.asarray(LIME, np.float32), rgb)
-        k = np.where(line, 0.85, k)
-        return rgb, k
+        return tp.popup_bands(yy, (48, 140, 26), (14, 64, 8), LIME, 0.9, 0.85)
 
-    return img(glass(580, 284, 4, 4, 572, 276, 16, alpha=0.95, gloss=0.08, shadow=0.45, bands=bands))
+    return tp.to_image(glass(580, 284, 4, 4, 572, 276, 16, alpha=0.95, gloss=0.08, shadow=0.45, bands=bands))
 
 
 def banner_stripes():
@@ -537,17 +509,7 @@ def banner_stripes():
 
 def page_arrow(direction, lit):
     """48x48: Home's page buttons: glossy silver triangles; lit, a lime glow."""
-    c = tp.canvas(48, 48)
-    pts = ((34, 8), (13, 24), (34, 40)) if direction == "left" else ((14, 8), (35, 24), (14, 40))
-    if lit:
-        g = tp.canvas(48, 48)
-        tp.triangle(g, pts, GLOW, 1.0)
-        g = tp.blur(g, 3)
-        tp.over(c, GLOW, g[..., 3])
-    sh = tp.canvas(48, 48)
-    tp.triangle(sh, [(px, py + 2) for px, py in pts], (0, 0, 0), 0.5)
-    sh = tp.blur(sh, 1)
-    tp.over(c, (0, 0, 0), sh[..., 3])
+    c, pts = tp.arrow_base(direction, GLOW if lit else None, 0.5)
     body = tp.canvas(48, 48)
     tp.triangle(body, pts, (255, 255, 255), 1.0)
     x, y = tp.grid(48, 48)
@@ -595,95 +557,13 @@ def sounds(out):
     hover = 0.22 * blip(1760, 0.07, sweep=0.08, decay=0.018)
     click = 0.30 * blip(1175, 0.20, sweep=-0.10, decay=0.06)
     click[640:640 + 4800] += 0.20 * blip(1760, 0.15, decay=0.05)[:4800]
-    up = np.zeros(int(RATE * 0.6))
-    down = np.zeros(int(RATE * 0.6))
-    for k, f in enumerate((880, 1109, 1319, 1760)):
-        note = 0.20 * blip(f, 0.35, decay=0.10)
-        up[k * 1800:k * 1800 + note.size] += note[:up.size - k * 1800]
-        g = (1760, 1319, 1109, 880)[k]
-        note = 0.20 * blip(g, 0.35, decay=0.10)
-        down[k * 1800:k * 1800 + note.size] += note[:down.size - k * 1800]
-    for name, s in (("hover", hover), ("click", click), ("home_open", up), ("home_close", down)):
-        tp.write_wav(out / f"{name}.wav", s, RATE)
+    up, down = tp.chimes(int(RATE * 0.6), 1800, (880, 1109, 1319, 1760),
+                         lambda pitch: 0.20 * blip(pitch, 0.35, decay=0.10))
+    tp.menu_sounds(out, RATE, hover, click, up, down)
 
 
 def main():
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "build-themes" / "Dashboard"
-    only = set(sys.argv[2:])
-    pictures = {
-        "background": lambda: background(640),
-        "background_wide": lambda: background(856),
-        "bar": lambda: bar(640),
-        "bar_wide": lambda: bar(856),
-        "tile": lambda: tile(False),
-        "tile_over": lambda: tile(True),
-        "tile_empty": tile_empty,
-        "cover_tile": lambda: cover_tile(False),
-        "cover_tile_over": lambda: cover_tile(True),
-        "tile9": lambda: tile9(),
-        "tile9_over": lambda: tile9(lit=True),
-        "tile9_primary": lambda: tile9(primary=True),
-        "tile9_primary_over": lambda: tile9(lit=True, primary=True),
-        "pill": lambda: pill(),
-        "pill_over": lambda: pill(lit=True),
-        "pill_primary": lambda: pill(primary=True),
-        "pill_primary_over": lambda: pill(lit=True, primary=True),
-        "home_button": lambda: home_button(False),
-        "home_button_over": lambda: home_button(True),
-        "round_button": lambda: round_button(False),
-        "round_button_over": lambda: round_button(True),
-        "chip_off": lambda: chip(False),
-        "chip_on": lambda: chip(True),
-        "row_focus": row_focus,
-        "step_back": lambda: round_arrow("left", False),
-        "step_back_over": lambda: round_arrow("left", True),
-        "step_forward": lambda: round_arrow("right", False),
-        "step_forward_over": lambda: round_arrow("right", True),
-        "scroll_up": lambda: round_arrow("up", False),
-        "scroll_up_over": lambda: round_arrow("up", True),
-        "scroll_down": lambda: round_arrow("down", False),
-        "scroll_down_over": lambda: round_arrow("down", True),
-        "switch_on": lambda: switch(True),
-        "switch_off": lambda: switch(False),
-        "panel_game": lambda: panel(240),
-        "panel_settings": lambda: panel(284),
-        "popup": popup,
-        "banner_stripes": banner_stripes,
-        "arrow_left": lambda: page_arrow("left", False),
-        "arrow_left_over": lambda: page_arrow("left", True),
-        "arrow_right": lambda: page_arrow("right", False),
-        "arrow_right_over": lambda: page_arrow("right", True),
-        "shelf": shelf,
-        "blank_cover": blank_cover,
-        "blank_back": blank_back,
-    }
-    # Names that are neither a picture nor a part stop the run before
-    # anything is written: a typo would otherwise leave the old file in place.
-    unknown = sorted(only - set(pictures) - {"sounds"})
-    if unknown:
-        raise SystemExit("not a picture or part of this theme: " + ", ".join(unknown))
-    # A full build goes into an empty folder, so nothing left from an
-    # older build (a sound, a frame, music) ends up in the theme.
-    if not only and out.exists() and any(out.iterdir()):
-        raise SystemExit(f"{out} is not empty: build the whole theme into a new folder")
-    out.mkdir(parents=True, exist_ok=True)
-    # theme.ini and LICENSE: always on a full build; a run for some parts
-    # only adds them when they are missing.
-    for name, text in (("theme.ini", INI.replace("\n", "\r\n")), ("LICENSE", LICENSE)):
-        if not only or not (out / name).exists():
-            (out / name).write_bytes(text.encode("utf-8"))
-    written = []
-    for name, paint in pictures.items():
-        if only and name not in only:
-            continue
-        written.append(tp.save(paint(), out / (name + ".png")))
-        print(name)
-    if not only or "sounds" in only:
-        sounds(out)
-        print("sounds")
-    if written:
-        shrinker = str(HERE / "shrink_theme_pictures.py")
-        subprocess.run([sys.executable, shrinker, "--"] + written, check=True)
+    tp.build_theme(sys.modules[__name__], "Dashboard")
 
 
 if __name__ == "__main__":

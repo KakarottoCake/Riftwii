@@ -19,6 +19,7 @@
 #include "netsock.hpp"
 #include "sdfile.hpp"
 #include "skin.hpp"
+#include "textfile.hpp"
 #include "usbnand.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcbackup.hpp"
@@ -45,7 +46,6 @@ std::uint64_t g_title_id = 0;
 std::string g_error, g_backup;
 bool g_success = false;
 bool g_pending = false;
-std::atomic<bool> g_finished{false};
 std::atomic<bool> g_stop{false};
 std::atomic<unsigned> g_percent{0};
 std::atomic<Stage> g_stage{Stage::Download};
@@ -57,18 +57,6 @@ bool room_on_drive(const std::string& path, std::uint64_t need) {
     if (statvfs(path.c_str(), &info) != 0) return false;
     const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
     return unit != 0 && static_cast<std::uint64_t>(info.f_bavail) >= (need + unit - 1) / unit;
-}
-
-bool read_file(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& bytes) {
-    struct stat status;
-    if (stat(path.c_str(), &status) != 0 || status.st_size < 0 ||
-        static_cast<std::uint64_t>(status.st_size) > limit || !S_ISREG(status.st_mode)) return false;
-    if (!try_resize(bytes, static_cast<std::size_t>(status.st_size))) return false;
-    FILE* file = std::fopen(path.c_str(), "rb");
-    if (!file) return false;
-    bool ok = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    ok = std::fclose(file) == 0 && ok;
-    return ok;
 }
 
 #ifdef RIFTWII_TEST_BUILD
@@ -108,7 +96,7 @@ bool fetch_list() {
 #ifdef RIFTWII_TEST_BUILD
     // The test build only: a list on the card stands in for the published
     // one (Dolphin tests before the catalogue is up, or of records it lacks).
-    if (read_file("sd:/riftwii/test_saves.json", kSaveListMaxBytes, text)) {
+    if (ReadBoundedFile("sd:/riftwii/test_saves.json", kSaveListMaxBytes, text)) {
         logf("Test build: the save list is sd:/riftwii/test_saves.json (%u bytes)\n",
              static_cast<unsigned>(text.size()));
         read = true;
@@ -118,7 +106,7 @@ bool fetch_list() {
         FileDownload got;
         if (!HttpDownloadToFile(kSaveListUrl, kList, kSaveListMaxBytes, got, g_error, 15000, {},
                                 HttpRedirects::SameHost)) return false;
-        read = read_file(kList, kSaveListMaxBytes, text);
+        read = ReadBoundedFile(kList, kSaveListMaxBytes, text);
         std::remove(kList);
     }
     if (!read || stopped()) {
@@ -161,7 +149,7 @@ bool install_gci() {
     const bool got_gci = save_read_gci(g_pick, read, &inflater, gci, g_error);
     std::fclose(download);
     if (!got_gci) return false;
-    if (existed && !read_file(g_destination, kGcBackupMaxBytes, card)) {
+    if (existed && !ReadBoundedFile(g_destination, kGcBackupMaxBytes, card)) {
         g_error = "the downloaded save or the memory card could not be read";
         return false;
     }
@@ -294,15 +282,13 @@ bool install_save() {
         [](std::size_t bytes) {
             g_percent.store(static_cast<unsigned>(std::min<std::uint64_t>(100, bytes * 100ull / g_pick.size)));
         })) return false;
+    // Reset progress before the menu can see the next stage.
     g_percent.store(0);
     g_stage.store(Stage::Check);
     if (stopped() || got.length != g_pick.size || !DigestMatches(got.digest, g_pick.sha256)) {
         g_error = "the save download was stopped or did not match its approved size and SHA-256";
         return false;
     }
-    // The percent first: the menu reads the stage, then the percent, and must
-    // never pair the new stage with the download's 100.
-    g_percent.store(0);
     g_stage.store(Stage::Install);
     return g_pick.format == SaveFormat::Gci ? install_gci() : install_wii();
 }
@@ -320,7 +306,6 @@ void job() {
               g_backup.empty() ? "" : (" Backup: " + g_backup).c_str());
         forget_sd_layout();
     }
-    g_finished.store(true, std::memory_order_release);
 }
 
 bool start() {
@@ -331,7 +316,6 @@ bool start() {
     g_stop.store(false);
     g_percent.store(0);
     g_stage.store(Stage::Download);
-    g_finished.store(false);
     if (!NetRunInBackground(job, true, false)) return false;
     g_pending = true;
     return true;
@@ -374,9 +358,9 @@ void Cancel() {
 }
 
 bool TakeResult(bool& success, std::string& backup, std::string& error) {
-    if (!g_pending || !g_finished.load(std::memory_order_acquire)) return false;
-    // Wait for the wrapper to release the shared network worker too.
-    if (NetBackgroundBusy()) return false;
+    if (!g_pending || NetBackgroundBusy()) return false;
+    // Join before reading the worker's result; the busy flag alone is volatile.
+    NetWaitForBackground();
     success = g_success;
     error = g_error;
     backup = g_backup;

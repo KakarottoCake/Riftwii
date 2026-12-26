@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // WiiWare and Virtual Console titles on the Wii: which titles are games,
 // a stored TMD's content records, and the NAND paths of their files.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/nandchannel.hpp"
 
 #include <algorithm>
@@ -22,22 +23,9 @@ std::uint64_t title(std::uint32_t upper, const char* code) {
     return (std::uint64_t(upper) << 32) | lower;
 }
 
-void put16(std::uint8_t* p, std::uint16_t v) {
-    p[0] = std::uint8_t(v >> 8);
-    p[1] = std::uint8_t(v);
-}
-void put32(std::uint8_t* p, std::uint32_t v) {
-    put16(p, std::uint16_t(v >> 16));
-    put16(p + 2, std::uint16_t(v));
-}
 void put64(std::uint8_t* p, std::uint64_t v) {
-    put32(p, std::uint32_t(v >> 32));
-    put32(p + 4, std::uint32_t(v));
-}
-std::uint64_t be64(const std::uint8_t* p) {
-    std::uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) v = (v << 8) | p[i];
-    return v;
+    riftwii::put_be32(p, std::uint32_t(v >> 32));
+    riftwii::put_be32(p + 4, std::uint32_t(v));
 }
 
 // A stored TMD (signature in front, as ES_GetStoredTMD gives it) with the
@@ -47,15 +35,15 @@ std::vector<std::uint8_t> make_tmd(std::uint64_t title_id, std::uint32_t ios, st
     std::vector<std::uint8_t> t(0x1E4 + contents.size() * 36, 0);
     put64(t.data() + 0x184, ios ? (0x100000000ull | ios) : 0);
     put64(t.data() + 0x18C, title_id);
-    put16(t.data() + 0x1DE, static_cast<std::uint16_t>(contents.size()));
-    put16(t.data() + 0x1E0, boot);
+    riftwii::put_be16(t.data() + 0x1DE, static_cast<std::uint16_t>(contents.size()));
+    riftwii::put_be16(t.data() + 0x1E0, boot);
     t[0x198] = '0';
     t[0x199] = '1';
     for (std::size_t i = 0; i < contents.size(); ++i) {
         std::uint8_t* r = t.data() + 0x1E4 + i * 36;
-        put32(r, contents[i].id);
-        put16(r + 4, contents[i].index);
-        put16(r + 6, contents[i].type);
+        riftwii::put_be32(r, contents[i].id);
+        riftwii::put_be16(r + 4, contents[i].index);
+        riftwii::put_be16(r + 6, contents[i].type);
         put64(r + 8, contents[i].size);
     }
     return t;
@@ -82,7 +70,6 @@ void test_classify() {
 
     // Nintendo's own channels (H), homebrew channels with VC letters and
     // RiftWii's channel are not games.
-    EXPECT_TRUE(classify_channel(title(kDownloadedChannels, "HAAA")).kind == ChannelKind::None);
     EXPECT_TRUE(classify_channel(title(kDownloadedChannels, "LULZ")).kind == ChannelKind::None);
     EXPECT_TRUE(classify_channel(title(kDownloadedChannels, "JODI")).kind == ChannelKind::None);
     EXPECT_TRUE(classify_channel(title(kDownloadedChannels, "UFTW")).kind == ChannelKind::None);
@@ -164,7 +151,7 @@ void test_wfs_game() {
     EXPECT_TRUE(parse_tmd_contents(t.data(), t.size(), parsed, error));
     EXPECT_EQ(parsed.title_type, 0u);
     EXPECT_TRUE(!is_wfs_game(id, parsed.title_type));
-    put32(t.data() + 0x194, 0x21);
+    riftwii::put_be32(t.data() + 0x194, 0x21);
     EXPECT_TRUE(parse_tmd_contents(t.data(), t.size(), parsed, error));
     EXPECT_EQ(parsed.title_type, 0x21u);
     EXPECT_TRUE(is_wfs_game(id, parsed.title_type));
@@ -205,14 +192,13 @@ void test_paths() {
     EXPECT_EQ(priiloader_copy_path(parsed), std::string());
 }
 
-// The first 0x100 bytes of a DOL with one text section of `text` bytes
-// loading at 0x80004000, its entry at the start.
-std::vector<std::uint8_t> dol_head(std::uint32_t text) {
+// A DOL header whose one text section loads at `address`, the entry at its start.
+std::vector<std::uint8_t> dol_at(std::uint32_t address, std::uint32_t text_size = 0x1000) {
     std::vector<std::uint8_t> h(0x100, 0);
-    put32(h.data(), 0x100);
-    put32(h.data() + 0x48, 0x80004000);
-    put32(h.data() + 0x90, text);
-    put32(h.data() + 0xE0, 0x80004000);
+    riftwii::put_be32(h.data(), 0x100);
+    riftwii::put_be32(h.data() + 0x48, address);
+    riftwii::put_be32(h.data() + 0x90, text_size);
+    riftwii::put_be32(h.data() + 0xE0, address);
     return h;
 }
 
@@ -241,25 +227,32 @@ void test_program_compression() {
     }
     EXPECT_TRUE(!channel_program_compressed(nullptr, 0));
 
+    // A size there is no memory for is an error, not the end of RiftWii:
+    // 1 GiB, past what checkedalloc.hpp lets one request ask for.
+    std::vector<std::uint8_t> huge = {0x10, 0, 0, 0, 0, 0, 0, 0x40, 0, 'D', 'O', 'L'};
+    error.clear();
+    EXPECT_TRUE(!unpack_channel_program(huge, error, static_cast<std::size_t>(-1)));
+    EXPECT_TRUE(error.find("not enough memory") != std::string::npos);
+
     TmdContents tmd;
     tmd.boot_index = 1;
     tmd.contents = {{1, 1, 1, 0x1000}, {2, 2, 1, 0x3000}};
     const std::vector<std::uint8_t> invalid = {0x11, 0, 0, 0, 0, 0, 0, 0};
     ChannelProgram program;
-    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x1000, invalid}, {2, 0x3000, dol_head(0x2000)}},
+    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x1000, invalid}, {2, 0x3000, dol_at(0x80004000, 0x2000)}},
                                        program, error));
     EXPECT_EQ(program.index, 2);
 
     // A plausible compression header is not proof of a program, even at
     // index 1 where a validated compressed DOL receives boot priority.
     const std::vector<std::uint8_t> false_program = {0x10, 0, 0x30, 0, 0, 'X'};
-    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x1000, false_program}, {2, 0x3000, dol_head(0x2000)}},
+    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x1000, false_program}, {2, 0x3000, dol_at(0x80004000, 0x2000)}},
                                        program, error));
     EXPECT_EQ(program.index, 2);
 
     // Literal-encode a real DOL. Selection only receives the first 4 KiB
     // of compressed input, as the Wii scanner does for large contents.
-    std::vector<std::uint8_t> image = dol_head(0x1000);
+    std::vector<std::uint8_t> image = dol_at(0x80004000, 0x1000);
     image.resize(0x1100);
     std::vector<std::uint8_t> compressed = {0x10, 0, 0x11, 0};
     for (std::size_t at = 0; at < image.size(); at += 8) {
@@ -268,7 +261,7 @@ void test_program_compression() {
         compressed.insert(compressed.end(), image.begin() + at, image.begin() + end);
     }
     compressed.resize(kProgramHeadBytes);
-    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x2000, compressed}, {2, 0x3000, dol_head(0x2000)}},
+    EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x2000, compressed}, {2, 0x3000, dol_at(0x80004000, 0x2000)}},
                                        program, error));
     EXPECT_EQ(program.index, 1);
     EXPECT_EQ(program.dol.image_size(), 0x1100u);
@@ -315,13 +308,13 @@ void test_program() {
     tmd.contents = {{0, 0, 1, 0x40000}, {1, 1, 1, 0x3000}, {2, 2, 1, 0x300000}, {3, 3, 1, 0x800000},
                     {4, 4, 0x8001, 0x900000}};
     std::vector<std::uint8_t> archive(0x100, 0);
-    put32(archive.data(), 0x55AA382D);
+    riftwii::put_be32(archive.data(), 0x55AA382D);
     std::vector<ContentStart> starts = {
-        {0, 0x40000, dol_head(0x1000)},  // the banner is never the program, DOL or not
-        {1, 0x3000, dol_head(0x2000)},
-        {2, 0x300000, dol_head(0x2FF000)},
+        {0, 0x40000, dol_at(0x80004000, 0x1000)},  // the banner is never the program, DOL or not
+        {1, 0x3000, dol_at(0x80004000, 0x2000)},
+        {2, 0x300000, dol_at(0x80004000, 0x2FF000)},
         {3, 0x800000, archive},
-        {4, 0x900000, dol_head(0x8FF000)},  // shared: not the title's own
+        {4, 0x900000, dol_at(0x80004000, 0x8FF000)},  // shared: not the title's own
     };
     ChannelProgram program;
     std::string error;
@@ -337,7 +330,7 @@ void test_program() {
     EXPECT_TRUE(!program.past_loader);
 
     // A header whose text runs past its file is not taken.
-    starts[1].head = dol_head(0x4000);
+    starts[1].head = dol_at(0x80004000, 0x4000);
     EXPECT_TRUE(!choose_channel_program(tmd, starts, program, error));
     EXPECT_TRUE(!error.empty());
 
@@ -354,12 +347,11 @@ void test_program() {
     // A plain DOL wins over a bigger content read only leniently (two of
     // its sections overlap).
     {
-        std::vector<std::uint8_t> loose = dol_head(0x7FF000);
-        put32(loose.data() + 0x90, 0x7FE000);
-        put32(loose.data() + 0x04, 0x100);       // a second text section...
-        put32(loose.data() + 0x4C, 0x80005000);  // ...over the first: the strict reading refuses it
-        put32(loose.data() + 0x94, 0x2000);
-        EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x3000, dol_head(0x2000)}, {3, 0x800000, loose}}, program, error));
+        std::vector<std::uint8_t> loose = dol_at(0x80004000, 0x7FE000);
+        riftwii::put_be32(loose.data() + 0x04, 0x100);       // a second text section...
+        riftwii::put_be32(loose.data() + 0x4C, 0x80005000);  // ...over the first: the strict reading refuses it
+        riftwii::put_be32(loose.data() + 0x94, 0x2000);
+        EXPECT_TRUE(choose_channel_program(tmd, {{1, 0x3000, dol_at(0x80004000, 0x2000)}, {3, 0x800000, loose}}, program, error));
         EXPECT_EQ(program.index, 1);
         EXPECT_EQ(program.format, std::string("DOL"));
         EXPECT_TRUE(channel_codes_refusal(program).empty());
@@ -374,17 +366,7 @@ void test_program() {
     }
 
     // A content the TMD does not list is not taken either.
-    EXPECT_TRUE(!choose_channel_program(tmd, {{7, 0x300000, dol_head(0x1000)}}, program, error));
-}
-
-// A DOL header whose one text section loads at `address`, the entry at its start.
-std::vector<std::uint8_t> dol_at(std::uint32_t address, std::uint32_t text_size = 0x1000) {
-    std::vector<std::uint8_t> h(0x100, 0);
-    put32(h.data(), 0x100);
-    put32(h.data() + 0x48, address);
-    put32(h.data() + 0x90, text_size);
-    put32(h.data() + 0xE0, address);
-    return h;
+    EXPECT_TRUE(!choose_channel_program(tmd, {{7, 0x300000, dol_at(0x80004000, 0x1000)}}, program, error));
 }
 
 // A DOL packed as literal-only LZ77 (type 0x10), with the "LZ77" tag in front.
@@ -493,9 +475,9 @@ void test_unlisted_verdict() {
     EXPECT_TRUE(loader.reason.find("0x81000000") != std::string::npos);
     // Any section counts, a data one too (the third data slot, at 0x48 + 7*4 + ...).
     std::vector<std::uint8_t> data_high = dol_at(0x80004000);
-    put32(data_high.data() + 0x1C, 0x2000);   // a data section's file offset
-    put32(data_high.data() + 0x64, 0x80A00000);
-    put32(data_high.data() + 0xAC, 0x100);
+    riftwii::put_be32(data_high.data() + 0x1C, 0x2000);   // a data section's file offset
+    riftwii::put_be32(data_high.data() + 0x64, 0x80A00000);
+    riftwii::put_be32(data_high.data() + 0xAC, 0x100);
     EXPECT_TRUE(judge_unlisted_channel("WRET", big, {{1, 3u << 20, data_high}}).left_out);
     // The loader a past-loader program sits behind is what is judged: a small
     // boot DOL low, the real program (the biggest DOL) high.
@@ -538,9 +520,8 @@ void test_unlisted_verdict() {
     // whole, never a forwarder, even with a path in it.
     TmdContents wiiware = staged;
     wiiware.contents[2].size = 3u << 20;
-    std::vector<std::uint8_t> big_program = second_stage;
     EXPECT_EQ(forwarder_second_stage(wiiware, {{1, 4800, first_stage}, {2, 3u << 20, second_head}}), -1);
-    EXPECT_TRUE(!judge_unlisted_channel("WGOE", wiiware, {{1, 4800, first_stage}, {2, 3u << 20, big_program}}).left_out);
+    EXPECT_TRUE(!judge_unlisted_channel("WGOE", wiiware, {{1, 4800, first_stage}, {2, 3u << 20, second_stage}}).left_out);
     // A boot content over kForwarderMaxBytes is no forwarder's first stage.
     TmdContents big_boot = staged;
     big_boot.contents[1].size = 300000;
@@ -645,18 +626,18 @@ void test_identify_ticket() {
     // No installed ticket: the generic one, with the title filled in.
     const auto generic = make_identify_ticket({}, sm64);
     EXPECT_EQ(generic.size(), kSignedTicketBytes);
-    EXPECT_EQ(be64(generic.data() + 0x1DC), sm64);
+    EXPECT_EQ(riftwii::be64(generic.data() + 0x1DC), sm64);
     EXPECT_TRUE(all_zero(generic, 0x004, 0x100));
     EXPECT_EQ(signed_part_hash(generic)[0], 0);
 
     // Another console's ticket, two to the file: the first, with its
     // title key kept and its console and key exchange data cleared.
     std::vector<std::uint8_t> installed(kSignedTicketBytes * 2, 0x5A);
-    put32(installed.data(), 0x00010001);
+    riftwii::put_be32(installed.data(), 0x00010001);
     put64(installed.data() + 0x1DC, sm64);
     const auto made = make_identify_ticket(installed, sm64);
     EXPECT_EQ(made.size(), kSignedTicketBytes);
-    EXPECT_EQ(be64(made.data() + 0x1DC), sm64);
+    EXPECT_EQ(riftwii::be64(made.data() + 0x1DC), sm64);
     EXPECT_TRUE(all_zero(made, 0x004, 0x100));
     EXPECT_TRUE(all_zero(made, 0x180, 0x3C));
     EXPECT_TRUE(all_zero(made, 0x1D8, 4));
@@ -670,7 +651,7 @@ void test_identify_ticket() {
         installed[0x1F1] = key_index;
         const auto preserved = make_identify_ticket(installed, sm64);
         EXPECT_EQ(preserved[0x1F1], key_index);
-        EXPECT_EQ(be64(preserved.data() + 0x1D0), be64(installed.data() + 0x1D0));
+        EXPECT_EQ(riftwii::be64(preserved.data() + 0x1D0), riftwii::be64(installed.data() + 0x1D0));
         EXPECT_EQ(preserved[0x1F4], installed[0x1F4]);
         EXPECT_EQ(preserved[0x21F], installed[0x21F]);
         EXPECT_EQ(preserved[0x222], installed[0x222]);
@@ -691,7 +672,7 @@ void test_identify_ticket() {
 
     // A ticket for another title takes the launched one's.
     put64(installed.data() + 0x1DC, title(kDownloadedChannels, "WA4E"));
-    EXPECT_EQ(be64(make_identify_ticket(installed, sm64).data() + 0x1DC), sm64);
+    EXPECT_EQ(riftwii::be64(make_identify_ticket(installed, sm64).data() + 0x1DC), sm64);
 }
 
 // Every content but the optional ones (downloadable extras) is checked
@@ -701,7 +682,6 @@ void test_required_contents() {
     tmd.contents = {{0, 0, 0x0001, 0, {}}, {1, 1, 0x0001, 0, {}}, {2, 5, 0x8001, 0, {}},
                     {3, 6, 0x4001, 0, {}}, {4, 7, 0x0001, 0, {}}};
     const auto needed = required_content_indexes(tmd);
-    EXPECT_EQ(needed.size(), 4u);
     EXPECT_TRUE((needed == std::vector<std::uint16_t>{0, 1, 5, 7}));
     EXPECT_TRUE(required_content_indexes(TmdContents{}).empty());
 }

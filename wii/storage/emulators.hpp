@@ -4,8 +4,15 @@
 
 #include "homebrew.hpp"
 #include "riftwii/emulatorfile.hpp"
+#include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
+
+inline std::string digest_key(const std::string& text) {
+    const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    return hex_bytes(digest.data(), digest.size());
+}
 
 struct EmulatorAddon {
     EmulatorFile file;
@@ -27,7 +34,6 @@ struct EmulatorCatalog {
 // Called by the drive scan once both volumes have been mounted. The menu
 // receives a finished snapshot, never a list being changed on that thread.
 void ScanEmulators(EmulatorCatalog& out, bool (*stop)() = nullptr);
-void ForgetSdEmulators(EmulatorCatalog& catalog);
 EmulatorValues LoadEmulatorValues(const EmulatorAddon& addon, const std::string& game = "");
 bool SaveEmulatorValues(const EmulatorAddon& addon, const std::string& game, const EmulatorValues& values);
 bool PrepareEmulatorApp(const EmulatorAddon& addon, const EmulatorGame& game,

@@ -35,5 +35,5 @@ argv[9]=<-frameskip>
 
 There are **10** arguments including argv[0]. Each pair of angle brackets marks one
 argument, including its spaces. [EMULATORS.md](../../../docs/EMULATORS.md)
-describes the format. Check a second game retains its own settings, the
-defaults page, and return behavior as described in the task report.
+describes the format. Also check that a second game keeps its own settings, that
+the defaults page works, and that quitting returns to RiftWii.

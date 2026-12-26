@@ -3,7 +3,7 @@
 How GameCube games got back most of the part of their 24 MB that
 RiftWii's GameCube code took, by running that code from the Wii's extra
 memory (MEM2) instead: a small front stays in MEM1 and the body runs from
-MEM2. Built in December 2026; "What was built" and "Results so far" at the
+MEM2. Built in December 2026. "What was built" and "Results so far" at the
 end say how it turned out. The sections in between are the design as it
 was written, kept for its reasoning.
 
@@ -164,20 +164,6 @@ KiB of the card, the way back and the stubs.
    says so. With it, SpongeBob SquarePants: The Movie can show whether it
    crashes earlier with 100 KiB less, which tells whether MEM1 is its
    problem.
-2. **A probe that BAT4 still runs code after OSInit.** The blob's first
-   call after the game's OS is up runs one function from MEM2
-   (`gc/test/mem2code`). It leaves `RUN!` in `gc_rt_cold.mem2_code_ran`,
-   which Dolphin reads from memory. On a Wii the answer is what the player
-   sees: the game goes on, or the crash screen shows an ISI at that MEM2
-   address. In Dolphin first, then a test build for a tester.
-
-Two small parts of the probe ship in release builds too, and are not part
-of the move: `gc_rt_cold` (in MEM2, not the game's 24 MB) is one 32-byte
-line longer for the probe's code and its mark, and `gc_on_pad_read` checks
-`mem2_code[0] != 0` once per pad read. Only `gc/test/mem2code` puts code
-there; the MEM1 squeeze is in the test build alone (`RT_TEST_BUILD`).
-
-Only then the split itself.
 
 ## Testing the split
 
@@ -223,7 +209,7 @@ Then a test build for testers on a Wii and a vWii.
   It is staged with the card's image and MEM2's data and moved there in the
   one copy before the jump, then flushed from the data cache and
   invalidated in the instruction cache. The context is kept in the loader
-  until that copy (`launch_context`); a program the game loads itself
+  until that copy (`launch_context`), but a program the game loads itself
   still switches its words in the front and the context.
 - **The crash screen** keeps its MEM1 bounds from the loader
   (`crash_top_reserved`) rather than from the context's address, and a
@@ -235,30 +221,25 @@ Then a test build for testers on a Wii and a vWii.
 
 - 22 November 2026, Dolphin, SpongeBob SquarePants: The Movie (USA,
   GGVE78) with a tester's settings (480p, 16:9, Wii Remotes on):
-  - `gc/test/mem2code`: the test code in MEM2 (0x91231560) ran at the first
-    pad read and left `RUN!` (0x52554E21) behind. MEM2 still runs code
-    after the game's OSInit, in Dolphin. A Wii is still to check.
   - `game_mem1_kib = 128`: the arena's top at 0x817C2140 (128 KiB and 32 bytes under
     the usual 0x817E2160); 15 minutes of play in the first level, no
     crash. 30 minutes without the squeeze, no crash either. The tester's
     crash (PAL, GGVP78: a DSI reading 0x0C0D0F2C through a pointer that is
     not one) has not been seen here.
 - 14 December 2026, Felk Dolphin, test builds of this change and of main
-  side by side (`riftwii/gc/test/mem2code` on, so every run also checks
-  that MEM2 still runs code after the game's OSInit: `RUN!` in all of
-  them). The front is 2,700 bytes in every game; the body 77,056 bytes
+  side by side. The front is 2,700 bytes in every game, and the body 77,056 bytes
   from an ISO and 93,600 from an RVZ. The game's arena top before and
   after:
   - from an ISO, 75,488 bytes more: Luigi's Mansion, Super Smash Bros.
     Melee, SpongeBob SquarePants: The Movie and Battle for Bikini Bottom
     DELUXE (`0x817E1920` to `0x817F4000`), Soulcalibur II (`0x817E38E0` to
     `0x817F5FC0`), Sonic Riders Tournament Edition (`0x817DB740` to
-    `0x817EDE20`);
+    `0x817EDE20`)
   - from an RVZ, 92,032 bytes more: Melee, Super Mario Sunshine, Mario
     Golf: Toadstool Tour and 007 Nightfire (`0x817DD880` to `0x817F4000`),
     The Wind Waker, Paper Mario: The Thousand-Year Door and Pikmin 2
     (`0x817CD880` to `0x817E4000`), Baten Kaitos (`0x817BD880` to
-    `0x817D4000`);
+    `0x817D4000`)
   - Sonic Adventure 2 Battle (the lower reservation): its arena now starts
     74,816 bytes lower (`0x803D8720` to `0x803C62E0`).
 - Every game but Sonic Riders reached the same screen as main's build with
@@ -268,13 +249,13 @@ Then a test build for testers on a Wii and a vWii.
   cutscene after a new game and reached SpongeBob's house: the crash a
   tester hit there needed less than the room this gives back.
 - Also as on main: the crash screen's test in Luigi's Mansion (the same
-  registers recorded; the crashed instruction is now recorded from MEM2
+  registers recorded, and the crashed instruction is now recorded from MEM2
   too), Reset restarting Super Mario Sunshine, a save written to the
   memory card (Sunshine's new file), 007 Nightfire switching between the
   programs it loads itself, and the disc change test in Baten Kaitos (it
   forces the change in the opening movie, which breaks the movie on both
-  builds). `tools/gc_hooks_emutest.py` passes through the front;
-  `tools/gc_io_emutest.py` fails the same 7 of its 29 tests as on main.
+  builds). `tools/gc_hooks_emutest.py` passes through the front,
+  but `tools/gc_io_emutest.py` fails the same 7 of its 29 tests as on main.
 - Not shown in Dolphin: Sonic Riders Tournament Edition (libogc) stops at
   its first disc read here, and main's build does not get as far as a
   frame in this setup, so the DI start slots' path through the front is

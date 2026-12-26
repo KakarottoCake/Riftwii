@@ -67,9 +67,6 @@ bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_m
 // "nand" or "emunand" (#487); anything else there is "nand".
 std::string effective_save_mode(const std::string& save_mode, const std::string& every_game);
 
-// The frontend's state: the packages found, which are enabled and what
-// each option is set to. Pure data so the host tests cover it; the Wii
-// side lists the directory, draws and boots.
 // The UI's save handling for one game, persisted with its choices:
 // "global" (Settings' choice for every game, effective_save_mode),
 // "nand" (the Wii saves as usual), "separate" (an SD folder the NAND save
@@ -121,6 +118,8 @@ public:
 private:
     std::vector<DiscFilter> filters_;
 };
+
+bool is_controller_form(const std::string& choice);
 
 // Loader settings for one game besides its packs. "global" means the
 // Settings screen's default.
@@ -221,9 +220,6 @@ int gc_sram_language(const std::string& name);
 // picture is 50 Hz or 576 lines, never NTSC's 480.
 bool gc_pal_game(const std::string& id);
 
-// What a GameCube game's "global" options follow: Settings' choices for
-// every game and the Wii's own settings (the menu and the loader read
-// them from the console; a test sets them by hand).
 // The memory card a GameCube game uses: its own choice, or for "global"
 // Settings' (`settings_card`: own, shared, real or real_b; anything else
 // is own). "named" comes only from the game's own choice, with
@@ -235,6 +231,9 @@ std::string gc_card_effective(const GameSettings& game, const std::string& setti
 // card, the one RiftWii keeps for it on the SD card.
 std::string gc_card_file_of(const GameSettings& game, const std::string& settings_card, const std::string& game_id);
 
+// What a GameCube game's "global" options follow: Settings' choices for
+// every game and the Wii's own settings (the menu and the loader read
+// them from the console; a test sets them by hand).
 struct GcConsoleSettings {
     std::string aspect = "game";            // LoaderSettings::aspect: "game" (the Wii's TV setting), "4:3", "16:9"
     std::string game_language = "console";  // LoaderSettings::game_language (riftwii/gamelang.hpp names)
@@ -249,16 +248,9 @@ struct GcConsoleSettings {
     std::string wii_video = "ntsc";
 };
 
-// Whether "global" (Default) widens a GameCube game when Settings' aspect
-// is "game" and the Wii's TV is set to 16:9. Off while few games have been
-// tried: Default keeps the game's own picture unless Settings' aspect is
-// "16:9". True gives the rule from before 17 Oct 2026, the Wii's TV.
-constexpr bool kGcWidescreenFollowsWiiTv = false;
-
 // Whether the game's 3D is drawn for 16:9: "16:9" yes, "game" no,
-// "global" as Settings' aspect says, and its "game" as the Wii's TV only
-// with kGcWidescreenFollowsWiiTv. Never for a game on gxpatches.hpp's
-// gc_widescreen_off list.
+// "global" follows Settings. Games on gxpatches.hpp's gc_widescreen_off
+// list always keep their own picture.
 bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
 
 // Held back from this release, to come back in a PR of its own: on a Wii,
@@ -267,7 +259,6 @@ bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcC
 // page and the launch ignores the choice; a choice already saved in a
 // game's settings is kept for then.
 constexpr bool kGcDriveTimingReady = false;
-constexpr bool kGcWidescreenReady = true;
 
 // Whether the game gets 480p: "480p" yes, "game" no, "global" when the
 // Wii's own 480p setting is on and a component cable is plugged in. Never
@@ -324,6 +315,9 @@ int gc_language_number(const GameSettings& game, const GcConsoleSettings& consol
 std::string gc_layout_file(const std::string& pack_path, const std::string& named,
                            std::vector<std::string>* skipped = nullptr);
 
+// The frontend's state: the packages found, which are enabled and what
+// each option is set to. Pure data so the host tests cover it; the Wii
+// side lists the directory, draws and boots.
 class LaunchModel {
 public:
     std::vector<LaunchPackage> packages;
@@ -418,15 +412,7 @@ public:
     // options at all applies as a whole and is never listed.
     std::vector<std::size_t> packs_with_nothing_picked() const;
 
-    // Persistence, one line per fact, tab-separated:
-    //   *riftwii*\tsaves\t<nand|separate|fresh>
-    //   *riftwii*\tcheats\t<on|off>
-    //   *riftwii*\tcheat\t<name>          (one per cheat picked)
-    //   *riftwii*\tvideo\t<width>, deflicker\t<filter>, borders\t<keep|remove|remove_all>
-    //   *riftwii*\tvideomode\t<mode>, gamelang\t<language>, cios\t<auto|slot>
-    //   *riftwii*\tserver\t<off|wiimmfi|wiilink|altwfc|custom|riftwii|nossl>
-    //   <file>\t<on|off>
-    //   <file>\t<Section/Option>\t<choice name or empty>
+    // Save game settings, enabled packs and option choices as tab-separated lines.
     // Restoring ignores files, options and choices it no longer finds, and
     // any save mode it does not know.  A saved enabled package with exactly
     // one option and one choice is normalized to that choice, including old

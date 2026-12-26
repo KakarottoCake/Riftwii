@@ -9,36 +9,19 @@
 #ifndef RIFTWII_GC_BBA_H
 #define RIFTWII_GC_BBA_H
 
-#include <stdint.h>
+#include "gc_card.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* EXI channel/device and hook indices matching gc_card.h's enum gc_exi_fn. */
+/* EXI channel/device */
 #define GC_BBA_EXI_CHAN 0u
 #define GC_BBA_EXI_DEV 2u
 #define GC_BBA_IRQ_CHAN 2u
 
-#define GC_BBA_FN_IMM 0u
-#define GC_BBA_FN_DMA 1u
-#define GC_BBA_FN_SYNC 2u
-#define GC_BBA_FN_SELECT 3u
-#define GC_BBA_FN_DESELECT 4u
-#define GC_BBA_FN_LOCK 5u
-#define GC_BBA_FN_UNLOCK 6u
-#define GC_BBA_FN_PROBE 7u
-#define GC_BBA_FN_PROBE_EX 8u
-#define GC_BBA_FN_ATTACH 9u
-#define GC_BBA_FN_GET_ID 10u
-
 /* EXI ID on channel 0, device 2 (Dolphin EXI_DeviceEthernet.h, libogc gcif.c). */
 #define GC_BBA_EXI_ID 0x04020200u
-
-/* Transfer directions matching gc_card.c and the GameCube SDK's EXIImm/EXIDma. */
-#define GC_BBA_EXI_READ 0u
-#define GC_BBA_EXI_WRITE 1u
-#define GC_BBA_EXI_READ_WRITE 2u
 
 /* Internal memory: 16 pages of 256 bytes (4 KiB total). Page 0 holds the
  * MAC/chip registers; pages 1..15 form the receive ring buffer. */
@@ -151,7 +134,6 @@ struct gc_bba {
     uint32_t data_offset;
 
     /* EXI bridge registers. */
-    uint8_t exi_rev_id;
     uint8_t exi_int_mask;
     uint8_t exi_int;
     uint8_t exi_acstart;
@@ -194,8 +176,6 @@ uint32_t gc_bba_discard_sent_frame(struct gc_bba* bba);
 /* Returns 1 when an enabled and unmasked interrupt is asserted on EXI line 2. */
 int gc_bba_interrupt_pending(const struct gc_bba* bba);
 
-/* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
- * rather than the memory card or hardware. */
 /* EXILock(0, 2, callback) for the adapter. Channel 0 has one lock, as on
  * the console, shared with the memory card in slot A (other_locked): a
  * second taker is refused, and its callback is kept for when the channel
@@ -210,18 +190,20 @@ static inline int gc_bba_try_lock(uint32_t* locked, uint32_t other_locked, uint3
     return 1;
 }
 
+/* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
+ * rather than the memory card or hardware. */
 static inline int gc_bba_handles_exi(uint32_t fn, uint32_t chan, uint32_t arg1,
                                       uint32_t selected, uint32_t locked) {
     if (chan != GC_BBA_EXI_CHAN) {
         return 0;
     }
-    if (fn == GC_BBA_FN_SELECT || fn == GC_BBA_FN_LOCK || fn == GC_BBA_FN_GET_ID) {
+    if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
         return arg1 == GC_BBA_EXI_DEV;
     }
-    if (fn == GC_BBA_FN_IMM || fn == GC_BBA_FN_DMA || fn == GC_BBA_FN_SYNC || fn == GC_BBA_FN_DESELECT) {
+    if (fn == GC_EXI_IMM || fn == GC_EXI_DMA || fn == GC_EXI_SYNC || fn == GC_EXI_DESELECT) {
         return selected != 0u;
     }
-    if (fn == GC_BBA_FN_UNLOCK) {
+    if (fn == GC_EXI_UNLOCK) {
         return locked != 0u;
     }
     return 0;

@@ -3,18 +3,18 @@
 /* The Wii Remote log blob's header and trampolines (wlog_hook.h). */
 #include "wlog_hook.h"
 
-    .section .text.wlog_entry, "ax", @progbits
-    .globl _wlog_blob_start
-_wlog_blob_start:
-    .long 0x52575757, 3, _wlog_blob_end - _wlog_blob_start, wlog_context_data - _wlog_blob_start
+    .section .text.rt_entry, "ax", @progbits
+    .globl _rt_blob_start
+_rt_blob_start:
+    .long 0x52575757, 3, _rt_blob_end - _rt_blob_start, wlog_context_data - _rt_blob_start
 #ifdef RT_WLOG_TRANSLATE_ONLY
     .long 0, 0, 0
 #else
-    .long wlog_hook_print - _wlog_blob_start, wlog_hook_exit - _wlog_blob_start
-    .long wlog_replay_exit - _wlog_blob_start
+    .long wlog_hook_print - _rt_blob_start, wlog_hook_exit - _rt_blob_start
+    .long wlog_replay_exit - _rt_blob_start
 #endif
-    .long wlog_hook_ioctlv - _wlog_blob_start, wlog_replay_ioctlv - _wlog_blob_start
-    .long wlog_continue_ioctlv - _wlog_blob_start, wlog_complete_bt - _wlog_blob_start
+    .long wlog_hook_ioctlv - _rt_blob_start, wlog_replay_ioctlv - _rt_blob_start
+    .long wlog_continue_ioctlv - _rt_blob_start, wlog_complete_bt - _rt_blob_start
 
 #ifndef RT_WLOG_TRANSLATE_ONLY
 /* A debug print, (format, arguments...): it takes the empty function's

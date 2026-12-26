@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/contentbin.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wiicrypt.hpp"
 
 #include <algorithm>
@@ -56,6 +57,22 @@ bool layout_from_bk(const std::uint8_t* bk, std::uint64_t at, std::uint64_t file
     }
     out = layout;
     error.clear();
+    return true;
+}
+
+// `digits` lowercase hex digits at `at`, as append_hex writes them.
+bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t& out) {
+    if (at + static_cast<std::size_t>(digits) > text.size()) return false;
+    std::uint64_t value = 0;
+    for (int i = 0; i < digits; ++i) {
+        const char ch = text[at + static_cast<std::size_t>(i)];
+        unsigned digit = 0;
+        if (ch >= '0' && ch <= '9') digit = ch - '0';
+        else if (ch >= 'a' && ch <= 'f') digit = ch - 'a' + 10;
+        else return false;
+        value = (value << 4) | digit;
+    }
+    out = value;
     return true;
 }
 
@@ -162,14 +179,10 @@ bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id,
             if (path[at] != pattern[at]) return false;
             ++at;
         }
-        for (std::size_t digit = 0; digit < 8; ++digit) {
-            const char ch = path[at++];
-            unsigned value = 0;
-            if (ch >= '0' && ch <= '9') value = ch - '0';
-            else if (ch >= 'a' && ch <= 'f') value = ch - 'a' + 10;
-            else return false;
-            fields[field] = (fields[field] << 4) | value;
-        }
+        std::uint64_t value = 0;
+        if (!read_hex(path, at, 8, value)) return false;
+        fields[field] = static_cast<std::uint32_t>(value);
+        at += 8;
     }
     while (at < path.size()) {
         if (path[at] != pattern[at]) return false;
@@ -184,27 +197,6 @@ bool parse_staged_content_path(const std::string& path, std::uint64_t& title_id,
 }
 
 namespace {
-
-void append_hex(std::string& out, std::uint64_t value, int digits) {
-    static const char kDigits[] = "0123456789abcdef";
-    for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4) out += kDigits[(value >> shift) & 0xF];
-}
-
-// `digits` lowercase hex digits at `at`, as append_hex writes them.
-bool read_hex(const std::string& text, std::size_t at, int digits, std::uint64_t& out) {
-    if (at + static_cast<std::size_t>(digits) > text.size()) return false;
-    std::uint64_t value = 0;
-    for (int i = 0; i < digits; ++i) {
-        const char ch = text[at + static_cast<std::size_t>(i)];
-        unsigned digit = 0;
-        if (ch >= '0' && ch <= '9') digit = ch - '0';
-        else if (ch >= 'a' && ch <= 'f') digit = ch - 'a' + 10;
-        else return false;
-        value = (value << 4) | digit;
-    }
-    out = value;
-    return true;
-}
 
 // The note's fields after the path, each after one space: console, key
 // check, index, offset, size and CRC-32 in eight hex digits, then the

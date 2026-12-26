@@ -128,7 +128,8 @@ struct ChannelBootFiles {
 // Reads them for `title_id`, under the running IOS (opening its NAND
 // permission check as the listing does). False with `error` saying why:
 // the system then starts the title as the Wii Menu does.
-// `emu_nand`: the emulated NAND folder the channel is in, empty for the
+// `emu_nand` is the channel's folder, empty for the Wii's own NAND.
+// A nonzero `ios_choice` puts the player's chosen IOS first in the launch order.
 bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, ChannelBootFiles& out,
                        std::string& error, int ios_choice = 0);
 

@@ -19,11 +19,13 @@ static_assert(sizeof(Packet) > meet::kMaxDatagram);
 // Before a host without a code asks for one again.
 constexpr uint32_t ask_again_ms = 30000;
 
-// Time since `then`, 0 when it is after `now`: a stamp can be taken later
-// than the frame it is compared in.
+// Time since `then`, 0 when it is after `now`: a stamp can be taken a little
+// later than the frame it is compared in. Only a little: the milliseconds
+// follow the Wii's clock over their whole range, so for half of all dates a
+// timer still at 0 looks weeks ahead, and it is long due.
 uint32_t since(uint32_t now, uint32_t then) {
-    const auto passed = static_cast<int32_t>(now - then);
-    return passed > 0 ? static_cast<uint32_t>(passed) : 0;
+    constexpr uint32_t most_ahead_ms = 60000;
+    return then - now < most_ahead_ms ? 0 : now - then;
 }
 
 std::string with_number(const char* text, unsigned number) {
@@ -57,7 +59,7 @@ std::string code_refusal(uint8_t reason) {
         case meet::kErrAddressSeats: return tr("That room is full.");
         case meet::kErrGameMismatch:
         case meet::kErrRevisionMismatch: return tr("That room is for another game or another version of this game.");
-        case meet::kErrModeMismatch: return tr("That code is for a LAN play room, not a netplay room.");
+        case meet::kErrModeMismatch: return tr("That code is for a LAN play room, not a RiftPlay room.");
         case meet::kErrPackMismatch: return refusal(Reason::Mods);
         case meet::kErrRateLimited:
         case meet::kErrServerBusy: return tr("The meeting server is busy. Wait a moment and try again.");
@@ -73,14 +75,7 @@ void network(void* arg) {
     // Downloads switch is off, which netplay is told apart from.
     // The plugin runtime has no strstr; NetReady's text starts with it.
     const char prefix[] = "downloads are off";
-    bool starts = true;
-    for (unsigned index = 0; prefix[index]; ++index) {
-        if (message[index] != prefix[index]) {
-            starts = false;
-            break;
-        }
-    }
-    session.downloads_off = !session.online && starts;
+    session.downloads_off = !session.online && std::memcmp(message, prefix, sizeof(prefix) - 1) == 0;
 }
 
 void look_up_server(void* arg) {
@@ -124,8 +119,7 @@ void look_up_address(void* arg) {
         }
         std::snprintf(session.external, sizeof(session.external), "%s", address(ip).c_str());
         // Only the first two numbers of an address go in the log.
-        host().log("Netplay room: the address lookup at %s says this network is %u.%u.x.x.", site, ip >> 24,
-                   (ip >> 16) & 255);
+        host().log("Netplay room: the address lookup at %s says this network is %s.", site, meet::log_ip(ip).c_str());
         return;
     }
 }
@@ -145,6 +139,7 @@ void RoomCode::look_up() {
         server_ = {ip, meet::kServerPort};
         server_found_ = true;
     } else {
+        lookup_failed_at_ = host().milliseconds();
         host().log("Meeting server: its address could not be found, so there are no room codes.");
     }
     looked_up_ = true;
@@ -169,19 +164,15 @@ void RoomCode::send(const meet::Addr& to, const meet::Datagram& datagram) {
     host().udp_send(socket_, to.ip, to.port, datagram.bytes.data(), datagram.size);
 }
 
-bool RoomCode::lookup_failed_for(uint32_t now, uint32_t milliseconds) {
-    if (!lookup_seen_) {
-        lookup_seen_ = true;
-        lookup_seen_at_ = now;
-    }
-    return since(now, lookup_seen_at_) >= milliseconds;
+bool RoomCode::lookup_failed_for(uint32_t now, uint32_t milliseconds) const {
+    return since(now, lookup_failed_at_) >= milliseconds;
 }
 
 bool RoomCode::receive(const uint8_t* data, unsigned size, Endpoint sender, uint32_t now) {
     if (size > meet::kMaxDatagram || size < 4 || std::memcmp(data, "RWBA", 4)) return false;
     if (!client_) return true;
     if (sender.port) {
-        client_->receive(data, size, {sender.ip, sender.port}, now, *this);
+        client_->receive(data, size, sender, now, *this);
         return true;
     }
     // Some IOS builds omit the sender's port. Offer the datagram as from
@@ -243,7 +234,6 @@ void RoomCode::leave() {
 void Session::recheck() {
     if (!hosting || map_ticket != 0 || host().background_running()) return;
     rechecked = true;
-    forwarded = false;
     external[0] = 0;
     start_mapping();
 }
@@ -259,7 +249,6 @@ void Session::start_mapping() {
 // up once a room.
 void Session::forward() {
     if (!hosting) return;
-    forwarded = true;
     if (external[0] || looked_up || host().background_running()) return;
     // Spent only once the job really started, so a failed start can be
     // tried again with another press.
@@ -310,7 +299,7 @@ bool Session::open(bool create, bool watch) {
 #endif
     if (host().background_start(network, this) == 0) wait();
     if (downloads_off) {
-        error = tr("Netplay needs the network. Turn on Settings > Online > Downloads.");
+        error = tr("RiftPlay needs the network. Turn on Settings > Online > Downloads.");
         return false;
     }
     if (!online || !host().net_local_ip()) {
@@ -345,15 +334,16 @@ bool Session::open(bool create, bool watch) {
     }
     if (socket < 0) {
         host().log("No UDP port from 53790 to 53798 could be opened, so no room can open.");
-        error = tr("Every netplay port (53790 to 53798) is in use. Close the other room and try again.");
+        error = tr("Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.");
         return false;
     }
     Member& self = identity.members[0];
     self.seats = watch ? 0 : 1;
     self.ip.set(host().net_local_ip());
     self.port.set(port);
-    self.token.set((host().milliseconds() ^ self.ip.get() ^ port) | 1u);
-    last_send = 0;
+    const uint32_t now = host().milliseconds();
+    self.token.set((now ^ self.ip.get() ^ port) | 1u);
+    last_send = now - 1000;
     if (create) {
         room = Room{};
         room.roster = identity;
@@ -361,7 +351,7 @@ bool Session::open(bool create, bool watch) {
         room.roster.type = Type::Roster;
         external[0] = 0;
         map_ticket = 0;
-        forwarded = rechecked = looked_up = false;
+        rechecked = looked_up = false;
 #ifdef RT_TEST_BUILD
         // The local test pair does not need a router rule.
         if (!test_port)
@@ -373,16 +363,15 @@ bool Session::open(bool create, bool watch) {
         page = Page::Join;
     }
     // Only the first two numbers of an address go in the log.
-    const uint32_t ip = self.ip.get();
-    host().log("%s on UDP port %u, this Wii is %u.%u.x.x%s.", create ? "Hosting a room" : watch ? "Watching" : "Joining",
-               static_cast<unsigned>(port), static_cast<unsigned>(ip >> 24), static_cast<unsigned>((ip >> 16) & 0xffu),
+    host().log("%s on UDP port %u, this Wii is %s%s.", create ? "Hosting a room" : watch ? "Watching" : "Joining",
+               static_cast<unsigned>(port), meet::log_ip(self.ip.get()).c_str(),
                create ? "" : discovery >= 0 ? ", looking for rooms on port 53799" : ", can't look for rooms (port 53799 is taken)");
     return true;
 }
 
 void Session::connect(Endpoint endpoint, uint32_t now) {
-    host().log("Connecting to a room at %u.%u.x.x port %u.", static_cast<unsigned>(endpoint.ip >> 24),
-               static_cast<unsigned>((endpoint.ip >> 16) & 0xffu), static_cast<unsigned>(endpoint.port));
+    host().log("Connecting to a room at %s port %u.", meet::log_ip(endpoint.ip).c_str(),
+               static_cast<unsigned>(endpoint.port));
     server = endpoint;
     crypto.generate(secret, identity.public_key);
     attempt = 0;
@@ -453,7 +442,7 @@ void Session::pump_code(uint32_t now) {
         const bool home = meet::is_private_ipv4(way->ip);
         identity.members[0].port.set(home ? port : client.public_addr().port);
         joining = false;
-        connect({way->ip, way->port}, now);
+        connect(*way, now);
         return;
     }
     if (client.state() == meet::Client::State::failed) {
@@ -493,7 +482,7 @@ std::string Session::code_text(bool& is_code) const {
 
 Session::Channel* Session::channel(Endpoint target) {
     for (auto& item : channels) {
-        if (item.endpoint.ip == target.ip && item.endpoint.port == target.port) return &item;
+        if (item.endpoint == target) return &item;
     }
     return nullptr;
 }
@@ -644,7 +633,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         }
         return;
     }
-    if (sender.ip != server.ip || sender.port != server.port ||
+    if (sender != server ||
         packet.members[packet.recipient].token.get() != identity.members[0].token.get()) return;
     if (page == Page::Connecting && packet.type == Type::Refuse) {
         error = refusal(packet.reason);
@@ -687,7 +676,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         const uint32_t start_attempt = packet.echo.get();
         // A newer attempt while waiting on Go: the host called the last one
         // off, and the roster that said so was lost.
-        if ((page == Page::Room || page == Page::Starting) && start_attempt > attempt) {
+        if ((page == Page::Room || page == Page::Starting) && start_attempt > attempt && !waited_long(now)) {
             if (page == Page::Starting) {
                 host().remove_path(path);
                 page = Page::Room;
@@ -704,7 +693,23 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     }
 }
 
+void Session::send_roster(Type type, uint32_t now) {
+    Packet message = room.roster;
+    for (unsigned index = 1; index < message.count; ++index) {
+        const auto& member = message.members[index];
+        const Endpoint target{member.ip.get(), static_cast<uint16_t>(member.port.get())};
+        message.recipient = index;
+        if (type != Type::Leave) message.echo.set(attempt);
+        send(message, type, target);
+        if (type == Type::Roster) {
+            message.echo.set(now);
+            send(message, Type::Ping, target);
+        }
+    }
+}
+
 void Session::pump(uint32_t now) {
+    if (page != Page::Starting) not_starting = now;
     if (socket < 0) return;
     const bool browse = page == Page::Join;
     const int source = browse ? discovery : socket;
@@ -744,8 +749,7 @@ void Session::pump(uint32_t now) {
         } else if (packet.type == Type::Announce && packet.count == 1) {
             if (!heard_room) {
                 heard_room = true;
-                host().log("Heard a room's announcement from %u.%u.x.x.", static_cast<unsigned>(sender.ip >> 24),
-                           static_cast<unsigned>((sender.ip >> 16) & 0xffu));
+                host().log("Heard a room's announcement from %s.", meet::log_ip(sender.ip).c_str());
             }
             for (auto& item : nearby) {
                 if (item.endpoint.ip != sender.ip && item.endpoint.ip && now - item.seen < timeout_ms) continue;
@@ -762,13 +766,7 @@ void Session::pump(uint32_t now) {
         // missed one still counts down.
         if (hosting && since(now, last_send) >= 120) {
             last_send = now;
-            Packet message = room.roster;
-            message.echo.set(attempt);
-            for (unsigned index = 1; index < message.count; ++index) {
-                const auto& member = message.members[index];
-                message.recipient = index;
-                send(message, Type::Go, {member.ip.get(), static_cast<uint16_t>(member.port.get())});
-            }
+            send_roster(Type::Go, now);
         }
         return;
     }
@@ -797,22 +795,10 @@ void Session::pump(uint32_t now) {
     }
     if (since(now, last_send) < (starting ? 120u : 650u)) return;
     last_send = now;
-    Packet message = room.roster;
-    for (unsigned index = 1; index < message.count; ++index) {
-        const auto& member = message.members[index];
-        Endpoint target{member.ip.get(), static_cast<uint16_t>(member.port.get())};
-        message.recipient = index;
-        message.echo.set(attempt);
-        send(message, starting ? Type::Start : Type::Roster, target);
-        if (!starting) {
-            message.echo.set(now);
-            send(message, Type::Ping, target);
-        }
-    }
+    send_roster(starting ? Type::Start : Type::Roster, now);
     if (!starting) {
         Packet notice = identity;
         notice.type = Type::Announce;
-        notice.free = 4 - players(message);
         const int sent = host().udp_broadcast(socket, discovery_port, &notice, sizeof(notice));
         // Once per room: an announcement the network refuses means nobody
         // on the home network sees this room in their list.
@@ -836,12 +822,7 @@ void Session::leave(bool launch) {
     }
     if (!launch && socket >= 0) {
         if (hosting) {
-            Packet message = room.roster;
-            for (unsigned index = 1; index < message.count; ++index) {
-                message.recipient = index;
-                const auto& guest = message.members[index];
-                send(message, Type::Leave, {guest.ip.get(), static_cast<uint16_t>(guest.port.get())});
-            }
+            send_roster(Type::Leave, 0);
         } else if (page == Page::Room || page == Page::Starting) {
             // While the game is starting too: the host then calls it off.
             send(room.roster, Type::Leave, server);
@@ -864,16 +845,12 @@ void Session::leave(bool launch) {
     if (!mapping) host().background_cancel();
     wait();
     if (mapped) {
-        if (launch) {
-            host().port_close_upnp(map_ticket, 1);
-            map_ticket = 0;
-        } else if (host().background_start(unmap_port, this) == 0) {
+        if (!launch && host().background_start(unmap_port, this) == 0) {
             wait();
         } else {
-            // No background job could start: let the ticket go without
-            // asking the router (that would stall the menu on its HTTP
-            // requests), so the next room's mapping isn't refused. The
-            // router's rule stays until it lapses or the next mapping.
+            // Keep the rule for the game. If the job failed to start, also
+            // release the ticket without stalling the menu on the router:
+            // the rule stays until it lapses or the next mapping.
             host().port_close_upnp(map_ticket, 1);
             map_ticket = 0;
         }

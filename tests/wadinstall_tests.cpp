@@ -10,7 +10,7 @@
 #include "sharednandfind.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/settingsfile.hpp"
-#include "riftwii/wadfile.hpp"
+#include "wadbuild.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -44,60 +44,16 @@ LoaderSettings settings;
 int writes_before_failure = -1;  // only the rename-wrapped builds count writes
 #endif
 
-void put(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t value, unsigned count) {
-    for (unsigned i = 0; i < count; ++i) bytes[at + count - 1 - i] = static_cast<std::uint8_t>(value >> (8 * i));
-}
-
 std::vector<std::uint8_t> make_wad(std::uint8_t seed, bool shared = false) {
-    std::vector<std::uint8_t> ticket(kTicketBytes);
-    put(ticket, 0, 0x10001, 4);
-    put(ticket, 0x1DC, kTitle, 8);
-    std::uint8_t iv[16] = {};
-    std::memcpy(iv, ticket.data() + 0x1DC, 8);
-    Aes128(kCommonKey).cbc_encrypt(iv, kTitleKey, ticket.data() + 0x1BF, 16);
-    std::vector<std::uint8_t> tmd(0x1E4 + 3 * 36);
-    put(tmd, 0, 0x10001, 4);
-    put(tmd, 0x18C, kTitle, 8);
-    put(tmd, 0x198, 0x3031, 2);
-    put(tmd, 0x1DE, 3, 2);
-    put(tmd, 0x1E0, 1, 2);
-    std::vector<std::uint8_t> data;
-    for (unsigned i = 0; i < 3; ++i) {
-        std::vector<std::uint8_t> content(i == 0 ? 0x700 : 0x123, static_cast<std::uint8_t>(seed + i));
-        if (i == 0) {
-            std::fill(content.begin(), content.end(), 0);
-            std::memcpy(content.data() + 0x40, "IMET", 4);
-            // English name, UTF-16BE at IMET + 0x1C + 84.
-            const std::string name = "Test Game";
-            for (std::size_t c = 0; c < name.size(); ++c) content[0x40 + 0x1C + 84 + c * 2 + 1] = name[c];
-        }
-        const std::size_t at = 0x1E4 + i * 36;
-        put(tmd, at, i + 0x10, 4);
-        put(tmd, at + 4, i, 2);
-        put(tmd, at + 6, shared && i == 2 ? 0x8001 : 1, 2);
-        put(tmd, at + 8, content.size(), 8);
-        const auto hash = sha1(content.data(), content.size());
-        std::copy(hash.begin(), hash.end(), tmd.begin() + at + 16);
-        content.resize((content.size() + 15) & ~std::size_t(15));
-        std::memset(iv, 0, sizeof iv);
-        iv[1] = static_cast<std::uint8_t>(i);
-        Aes128(kTitleKey).cbc_encrypt(iv, content.data(), content.data(), content.size());
-        data.insert(data.end(), content.begin(), content.end());
-        data.resize((data.size() + 63) & ~std::size_t(63));
-    }
-    std::vector<std::uint8_t> header(0x20);
-    put(header, 0, 0x20, 4);
-    header[4] = 'I';
-    header[5] = 's';
-    put(header, 0x10, ticket.size(), 4);
-    put(header, 0x14, tmd.size(), 4);
-    put(header, 0x18, data.size(), 4);
-    std::vector<std::uint8_t> wad;
-    for (const auto* part : {&header, &ticket, &tmd, &data}) {
-        wad.insert(wad.end(), part->begin(), part->end());
-        wad.resize((wad.size() + 63) & ~std::size_t(63));
-    }
-    return wad;
+    std::vector<std::uint8_t> banner(0x700);
+    std::memcpy(banner.data() + 0x40, "IMET", 4);
+    // English name, UTF-16BE at IMET + 0x1C + 84.
+    const std::string name = "Test Game";
+    for (std::size_t index = 0; index < name.size(); ++index) banner[0x40 + 0x1C + 84 + index * 2 + 1] = name[index];
+    const std::vector<std::uint8_t> program(0x123, static_cast<std::uint8_t>(seed + 1));
+    const std::vector<std::uint8_t> extra(0x123, static_cast<std::uint8_t>(seed + 2));
+    return make_wad_file(kTitle, kCommonKey, kTitleKey, 0x3031, {},
+                         {{0x10, 0, banner}, {0x11, 1, program}, {0x12, 2, extra, shared}});
 }
 
 void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
@@ -118,7 +74,7 @@ void test_installer_rollback() {
     auto good = make_wad(20, true);
     write("sd:/wiiware/game.wad", good);
     std::string code, error;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     const auto original_tmd = read(title + "/content/title.tmd");
     const auto original_program = read(title + "/content/00000011.app");
     const auto original_map = read("sd:/nands/01/shared1/content.map");
@@ -130,20 +86,20 @@ void test_installer_rollback() {
     // Break a later content, after earlier files have been staged.
     changed[changed.size() - 64] ^= 1;
     write("sd:/wiiware/game.wad", changed);
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
     CHECK(!fs::exists(title + "/.riftwii-stage"));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", {}, code, error));
     CHECK(!fs::exists("sd:/nands/broken/title/00010001/57413445"));
 
     write("sd:/wiiware/game.wad", make_wad(90, true));
     fail_commit = true;
 #ifdef RIFTWII_TEST_WRAP_RENAME
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
@@ -151,18 +107,18 @@ void test_installer_rollback() {
     CHECK(!fs::exists("sd:/nands/01/shared1/00000001.app"));
     fail_commit = false;
     writes_before_failure = 1;
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(!fs::exists(title + "/.riftwii-stage"));
     writes_before_failure = -1;
 #endif
     fail_commit = false;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/00000011.app") != original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", kCommonKey, {}, code, error));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error, kTitle + 1));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error, kTitle + 1));
 }
 
 void test_verified_installer_sources() {
@@ -171,7 +127,7 @@ void test_verified_installer_sources() {
     std::string code, error;
     key_choices = {0, 1, 1};
     key_sources.clear();
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources == std::vector<WadKeySource>({WadKeySource::Otp, WadKeySource::Ios}));
     const auto original_program = read(title + "/content/00000011.app");
     write(title + "/data/save.dat", {3, 2, 1});
@@ -180,7 +136,7 @@ void test_verified_installer_sources() {
     key_choices = {0, -1, 0};
     key_sources.clear();
     write("sd:/wiiware/game.wad", make_wad(90));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources.size() == 3);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({3, 2, 1}));
@@ -382,6 +338,10 @@ extern "C" int __wrap_rename(const char* from, const char* to) {
 // `version`): `count` contents of type 0x4001 from index `first`, no
 // program. Index n holds 0x45 + n bytes of seed + n.
 constexpr std::uint64_t kDlcTitle = 0x0001000561424A45ull;
+void put(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t value, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) bytes[at + count - 1 - i] = static_cast<std::uint8_t>(value >> (8 * i));
+}
+
 std::vector<std::uint8_t> make_dlc_wad(std::uint8_t seed, unsigned count, unsigned first = 0, unsigned version = 0) {
     std::vector<std::uint8_t> ticket(kTicketBytes);
     put(ticket, 0, 0x10001, 4);
@@ -440,7 +400,7 @@ void test_dlc_install() {
     CHECK(wad_file_is_dlc("sd:/wad/songs.wad"));
     std::string code, error;
     // The channel installer leaves it alone.
-    CHECK(!install_wad("sd:/wad/songs.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wad/songs.wad", "sd:/nands/01", {}, code, error));
     CHECK(!fs::exists("sd:/nands/01/title/00010005"));
     double last = 0;
     CHECK(install_dlc_wad("sd:/wad/songs.wad", kCommonKey, [&](double done) { last = done; }, code, error, plenty));

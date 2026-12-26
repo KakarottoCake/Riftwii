@@ -9,7 +9,13 @@ import random
 import tempfile
 import unittest
 
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError as error:
+    if error.name != "PIL":
+        raise
+    print("Skipping theme picture tests: Pillow is not installed.")
+    raise SystemExit(77)
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("shrink", REPO / "tools/shrink_theme_pictures.py")

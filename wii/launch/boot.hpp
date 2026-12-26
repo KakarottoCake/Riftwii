@@ -130,18 +130,6 @@ struct BootOptions {
     // install_resident). Built by the caller from the FST while the SD card
     // is still mounted.
     std::vector<MemReplacement> replacements;
-    // E5: files the game sees with new content of any size. Their FST
-    // entries are moved into the virtual window (riftwii/hook.hpp) in the
-    // FST the apploader loads, and the runtime serves them from memory or
-    // from SD sectors (requires install_resident).
-    std::vector<VirtualFile> virtual_files;
-    // E4: same-size replacements served from SD sectors (requires
-    // install_resident). Resolved by the caller with wii/storage/sdfile.hpp while
-    // the card is mounted; the loader brings the card up again after the
-    // IOS reload and hands the runtime the fd. With `verify_sd` the loader
-    // first reads every SD run itself and logs a checksum of the bytes.
-    std::vector<SdReplacement> sd_replacements;
-    bool verify_sd = false;
     // Compiled packages (wii/launch/modplan.hpp): ready-made table entries and
     // the FST relocations they need (requires install_resident).
     std::vector<rt_entry> table_entries;
@@ -270,15 +258,13 @@ struct LaunchExtras {
     // leaves it to the Wii Menu button setting.
     std::uint64_t return_to = 0;
     bool return_to_menu = false;
-    // In-game screenshots (wii/hooks/shothook.hpp); demo also shoots by itself.
     bool gc_rumble_off = false;  // Settings > GameCube rumble Off: PADControlMotor does nothing
     // Settings > Controllers > Calibrate a GameCube controller: the
     // stretch for each calibrated controller, for the pad hooks (a Wii
     // game's with USB controllers on, a GameCube game's always).
     bool pad_calibrated = false;
     rtpadcal_table pad_calibration{};
-    bool screenshots = false;
-    bool screenshots_demo = false;
+    bool screenshots = false;  // In-game screenshots (wii/hooks/shothook.hpp).
     bool region_video = false;  // the Region video fix (riftwii/gxpatches.hpp)
     int aspect = -1;              // -1 the game's own, 0 4:3, 1 16:9 (gx_force_aspect)
     bool rumble_off = false;      // gx_rumble_off
@@ -380,8 +366,9 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error);
 // Whether a launch may put the pad code in (Settings > GameCube adapter not
 // Off, or USB pads configured or plugged in), so the pads plugin is loaded
 // while the SD card is still RiftWii's (PadsPluginForLaunch). Never for
-// CTGP-R started natively (`ctgpr_native`, launch_preloads_pads): CTGP-R
+// CTGP-R started natively (`ctgpr_native`): CTGP-R
 // takes none of RiftWii's in-game extras, and its own plugin needs the arena.
+// The two plugins do not fit together on a Wii.
 bool LaunchMayTakePadCode(bool ctgpr_native);
 
 // A new launch: the next LaunchMayTakePadCode looks at the Wii's own

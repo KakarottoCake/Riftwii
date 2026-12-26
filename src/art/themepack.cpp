@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/themepack.hpp"
 
-#include "riftwii/textlines.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 #include <algorithm>
@@ -81,34 +80,6 @@ bool parse_theme_pack(const ThemePackReader& read, std::size_t size, std::size_t
         if (text == "end") {
             if (end) *end = at;
             return true;
-        }
-        if (text.compare(0, 7, "retire ") == 0) {
-            WordReader in(text.substr(7));
-            RetiredTheme r;
-            // As a stream: once the name is missing, the replacement is too.
-            in.next(r.name);
-            in.next(r.replacement);
-            if (!theme_pack_name_ok(r.name, false) ||
-                (r.replacement != "-" && !theme_pack_name_ok(r.replacement, false))) {
-                error = "a retired theme with a bad name: " + text;
-                return false;
-            }
-            if (r.replacement == "-") r.replacement.clear();
-            for (std::string f; in.next(f);) {
-                if (!theme_pack_name_ok(f, true)) {
-                    error = "a retired theme's file with a bad name: " + f;
-                    return false;
-                }
-                if (!try_push_back(r.files, std::move(f))) {
-                    error = "not enough memory for a retired theme's file list";
-                    return false;
-                }
-            }
-            if (!try_push_back(out.retired, std::move(r))) {
-                error = "not enough memory for the pack's retired themes";
-                return false;
-            }
-            continue;
         }
         if (text.compare(0, 5, "file ") == 0) {
             // The path may hold spaces: the size is the last word.

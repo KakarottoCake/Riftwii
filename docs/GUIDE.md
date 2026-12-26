@@ -155,7 +155,9 @@ a game that has none and choose **Play**.
 If you're not sure, pick **SD, from Wii save**: your mod gets its own
 save, and your real Wii save stays safe.
 
-**Netplay** uses the host's save for everyone. The host plays on the game's save on the SD card: the folder its **Saves** choice uses, or the *SD, from Wii save* folder when Saves keep it on the Wii. When there's no SD save yet, RiftWii copies the Wii's save there first, except when the game's Saves is *SD, fresh start*: then the host starts with no save (the launch stops and says how much room it needs if the card is too full). The launch screen says which it did. The other consoles play on a copy of it, and their own saves aren't touched. After the game, the first Home screen asks the guest once whether to **Keep** that save as the game's SD save (the *SD, from Wii save* folder, which a host plays on when Saves is *On the Wii* or *SD, from Wii save*) or **Delete** it. If the game already has an SD save, RiftWii asks before replacing it and keeps the old one as a backup; the game's **Saves** page then has **Restore an older save** to bring it back. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's own saves untouched. A host whose save is on a USB drive picks another Saves choice for netplay, or **Saves: Fresh** in the room. A pack that keeps its own saves is the exception: each console plays on, and writes to, its own save for it. The game also uses the host's language and TV shape on every console, so a guest whose TV is set the other way sees a stretched or squeezed picture (the setup screen says so).
+**RiftPlay** (netplay) uses the host's save for everyone. The host plays on the game's save on the SD card: the folder its **Saves** choice uses, or the *SD, from Wii save* folder when Saves keep it on the Wii. When there's no SD save yet, RiftWii copies the Wii's save there first, except when the game's Saves is *SD, fresh start*: then the host starts with no save (the launch stops and says how much room it needs if the card is too full). The launch screen says which it did. The other consoles play on a copy of it, and their own saves aren't touched. After the game, the first Home screen asks the guest once whether to **Keep** that save as the game's SD save (the *SD, from Wii save* folder, which a host plays on when Saves is *On the Wii* or *SD, from Wii save*) or **Delete** it. If the game already has an SD save, RiftWii asks before replacing it and keeps the old one as a backup, and the game's **Saves** page then has **Restore an older save** to bring it back. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's own saves untouched. A host whose save is on a USB drive picks another Saves choice for RiftPlay, or **Saves: Fresh** in the room. A pack that keeps its own saves is the exception: each console plays on, and writes to, its own save for it. The game also uses the host's language and TV shape on every console, so a guest whose TV is set the other way sees a stretched or squeezed picture (the setup screen says so).
+
+To play with friends online, see [RiftPlay](RIFTPLAY.md).
 
 ### Step 7: Put RiftWii on the Wii Menu (optional, but recommended)
 
@@ -181,7 +183,7 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
   Guide, a Switch Pro Controller's HOME, or a PlayStation pad's PS button
   where its layout has a Home key, as RiftWii's own layouts do) playing
   as a Classic Controller or a Wii Remote opens it with that button, in
-  every game; the combo doesn't on it.
+  every game, but the combo doesn't on it.
   **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
@@ -495,10 +497,23 @@ pressed too.
   mods are on.
 
 - **The box** can be lit too (Left from Play, Up from Favourite, or
-  point at it). A shows it up close, as large as the screen takes; Down
-  turns it over to its back and Up to its front again, and B puts it
-  back. The back comes with the full cover the Home shelf downloads;
-  with only the small cover, there is a front alone.
+  point at it). A shows it up close as a real case, as large as the
+  screen takes, and you can look at it from any side:
+  - **A** turns it over to its back, or to its front again.
+  - **Left** and **Right**, held, spin it round. Tilting the Wii Remote to
+    one side while you point at the screen spins it that way too.
+  - **Up** and **Down**, held, tip its top towards you or away.
+  - With the pointer, hold **A** on it and drag: it turns and tips with
+    the pointer, and keeps turning a little when you let go.
+  - **2** (**Z** on a GameCube controller) slides the disc out of the
+    case's open side and back in, when **Disc art** is on and the game has
+    a disc picture. From the back you see the disc's silver underside.
+  - **B** puts the disc away, turns the box to its front and puts it back
+    on the page.
+
+  The back and spine come with the full cover the Home shelf downloads.
+  With only the small cover, the back is made up from the front, as on
+  the shelf.
 
 - **Mods** opens the packs made for this game. Each pack has an On/Off
   switch; once it is on, its settings show under it, with arrows on
@@ -651,6 +666,8 @@ USB drive: choose another Saves option on its page.
   on the SD card gets a base from 56 to 60), then 249, 250 and 251,
   then other installed d2x slots. With no slot fixed, a Wii U with the
   GameCube adapter tries a d2x based on IOS 58 first so every USB port can work.
+  A game's own *Automatic* also wins over the slot in Settings > **Game cIOS**;
+  choose *Default* to follow Settings. `boot.log` says where the choice came from.
 - **Online server** lets the game play online again (below).
 
   *Default* follows Settings, where the same rows apply to every game.
@@ -924,8 +941,9 @@ changes at once.
   names, covers, cheats, game details, themes and updates. Files already
   on the card still work when it is off. **Settings > Online > Get the
   latest game names** downloads the names again.
-- **Netplay rooms** whose router won't open the port by itself show
-  **Set up internet play**, with the port to forward. After **I've
+- **RiftPlay rooms** without a room code, or where a friend couldn't
+  connect with it, show **Set up internet play** when the router won't
+  open the port by itself, with the port to forward. After **I've
   forwarded it**, a room whose router didn't give its internet address
   asks api4.ipify.org (or ipv4.icanhazip.com) for it, once. Those sites
   only see the address the question comes from.
@@ -957,6 +975,19 @@ changes at once.
   as Home opens, not once the games are read, and USB controllers answer
   sooner too. Nothing on a USB drive is used (games, packs or music) until
   it is set back to *Look for them*.
+- **Look for games at start** (Settings > Drives > Look for games at start,
+  on at first): *Off* skips the search for games each time RiftWii starts.
+  Home shows the games it found last time, and the USB drive isn't used
+  until you open a game. That game then opens once the drive is ready, which
+  can take a few seconds the first time. USB controllers answer sooner too,
+  as they no longer wait for the drives to be read.
+  - After you add, move or delete games on a computer, use **Look for games
+    again**. A game that has gone from the drive says so when you open it.
+  - Mod packs and channels on the SD card are still read at every start.
+  - RiftWii still opens the USB drive at the start if the drive has WADs or
+    emulator games on it, or the menu's music.
+  - RiftWii still looks once when it has no list yet, or when the USB drive
+    couldn't be read last time.
 - **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
@@ -1419,10 +1450,19 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
   settings and forward **UDP port 53780** to the Wii IP address shown
   before the game starts, then give friends your public IP address (look
   it up by searching "what is my IP" on a phone or computer). Up to 7
-  friends can join.
-- **Join over the internet:** Type the host's public IP address or host
-  name (with an optional `:port` if different from `53780`). RiftWii
-  remembers the last address per game.
+  friends can join. **Room** under it is Unlisted (only friends with the
+  room code) or Public: a public room is listed for everyone, and whoever
+  joins can see your internet address.
+- **Join over the internet:** Pick **Type a code or address** and enter
+  the host's room code, or their public IP address or host name (with an
+  optional `:port` if different from `53780`). Or pick one of the public
+  rooms listed under it, each with its players, for example 2 of 4; only
+  rooms for your game and disc revision with a free place are shown.
+  **Refresh** asks for the list again. The two consoles connect directly,
+  so joining a public room also lets its host, who may be a stranger, see
+  your internet address. The list needs **Settings > Online >
+  Downloads** turned on; typing a code works without it. RiftWii remembers
+  the last code or address per game.
 
 RiftWii gives each Wii its own local LAN address automatically so
 connecting finishes in a couple of seconds, and reconnects in the
@@ -2156,7 +2196,7 @@ RiftWii reads the whole documented Riivolution patch format
 (<https://riivolution.github.io/wiki/Patch_Format/>): `<file>` (with
 `offset`, `fileoffset`, `length`, `resize` and `create`), `<folder>`,
 `<memory>` (plain, `search` and `ocarina`, `value` or `valuefile`),
-`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, `shiftfiles`, and the
+`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, and the
 `{$__gameid}`, `{$__region}`, `{$__maker}`, `{$__ngid}` and param
 placeholders. Unknown attributes and elements are tolerated and noted in
 the log. Packs match a game by its `<id>` (game ID, revision and disc
@@ -2182,7 +2222,8 @@ works here:
 - A `{$name}` no param sets becomes empty. An option's params win over
   its choice's, and over a macro's; params inside a choice's
   `<patch id>` win over all of them, for that patch only.
-- A memory patch with both `value` and `valuefile` uses the file. A
+- A memory patch with both `value` and `valuefile` uses the file, which
+  may be up to 4 MiB. A
   `search` may write more or fewer bytes than its `original`. An
   uncached address (`0xC…`, `0xD…`) patches the same RAM as its `0x8…`,
   `0x9…` twin; an offset above 32 bits is dropped with a warning.

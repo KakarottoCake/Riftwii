@@ -31,7 +31,6 @@ std::string emulator_banner_key(const std::string& id, bool wide = false);
 std::string emulator_banner_game_id(const std::string& key);
 bool emulator_banner_wide(const std::string& key);
 bool emulator_banner_id(const std::string& key);
-std::string libretro_title_url(const std::string& system, const std::string& name = "");
 std::string steamgrid_banner_path(std::uint32_t game);
 
 }  // namespace riftwii

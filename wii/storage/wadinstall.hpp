@@ -20,6 +20,11 @@
 // console's common key decrypts (riftwii/wadfile.hpp).
 namespace riftwii::wii {
 
+inline bool plain_sd_nand_folder(const std::string& folder) {
+    return folder.compare(0, 4, "sd:/") == 0 && folder.size() > 4 && folder.find("..") == std::string::npos &&
+           folder.find('\\', 4) == std::string::npos && folder.find(':', 3) == std::string::npos;
+}
+
 // Where players put WAD files, as other loaders and installers expect;
 // "wads" too, which a tester named theirs and found none listed.
 constexpr const char* kWadFolders[] = {"sd:/wad", "sd:/wads"};
@@ -44,9 +49,7 @@ bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& m
 // `progress` gets the fraction done. False with `error` in a plain
 // sentence; a content that does not match its hash is not kept. `code`
 // is the title's four-letter code once known.
-// A null common_key selects the verified OTP / IOS / BootMii route for
-// this WAD. Explicit keys are retained for tools and synthetic host tests.
-bool install_wad(const std::string& path, const std::string& folder, const std::uint8_t common_key[16],
+bool install_wad(const std::string& path, const std::string& folder,
                  const std::function<void(double)>& progress, std::string& code, std::string& error,
                  std::uint64_t expected_title = 0, const Sha1Digest* source_stamp = nullptr);
 

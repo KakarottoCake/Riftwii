@@ -133,6 +133,7 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     return true;
 }
 
+#ifdef RTSHOT_RECORD
 // What became of a motion file: saved, dropped (one it can't read), or
 // kept on the NAND for next time (the card refused it).
 enum class MotionSaved { Saved, Dropped, Kept };
@@ -187,19 +188,26 @@ MotionSaved SaveMotion(const char* from, const u8* bytes, std::size_t size) {
     logf("Motion recording: %s (%u bytes of text)\n", path.c_str(), static_cast<unsigned>(text.size()));
     return MotionSaved::Saved;
 }
+#endif
+
+// Both passes run in sequence on the import worker. ISFS needs an aligned buffer.
+const char* ShotNames(const char* dir, u32& count) {
+    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
+    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return nullptr;
+    if (count > 64) count = 64;
+    std::memset(names, 0, sizeof(names));
+    if (ISFS_ReadDir(dir, names, &count) < 0) return nullptr;
+    return names;
+}
 
 // Shots still being written when their game ended (the blob writes in
 // part/ and moves a file out once it is whole): never whole, deleted.
 void DropUnfinishedShots() {
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
     char dir[48];
     std::snprintf(dir, sizeof(dir), "%s/part", kGameShotDir);
     u32 count = 0;
-    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return;
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(dir, names, &count) < 0) return;
-    const char* name = names;
+    const char* name = ShotNames(dir, count);
+    if (!name) return;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         char path[80];
         // A NAND file name is at most 12 characters.
@@ -214,18 +222,14 @@ void DropUnfinishedShots() {
 void ImportOpenShots() {
     DropUnfinishedShots();
     u32 count = 0;
-    if (ISFS_ReadDir(kGameShotDir, nullptr, &count) < 0 || count == 0) return;
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(kGameShotDir, names, &count) < 0) return;
+    const char* name = ShotNames(kGameShotDir, count);
+    if (!name) return;
     if (!Buffers()) {
         logf("Screenshot: no memory to import the game's screenshots\n");
         return;
     }
     // In the order they were taken (the NAND lists in its own order).
     std::vector<std::string> files;
-    const char* name = names;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         const std::size_t len = std::strlen(name);
         if (len >= 5 && len <= 12 && std::strcmp(name + len - 4, ".raw") == 0) files.push_back(name);
@@ -248,7 +252,9 @@ void ImportOpenShots() {
         ISFS_Close(fd);
         ShotInfo info;
         std::string error;
+        // Other builds must leave motion files for the recording build.
         if (got > 0 && is_motion_file(g_frame, static_cast<std::size_t>(got))) {
+#ifdef RTSHOT_RECORD
             // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
             // The card: kept for next time, and the screenshots after it
             // still go (CodeRabbit on GitHub, 17 Dec).
@@ -259,6 +265,7 @@ void ImportOpenShots() {
             ISFS_Delete(path);
             if (saved == MotionSaved::Saved) ++done;
             else ++dropped;
+#endif
             continue;
         }
         if (got < 0) {
@@ -315,15 +322,12 @@ void* Worker(void*) {
     return nullptr;
 }
 
-// The combo per controller. The held button's own press is kept back
-// until it is let go without the combo.
 // The combo per controller, kept back as riftwii/homechord.hpp does.
-using Chord = HeldBack;
-Chord g_remote[4];
-Chord g_pad_l[4], g_pad_r[4];
+HeldBack g_remote[4];
+HeldBack g_pad_l[4], g_pad_r[4];
 // 1 and 2 together on Home: 2 is kept back as 1 is, so the pair works
 // whichever goes down first, but only while Home owns the controllers.
-Chord g_remote_two[4];
+HeldBack g_remote_two[4];
 volatile bool g_view_chord = false;  // the pair was pressed; Home takes it
 
 // Whether Home owns the controllers this frame: its pairs and its search
@@ -384,8 +388,7 @@ bool HomeOwnsNow() {
 // pair or hold finished this frame is dropped: the presses were made on
 // Home, and the new owner gets its own presses from this frame on.
 void DecideHomeOwner() {
-    bool (*owner)() = g_home_owner;
-    const bool owns = owner != nullptr && owner();
+    const bool owns = HomeOwnsNow();
     if (owns == g_home_owns) return;
     g_home_owns = owns;
     if (!owns) ForgetPopupPresses();
@@ -395,9 +398,6 @@ void Fire() {
     if (g_busy || g_want) return;
     g_want = true;
 }
-
-// Keeps a modifier's press back; returns whether it is held.
-bool Modifier(Chord& c, u32& down, u32 held, u32 bit) { return hold_back(c, down, held, bit); }
 
 }  // namespace
 
@@ -429,7 +429,7 @@ void ScreenshotPoll() {
             u32 down = w->btns_d;
             if (g_home_owns && (down & WPAD_BUTTON_1)) g_one_watched[i] = true;
             if (g_home_owns && (down & WPAD_BUTTON_2)) g_two_watched[i] = true;
-            if (Modifier(g_remote[i], down, w->btns_h, WPAD_BUTTON_1) && (down & WPAD_BUTTON_HOME)) {
+            if (hold_back(g_remote[i], down, w->btns_h, WPAD_BUTTON_1) && (down & WPAD_BUTTON_HOME)) {
                 down &= ~WPAD_BUTTON_HOME;
                 g_remote[i].used = true;
                 Fire();
@@ -439,7 +439,7 @@ void ScreenshotPoll() {
             // nothing), so its hold-back always ends.
             const bool one = g_remote[i].held_back && (w->btns_h & WPAD_BUTTON_1);
             if (g_home_owns || g_remote_two[i].held_back) {
-                const bool two = Modifier(g_remote_two[i], down, w->btns_h, WPAD_BUTTON_2);
+                const bool two = hold_back(g_remote_two[i], down, w->btns_h, WPAD_BUTTON_2);
                 // Only a pair made while Home owns the controllers is used
                 // up: one made after gives both presses back when let go.
                 // As riftwii::watch_pair: a half already used (a wake press)
@@ -456,8 +456,8 @@ void ScreenshotPoll() {
         }
         PADData& p = userInput[i].pad;
         u32 down = p.btns_d;
-        const bool l = Modifier(g_pad_l[i], down, p.btns_h, PAD_TRIGGER_L);
-        const bool r = Modifier(g_pad_r[i], down, p.btns_h, PAD_TRIGGER_R);
+        const bool l = hold_back(g_pad_l[i], down, p.btns_h, PAD_TRIGGER_L);
+        const bool r = hold_back(g_pad_r[i], down, p.btns_h, PAD_TRIGGER_R);
         if (l && r && (down & PAD_BUTTON_DOWN)) {
             down &= ~PAD_BUTTON_DOWN;
             g_pad_l[i].used = g_pad_r[i].used = true;
@@ -518,11 +518,11 @@ void ForgetViewChord() { g_view_chord = false; }
 
 void SpendHeldPresses() {
     // Let go later, a press kept back here comes to nothing.
-    const auto spend = [](Chord& c) {
+    const auto spend = [](HeldBack& c) {
         if (c.held_back) c.used = true;
     };
     for (int i = 0; i < 4; ++i) {
-        for (Chord* c : {&g_remote[i], &g_remote_two[i], &g_pad_l[i], &g_pad_r[i], &g_classic_pair[i].first,
+        for (HeldBack* c : {&g_remote[i], &g_remote_two[i], &g_pad_l[i], &g_pad_r[i], &g_classic_pair[i].first,
                          &g_classic_pair[i].second, &g_pad_pair[i].first, &g_pad_pair[i].second,
                          &g_pad_search[i].button, &g_classic_search[i].button})
             spend(*c);

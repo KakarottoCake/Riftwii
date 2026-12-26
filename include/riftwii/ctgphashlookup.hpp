@@ -13,9 +13,8 @@
 //
 // The updater uses this to check every file it rebuilds before writing it
 // into the pack: a file whose stored bytes do not match the list is never
-// written. This reads the list's header, package name and body digest; it
-// does not verify the list's signature (that code is not in the DOL), so it
-// is a correctness check against the card's own list, not a security check.
+// written. The updater checks the signature before this lookup reads the
+// header, package name and body digest.
 namespace riftwii {
 
 // `unlisted` (may be null) is set when the list itself checks out but has no
