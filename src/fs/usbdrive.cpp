@@ -24,6 +24,7 @@ void MountedUsbDrive::forget() {
     unchecked_ = false;
     gone_ = false;
     refused_ = false;
+    read_only_ = false;
 }
 
 bool MountedUsbDrive::remember(UsbDriveIo& io) {
@@ -76,6 +77,7 @@ MountedUsbDrive::Reopened MountedUsbDrive::open_again(UsbDriveIo& io) {
     // on which every read fails. Only closing it first opens the drive afresh.
     gone_ = !io.close_and_reopen();
     if (gone_) return Reopened::Gone;
+    read_only_ = true;
     const Reopened found = compare(io);
     return found == Reopened::Same ? Reopened::SameAfterClose : found;
 }
@@ -91,7 +93,7 @@ bool MountedUsbDrive::read(UsbDriveIo& io, std::uint32_t sector, std::uint32_t c
 
 bool MountedUsbDrive::write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, const void* in) {
     // With no drive open there is nothing to compare: a read looks for it.
-    if (refused_ || gone_) return false;
+    if (refused_ || gone_ || read_only_) return false;
     if (unchecked_ && compare(io) != Reopened::Same) return false;
     if (!io.write(sector, count, in)) return false;
     // Our own write to sector 0 does not make it another drive.

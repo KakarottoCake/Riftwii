@@ -187,8 +187,10 @@ void TestSectorZeroUnreadableAfterReopen() {
     EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
     EXPECT(m.port.writes == 0);
     m.port.sector0_unreadable = false;
-    EXPECT(m.drive.write(m.port, 5, 1, sector.data()));
     EXPECT(m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    // It was closed and opened again on the way, so it is only read from.
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.port.writes == 0);
 }
 
 void TestReplugNeedsAFullReopen() {
@@ -204,8 +206,70 @@ void TestReplugNeedsAFullReopen() {
     // From here on it is an ordinary drive again.
     EXPECT(m.drive.read(m.port, 6, 1, sector.data(), reopened));
     EXPECT(reopened == Reopened::No);
-    EXPECT(m.drive.write(m.port, 6, 1, sector.data()));
     EXPECT(m.port.closes == 1);
+}
+
+// Its files may have been moved on a computer while it was unplugged.
+void TestNoWritesAfterAFullReopen() {
+    Drive first = make_drive(512, 'a');
+    Mounted m(first);
+    std::array<std::uint8_t, 512> sector;
+    sector.fill('z');
+    // The write itself comes first after the replug, then one after a read.
+    m.port.replug(&first);
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(!m.drive.read_only());
+    std::array<std::uint8_t, 512> in{};
+    Reopened reopened = Reopened::No;
+    EXPECT(m.drive.read(m.port, 5, 1, in.data(), reopened));
+    EXPECT(m.drive.read_only());
+    const int writes = m.port.writes;
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.drive.same_drive_inserted(m.port, reopened));
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.port.writes == writes);
+    EXPECT(first.data[5 * 512] == 'a');
+    // The next scan reads everything afresh, so writes are fine again.
+    EXPECT(m.drive.remember(m.port));
+    EXPECT(!m.drive.read_only());
+    EXPECT(m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(first.data[5 * 512] == 'z');
+}
+
+void TestWriteFirstAfterAnotherDrive() {
+    Drive first = make_drive(512, 'a');
+    Drive other = make_drive(512, 'b');
+    Mounted m(first);
+    m.port.replug(&other);
+    std::array<std::uint8_t, 512> sector;
+    sector.fill('z');
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(other.data[5 * 512] == 'b');
+}
+
+// libogc says no once when the drive now plugged in has other ids.
+void TestAnotherDriveAfterGone() {
+    Drive first = make_drive(512, 'a');
+    Drive other = make_drive(512, 'b');
+    Mounted m(first);
+    m.port.swap(nullptr);
+    std::array<std::uint8_t, 512> sector{};
+    Reopened reopened = Reopened::No;
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Gone);
+    m.port.swap(&other);
+    EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
+    EXPECT(reopened == Reopened::Different);
+}
+
+void TestMountBeforeTheDriveIsKnown() {
+    Drive first = make_drive(512, 'a');
+    Port port;
+    port.swap(&first);
+    MountedUsbDrive drive;
+    Reopened reopened = Reopened::Gone;
+    EXPECT(drive.same_drive_inserted(port, reopened));
+    EXPECT(reopened == Reopened::No && port.closes == 0);
 }
 
 void TestReplugWithAnotherDrive() {
@@ -261,6 +325,8 @@ void TestStillUnreadableAfterFullReopen() {
     EXPECT(!m.drive.read(m.port, 5, 1, sector.data(), reopened));
     EXPECT(reopened == Reopened::Unchecked);
     EXPECT(m.port.closes == 1);
+    EXPECT(!m.drive.write(m.port, 5, 1, sector.data()));
+    EXPECT(m.port.writes == 0);
 }
 
 void TestBadSectorIsNoReasonToClose() {
@@ -329,6 +395,10 @@ int main() {
     TestMountOpensAnotherDrive();
     TestSectorZeroUnreadableAfterReopen();
     TestReplugNeedsAFullReopen();
+    TestNoWritesAfterAFullReopen();
+    TestWriteFirstAfterAnotherDrive();
+    TestAnotherDriveAfterGone();
+    TestMountBeforeTheDriveIsKnown();
     TestReplugWithAnotherDrive();
     TestFullReopenFails();
     TestStillUnreadableAfterFullReopen();

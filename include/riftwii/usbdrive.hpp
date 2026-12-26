@@ -32,6 +32,11 @@ public:
 // that drive only, so a drive opened later is used only when it has the same
 // sector size and the same sector 0. A different one is refused, for reads
 // and writes, until the next scan mounts it afresh.
+//
+// A drive that had to be closed and opened again was most likely unplugged,
+// and its files may have been changed on a computer in between. The menu
+// still has the old list of where files are, so a write could land in
+// someone else's file: only reads go on, until the next scan.
 class MountedUsbDrive {
 public:
     // Sector 0 of any drive RiftWii looks at fits in this.
@@ -40,7 +45,7 @@ public:
     enum class Reopened {
         No,         // the drive answered at once, or is already refused
         Same,       // found again, and the same drive
-        SameAfterClose,  // the same drive, readable only once it was closed and opened again
+        SameAfterClose,  // the same drive, but only once it was closed and opened again: read only from here on
         Gone,       // no drive answered
         Unchecked,  // one answered, but it could not be compared
         Different,  // another drive: refused from here on
@@ -59,11 +64,13 @@ public:
     // at most once if it still can't be read, and is tried again if it is
     // the one remembered.
     bool read(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, void* out, Reopened& reopened);
-    // Never retried, but never sent to a drive that was not compared.
+    // Never retried, and never sent to a drive that was not compared or
+    // that was closed and opened again.
     bool write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, const void* in);
     // For a driver call that may have opened a drive by itself. Recovers a
     // drive that was unplugged as a failed read does.
     bool same_drive_inserted(UsbDriveIo& io, Reopened& reopened);
+    bool read_only() const { return read_only_; }
 
 private:
     Reopened compare(UsbDriveIo& io);
@@ -76,6 +83,7 @@ private:
     bool unchecked_ = false;  // opened again since it was last compared
     bool gone_ = false;       // no drive was open after the last look for it
     bool refused_ = false;
+    bool read_only_ = false;  // closed and opened again since the scan
 };
 
 // A USB mass-storage command block (31 bytes) that reads or writes sectors,

@@ -299,7 +299,13 @@ public:
     bool write(std::uint32_t sector, std::uint32_t count, const void* in) override {
         return picked() ? picked_write(sector, count, in) : __io_usbstorage.writeSectors(sector, count, in);
     }
-    bool reopen() override { return picked() ? reopen_picked() : __io_usbstorage.isInserted(); }
+    // The connection the drive had is tried again first: libogc only marks it
+    // as gone, and RiftWii's own to a picked drive is still open.
+    bool reopen() override {
+        if (picked()) return g_picked.open;
+        // Let go of for a launch (release_usb_driver): not opened again.
+        return g_usb_started && __io_usbstorage.isInserted();
+    }
     // Bounded like a scan's wait for the drive: a drive that is listed but
     // doesn't answer must not hold the menu any longer than that.
     bool close_and_reopen() override {
@@ -310,8 +316,7 @@ public:
             picked_shutdown();
             return false;
         }
-        // Let go of for a launch (release_usb_driver): not opened again.
-        if (!g_usb_started) return false;
+        if (!g_usb_started) return false;  // as in reopen()
         // shutdown() also clears the ids libogc would find the old
         // connection by, so isInserted() has to open the drive.
         __io_usbstorage.shutdown();
@@ -330,38 +335,46 @@ MenuUsbDriveIo g_menu_usb_io;
 MountedUsbDrive g_mounted_usb;
 std::uint8_t* g_usb_check_sector = nullptr;  // MEM2, 32-byte aligned
 
+// What the log says after "the drive".
+const char* found_again(MountedUsbDrive::Reopened reopened) {
+    switch (reopened) {
+        case MountedUsbDrive::Reopened::No: break;
+        case MountedUsbDrive::Reopened::Same:
+            return "answers again (a USB device change, such as a network adapter starting?)";
+        case MountedUsbDrive::Reopened::SameAfterClose:
+            return "was closed and opened again; nothing is written to it until the next scan";
+        case MountedUsbDrive::Reopened::Gone: return "could not be opened";
+        case MountedUsbDrive::Reopened::Unchecked:
+            return "is listed, but its first sector could not be read to check that it is the same one";
+        case MountedUsbDrive::Reopened::Different:
+            return "plugged in now is another one; it is not used until the next scan";
+    }
+    return "was not looked for again";
+}
 // libogc's storage driver takes a USB device change reported by IOS as
 // the drive's removal and fails every read from then on: bringing up the
 // network of a USB LAN adapter does that on IOS 58. isInserted() finds
-// the drive again (opened under its new device id), so a failed read does
-// that once and is tried again. After a real unplug that is not enough, and
-// the drive is closed and opened again. Either may open any drive that is
-// plugged in by then, so MountedUsbDrive checks that it is the mounted one.
+// the drive again by its vendor and product ids and goes on with the
+// connection it had, so a failed read does that once and is tried again.
+// After a real unplug that connection is dead: every read still fails, and
+// the drive is closed and opened again. That opens any drive that is plugged
+// in by then, so MountedUsbDrive checks that it is the mounted one.
 bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     UsbLocked locked;
     MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
     const bool read = g_mounted_usb.read(g_menu_usb_io, sector, count, out, reopened);
-    const char* found = nullptr;
-    switch (reopened) {
-        case MountedUsbDrive::Reopened::No: return read;
-        case MountedUsbDrive::Reopened::Same:
-            found = "was opened again (a USB device change, such as a network adapter starting?)";
-            break;
-        case MountedUsbDrive::Reopened::SameAfterClose: found = "was closed and opened again"; break;
-        case MountedUsbDrive::Reopened::Gone: found = "is gone"; break;
-        case MountedUsbDrive::Reopened::Unchecked:
-            found = "answers again, but its first sector could not be read to check that it is the same one";
-            break;
-        case MountedUsbDrive::Reopened::Different:
-            found = "plugged in now is another one; it is not used until the next scan";
-            break;
+    if (reopened != MountedUsbDrive::Reopened::No) {
+        logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
+             found_again(reopened));
     }
-    logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector), found);
     return read;
 }
 bool usb_write_sectors(sec_t sector, sec_t count, const void* in) {
     UsbLocked locked;
-    return g_mounted_usb.write(g_menu_usb_io, sector, count, in);
+    if (g_mounted_usb.write(g_menu_usb_io, sector, count, in)) return true;
+    logf("USB: a write to sector %lu failed%s\n", static_cast<unsigned long>(sector),
+         g_mounted_usb.read_only() ? "; the drive was closed and opened again, so nothing is written to it until the next scan" : "");
+    return false;
 }
 // libfat asks this at every mount, and libogc's answer may open a drive.
 bool usb_drive_inserted() {
@@ -369,8 +382,9 @@ bool usb_drive_inserted() {
     if (g_picked.open) return true;
     MountedUsbDrive::Reopened reopened = MountedUsbDrive::Reopened::No;
     const bool inserted = g_mounted_usb.same_drive_inserted(g_menu_usb_io, reopened);
-    if (reopened == MountedUsbDrive::Reopened::SameAfterClose) {
-        logf("USB: the drive could not be read before mounting a partition; it was closed and opened again\n");
+    // Same is the ordinary answer here, and nothing needs saying about it.
+    if (reopened != MountedUsbDrive::Reopened::No && reopened != MountedUsbDrive::Reopened::Same) {
+        logf("USB: mounting a partition; the drive %s\n", found_again(reopened));
     }
     return inserted;
 }
