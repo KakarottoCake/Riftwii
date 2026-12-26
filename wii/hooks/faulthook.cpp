@@ -4,7 +4,6 @@
 
 #include <gccore.h>
 
-#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -12,7 +11,6 @@
 #include "hookmemory.hpp"
 #include "log.hpp"
 #include "riftwii/hook.hpp"
-#include "riftwii/padplace.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_fault_bin.h"
 
@@ -73,32 +71,9 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     out.code_bytes = align_up(h.size);
     out.state_bytes = align_up(sizeof(rt_fault_state));
     const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
-    const std::uint32_t arena2_end = placement.arena2_hi != 0
-                                        ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
     BlobStatePlacement state;
-    if (placement.mem1_veneer != 0) {
-        const std::uint32_t loader_top = std::max(placement.loader_mem2_hi, placement.state_top_floor);
-        Mem2TopBlobLayout placed;
-        if (!lay_out_mem2_top_blob(arena2_lo, arena2_end, loader_top, out.code_bytes, out.state_bytes, placed, why))
-            return false;
-        out.code_base = placed.code_base;
-        out.state_base = placed.state_base;
-        out.veneer = placement.mem1_veneer;
-        out.new_arena2_hi = placed.new_arena2_hi;
-    } else {
-        out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-        const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes,
-                                                 placement.state_top_floor, state);
-        out.state_base = state.base;
-        out.new_arena2_hi = state.new_arena2_hi;
-        if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
-                          arena1_hi, mem1_floor, arena2_lo, arena2_end);
-            why = buf;
-            return false;
-        }
-    }
+    if (!plan_hook_memory(arena1_hi, mem1_floor, arena2_lo, read_arena2_end, placement, out, state, why))
+        return false;
     for (const MemoryPatch& p : patches) {
         if (raw_overlap(p, out.code_base, out.code_bytes) || raw_overlap(p, out.state_base, out.state_bytes) ||
             (out.veneer != 0 && raw_overlap(p, out.veneer, 2 * 16)) ||
