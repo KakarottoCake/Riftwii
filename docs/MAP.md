@@ -631,6 +631,7 @@ starts RiftWii), `loader/` (its boot program), `installer/` (the app
 that installs it; `installer/cios.cpp` finds the d2x cIOS it reloads into), `common/` (starting a DOL; `keepaccess.c`
 keeps hardware access over an IOS reload), `art/` (its artwork,
 drawn by `tools/make_channel_art.py`).
+`common/memory_setup.inc` sets up the memory maps for both the loader and the forwarder.
 
 ## `docs/`
 
