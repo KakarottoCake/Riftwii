@@ -112,10 +112,37 @@ bool ReadWholeFile(const std::string& path, std::string& out) { return read_whol
 
 bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& out) { return read_whole(path, out); }
 
-// libfat's rename refuses a name that is taken, so the old file is moved
-// aside before the new one takes its name (and a .bak from an earlier save
-// is removed first).
-static FileResult Replace(const std::string& path, const void* data, std::size_t size, bool picture) {
+enum class Replacement { Ordinary, Picture, FromBackup };
+
+// libfat refuses to rename over an existing file. Move only a main file
+// known to exist, leaving a readable backup alone if stat fails.
+static FileResult InstallPart(const std::string& path, const std::string& temp, const std::string& aside,
+                              Replacement kind) {
+    struct stat present;
+    const bool had_old = stat(path.c_str(), &present) == 0;
+    if (had_old && kind == Replacement::Picture && !S_ISREG(present.st_mode)) {
+        std::remove(temp.c_str());
+        return FileResult::RenameFailed;
+    }
+    if (had_old) {
+        std::remove(aside.c_str());
+        if (std::rename(path.c_str(), aside.c_str()) != 0) {
+            std::remove(temp.c_str());
+            return FileResult::RenameFailed;
+        }
+    }
+    if (std::rename(temp.c_str(), path.c_str()) != 0) {
+        if (had_old && std::rename(aside.c_str(), path.c_str()) != 0 && kind != Replacement::FromBackup) {
+            logf("%s could not be saved, and the file before it could not be put back: it is kept as %s\n", path.c_str(),
+                 aside.c_str());
+        }
+        if (kind != Replacement::Ordinary) std::remove(temp.c_str());
+        return FileResult::RenameFailed;
+    }
+    return FileResult::Ok;
+}
+
+static FileResult Replace(const std::string& path, const void* data, std::size_t size, Replacement kind) {
     const std::string temp = path + ".part";
     const FileResult written = WriteFileResult(temp, data, size);
     if (written != FileResult::Ok) {
@@ -123,37 +150,17 @@ static FileResult Replace(const std::string& path, const void* data, std::size_t
         return written;
     }
     const std::string backup = path + ".bak";
-    struct stat present;
-    const bool had_old = stat(path.c_str(), &present) == 0;
-    if (had_old && picture && !S_ISREG(present.st_mode)) {
-        std::remove(temp.c_str());
-        return FileResult::RenameFailed;
-    }
-    if (had_old) {
-        std::remove(backup.c_str());
-        if (std::rename(path.c_str(), backup.c_str()) != 0) {
-            std::remove(temp.c_str());
-            return FileResult::RenameFailed;
-        }
-    }
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        if (had_old && std::rename(backup.c_str(), path.c_str()) != 0) {
-            logf("%s could not be saved, and the file before it could not be put back: it is kept as %s\n", path.c_str(),
-                 backup.c_str());
-        }
-        if (picture) std::remove(temp.c_str());
-        return FileResult::RenameFailed;
-    }
-    std::remove(backup.c_str());
-    return FileResult::Ok;
+    const FileResult result = InstallPart(path, temp, backup, kind);
+    if (result == FileResult::Ok) std::remove(backup.c_str());
+    return result;
 }
 
 bool ReplacePictureFile(const std::string& path, const void* data, std::size_t size) {
-    return Replace(path, data, size, true) == FileResult::Ok;
+    return Replace(path, data, size, Replacement::Picture) == FileResult::Ok;
 }
 
 FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size) {
-    return Replace(path, data, size, false);
+    return Replace(path, data, size, Replacement::Ordinary);
 }
 
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size) {
@@ -169,23 +176,7 @@ bool ReplaceKeepingReadableBackup(const std::string& path, const void* data, std
         std::remove(part.c_str());
         return false;
     }
-    // Only a main file that is surely there is moved aside. Anything else
-    // (gone, or a stat that failed) leaves it be, and the rename below then
-    // fails rather than replace a file it did not move.
-    struct stat present;
-    const bool had_main = stat(path.c_str(), &present) == 0;
-    if (had_main) {
-        std::remove(bad.c_str());
-        if (std::rename(path.c_str(), bad.c_str()) != 0) {
-            std::remove(part.c_str());
-            return false;
-        }
-    }
-    if (std::rename(part.c_str(), path.c_str()) != 0) {
-        if (had_main) std::rename(bad.c_str(), path.c_str());
-        std::remove(part.c_str());
-        return false;
-    }
+    if (InstallPart(path, part, bad, Replacement::FromBackup) != FileResult::Ok) return false;
     std::remove(backup.c_str());
     std::remove(bad.c_str());
     return true;
