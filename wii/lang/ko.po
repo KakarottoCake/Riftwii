@@ -6770,3 +6770,9 @@ msgstr "보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다.
 
 msgid "I've forwarded it"
 msgstr "포워딩했습니다"
+
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "다른 본체를 기다리는 중 ({1}초)"
+
+msgid "Connected to the other consoles"
+msgstr "다른 본체와 연결되었습니다"

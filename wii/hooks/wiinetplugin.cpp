@@ -36,6 +36,7 @@ int rename_path(const char* from, const char* to) { return std::rename(from, to)
 const WiinetServices kServices = {
     logf,
     ProgressNote,
+    ProgressStage,
     NetStart,
     RoomSend,
     RoomOpenWays,

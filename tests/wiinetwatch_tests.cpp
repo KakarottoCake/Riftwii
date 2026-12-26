@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "riftwii/wiinetconfig.hpp"
 #include "rtwnet.h"
@@ -581,7 +582,36 @@ void test_watcher_standing_still_keeps_its_updates() {
     }
 }
 
+bool contains(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+
+// What each console of a room says when one console's launch failed and
+// the others stopped waiting for it: the host counts the guests that never
+// connected, and a guest tells "heard the host" from "never heard it".
+void test_wait_timeout_errors() {
+    const std::string lone = riftwii::wiinet_wait_timeout_error(true, 1, 1, false, 60);
+    assert(contains(lone, "the other console didn't connect within 60 seconds"));
+    assert(contains(lone, "Check its screen."));
+
+    const std::string one_of_two = riftwii::wiinet_wait_timeout_error(true, 2, 1, false, 60);
+    assert(contains(one_of_two, "1 of the other 2 consoles didn't connect within 60 seconds"));
+
+    const std::string none_of_three = riftwii::wiinet_wait_timeout_error(true, 3, 3, false, 60);
+    assert(contains(none_of_three, "none of the other 3 consoles connected within 60 seconds"));
+
+    const std::string heard = riftwii::wiinet_wait_timeout_error(false, 1, 1, true, 60);
+    assert(contains(heard, "the host didn't start the game within 60 seconds"));
+    assert(contains(heard, "another console whose launch failed"));
+
+    const std::string silent = riftwii::wiinet_wait_timeout_error(false, 1, 1, false, 66);
+    assert(contains(silent, "the host never answered within 66 seconds"));
+
+    // Every message names RiftPlay first, as its other launch errors do.
+    for (const std::string* message : {&lone, &one_of_two, &none_of_three, &heard, &silent})
+        assert(message->compare(0, 10, "RiftPlay: ") == 0);
+}
+
 int main() {
+    test_wait_timeout_errors();
     test_watch_config();
     test_watch_packet_codec();
     test_watch_loss_resend_and_drop();

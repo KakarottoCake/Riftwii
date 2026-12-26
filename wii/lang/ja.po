@@ -6770,3 +6770,9 @@ msgstr "たいてい「ポート転送」「ファイアウォール」「詳細
 
 msgid "I've forwarded it"
 msgstr "転送しました"
+
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "ほかの本体を待っています（あと{1}秒）"
+
+msgid "Connected to the other consoles"
+msgstr "ほかの本体と接続しました"
