@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/pngdecode.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/zipread.hpp"
+#include "riftwii/zipread.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -176,22 +178,6 @@ bool png_header_plausible(const std::uint8_t* head, std::size_t size, std::uint3
     return width >= 1 && height >= 1 && width <= max_side && height <= max_side;
 }
 
-std::uint32_t png_crc32(const std::uint8_t* data, std::size_t size) {
-    static std::uint32_t table[256];
-    static bool ready = false;
-    if (!ready) {
-        for (std::uint32_t n = 0; n < 256; ++n) {
-            std::uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[n] = c;
-        }
-        ready = true;
-    }
-    std::uint32_t c = 0xFFFFFFFFu;
-    for (std::size_t i = 0; i < size; ++i) c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
-}
-
 namespace {
 
 bool decode_core(const std::uint8_t* png, std::size_t size, ZlibInflate inflate, std::uint32_t max_side,
@@ -221,7 +207,7 @@ bool decode_core(const std::uint8_t* png, std::size_t size, ZlibInflate inflate,
         const std::uint8_t* type = png + at + 4;
         const std::uint8_t* data = png + at + 8;
         const bool critical = (type[0] & 0x20) == 0;
-        const bool crc_ok = png_crc32(type, length + 4) == Be32(data + length);
+        const bool crc_ok = zip_crc32_update(0, type, length + 4) == Be32(data + length);
         at += 12 + std::size_t(length);
         auto named = [&](const char* name) { return std::memcmp(type, name, 4) == 0; };
         if (!crc_ok) {

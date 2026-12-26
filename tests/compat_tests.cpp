@@ -38,11 +38,8 @@ static bool Contains(const std::string& hay, const std::string& needle) {
 
 static riftwii::PlanOptions AllowAll() {
     riftwii::PlanOptions o;
-    o.allow_folders = true;
-    o.allow_memory = true;
     o.allow_savegames = true;
     o.allow_dlc = true;
-    o.allow_filename_targets = true;
     return o;
 }
 
@@ -54,7 +51,6 @@ static void test_full_featured() {
     EXPECT_TRUE(pkg.warnings.empty());
     for (const auto& w : pkg.warnings) std::cerr << "  unexpected warning: " << w << std::endl;
     EXPECT_EQ(pkg.root, std::string("/riftwii-fixture"));
-    EXPECT_TRUE(pkg.shift_files);
     EXPECT_EQ(pkg.filter.game, std::string("RFT"));
     EXPECT_EQ(pkg.filter.developer, std::string("01"));
     EXPECT_EQ(pkg.filter.number, 0);
@@ -139,18 +135,8 @@ static void test_full_featured() {
         EXPECT_TRUE(save.savegames[0].clone);
     }
 
-    // Default planner: folders and memory are selected but not runtime
-    // supported, so launching is refused with every offender named.
     const riftwii::DiscIdentity disc{"RFTE01", 0, 0};
     riftwii::Plan plan;
-    EXPECT_FALSE(riftwii::plan_package(pkg, disc, riftwii::PlanOptions{}, plan, err));
-    EXPECT_TRUE(Contains(err, "cannot launch: "));
-    EXPECT_TRUE(Contains(err, "option 'Level pack (classic)' choice 'Pack A' patch 'levels': <folder> patches are not supported yet"));
-    EXPECT_TRUE(Contains(err, "option 'Level pack (mirror)' choice 'Pack A' patch 'levels': <folder> patches are not supported yet"));
-    EXPECT_TRUE(Contains(err, "option 'Code patches' choice 'On' patch 'codes': <memory> patches are not supported yet"));
-    EXPECT_FALSE(Contains(err, "<savegame>"));  // not selected
-    EXPECT_TRUE(plan.files.empty());            // output untouched on failure
-
     // Everything allowed: paths substitute and resolve per selection.
     EXPECT_TRUE(riftwii::plan_package(pkg, disc, AllowAll(), plan, err));
     EXPECT_TRUE(err.empty());
@@ -329,8 +315,6 @@ static void test_filename_target() {
     EXPECT_TRUE(riftwii::parse_package(Load("filename_target.xml"), pkg, err));
     EXPECT_TRUE(pkg.patches.at("p").files[0].is_filename);
     riftwii::Plan plan;
-    EXPECT_FALSE(riftwii::plan_package(pkg, riftwii::DiscIdentity{"ABCDEF", 0, 0}, riftwii::PlanOptions{}, plan, err));
-    EXPECT_TRUE(Contains(err, "<file disc=\"anywhere.arc\"> file-name lookup is not supported yet"));
     EXPECT_TRUE(riftwii::plan_package(pkg, riftwii::DiscIdentity{"ABCDEF", 0, 0}, AllowAll(), plan, err));
     EXPECT_EQ(plan.files.size(), std::size_t(1));
     if (!plan.files.empty()) {
@@ -421,14 +405,6 @@ static void test_rejections() {
     EXPECT_TRUE(riftwii::plan_package(pkg, riftwii::DiscIdentity{"ABCDEF", 0, 0}, riftwii::PlanOptions{}, plan, err));
 }
 
-static void test_read_package_from_file() {
-    std::ifstream in(g_dir + "/full_featured.xml", std::ios::binary);
-    riftwii::Package pkg;
-    std::string err;
-    EXPECT_TRUE(riftwii::read_package(in, pkg, err));
-    EXPECT_EQ(pkg.patches.size(), std::size_t(3));
-}
-
 int main(int argc, char** argv) {
     g_dir = argc > 1 ? argv[1] : "tests/fixtures";
     test_full_featured();
@@ -438,7 +414,6 @@ int main(int argc, char** argv) {
     test_params_override();
     test_shift();
     test_rejections();
-    test_read_package_from_file();
     if (g_failures == 0) {
         std::cout << "ALL COMPAT TESTS PASSED" << std::endl;
         return 0;

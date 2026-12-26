@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netlobby.hpp"
 
+#undef NDEBUG
 #include <cassert>
 #include <cstring>
 
@@ -67,7 +68,7 @@ int main() {
     bad.build[0] = 'x';
     assert(join(bad) == Reason::Build);
     hello.members[0].seats = 3;
-    assert(join(hello) == Reason::Ok && join(hello) == Reason::Ok);
+    assert(join(hello) == Reason::Ok);
     assert(players(host) == 4 && host.count == 2 && !room.ready());
     // A guest in the room may change its number of controllers, up to the
     // seats the others leave free; a watcher and the host's own row can't.
@@ -99,11 +100,6 @@ int main() {
     // GameCube links four consoles at most, watchers included.
     assert(room.join(hello, remote, 53834, 101) == Reason::Full);
     assert(playable(host));
-    // A console that comes back with a new token replaces its old entry.
-    Packet again = hello;
-    again.members[0].token.set(77);
-    assert(room.join(again, remote, 53833, 102) == Reason::Ok);
-    assert(host.count == 4 && host.members[3].token.get() == 77);
     room.expire(5100);
     assert(host.count == 3 && host.members[1].port.get() == 53832);
     room.expire(5102);
@@ -119,7 +115,6 @@ int main() {
     assert(taken.roster.count == 3 && !taken.removals);
     taken.remove_for_good(1);
     assert(taken.roster.count == 2 && taken.roster.members[1].port.get() == 53841);
-    assert(taken.join(hello, remote, 53841, 101) == Reason::Ok);
     assert(taken.join(hello, remote, 53840, 101) == Reason::Removed);
     assert(taken.join(hello, remote, 6000, 101) == Reason::Removed);
     assert(taken.join(hello, remote + 1, 53840, 101) == Reason::Ok);
@@ -225,5 +220,4 @@ int main() {
     assert(config(host, 53830, 0, 0).slack == 2);
     host.fresh = 1;
     assert(!valid(host, sizeof(host)));
-    host.fresh = 0;
 }

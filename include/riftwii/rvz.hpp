@@ -219,6 +219,7 @@ private:
         std::uint32_t size = 0;  // with the "compressed" bit
         std::uint32_t packed = 0;
     };
+    bool append_runtime_group(const Group& group, std::uint32_t payload, RvzRuntimeTable& out, std::string& error) const;
     RvzImage() = default;
     // Decodes group `index` into cache_ unless it is there already.
     // `payload` is its size decoded, `data_offset` where its first byte

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // CTGP-R's update container and rebuild stream (riftwii/ctgpupdate.hpp), with
 // synthetic data built to the format the channel's own code reads.
+#include "hex.hpp"
+#include "riftwii/byteorder.hpp"
+
 #ifdef _WIN32
 #include <process.h>
 #define getpid _getpid
@@ -37,6 +40,14 @@ static int g_failures = 0;
 using namespace riftwii;
 
 namespace {
+
+CtgpUpdateRead read_from(const std::vector<std::uint8_t>& data) {
+    return [&data](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
+        if (offset > data.size() || length > data.size() - offset) return false;
+        std::memcpy(out, data.data() + offset, length);
+        return true;
+    };
+}
 
 // Scratch files go in a folder this run created itself, so a file left by
 // an interrupted run can't make a check pass or fail, and the clean-up at
@@ -178,6 +189,7 @@ std::vector<std::uint8_t> make_section_flags(std::uint32_t unpacked, const std::
 // section's base is what an earlier one stored.
 class MapTarget : public CtgpUpdateTarget {
 public:
+    std::string packed_scratch_path() const override { return scratch_path("ctgpupdate-map.tmp"); }
     bool load_base(const std::string&, const std::string& path, bool, std::unique_ptr<CtgpBaseSource>& out,
                    const CtgpProgress&, CtgpUpdateFailure&, std::string& error) override {
         auto it = files.find(path);
@@ -202,7 +214,7 @@ public:
 };
 
 std::uint32_t be32_at(const std::vector<std::uint8_t>& d, std::size_t at) {
-    return (std::uint32_t(d[at]) << 24) | (std::uint32_t(d[at + 1]) << 16) | (std::uint32_t(d[at + 2]) << 8) | d[at + 3];
+    return riftwii::be32(&d[at]);
 }
 
 // A DIA0 holding `sections` one after another. `listed` (when not 0) is the
@@ -253,23 +265,6 @@ std::vector<std::uint8_t> make_dia(const std::vector<std::uint8_t>& section) {
     return make_dia(std::vector<std::vector<std::uint8_t>>{section});
 }
 
-void test_yaz0_round_trip() {
-    std::string text;
-    for (int i = 0; i < 400; ++i) {
-        text.push_back(char('A' + (i % 7)));
-        if (i % 23 == 0) {
-            text += "the quick brown fox";
-        }
-    }
-    const auto input = bytes(text);
-    std::vector<std::uint8_t> packed;
-    std::string error;
-    EXPECT_TRUE(ctgp_yaz0_encode_exact(input.data(), input.size(), packed, error));
-    std::vector<std::uint8_t> unpacked;
-    EXPECT_TRUE(ctgp_yaz0_decode_nintendo(packed.data(), packed.size(), unpacked, error));
-    EXPECT_TRUE(unpacked == input);
-}
-
 void test_dia_parse() {
     const std::vector<std::uint8_t> stream = {0x40, 'h', 'e', 'l', 'l', 'o'};
     const auto section = make_section(5, stream, "NEW.SZS");
@@ -304,15 +299,9 @@ void test_dia_parse() {
     // The second section starts one byte late and is one byte shorter, so it
     // still ends at the file's last byte: only the gap before it is wrong.
     auto gap = both;
-    const auto set32 = [](std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t value) {
-        v[at] = std::uint8_t(value >> 24);
-        v[at + 1] = std::uint8_t(value >> 16);
-        v[at + 2] = std::uint8_t(value >> 8);
-        v[at + 3] = std::uint8_t(value);
-    };
     const std::size_t second_entry = 0x74 + 8;
-    set32(gap, second_entry, be32_at(gap, second_entry) + 1);
-    set32(gap, second_entry + 4, be32_at(gap, second_entry + 4) - 1);
+    riftwii::put_be32(&gap[second_entry], be32_at(gap, second_entry) + 1);
+    riftwii::put_be32(&gap[second_entry + 4], be32_at(gap, second_entry + 4) - 1);
     EXPECT_TRUE(!ctgp_dia_parse(gap.data(), gap.size(), again, error));
     EXPECT_TRUE(error.find("follow") != std::string::npos);
 }
@@ -326,7 +315,7 @@ void test_apply() {
     const auto section = make_section(17, stream, "NEW.SZS");
     CtgpDif dif;
     std::string error;
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     EXPECT_EQ(dif.unpacked_size, 17u);
     EXPECT_EQ(dif.entries.size(), std::size_t(1));
     if (dif.entries.size() != 1) return;
@@ -354,7 +343,7 @@ void test_apply_distance() {
     auto section = make_section(size, stream, "NEW.SZS");
     CtgpDif dif;
     std::string error;
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     MemoryBase base("unused");
     std::vector<const CtgpBaseSource*> bases = {&base};
     std::vector<std::uint8_t> output;
@@ -364,7 +353,7 @@ void test_apply_distance() {
     // A distance that reaches before the start is refused.
     stream = {0x00, 'a', 0x18, 0x13};
     section = make_section(4, stream, "NEW.SZS");
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     output.clear();
     EXPECT_TRUE(!ctgp_dif_apply(section.data(), section.size(), dif, bases, collect, &output, error));
 
@@ -372,7 +361,7 @@ void test_apply_distance() {
     // 1010111 = 2^32) is refused as given, not taken as a wrapped length of 0.
     stream = {0x31, 0xFE, 0xFE, 0xFE, 0xEF, 0x40, 'h', 'e', 'l', 'l', 'o'};
     section = make_section(5, stream, "NEW.SZS");
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     output.clear();
     EXPECT_TRUE(!ctgp_dif_apply(section.data(), section.size(), dif, bases, collect, &output, error));
 }
@@ -387,7 +376,7 @@ void test_apply_full_window() {
     auto section = make_section(kCtgpUpdateWindowBytes + 4, stream, "NEW.SZS");
     CtgpDif dif;
     std::string error;
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     MemoryBase base("unused");
     std::vector<const CtgpBaseSource*> bases = {&base};
     std::vector<std::uint8_t> output;
@@ -403,7 +392,7 @@ void test_apply_full_window() {
     stream.insert(stream.begin() + std::ptrdiff_t(literal_end), {0x00, 0x5A});  // a 1-byte literal
     stream[literal_end + 2 + 2] = 0xFF;
     section = make_section(kCtgpUpdateWindowBytes + 1 + 4, stream, "NEW.SZS");
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     output.clear();
     EXPECT_TRUE(!ctgp_dif_apply(section.data(), section.size(), dif, bases, collect, &output, error));
 }
@@ -413,15 +402,6 @@ void test_apply_full_window() {
 std::vector<std::uint8_t> signed_test_dia_unsigned() {
     const std::vector<std::uint8_t> stream = {0x40, 'h', 'e', 'l', 'l', 'o'};
     return make_dia({make_section(5, stream, "NEW.SZS"), make_section(5, stream, "TWO.SZS")});
-}
-
-std::vector<std::uint8_t> from_hex(const char* text) {
-    std::vector<std::uint8_t> out;
-    for (; text[0] && text[1]; text += 2) {
-        auto nibble = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-        out.push_back(std::uint8_t(nibble(text[0]) * 16 + nibble(text[1])));
-    }
-    return out;
 }
 
 // The throwaway test key's public half (p, q, g, y) and its signature of
@@ -453,11 +433,7 @@ void test_dia_signature() {
     std::copy(signature.begin(), signature.end(), dia.begin() + 0x24);
     auto verify = [&](const std::vector<std::uint8_t>& file, const CtgpDsaKey& with) {
         std::string error;
-        const CtgpUpdateRead read = [&file](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > file.size()) return false;
-            std::memcpy(out, file.data() + offset, length);
-            return true;
-        };
+        const CtgpUpdateRead read = read_from(file);
         return ctgp_dia_verify_signature(read, file.size(), with, nullptr, error);
     };
     EXPECT_TRUE(verify(dia, key));
@@ -471,15 +447,11 @@ void test_dia_signature() {
     // is what refuses it.
     auto tampered = dia;
     const std::uint32_t total = std::uint32_t(tampered.size());
-    auto set32 = [&](std::size_t at, std::uint32_t value) {
-        tampered[at] = std::uint8_t(value >> 24); tampered[at + 1] = std::uint8_t(value >> 16);
-        tampered[at + 2] = std::uint8_t(value >> 8); tampered[at + 3] = std::uint8_t(value);
-    };
-    set32(0x5C, 1);                    // one section
-    set32(0x60, 0x7C);                 // the table, moved up to end where the first section starts
-    set32(0x7C, 0x84);                 // that section's offset
-    set32(0x80, total - 0x84);         // stretched to the end of the file
-    set32(0x84 + 4, total - 0x84);     // and its DIF0 size field to match
+    riftwii::put_be32(&tampered[0x5C], 1);                    // one section
+    riftwii::put_be32(&tampered[0x60], 0x7C);                 // the table, moved up to end where the first section starts
+    riftwii::put_be32(&tampered[0x7C], 0x84);                 // that section's offset
+    riftwii::put_be32(&tampered[0x80], total - 0x84);         // stretched to the end of the file
+    riftwii::put_be32(&tampered[0x84 + 4], total - 0x84);     // and its DIF0 size field to match
     CtgpDia parsed;
     std::string error;
     EXPECT_TRUE(ctgp_dia_parse(tampered.data(), tampered.size(), parsed, error));
@@ -580,7 +552,7 @@ public:
     bool fail_base_reads = false;
     bool fail_load = false;
     std::string base_text = "ABCDEFG";
-    std::string scratch;
+    std::string scratch = scratch_path("ctgpupdate-packed.tmp");
 };
 
 // Why an apply failed: a section whose commands are broken is the update's
@@ -591,11 +563,7 @@ void test_apply_failure_kind() {
                         CtgpUpdateFailure& failure, const std::string& component = "CTGPR",
                         const std::string& path = "/Race/Course/NEW.szs") {
         const auto dia = make_dia(make_section(size, stream, path, component));
-        const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        };
+        const CtgpUpdateRead read = read_from(dia);
         error.clear();
         return ctgp_update_apply(read, dia.size(), target, nullptr, CtgpUpdateFileDone(), CtgpUpdateStep(), failure,
                                  error);
@@ -652,11 +620,7 @@ void test_apply_failure_kind() {
         EXPECT_TRUE(parsed.component == "CORE" && parsed.bases.size() == 1);
         EXPECT_TRUE(!ctgp_dia_supported(parsed, why));
         EXPECT_TRUE(why.find("CORE") != std::string::npos);
-        const CtgpUpdateRead read = [&core](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > core.size()) return false;
-            std::memcpy(out, core.data() + offset, length);
-            return true;
-        };
+        const CtgpUpdateRead read = read_from(core);
         MemoryTarget unsupported;
         unsupported.fail_load = true;  // a base asked for would show as Temporary
         failure = CtgpUpdateFailure::None;
@@ -664,7 +628,6 @@ void test_apply_failure_kind() {
                                        CtgpUpdateStep(), failure, why));
         EXPECT_TRUE(failure == CtgpUpdateFailure::BadUpdate);
         EXPECT_TRUE(unsupported.stored.empty() && unsupported.checked.empty());
-        EXPECT_TRUE(!ctgp_update_apply(core.data(), core.size(), unsupported, nullptr, why));
         // The CTGPR update with the same sections is supported.
         const auto ctgpr = make_dia({make_section(17, good, "/Race/Course/NEW.szs")});
         EXPECT_TRUE(ctgp_dia_parse(ctgpr.data(), ctgpr.size(), parsed, why) && ctgp_dia_supported(parsed, why));
@@ -710,8 +673,9 @@ void test_update_apply() {
     MemoryTarget target;
     std::string error;
     std::vector<std::string> lines;
-    EXPECT_TRUE(ctgp_update_apply(dia.data(), dia.size(), target,
-                                  [&](const std::string& line) { lines.push_back(line); }, error));
+    CtgpUpdateFailure failure = CtgpUpdateFailure::None;
+    EXPECT_TRUE(ctgp_update_apply(read_from(dia), dia.size(), target,
+                                  [&](const std::string& line) { lines.push_back(line); }, {}, {}, failure, error));
     std::vector<std::uint8_t> unpacked;
     EXPECT_TRUE(ctgp_yaz0_decode_nintendo(target.stored.data(), target.stored.size(), unpacked, error));
     EXPECT_EQ(unpacked, bytes("helloABCDEFGGGGGG"));
@@ -720,24 +684,18 @@ void test_update_apply() {
     // The digest checked is the one of the bytes stored.
     EXPECT_TRUE(target.last_digest == sha1(target.stored.data(), target.stored.size()));
 
-    // Kept in a scratch file until it is stored: the same bytes, and the
-    // file is gone afterwards.
-    MemoryTarget spilled;
-    spilled.scratch = scratch_path("ctgpupdate-packed.tmp");
-    EXPECT_TRUE(ctgp_update_apply(dia.data(), dia.size(), spilled, [](const std::string&) {}, error));
-    EXPECT_TRUE(spilled.stored == target.stored);
-    EXPECT_TRUE(scratch_gone(spilled.scratch));
+    EXPECT_TRUE(scratch_gone(target.scratch));
 
     // A header whose unpacked size is not the sum of its files' is refused.
     auto wrong_size = dia;
     wrong_size[0x1F] ^= 0x01;
     MemoryTarget sized;
-    EXPECT_TRUE(!ctgp_update_apply(wrong_size.data(), wrong_size.size(), sized, [](const std::string&) {}, error));
+    EXPECT_TRUE(!ctgp_update_apply(read_from(wrong_size), wrong_size.size(), sized, {}, {}, {}, failure, error));
 
     // A file the target's check refuses is never stored.
     MemoryTarget strict;
     strict.refuse = true;
-    EXPECT_TRUE(!ctgp_update_apply(dia.data(), dia.size(), strict, [](const std::string&) {}, error));
+    EXPECT_TRUE(!ctgp_update_apply(read_from(dia), dia.size(), strict, {}, {}, {}, failure, error));
     EXPECT_TRUE(strict.stored.empty());
 
     // The streaming path reads only the header and the section.
@@ -750,7 +708,7 @@ void test_update_apply() {
             bytes_read += length;
             return true;
         },
-        dia.size(), target, [](const std::string&) {}, CtgpUpdateFileDone(), error));
+        dia.size(), target, [](const std::string&) {}, {}, {}, failure, error));
     EXPECT_TRUE(bytes_read <= dia.size() + kCtgpDiaPrefixBytes);
     std::vector<std::uint8_t> streamed;
     EXPECT_TRUE(ctgp_yaz0_decode_nintendo(target.stored.data(), target.stored.size(), streamed, error));
@@ -760,11 +718,7 @@ void test_update_apply() {
     std::vector<double> parts;
     target.stored.clear();
     EXPECT_TRUE(ctgp_update_apply(
-        [&](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        },
+        read_from(dia),
         dia.size(), target, [](const std::string&) {}, CtgpUpdateFileDone(),
         [&](std::size_t index, std::size_t total, const std::string& path, double part, double overall) {
             EXPECT_EQ(index, std::size_t(0));
@@ -773,7 +727,7 @@ void test_update_apply() {
             EXPECT_TRUE(overall > part - 1e-9 && overall < part + 1e-9);  // one file: the whole
             parts.push_back(part);
         },
-        error));
+        failure, error));
     EXPECT_TRUE(parts.size() >= 3);
     for (std::size_t i = 1; i < parts.size(); ++i) EXPECT_TRUE(parts[i] >= parts[i - 1]);
     EXPECT_TRUE(!parts.empty() && parts.front() == 0.0 && parts.back() == 1.0);
@@ -793,18 +747,15 @@ void test_update_step_weighted() {
     std::string error;
     std::vector<std::pair<std::size_t, double>> seen;  // file, overall
     std::vector<double> parts;
+    CtgpUpdateFailure failure = CtgpUpdateFailure::None;
     EXPECT_TRUE(ctgp_update_apply(
-        [&](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        },
+        read_from(dia),
         dia.size(), target, [](const std::string&) {}, CtgpUpdateFileDone(),
         [&](std::size_t index, std::size_t, const std::string&, double part, double overall) {
             seen.emplace_back(index, overall);
             parts.push_back(part);
         },
-        error));
+        failure, error));
     EXPECT_TRUE(seen.size() >= 6);
     for (std::size_t i = 1; i < seen.size(); ++i) EXPECT_TRUE(seen[i].second >= seen[i - 1].second);
     for (std::size_t i = 0; i < seen.size(); ++i) {
@@ -830,18 +781,15 @@ void test_update_step_by_bases() {
     std::string error;
     std::vector<std::pair<std::size_t, double>> seen;
     std::vector<double> parts;
+    CtgpUpdateFailure failure = CtgpUpdateFailure::None;
     EXPECT_TRUE(ctgp_update_apply(
-        [&](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        },
+        read_from(dia),
         dia.size(), target, [](const std::string&) {}, CtgpUpdateFileDone(),
         [&](std::size_t index, std::size_t, const std::string&, double part, double overall) {
             seen.emplace_back(index, overall);
             parts.push_back(part);
         },
-        error));
+        failure, error));
     for (std::size_t i = 0; i < seen.size(); ++i) {
         const double want = seen[i].first == 0 ? s1 * parts[i] : s1 + (1 - s1) * parts[i];
         EXPECT_TRUE(seen[i].second > want - 1e-9 && seen[i].second < want + 1e-9);
@@ -878,13 +826,10 @@ void test_update_step_by_bases_fallback() {
     // The bar is only weighed for a caller that shows progress.
     const auto apply_with_bar = [&error](const std::vector<std::uint8_t>& file, MemoryTarget& to,
                                          const std::function<void(const std::string&)>& log) {
-        const CtgpUpdateRead read = [&file](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > file.size()) return false;
-            std::memcpy(out, file.data() + offset, length);
-            return true;
-        };
+        const CtgpUpdateRead read = read_from(file);
+        CtgpUpdateFailure failure = CtgpUpdateFailure::None;
         return ctgp_update_apply(read, file.size(), to, log, CtgpUpdateFileDone(),
-                                 [](std::size_t, std::size_t, const std::string&, double, double) {}, error);
+                                 [](std::size_t, std::size_t, const std::string&, double, double) {}, failure, error);
     };
     EXPECT_TRUE(apply_with_bar(dia, target, [&](const std::string& l) { lines.push_back(l); }));
     bool fell_back = false;
@@ -909,41 +854,8 @@ std::vector<std::uint8_t> nintendo_yaz0(std::uint32_t unpacked, const std::vecto
     return out;
 }
 
-void test_yaz0_nintendo_matches() {
-    std::string error;
-    std::vector<std::uint8_t> out;
-
-    // Two literals, then a short match (first byte 0x20: length 4, distance 1)
-    // that repeats the last byte.
-    auto file = nintendo_yaz0(6, {0xC0, 'A', 'B', 0x20, 0x00});
-    EXPECT_TRUE(ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-    EXPECT_EQ(out, bytes("ABBBBB"));
-
-    // A long match: high nibble 0, then a third byte 0x02 gives 2 + 0x12 = 20
-    // bytes at distance 2, then one more literal. Without the third-byte form
-    // the decoder would read 0x02 as the next flag byte and lose its place.
-    file = nintendo_yaz0(23, {0xD0, 'x', 'y', 0x00, 0x01, 0x02, 'z'});
-    EXPECT_TRUE(ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-    EXPECT_EQ(out, bytes("xyxyxyxyxyxyxyxyxyxyxyz"));
-
-    // The longest form: 0xFF + 0x12 = 273 bytes.
-    file = nintendo_yaz0(274, {0x80, 'q', 0x00, 0x00, 0xFF});
-    EXPECT_TRUE(ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-    EXPECT_EQ(out, std::vector<std::uint8_t>(274, 'q'));
-
-    // A long match whose third byte is missing.
-    file = nintendo_yaz0(30, {0x80, 'q', 0x00, 0x00});
-    EXPECT_TRUE(!ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-
-    // A match that reaches back before the start of the file.
-    file = nintendo_yaz0(5, {0x80, 'q', 0x20, 0x01});
-    EXPECT_TRUE(!ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-    file = nintendo_yaz0(4, {0x00, 0x20, 0x00});
-    EXPECT_TRUE(!ctgp_yaz0_decode_nintendo(file.data(), file.size(), out, error));
-}
-
-// The stream decoder gives the same bytes as the whole-file one, however
-// the input is cut, and refuses what the whole-file one refuses.
+// The decoder gives the same bytes and refuses the same files however the
+// input is cut.
 bool stream_decode(const std::vector<std::uint8_t>& file, std::size_t piece, std::vector<std::uint8_t>& out,
                    std::string& error) {
     out.clear();
@@ -985,8 +897,15 @@ void test_yaz0_stream_decoder() {
 
     // The hand-built cases, a byte at a time.
     const std::vector<std::pair<std::vector<std::uint8_t>, std::string>> good = {
+        // Two literals, then a short match (first byte 0x20: length 4,
+        // distance 1) that repeats the last byte.
         {nintendo_yaz0(6, {0xC0, 'A', 'B', 0x20, 0x00}), "ABBBBB"},
+        // A long match: high nibble 0, then a third byte 0x02 gives 2 + 0x12 =
+        // 20 bytes at distance 2, then one more literal. Without the third-byte
+        // form the decoder would read 0x02 as the next flag byte.
         {nintendo_yaz0(23, {0xD0, 'x', 'y', 0x00, 0x01, 0x02, 'z'}), "xyxyxyxyxyxyxyxyxyxyxyz"},
+        // The longest form: 0xFF + 0x12 = 273 bytes.
+        {nintendo_yaz0(274, {0x80, 'q', 0x00, 0x00, 0xFF}), std::string(274, 'q')},
         {nintendo_yaz0(0, {}), ""},
     };
     for (const auto& [file, want] : good) {
@@ -1010,11 +929,11 @@ void test_yaz0_stream_decoder() {
     }
 }
 
-void test_pieces(bool in_file) {
+void test_pieces() {
     CtgpPieces pieces;
     const std::string scratch = scratch_path("ctgpupdate-pieces.tmp");
     std::string error;
-    if (in_file) EXPECT_TRUE(pieces.use_file(scratch, error));
+    EXPECT_TRUE(pieces.use_file(scratch, error));
     std::vector<std::uint8_t> all;
     std::uint32_t seed = 7;
     for (std::size_t chunk : {std::size_t(1), std::size_t(65535), std::size_t(2), std::size_t(200000),
@@ -1035,7 +954,7 @@ void test_pieces(bool in_file) {
     pieces.clear();
     EXPECT_EQ(pieces.size(), std::size_t(0));
     // The scratch file goes with clear() (only the file-backed case has one).
-    if (in_file) EXPECT_TRUE(scratch_gone(scratch));
+    EXPECT_TRUE(scratch_gone(scratch));
 }
 
 void test_apply_rejects_bad_stream() {
@@ -1043,7 +962,7 @@ void test_apply_rejects_bad_stream() {
     auto section = make_section(1, stream, "NEW.SZS");
     CtgpDif dif;
     std::string error;
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     MemoryBase base("ABCDEFG");
     std::vector<const CtgpBaseSource*> bases = {&base};
     std::vector<std::uint8_t> output;
@@ -1052,7 +971,7 @@ void test_apply_rejects_bad_stream() {
     // A base copy past the end of the base file is refused.
     stream = {0x14, 200};
     section = make_section(207, stream, "NEW.SZS");
-    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, error));
+    EXPECT_TRUE(ctgp_dif_parse(section.data(), section.size(), dif, nullptr, error));
     output.clear();
     EXPECT_TRUE(!ctgp_dif_apply(section.data(), section.size(), dif, bases, collect, &output, error));
 }
@@ -1109,23 +1028,9 @@ void test_dif_flags() {
 // their old unpacked selves) beside the packed courses.
 void test_update_plain_files() {
     std::string error;
-    const auto apply = [&error](const std::vector<std::uint8_t>& dia, MemoryTarget& target, CtgpUpdateFailure& failure) {
-        const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        };
-        error.clear();
-        return ctgp_update_apply(read, dia.size(), target, nullptr, CtgpUpdateFileDone(), CtgpUpdateStep(), failure,
-                                 error);
-    };
-    const auto apply_map = [&error](const std::vector<std::uint8_t>& dia, MapTarget& target,
-                                    CtgpUpdateFailure& failure) {
-        const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-            if (offset + length > dia.size()) return false;
-            std::memcpy(out, dia.data() + offset, length);
-            return true;
-        };
+    const auto apply = [&error](const std::vector<std::uint8_t>& dia, CtgpUpdateTarget& target,
+                                CtgpUpdateFailure& failure) {
+        const CtgpUpdateRead read = read_from(dia);
         error.clear();
         return ctgp_update_apply(read, dia.size(), target, nullptr, CtgpUpdateFileDone(), CtgpUpdateStep(), failure,
                                  error);
@@ -1201,7 +1106,7 @@ void test_update_plain_files() {
                                                       0x00020000u, {}),
                                    make_section_flags(9, {0x10, 'x', 'y', 0x14, 1}, "/B.bin", 0x00020000u,
                                                       {{"CTGPR", 0}}, "/A.bin")});
-        EXPECT_TRUE(apply_map(dia, target, failure));
+        EXPECT_TRUE(apply(dia, target, failure));
         EXPECT_EQ(target.files["/A.bin"], bytes("NEWNEWN"));
         EXPECT_EQ(target.files["/B.bin"], bytes("xyNEWNEWN"));
     }
@@ -1235,7 +1140,7 @@ void test_update_plain_files() {
         second[0x13] = 0x10;
         const auto dia = make_dia({make_section_flags(5, {0x40, 'w', 'o', 'r', 'l', 'd'}, "/A.bin", 0x00020000u, {}),
                                    second});
-        EXPECT_TRUE(!apply_map(dia, target, failure));
+        EXPECT_TRUE(!apply(dia, target, failure));
         EXPECT_TRUE(failure == CtgpUpdateFailure::BadUpdate);
         EXPECT_TRUE(error.find("malformed") != std::string::npos);
     }
@@ -1271,11 +1176,8 @@ void test_apply_section_without_room() {
     const std::uint32_t table_entry_size_at = 0x74 + 4;
     const std::uint32_t first_section = be32_at(dia, 0x74);
     const std::uint32_t huge = 0x20000000u;  // 512 MB
-    auto set32 = [&dia](std::size_t at, std::uint32_t value) {
-        for (int i = 0; i < 4; ++i) dia[at + i] = std::uint8_t(value >> (24 - 8 * i));
-    };
-    set32(table_entry_size_at, huge);
-    set32(4, first_section + huge);
+    riftwii::put_be32(&dia[table_entry_size_at], huge);
+    riftwii::put_be32(&dia[4], first_section + huge);
     // The file is only as long as its small real part; the rest reads as
     // zeros (the prefix read can reach past it).
     const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
@@ -1321,11 +1223,7 @@ void test_unsigned_hash_list_blocks_writes() {
     std::memcpy(list.data() + 0x0C, body.data(), 20);
     CountingPackTarget target(pack, CtgpDiscBase(), list, scratch_path("hash-list-"));
     const auto dia = make_dia(make_section_flags(5, {0x40, 'h', 'e', 'l', 'l', 'o'}, "/changelog.bin", 0x00020000u, {}));
-    const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
-        if (offset + length > dia.size()) return false;
-        std::memcpy(out, dia.data() + offset, length);
-        return true;
-    };
+    const CtgpUpdateRead read = read_from(dia);
     CtgpUpdateFailure failure = CtgpUpdateFailure::None;
     std::string error;
     EXPECT_TRUE(!ctgp_update_apply(read, dia.size(), target, nullptr, CtgpUpdateFileDone(), CtgpUpdateStep(), failure,
@@ -1350,7 +1248,6 @@ int main() {
     test_update_step_by_bases();
     test_update_step_by_bases_fallback();
     test_update_plain_files();
-    test_yaz0_round_trip();
     test_dia_parse();
     test_apply();
     test_apply_distance();
@@ -1362,10 +1259,8 @@ int main() {
     test_update_apply();
     test_update_step_weighted();
     test_apply_rejects_bad_stream();
-    test_yaz0_nintendo_matches();
     test_yaz0_stream_decoder();
-    test_pieces(false);
-    test_pieces(true);
+    test_pieces();
     {
         std::error_code ec;
         std::filesystem::remove_all(std::filesystem::path(scratch_path("x")).parent_path(), ec);

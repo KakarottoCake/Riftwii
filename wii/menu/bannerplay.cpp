@@ -298,8 +298,6 @@ bool BannerPlayer::LoadGameCube(const std::vector<std::uint8_t>& bnr, bool icon,
     language_ = LanguagePanes();
     has_start_ = has_loop_ = false;
     work_ = base_;
-    by_index_.clear();
-    looked_up_.clear();
     tex_dirty_ = true;  // GX_InvalidateTexAll at the next Draw, on the GUI thread
     picture_ = true;
     loaded_ = true;
@@ -374,8 +372,6 @@ bool BannerPlayer::LoadParts(const std::vector<std::uint8_t>& opening_bnr, bool 
     work_ = base_;
     if (has_start_) start_binding_ = bind_animation(start_, base_);
     if (has_loop_) loop_binding_ = bind_animation(loop_, base_);
-    by_index_.clear();
-    looked_up_.clear();
     loaded_ = true;
     Restart();
     return true;
@@ -523,10 +519,32 @@ void BannerPlayer::Draw(float x, float y, float w, float h, int alpha, const Rou
         c.a = static_cast<u8>(c.a * alpha / 255);
         return c;
     };
+    const auto setBlend = [](const LytMaterial* m) {
+        if (m && m->has_blend) {
+            GX_SetBlendMode(m->blend[0], m->blend[1], m->blend[2], m->blend[3]);
+        } else {
+            GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+        }
+        if (m && m->has_alpha_compare) {
+            const std::array<std::uint8_t, 4>& a = m->alpha_compare;
+            GX_SetAlphaCompare(a[0] & 7, a[2], a[1], (a[0] >> 4) & 7, a[3]);
+        } else {
+            GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+        }
+    };
     // TL, TR, BR, BL around the quad.
     static const int kOrder[4] = {0, 1, 3, 2};
     for (const LytQuad& q : quads_) {
         const LytMaterial* m = q.material >= 0 ? &work_.materials[q.material] : nullptr;
+        const auto setCorner = [&](ClipVert& cv, int k) {
+            const LytColor c = vertex_color(q, m, k);
+            cv.x = x + (q.x[k] - left) * sx;
+            cv.y = y + (top - q.y[k]) * sy;
+            cv.c[0] = c.r;
+            cv.c[1] = c.g;
+            cv.c[2] = c.b;
+            cv.c[3] = c.a;
+        };
         // A material with its own TEV stages: its textures in their maps,
         // a coordinate for each of its texture coordinate generators (its
         // UV set through its SRT), its colours in the registers, its
@@ -587,25 +605,12 @@ void BannerPlayer::Draw(float x, float y, float w, float h, int alpha, const Rou
                 }
             }
             MaterialTev(m->tev);
-            if (m->has_blend) GX_SetBlendMode(m->blend[0], m->blend[1], m->blend[2], m->blend[3]);
-            else GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
-            if (m->has_alpha_compare) {
-                const std::array<std::uint8_t, 4>& a = m->alpha_compare;
-                GX_SetAlphaCompare(a[0] & 7, a[2], a[1], (a[0] >> 4) & 7, a[3]);
-            } else {
-                GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
-            }
+            setBlend(m);
             ClipVert corners[4];
             for (int n = 0; n < 4; ++n) {
                 const int k = kOrder[n];
                 ClipVert& cv = corners[n];
-                const LytColor c = vertex_color(q, m, k);
-                cv.x = x + (q.x[k] - left) * sx;
-                cv.y = y + (top - q.y[k]) * sy;
-                cv.c[0] = c.r;
-                cv.c[1] = c.g;
-                cv.c[2] = c.b;
-                cv.c[3] = c.a;
+                setCorner(cv, k);
                 for (std::size_t i = 0; i < ngen; ++i) {
                     const std::array<float, 8>* uv =
                         (q.uvs && static_cast<std::size_t>(gens[i].uv) < q.uvs->size()) ? &(*q.uvs)[gens[i].uv] : nullptr;
@@ -685,17 +690,7 @@ void BannerPlayer::Draw(float x, float y, float w, float h, int alpha, const Rou
             GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
             GX_SetTevAlphaOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
         }
-        if (m && m->has_blend) {
-            GX_SetBlendMode(m->blend[0], m->blend[1], m->blend[2], m->blend[3]);
-        } else {
-            GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
-        }
-        if (m && m->has_alpha_compare) {
-            const std::array<std::uint8_t, 4>& a = m->alpha_compare;
-            GX_SetAlphaCompare(a[0] & 7, a[2], a[1], (a[0] >> 4) & 7, a[3]);
-        } else {
-            GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
-        }
+        setBlend(m);
         GX_SetVtxDesc(GX_VA_TEX0, tex ? GX_DIRECT : GX_NONE);
         const std::array<float, 8>* uv = (q.uvs && !q.uvs->empty()) ? &(*q.uvs)[0] : nullptr;
         const float r = srt.rotate * 3.14159265f / 180.0f, cr = std::cos(r), sr = std::sin(r);
@@ -703,13 +698,7 @@ void BannerPlayer::Draw(float x, float y, float w, float h, int alpha, const Rou
         for (int n = 0; n < 4; ++n) {
             const int k = kOrder[n];
             ClipVert& cv = corners[n];
-            const LytColor c = vertex_color(q, m, k);
-            cv.x = x + (q.x[k] - left) * sx;
-            cv.y = y + (top - q.y[k]) * sy;
-            cv.c[0] = c.r;
-            cv.c[1] = c.g;
-            cv.c[2] = c.b;
-            cv.c[3] = c.a;
+            setCorner(cv, k);
             if (tex) {
                 const float u = uv ? (*uv)[2 * k] : (k & 1 ? 1.0f : 0.0f);
                 const float v = uv ? (*uv)[2 * k + 1] : (k & 2 ? 1.0f : 0.0f);

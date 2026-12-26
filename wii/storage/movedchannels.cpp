@@ -20,6 +20,7 @@
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
 #include "otpkey.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/nandspace.hpp"
 #include "riftwii/sha1.hpp"
@@ -36,10 +37,7 @@ constexpr long kMaxFileBytes = 0x7FFFFFFF;
 // BootMii puts a Wii's keys here when it backs up its NAND.
 constexpr const char* kBootMiiKeys = "sd:/keys.bin";
 constexpr const char* kStagedList = "sd:/riftwii/staged_channels.txt";
-// Older rewrites left a backup here. Both copies are read and merged
-// before a replacement is published, so neither copy can lose a path.
 constexpr const char* kStagedNew = "sd:/riftwii/staged_channels.new";
-constexpr const char* kStagedOld = "sd:/riftwii/staged_channels.old";
 // Only a complete, closed .new is renamed here. At start this publication
 // is finished before another rewrite or append can change the list.
 constexpr const char* kStagedReady = "sd:/riftwii/staged_channels.ready";
@@ -353,8 +351,8 @@ void rewrite_card_checks(const std::vector<StagedCardCheck>& checks, const std::
 }
 
 // Adds the paths in a staged list to `paths`, each once.
-bool read_staged(const char* file, std::vector<std::string>& paths) {
-    FILE* list = std::fopen(file, "rb");
+bool read_staged(std::vector<std::string>& paths) {
+    FILE* list = std::fopen(kStagedList, "rb");
     if (!list) return errno == ENOENT;
     const bool sought = std::fseek(list, 0, SEEK_END) == 0;
     const long size = sought ? std::ftell(list) : -1;
@@ -387,24 +385,14 @@ bool read_staged(const char* file, std::vector<std::string>& paths) {
     return read && closed;
 }
 
-bool file_exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
-// Finish publishing a complete replacement. Keep the old backup until the
-// replacement has its final name; .ready survives a failed rename or a cut
-// in power after the main list was removed.
+// The .ready file survives a failed rename or a power cut after the list was removed.
 bool publish_staged() {
-    if (!file_exists(kStagedReady)) return true;
-    if (file_exists(kStagedList) && std::remove(kStagedList) != 0) return false;
-    if (std::rename(kStagedReady, kStagedList) != 0) return false;
-    return !file_exists(kStagedOld) || std::remove(kStagedOld) == 0;
+    if (!PathExists(kStagedReady)) return true;
+    if (PathExists(kStagedList) && std::remove(kStagedList) != 0) return false;
+    return std::rename(kStagedReady, kStagedList) == 0;
 }
 
-// Both input lists have already been read and merged, and `paths` holds
-// every entry still needed. Mark the checked replacement as ready before
-// touching either input, so an interrupted rewrite can always finish.
+// Mark the checked replacement as ready before touching the list so an interrupted rewrite can finish.
 bool write_staged(const std::vector<std::string>& paths) {
     if (!publish_staged()) return false;
     std::size_t bytes = 0;
@@ -436,28 +424,36 @@ bool write_staged(const std::vector<std::string>& paths) {
     return true;
 }
 
-// The TMD the Wii keeps for the title, as ES gives it.
-bool read_stored_tmd(std::uint64_t title_id, TmdContents& out, std::string& error) {
+}  // namespace
+
+bool read_stored_tmd(std::uint64_t title, TmdContents& out, std::string& error,
+                     const char* failure, std::vector<std::uint8_t>* raw) {
     constexpr u32 kMaxTmdBytes = 0x10000;
     u32 size = 0;
-    if (ES_GetStoredTMDSize(title_id, &size) < 0 || size < 0x1E4 || size > kMaxTmdBytes) {
-        error = "the Wii's TMD for it could not be read";
+    if (ES_GetStoredTMDSize(title, &size) < 0 || size < 0x1E4 || size > kMaxTmdBytes) {
+        error = failure;
         return false;
     }
+    if (raw) logf("Wii channels: reading %u bytes of title metadata through ES.\n", static_cast<unsigned>(size));
     AlignedBuffer tmd = aligned(size);
-    if (!tmd || ES_GetStoredTMD(title_id, reinterpret_cast<signed_blob*>(tmd.get()), size) < 0) {
-        error = "the Wii's TMD for it could not be read";
+    if (!tmd || ES_GetStoredTMD(title, reinterpret_cast<signed_blob*>(tmd.get()), size) < 0 ||
+        (raw && !try_assign_range(*raw, tmd.get(), tmd.get() + size))) {
+        error = failure;
         return false;
     }
     return parse_tmd_contents(tmd.get(), size, out, error);
 }
+
+namespace {
+
+constexpr const char* kMovedTmdError = "the Wii's TMD for it could not be read";
 
 // Whether each of the title's own contents is on the Wii at its full
 // size, so it starts without the card's copy.
 bool title_contents_on_wii(std::uint64_t title_id, bool permissions_open) {
     TmdContents tmd;
     std::string ignored;
-    if (!read_stored_tmd(title_id, tmd, ignored)) return false;
+    if (!read_stored_tmd(title_id, tmd, ignored, kMovedTmdError)) return false;
     for (const TmdContent& c : tmd.contents) {
         if ((c.type & 0x8000) != 0) continue;  // shared: in /shared1, never moved
         if (nand_file_size(nand_content_path(title_id, c.id), permissions_open) != static_cast<s64>(c.size)) return false;
@@ -515,7 +511,8 @@ bool MovedChannel::open(const std::string& path, std::uint64_t title_id, std::st
     // The Wii's TMD is the one the game is started by: a content.bin from
     // before the channel was updated, or of another copy, is not used.
     TmdContents installed;
-    if (!read_stored_tmd(title_id, installed, error) || !content_bin_matches_tmd(tmd_, installed, error)) return false;
+    if (!read_stored_tmd(title_id, installed, error, kMovedTmdError) ||
+        !content_bin_matches_tmd(tmd_, installed, error)) return false;
     if (!content_bin_places(layout, tmd_, places_, error)) return false;
     console_id_ = layout.console_id;
     if (!key_for(layout.console_id, key_, error)) return false;
@@ -689,13 +686,11 @@ bool stage_moved_channel(std::uint64_t title_id, const std::function<void(double
         return true;
     }
     logf("Wii channels: opening the Wii filesystem to stage %s.\n", code.c_str());
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         error = "the Wii's memory could not be opened";
         return false;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     // The title's content folder belongs to ES: the running IOS refuses it
     // to an app, both what is there and writing to it, until the
     // permission check is opened. RiftWii writes there only for this.
@@ -835,8 +830,8 @@ void UnstageMovedChannels() {
     // A rewrite cut short leaves a kStagedNew, never read: it may be partial.
     std::remove(kStagedNew);
     std::vector<std::string> paths;
-    if (!read_staged(kStagedList, paths) || !read_staged(kStagedOld, paths)) {
-        logf("Wii channels: the SD card channels' cleanup lists could not be read in full; both are kept for next time\n");
+    if (!read_staged(paths)) {
+        logf("Wii channels: the SD card channels' cleanup list could not be read in full; it is kept for next time\n");
         return;
     }
     if (paths.empty()) {

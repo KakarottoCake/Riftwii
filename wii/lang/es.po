@@ -444,9 +444,6 @@ msgstr "Juegos"
 msgid "Menu"
 msgstr "Menú"
 
-msgid "Finding games"
-msgstr "Buscar juegos"
-
 msgid "Games on the SD card"
 msgstr "Juegos en la tarjeta SD"
 
@@ -560,9 +557,6 @@ msgstr "Se aplica la próxima vez que se abra RiftWii."
 
 msgid "Starting"
 msgstr "Iniciando"
-
-msgid "Dumping files from"
-msgstr "Copiando archivos de"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "El juego aparecerá en pantalla cuando esté listo."
@@ -1292,9 +1286,6 @@ msgstr "24 horas"
 
 msgid "Menu font"
 msgstr "Fuente del menú"
-
-msgid "Add a picture:"
-msgstr "Añade una imagen:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar."
@@ -5427,15 +5418,6 @@ msgstr "Quita el PIN y desbloquea todos los juegos."
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "Los juegos para mayores de la edad elegida piden este PIN. Si lo olvidas, borra parental_pin de sd:/riftwii/settings.txt."
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Vuelve al menú de Wii o apaga la consola."
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Ve al Canal Homebrew o al Menú de Wii, reinicia o apaga la consola."
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Ve al Canal Homebrew, al Menú de Wii o a Priiloader, o apaga la consola."
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "Muestra más ajustes. Puedes encontrarlos con la búsqueda aunque esté desactivado."
 
@@ -5792,9 +5774,6 @@ msgstr "No se pudo reproducir nada de {1}. Pulsa A para elegir otra música."
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "Elige una canción, lista o carpeta para el menú."
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "Un ajuste de prueba te devuelve al menú de Wii. Pulsa A para quitarlo."
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "Sal del juego desde HOME para volver al menú de Wii."
@@ -6243,8 +6222,8 @@ msgstr "La música del menú de Wii empezará la próxima vez que se inicie Rift
 msgid "Checking your network..."
 msgstr "Comprobando la red..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "Únete a la sala de un amigo con su código, o conéctate con su dirección IP o nombre."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "Elige una sala pública, o escribe el código, la dirección IP o el nombre de host de un amigo."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "No se pudo conectar a tu red local. Comprueba los ajustes de internet de Wii e inténtalo de nuevo."
@@ -6278,6 +6257,27 @@ msgstr "Encuentra y juega con otras Wiis en la misma red local."
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "O redirige el puerto UDP 53780 en tu router a {1} y da a tus amigos tu dirección IP pública."
+
+msgid "Type a code or address"
+msgstr "Escribir código o dirección"
+
+msgid "No public rooms to join for this game right now."
+msgstr "Ahora no hay salas para unirse a este juego."
+
+msgid "The room list could not be loaded."
+msgstr "No se pudo cargar la lista de salas."
+
+msgid "Downloads are off in Settings."
+msgstr "Las descargas están desactivadas en Ajustes."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "Escribe un código de sala, o la dirección IP o el nombre de host de un amigo."
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "Sala pública. Pulsa A para unirte a ella cuando empiece el juego. Su anfitrión puede ver tu dirección de internet."
+
+msgid "Get the list of public rooms again."
+msgstr "Vuelve a pedir la lista de salas públicas."
 
 msgid "Room code or host address"
 msgstr "Código de sala o dirección del anfitrión"
@@ -6333,8 +6333,8 @@ msgstr "No listada"
 msgid "Public"
 msgstr "Pública"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "Pública pone tu sala en riftwii.com/rooms y cualquiera puede unirse. No listada la reserva a los amigos que tengan el código."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "Pública muestra tu sala: cualquiera puede entrar y ver tu dirección de internet. No listada es para amigos con el código."
 
 msgid "Friends join with this code."
 msgstr "Tus amigos se unen con este código."

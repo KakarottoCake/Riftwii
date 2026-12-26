@@ -66,7 +66,7 @@ void test_reload_between_uses_opens_again() {
     CHECK(use(handle));
     CHECK(ios.opens == 1 && ios.is_live(handle.fd));
 
-    handle.forget_for_reload(false);  // reload_ios, old IOS still answering
+    handle.close(false);  // reload_ios, old IOS still answering
     CHECK(ios.closes == 1);
     CHECK(!handle.is_open() && handle.version == 0 && handle.device == -1);
     ios.reload();
@@ -84,7 +84,7 @@ void test_stuck_handle_is_not_closed() {
     start_over();
     riftwii::wii::OwnHidHandle handle;
     CHECK(use(handle));
-    handle.forget_for_reload(true);
+    handle.close(true);
     CHECK(ios.closes == 0 && ios.dead_handle_calls == 0);
     CHECK(!handle.is_open());
     ios.reload();
@@ -96,11 +96,11 @@ void test_stuck_handle_is_not_closed() {
 void test_forget_without_a_handle() {
     start_over();
     riftwii::wii::OwnHidHandle handle;
-    handle.forget_for_reload(false);
+    handle.close(false);
     CHECK(ios.closes == 0);
     CHECK(use(handle));
-    handle.forget_for_reload(false);
-    handle.forget_for_reload(false);
+    handle.close(false);
+    handle.close(false);
     CHECK(ios.closes == 1);
 }
 
@@ -110,18 +110,9 @@ void test_handed_over_handle_is_not_closed() {
     riftwii::wii::OwnHidHandle handle;
     CHECK(use(handle));
     handle.hand_over();
-    handle.forget_for_reload(false);
+    handle.close(false);
     CHECK(ios.closes == 0);
     CHECK(!handle.is_open());
-}
-
-// A plain close (no game takes the handle) closes the handle and clears it.
-void test_plain_close() {
-    start_over();
-    riftwii::wii::OwnHidHandle handle;
-    CHECK(use(handle));
-    handle.close(false);
-    CHECK(ios.closes == 1 && !handle.is_open());
 }
 
 void test_device_list_survives_manager_shutdown_only() {
@@ -164,7 +155,6 @@ int main() {
     test_stuck_handle_is_not_closed();
     test_forget_without_a_handle();
     test_handed_over_handle_is_not_closed();
-    test_plain_close();
     if (failures == 0) std::cout << "the own /dev/usb/hid handle is opened again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
 }

@@ -11,8 +11,7 @@
 
 // TLS 1.2 over a connected socket, with BearSSL (vendor-bearssl): the
 // server's certificate must chain to one of the roots in wii/online/tlsroots.c,
-// for the host name asked for. Used for the update check (GitHub only
-// speaks https). About 20 KB of heap while a connection is open.
+// for the host name asked for. Used for HTTPS downloads.
 namespace riftwii::wii {
 
 class TlsStream {
@@ -33,6 +32,10 @@ public:
     // `deadline` (gettime() ticks; 0 for none). Set before open() to
     // count the handshake.
     void set_deadline(std::uint64_t deadline);
+    // The date asked of a server when the Wii's clock is wrong is looked up
+    // with ResolveServer's `can_stop`, as the connection's own name is. Set
+    // before open(); off by default.
+    void set_can_stop(bool can_stop) { can_stop_ = can_stop; }
     // Whether a read or write failed for the deadline.
     bool timed_out() const;
     bool send(const void* data, std::size_t length);
@@ -57,6 +60,7 @@ private:
     void* memory_ = nullptr;
     std::size_t memory_bytes_ = 0;
     std::uint64_t deadline_ = 0;
+    bool can_stop_ = false;
 };
 
 }  // namespace riftwii::wii

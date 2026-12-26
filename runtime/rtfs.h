@@ -143,7 +143,6 @@ struct rtfs_file {
     uint32_t generation;
     uint32_t mode;
     uint32_t append;            /* file device: every write goes to the end */
-    char name[RTFAT_NAME_MAX + 1];
     struct rtfat_file fat;
 };
 
@@ -167,7 +166,6 @@ struct rtfs_context {
 
 /* Internal request actions are intentionally visible for host diagnostics;
  * callers only need classification, result, callback, user_data, and fat. */
-#define RTFS_ACTION_NONE 0u
 #define RTFS_ACTION_OPEN 1u
 #define RTFS_ACTION_READ 2u
 #define RTFS_ACTION_WRITE 3u

@@ -169,7 +169,7 @@ private:
     bool find_in_directory(std::uint32_t directory_cluster, const std::string& name,
                            Fat32Entry& out, bool& found, std::string& error) const;
     bool walk_directory(std::uint32_t directory_cluster,
-                        const std::function<bool(const Fat32Entry&, bool& stop)>& visit,
+                        const std::function<void(const Fat32Entry&)>& visit,
                         std::string& error) const;
     bool resolve_directory(const std::string& path, std::uint32_t& cluster, std::string& error,
                            bool* missing = nullptr) const;

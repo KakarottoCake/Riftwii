@@ -47,10 +47,9 @@ int32_t appstore_launch(const void* raw, uint32_t bytes) {
 extern "C" {
 
 int32_t rwp_init(const rwp_host* host);
-void rwp_shutdown(void);
 
 extern const rwp_plugin rwp_exports = {
-    sizeof(rwp_plugin), RWP_API_VERSION, kAppStoreVersion, 0, nullptr, rwp_shutdown, appstore_launch,
+    sizeof(rwp_plugin), RWP_API_VERSION, kAppStoreVersion, 0, nullptr, nullptr, appstore_launch,
 };
 
 int32_t rwp_init(const rwp_host* host) {
@@ -63,8 +62,6 @@ int32_t rwp_init(const rwp_host* host) {
               static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(&rwp_init)), host->version(), host->build_stamp());
     return 0;
 }
-
-void rwp_shutdown(void) {}
 
 // zlib's inflater (icons, zip files), on RiftWii's own copy.
 int inflateInit_(z_streamp stream, const char* version, int stream_size) {

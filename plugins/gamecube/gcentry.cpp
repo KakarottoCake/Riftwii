@@ -31,7 +31,6 @@ riftwii::wii::GcImage image_of(const rwp_gc_launch& request) {
     image.real_card_b = request.real_card == RWP_GC_REAL_CARD_B;
     image.real_card_b_as_a = request.real_card == RWP_GC_REAL_CARD_B_AS_A;
     std::copy_n(request.real_card_flash_id, image.real_card_flash_id.size(), image.real_card_flash_id.begin());
-    image.shared_card = request.shared_card != 0;
     if (request.card_path != nullptr) image.card_path = request.card_path;
     if (request.external_card != nullptr) {
         image.external_card = request.external_card;
@@ -110,7 +109,6 @@ riftwii::wii::GcLaunchExtras extras_of(const rwp_gc_launch& request) {
     extras.bba_net_fd = request.bba_net_fd;
     extras.bba_ip = request.bba_ip;
     extras.bba_broadcast_ip = request.bba_broadcast_ip;
-    extras.bba_mac_set = request.bba_mac_set != 0;
     extras.bba_active = request.bba_active != 0;
     extras.bba_peer_port = request.bba_peer_port;
     extras.netplay_role = request.netplay_role;
@@ -122,7 +120,7 @@ riftwii::wii::GcLaunchExtras extras_of(const rwp_gc_launch& request) {
     extras.bba_local_port = request.bba_local_port;
     extras.bba_netmask = request.bba_netmask;
     std::copy_n(request.bba_proof_key, extras.bba_proof_key.size(), extras.bba_proof_key.begin());
-    if (extras.bba_mac_set) {
+    if (request.bba_mac_set) {
         std::copy_n(request.bba_mac, extras.bba_mac.size(), extras.bba_mac.begin());
     }
     return extras;
@@ -176,12 +174,11 @@ int32_t gamecube_launch(const void* raw, uint32_t bytes) {
 extern "C" {
 
 int32_t rwp_init(const rwp_host* host);
-void rwp_shutdown(void);
 
 // extern: a C++ const at namespace scope would otherwise be local to this
 // file, and make_plugin.py looks the table up by this name.
 extern const rwp_plugin rwp_exports = {
-    sizeof(rwp_plugin), RWP_API_VERSION, kGamecubeVersion, 0, nullptr, rwp_shutdown, gamecube_launch,
+    sizeof(rwp_plugin), RWP_API_VERSION, kGamecubeVersion, 0, nullptr, nullptr, gamecube_launch,
 };
 
 int32_t rwp_init(const rwp_host* host) {
@@ -193,7 +190,5 @@ int32_t rwp_init(const rwp_host* host) {
               host->build_stamp());
     return 0;
 }
-
-void rwp_shutdown(void) {}
 
 }  // extern "C"

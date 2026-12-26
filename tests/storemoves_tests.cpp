@@ -153,7 +153,7 @@ void publish(const std::string& version) {
 
 bool load(Store& store) {
     store.StartList();
-    for (int frame = 0; frame < 4 && store.list_state == ListState::Loading; ++frame) store.Pump(0);
+    for (int frame = 0; frame < 4 && store.list_state == ListState::Loading; ++frame) store.Pump();
     return store.list_state == ListState::Ready && store.apps.size() == 1;
 }
 
@@ -166,8 +166,8 @@ bool install(const std::string& version, int cut_at) {
     g_steps = 0;
     g_cut_at = cut_at;
     EXPECT_TRUE(store.StartInstall(0, false));
-    for (int frame = 0; frame < 8 && store.Busy(); ++frame) store.Pump(0);
-    store.Pump(0);
+    for (int frame = 0; frame < 8 && store.Busy(); ++frame) store.Pump();
+    store.Pump();
     g_counting = false;
     return store.finished_ok;
 }

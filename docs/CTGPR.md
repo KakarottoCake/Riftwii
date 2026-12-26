@@ -81,10 +81,7 @@ Layout preparation must succeed before CTGP-R's settings are written.
 
 Host tests check table bounds, unchanged bytes, the game-only alias,
 idempotence, fragment splitting, holes, coalescing and physical overflow.
-The test-only autorun command `test_channel_layout` exercises the real SD
-writer and fragment mapping with synthetic one- and two-partition tables,
-checking the replacement sector and the untouched source. Dolphin's CTGP
-test uses the equivalent sector materialized in a private WBFS copy:
+Dolphin's CTGP test uses the equivalent sector materialized in a private WBFS copy:
 Dolphin exposes the WBFS as an inserted disc and cannot run d2x's USB/SD
 fragment backend. The Wii-specific cIOS path still needs a hardware run;
 the console report used IOS248, base IOS38. Keep that limitation separate
@@ -302,7 +299,7 @@ The code itself is not in MEM1 either: the `ctgpr` plugin (about 156 KiB of
 the 384 KiB plugin arena) is read from the card into MEM2 when CTGP-R starts
 and given back before the game loads. The native launch never loads the
 `pads` plugin (CTGP-R takes none of RiftWii's in-game extras,
-`launch_preloads_pads`), and `prepare_ctgpr_launch` shuts down anything
+`LaunchMayTakePadCode`), and `prepare_ctgpr_launch` shuts down anything
 still loaded before it starts `ctgpr`. The DOL keeps
 about 7 KB for CTGP-R (the lockout, the placement and the launch's frame).
 

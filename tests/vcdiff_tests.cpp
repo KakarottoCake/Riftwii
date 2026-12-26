@@ -381,27 +381,23 @@ static void test_secondary_compression() {
     second.add(text("second"));
     EXPECT_TRUE(apply(patch_of({first, second}, 0x01), {}, out, error));
     EXPECT_EQ(std::string(out.begin(), out.end()), "first second");
-    // A later window using it: the first window is fine, yet nothing of
-    // it is written, and the patch does not pass as a game's either.
-    for (std::uint8_t which : {1, 2, 4, 7}) {
-        second.compressed = which;
-        EXPECT_FALSE(apply(patch_of({first, second}, 0x01), {}, out, error));
-        EXPECT_TRUE(error.find("compressed") != std::string::npos);
-        EXPECT_TRUE(out.empty());
-        EXPECT_FALSE(vcdiff_head(reader(patch_of({first, second}, 0x01)), patch_of({first, second}, 0x01).size(),
-                                 reader(Bytes()), 0, 4, head, checked, error));
-    }
-    // A later window saying so in a patch that names no compressor is
-    // refused just the same: nothing written, not listed as a game's.
-    for (std::uint8_t which : {1, 2, 4, 7}) {
-        second.compressed = which;
-        const Bytes unnamed = patch_of({first, second});
-        EXPECT_FALSE(apply(unnamed, {}, out, error));
-        EXPECT_TRUE(error.find("compressed") != std::string::npos);
-        EXPECT_TRUE(out.empty());
-        error.clear();
-        EXPECT_FALSE(vcdiff_head(reader(unnamed), unnamed.size(), reader(Bytes()), 0, 4, head, checked, error));
-        EXPECT_TRUE(error.find("compressed") != std::string::npos);
+    // Compressed sections in a later window invalidate the entire patch,
+    // whether or not the header names a compressor.
+    for (std::uint8_t header : {0, 1}) {
+        for (std::uint8_t which : {1, 2, 4, 7}) {
+            const int previous = g_failures;
+            second.compressed = which;
+            const Bytes patch = patch_of({first, second}, header);
+            EXPECT_FALSE(apply(patch, {}, out, error));
+            EXPECT_TRUE(error.find("compressed") != std::string::npos);
+            EXPECT_TRUE(out.empty());
+            error.clear();
+            EXPECT_FALSE(vcdiff_head(reader(patch), patch.size(), reader(Bytes()), 0, 4, head, checked, error));
+            EXPECT_TRUE(error.find("compressed") != std::string::npos);
+            if (g_failures != previous) {
+                std::cerr << "header " << unsigned(header) << ", flags " << unsigned(which) << std::endl;
+            }
+        }
     }
     second.compressed = 0;
 

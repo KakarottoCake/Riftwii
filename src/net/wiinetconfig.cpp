@@ -3,8 +3,10 @@
 #include "riftwii/wiinetconfig.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
+
+#include "riftwii/gcrouter.hpp"
+#include "riftwii/textlines.hpp"
 
 #include "rtwnet.h"
 
@@ -44,12 +46,8 @@ std::uint32_t parse_hex_u32(const std::string& text) {
     if (at + 1 < text.size() && text[at] == '0' && (text[at + 1] == 'x' || text[at + 1] == 'X')) at += 2;
     std::uint64_t value = 0;
     for (; at < text.size(); ++at) {
-        const char ch = text[at];
-        unsigned digit = 0;
-        if (ch >= '0' && ch <= '9') digit = static_cast<unsigned>(ch - '0');
-        else if (ch >= 'a' && ch <= 'f') digit = static_cast<unsigned>(ch - 'a' + 10);
-        else if (ch >= 'A' && ch <= 'F') digit = static_cast<unsigned>(ch - 'A' + 10);
-        else break;
+        const int digit = hex_digit(text[at]);
+        if (digit < 0) break;
         value = (value << 4) | digit;
         if (value > 0xFFFFFFFFull) value = 0xFFFFFFFFull;
     }
@@ -67,23 +65,7 @@ bool parse_ipv4(const std::string& text, std::uint32_t& out_ip, std::uint16_t& o
     } else if (!has_default_port) {
         return false;
     }
-    std::uint32_t octets[4] = {};
-    std::size_t at = 0;
-    for (unsigned part = 0; part < 4; ++part) {
-        const std::size_t dot = host.find('.', at);
-        if (part < 3 && dot == std::string::npos) return false;
-        if (part == 3 && dot != std::string::npos) return false;
-        const std::string piece = part < 3 ? host.substr(at, dot - at) : host.substr(at);
-        if (!parse_number(piece, 255u, octets[part])) return false;
-        at = dot + 1;
-    }
-    out_ip = (octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3];
-    return true;
-}
-
-std::string lower_ascii(std::string s) {
-    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return s;
+    return gcrouter::parse_dotted_ipv4(host, out_ip, host.size());
 }
 
 // The next word of `line` from `at` on (spaces and tabs between words);
@@ -110,7 +92,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     bool players_set = false;
     bool shared_seats = false;
     bool port_set = false;
-    bool peer_port_set = false;
+    std::uint16_t default_peer_port = out.peer_ports[0];
     unsigned peers_seen = 0;
     int line_no = 0;
     std::size_t line_start = 0;
@@ -128,14 +110,14 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
         std::size_t word_at = 0;
         std::string key = next_word(line, word_at);
         if (key.empty()) continue;
-        key = lower_ascii(key);
+        key = path_fold_case(key);
         const std::string val = next_word(line, word_at);
         if (val.empty()) {
             error = "sd:/riftwii/netplay.txt line " + std::to_string(line_no) + " is missing a value for " + key;
             return false;
         }
         if (key == "role") {
-            const std::string v = lower_ascii(val);
+            const std::string v = path_fold_case(val);
             if (v == "host") out.role = WNET_ROLE_HOST;
             else if (v == "guest") out.role = WNET_ROLE_GUEST;
             else if (v == "watch") out.role = WNET_ROLE_WATCH;
@@ -146,7 +128,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             role_set = true;
             if (!port_set)
                 out.local_port = (out.role == WNET_ROLE_HOST) ? 53800 : (out.role == WNET_ROLE_WATCH ? 53802 : 53801);
-            if (!peer_port_set) out.peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
+            if (!peers_seen) default_peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
         } else if (key == "port") {
             std::uint32_t port = 0;
             if (!parse_number(val, 65535u, port) || port == 0) {
@@ -161,16 +143,14 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
                 return false;
             }
             std::uint32_t pip = 0;
-            std::uint16_t pp = out.peer_port;
+            std::uint16_t pp = default_peer_port;
             if (!parse_ipv4(val, pip, pp, true)) {
                 error = "sd:/riftwii/netplay.txt: invalid peer address " + val;
                 return false;
             }
             out.peer_ips[peers_seen] = pip;
             out.peer_ports[peers_seen] = pp;
-            out.peer_ip = pip;
-            out.peer_port = pp;
-            peer_port_set = true;
+            default_peer_port = pp;
             ++peers_seen;
         } else if (key == "players" || key == "local" || key == "local_seats" || key == "seats" ||
                    key == "delay" || key == "slack" || key == "start") {
@@ -209,7 +189,7 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
             }
             out.watcher_ips[out.watcher_count++] = wip;
         } else if (key == "save") {
-            const std::string v = lower_ascii(val);
+            const std::string v = path_fold_case(val);
             if (v == "fresh") out.fresh_save = true;
             else if (v == "host") out.fresh_save = false;
             else {
@@ -263,11 +243,10 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     const bool only_watchers = out.role == WNET_ROLE_HOST && peers_seen == 0 && shared_seats && out.watcher_count > 0;
     if (only_watchers) {
         out.peer_count = 0;
-        out.peer_ip = 0;
-        out.peer_port = 0;
+        out.peer_ips[0] = 0;
+        out.peer_ports[0] = 0;
     } else if (peers_seen == 0) {
-        out.peer_ips[0] = out.peer_ip;
-        out.peer_ports[0] = out.peer_port;
+        out.peer_ports[0] = default_peer_port;
         out.peer_count = 1;
     } else {
         out.peer_count = static_cast<std::uint8_t>(peers_seen);
@@ -308,12 +287,6 @@ bool wiinet_timing_ok(std::uint8_t delay, std::uint8_t batch) {
     return delay >= 1 && delay <= WNET_MAX_DELAY && batch >= 1 && batch <= WNET_MAX_BATCH;
 }
 
-bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total) {
-    const unsigned total = config.local_count + peer_count;
-    return peer_count > 0 && total <= WNET_MAX_SEATS &&
-           (!config.total_players || config.total_players == total) && (!peer_total || peer_total == total);
-}
-
 bool wiinet_relays(const WiinetConfig& config) {
     return config.role == WNET_ROLE_HOST && config.peer_count > 1;
 }
@@ -330,7 +303,7 @@ void WiinetTrips::add(unsigned milliseconds) {
 }
 
 std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips* trips) {
-    if (config.delay) return wiinet_delay(config, 0);
+    if (config.delay) return std::min<unsigned>(WNET_MAX_DELAY, config.delay);
     const bool quick = config.slack == 2;
     const bool smooth = config.slack == 8;
     const unsigned percentile = quick ? 90 : smooth ? 98 : 95;
@@ -355,30 +328,6 @@ std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips*
 std::uint8_t wiinet_lead_goal(const WiinetConfig& config) {
     if (config.delay != 0) return 0;
     return config.slack == 2 ? 2 : config.slack == 8 ? 4 : 3;
-}
-
-std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms) {
-    if (config.delay != 0) return static_cast<std::uint8_t>(std::min<unsigned>(WNET_MAX_DELAY, config.delay));
-    // A fixed 9 (WNET_DEFAULT_DELAY) was chosen to batch idle updates eight
-    // at a time; on a home network it held every press back 150 ms, which
-    // testers on two real Wiis noticed. wiinet_batch now keeps the batches
-    // small enough for any delay, so the delay follows the trip.
-    // Half the round trip, rounded up like the frames below. The host's star
-    // relays a guest's input to every other guest, so that path is two
-    // one-way trips.
-    const unsigned one_way_ms = (rtt_ms + 1u) / 2u;
-    unsigned one_way = std::max(1u, one_way_ms / 16u + (one_way_ms % 16u != 0));
-    if (wiinet_relays(config)) one_way *= 2u;
-    const unsigned slack = config.slack != 0 ? config.slack : 4u;
-    return static_cast<std::uint8_t>(std::min(WNET_MAX_DELAY, one_way + slack));
-}
-
-std::uint8_t wiinet_delay_peers(const WiinetConfig& config, const std::uint32_t* rtt_ms, unsigned count) {
-    std::uint32_t longest = 0;
-    for (unsigned index = 0; index < count; ++index) {
-        if (rtt_ms != nullptr && rtt_ms[index] > longest) longest = rtt_ms[index];
-    }
-    return wiinet_delay(config, longest);
 }
 
 std::uint64_t wiinet_clock_start(std::uint64_t start, std::uint64_t host_seed, std::uint64_t host_now,
@@ -428,12 +377,8 @@ bool is_outside_lan(std::uint32_t remote_ip, std::uint32_t local_ip, std::uint32
 
 bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask) {
     if (config.role != WNET_ROLE_HOST) return false;
-    if (config.peer_count > 1) {
-        for (std::uint8_t i = 0; i < config.peer_count && i < kMaxWiinetPeers; ++i) {
-            if (is_outside_lan(config.peer_ips[i], local_ip, netmask)) return true;
-        }
-    } else if (is_outside_lan(config.peer_ip, local_ip, netmask)) {
-        return true;
+    for (unsigned index = 0; index < config.peer_count && index < kMaxWiinetPeers; ++index) {
+        if (is_outside_lan(config.peer_ips[index], local_ip, netmask)) return true;
     }
     for (std::uint8_t i = 0; i < config.watcher_count && i < WNET_MAX_WATCHERS; ++i) {
         if (is_outside_lan(config.watcher_ips[i], local_ip, netmask)) return true;

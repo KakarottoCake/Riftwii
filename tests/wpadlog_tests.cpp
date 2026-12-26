@@ -226,9 +226,6 @@ int main() {
         put32(log.bytes, 32, RTWLOG_PROBE_NOT_FOUND);
         EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
         EXPECT_TRUE(has(text, "the firmware probe was not found in this game"));
-        // A version 1 log (no probe state) is another version.
-        put32(log.bytes, 4, 1);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
     }
 
     // More messages than fit: the first 160, a note, then the last 64 in order.
@@ -288,9 +285,29 @@ int main() {
         EXPECT_TRUE(has(text, "from 0x0021 cid 0x0001, 8 byte(s) (L2CAP Disconnection Request)"));
         EXPECT_TRUE(has(text, "handle 0x0021, reason 0x13: the controller ended it"));
         EXPECT_TRUE(text.find("BTA_Init") < text.find("HCI command 0x0c03"));
-        // A log of an older version (2610-408 wrote 4) is not read.
-        put32(log.bytes, 4, 4);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+    }
+    // Answers and events about an address keep its last byte only: the
+    // Wii's own (Read BD_ADDR) and a controller's.
+    {
+        LogFile log;
+        log.pro(1, 1);
+        log.pro(9, 4);
+        for (const unsigned command : {0x1009u, 0x0408u, 0x040Bu, 0x040Cu, 0x040Du, 0x040Eu, 0x041Au}) {
+            log.packet(0.5, RTWLOG_BT_EVENT, 0, 0, 0,
+                       {0x0E, 0x0A, 0x01, static_cast<std::uint8_t>(command), static_cast<std::uint8_t>(command >> 8), 0x00, 0x93,
+                        0x11, 0x22, 0x33, 0x44, 0x55});
+        }
+        log.packet(0.6, RTWLOG_BT_EVENT, 0, 0, 0, {0x20, 0x07, 0x94, 0x11, 0x22, 0x33, 0x44, 0x55, 0x01});
+        // No address in these: left as they are, also one cut short.
+        log.packet(0.7, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00});
+        log.packet(0.8, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x01});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_FALSE(has(text, "11 22"));
+        EXPECT_TRUE(has(text, "0e 0a 01 09 10 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "0e 0a 01 0b 04 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "20 07 94 xx xx xx xx xx 01"));
+        EXPECT_TRUE(has(text, "0e 04 01 03 0c 00"));
     }
     // Answers and events about an address keep its last byte only: the
     // Wii's own (Read BD_ADDR) and a controller's.
@@ -387,9 +404,14 @@ int main() {
         std::string text, error;
         EXPECT_FALSE(riftwii::describe_wpad_log(junk.data(), junk.size(), text, error));
         LogFile log;
-        put32(log.bytes, 4, 9);
-        EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
-        EXPECT_TRUE(has(error, "version"));
+        for (unsigned version : {1u, 4u, 9u}) {
+            const int previous = g_failures;
+            error.clear();
+            put32(log.bytes, 4, version);
+            EXPECT_FALSE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+            EXPECT_TRUE(has(error, "version"));
+            if (g_failures != previous) std::cerr << "log version " << version << std::endl;
+        }
     }
 
     if (g_failures == 0) {

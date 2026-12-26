@@ -444,9 +444,6 @@ msgstr "게임"
 msgid "Menu"
 msgstr "메뉴"
 
-msgid "Finding games"
-msgstr "게임 찾기"
-
 msgid "Games on the SD card"
 msgstr "SD 카드의 게임"
 
@@ -560,9 +557,6 @@ msgstr "다음에 RiftWii가 시작될 때 적용됩니다."
 
 msgid "Starting"
 msgstr "시작중"
-
-msgid "Dumping files from"
-msgstr "파일 덤프하기"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "게임이 준비되면 화면을 가득 채웁니다."
@@ -1292,9 +1286,6 @@ msgstr "24시간"
 
 msgid "Menu font"
 msgstr "메뉴 글꼴"
-
-msgid "Add a picture:"
-msgstr "사진 추가:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "지난번 RiftWii가 Wii 메뉴의 글꼴을 읽어오는 도중 멈춘 적이 있어, 현재는 자체 글꼴을 사용하고 있습니다. 이 문제가 해결될 수 있도록 오류 보고서를 보내주세요."
@@ -5427,15 +5418,6 @@ msgstr "PIN을 지우고 모든 게임의 잠금을 풀어요."
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "나이 제한을 넘는 게임에는 이 PIN이 필요해요. 잊어버리면 sd:/riftwii/settings.txt에서 parental_pin을 지우세요."
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Wii 메뉴로 돌아가거나 본체를 꺼요."
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Homebrew Channel이나 Wii 메뉴로 가거나, 다시 시작하거나, 본체를 끕니다."
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Homebrew Channel, Wii 메뉴, Priiloader로 가거나 본체를 끕니다."
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "설정을 더 보여 줘요. 꺼도 검색에서 찾을 수 있어요."
 
@@ -5792,9 +5774,6 @@ msgstr "{1}에서 재생할 수 있는 곡이 없어요. A를 눌러 다른 음�
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "메뉴에서 들을 곡, 재생 목록 또는 폴더를 고르세요."
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "테스트 설정 때문에 Wii 메뉴로 돌아가요. A를 눌러 해제하세요."
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "HOME 메뉴에서 게임을 끝내면 Wii 메뉴로 돌아가요."
@@ -6243,8 +6222,8 @@ msgstr "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩�
 msgid "Checking your network..."
 msgstr "네트워크 확인 중..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "코드로 친구의 방에 참가하거나, IP 주소나 호스트 이름으로 연결합니다."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "공개 방을 고르거나 친구의 코드, IP 주소, 호스트 이름을 입력합니다."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요."
@@ -6278,6 +6257,27 @@ msgstr "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이�
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "또는 공유기에서 UDP 포트 53780을 {1}(으)로 포워딩하고 친구들에게 공인 IP 주소를 알려 주세요."
+
+msgid "Type a code or address"
+msgstr "코드 또는 주소 입력"
+
+msgid "No public rooms to join for this game right now."
+msgstr "지금 이 게임에 참가할 수 있는 방이 없습니다."
+
+msgid "The room list could not be loaded."
+msgstr "방 목록을 불러오지 못했습니다."
+
+msgid "Downloads are off in Settings."
+msgstr "설정에서 다운로드가 꺼져 있습니다."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "방 코드 또는 친구의 IP 주소나 호스트 이름을 입력합니다."
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "공개 방입니다. A를 누르면 게임을 시작할 때 이 방에 참가합니다. 방장이 내 인터넷 주소를 볼 수 있습니다."
+
+msgid "Get the list of public rooms again."
+msgstr "공개 방 목록을 다시 가져옵니다."
 
 msgid "Room code or host address"
 msgstr "방 코드 또는 호스트 주소"
@@ -6333,8 +6333,8 @@ msgstr "비공개"
 msgid "Public"
 msgstr "공개"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "공개는 방이 목록에 올라 누구나 참가하고 내 인터넷 주소를 볼 수 있습니다. 비공개는 코드를 아는 친구용입니다."
 
 msgid "Friends join with this code."
 msgstr "친구는 이 코드로 참가합니다."

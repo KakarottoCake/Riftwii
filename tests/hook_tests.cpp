@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/cardlog.hpp"
-#include "riftwii/fst.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/redirect.hpp"
 #include "riftwii/symsearch.hpp"
 #include "rt_hook.h"
 extern "C" {
 #include "rtleave.h"
 }
 #include "rtable.h"
-#include "fat32_image.hpp"
+#include "lowbuffer.hpp"
+#include "rtfat_test_buffers.hpp"
 #include "riftwii/fat32.hpp"
 
 #include <algorithm>
@@ -28,30 +29,8 @@ static bool g_skipped = false;
 
 using Bytes = std::vector<std::uint8_t>;
 
-// The runtime addresses memory with 32-bit fields (it is a 32-bit target),
-// so driving it on a 64-bit host needs buffers below 4 GiB.
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-static std::uint8_t* LowBuffer(std::size_t bytes) {
-    for (std::uintptr_t hint = 0x10000000; hint < 0x70000000; hint += 0x01000000) {
-        void* p = VirtualAlloc(reinterpret_cast<void*>(hint), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (p) return static_cast<std::uint8_t*>(p);
-    }
-    return nullptr;
-}
-#elif defined(__linux__)
-#include <sys/mman.h>
-
 // The pad hook reads the resident's `wrote` and refuses to leave on this value.
 static_assert(RT_FS_WRITE_WITH_IOS == RTLEAVE_RESIDENT_WITH_IOS, "the way back must know a write that is with IOS");
-
-static std::uint8_t* LowBuffer(std::size_t bytes) {
-    void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
-    return p == MAP_FAILED ? nullptr : static_cast<std::uint8_t*>(p);
-}
-#else
-static std::uint8_t* LowBuffer(std::size_t) { return nullptr; }
-#endif
 
 static void Put32(Bytes& b, std::size_t at, std::uint32_t v) {
     b[at] = static_cast<std::uint8_t>(v >> 24);
@@ -91,9 +70,6 @@ static void TestBlob() {
     EXPECT_EQ(rb.size, 0x1000u);
     EXPECT_EQ(rb.context_offset, 0x800u);
     EXPECT_EQ(rb.hook_offsets[0], 0x200u);
-    EXPECT_EQ(rb.hook_ioctl_async_offset, 0x214u);
-    EXPECT_EQ(rb.replay_ioctl_async_offset, 0x3A0u);
-    EXPECT_EQ(rb.continue_ioctl_async_offset, 0x3B0u);
     EXPECT_EQ(rb.complete_di_offset, 0x600u);
     EXPECT_EQ(rb.complete_fs_offset, 0x604u);
     EXPECT_EQ(rb.open_undo_offsets[0], 0x608u);
@@ -299,7 +275,6 @@ static void TestPlacement() {
     EXPECT_EQ(p.stage_base, 0x935DFFC0u);
     EXPECT_FALSE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000810, 0x935E0000, 7840, 32, p, error));  // unaligned start
     EXPECT_FALSE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x80000800, 0x935E0000, 7840, 32, p, error));  // MEM1 as MEM2 start
-    // The code must clear the floor (loader, apploader image).
     // The code in MEM2: first in the reservation, MEM1 untouched.
     EXPECT_TRUE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000800, 0x935E0000, 7840, 32, p, error, true));
     EXPECT_EQ(p.code_base, 0x90000800u);
@@ -354,6 +329,7 @@ static void TestPlacement() {
     EXPECT_EQ(p.veneer_base, 0x81240000u);
     EXPECT_FALSE(riftwii::plan_resident_placement(0x812400E0, 0x81240000, 0x90000800, 0x935E0000, 7840, 32, p, error,
                                                   true, false, 256));
+    // The code must clear the floor (loader, apploader image).
     EXPECT_TRUE(riftwii::plan_resident_placement(0x81241EA0, 0x81240000, 0x90000800, 0x935E0000, 7840, 0, p, error));
     EXPECT_EQ(p.code_base, 0x81240000u);
     EXPECT_FALSE(riftwii::plan_resident_placement(0x81241E80, 0x81240000, 0x90000800, 0x935E0000, 7840, 0, p, error));
@@ -496,14 +472,11 @@ static void TestIpcApiSearch() {
         sync_at[cmd] = t.api_function(cmd, false, alloc, submit);
         if (cmd == 6) t.prologue();  // the vector helper
     }
-    const std::uint32_t reboot = t.api_function(7, false, alloc, submit, 1);
-    (void)reboot;
-    const std::uint32_t unrelated = t.here();
+    t.api_function(7, false, alloc, submit, 1);
     t.word(0x9421FFC0);
     t.li(0, 1);
     t.word(0x90030000);
     t.word(0x4E800020);
-    (void)unrelated;
     // DI call sites so find_ipc_symbols has something to vote with.
     for (std::uint32_t cmd : {0x71u, 0x70u, 0x8Au, 0x8Du}) {
         t.li(4, cmd);
@@ -634,7 +607,6 @@ static void TestIpcApiSearchUnoptimized() {
     v.prologue();
     const std::uint32_t vfill = v.here();
     v.prologue();
-    const std::uint32_t changed = v.here();
     v.word(0x9421FFD0);  // stwu r1,-48(r1)
     v.li(4, 1);
     v.word(0x60840002);  // ori r4,r4,2
@@ -644,7 +616,6 @@ static void TestIpcApiSearchUnoptimized() {
     v.bl(vsubmit);
     v.word(0x4E800020);  // blr
     // The same with `lswi r3, r1, 8`, which loads r3 and r4.
-    const std::uint32_t loaded = v.here();
     v.word(0x9421FFD0);  // stwu r1,-48(r1)
     v.li(4, 1);
     v.word(0x7C6144AA);  // lswi r3,r1,8
@@ -655,11 +626,9 @@ static void TestIpcApiSearchUnoptimized() {
     v.word(0x4E800020);  // blr
     // `lfdux f0, r4, r5` and the paired-single `psq_lux` / `psq_lu` leave
     // an address in r4; a `bctrl` may change r4.
-    std::uint32_t clobbered[4] = {};
     const std::uint32_t clobbers[4] = {0x7C042CEEu /* lfdux f0,r4,r5 */, 0x4E800421u /* bctrl */,
                                        0x1004284Cu /* psq_lux f0,r4,r5,0,0 */, 0xE4040000u /* psq_lu f0,0(r4),0,0 */};
     for (int k = 0; k < 4; ++k) {
-        clobbered[k] = v.here();
         v.word(0x9421FFD0);  // stwu r1,-48(r1)
         v.li(4, 1);
         v.word(clobbers[k]);
@@ -671,7 +640,6 @@ static void TestIpcApiSearchUnoptimized() {
     }
     // A branch past the last `li r4`: `li r4, 3; cmpwi r3, 0; beq L;
     // li r4, 1; L: bl setup` hands setup 3 or 1, so no one command.
-    const std::uint32_t joined = v.here();
     v.word(0x9421FFD0);  // stwu r1,-48(r1)
     v.li(4, 3);
     v.word(0x2C030000);  // cmpwi r3,0
@@ -683,7 +651,6 @@ static void TestIpcApiSearchUnoptimized() {
     v.word(0x4E800020);  // blr
     // Two setup calls with different commands: no one command, so no API
     // function (the allocator path asks the same of its stores).
-    const std::uint32_t twice = v.here();
     v.word(0x9421FFD0);  // stwu r1,-48(r1)
     v.li(4, 1);
     v.bl(vsetup);
@@ -703,8 +670,6 @@ static void TestIpcApiSearchUnoptimized() {
     EXPECT_EQ(vapi.async[2], vasync[2]);
     EXPECT_EQ(vapi.sync[1], 0u);
     EXPECT_EQ(vapi.sync[2], 0u);
-    (void)changed;
-    (void)loaded;
 
     // IOS_IoctlAsync first calls another function with `li r4, 6`, one
     // that no other API function calls (only a function that never
@@ -780,9 +745,6 @@ static void TestIpcApiSearchUnoptimized() {
     xs.ioctl_async = xasync[6];
     riftwii::IpcApi xapi;
     EXPECT_FALSE(riftwii::find_ipc_api({x.range()}, xs, xapi, error));
-    (void)clobbered;
-    (void)twice;
-    (void)joined;
 }
 
 static void TestReturnToMenuSearch() {
@@ -1014,7 +976,7 @@ static void TestFsIpcTranslation() {
     EXPECT_FALSE(rt_build_fs_ipc(0, args, nullptr));
 }
 
-// ---- synchronous savegame interception (slice 4B2) -------------------------
+// ---- synchronous savegame interception -------------------------
 
 namespace {
 
@@ -1102,21 +1064,6 @@ void ExpectNoStage(FsCard& card) {
         EXPECT_TRUE(e.name != ".rwstage.tmp");
         EXPECT_TRUE(e.short_name.find("RWSTAG") == std::string::npos);
     }
-}
-
-struct CbLog {
-    std::uint32_t cb = 0;
-    std::int32_t result = 0;
-    std::uint32_t ud = 0;
-    std::uint32_t calls = 0;
-};
-CbLog* g_cb_log = nullptr;
-void GameCb(std::uint32_t cb, std::int32_t result, std::uint32_t ud) {
-    if (!g_cb_log) return;
-    g_cb_log->cb = cb;
-    g_cb_log->result = result;
-    g_cb_log->ud = ud;
-    g_cb_log->calls++;
 }
 
 // The console's IOS as the savegame path sees it: every request the
@@ -1269,18 +1216,12 @@ void FsFillCard(FsCard& card, fatimg::Bytes& content, rtfat_volume& volume, std:
     // dir_cluster directly and never looks at the root).
     fatimg::Bytes root = fatimg::short_entry("SAVE       ", 0x10, 3, 0);
     EXPECT_TRUE(card.image.write_dir({2}, root));
-    volume = rtfat_volume{};
-    volume.sectors_per_cluster = card.image.spc;
-    volume.fat_lba = card.image.reserved;
-    volume.fat_count = card.image.fats;
-    volume.fat_sectors = card.image.fat_sectors;
-    volume.data_lba = static_cast<std::uint32_t>(card.image.data_start_sector());
-    volume.cluster_count = card.image.clusters;
-    volume.dir_cluster = 3;
-    volume.alloc_hint = 13;
+    volume = volume_of(card.image, 3, 13);
 }
 
 }  // namespace
+
+static void ResetFsHooks();
 
 static void TestFsSyncIntercept() {
     FsMemory mem;
@@ -1399,7 +1340,6 @@ static void TestFsSyncIntercept() {
     args[0] = FsAddr(path); args[1] = 0; args[2] = 0x80001000; args[3] = 0x80002000;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_ASYNC(1), args, &result), 1);
     EXPECT_EQ(static_cast<std::int32_t>(result), RTFAT_EIO);
-    EXPECT_EQ(st->inline_deliveries, 0u);
     EXPECT_EQ(st->dead, 1u);
     EXPECT_EQ(st->fs.busy, 0u);
     st->dead = 0;
@@ -1494,11 +1434,10 @@ static void TestFsSyncIntercept() {
     args[0] = result;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
 
-    rt_host_fs_transfer = nullptr;
-    g_fs_card = nullptr;
+    ResetFsHooks();
 }
 
-// ---- asynchronous savegame interception (slice 4B3) ------------------------
+// ---- asynchronous savegame interception ------------------------
 
 static void TestFsFileOnlyAllocation() {
     EXPECT_EQ(rt_fs_state_bytes(0, 0), rt_fs_state_bytes(0, 1));
@@ -1537,8 +1476,7 @@ static void TestFsFileOnlyAllocation() {
     args[0] = fd;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
     EXPECT_EQ(result, 0u);
-    rt_host_fs_transfer = nullptr;
-    g_fs_card = nullptr;
+    ResetFsHooks();
 }
 
 static void TestFsAsyncIntercept() {
@@ -1576,9 +1514,6 @@ static void TestFsAsyncIntercept() {
     rt_host_fs_close_async = IosCloseAsync;
     st->open_async = 0x80100000u;
     st->close_async = 0x80100001u;
-    CbLog log;
-    g_cb_log = &log;
-    rt_host_game_callback = GameCb;
 
     std::uintptr_t args[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     std::uint32_t result = 0xDEADu;
@@ -1597,7 +1532,6 @@ static void TestFsAsyncIntercept() {
     EXPECT_EQ(ios.queue[0].tag, static_cast<void*>(&st->pend));
     EXPECT_EQ(st->pend.in_use, 1u);
     EXPECT_TRUE(ios.delivered.empty());
-    EXPECT_EQ(log.calls, 0u);
     // Classification overlaps an outstanding sector read. It has no
     // sector storage of its own and must not disturb the request or DMA.
     const rtfs_request request_before = st->req;
@@ -1643,7 +1577,6 @@ static void TestFsAsyncIntercept() {
     args[0] = fd; args[1] = 0; args[2] = 0; args[3] = 0x80001002; args[4] = 0x80002002;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_ASYNC(5), args, &result), 1);
     EXPECT_EQ(result, 0u);
-    EXPECT_EQ(log.calls, 0u);
     EXPECT_EQ(ios.queue.size(), std::size_t(1));
     EXPECT_EQ(ios.queue[0].kind, 2);
     EXPECT_TRUE(ios.delivered.empty());
@@ -1706,7 +1639,6 @@ static void TestFsAsyncIntercept() {
     EXPECT_EQ(result, 0u);
     EXPECT_TRUE(ios.queue.empty());
     EXPECT_EQ(st->deferred, deferred0);
-    EXPECT_EQ(log.calls, 0u);
 
     // Device opens call the game's original explicitly under observation:
     // accepted at the call with registers untouched, the queued NAND open
@@ -2213,8 +2145,6 @@ static void TestFsAsyncIntercept() {
     args[0] = fd_c; args[1] = 0; args[2] = 0; args[3] = 0x80001060; args[4] = 0x80002060;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_ASYNC(5), args, &result), 1);
     EXPECT_EQ(static_cast<std::int32_t>(result), RTFAT_EIO);
-    EXPECT_EQ(log.calls, 0u);
-    EXPECT_EQ(st->inline_deliveries, 0u);
     EXPECT_EQ(st->dead, 1u);
     EXPECT_TRUE(ios.queue.empty());
     EXPECT_TRUE(ios.delivered.empty());
@@ -2249,17 +2179,10 @@ static void TestFsAsyncIntercept() {
     EXPECT_EQ(cb, 0u);
     ctx.flags = RT_FLAG_FS;
 
-    rt_host_game_callback = nullptr;
-    rt_host_fs_transfer = nullptr;
-    rt_host_fs_issue = nullptr;
-    rt_host_fs_defer = nullptr;
-    rt_host_fs_wait = nullptr;
-    g_cb_log = nullptr;
-    g_fs_card = nullptr;
-    g_ios = nullptr;
+    ResetFsHooks();
 }
 
-// ---- the rename import (slice 5) ------------------------------------------
+// ---- the rename import ------------------------------------------
 
 namespace {
 
@@ -2378,7 +2301,69 @@ void NandFill(FakeNand& nand, const std::string& path, std::size_t size, std::ui
     for (std::size_t i = 0; i < size; ++i) nand.bytes[i] = static_cast<std::uint8_t>(i * seed + 11);
 }
 
+static void CheckCardFile(rt_context& ctx, FsMemory& mem, const std::string& name,
+                          const std::vector<std::uint8_t>& expect, std::uint32_t at) {
+    const int previous = g_failures;
+    std::uintptr_t args[8] = {};
+    std::uint32_t result = 0xDEADu;
+    auto* path = mem.path;
+    auto* data = mem.data;
+    auto* out = mem.out;
+    FsCopyPath(path, name);
+    args[0] = FsAddr(path);
+    args[1] = 1;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
+    EXPECT_TRUE(static_cast<std::int32_t>(result) >= static_cast<std::int32_t>(RTFS_FD_BASE));
+    const std::uint32_t fd = result;
+    args[0] = fd;
+    args[1] = RTFS_IOCTL_GETFILESTATS;
+    args[2] = 0;
+    args[3] = 0;
+    args[4] = FsAddr(out);
+    args[5] = 8;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(6), args, &result), 1);
+    EXPECT_EQ(result, 0u);
+    EXPECT_EQ(out[0], static_cast<std::uint32_t>(expect.size()));
+    args[0] = fd;
+    args[1] = at;
+    args[2] = 0;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
+    EXPECT_EQ(result, at);
+    const std::uint32_t n = std::min<std::uint32_t>(64, static_cast<std::uint32_t>(expect.size()) - at);
+    std::memset(data, 0xEE, 64);
+    args[0] = fd;
+    args[1] = FsAddr(data);
+    args[2] = n;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(3), args, &result), 1);
+    EXPECT_EQ(result, n);
+    EXPECT_TRUE(std::memcmp(data, expect.data() + at, n) == 0);
+    args[0] = fd;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
+    EXPECT_EQ(result, 0u);
+    if (g_failures != previous) std::cerr << name << " at " << at << std::endl;
+}
+
 }  // namespace
+
+static void ResetFsHooks() {
+    rt_host_fs_in_thread = 1;
+    rt_host_fs_open_async = nullptr;
+    rt_host_fs_close_async = nullptr;
+    rt_host_fs_read_async = nullptr;
+    rt_host_fs_ioctl_async = nullptr;
+    rt_host_fs_issue = nullptr;
+    rt_host_fs_defer = nullptr;
+    rt_host_fs_wait = nullptr;
+    rt_host_fs_open_sync = nullptr;
+    rt_host_fs_close_sync = nullptr;
+    rt_host_fs_read_sync = nullptr;
+    rt_host_fs_ioctl_sync = nullptr;
+    rt_host_fs_ioctlv_sync = nullptr;
+    rt_host_fs_transfer = nullptr;
+    g_fs_card = nullptr;
+    g_ios = nullptr;
+    g_nand = nullptr;
+}
 
 static void TestFsRenameImport() {
     FsMemory mem;
@@ -2393,8 +2378,6 @@ static void TestFsRenameImport() {
     FsFillCard(card, content, volume, 3);
     rt_fs_state* st = mem.st;
     std::uint8_t* path = mem.path;
-    std::uint8_t* data = mem.data;
-    std::uint32_t* out = mem.out;
     const std::string prefix = "/title/00010004/524d4345/data";
     EXPECT_EQ(rtfs_init(&st->fs, &volume, prefix.c_str(), -1), RTFAT_OK);
     st->open_sync = st->close_sync = st->read_sync = st->ioctl_sync = 0x80100000u;
@@ -2420,30 +2403,8 @@ static void TestFsRenameImport() {
         args[0] = 9; args[1] = RTFS_IOCTL_RENAME; args[2] = FsAddr(path); args[3] = 2 * RTFS_PATH_BYTES; args[4] = 0; args[5] = 0;
         args[6] = 0x80001000u; args[7] = 0x80002000u;
     };
-    // Opens a card file for reading and checks its size and a window of
-    // its bytes against `expect`, through the dispatcher.
     const auto check_card_file = [&](const std::string& name, const std::vector<std::uint8_t>& expect, std::uint32_t at) {
-        FsCopyPath(path, prefix + "/" + name);
-        args[0] = FsAddr(path); args[1] = 1;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
-        EXPECT_TRUE(static_cast<std::int32_t>(result) >= static_cast<std::int32_t>(RTFS_FD_BASE));
-        const std::uint32_t fd = result;
-        args[0] = fd; args[1] = RTFS_IOCTL_GETFILESTATS; args[2] = 0; args[3] = 0; args[4] = FsAddr(out); args[5] = 8;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(6), args, &result), 1);
-        EXPECT_EQ(result, 0u);
-        EXPECT_EQ(out[0], static_cast<std::uint32_t>(expect.size()));
-        args[0] = fd; args[1] = at; args[2] = 0;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
-        EXPECT_EQ(result, at);
-        const std::uint32_t n = std::min<std::uint32_t>(64, static_cast<std::uint32_t>(expect.size()) - at);
-        std::memset(data, 0xEE, 64);
-        args[0] = fd; args[1] = FsAddr(data); args[2] = n;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(3), args, &result), 1);
-        EXPECT_EQ(result, n);
-        EXPECT_TRUE(std::memcmp(data, expect.data() + at, n) == 0);
-        args[0] = fd;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
-        EXPECT_EQ(result, 0u);
+        CheckCardFile(ctx, mem, prefix + "/" + name, expect, at);
     };
     const auto card_has = [&](const std::string& name) {
         FsCopyPath(path, prefix + "/" + name);
@@ -2559,11 +2520,8 @@ static void TestFsRenameImport() {
     rt_host_fs_close_async = IosCloseAsync;
     rt_host_fs_read_async = IosReadAsync;
     rt_host_fs_ioctl_async = IosIoctlAsync;
-    rt_host_game_callback = GameCb;
     st->open_async = st->close_async = st->read_async = 0x80100000u;
     ctx.di_read_entry = 0x80100000u;
-    CbLog log;
-    g_cb_log = &log;
     rt_host_fs_in_thread = 0;
     NandFill(nand, "/tmp/banner.bin", 2 * RT_FS_IMPORT_BYTES + 1061, 13);
     const std::vector<std::uint8_t> banner = nand.bytes;
@@ -2573,11 +2531,10 @@ static void TestFsRenameImport() {
     EXPECT_EQ(st->imports, 5u);
     EXPECT_EQ(st->import_jobs, 1u);
     EXPECT_EQ(st->import_failures, 2u);
-    EXPECT_EQ(st->job.active, 1u);
+    EXPECT_TRUE(st->job.phase != RT_FS_JOB_IDLE);
     EXPECT_EQ(ios.queue.size(), std::size_t(1));  // the NAND open, nothing else yet
     EXPECT_EQ(nand.opens, 3u);
     EXPECT_EQ(st->fs.busy, 0u);
-    EXPECT_EQ(log.calls, 0u);
     // A second import while the job runs, from a thread: refused with
     // -102, not run over the job's scratch and temp names (BUG-08); and a
     // clone that comes due waits for a later call.
@@ -2596,7 +2553,7 @@ static void TestFsRenameImport() {
     st->clone_pending = 0;
     rt_host_fs_in_thread = 0;
     ios.drain();
-    EXPECT_EQ(st->job.active, 0u);
+    EXPECT_EQ(st->job.phase, RT_FS_JOB_IDLE);
     EXPECT_EQ(st->copy_busy, 0u);
     EXPECT_EQ(ios.delivered.size(), std::size_t(2));
     if (ios.delivered.size() == 2) EXPECT_EQ(ios.delivered.front().result, RTFAT_EACCESS);
@@ -2661,7 +2618,7 @@ static void TestFsRenameImport() {
         EXPECT_TRUE(opened);
         EXPECT_EQ(ios.delivered.back().cb, 0x80001000u);
         EXPECT_EQ(ios.delivered.back().result, RTFAT_EIO);
-        EXPECT_EQ(st->job.active, 0u);
+        EXPECT_EQ(st->job.phase, RT_FS_JOB_IDLE);
         EXPECT_EQ(st->imports, 7u);
         EXPECT_EQ(st->import_jobs, 3u);
         EXPECT_EQ(st->import_failures, 3u);
@@ -2749,27 +2706,8 @@ static void TestFsRenameImport() {
         EXPECT_EQ(st->queue_count, 0u);
     }
 
-    rt_host_fs_open_async = nullptr;
-    rt_host_fs_close_async = nullptr;
-    rt_host_fs_read_async = nullptr;
-    rt_host_fs_ioctl_async = nullptr;
-    rt_host_game_callback = nullptr;
-    rt_host_fs_issue = nullptr;
-    rt_host_fs_defer = nullptr;
-    rt_host_fs_wait = nullptr;
-    rt_host_fs_open_sync = nullptr;
-    rt_host_fs_close_sync = nullptr;
-    rt_host_fs_read_sync = nullptr;
-    rt_host_fs_ioctl_sync = nullptr;
-    rt_host_fs_transfer = nullptr;
-    g_cb_log = nullptr;
-    g_fs_card = nullptr;
-    g_ios = nullptr;
-    g_nand = nullptr;
+    ResetFsHooks();
 }
-
-
-// ---- <savegame clone> (slice 6) ------------------------------------------------
 
 // Kirby's Epic Yarn's save creation as the card sees it: a card of one
 // sector per cluster, thirty-two asynchronous renames from /tmp (FLF.bin
@@ -2789,7 +2727,6 @@ static void TestFsJobKirby() {
     FsFillCard(card, content, volume, 5);
     rt_fs_state* st = mem.st;
     std::uint8_t* path = mem.path;
-    std::uint8_t* data = mem.data;
     std::uint32_t* out = mem.out;
     const std::string prefix = "/title/00010000/524b3545/data";
     EXPECT_EQ(rtfs_init(&st->fs, &volume, prefix.c_str(), -1), RTFAT_OK);
@@ -2817,7 +2754,6 @@ static void TestFsJobKirby() {
     rt_host_fs_close_async = IosCloseAsync;
     rt_host_fs_read_async = IosReadAsync;
     rt_host_fs_ioctl_async = IosIoctlAsync;
-    rt_host_game_callback = GameCb;
     FakeNand nand;
     g_nand = &nand;
     rt_host_fs_in_thread = 0;
@@ -2874,42 +2810,15 @@ static void TestFsJobKirby() {
     ExpectNoStage(card);
     // Every file: its size from a fresh lookup, and its last bytes.
     for (std::size_t i = 0; i < files.size(); ++i) {
-        FsCopyPath(path, prefix + "/" + files[i].first);
-        args[0] = FsAddr(path); args[1] = 1;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
-        const std::uint32_t fd = result;
-        args[0] = fd; args[1] = RTFS_IOCTL_GETFILESTATS; args[2] = 0; args[3] = 0; args[4] = FsAddr(out); args[5] = 8;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(6), args, &result), 1);
-        EXPECT_EQ(out[0], static_cast<std::uint32_t>(files[i].second));
-        const std::uint32_t at = static_cast<std::uint32_t>(files[i].second) - 40;
-        args[0] = fd; args[1] = at; args[2] = 0;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
-        args[0] = fd; args[1] = FsAddr(data); args[2] = 40;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(3), args, &result), 1);
-        EXPECT_EQ(result, 40u);
-        EXPECT_TRUE(std::memcmp(data, bytes[i].data() + at, 40) == 0);
-        args[0] = fd;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
+        const auto at = static_cast<std::uint32_t>(files[i].second) - 40;
+        EXPECT_EQ(bytes[i].size(), files[i].second);
+        CheckCardFile(ctx, mem, prefix + "/" + files[i].first, bytes[i], at);
     }
 
-    rt_host_fs_in_thread = 1;
-    rt_host_fs_open_async = nullptr;
-    rt_host_fs_close_async = nullptr;
-    rt_host_fs_read_async = nullptr;
-    rt_host_fs_ioctl_async = nullptr;
-    rt_host_game_callback = nullptr;
-    rt_host_fs_issue = nullptr;
-    rt_host_fs_defer = nullptr;
-    rt_host_fs_wait = nullptr;
-    rt_host_fs_open_sync = nullptr;
-    rt_host_fs_close_sync = nullptr;
-    rt_host_fs_read_sync = nullptr;
-    rt_host_fs_ioctl_sync = nullptr;
-    rt_host_fs_transfer = nullptr;
-    g_fs_card = nullptr;
-    g_ios = nullptr;
-    g_nand = nullptr;
+    ResetFsHooks();
 }
+
+// ---- savegame clone -------------------------------------------------------
 
 static void TestFsClone() {
     FsMemory mem(true, true);
@@ -2924,8 +2833,6 @@ static void TestFsClone() {
     FsFillCard(card, content, volume, 11, true);
     rt_fs_state* st = mem.st;
     std::uint8_t* path = mem.path;
-    std::uint8_t* data = mem.data;
-    std::uint32_t* out = mem.out;
     const std::string prefix = "/title/00010000/524b3545/data";
     EXPECT_EQ(rtfs_init(&st->fs, &volume, prefix.c_str(), -1), RTFAT_OK);
     st->open_sync = st->close_sync = st->read_sync = st->ioctl_sync = st->ioctlv_sync = 0x80100000u;
@@ -2954,25 +2861,7 @@ static void TestFsClone() {
     std::uintptr_t args[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     std::uint32_t result = 0xDEADu;
     const auto check_card_file = [&](const std::string& name, const std::vector<std::uint8_t>& expect, std::uint32_t at) {
-        FsCopyPath(path, prefix + "/" + name);
-        args[0] = FsAddr(path); args[1] = 1;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
-        EXPECT_TRUE(static_cast<std::int32_t>(result) >= static_cast<std::int32_t>(RTFS_FD_BASE));
-        const std::uint32_t fd = result;
-        args[0] = fd; args[1] = RTFS_IOCTL_GETFILESTATS; args[2] = 0; args[3] = 0; args[4] = FsAddr(out); args[5] = 8;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(6), args, &result), 1);
-        EXPECT_EQ(result, 0u);
-        EXPECT_EQ(out[0], static_cast<std::uint32_t>(expect.size()));
-        args[0] = fd; args[1] = at; args[2] = 0;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
-        const std::uint32_t n = std::min<std::uint32_t>(64, static_cast<std::uint32_t>(expect.size()) - at);
-        std::memset(data, 0xEE, 64);
-        args[0] = fd; args[1] = FsAddr(data); args[2] = n;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(3), args, &result), 1);
-        EXPECT_EQ(result, n);
-        EXPECT_TRUE(std::memcmp(data, expect.data() + at, n) == 0);
-        args[0] = fd;
-        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
+        CheckCardFile(ctx, mem, prefix + "/" + name, expect, at);
         // Leave args as the replayed open of another device the clone
         // steps below issue, never the closed fd read as a path.
         FsCopyPath(path, "/dev/stm/immediate");
@@ -3074,14 +2963,7 @@ static void TestFsClone() {
     EXPECT_EQ(st->clones, 5u);
     EXPECT_EQ(st->clone_failures, 2u * RT_FS_CLONE_MAX);
 
-    rt_host_fs_open_sync = nullptr;
-    rt_host_fs_close_sync = nullptr;
-    rt_host_fs_read_sync = nullptr;
-    rt_host_fs_ioctl_sync = nullptr;
-    rt_host_fs_ioctlv_sync = nullptr;
-    rt_host_fs_transfer = nullptr;
-    g_fs_card = nullptr;
-    g_nand = nullptr;
+    ResetFsHooks();
 }
 
 static void TestResidentHandler() {
@@ -3135,13 +3017,16 @@ static void TestResidentHandler() {
 
 namespace {
 
-riftwii::PayloadPieces Pieces(std::vector<riftwii::MemReplacement> mem, std::vector<riftwii::SdReplacement> sd,
-                              std::vector<riftwii::DiscReplacement> disc) {
-    riftwii::PayloadPieces p;
-    p.mem = std::move(mem);
-    p.sd = std::move(sd);
-    p.disc = std::move(disc);
-    return p;
+riftwii::PayloadPieces SectorPieces(std::vector<riftwii::MemReplacement> memory, std::uint64_t offset,
+                                    const std::vector<riftwii::PlacedRun>& runs) {
+    riftwii::PayloadPieces pieces;
+    pieces.mem = std::move(memory);
+    for (const auto& run : runs) {
+        pieces.entries.push_back({offset, run.source, static_cast<std::uint32_t>(run.length),
+                                  static_cast<std::uint16_t>(run.skip), static_cast<std::uint8_t>(run.kind), 0});
+        offset += run.length;
+    }
+    return pieces;
 }
 
 // The fake card: 128 sectors whose byte k of sector s is (s * 7 + k) & 0xFF.
@@ -3299,18 +3184,14 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     expected.insert(expected.end(), g_card + 40 * 512, g_card + 40 * 512 + 1076);
     EXPECT_EQ(expected.size(), 2000u);
 
-    riftwii::SdReplacement sdr;
-    sdr.virtual_offset = 0x20000;
-    sdr.runs = runs;
     riftwii::MemReplacement m;
     m.virtual_offset = 0x20000 + 2000;  // right after: 16 bytes from memory
     m.bytes.assign(16, 0x5A);
     std::vector<std::uint8_t> payload;
     const std::uint32_t table_address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(low_table));
-    EXPECT_TRUE(riftwii::build_payload(Pieces({m}, {sdr}, {}), table_address, 0, 9, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(SectorPieces({m}, 0x20000, runs), table_address, payload, error));
     const auto* header = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(header->entry_count, 3u);
-    EXPECT_EQ(header->sdio_fd, 9u);
     EXPECT_EQ(rt_read_entry(header, 0).kind, static_cast<std::uint32_t>(RT_KIND_SD));
     EXPECT_EQ(rt_read_entry(header, 0).skip, 100ull);
     EXPECT_EQ(rt_read_entry(header, 1).vstart, 0x20000ull + 924);
@@ -3381,6 +3262,27 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     ours.insert(ours.end(), m.bytes.begin(), m.bytes.end());
     EXPECT_EQ(ctx.last_checksum, rt_checksum(ours.data(), static_cast<std::uint32_t>(ours.size())));
 
+    const auto start_read = [&](int line, std::int32_t answer = 1) {
+        args[6] = 0x80005000;
+        args[7] = 0x80006000;
+        const int previous = g_failures;
+        EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
+        if (g_failures != previous) std::cerr << "read at line " << line << std::endl;
+        auto* pending = reinterpret_cast<rt_pending*>(args[7]);
+        di_result = answer;
+        rt_on_di_complete(&ctx, &di_result, pending, &cb, &ud);
+        return pending;
+    };
+    const auto answer_card = [&] {
+        int replies = 0;
+        while (cb == 0 && replies < 10) {
+            sd_result = 0;
+            rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
+            ++replies;
+        }
+        return replies;
+    };
+
     // The virtual SD blob beside the runtime has a write the card is still
     // programming (BUG-05): the read's first chunk waits in a null round
     // trip instead of going out, and goes once the blob has seen the card
@@ -3394,12 +3296,7 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
         g_wait_trips = 0;
         g_sd_sectors_requested.clear();
         std::memset(out, 0xEE, 0x800);
-        args[6] = 0x80005000;
-        args[7] = 0x80006000;
-        EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-        auto* waiting = reinterpret_cast<rt_pending*>(args[7]);
-        di_result = 1;
-        rt_on_di_complete(&ctx, &di_result, waiting, &cb, &ud);
+        auto* waiting = start_read(__LINE__);
         EXPECT_EQ(cb, 0u);
         EXPECT_EQ(waiting->phase, RT_PHASE_SD_WAIT);
         EXPECT_EQ(g_wait_trips, 1u);
@@ -3442,10 +3339,9 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // goes through the bounce buffer. Misaligned by 16 bytes, the same run
     // is fetched in RT_BOUNCE_BYTES chunks and copied, as before.
     std::vector<riftwii::Fragment> big = {{0, 100}};  // 51200 bytes
-    riftwii::SdReplacement sdb;
-    sdb.virtual_offset = 0x40000;
-    EXPECT_TRUE(riftwii::place_on_fragments(big, 0, 40000, sdb.runs, error));
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {sdb}, {}), table_address, 0, 9, payload, error));
+    std::vector<riftwii::PlacedRun> big_runs;
+    EXPECT_TRUE(riftwii::place_on_fragments(big, 0, 40000, big_runs, error));
+    EXPECT_TRUE(riftwii::build_payload(SectorPieces({}, 0x40000, big_runs), table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     struct LongRead {
         std::uint32_t misalign;
@@ -3464,19 +3360,9 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
         di_cmd[2] = 0x40000 >> 2;
         args[4] = reinterpret_cast<std::uintptr_t>(big_out);
         args[5] = 40000;
-        args[6] = 0x80005000;
-        args[7] = 0x80006000;
         g_sd_sectors_requested.clear();
-        EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-        rec = reinterpret_cast<rt_pending*>(args[7]);
-        di_result = 1;
-        rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
-        int replies = 0;
-        while (cb == 0 && replies < 10) {
-            sd_result = 0;
-            rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
-            ++replies;
-        }
+        rec = start_read(__LINE__);
+        const int replies = answer_card();
         EXPECT_EQ(replies, lr.replies);
         EXPECT_TRUE(g_sd_sectors_requested == lr.requests);
         EXPECT_EQ(std::memcmp(big_out, g_card, 40000), 0);
@@ -3486,8 +3372,8 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
 
     // USB can only DMA into MEM2, in at most 64 sectors. Inspect just the
     // first chunk: these console addresses have no backing memory here.
-    EXPECT_TRUE(riftwii::place_on_fragments(big, 0, 40000, sdb.runs, error, RT_KIND_USB));
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {sdb}, {}), table_address, 0, 9, payload, error));
+    EXPECT_TRUE(riftwii::place_on_fragments(big, 0, 40000, big_runs, error, RT_KIND_USB));
+    EXPECT_TRUE(riftwii::build_payload(SectorPieces({}, 0x40000, big_runs), table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     ctx.usb_fd = 11;
     rt_host_ioctlv_async = InspectUsbChunk;
@@ -3539,14 +3425,9 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     di_cmd[2] = (0x20000 - 16) >> 2;
     args[4] = reinterpret_cast<std::uintptr_t>(out);
     args[5] = 0x800;
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_TRUE(riftwii::build_payload(Pieces({m}, {sdr}, {}), table_address, 0, 9, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(SectorPieces({m}, 0x20000, runs), table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0x80005000u);
     EXPECT_EQ(di_result, RT_DI_ERROR);
     EXPECT_EQ(ctx.sd_failures, 1u);
@@ -3555,12 +3436,7 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // A failed reply is asked for again, the same chunk, RT_READ_RETRIES
     // times; then the read ends with a DI error.
     ctx.ioctlv_async = 0x8019445C;
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0u);
     g_sd_sectors_requested.clear();
     for (std::uint32_t k = 0; k < RT_READ_RETRIES; ++k) {
@@ -3583,33 +3459,18 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
 
     // A retry that is answered completes the read as if nothing happened.
     std::memset(out, 0xEE, 0x800);
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     sd_result = -5;
     rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
     EXPECT_EQ(cb, 0u);
-    int replies = 0;
-    while (cb == 0 && replies < 10) {
-        sd_result = 0;
-        rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
-        ++replies;
-    }
+    answer_card();
     EXPECT_EQ(sd_result, 1);
     EXPECT_EQ(std::memcmp(out + 16, expected.data(), 2000), 0);
     EXPECT_EQ(ctx.read_retries, RT_READ_RETRIES + 1u);
 
     // A failed disc read issues nothing.
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 2;
     g_sd_sectors_requested.clear();
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__, 2);
     EXPECT_EQ(cb, 0x80005000u);
     EXPECT_EQ(di_result, 2);
     EXPECT_EQ(g_sd_sectors_requested.size(), 0u);
@@ -3637,12 +3498,7 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     }
     di_result = 1;
     rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
-    replies = 0;
-    while (cb == 0 && replies < 10) {
-        sd_result = 0;
-        rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
-        ++replies;
-    }
+    answer_card();
     EXPECT_EQ(cb, 0x80005000u);
     EXPECT_EQ(sd_result, 1);
     EXPECT_EQ(std::memcmp(out + 16, expected.data(), 2000), 0);
@@ -3675,19 +3531,9 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // (sector numbers, READ ioctlv) gives the same bytes.
     ctx.sdio_sdhc = RT_SD_D2X;
     std::memset(out, 0xEE, 0x800);
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
     g_sd_sectors_requested.clear();
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
-    replies = 0;
-    while (cb == 0 && replies < 10) {
-        sd_result = 0;
-        rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
-        ++replies;
-    }
+    rec = start_read(__LINE__);
+    int replies = answer_card();
     EXPECT_EQ(replies, 2);
     EXPECT_EQ(g_sd_sectors_requested.size(), 4u);
     if (g_sd_sectors_requested.size() == 4u) {
@@ -3706,13 +3552,10 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     std::vector<riftwii::PlacedRun> usb_runs;
     EXPECT_TRUE(riftwii::place_on_fragments(frags, 100, 2000, usb_runs, error, RT_KIND_USB));
     EXPECT_EQ(usb_runs.size(), 2u);
-    riftwii::SdReplacement usbr;
-    usbr.virtual_offset = 0x20000;
-    usbr.runs = usb_runs;
     std::vector<std::uint8_t> usb_payload;
-    riftwii::PayloadPieces usb_pieces = Pieces({m}, {usbr}, {});
+    riftwii::PayloadPieces usb_pieces = SectorPieces({m}, 0x20000, usb_runs);
     EXPECT_TRUE(usb_pieces.needs_usb());
-    EXPECT_TRUE(riftwii::build_payload(usb_pieces, table_address, 0, 9, usb_payload, error));
+    EXPECT_TRUE(riftwii::build_payload(usb_pieces, table_address, usb_payload, error));
     EXPECT_EQ(rt_read_entry(reinterpret_cast<const rt_header*>(usb_payload.data()), 0).kind,
               static_cast<std::uint32_t>(RT_KIND_USB));
     EXPECT_EQ(rt_read_entry(reinterpret_cast<const rt_header*>(usb_payload.data()), 0).skip, 100ull);
@@ -3720,19 +3563,9 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     ctx.usb_fd = 11;
     const std::uint32_t requests_before = ctx.sd_requests;
     std::memset(out, 0xEE, 0x800);
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
     g_sd_sectors_requested.clear();
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
-    replies = 0;
-    while (cb == 0 && replies < 10) {
-        sd_result = 0;
-        rt_on_di_complete(&ctx, &sd_result, rec, &cb, &ud);
-        ++replies;
-    }
+    rec = start_read(__LINE__);
+    replies = answer_card();
     EXPECT_EQ(replies, 2);
     EXPECT_EQ(g_sd_sectors_requested.size(), 4u);
     if (g_sd_sectors_requested.size() == 4u) {
@@ -3746,13 +3579,8 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // No USB device handed over: the read fails instead of asking the card.
     ctx.usb_fd = 0xFFFFFFFFu;
     const std::uint32_t failures_before = ctx.sd_failures;
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
     g_sd_sectors_requested.clear();
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0x80005000u);
     EXPECT_TRUE(ctx.sd_failures > failures_before);
     EXPECT_EQ(g_sd_sectors_requested.size(), 0u);
@@ -3765,11 +3593,8 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // a 28-byte gap). The runtime issues a DVDLowRead of the 32-byte
     // aligned span [0x7000, 0x7080) into the bounce buffer through the
     // unhooked entry, on the game's DI fd.
-    riftwii::DiscReplacement dr;
-    dr.virtual_offset = 0x60000;
-    dr.disc_offset = 0x7005;
-    dr.length = 100;
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {}, {dr}), table_address, 0, 9, payload, error));
+    rt_entry disc_entry{0x60000, 0x7005, 100, 0, RT_KIND_DISC, 0};
+    EXPECT_TRUE(riftwii::build_payload(riftwii::PayloadPieces{{}, {disc_entry}}, table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     ctx.di_read_entry = 0x935D00AC;
     rt_host_ioctl_async = &FakeIoctlAsync;
@@ -3812,8 +3637,8 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // below the 16 GiB (32-bit word) command limit.
     constexpr std::uint64_t kHighDiscSource = 0x100007005ull;
     constexpr std::uint32_t kHighDiscWord = 0x40001C00u;
-    dr.disc_offset = kHighDiscSource;
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {}, {dr}), table_address, 0, 9, payload, error));
+    disc_entry.source = kHighDiscSource;
+    EXPECT_TRUE(riftwii::build_payload(riftwii::PayloadPieces{{}, {disc_entry}}, table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     g_disc_requests.clear();
     std::memset(out, 0xEE, 0x800);
@@ -3821,12 +3646,7 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     di_cmd[2] = 0x60000 >> 2;
     args[4] = reinterpret_cast<std::uintptr_t>(out);
     args[5] = 0x80;
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0u);
     EXPECT_EQ(rec->phase, RT_PHASE_DISC_RUN);
     EXPECT_EQ(g_disc_requests.size(), 2u);
@@ -3848,18 +3668,13 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     // An entry that would cross the 16 GiB byte boundary cannot be encoded
     // in the DI word field. It completes with the normal DI error rather
     // than issuing a wrapped read.
-    dr.disc_offset = (std::uint64_t(1) << 34) - 16;
-    dr.length = 32;
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {}, {dr}), table_address, 0, 9, payload, error));
+    disc_entry.source = (std::uint64_t(1) << 34) - 16;
+    disc_entry.length = 32;
+    EXPECT_TRUE(riftwii::build_payload(riftwii::PayloadPieces{{}, {disc_entry}}, table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     g_disc_requests.clear();
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
     const std::uint32_t failures_before_range = ctx.disc_failures;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0x80005000u);
     EXPECT_EQ(di_result, RT_DI_ERROR);
     EXPECT_EQ(g_disc_requests.size(), std::size_t(0));
@@ -3867,17 +3682,12 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
     EXPECT_EQ(rec->in_use, 0u);
 
     // The drive's error is passed to the game as it is.
-    dr.disc_offset = 0x7005;
-    dr.length = 100;
-    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {}, {dr}), table_address, 0, 9, payload, error));
+    disc_entry.source = 0x7005;
+    disc_entry.length = 100;
+    EXPECT_TRUE(riftwii::build_payload(riftwii::PayloadPieces{{}, {disc_entry}}, table_address, payload, error));
     std::memcpy(low_table, payload.data(), payload.size());
     const std::uint32_t failures_before_drive = ctx.disc_failures;
-    args[6] = 0x80005000;
-    args[7] = 0x80006000;
-    EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
-    rec = reinterpret_cast<rt_pending*>(args[7]);
-    di_result = 1;
-    rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+    rec = start_read(__LINE__);
     EXPECT_EQ(cb, 0u);
     for (std::uint32_t k = 0; k < RT_READ_RETRIES; ++k) {
         di_result = 4;  // e.g. a timeout: asked for again
@@ -3908,11 +3718,11 @@ static void TestPayloadTableFormats() {
     pieces.entries.push_back(ready);
     std::vector<std::uint8_t> payload;
     std::string error;
-    EXPECT_TRUE(riftwii::build_payload(pieces, 0x90000000, 42, 9, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(pieces, 0x90000000, payload, error));
     const auto* table = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(table->entry_bytes, RT_ENTRY_COMPACT);
     EXPECT_EQ(rt_validate(table, payload.size()), RT_OK);
-    const std::size_t compact_bytes = rt_table_bytes(2, RT_ENTRY_COMPACT);
+    const std::size_t compact_bytes = (rt_table_bytes(2, RT_ENTRY_COMPACT) + 31) & ~std::size_t(31);
     EXPECT_EQ(payload.size(), compact_bytes + 32);
     EXPECT_EQ(rt_read_entry(table, 0).source, 0x90000000ull + compact_bytes);
     EXPECT_EQ(rt_read_entry(table, 1).vstart, ready.vstart);
@@ -3925,7 +3735,7 @@ static void TestPayloadTableFormats() {
     pieces.entries[0].skip = 0;
     std::size_t planned_bytes = 0;
     for (std::uint32_t address : {0u, 0x90000000u}) {
-        EXPECT_TRUE(riftwii::build_payload(pieces, address, 42, 9, payload, error));
+        EXPECT_TRUE(riftwii::build_payload(pieces, address, payload, error));
         table = reinterpret_cast<const rt_header*>(payload.data());
         EXPECT_EQ(table->entry_bytes, RT_ENTRY_WIDE);
         EXPECT_EQ(rt_validate(table, payload.size()), RT_OK);
@@ -3938,7 +3748,7 @@ static void TestPayloadTableFormats() {
     }
     pieces.entries[0].source = 100;
     pieces.entries[0].vstart = 0x400000000ull;
-    EXPECT_TRUE(riftwii::build_payload(pieces, 0x90000000, 0, 0, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(pieces, 0x90000000, payload, error));
     table = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(table->entry_bytes, RT_ENTRY_WIDE);
     EXPECT_EQ(rt_read_entry(table, 1).vstart, 0x400000000ull);
@@ -3946,17 +3756,11 @@ static void TestPayloadTableFormats() {
 
     // Byte-length additions must fail before wrapping a virtual address.
     pieces.entries[0].vstart = UINT64_MAX - 4;
-    EXPECT_FALSE(riftwii::build_payload(pieces, 0, 0, 0, payload, error));
-    riftwii::SdReplacement sectors;
-    sectors.virtual_offset = UINT64_MAX - 4;
-    sectors.runs = {{RT_KIND_SD, 10, 20, 0}};
-    pieces = {};
-    pieces.sd.push_back(sectors);
-    EXPECT_FALSE(riftwii::build_payload(pieces, 0, 0, 0, payload, error));
+    EXPECT_FALSE(riftwii::build_payload(pieces, 0, payload, error));
 
     // Even an artificial payload above the Wii address window preserves
     // the full source instead of truncating its high word.
-    EXPECT_TRUE(riftwii::build_mem_payload({memory}, UINT32_MAX - 15, 0, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload({memory}, UINT32_MAX - 15, payload, error));
     table = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(table->entry_bytes, RT_ENTRY_WIDE);
     EXPECT_EQ(rt_read_entry(table, 0).source, std::uint64_t(UINT32_MAX - 15) + 64);
@@ -3972,10 +3776,9 @@ static void TestPayloadAndRedirect() {
     b.bytes = {1, 2, 3, 4, 5};
     std::vector<std::uint8_t> payload;
     std::string error;
-    EXPECT_TRUE(riftwii::build_mem_payload({a, b}, 0x935D2000, 7, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload({a, b}, 0x935D2000, payload, error));
     const auto* header = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(header->entry_count, 2u);
-    EXPECT_EQ(header->tag, 7ull);
     EXPECT_EQ(rt_validate(header, payload.size()), RT_OK);
     const rt_entry entries[] = {rt_read_entry(header, 0), rt_read_entry(header, 1)};
     EXPECT_EQ(entries[0].vstart, 0x1000ull);
@@ -3995,7 +3798,7 @@ static void TestPayloadAndRedirect() {
     // room in the payload.
     riftwii::MemReplacement fst = a;
     fst.in_place = 0x817CC740;
-    EXPECT_TRUE(riftwii::build_mem_payload({fst, b}, 0x935D2000, 7, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload({fst, b}, 0x935D2000, payload, error));
     header = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(rt_validate(header, payload.size()), RT_OK);
     EXPECT_EQ(rt_read_entry(header, 0).source, 0x935D2000ull + table_bytes);
@@ -4020,26 +3823,25 @@ static void TestPayloadAndRedirect() {
     ready.kind = RT_KIND_SD;
     mixed.entries.push_back(ready);
     EXPECT_TRUE(mixed.needs_sd());
-    EXPECT_TRUE(riftwii::build_payload(mixed, 0x935D2000, 1, 4, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(mixed, 0x935D2000, payload, error));
     header = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(header->entry_count, 3u);
-    EXPECT_EQ(header->sdio_fd, 4u);
     EXPECT_EQ(rt_read_entry(header, 0).kind, static_cast<std::uint32_t>(RT_KIND_MEM));
     EXPECT_EQ(rt_read_entry(header, 1).kind, static_cast<std::uint32_t>(RT_KIND_SD));
     EXPECT_EQ(rt_read_entry(header, 1).skip, 5ull);
     EXPECT_EQ(rt_read_entry(header, 2).kind, static_cast<std::uint32_t>(RT_KIND_DISC));
     ready.kind = RT_KIND_MEM;
     mixed.entries.push_back(ready);
-    EXPECT_FALSE(riftwii::build_payload(mixed, 0x935D2000, 1, 4, payload, error));
+    EXPECT_FALSE(riftwii::build_payload(mixed, 0x935D2000, payload, error));
 
     // Rejections.
     riftwii::MemReplacement empty;
     empty.virtual_offset = 0x9000;
-    EXPECT_FALSE(riftwii::build_mem_payload({empty}, 0x935D2000, 0, payload, error));
-    EXPECT_FALSE(riftwii::build_mem_payload({}, 0x935D2000, 0, payload, error));
+    EXPECT_FALSE(riftwii::build_mem_payload({empty}, 0x935D2000, payload, error));
+    EXPECT_FALSE(riftwii::build_mem_payload({}, 0x935D2000, payload, error));
     riftwii::MemReplacement c = b;
     c.virtual_offset = 0x1002;  // overlaps b
-    EXPECT_FALSE(riftwii::build_mem_payload({b, c}, 0x935D2000, 0, payload, error));
+    EXPECT_FALSE(riftwii::build_mem_payload({b, c}, 0x935D2000, payload, error));
 
     // Now drive the runtime against a copy of the payload placed below
     // 4 GiB (the runtime dereferences 32-bit MEM sources and table pointer).
@@ -4052,7 +3854,7 @@ static void TestPayloadAndRedirect() {
     std::uint8_t* out = low;                 // the game's 0x20-byte destination
     std::uint8_t* table_copy = low + 0x1000;  // payload with real MEM sources
     const std::uint32_t table_address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(table_copy));
-    EXPECT_TRUE(riftwii::build_mem_payload({b}, table_address, 0, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload({b}, table_address, payload, error));
     std::memcpy(table_copy, payload.data(), payload.size());
     EXPECT_EQ(rt_validate(reinterpret_cast<const rt_header*>(table_copy), payload.size()), RT_OK);
 
@@ -4131,7 +3933,7 @@ static void TestPayloadAndRedirect() {
     v.bytes = {9, 8, 7, 6, 5};
     std::uint8_t* vtable = low + 0x4000;
     const std::uint32_t vtable_address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(vtable));
-    EXPECT_TRUE(riftwii::build_mem_payload({v}, vtable_address, 0, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload({v}, vtable_address, payload, error));
     std::memcpy(vtable, payload.data(), payload.size());
     ctx.table = vtable_address;
     ctx.virtual_start_words = 0x80000000u;
@@ -4286,107 +4088,17 @@ static void TestPayloadAndRedirect() {
 }
 
 static void TestVirtualWindow() {
-    // A tiny Wii FST: root, dir "hbm", files "home.csv" (3610 bytes at 0x1000)
-    // and "config.txt" (35 bytes at 0x2000).
-    Bytes image;
-    auto put_entry = [&](std::uint8_t flags, std::uint32_t name_off, std::uint32_t a, std::uint32_t b) {
-        const std::size_t at = image.size();
-        image.resize(at + 12);
-        image[at] = flags;
-        image[at + 1] = static_cast<std::uint8_t>(name_off >> 16);
-        image[at + 2] = static_cast<std::uint8_t>(name_off >> 8);
-        image[at + 3] = static_cast<std::uint8_t>(name_off);
-        Put32(image, at + 4, a);
-        Put32(image, at + 8, b);
-    };
-    put_entry(1, 0, 0, 4);         // root: 4 entries
-    put_entry(1, 0, 0, 4);         // hbm/: parent 0, next 4
-    put_entry(0, 4, 0x1000 >> 2, 3610);   // home.csv
-    put_entry(0, 13, 0x2000 >> 2, 35);    // config.txt
-    const char names[] = "hbm\0home.csv\0config.txt\0";
-    image.insert(image.end(), names, names + sizeof(names) - 1);
-
-    riftwii::Fst fst;
     std::string error;
-    EXPECT_TRUE(riftwii::Fst::parse(image.data(), image.size(), true, fst, error));
-
-    riftwii::VirtualFile grown;
-    grown.disc_path = "/hbm/home.csv";
-    grown.bytes.assign(5000, 0x42);
-    riftwii::VirtualFile tiny;
-    tiny.disc_path = "/hbm/config.txt";
-    tiny.bytes = {1, 2, 3};
-    riftwii::VirtualFile on_card;  // config.txt again would collide; use home.csv's neighbour
-    std::vector<riftwii::MemReplacement> reps;
-    std::vector<riftwii::SdReplacement> sd_reps;
-    std::vector<riftwii::DiscReplacement> disc_reps;
-    std::uint64_t end = riftwii::kVirtualWindowStart;
-    EXPECT_TRUE(riftwii::plan_virtual_window(fst, {grown, tiny}, reps, sd_reps, disc_reps, end, error));
-    EXPECT_EQ(reps.size(), 2u);
-    EXPECT_EQ(sd_reps.size(), 0u);
-    EXPECT_EQ(reps[0].virtual_offset, riftwii::kVirtualWindowStart);
-    EXPECT_EQ(reps[0].bytes.size(), 5024u);  // padded to 32
-    EXPECT_EQ(reps[0].bytes[4999], 0x42);
-    EXPECT_EQ(reps[0].bytes[5000], 0);
-    EXPECT_EQ(reps[1].virtual_offset, riftwii::kVirtualWindowStart + 5024);
-    EXPECT_EQ(reps[1].bytes.size(), 32u);
-    EXPECT_EQ(end, riftwii::kVirtualWindowStart + 5056);
-    const std::uint32_t h = fst.find("/hbm/home.csv");
-    EXPECT_EQ(fst.entries()[h].offset, riftwii::kVirtualWindowStart);
-    EXPECT_EQ(fst.entries()[h].size, 5000u);
-    const std::uint32_t c = fst.find("/hbm/config.txt");
-    EXPECT_EQ(fst.entries()[c].size, 3u);
-
-    // The rewritten table serialises with the >> 2 encoding of an 8 GiB offset.
-    Bytes out;
-    EXPECT_TRUE(fst.serialize(out, error));
-    EXPECT_EQ(out.size(), image.size());
-    EXPECT_EQ(out[2 * 12 + 4], 0x80);  // word 0x80000000
-    EXPECT_EQ(out[2 * 12 + 5], 0x00);
-
-    // Unknown path / directory are refused; the table is left as it was.
-    riftwii::VirtualFile bad;
-    bad.disc_path = "/nope";
-    bad.bytes = {1};
-    EXPECT_FALSE(riftwii::plan_virtual_window(fst, {bad}, reps, sd_reps, disc_reps, end, error));
-    bad.disc_path = "/hbm";
-    EXPECT_FALSE(riftwii::plan_virtual_window(fst, {bad}, reps, sd_reps, disc_reps, end, error));
-    // A 0-byte file is an entry of size 0 with nothing to serve, and takes
-    // no room in the window.
-    bad.disc_path = "/hbm/config.txt";
-    bad.bytes.clear();
-    {
-        const std::size_t before = reps.size();
-        const std::uint64_t at = end;
-        EXPECT_TRUE(riftwii::plan_virtual_window(fst, {bad}, reps, sd_reps, disc_reps, end, error));
-        EXPECT_EQ(reps.size(), before);
-        EXPECT_EQ(end, at);
-        EXPECT_EQ(fst.entries()[fst.find("/hbm/config.txt")].size, 0u);
-    }
-
-    // An SD-backed file takes a slot the same way; its size is the runs' total.
-    riftwii::VirtualFile card;
-    card.disc_path = "/hbm/config.txt";
-    std::vector<riftwii::Fragment> frags = {{100, 3}};
-    EXPECT_TRUE(riftwii::place_on_fragments(frags, 0, 1300, card.sd_runs, error));
-    EXPECT_EQ(card.size(), 1300ull);
-    riftwii::Fst fst2;
-    EXPECT_TRUE(riftwii::Fst::parse(image.data(), image.size(), true, fst2, error));
-    reps.clear();
-    end = riftwii::kVirtualWindowStart;
-    EXPECT_TRUE(riftwii::plan_virtual_window(fst2, {grown, card}, reps, sd_reps, disc_reps, end, error));
-    EXPECT_EQ(reps.size(), 1u);
-    EXPECT_EQ(sd_reps.size(), 1u);
-    EXPECT_EQ(sd_reps[0].virtual_offset, riftwii::kVirtualWindowStart + 5024);
-    EXPECT_EQ(sd_reps[0].runs[0].source, 100ull);
-    EXPECT_EQ(fst2.entries()[c].size, 1300u);
-    EXPECT_EQ(fst2.entries()[c].offset, riftwii::kVirtualWindowStart + 5024);
-    EXPECT_EQ(end, riftwii::kVirtualWindowStart + 5024 + 1312);
-
+    riftwii::MemReplacement memory;
+    memory.virtual_offset = riftwii::kVirtualWindowStart;
+    memory.bytes.resize(5024, 0);
+    riftwii::PayloadPieces pieces;
+    pieces.mem.push_back(memory);
+    pieces.entries.push_back({memory.virtual_offset + memory.bytes.size(), 100, 1300, 0, RT_KIND_SD, 0});
 
     // The payload builder accepts window offsets and the walker resolves them.
     std::vector<std::uint8_t> payload;
-    EXPECT_TRUE(riftwii::build_payload(Pieces(reps, sd_reps, disc_reps), 0x935C0000, 0, 4, payload, error));
+    EXPECT_TRUE(riftwii::build_payload(pieces, 0x935C0000, payload, error));
     const auto* header = reinterpret_cast<const rt_header*>(payload.data());
     EXPECT_EQ(rt_validate(header, payload.size()), RT_OK);
     rt_run runs[4];
@@ -4404,27 +4116,6 @@ static void TestVirtualWindow() {
     EXPECT_EQ(runs[0].length, 20ull);
     EXPECT_EQ(runs[1].kind, static_cast<std::uint32_t>(RT_KIND_PASSTHROUGH));
     EXPECT_EQ(runs[1].length, 44ull);
-
-    // A file relocated as it is becomes a DISC replacement of its old bytes.
-    riftwii::VirtualFile kept;
-    kept.disc_path = "/hbm/home.csv";
-    kept.original = true;
-    riftwii::Fst fst3;
-    EXPECT_TRUE(riftwii::Fst::parse(image.data(), image.size(), true, fst3, error));
-    reps.clear();
-    sd_reps.clear();
-    end = 0;  // a cursor outside the window is refused
-    EXPECT_FALSE(riftwii::plan_virtual_window(fst3, {kept}, reps, sd_reps, disc_reps, end, error));
-    end = riftwii::kVirtualWindowStart + 0x100;  // and slots continue from where a caller left off
-    EXPECT_TRUE(riftwii::plan_virtual_window(fst3, {kept}, reps, sd_reps, disc_reps, end, error));
-    EXPECT_EQ(disc_reps.size(), 1u);
-    EXPECT_EQ(disc_reps[0].virtual_offset, riftwii::kVirtualWindowStart + 0x100);
-    EXPECT_EQ(disc_reps[0].disc_offset, 0x1000ull);
-    EXPECT_EQ(disc_reps[0].length, 3610ull);
-    EXPECT_EQ(fst3.entries()[h].offset, riftwii::kVirtualWindowStart + 0x100);
-    EXPECT_EQ(end, riftwii::kVirtualWindowStart + 0x100 + 3616);
-    EXPECT_EQ(fst3.entries()[h].size, 3610u);
-    disc_reps.clear();
 }
 
 // A read over more pieces than one record holds (RT_MAX_RUNS) is served
@@ -4449,7 +4140,7 @@ static void TestWindowedRead() {
     const std::uint32_t table_address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(table_copy));
     std::vector<std::uint8_t> payload;
     std::string error;
-    EXPECT_TRUE(riftwii::build_mem_payload(reps, table_address, 0, payload, error));
+    EXPECT_TRUE(riftwii::build_mem_payload(reps, table_address, payload, error));
     std::memcpy(table_copy, payload.data(), payload.size());
 
     rt_context ctx{};
@@ -4656,13 +4347,6 @@ static void TestRestart() {
     // sector, then the title launch; IOS refuses the launch, so the idle
     // sector goes back and the game's own restart goes on.
     RestartContext(ctx, block, 0, 4000);
-    // Preparing Reset leaves the remaining ES context available to a
-    // mod's authentication code, which can open, use and close it first.
-    EXPECT_TRUE(g_restart_events.empty());
-    const int32_t auth_fd = RestartOpenSync(block.es_path, 0);
-    EXPECT_EQ(auth_fd, 9);
-    EXPECT_EQ(RestartCloseSync(auth_fd), 0);
-    g_restart_events.clear();
     rt_reset_on_os_restart(&ctx);
     EXPECT_EQ(g_restart_events, std::string("OWLCI"));
     EXPECT_EQ(g_restart_es_handles, 2u);
@@ -5230,10 +4914,7 @@ static void TestDlcEsCard(bool app_named) {
     EXPECT_EQ(st->dlc.known, 0u);
     EXPECT_FALSE(st->dlc.files[0].in_use);
 
-    rt_host_fs_transfer = nullptr;
-    rt_host_fs_open_sync = nullptr;
-    rt_host_fs_close_sync = nullptr;
-    g_fs_card = nullptr;
+    ResetFsHooks();
 }
 int main() {
     TestRestart();

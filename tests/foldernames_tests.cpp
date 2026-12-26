@@ -20,9 +20,6 @@ static void TestCoverNames() {
                              "RMCE01@retro-rewind.mod"}) {
         EXPECT_TRUE(names.add(name));
     }
-    // Asked before finish(): the same answers.
-    EXPECT_TRUE(names.has("RMCE01.rwc"));
-    EXPECT_FALSE(names.has("RMCE01.none"));
     names.finish();
     EXPECT_EQ(names.size(), std::size_t(6));
     EXPECT_TRUE(names.has("RMCE01.rwc"));

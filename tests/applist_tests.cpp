@@ -7,7 +7,6 @@
 
 #include "riftwii/applist.hpp"
 #include "riftwii/reservedfolders.hpp"
-#include "riftwii/themelist.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -18,6 +17,18 @@ using namespace riftwii;
 namespace {
 
 const char* const kSha = "8cf92160ae5267827e7e2f4b9a9730f001e9f6d9ce5647d202e5fa8589ca5617";
+void replace_field(std::string& text, const std::string& replace_from, const std::string& replace_to) {
+    if (!replace_from.empty()) {
+        const std::size_t at = text.find(replace_from);
+        if (at == std::string::npos) {
+            std::cerr << "test bug: no " << replace_from << std::endl;
+            g_failures++;
+        } else {
+            text.replace(at, replace_from.size(), replace_to);
+        }
+    }
+}
+
 
 // One app as the list writes it; `replace` swaps one "key":value text for
 // another, to break one rule at a time.
@@ -35,15 +46,7 @@ std::string app_json(const std::string& id = "snes9xgx", const std::string& repl
         "\"unpacked_size\":6000000},"
         "\"install\":[{\"from\":\"apps/snes9xgx/\",\"to\":\"apps/" + id + "/\"},"
         "{\"from\":\"snes9xgx/\",\"to\":\"snes9xgx/\"}]}";
-    if (!replace_from.empty()) {
-        const std::size_t at = text.find(replace_from);
-        if (at == std::string::npos) {
-            std::cerr << "test bug: no " << replace_from << std::endl;
-            g_failures++;
-        } else {
-            text.replace(at, replace_from.size(), replace_to);
-        }
-    }
+    replace_field(text, replace_from, replace_to);
     return text;
 }
 
@@ -425,20 +428,6 @@ void test_checks_on_their_own() {
     EXPECT_TRUE(!app_icon_url_ok("https://riftwii.github.io.evil.com/a.png"));
 }
 
-// The theme list reads through the same JSON reader: still the same.
-void test_theme_list_still_reads() {
-    const std::string themes =
-        "{\"schema\":1,\"themes\":[{\"folder\":\"Indigo\",\"name\":\"Indigo\",\"author\":\"RiftWii\","
-        "\"license\":\"CC0-1.0\",\"size\":100,\"sha256\":\"" + std::string(kSha) + "\",\"files\":2,"
-        "\"unpacked_size\":200,\"has_music\":false,\"zip\":\"https://riftwii.github.io/themes/i.zip\","
-        "\"preview\":\"https://riftwii.github.io/themes/i.png\"}]}";
-    std::vector<ThemeListing> out(4);
-    std::size_t count = 0, skipped = 0;
-    std::string error;
-    EXPECT_TRUE(parse_theme_list(themes, out.data(), out.size(), count, skipped, error));
-    EXPECT_EQ(count, 1u);
-}
-
 }  // namespace
 
 // A Riivolution mod as tools/mod_list.py writes it.
@@ -453,15 +442,7 @@ std::string mod_json(const std::string& replace_from = "", const std::string& re
         "\"program\":\"riivolution/BetaPlanets.xml\",\"root\":\"Beta Planets v1/\",\"data_folders\":[\"BetaPlanets\"],"
         "\"install\":[{\"from\":\"riivolution/\",\"to\":\"riivolution/\"},"
         "{\"from\":\"BetaPlanets/\",\"to\":\"BetaPlanets/\"}]}";
-    if (!replace_from.empty()) {
-        const std::size_t at = text.find(replace_from);
-        if (at == std::string::npos) {
-            std::cerr << "test bug: no " << replace_from << std::endl;
-            g_failures++;
-        } else {
-            text.replace(at, replace_from.size(), replace_to);
-        }
-    }
+    replace_field(text, replace_from, replace_to);
     return text;
 }
 
@@ -540,7 +521,6 @@ int main() {
     test_hostile_lists();
     test_mods();
     test_checks_on_their_own();
-    test_theme_list_still_reads();
     if (g_failures) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

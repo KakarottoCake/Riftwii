@@ -361,16 +361,20 @@ void TestWpadGetInfo() {
     }
 }
 
-// The 2006 WPADSetConnectCallback: the channel's control block from a table
-// (`lis`/`addi`, `lwzx`), the callback at +2020 swapped (`lwz`, `stw`), or a
-// decoy setter swapping another slot.
-void put_connect_setter(Section& t, std::int32_t slot) {
+void put_connect_start(Section& t) {
     t.put(stwu_r1(0x10));
     t.put(kMflrR0);
     t.put(mr(30, 4));
     t.put(lis(4, 0x8039));
     t.put(addi(4, 4, -2832));  // the table at 0x8038F4F0
     t.put(lwzx(4, 4, 0));
+}
+
+// The 2006 WPADSetConnectCallback: the channel's control block from a table
+// (`lis`/`addi`, `lwzx`), the callback at +2020 swapped (`lwz`, `stw`), or a
+// decoy setter swapping another slot.
+void put_connect_setter(Section& t, std::int32_t slot) {
+    put_connect_start(t);
     t.put(lwz(31, 4, slot));
     t.put(stw(30, 4, slot));
     t.put(kBlr);
@@ -382,12 +386,7 @@ void TestWpadConnect2006() {
         // callback's load and the store: the store isn't through the table's
         // block, so no swap (CodeRabbit on #616).
         Section t{0x80040000, {}};
-        t.put(stwu_r1(0x10));
-        t.put(kMflrR0);
-        t.put(mr(30, 4));
-        t.put(lis(4, 0x8039));
-        t.put(addi(4, 4, -2832));
-        t.put(lwzx(4, 4, 0));
+        put_connect_start(t);
         t.put(lwz(31, 4, 2020));
         t.put(lwz(4, 1, 8));
         t.put(stw(30, 4, 2020));
@@ -406,13 +405,7 @@ void TestWpadConnect2006() {
         // A 40-word setter that undoes its frame, then a two-word leaf: the
         // leaf's return doesn't stretch the setter past its limit.
         Section t{0x80040000, {}};
-        const std::uint32_t setter = t.here();
-        t.put(stwu_r1(0x10));
-        t.put(kMflrR0);
-        t.put(mr(30, 4));
-        t.put(lis(4, 0x8039));
-        t.put(addi(4, 4, -2832));
-        t.put(lwzx(4, 4, 0));
+        put_connect_start(t);
         t.put(lwz(31, 4, 2020));
         t.put(stw(30, 4, 2020));
         for (int i = 0; i < 30; ++i) t.put(li(5, i));
@@ -422,18 +415,12 @@ void TestWpadConnect2006() {
         t.put(kBlr);
         const riftwii::WpadConnect2006 found = riftwii::find_wpad_connect_2006({t.range()});
         EXPECT_EQ(found.table, 0x8038F4F0u);
-        (void)setter;
     }
     {
         // The callback swapped through one table, then a lookup through
         // another: the first table is the one found.
         Section t{0x80040000, {}};
-        t.put(stwu_r1(0x10));
-        t.put(kMflrR0);
-        t.put(mr(30, 4));
-        t.put(lis(4, 0x8039));
-        t.put(addi(4, 4, -2832));  // table A, 0x8038F4F0
-        t.put(lwzx(4, 4, 0));
+        put_connect_start(t);
         t.put(lwz(31, 4, 2020));
         t.put(stw(30, 4, 2020));
         t.put(lis(5, 0x8040));
@@ -465,12 +452,7 @@ void TestWpadConnect2006() {
         // The old callback loaded, then the slot cleared (`li r30,0`), not
         // given the new one: not the setter (CodeRabbit CLI, #616).
         Section t{0x80040000, {}};
-        t.put(stwu_r1(0x10));
-        t.put(kMflrR0);
-        t.put(mr(30, 4));
-        t.put(lis(4, 0x8039));
-        t.put(addi(4, 4, -2832));
-        t.put(lwzx(4, 4, 0));
+        put_connect_start(t);
         t.put(lwz(31, 4, 2020));
         t.put(li(30, 0));
         t.put(stw(30, 4, 2020));
@@ -481,12 +463,7 @@ void TestWpadConnect2006() {
         // The callback swapped through table A, then through table B too:
         // which one is WPAD's isn't guessed (CodeRabbit CLI, #616).
         Section t{0x80040000, {}};
-        t.put(stwu_r1(0x10));
-        t.put(kMflrR0);
-        t.put(mr(30, 4));
-        t.put(lis(4, 0x8039));
-        t.put(addi(4, 4, -2832));  // table A, 0x8038F4F0
-        t.put(lwzx(4, 4, 0));
+        put_connect_start(t);
         t.put(lwz(31, 4, 2020));
         t.put(stw(30, 4, 2020));
         t.put(lis(5, 0x8040));
@@ -511,15 +488,19 @@ constexpr std::uint32_t kBctrl = 0x4E800421u;
 std::uint32_t beq_over(std::uint32_t words) { return 0x41820000u | (4u * (words + 1u)); }
 constexpr std::uint32_t kBeqPlus8Skip = 0x41820008u;  // over one word only
 
-// A 2008 WPAD setter (Punch-Out!!'s shape): the channel's control block from
-// the table at 0x803CAF10, the slot at `slot` swapped for the second argument.
-void put_later_setter(Section& t, std::int32_t slot) {
+void put_later_start(Section& t) {
     t.put(stwu_r1(0x20));
     t.put(kMflrR0);
     t.put(lis(5, 0x803D));
     t.put(slwi(3, 3, 2));
     t.put(addi(5, 5, -20720));
     t.put(mr(29, 4));
+}
+
+// A 2008 WPAD setter (Punch-Out!!'s shape): the channel's control block from
+// the table at 0x803CAF10, the slot at `slot` swapped for the second argument.
+void put_later_setter(Section& t, std::int32_t slot) {
+    put_later_start(t);
     t.put(lwzx(31, 5, 3));
     t.put(lwz(30, 31, slot));
     t.put(stw(29, 31, slot));
@@ -536,6 +517,12 @@ void put_slot_call(Section& t, std::int32_t slot, std::int32_t reason) {
     if (reason != 1) t.put(li(4, reason));
     t.put(kMtctrR12);
     t.put(kBctrl);
+}
+
+void put_connect_caller(Section& t) {
+    t.put(stwu_r1(0x40));
+    put_slot_call(t, 2212, -1);
+    t.put(kBlr);
 }
 
 // A later WPAD's blocking WPADGetInfo with the request built in (Scarface:
@@ -789,9 +776,7 @@ void TestWpadConnectLater() {
         t.put(stw(29, 31, 2212));
         t.put(addi(1, 1, 0x20));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 2212u);
     }
     {
@@ -800,20 +785,13 @@ void TestWpadConnectLater() {
         // slot (CodeRabbit on #616).
         Section t{0x80218000, {}};
         put_later_setter(t, 2208);
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(mr(5, 6));
         t.put(lwzx(31, 5, 3));
         t.put(lwz(30, 31, 2212));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 0u);
     }
     {
@@ -838,21 +816,14 @@ void TestWpadConnectLater() {
         // stw r29,2212(r31)`): the store isn't through the table's block, so
         // no setter, no slot (CodeRabbit CLI, #15).
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(lwz(30, 31, 2212));
         t.put(lwz(31, 1, 8));
         t.put(stw(29, 31, 2212));
         t.put(addi(1, 1, 0x20));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 0u);
     }
     {
@@ -896,20 +867,13 @@ void TestWpadConnectLater() {
         // #616).
         Section t{0x80218000, {}};
         put_later_setter(t, 2208);
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(lwz(30, 31, 2212));
         t.put(lwz(0, 31, 2232));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 2212u);
     }
     {
@@ -1022,12 +986,7 @@ void TestWpadConnectLater() {
         // addi r1,r1,0x20; b` out) before the swap the branch around it
         // reaches: still a setter (CodeRabbit CLI, #15).
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(0x41820010u);  // beq +16, to the swap
         t.put(0xBBA10008u);  // lmw r29,8(r1)
@@ -1037,21 +996,14 @@ void TestWpadConnectLater() {
         t.put(stw(29, 31, 2212));
         t.put(addi(1, 1, 0x20));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 2212u);
     }
     {
         // An early error return restores r29 from the stack before the
         // store the branch around it reaches: still a setter, its slot found.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(0x41820010u);  // beq +16, to the store
         t.put(0xBBA10008u);  // lmw r29,8(r1): the error return's epilogue
@@ -1061,9 +1013,7 @@ void TestWpadConnectLater() {
         t.put(stw(29, 31, 2212));
         t.put(addi(1, 1, 0x20));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 2212u);
     }
     {
@@ -1071,12 +1021,7 @@ void TestWpadConnectLater() {
         // undoing (`addi r1,r1,0x20; lwz r0,4(r1); mtlr r0; blr`): still an
         // epilogue, the setter's slot found.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(0x41820018u);  // beq +24, to the store
         t.put(0xBBA10008u);  // lmw r29,8(r1)
@@ -1088,9 +1033,7 @@ void TestWpadConnectLater() {
         t.put(stw(29, 31, 2212));
         t.put(addi(1, 1, 0x20));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).offset, 2212u);
     }
     {
@@ -1098,12 +1041,7 @@ void TestWpadConnectLater() {
         // same function (`lwz r29,8(r1); addi r1,r1,0x20; b +4`): not an
         // epilogue, so the load overwrites the argument and there's no setter.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwz(29, 1, 8));
         t.put(addi(1, 1, 0x20));
         t.put(0x48000004u);  // b +4
@@ -1111,21 +1049,14 @@ void TestWpadConnectLater() {
         t.put(lwz(30, 31, 2212));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).table, 0u);
     }
     {
         // The copy of r4 overwritten through the stack (`li r0,0; stw r0,8(r1);
         // lwz r29,8(r1)`), no epilogue: it stores 0, so not a setter.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(li(0, 0));
         t.put(stw(0, 1, 8));
         t.put(lwz(29, 1, 8));
@@ -1133,9 +1064,7 @@ void TestWpadConnectLater() {
         t.put(lwz(30, 31, 2212));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).table, 0u);
     }
     {
@@ -1143,20 +1072,13 @@ void TestWpadConnectLater() {
         // li r29,0`): it stores 0, not the callback, so it isn't a setter
         // and the slot isn't found.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(li(29, 0));
         t.put(lwzx(31, 5, 3));
         t.put(lwz(30, 31, 2212));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).table, 0u);
     }
     {
@@ -1185,9 +1107,7 @@ void TestWpadConnectLater() {
         t.put(lwz(30, 31, 2212));
         t.put(stw(29, 31, 2212));
         t.put(kBlr);
-        t.put(stwu_r1(0x40));
-        put_slot_call(t, 2212, -1);
-        t.put(kBlr);
+        put_connect_caller(t);
         EXPECT_EQ(riftwii::find_wpad_connect_later({t.range()}).table, 0u);
     }
     {
@@ -1297,12 +1217,7 @@ void TestWpadExtension() {
         // One setter that swaps the extension slot on two paths (each
         // returning on its own): still one setter, so found.
         Section t{0x80218000, {}};
-        t.put(stwu_r1(0x20));
-        t.put(kMflrR0);
-        t.put(lis(5, 0x803D));
-        t.put(slwi(3, 3, 2));
-        t.put(addi(5, 5, -20720));
-        t.put(mr(29, 4));
+        put_later_start(t);
         t.put(lwzx(31, 5, 3));
         t.put(lwz(30, 31, 2208));
         t.put(stw(29, 31, 2208));
@@ -1565,15 +1480,20 @@ void TestSmallDataBase() {
     EXPECT_EQ(riftwii::find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
 }
 
+std::uint32_t put_banner(Section& data, const char* text) {
+    const std::uint32_t banner = data.here();
+    data.put_text(text);
+    while (data.bytes.size() % 4) data.bytes.push_back(0);
+    const std::uint32_t pointer = data.here();
+    data.put(banner);
+    return pointer;
+}
+
 // The banner in a data section with its pointer word; HBMInit loading the
 // pointer (through r13, or `lis` and `lwz`) and calling out; HBMCalc after.
 void TestHbmFunctions(bool through_r13, bool calc_follows) {
     Section data{0x80300000, {}};
-    const std::uint32_t banner = data.here();
-    data.put_text("<< RVL_SDK - HBM \trelease build: May 15 2007 >>");
-    while (data.bytes.size() % 4) data.bytes.push_back(0);
-    const std::uint32_t pointer = data.here();
-    data.put(banner);
+    const std::uint32_t pointer = put_banner(data, "<< RVL_SDK - HBM \trelease build: May 15 2007 >>");
     const std::uint32_t small_data = pointer + 0x100;
 
     Section text{0x80100000, {}};
@@ -1625,11 +1545,7 @@ void TestHbmFunctions(bool through_r13, bool calc_follows) {
 // that takes an argument (HBMSetAdjustFlag), which isn't the select.
 void TestCalcAnswers(bool calc_returns) {
     Section data{0x80300000, {}};
-    const std::uint32_t banner = data.here();
-    data.put_text("<< RVL_SDK - HBM \trelease build: Aug 23 2008 >>");
-    while (data.bytes.size() % 4) data.bytes.push_back(0);
-    const std::uint32_t pointer = data.here();
-    data.put(banner);
+    const std::uint32_t pointer = put_banner(data, "<< RVL_SDK - HBM \trelease build: Aug 23 2008 >>");
     const std::uint32_t small_data = pointer + 0x100;
 
     Section text{0x80100000, {}};
@@ -1683,14 +1599,10 @@ void TestCalcAnswers(bool calc_returns) {
 // found and calc_selects says HBMCalc's own answer is the one.
 // `overwrite`: 0 none; else a made-up last word that writes r3 after both
 // alternatives (li r3,0; li r3,-1 again; lmw r3,8(r1)), which isn't the button.
-void TestCalcSelects(std::uint32_t overwrite = 0) {
+void TestCalcSelects(std::uint32_t overwrite = 0, bool loose = false) {
     const bool overwritten = overwrite != 0;
     Section data{0x80300000, {}};
-    const std::uint32_t banner = data.here();
-    data.put_text("<< RVL_SDK - HBM \trelease build: Jul  9 2007 12:47:26 >>");
-    while (data.bytes.size() % 4) data.bytes.push_back(0);
-    const std::uint32_t pointer = data.here();
-    data.put(banner);
+    const std::uint32_t pointer = put_banner(data, "<< RVL_SDK - HBM \trelease build: Jul  9 2007 12:47:26 >>");
     const std::uint32_t small_data = pointer + 0x100;
 
     Section text{0x80100000, {}};
@@ -1711,8 +1623,9 @@ void TestCalcSelects(std::uint32_t overwrite = 0) {
     text.put(lwz(3, 13, -8));
     text.put(lwz(0, 3, 16));
     text.put(0x2C000012u);  // cmpwi r0,18: the menu has ended
-    text.put(0x4182000Cu);  // beq: to the button
+    text.put(loose ? 0x41820010u : 0x4182000Cu);  // beq: to the button
     text.put(li(3, -1));
+    if (loose) text.put(li(3, 0));  // replace only the running menu's answer
     text.put(0x48000008u);  // b: to the epilogue
     text.put(lwz(3, 3, 176));
     if (overwritten) text.put(overwrite);
@@ -1720,54 +1633,21 @@ void TestCalcSelects(std::uint32_t overwrite = 0) {
     text.put(0x7C0803A6u);  // mtlr r0
     text.put(addi(1, 1, 16));
     text.put(kBlr);
-    text.put(stwu_r1(0x10));  // HBMDraw
-    text.put(kMflrR0);
-    text.put(bl(text.here(), 0x80100000));
-    text.put(kBlr);
+    if (!loose) {
+        text.put(stwu_r1(0x10));  // HBMDraw
+        text.put(kMflrR0);
+        text.put(bl(text.here(), 0x80100000));
+        text.put(kBlr);
+    }
     const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range(), data.range()}, small_data);
+    if (loose) {
+        EXPECT_TRUE(!found.calc_selects);
+        return;
+    }
     EXPECT_EQ(found.init, init);
     EXPECT_EQ(found.calc, calc);
     EXPECT_EQ(found.select, 0u);
     EXPECT_TRUE(found.calc_selects == !overwritten);
-}
-
-// A tail that isn't the five games' (a write to r3 between the two
-// answers, so the running menu's answer is 0): not taken.
-void TestCalcSelectsLoose() {
-    Section data{0x80300000, {}};
-    const std::uint32_t banner = data.here();
-    data.put_text("<< RVL_SDK - HBM \trelease build: Jul  9 2007 12:47:26 >>");
-    while (data.bytes.size() % 4) data.bytes.push_back(0);
-    const std::uint32_t pointer = data.here();
-    data.put(banner);
-    const std::uint32_t small_data = pointer + 0x100;
-    Section text{0x80100000, {}};
-    text.put(stwu_r1(0x10));
-    text.put(kBlr);
-    text.put(stwu_r1(0x10));  // HBMInit
-    text.put(kMflrR0);
-    text.put(lwz(3, 13, static_cast<std::int32_t>(pointer - small_data)));
-    text.put(bl(text.here(), 0x80100000));
-    text.put(kBlr);
-    text.put(stwu_r1(0x10));  // HBMCalc
-    text.put(kMflrR0);
-    text.put(mr(4, 3));
-    text.put(lwz(3, 13, -8));
-    text.put(bl(text.here(), 0x80100000));
-    text.put(lwz(3, 13, -8));
-    text.put(lwz(0, 3, 16));
-    text.put(0x2C000012u);
-    text.put(0x41820010u);  // beq: past the extra word
-    text.put(li(3, -1));
-    text.put(li(3, 0));     // the running menu's answer replaced
-    text.put(0x48000008u);
-    text.put(lwz(3, 3, 176));
-    text.put(lwz(0, 1, 20));
-    text.put(0x7C0803A6u);
-    text.put(addi(1, 1, 16));
-    text.put(kBlr);
-    const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range(), data.range()}, small_data);
-    EXPECT_TRUE(!found.calc_selects);
 }
 
 // The 2006 HOME Menu (Excite Truck, Wii Sports, Twilight Princess): no
@@ -2350,8 +2230,7 @@ void TestWpadSpeakerFinders() {
         t.put(addi(1, 1, 48));
         t.put(kBlr);
 
-        const std::uint32_t dpd_enabled = put_is_speaker_enabled(t, 0x803Au, -7376, 2104);
-        (void)dpd_enabled;
+        put_is_speaker_enabled(t, 0x803Au, -7376, 2104);
         const std::uint32_t spk_enabled = put_is_speaker_enabled(t, 0x803Au, -7376, 2108);
         SpeakerCtrlOpts co;
         co.savegpr = savegpr;
@@ -2520,7 +2399,7 @@ int main() {
     TestCalcSelects(0xB8610008u);  // lmw r3,8(r1)
     TestCalcSelects(0x5083003Eu);  // rlwimi r3,r4,0,0,31
     TestCalcSelects(0x7C832238u);  // eqv r3,r4,r4
-    TestCalcSelectsLoose();
+    TestCalcSelects(0, true);  // overwrite r3 between the two answers
     TestHbm2006();
     TestNoBanner();
     TestKpadUnified();

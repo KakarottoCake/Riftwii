@@ -133,7 +133,7 @@ blob calls the same reset (found by the call near PADRead) on each
 button or stick change. Where the game has `SIProbe` (most Wii games
 leave it out; Bomberman Land has it and asks it for all four ports
 every frame), the blob hooks it as RiftWii's GameCube loader does (see
-`gc_ports_probe` below): a port the last `PADRead` filled from the
+`rt_si_probe` below): a port the last `PADRead` filled from the
 adapter or a USB pad answers as a GameCube controller while nothing of
 the console's own answers there (`runtime/rtsiprobe.h`, #510).
 
@@ -340,10 +340,8 @@ instead of 50 KB for a 4234-piece image, whose list beside Project+ and
 the GameCube adapter's blob left Brawl too little MEM2 and a black screen;
 in Dolphin, Project+'s start then read 42 pages beside 1,923 requests for
 data. An image on the USB drive keeps its list in memory, as the menu
-cannot make a file there; then the bounce buffer, sized by the loader
-for the device: 32 KB on USB, where every read into MEM1 needs it, and
-`VSD_BOUNCE_BYTES_SD`, 32 KB for now, on the SD card, where only an
-unaligned buffer does; counters in the state say how often) go to the
+cannot make a file there; then the 32 KiB bounce buffer (`VSD_BOUNCE_BYTES`),
+needed for reads into MEM1 on USB and for unaligned buffers on either device) go to the
 bottom of the MEM2 arena, staged at its top and copied down at the jump;
 the game reaches them through veneers at `0x80002300`, the code handler's
 list room a code build leaves free (below the MEM1 arena's top without
@@ -542,7 +540,7 @@ non-NTSC paths and other game regions keep their own behavior.
   the small `SIDecodeType(SIGetType(chan))` wrapper whose first call is
   one of `PADRead`'s), and a port a remote or the adapter filled in the
   last read (the game's own err -1, err 0 after the fill) answers as a
-  controller while nothing of its own answers there (`gc_ports_probe`).
+  controller while nothing of its own answers there (`rt_si_probe`).
   Some games never call `PADRead` from their own loop: they hand
   `PADSetSamplingCallback` a function that does, and the SDK's
   `SamplingHandler` runs it at the SI's polling interrupt, which comes
@@ -755,7 +753,7 @@ low memory that is put back, so keep them there. The test switch is
 `sd:/riftwii/gc/test/reset`: two presses made by the blob.
 
 **Two-disc games** (`runtime/gc/gc_disc.h`, issue #173). Home lists a
-game's `disc2.iso` with its disc 1 (`gc_second_disc_of`); at the launch
+game's `disc2.iso` with its disc 1 (`gc_catalog_hidden_by`); at the launch
 `find_second_disc` (`wii/launch/gclaunch.cpp`) passes the folder's disc
 2 of the same game ID to the plugin, which checks its header
 (`src/disc/gcdiscs.cpp`), grows the FST's room at MEM1's top to the

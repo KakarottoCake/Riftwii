@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "emunandmanage.hpp"
+#include "loadersettings.hpp"
 #include "riftwii/titles.hpp"
-#include "sharednandfind.hpp"
 #include "riftwii/emunand.hpp"
 #include "riftwii/miidb.hpp"
 #include "riftwii/sha1.hpp"
@@ -74,15 +74,15 @@ void check_whole() {
     }
 }
 
-void card_file(const std::string& relative, const std::string& bytes) {
-    const fs::path path = kRoot + relative;
+void card_file(const std::string& relative, const std::string& bytes, const std::string& root = kRoot) {
+    const fs::path path = root + relative;
     fs::create_directories(path.parent_path());
     std::ofstream output(path, std::ios::binary);
     output << bytes;
 }
 
-std::string card_read(const std::string& relative) {
-    std::ifstream input(kRoot + relative, std::ios::binary);
+std::string card_read(const std::string& relative, const std::string& root = kRoot) {
+    std::ifstream input(root + relative, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(input), {});
 }
 
@@ -590,8 +590,10 @@ void NandClose() {}
 bool open_nand_permissions(const char*) { return true; }
 void close_nand_permissions(const char*) {}
 void logf(const char*, ...) {}
-SharedNandLookup look_up_shared_nand(const std::string&) { return {}; }
-SharedNandLookup look_up_channel_nand() { return {}; }
+LoaderSettings& Settings() {
+    static LoaderSettings settings;
+    return settings;
+}
 bool mount_usb_nand_folder(const std::string&, std::string&, std::string&) { return false; }
 void unmount_usb_nand_folder() {}
 }  // namespace riftwii::wii
@@ -623,9 +625,7 @@ const std::string kShared = std::string(20 * 1024, 'S');
 
 void shared_title_in_source() {
     const Sha1Digest digest = sha1(reinterpret_cast<const std::uint8_t*>(kShared.data()), kShared.size());
-    std::string tmd(0x1E4 + 36, '\0');
-    for (int i = 0; i < 8; ++i) tmd[0x18C + i] = static_cast<char>(kTitle >> (56 - 8 * i));
-    tmd[0x1DF] = 1;                                     // one content
+    std::string tmd = channel_metadata(kTitle);
     tmd[0x1E4 + 6] = '\x80';                            // type 0x8001: shared
     tmd[0x1E4 + 7] = '\x01';
     tmd[0x1E4 + 8 + 6] = static_cast<char>(kShared.size() >> 8);
@@ -636,19 +636,8 @@ void shared_title_in_source() {
     card_file("/shared1/content.map", "00000005" + std::string(reinterpret_cast<const char*>(digest.data()), 20));
 }
 
-void dest_file(const std::string& relative, const std::string& bytes) {
-    const fs::path path = "sd:/nands/02" + relative;
-    fs::create_directories(path.parent_path());
-    std::ofstream output(path, std::ios::binary);
-    output << bytes;
-}
-
-std::string dest_read(const std::string& relative) {
-    std::ifstream input("sd:/nands/02" + relative, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(input), {});
-}
-
 void shared_content_copies() {
+    const std::string destination = "sd:/nands/02";
     const Sha1Digest digest = sha1(reinterpret_cast<const std::uint8_t*>(kShared.data()), kShared.size());
     const std::string listed = "00000000" + std::string(reinterpret_cast<const char*>(digest.data()), 20);
     std::string error;
@@ -659,18 +648,18 @@ void shared_content_copies() {
     // same name, and the list is left alone.
     reset();
     shared_title_in_source();
-    dest_file("/shared1/content.map", listed);
-    dest_file("/shared1/00000000.app", std::string(kShared.size(), 'X'));
+    card_file("/shared1/content.map", listed, destination);
+    card_file("/shared1/00000000.app", std::string(kShared.size(), 'X'), destination);
     CHECK(emunand_manager_copy_title(kRoot, "sd:/nands/02", kTitle, already, error));
     CHECK(!already);
-    CHECK(dest_read("/shared1/00000000.app") == kShared);
-    CHECK(dest_read("/shared1/content.map") == listed);
+    CHECK(card_read("/shared1/00000000.app", destination) == kShared);
+    CHECK(card_read("/shared1/content.map", destination) == listed);
     CHECK(fs::exists("sd:/nands/02/ticket/00010001/57424d45.tik"));
 
     // The listed file is there whole: used as it is, nothing else added.
     fs::remove_all("sd:/nands/02/title");
     CHECK(emunand_manager_copy_title(kRoot, "sd:/nands/02", kTitle, already, error));
-    CHECK(dest_read("/shared1/content.map") == listed);
+    CHECK(card_read("/shared1/content.map", destination) == listed);
     CHECK(!fs::exists("sd:/nands/02/shared1/00000001.app"));
 
     // A second copy is refused and says so.
@@ -682,13 +671,13 @@ void shared_content_copies() {
     // had made are taken out again.
     reset();
     shared_title_in_source();
-    dest_file("/shared1/content.map", listed);
+    card_file("/shared1/content.map", listed, destination);
     fs::create_directories("sd:/nands/02/shared1/00000000.app/inside");
     CHECK(!emunand_manager_copy_title(kRoot, "sd:/nands/02", kTitle, already, error));
     CHECK(!already);
     CHECK(!fs::exists("sd:/nands/02/title/00010001/57424d45"));
     CHECK(!fs::exists("sd:/nands/02/ticket/00010001/57424d45.tik"));
-    CHECK(dest_read("/shared1/content.map") == listed);
+    CHECK(card_read("/shared1/content.map", destination) == listed);
 }
 
 int main() {

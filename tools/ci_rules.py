@@ -35,12 +35,6 @@ SPDX_PREFIXES = ("Makefile",)
 SPDX_HEAD_LINES = 10
 SPDX_MARKS = ("SPDX-License-Identifier:", "SPDX-FileCopyrightText:")
 
-# Tracked files that match a build-output pattern on purpose. Empty today:
-# the one tracked binary, vendor-gecko/codehandleronly.bin, is a .bin and not
-# a top-level .dol/.elf, so it is not caught. Add a path here, with the
-# reason, if a real exception ever turns up.
-BUILD_OUTPUT_ALLOWED = set()
-
 # Console files and problem reports from a tester's Wii never belong in the
 # repository. src/data/problemreport.cpp and its header are code, not data,
 # so the match is on the whole file name with a data suffix.
@@ -131,7 +125,7 @@ def is_build_output(path):
 
 def check_build_output(files):
     for path in files:
-        if is_build_output(path) and path not in BUILD_OUTPUT_ALLOWED:
+        if is_build_output(path):
             error(f"{path} is build output and must not be tracked. Remove it "
                   "with 'git rm --cached' (build output stays out of the repository).", path)
 

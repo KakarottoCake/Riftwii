@@ -4,20 +4,13 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/patch.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstdio>
 #include <set>
 
 namespace riftwii::riifs {
 namespace {
-
-char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
-std::string folded(const std::string& s) {
-    std::string out = s;
-    for (char& c : out) c = lower(c);
-    return out;
-}
 
 // Limits on what a server may make the card hold. A name is one FAT name;
 // a path stays well inside what libfat takes. The depth and folder counts
@@ -76,7 +69,7 @@ std::string parent_of(const std::string& path) {
 bool ends_with(const std::string& name, const std::string& suffix) {
     if (suffix.empty()) return true;
     if (name.size() < suffix.size()) return false;
-    return folded(name.substr(name.size() - suffix.size())) == folded(suffix);
+    return path_fold_case(name.substr(name.size() - suffix.size())) == path_fold_case(suffix);
 }
 
 std::string without_end_slashes(std::string root) {
@@ -109,7 +102,7 @@ bool read_saves(LocalStore& local, const std::string& root, std::set<std::string
         std::string line = text.substr(at, end - at);
         if (!line.empty() && line.back() == '\r') line.pop_back();  // edited on a PC
         std::string folder;
-        if (save_folder(line, folder)) folders.insert(folded(folder));
+        if (save_folder(line, folder)) folders.insert(path_fold_case(folder));
         at = end + 1;
     }
     return true;
@@ -125,7 +118,7 @@ public:
         for (const std::string& k : options.keep) {
             // Spelled as the paths copied are, so the two compare.
             std::string clean;
-            keep_.push_back(folded(clean_path(k, clean) ? clean : normal(k)));
+            keep_.push_back(path_fold_case(clean_path(k, clean) ? clean : normal(k)));
         }
         keep_.insert(keep_.end(), saves.begin(), saves.end());
     }
@@ -139,7 +132,7 @@ public:
             ++stats_.kept;
             return true;
         }
-        if (!done_.insert(folded(path)).second) return true;
+        if (!done_.insert(path_fold_case(path)).second) return true;
         Stat st;
         if (known) {
             st = *known;
@@ -269,7 +262,7 @@ public:
         open_listings_ -= held_bytes;
         std::set<std::string> present;
         for (const DirEntry& e : remote) {
-            if (!e.name.empty()) present.insert(folded(e.name));
+            if (!e.name.empty()) present.insert(path_fold_case(e.name));
         }
         return prune(path, present, recursive, suffix);
     }
@@ -287,7 +280,7 @@ private:
         }
         if (!exists) return true;
         for (const LocalEntry& e : held) {
-            if (present.count(folded(e.name))) continue;
+            if (present.count(path_fold_case(e.name))) continue;
             if (e.is_directory ? !recursive : !ends_with(e.name, suffix)) continue;
             const std::string child = join_path(path == "/" ? std::string() : path, e.name);
             // A subfolder the PC no longer has, under a suffix filter, may
@@ -312,7 +305,7 @@ private:
     }
 
     bool kept(const std::string& path) const {
-        const std::string f = folded(path);
+        const std::string f = path_fold_case(path);
         for (const std::string& k : keep_) {
             if (f == k || (f.size() > k.size() && f.compare(0, k.size(), k) == 0 && f[k.size()] == '/')) return true;
         }
@@ -344,7 +337,7 @@ private:
         if (!file_there && !dir_there) return true;
         if (dir_there && file_only) return true;
         if (dir_there) {
-            const std::string prefix = folded(path == "/" ? path : path + "/");
+            const std::string prefix = path_fold_case(path == "/" ? path : path + "/");
             for (const std::string& keep : keep_) {
                 if (keep.compare(0, prefix.size(), prefix) != 0) continue;
                 // Removing this parent recursively would also remove a save
@@ -439,7 +432,7 @@ bool controls_set_folder(const std::string& layout, std::string& folder) {
     std::string path;
     if (!clean_path(layout, path) || path == "/") return false;
     std::uint64_t hash = 14695981039346656037ull;  // FNV-1a
-    for (const char c : folded(path)) {
+    for (const char c : path_fold_case(path)) {
         hash ^= static_cast<unsigned char>(c);
         hash *= 1099511628211ull;
     }
@@ -502,7 +495,7 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     const std::vector<std::string> names = request.names ? request.names(text) : std::vector<std::string>();
     for (const std::string& name : names) {
         // The card ignores case: two spellings are one file.
-        if (named.count(folded(name)) != 0) continue;
+        if (named.count(path_fold_case(name)) != 0) continue;
         const std::string path = gestures + "/" + name + ".txt";
         std::string bytes;
         // The PC's layout names them: no more than the request allows are
@@ -511,7 +504,7 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
             result.skipped.push_back(name);
             continue;
         }
-        named.insert(folded(name));
+        named.insert(path_fold_case(name));
         if (!fetch_small(client, path, request.gesture_cap, bytes, missing, too_big, error)) return false;
         if (missing || too_big) {
             result.skipped.push_back(name);
@@ -567,7 +560,7 @@ bool remember_saves(LocalStore& local, const std::string& local_root, const std:
     std::string added;
     for (const std::string& path : folders) {
         std::string folder;
-        if (save_folder(path, folder) && known.insert(folded(folder)).second) added += folder + "\n";
+        if (save_folder(path, folder) && known.insert(path_fold_case(folder)).second) added += folder + "\n";
     }
     if (added.empty()) return true;
     // A line cut short is ended with a character no name has, so it is

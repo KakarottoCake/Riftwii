@@ -16,6 +16,7 @@
 #include "riftwii/source.hpp"
 #include "riftwii/tpl.hpp"
 #include "riftwii/wiicrypt.hpp"
+#include "u8build.hpp"
 
 #include "../tools/bannercanvas.hpp"
 
@@ -24,30 +25,13 @@ static int g_failures = 0;
 #define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << (a) << " != " << (b) << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
 using namespace riftwii;
-using Bytes = std::vector<std::uint8_t>;
 
 namespace {
 
-void put32(Bytes& b, std::size_t at, std::uint32_t v) {
-    if (b.size() < at + 4) b.resize(at + 4);
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
-}
-void put16(Bytes& b, std::size_t at, std::uint16_t v) {
-    if (b.size() < at + 2) b.resize(at + 2);
-    b[at] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 1] = static_cast<std::uint8_t>(v);
-}
 void putf(Bytes& b, std::size_t at, float f) {
     std::uint32_t v;
     std::memcpy(&v, &f, 4);
     put32(b, at, v);
-}
-void puts_(Bytes& b, std::size_t at, const std::string& s) {
-    if (b.size() < at + s.size()) b.resize(at + s.size());
-    std::memcpy(b.data() + at, s.data(), s.size());
 }
 std::string hex(const std::uint8_t* p, std::size_t n) {
     static const char* d = "0123456789abcdef";
@@ -57,63 +41,6 @@ std::string hex(const std::uint8_t* p, std::size_t n) {
         s += d[p[i] & 15];
     }
     return s;
-}
-
-// A U8 archive of files under one directory each: {"dir/name", bytes}.
-Bytes make_u8(const std::vector<std::pair<std::string, Bytes>>& files) {
-    // Nodes: root, then for each file its directory (if new) and itself.
-    struct Node {
-        bool dir;
-        std::string name;
-        std::size_t file = 0;
-        std::uint32_t next = 0;
-    };
-    std::vector<Node> nodes = {{true, "", 0, 0}};
-    std::string last_dir;
-    std::size_t dir_index = 0;
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        const std::string& path = files[i].first;
-        const std::size_t slash = path.find('/');
-        const std::string dir = path.substr(0, slash);
-        if (dir != last_dir) {
-            if (dir_index) nodes[dir_index].next = static_cast<std::uint32_t>(nodes.size());
-            dir_index = nodes.size();
-            nodes.push_back({true, dir, 0, 0});
-            last_dir = dir;
-        }
-        nodes.push_back({false, path.substr(slash + 1), i, 0});
-    }
-    if (dir_index) nodes[dir_index].next = static_cast<std::uint32_t>(nodes.size());
-    nodes[0].next = static_cast<std::uint32_t>(nodes.size());
-    std::string strings(1, '\0');
-    std::vector<std::uint32_t> name_offsets;
-    for (const Node& n : nodes) {
-        name_offsets.push_back(n.name.empty() ? 0 : static_cast<std::uint32_t>(strings.size()));
-        if (!n.name.empty()) strings += n.name + '\0';
-    }
-    const std::uint32_t header = static_cast<std::uint32_t>(nodes.size() * 12 + strings.size());
-    std::uint32_t data = (0x20 + header + 0x3F) & ~0x3Fu;
-    Bytes out(data, 0);
-    put32(out, 0, 0x55AA382D);
-    put32(out, 4, 0x20);
-    put32(out, 8, header);
-    put32(out, 12, data);
-    for (std::size_t i = 0; i < nodes.size(); ++i) {
-        const std::size_t at = 0x20 + i * 12;
-        put32(out, at, (nodes[i].dir ? 0x01000000u : 0) | name_offsets[i]);
-        if (nodes[i].dir) {
-            put32(out, at + 4, 0);
-            put32(out, at + 8, nodes[i].next);
-        } else {
-            const Bytes& f = files[nodes[i].file].second;
-            put32(out, at + 4, static_cast<std::uint32_t>(out.size()));
-            put32(out, at + 8, static_cast<std::uint32_t>(f.size()));
-            out.insert(out.end(), f.begin(), f.end());
-            while (out.size() % 32) out.push_back(0);
-        }
-    }
-    std::memcpy(out.data() + 0x20 + nodes.size() * 12, strings.data(), strings.size());
-    return out;
 }
 
 }  // namespace
@@ -327,7 +254,7 @@ static void test_layout_name_lists() {
         std::string error;
         Bytes image = layout_with_names(kind, 512, 255, 2);
         EXPECT_TRUE(parse_brlyt(image.data(), image.size(), layout, error));
-        EXPECT_EQ(kind[0] == 't' ? layout.textures.size() : layout.fonts.size(), std::size_t(1024));
+        if (kind[0] == 't') EXPECT_EQ(layout.textures.size(), std::size_t(1024));
         image = layout_with_names(kind, 1025, 1);
         EXPECT_TRUE(!parse_brlyt(image.data(), image.size(), layout, error));
         image = layout_with_names(kind, 513, 1, 2);
@@ -413,6 +340,44 @@ static Bytes make_layout(unsigned tev_stages = 0, float width = 608, float heigh
     return b;
 }
 
+// An animation of one pane whose one tag has `entries` track records, all
+// pointing at the same record of `keys` keys (records may overlap).
+static Bytes overlapping_brlan(std::uint8_t entries, std::uint16_t keys,
+                               float frame_step = 1, float value_step = 0) {
+    Bytes a(0x10, 0);
+    puts_(a, 0, "RLAN");
+    put16(a, 4, 0xFEFF);
+    put16(a, 0xC, 0x10);
+    Bytes pai(0x18, 0);
+    puts_(pai, 0, "pai1");
+    put16(pai, 8, 10);
+    put16(pai, 0xE, 1);
+    put32(pai, 0x10, 0x14);
+    put32(pai, 0x14, 0x18);
+    Bytes an(0x1C, 0);
+    puts_(an, 0, "P_pic");
+    an[0x14] = 1;
+    put32(an, 0x18, 0x1C);
+    const std::size_t record = 8 + std::size_t(entries) * 4;
+    Bytes tag(record + 0xC + std::size_t(keys) * 12, 0);
+    puts_(tag, 0, "RLPA");
+    tag[4] = entries;
+    for (std::uint8_t e = 0; e < entries; ++e) put32(tag, 8 + e * 4, static_cast<std::uint32_t>(record));
+    tag[record + 2] = 2;
+    put16(tag, record + 4, keys);
+    put32(tag, record + 8, 0xC);
+    for (std::uint16_t key = 0; key < keys; ++key) {
+        const std::size_t at = record + 0xC + key * 12;
+        putf(tag, at, key * frame_step);
+        putf(tag, at + 4, key * value_step);
+    }
+    an.insert(an.end(), tag.begin(), tag.end());
+    pai.insert(pai.end(), an.begin(), an.end());
+    put32(pai, 4, static_cast<std::uint32_t>(pai.size()));
+    a.insert(a.end(), pai.begin(), pai.end());
+    return a;
+}
+
 static void test_layout() {
     const Bytes b = make_layout();
     Layout lyt;
@@ -466,40 +431,7 @@ static void test_layout() {
     EXPECT_EQ(static_cast<int>(c.a), 128);
 
     // An animation sliding P_pic from x 0 to x 100 over 10 frames.
-    Bytes a(0x10, 0);
-    puts_(a, 0, "RLAN");
-    put16(a, 4, 0xFEFF);
-    put16(a, 0xC, 0x10);
-    Bytes pai(0x18, 0);
-    puts_(pai, 0, "pai1");
-    put16(pai, 8, 10);
-    put16(pai, 0xE, 1);
-    put32(pai, 0x10, 0x14);
-    put32(pai, 0x14, 0x18);
-    Bytes an(0x1C, 0);
-    puts_(an, 0, "P_pic");
-    an[0x14] = 1;
-    put32(an, 0x18, 0x1C);
-    Bytes tag(0xC, 0);
-    puts_(tag, 0, "RLPA");
-    tag[4] = 1;
-    put32(tag, 8, 0xC);
-    Bytes entry(0xC, 0);
-    entry[1] = 0;  // translate X
-    entry[2] = 2;
-    put16(entry, 4, 2);
-    put32(entry, 8, 0xC);
-    for (const auto& k : std::vector<std::pair<float, float>>{{0, 0}, {10, 100}}) {
-        const std::size_t at = entry.size();
-        putf(entry, at, k.first);
-        putf(entry, at + 4, k.second);
-        putf(entry, at + 8, 0);
-    }
-    tag.insert(tag.end(), entry.begin(), entry.end());
-    an.insert(an.end(), tag.begin(), tag.end());
-    pai.insert(pai.end(), an.begin(), an.end());
-    put32(pai, 4, static_cast<std::uint32_t>(pai.size()));
-    a.insert(a.end(), pai.begin(), pai.end());
+    const Bytes a = overlapping_brlan(1, 2, 10, 100);
     Animation anim;
     EXPECT_TRUE(parse_brlan(a.data(), a.size(), anim, error));
     if (!error.empty()) std::cerr << error << "\n";
@@ -593,39 +525,6 @@ static void test_animation_texture_names() {
     image = animation_with_names(1, 4);
     image.back() = 'x';
     EXPECT_TRUE(!parse_brlan(image.data(), image.size(), animation, error));
-}
-
-// An animation of one pane whose one tag has `entries` track records, all
-// pointing at the same record of `keys` keys (records may overlap).
-static Bytes overlapping_brlan(std::uint8_t entries, std::uint16_t keys) {
-    Bytes a(0x10, 0);
-    puts_(a, 0, "RLAN");
-    put16(a, 4, 0xFEFF);
-    put16(a, 0xC, 0x10);
-    Bytes pai(0x18, 0);
-    puts_(pai, 0, "pai1");
-    put16(pai, 8, 10);
-    put16(pai, 0xE, 1);
-    put32(pai, 0x10, 0x14);
-    put32(pai, 0x14, 0x18);
-    Bytes an(0x1C, 0);
-    puts_(an, 0, "P_pic");
-    an[0x14] = 1;
-    put32(an, 0x18, 0x1C);
-    const std::size_t record = 8 + std::size_t(entries) * 4;
-    Bytes tag(record + 0xC + std::size_t(keys) * 12, 0);
-    puts_(tag, 0, "RLPA");
-    tag[4] = entries;
-    for (std::uint8_t e = 0; e < entries; ++e) put32(tag, 8 + e * 4, static_cast<std::uint32_t>(record));
-    tag[record + 2] = 2;
-    put16(tag, record + 4, keys);
-    put32(tag, record + 8, 0xC);
-    for (std::uint16_t k = 0; k < keys; ++k) putf(tag, record + 0xC + k * 12, static_cast<float>(k));
-    an.insert(an.end(), tag.begin(), tag.end());
-    pai.insert(pai.end(), an.begin(), an.end());
-    put32(pai, 4, static_cast<std::uint32_t>(pai.size()));
-    a.insert(a.end(), pai.begin(), pai.end());
-    return a;
 }
 
 // What a crafted banner can ask for. Each case failed open (a crash, a
@@ -735,9 +634,7 @@ static void test_hostile() {
         puts_(bnr, 0x40, "IMET");
         const Bytes outer = make_u8({{"meta/banner.bin", {9, 9}}, {"meta/icon.bin", {1, 2, 3, 4}}});
         bnr.insert(bnr.end(), outer.begin(), outer.end());
-        std::size_t reads = 0;
         const auto read_at = [&](std::size_t off, std::size_t n) {
-            ++reads;
             return off <= bnr.size() && n <= bnr.size() - off;
         };
         std::size_t off = 0, len = 0;

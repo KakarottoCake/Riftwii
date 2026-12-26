@@ -114,7 +114,6 @@ struct ResidentOptions {
     // IOS_IoctlvAsync; DISC runs need the game's IOS_IoctlAsync (always
     // found, it is the hooked one).
     PayloadPieces pieces;
-    std::uint64_t table_tag = 0;
     std::int32_t sdio_fd = -1;
     bool sdio_sdhc = false;
     bool sdio_d2x = false;  // sdio_fd is d2x's /dev/sdio/sdhc (d2xsd.hpp)
@@ -167,7 +166,6 @@ struct ResidentInstall {
     std::uint32_t code_bytes = 0;
     std::uint32_t veneer_base = 0;      // veneers_at_arena_top: their room in MEM1, 0 when none
     std::uint32_t veneer_bytes = 0;
-    std::uint32_t old_arena1_hi = 0;    // the MEM1 arena end as the apploader left it (below the BI2 and FST)
     std::uint32_t new_arena1_hi = 0;    // to be stored at 0x80000034 and 0x80003110 (== code_base)
     std::uint32_t data_base = 0;        // payload and buffers at the bottom of the MEM2 arena, 0 when none
     std::uint32_t data_bytes = 0;
@@ -175,7 +173,6 @@ struct ResidentInstall {
     std::uint32_t old_arena2_lo = 0;
     std::uint32_t new_arena2_lo = 0;    // to be written to 0x80003124 after the low-memory flush
     std::uint32_t new_arena2_hi = 0;    // to be written to 0x80003128, 0 when it stays (mem2_top)
-    std::uint32_t ioctl_async = 0;    // hooked function
     std::uint32_t ioctlv_async = 0;   // found, not hooked (0 if unknown)
     // What calls into the game's IOS without passing the runtime: the
     // replay slot of a hooked function, else the function (0 if absent).
@@ -186,17 +183,11 @@ struct ResidentInstall {
     // The SDK entries themselves as found (0: not found), same order:
     // once hooked, a later search no longer recognises them.
     std::array<std::uint32_t, RT_IPC_ENTRIES> entries{};
-    std::uint32_t table = 0;          // redirect table address, 0 when there are no replacements
-    std::uint32_t payload_bytes = 0;
-    std::uint32_t bounce_bytes = 0;   // SD bounce buffers after the payload, 0 without SD replacements
-    unsigned hooked = 0;              // SDK IPC API functions diverted (1 = only IOS_IoctlAsync)
-    // Exactly the SDK entry addresses overwritten with 16-byte trampolines.
-    // Entries after `hook_site_count` are zero.
+    // The first hook_site_count entries name the SDK sites patched with a four-byte branch.
     std::array<std::uint32_t, RT_IPC_ENTRIES> hook_sites{};
     unsigned hook_site_count = 0;
     std::uint32_t fs_state = 0;       // the savegame state block, 0 when not redirected
     std::uint32_t context_now = 0;    // the blob's rt_context where it is built now (staged or in place)
-    std::uint32_t rvz_state = 0;      // struct rt_rvz_state, 0 when not an RVZ game
     bool restart_hooked = false;      // OSRestart goes to the runtime, which starts the game again through RiftWii
 };
 

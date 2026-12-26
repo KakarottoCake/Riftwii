@@ -80,10 +80,6 @@ bool parse_tpl(const std::uint8_t* data, std::size_t size, std::vector<TplImage>
         im.width = be16(h + 2);
         im.format = be32(h + 4);
         im.data_offset = be32(h + 8);
-        im.wrap_s = be32(h + 0xC);
-        im.wrap_t = be32(h + 0x10);
-        im.min_filter = be32(h + 0x14);
-        im.mag_filter = be32(h + 0x18);
         im.data_size = gx_texture_size(im.format, im.width, im.height);
         if (im.data_size == 0) {
             error = "TPL image format " + std::to_string(im.format) + " is not supported";

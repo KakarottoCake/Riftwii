@@ -4,6 +4,7 @@
 
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/jsonreader.hpp"
 #include "netshare_vendor.h"
 
 #include <algorithm>
@@ -33,23 +34,8 @@ constexpr std::size_t kDirectoryBytes = 4096;
 constexpr std::size_t kSmbPathBytes = kMaxPath;
 static_assert(2 * (kSmbPathBytes + 1) + 132 <= USMB2_SIZE, "SMB path must fit CREATE");
 
-std::uint16_t little16(const std::uint8_t* p) {
-    return std::uint16_t(p[0]) | (std::uint16_t(p[1]) << 8);
-}
-
-std::uint32_t little32(const std::uint8_t* p) {
-    return std::uint32_t(little16(p)) | (std::uint32_t(little16(p + 2)) << 16);
-}
-
 std::uint64_t little64(const std::uint8_t* p) {
-    return std::uint64_t(little32(p)) | (std::uint64_t(little32(p + 4)) << 32);
-}
-
-void put_big32(std::uint8_t* p, std::uint32_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 24);
-    p[1] = static_cast<std::uint8_t>(value >> 16);
-    p[2] = static_cast<std::uint8_t>(value >> 8);
-    p[3] = static_cast<std::uint8_t>(value);
+    return std::uint64_t(le32(p)) | (std::uint64_t(le32(p + 4)) << 32);
 }
 
 bool fits(std::size_t at, std::size_t count, std::size_t end) {
@@ -60,31 +46,17 @@ bool utf16_name(const std::uint8_t* bytes, std::size_t length, std::string& name
     name.clear();
     if (length % 2) return false;
     for (std::size_t i = 0; i < length; i += 2) {
-        std::uint32_t code = little16(bytes + i);
+        std::uint32_t code = le16(bytes + i);
         if (code >= 0xd800 && code <= 0xdbff) {
             if (length - i < 4) return false;
-            const std::uint32_t low = little16(bytes + i + 2);
+            const std::uint32_t low = le16(bytes + i + 2);
             if (low < 0xdc00 || low > 0xdfff) return false;
             code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00;
             i += 2;
         } else if (code >= 0xdc00 && code <= 0xdfff) {
             return false;
         }
-        if (code < 0x80) {
-            name += static_cast<char>(code);
-        } else if (code < 0x800) {
-            name += static_cast<char>(0xc0 | (code >> 6));
-            name += static_cast<char>(0x80 | (code & 63));
-        } else if (code < 0x10000) {
-            name += static_cast<char>(0xe0 | (code >> 12));
-            name += static_cast<char>(0x80 | ((code >> 6) & 63));
-            name += static_cast<char>(0x80 | (code & 63));
-        } else {
-            name += static_cast<char>(0xf0 | (code >> 18));
-            name += static_cast<char>(0x80 | ((code >> 12) & 63));
-            name += static_cast<char>(0x80 | ((code >> 6) & 63));
-            name += static_cast<char>(0x80 | (code & 63));
-        }
+        append_utf8(name, code);
         if (name.size() > 255) return false;
     }
     return true;
@@ -143,9 +115,9 @@ struct Exchange {
         }
         const auto* bytes = static_cast<const std::uint8_t*>(data);
         if (protocol == Protocol::Smb2 && length >= 68 && std::memcmp(bytes + 4, "\xfeSMB", 4) == 0) {
-            command = little16(bytes + 16);
+            command = le16(bytes + 16);
             message = little64(bytes + 28);
-            requested = command == 8 && length >= 76 ? little32(bytes + 72) : 0;
+            requested = command == 8 && length >= 76 ? le32(bytes + 72) : 0;
         } else if (protocol == Protocol::Nfs4 && length >= 8) {
             xid = be32(bytes + 4);
         }
@@ -159,10 +131,10 @@ struct Exchange {
 
     bool smb_frame() const {
         if (frame.size() < 68 || std::memcmp(frame.data() + 4, "\xfeSMB", 4) != 0 ||
-            little16(frame.data() + 8) != 64 || little16(frame.data() + 16) != command ||
-            little64(frame.data() + 28) != message || (little32(frame.data() + 20) & 1) == 0 ||
-            little32(frame.data() + 24) != 0) return false;
-        const std::uint32_t status = little32(frame.data() + 12);
+            le16(frame.data() + 8) != 64 || le16(frame.data() + 16) != command ||
+            little64(frame.data() + 28) != message || (le32(frame.data() + 20) & 1) == 0 ||
+            le32(frame.data() + 24) != 0) return false;
+        const std::uint32_t status = le32(frame.data() + 12);
         const auto body = frame.size() - 68;
         if (status == 0x103) return body <= USMB2_SIZE;  // Interim reply.
         if (status != 0 && status != 0xc0000016) return body <= USMB2_SIZE;
@@ -172,8 +144,8 @@ struct Exchange {
             return body >= 64 && body <= USMB2_SIZE;
         case 1: {
             if (body < 8 || body > USMB2_SIZE) return false;
-            const auto offset = little16(data + 4);
-            const auto count = little16(data + 6);
+            const auto offset = le16(data + 4);
+            const auto count = le16(data + 6);
             if (status == 0 && count == 0) return true;
             return offset >= 72 && fits(offset - 64, count, body) &&
                    (status != 0xc0000016 || count >= 48);
@@ -185,11 +157,11 @@ struct Exchange {
         case 6:
             return body >= 60 && body <= USMB2_SIZE;
         case 8:
-            return body >= 16 && data[2] == 80 && little32(data + 4) <= requested &&
-                   little32(data + 4) <= body - 16;
+            return body >= 16 && data[2] == 80 && le32(data + 4) <= requested &&
+                   le32(data + 4) <= body - 16;
         case 14:
-            return body >= 8 && little16(data + 2) == 72 &&
-                   little32(data + 4) <= kDirectoryBytes && little32(data + 4) == body - 8;
+            return body >= 8 && le16(data + 2) == 72 &&
+                   le32(data + 4) <= kDirectoryBytes && le32(data + 4) == body - 8;
         default:
             return false;
         }
@@ -298,8 +270,8 @@ struct Exchange {
             return true;
         }
         if (!smb_frame()) return false;
-        last_status = little32(frame.data() + 12);
-        last_command = little16(frame.data() + 16);
+        last_status = le32(frame.data() + 12);
+        last_command = le16(frame.data() + 16);
         return true;
     }
 
@@ -314,7 +286,7 @@ struct Exchange {
             std::memset(buffer, 0, length);
             if (protocol == Protocol::Smb2 && length == 68) {
                 auto* bytes = static_cast<std::uint8_t*>(buffer);
-                put_big32(bytes, 64);
+                put_be32(bytes, 64);
                 bytes[12] = 0x0c;
                 bytes[13] = 0x02;
                 bytes[15] = 0xc0;
@@ -573,8 +545,8 @@ bool Client::list(const std::string& folder, std::vector<Entry>& out, std::strin
                     break;
                 }
                 const auto* entry = bytes + at;
-                const auto next = little32(entry);
-                const auto name_bytes = little32(entry + 60);
+                const auto next = le32(entry);
+                const auto name_bytes = le32(entry + 60);
                 const std::size_t record_bytes = next ? next : static_cast<std::size_t>(length) - at;
                 if (record_bytes < 64 || !fits(at, record_bytes, length) || name_bytes > record_bytes - 64 ||
                     (next && (next % 8 != 0 || next == static_cast<std::size_t>(length) - at))) {
@@ -587,7 +559,7 @@ bool Client::list(const std::string& folder, std::vector<Entry>& out, std::strin
                     break;
                 }
                 item.size = little64(entry + 40);
-                const auto attributes = little32(entry + 56);
+                const auto attributes = le32(entry + 56);
                 item.is_folder = (attributes & 0x10) != 0;
                 if (item.name != "." && item.name != ".." && (attributes & 0x400) == 0 &&
                     !append_entry(out, std::move(item), error)) {
@@ -652,7 +624,7 @@ bool Client::stat(const std::string& relative, Entry& out, std::string& error) {
             error = "the SMB file information could not be read";
             return false;
         }
-        const auto flags = little32(attributes + 48);
+        const auto flags = le32(attributes + 48);
         if (flags & 0x400) {
             error = "SMB links are not supported";
             return false;

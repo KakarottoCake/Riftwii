@@ -71,15 +71,12 @@ typedef struct rt_header {
     uint32_t magic;       /* RT_MAGIC */
     uint32_t version;     /* RT_VERSION */
     uint32_t entry_count;
-    uint32_t sdio_fd;     /* IOS fd of /dev/sdio/slot0 the loader opened, or 0xFFFFFFFF */
-    uint64_t tag;         /* loader-chosen identity (disc id / partition) */
-    uint32_t entries_crc; /* rt_crc32 over encoded entries and search index */
     uint32_t entry_bytes; /* RT_ENTRY_COMPACT or RT_ENTRY_WIDE */
     /* entry_count encoded entries follow immediately. Tables with at least
      * RT_INDEX_MIN_ENTRIES then carry RT_INDEX_BUCKETS + 1 indices. These
      * are lower bounds in equal-width buckets of exclusive ends (words for
      * compact, bytes for wide). The first end is the base, and the bucket
-     * width is derived from the end span. The CRC includes the index. */
+     * width is derived from the end span. */
 } rt_header;
 
 /* One piece of a request after splitting against the table. */
@@ -97,14 +94,10 @@ enum rt_status {
     RT_ERR_VERSION = -2,
     RT_ERR_SIZE = -3,   /* table does not fit in the bytes provided */
     RT_ERR_ORDER = -4,  /* entries unsorted or overlapping */
-    RT_ERR_CRC = -5,
     RT_ERR_ENTRY = -6,  /* zero length, bad kind, bad skip, wrapping range */
     RT_ERR_RUNS = -7,   /* more runs than the caller can take */
     RT_ERR_RANGE = -8   /* request wraps past the 64-bit space */
 };
-
-/* Reflected CRC-32 (IEEE 802.3), computed bitwise so no table is needed. */
-uint32_t rt_crc32(const void* data, size_t length);
 
 /* Bytes occupied by a header, entries and any search index. Returns zero
  * when the format is invalid or the byte count overflows. */
@@ -113,7 +106,7 @@ size_t rt_table_bytes(uint32_t entry_count, uint32_t entry_bytes);
 /* Choose a single lossless layout for these loader-side entries. */
 uint32_t rt_entry_format(const rt_entry* entries, uint32_t entry_count);
 
-/* Encode entries using the initialized header's layout and update its CRC.
+/* Encode entries using the initialized header's layout.
  * The caller has reserved rt_table_bytes() bytes. Source and destination
  * must not overlap. Structural validation is a separate final step. */
 int rt_encode_entries(rt_header* table, const rt_entry* entries);
@@ -121,7 +114,7 @@ int rt_encode_entries(rt_header* table, const rt_entry* entries);
 /* Decode one entry of a validated table; index must be below entry_count. */
 rt_entry rt_read_entry(const rt_header* table, uint32_t index);
 
-/* Full structural check; call once before trusting a table. */
+/* Check the header and entries after building the table locally. */
 int rt_validate(const rt_header* table, size_t available_bytes);
 
 /*

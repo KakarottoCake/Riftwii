@@ -6,7 +6,7 @@
 #include <gccore.h>
 
 #include <algorithm>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -28,7 +28,6 @@ unsigned failures = 0;
 
 constexpr u64 kTitle = 0x0001000157424d45ull;
 constexpr const char* kList = "sd:/riftwii/staged_channels.txt";
-constexpr const char* kOld = "sd:/riftwii/staged_channels.old";
 constexpr const char* kNew = "sd:/riftwii/staged_channels.new";
 constexpr const char* kReady = "sd:/riftwii/staged_channels.ready";
 constexpr const char* kCardFile = "sd:/private/wii/title/WBME/content.bin";
@@ -334,7 +333,6 @@ void test_notes_that_do_not_fit() {
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(logged("0 card copy(ies) confirmed by staging's note, 2 read back in full"));
-    have_key = true;
 
     // A note for another index (where decrypting starts) does not count.
     stage_both();
@@ -570,55 +568,46 @@ void test_cleanup_without_permission_patch() {
     CHECK(read_file(kList) == first_path + "\n");
 }
 
-void test_rewrite_failure_keeps_both_lists() {
+void test_rewrite_failure_keeps_list() {
     reset_files();
     write_file(kList, first_path + "\n");
-    write_file(kOld, second_path + "\n");
     fs::create_directory(kNew);  // the replacement cannot be opened
     write_file("sd:/riftwii/staged_channels.new/block", "keep the directory nonempty");
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(read_file(kList) == first_path + "\n");
-    CHECK(read_file(kOld) == second_path + "\n");
 
     fs::remove_all(kNew);
     UnstageMovedChannels();
-    CHECK(read_file(kList) == first_path + "\n" + second_path + "\n");
-    CHECK(!fs::exists(kOld));
+    CHECK(read_file(kList) == first_path + "\n");
     CHECK(!fs::exists(kReady));
     make_card_file();
     UnstageMovedChannels();
-    CHECK(deleted == (std::vector<std::string>{first_path, second_path}));
+    CHECK(deleted == std::vector<std::string>{first_path});
     CHECK(!fs::exists(kList));
-    CHECK(!fs::exists(kOld));
 }
 
-void test_merge_and_legacy_overflow() {
+void test_legacy_overflow() {
     reset_files();
     std::string large;
     while (large.size() <= 64 * 1024) large += first_path + "\r\n";
     large += second_path + "\n";
     write_file(kList, large);
-    write_file(kOld, second_path + "\n" + first_path + "\n");
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(read_file(kList) == first_path + "\n" + second_path + "\n");
-    CHECK(!fs::exists(kOld));
     CHECK(!fs::exists(kReady));
 }
 
 void test_ready_publication_recovery() {
-    // A closed replacement can survive with both originals, or after the
-    // main list was removed. It supersedes their already-cleaned entries.
+    // A complete replacement takes priority whether or not the original remains.
     for (bool have_main : {false, true}) {
         reset_files();
         if (have_main) write_file(kList, first_path + "\n");
-        write_file(kOld, first_path + "\n");
         write_file(kReady, second_path + "\n");
         write_file(kNew, "unfinished");
         UnstageMovedChannels();
         CHECK(read_file(kList) == second_path + "\n");
-        CHECK(!fs::exists(kOld));
         CHECK(!fs::exists(kReady));
         CHECK(!fs::exists(kNew));
     }
@@ -628,11 +617,9 @@ void test_unreadable_list_is_preserved() {
     reset_files();
     const std::string too_large(4 * 1024 * 1024 + 1, '\n');
     write_file(kList, too_large);
-    write_file(kOld, first_path + "\n");
     UnstageMovedChannels();
     CHECK(deleted.empty());
     CHECK(read_file(kList) == too_large);
-    CHECK(read_file(kOld) == first_path + "\n");
 }
 
 void test_append_limit_and_unfinished_line() {
@@ -683,7 +670,6 @@ void test_publication_and_rollback_failure() {
     fail_rename = false;
     UnstageMovedChannels();
     CHECK(read_file(kList) == first_path + "\n");
-    CHECK(!fs::exists(kOld));
     CHECK(!fs::exists(kReady));
 }
 #endif
@@ -778,14 +764,7 @@ s32 NandOpen() { return nand_result; }
 void NandClose() {}
 bool open_nand_permissions(const char*) { return permission_check_found; }
 void close_nand_permissions(const char*) {}
-void logf(const char* format, ...) {
-    char line[512];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof line, format, args);
-    va_end(args);
-    log_lines.emplace_back(line);
-}
+DEFINE_TEST_LOGF(log_lines, 512)
 void LogSync() {}
 bool ConsoleBackupKey(BackupKey& out) {
     out.console_id = 1;
@@ -808,8 +787,8 @@ int main() {
     test_room_on_the_wii();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();
-    test_rewrite_failure_keeps_both_lists();
-    test_merge_and_legacy_overflow();
+    test_rewrite_failure_keeps_list();
+    test_legacy_overflow();
     test_ready_publication_recovery();
     test_unreadable_list_is_preserved();
     test_append_limit_and_unfinished_line();

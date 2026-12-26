@@ -31,7 +31,7 @@ struct Replay {
     int samples = 0;
 };
 
-Replay replay(const std::vector<Stage>& stages, bool verbose = false) {
+Replay replay(const std::vector<Stage>& stages) {
     double total = 0;
     for (const Stage& stage : stages) total += stage.seconds;
     TimeLeft t;
@@ -61,8 +61,6 @@ Replay replay(const std::vector<Stage>& stages, bool verbose = false) {
                 const bool close = (shown >= truth * 0.7 && shown <= truth * 1.3) || (truth < 45 && shown < 45) ||
                                    (shown > truth - 15 && shown < truth + 15);
                 if (!close) ++r.off;
-                if (verbose && static_cast<int>(clock + in) % 10 == 0 && in - static_cast<int>(in) < 0.01)
-                    std::printf("%6.0f s  shown %4llu  truth %4.0f\n", clock + in, (unsigned long long)t.seconds(), truth);
             }
         }
         clock += stage.seconds;

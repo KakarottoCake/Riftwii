@@ -50,7 +50,6 @@ bool ctgp_check_reply_size(const std::uint8_t* first, std::size_t& total, std::s
 struct CtgpCheckReply {
     std::uint32_t timestamp = 0;   // the server's clock, seconds since 1970
     std::uint8_t status = 0;
-    std::uint8_t flag = 0;
     bool update_waiting = false;
     std::uint32_t update_bytes = 0;  // the DIA0's size when an update waits
 };

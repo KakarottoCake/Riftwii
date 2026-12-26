@@ -88,11 +88,8 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_DATA_FORMAT 0x5Fu
 #define WNET_KPAD_FS_STICK_X 0x60u
 #define WNET_KPAD_FS_STICK_Y 0x64u
-#define WNET_KPAD_FS_ACC_X 0x68u
 #define WNET_KPAD_FS_ACC_Y 0x6Cu
-#define WNET_KPAD_FS_ACC_Z 0x70u
 #define WNET_KPAD_FS_ACC_VALUE 0x74u
-#define WNET_KPAD_FS_ACC_SPEED 0x78u
 #define WNET_KPAD_CL_HOLD 0x60u
 #define WNET_KPAD_CL_TRIG 0x64u
 #define WNET_KPAD_CL_RELEASE 0x68u
@@ -152,7 +149,6 @@ struct wnet_seat_input {
  * and the turned angle, then where the Remote's X and Y axes point. Z follows
  * from those two. `mode` is the Motion Plus mode the Remote is in (WPAD's:
  * 0 off, 4 on, 5 and 7 with a Nunchuk or Classic Controller behind it). */
-#define WNET_MOTION_SPEED 0u
 #define WNET_MOTION_ANGLE 3u
 #define WNET_MOTION_AXES 6u
 #define WNET_MOTION_VALUES 12u
@@ -178,10 +174,10 @@ static inline int wnet_known_device(uint8_t dev_type, int8_t wpad_err) {
 }
 
 struct wnet_seat_map {
-    uint8_t role;         /* WNET_ROLE_HOST or WNET_ROLE_GUEST */
-    uint8_t total_players;/* 2..4 */
-    uint8_t local_count;  /* 1..4 */
-    uint8_t local_start;  /* 0 for host, host_count for guest */
+    uint8_t role;         /* host, guest or watcher */
+    uint8_t total_players;/* 1..4; a host can play alone for watchers */
+    uint8_t local_count;  /* 0 for watchers, 1..4 for players */
+    uint8_t local_start;  /* 0 for host or watcher, host_count for guest */
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
@@ -324,7 +320,6 @@ struct wnet_ckpt {
 };
 
 struct wnet_rx_info {
-    uint32_t remote_reads;
     uint8_t ckpt_valid;
     uint8_t stop_requested;
     struct wnet_ckpt ckpt;
@@ -353,15 +348,7 @@ struct wnet_sync {
     /* Legacy single-peer mirrors of peer zero's values, so existing
      * two-console callers keep working. Multi-peer callers use peers[]. */
     uint32_t last_sent_frame;      /* highest target frame included in a sent packet */
-    uint32_t peer_ack_frame;       /* highest contiguous frame peer has acked (WNET_NO_FRAME initially) */
     uint32_t remote_recv_frame;    /* highest contiguous frame received from peer */
-    uint32_t peer_reads_completed; /* highest peer reads_completed observed */
-    uint32_t latest_local_reads;
-
-    uint32_t tx_packets;
-    uint32_t tx_bytes;
-    uint32_t rx_packets;
-    uint32_t rx_bytes;
 
     /* Highest contiguous frame available for each seat, local or received. */
     uint32_t seat_recv[WNET_MAX_SEATS];
@@ -373,7 +360,6 @@ struct wnet_sync {
     struct wnet_motion* motion;
     struct wnet_motion* motion_local;
 
-    struct wnet_seat_input prev_decoded_tx; /* cache not used for packets; ring stores exact history */
     struct wnet_frame_slot ring[WNET_RING_FRAMES];
 };
 
@@ -395,7 +381,6 @@ int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_
                        uint32_t local_count, uint32_t local_start);
 int wnet_seat_is_local(const struct wnet_seat_map* map, uint32_t seat);
 uint32_t wnet_seat_to_phys(const struct wnet_seat_map* map, uint32_t seat);
-int wnet_phys_is_allowed(const struct wnet_seat_map* map, uint32_t phys_chan);
 size_t wnet_format_seat_note(const struct wnet_seat_map* map, char* buf, size_t cap);
 
 /* Big-endian memory helpers for KPADStatus bytes (same on Wii PPC and host tests). */

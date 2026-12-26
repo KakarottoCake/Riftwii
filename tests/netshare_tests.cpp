@@ -29,11 +29,6 @@ void little(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t valu
     for (unsigned i = 0; i < count; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (i * 8));
 }
 
-std::uint32_t get_little(const std::uint8_t* bytes) {
-    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
-           (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
-}
-
 void append32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     const auto at = bytes.size();
     bytes.resize(at + 4);
@@ -533,7 +528,7 @@ public:
 
     void smb(const std::uint8_t* request, std::size_t length) {
         const auto command = request[16];
-        last_smb_message = get_little(request + 28) | (std::uint64_t{get_little(request + 32)} << 32);
+        last_smb_message = riftwii::le32(request + 28) | (std::uint64_t{riftwii::le32(request + 32)} << 32);
         std::size_t body_size = 8;
         if (command == 0) body_size = 64;
         if (command == 3) body_size = 16;
@@ -559,8 +554,8 @@ public:
                 // The AUTHENTICATE message (after 4 + 64 + 24 bytes): its NT
                 // response's length and offset.
                 const auto* auth = request + 92;
-                const auto count = get_little(auth + 20) & 0xffff;
-                const auto offset = get_little(auth + 24);
+                const auto count = riftwii::le32(auth + 20) & 0xffff;
+                const auto offset = riftwii::le32(auth + 24);
                 EXPECT(length >= 92 + offset + count);
                 answer.assign(auth + offset, auth + offset + count);
             }
@@ -599,8 +594,8 @@ public:
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
         }
         if (command == 8) {
-            EXPECT(length >= 84 && get_little(request + 72) >= 4);
-            saw_high_offset = get_little(request + 80) != 0;
+            EXPECT(length >= 84 && riftwii::le32(request + 72) >= 4);
+            saw_high_offset = riftwii::le32(request + 80) != 0;
             reply[body + 2] = 80;
             little(reply, body + 4, 4);
             std::memcpy(reply.data() + body + 16, "data", 4);

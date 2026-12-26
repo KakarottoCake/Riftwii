@@ -109,7 +109,7 @@ void fill_table() {
 void run_job(Store& store) {
     if (g_job != nullptr) g_job(g_job_arg);
     g_job = nullptr;
-    store.Pump(0);
+    store.Pump();
 }
 
 void write(const std::string& path, const std::string& text) {
@@ -132,7 +132,7 @@ void start(Store& store) {
     fs::create_directories("sd:/riftwii/apps");
     g_downloads = 0;
     store.StartList();
-    store.Pump(0);
+    store.Pump();
     run_job(store);
     EXPECT_TRUE(store.list_state == ListState::Ready && store.apps.size() == 1);
 }
@@ -220,7 +220,7 @@ void test_stop_after_the_answer() {
     store.AnswerReplace(true);
     store.CancelInstall();
     fill_table();
-    store.Pump(0);
+    store.Pump();
     run_job(store);
     EXPECT_TRUE(store.TakeFinished() && !store.finished_ok);
     EXPECT_TRUE(store.progress.Read().stage == InstallStage::Cancelled);

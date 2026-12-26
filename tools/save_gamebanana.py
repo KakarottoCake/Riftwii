@@ -218,8 +218,8 @@ def plain_text(value, limit):
     return text
 
 
-def establish_ids(game, names, text, gamecube=False):
-    candidates = [value for value in GAMES[game] if value.startswith("G") == gamecube]
+def establish_ids(game, names, text):
+    candidates = [value for value in GAMES[game] if not value.startswith("G")]
     save_list.require(candidates, "this game has no known IDs on this platform")
     found = []
     # Paths are stronger evidence than prose. A title code need not include
@@ -257,7 +257,7 @@ def establish_ids(game, names, text, gamecube=False):
             return found, "author names the region"
     # Require an explicit portability claim; a mere list of region names
     # can describe conversion instructions rather than this payload.
-    if not gamecube and re.search(r"\b(?:region[ -]free|all regions|any region)\b", text, re.I):
+    if re.search(r"\b(?:region[ -]free|all regions|any region)\b", text, re.I):
         return candidates, "author explicitly says all regions"
     raise ValueError("no reliable game ID or region")
 

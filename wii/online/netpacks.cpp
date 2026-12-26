@@ -26,6 +26,7 @@
 #include "netsock.hpp"
 #include "padlayoutstore.hpp"
 #include "textfile.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_plan.hpp"
 #include "riftwii/riifs_sync.hpp"
@@ -97,19 +98,7 @@ public:
         closedir(d);
         return true;
     }
-    bool make_dirs(const std::string& dir) override {
-        std::string::size_type pos = dir.find(":/");
-        if (pos == std::string::npos) return false;
-        pos += 2;
-        for (;;) {
-            pos = dir.find('/', pos);
-            const std::string part = pos == std::string::npos ? dir : dir.substr(0, pos);
-            struct stat st;
-            if (stat(part.c_str(), &st) != 0 && mkdir(part.c_str(), 0777) != 0) return false;
-            if (pos == std::string::npos) return true;
-            ++pos;
-        }
-    }
+    bool make_dirs(const std::string& dir) override { return make_folders(dir); }
     bool begin_file(const std::string& path) override {
         // A file replaced gives its space back: counted again when asked.
         struct stat st;
@@ -168,19 +157,6 @@ private:
     std::uint64_t free_ = 0;
     bool free_known_ = false;
 };
-
-std::string read_text(const std::string& path) {
-    if (riftwii::is_usb_path(path)) {
-        std::string text;
-        read_usb_text(path, text);
-        return text;
-    }
-    // No more than a pack may be (riftwii/patch.hpp), as on USB: a larger
-    // file is left alone with a log line instead of read whole.
-    std::string text;
-    ReadTextFile(path, text, kMaxPackageXml);
-    return text;
-}
 
 // The .xml files directly in `dir`, sorted, hidden ones (macOS "._x.xml")
 // and folders left out. `read_all`: whether the folder was opened and
@@ -260,7 +236,18 @@ bool connect_server(SocketTransport& transport, riifs::Client& client, const Net
 
 }  // namespace
 
-std::string ReadPackText(const std::string& path) { return read_text(path); }
+std::string ReadPackText(const std::string& path) {
+    if (riftwii::is_usb_path(path)) {
+        std::string text;
+        read_usb_text(path, text);
+        return text;
+    }
+    // No more than a pack may be (riftwii/patch.hpp), as on USB: a larger
+    // file is left alone with a log line instead of read whole.
+    std::string text;
+    ReadTextFile(path, text, kMaxPackageXml);
+    return text;
+}
 
 std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_text,
                                     const std::vector<PackFile>* earlier, std::vector<NetworkXmlFolder>* network) {
@@ -318,7 +305,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             }
             // An XML that only names a server (Riivolution's way of pointing
             // at one) is not a pack; with no <id> it would show for every game.
-            std::string text = read_before ? read_before->text : read_text(path);
+            std::string text = read_before ? read_before->text : ReadPackText(path);
             if (text.empty()) read_whole = false;
             const bool names_server = text.find("<network") != std::string::npos;
             if (network && names_server) servers.names.push_back(name);
@@ -387,7 +374,7 @@ void RebasePlan(Plan& plan, const std::string& root) {
 }
 
 bool NetworkPacksEnabled() {
-    std::string text = read_text(kSettingPath);
+    std::string text = ReadPackText(kSettingPath);
     return text.compare(0, 2, "on") == 0;
 }
 
@@ -426,7 +413,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
                            : is_usb_path(folder) ? usb_xml_names(folder)
                                                  : xml_names(folder, 256, limited);
         for (const std::string& name : names) {
-            const std::string text = read_text(folder + "/" + name);
+            const std::string text = ReadPackText(folder + "/" + name);
             if (text.find("<network") == std::string::npos) continue;
             Package package;
             std::string error;
@@ -617,7 +604,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         if (root.empty() && layout_found) continue;
         Package package;
         std::string why;
-        const std::string text = read_text(selection.xml_sd_path);
+        const std::string text = ReadPackText(selection.xml_sd_path);
         // Before anything is copied for it. (One that can't be read is
         // reported as that, below.)
         if (!text.empty() && RefuseNetworkPack(selection, text, error)) return false;

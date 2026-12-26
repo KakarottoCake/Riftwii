@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <new>
 
 #include "riftwii/bnr.hpp"
 #include "riftwii/checkedalloc.hpp"
@@ -99,10 +98,7 @@ bool parse_gc_banner(const std::uint8_t* data, std::size_t size, bool shift_jis,
         const std::uint8_t* record = data + kGcBannerTextOffset + static_cast<std::size_t>(i) * kGcBannerTextBytes;
         GcBannerText text;
         text.short_name = field_text(record + 0x00, 0x20, shift_jis);
-        text.short_maker = field_text(record + 0x20, 0x20, shift_jis);
         text.long_name = field_text(record + 0x40, 0x40, shift_jis);
-        text.long_maker = field_text(record + 0x80, 0x40, shift_jis);
-        text.description = field_text(record + 0xC0, 0x80, shift_jis);
         banner.texts.push_back(std::move(text));
     }
     out = std::move(banner);
@@ -135,27 +131,12 @@ bool read_gc_disc_file(const ByteSource& disc, const std::string& path, std::vec
         return false;
     }
     const std::uint32_t fst_offset = be32(header + 0x424), fst_size = be32(header + 0x428);
-    if (fst_size == 0 || fst_size > (8u << 20) || std::uint64_t(fst_offset) + fst_size > disc.size()) {
+    if (fst_size == 0 || std::uint64_t(fst_offset) + fst_size > disc.size()) {
         error = "the disc's FST is out of bounds";
         return false;
     }
-    std::vector<std::uint8_t> fst_bytes;
-    if (!try_resize(fst_bytes, fst_size)) {
-        error = "out of memory for the disc's FST";
-        return false;
-    }
-    if (!disc.read(fst_offset, fst_bytes.data(), fst_bytes.size())) {
-        error = "cannot read the disc's FST";
-        return false;
-    }
-    Fst fst;
-    if (!Fst::parse(fst_bytes.data(), fst_bytes.size(), false, fst, error)) return false;
-    const std::uint32_t index = fst.find(path, true);
-    if (index == Fst::npos || fst.entries()[index].is_directory) {
-        error = path + " is not on the disc";
-        return false;
-    }
-    const FstEntry& entry = fst.entries()[index];
+    FstEntry entry;
+    if (!find_disc_file(disc, path, fst_offset, fst_size, false, entry, error)) return false;
     if (entry.size > max_size || entry.offset + entry.size > disc.size()) {
         error = path + " is too large or past the image's end";
         return false;
@@ -359,7 +340,6 @@ Layout gc_banner_layout(Layout layout, const GcPictureColours& colours) {
 
 Layout gc_picture_layout(bool icon, const GcPictureColours& colours) {
     Layout layout;
-    layout.centered = true;
     layout.width = icon ? kIconWidth : 608.0f;
     layout.height = icon ? kIconHeight : 456.0f;
     layout.textures.push_back(kGcPictureTexture);

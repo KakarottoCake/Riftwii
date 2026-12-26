@@ -97,16 +97,13 @@ static void test_custom_type() {
     GameInfo gamecube;
     EXPECT_TRUE(parse_wiitdb_game("<game><id>GALE01</id><type>GameCube</type></game>", "EN", gamecube));
     EXPECT_FALSE(gamecube.custom);
-    // Kept in the cache; a cache from before types were kept says so.
     std::map<std::string, GameInfo> games = {{custom.id, custom}, {retail.id, retail}};
     const std::string text = serialize_game_infos(games);
-    EXPECT_TRUE(game_infos_have_types(text));
     std::map<std::string, GameInfo> back;
     EXPECT_TRUE(parse_game_infos(text, back));
     EXPECT_TRUE(back["SMNE02"].custom);
     EXPECT_EQ(back["SMNE02"].title, "Newer");
     EXPECT_FALSE(back["RMCE01"].custom);
-    EXPECT_FALSE(game_infos_have_types("# GameTDB game details, made by RiftWii from wiitdb.zip\n[RMCE01]\nplayers=4\n"));
 }
 
 static void test_case_colour() {
@@ -306,37 +303,6 @@ static void test_locale() {
 static void test_text() {
     EXPECT_EQ(plain_punctuation("There\xE2\x80\x99s \xE2\x80\x9Cmore\xE2\x80\x9D\xE2\x80\xA6"), "There's \"more\"...");
     EXPECT_EQ(plain_punctuation("\xE2\x80\xA2 a\xC2\xA0" "b"), "- a b");
-
-    std::vector<std::string> lines = wrap_columns("one two three four", 9);
-    EXPECT_EQ(lines.size(), 3u);
-    if (lines.size() == 3) {
-        EXPECT_EQ(lines[0], "one two");
-        EXPECT_EQ(lines[1], "three");  // "three four" is 10
-        EXPECT_EQ(lines[2], "four");
-    }
-    lines = wrap_columns("one two three four", 10);
-    EXPECT_EQ(lines.size(), 2u);
-    if (lines.size() == 2) EXPECT_EQ(lines[1], "three four");
-    // A word longer than a line is cut.
-    lines = wrap_columns("abcdefghij", 4);
-    EXPECT_EQ(lines.size(), 3u);
-    if (lines.size() == 3) EXPECT_EQ(lines[2], "ij");
-    // Paragraphs: blank lines run together into one, none at the ends.
-    lines = wrap_columns("\nfirst\n \n\n\nsecond\n\n", 20);
-    EXPECT_EQ(lines.size(), 3u);
-    if (lines.size() == 3) {
-        EXPECT_EQ(lines[0], "first");
-        EXPECT_TRUE(lines[1].empty());
-        EXPECT_EQ(lines[2], "second");
-    }
-    // Japanese: two columns a character, cut between characters.
-    const std::string kana = "\xE3\x81\x82\xE3\x81\x84\xE3\x81\x86\xE3\x81\x88\xE3\x81\x8A";  // five kana
-    lines = wrap_columns(kana, 4);
-    EXPECT_EQ(lines.size(), 3u);
-    if (lines.size() == 3) {
-        EXPECT_EQ(lines[0], "\xE3\x81\x82\xE3\x81\x84");
-        EXPECT_EQ(lines[2], "\xE3\x81\x8A");
-    }
 }
 
 int main() {

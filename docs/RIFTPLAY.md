@@ -53,6 +53,18 @@ the first controllers on their own console, and the room shows who is which play
   </tr>
 </table>
 
+In Wii games RiftPlay shares Wii Remotes, with a Nunchuk or Classic
+Controller if one is plugged in. A GameCube or USB controller can take a Wii
+Remote's place:
+
+- On the game's page, open **Options** and set **Controllers act as** to the
+  kind the game wants, such as **Sideways Wii Remote** for New Super Mario
+  Bros. Wii. Only the player with that controller needs it.
+- The first controller plays as the first Wii Remote on that console, in any
+  port. A real Wii Remote that is on comes first, so leave it off.
+- A controller that stays a GameCube controller does nothing in a RiftPlay
+  Wii game. GameCube games use GameCube controllers as always.
+
 Everyone plays on the host's save. Your own save isn't touched, and
 after the game a guest can keep the host's save or delete it. A Wii room's
 host can also pick a fresh start.

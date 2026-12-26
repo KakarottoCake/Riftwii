@@ -283,16 +283,6 @@ bool StartNetShareScan() {
 
 bool NetSharesBusy() { return g_scanning.load(std::memory_order_acquire); }
 
-const std::vector<netshare::Game>& NetShareGames() {
-    NetWaitForBackground();
-    return g_games;
-}
-
-const std::string& NetShareError() {
-    NetWaitForBackground();
-    return g_error;
-}
-
 void TakeNetShareGames(std::vector<netshare::Game>& out, std::string& error) {
     NetWaitForBackground();
     out = std::move(g_games);

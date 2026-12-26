@@ -14,16 +14,11 @@
 #include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/meet.hpp"
 #include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
-
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size given here straight through (only net_bind fixes
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
 
 class Datagram {
 public:
@@ -373,7 +368,7 @@ bool PortMap::pmp(bool remove, PortMapResult& result) {
         if (gcrouter::public_ipv4(reply, got, ext_ip) && ext_ip != 0) {
             result.external_ip = gcrouter::address(ext_ip);
             result.address_class = gcrouter::classify_address(ext_ip);
-            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+            result.masked_external_ip = meet::log_ip(ext_ip);
         }
     }
     return true;
@@ -397,7 +392,7 @@ PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uin
             status == 200 && gcrouter::external_ip(response, ext_ip) && ext_ip != 0) {
             result.external_ip = gcrouter::address(ext_ip);
             result.address_class = gcrouter::classify_address(ext_ip);
-            result.masked_external_ip = gcrouter::masked_address(ext_ip);
+            result.masked_external_ip = meet::log_ip(ext_ip);
         }
     }
     const bool pmp_ok = !upnp && pmp(false, result);

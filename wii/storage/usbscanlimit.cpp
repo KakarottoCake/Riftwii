@@ -144,29 +144,22 @@ void log_storage_reply(s32 fd, u8 endpoint, u16 length, const void* data, int re
 }
 }  // namespace
 
-UsbScanLimit::UsbScanLimit(std::uint32_t milliseconds)
-    : previous_deadline_(0), previous_owner_(LWP_THREAD_NULL) {
+UsbScanLimit::UsbScanLimit(std::uint32_t milliseconds) {
     LockUsbScan();
-    previous_deadline_ = g_deadline;
-    previous_owner_ = g_owner.load(std::memory_order_acquire);
-    const std::uint64_t end = clock_now_us() + static_cast<std::uint64_t>(milliseconds) * 1000;
-    const bool nested = limited();
-    if (!nested) {
-        g_allocation_failed = false;
-        g_command_known = false;
-        prepare_scan_pool();
-        if (g_pool) g_pool->begin_scan();
-    }
-    g_deadline = nested ? std::min(g_deadline, end) : end;
+    g_deadline = clock_now_us() + static_cast<std::uint64_t>(milliseconds) * 1000;
+    g_allocation_failed = false;
+    g_command_known = false;
+    prepare_scan_pool();
+    if (g_pool) g_pool->begin_scan();
     g_owner = LWP_GetSelf();
 }
 
 UsbScanLimit::~UsbScanLimit() {
-    g_deadline = previous_deadline_;
-    g_owner = previous_owner_;
+    g_deadline = 0;
+    g_owner = LWP_THREAD_NULL;
     // A skip the library never used must not eat an unrelated alarm in a
     // later scan: it belongs to the request that set it, in this scope.
-    if (!limited()) g_inline_answer = false;
+    g_inline_answer = false;
     UnlockUsbScan();
 }
 

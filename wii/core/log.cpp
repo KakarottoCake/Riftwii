@@ -184,21 +184,17 @@ void WriteText(const char* text, std::size_t length) {
         used += take;
         line[used] = '\0';
         if (to_gecko) GeckoWrite(line, used);
-        if (!g_file && g_path.empty()) {
-            g_line_start = take > 0 && text[take - 1] == '\n';
-            return;
-        }
+        g_line_start = take > 0 && text[take - 1] == '\n';
+        if (!g_file && g_path.empty()) return;
         if (!g_file) {
             if (g_backlog.size() + used > kMaxBacklog) {
                 const std::size_t drop = std::min(g_backlog.size(), g_backlog.size() + used - kMaxBacklog);
                 g_backlog.erase(0, drop);
             }
             g_backlog.append(line, used);
-            g_line_start = take > 0 && text[take - 1] == '\n';
             return;
         }
         std::fputs(line, g_file);
-        g_line_start = text[length - 1] == '\n';
         // fflush only reaches libfat's sector cache; fsync writes the
         // cache to the card. Without it a hang loses every line since
         // the last close, which on hardware is exactly the part needed.

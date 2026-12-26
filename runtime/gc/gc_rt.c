@@ -4,6 +4,8 @@
  * blobs: no globals, no literals that need relocations, no library
  * calls; all state is in the context the trampolines hand over. */
 #include "gc_rt.h"
+
+#include "../rtbytes.h"
 #if GC_BBA
 #include "gc_bba.h"
 #include "gc_bbadhcp.h"
@@ -131,17 +133,14 @@ void gc_io_checkpoint(void* io) {
  * the worker, each unsuccessful poll ends this alarm, and elapsed time
  * bounds a failed device rather than fifty million separate alarms. */
 static int gc_ipc_wait(struct gc_rt_context* ctx, uint32_t started, uint32_t polls) {
-    /* ES_LaunchTitle reloads IOS and resets the PPC. A cooperative
-     * return at that point would resume the game against a dead IOS. */
-    if (ctx != 0 && ctx->ipc_no_timeout) return 1;
     if (ctx != 0 && ctx->io_running) {
         uint32_t now;
         __asm__ volatile("mftb %0" : "=r"(now));
-        if (now - started >= GC_IO_TIMEOUT_TICKS && !ctx->ipc_no_timeout) return 0;
+        if (now - started >= GC_IO_TIMEOUT_TICKS) return 0;
         gc_io_pause(ctx);
         return 1;
     }
-    return polls != GC_IPC_TIMEOUT || (ctx != 0 && ctx->ipc_no_timeout);
+    return polls != GC_IPC_TIMEOUT;
 }
 
 static uint32_t gc_read32(uint32_t address) { return *(volatile uint32_t*)(uintptr_t)address; }
@@ -189,14 +188,6 @@ void gc_invalidate(uint32_t address, uint32_t length) {
     const uint32_t end = address + length;
     for (; a < end; a += 32) __asm__ volatile("dcbi 0,%0" : : "r"(a) : "memory");
     __asm__ volatile("sync" : : : "memory");
-}
-
-static void gc_copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
-    while (n--) *dst++ = *src++;
-}
-
-static void gc_zero(uint8_t* dst, uint32_t n) {
-    while (n--) *dst++ = 0;
 }
 
 /* The guard (gc_rt.h): the game's bytes at guard_addr put back wherever
@@ -318,7 +309,7 @@ static int gc_read_sd_run(struct gc_rt_context* ctx, const struct gc_rt_run* run
                 return 0;
             got = count * GC_SECTOR - into;
             if (got > length) got = length;
-            gc_copy(dst, (const uint8_t*)(uintptr_t)(ctx->bounce + into), got);
+            rt_copy_bytes(dst, (const uint8_t*)(uintptr_t)(ctx->bounce + into), got);
             gc_io_checkpoint(ctx);
             dst += got;
             at += got;
@@ -382,9 +373,9 @@ static int gc_read_disc_unlocked(struct gc_rt_context* ctx, uint8_t* dst, uint32
             return 0;  /* the loader gives RVZ runs to the RVZ build only */
 #endif
         } else if (runs[i].kind == GC_RUN_MEM) {
-            gc_copy(dst, (const uint8_t*)(uintptr_t)(runs[i].source + at), n);
+            rt_copy_bytes(dst, (const uint8_t*)(uintptr_t)(runs[i].source + at), n);
         } else {
-            gc_zero(dst, n);
+            rt_clear_bytes(dst, n);
         }
         dst += n;
         offset += n;
@@ -570,7 +561,7 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
             w[GC_TR_BT_PORTS] = w[GC_TR_BT_PORTS] << 8 | bt->port_of[i];
             w[GC_TR_PAD_ERRS] = w[GC_TR_PAD_ERRS] << 8 | bt->port_err[i];
         }
-        gc_copy((uint8_t*)&w[GC_TR_BT_EVENT_LOG], &bt->event_log[0][0], 32);
+        rt_copy_bytes((uint8_t*)&w[GC_TR_BT_EVENT_LOG], &bt->event_log[0][0], 32);
         w[GC_TR_BT_SHAKES] = bt->shakes;
         w[GC_TR_BT_PROGRESS] = bt->progress;
         w[GC_TR_BT_LINK] = (uint32_t)bt->conn_status << 24 | (uint32_t)bt->auth_status << 16 |
@@ -607,7 +598,7 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
 #ifdef RT_TEST_BUILD
     if ((ctx->flags & GC_FLAG_FAKE_REMOTE) && ctx->bt) {
         const struct gc_bt* bt = (const struct gc_bt*)(uintptr_t)ctx->bt;
-        gc_copy((uint8_t*)&w[GC_TR_PROJECTION_CALLERS], (const uint8_t*)bt->fake_log, sizeof(bt->fake_log));
+        rt_copy_bytes((uint8_t*)&w[GC_TR_PROJECTION_CALLERS], (const uint8_t*)bt->fake_log, sizeof(bt->fake_log));
     } else
 #endif
     if (ctx->projections == 0) {
@@ -878,12 +869,6 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
         struct gc_netplay* play = gc_play(ctx);
         play->blocking_read = !disk_id && gc_net_take_waiter(play, offset, length);
         play->music_read = !disk_id && gc_media_read(play, offset, length);
-        if (play->music_read) {
-            ++play->music_reads;
-            play->music_dest = addr;
-            play->music_offset = offset;
-            play->music_bytes = length;
-        }
     }
     if (gc_play(ctx) && !gc_play(ctx)->music_read) {
         struct gc_netplay* play = gc_play(ctx);
@@ -994,7 +979,7 @@ static void gc_read_step(struct gc_rt_context* ctx) {
         }
 #endif
         if (ok) {
-            gc_copy((uint8_t*)(uintptr_t)ctx->read_addr, (const uint8_t*)(uintptr_t)ctx->io_buffer, piece);
+            rt_copy_bytes((uint8_t*)(uintptr_t)ctx->read_addr, (const uint8_t*)(uintptr_t)ctx->io_buffer, piece);
             gc_flush(ctx->read_addr, piece);
             ctx->read_addr += piece;
             ctx->read_offset += piece;
@@ -1093,7 +1078,6 @@ uint32_t gc_on_load_alloc(struct gc_rt_context* ctx, uint32_t length, uint32_t a
     allocated = ((gc_game_fn2)(uintptr_t)ctx->load_alloc)(length, alignment);
     if (heap != 0) {
         *current = found;
-        ctx->loads_steered++;
     }
     return allocated;
 }
@@ -1145,9 +1129,7 @@ uint32_t gc_on_inquiry(struct gc_rt_context* ctx, uint32_t info, uint32_t cb) {
 }
 
 uint32_t gc_on_done(struct gc_rt_context* ctx, uint32_t cb) {
-    gc_command_seen(ctx, 1);
-    gc_set_imm(ctx, 0);  /* RequestError: no error */
-    gc_complete(ctx, cb, GC_DI_TC);
+    gc_di_finish(ctx, cb, 1, 0);  /* RequestError: no error */
     return 1;
 }
 
@@ -1289,22 +1271,6 @@ static void gc_vi_blank_now(const struct gc_rt_context* ctx) {
         *(volatile uint16_t*)(uintptr_t)(GC_VI_BASE + 2u * r) = (uint16_t)gc_vi_register(mode, r);
     *(volatile uint16_t*)(uintptr_t)GC_VI_VTR = (uint16_t)gc_vi_register(mode, 0u);
 }
-/* Before ES_LaunchTitle: RiftWii's own mode back, blank. `saved` gets the
- * game's registers, for gc_vi_take_back when IOS says no. */
-static void gc_vi_hand_over(const struct gc_rt_context* ctx, uint32_t* saved) {
-    struct gc_rt_cold* const cold = gc_cold(ctx);
-    uint32_t mode[GC_VI_HANDOVER_WORDS];
-    uint32_t i;
-    gc_vi_read_all(saved);
-    if (gc_vi_register(cold->vi_at_jump, 1u) == 0) return;  /* nothing noted at the jump */
-    for (i = 0; i < GC_VI_HANDOVER_WORDS; ++i) mode[i] = cold->vi_at_jump[i];
-    gc_vi_blank(mode);
-    gc_vi_write_all(mode);
-}
-static void gc_vi_take_back(const struct gc_rt_context* ctx, const uint32_t* saved) {
-    if (gc_vi_register(gc_cold(ctx)->vi_at_jump, 1u) == 0) return;
-    gc_vi_write_all(saved);
-}
 /* The restart (gc_on_hot_reset): the VI as the first start found it, on,
  * in the game's TV format, blanked. The SDK's hot reset switches the VI
  * off (display control 0) before it resets, and on a GameCube the IPL then
@@ -1322,6 +1288,17 @@ static void gc_vi_restart(const struct gc_rt_context* ctx) {
     for (i = 0; i < GC_VI_HANDOVER_WORDS; ++i) mode[i] = cold->vi_at_jump[i];
     gc_vi_blank(mode);
     gc_vi_write_all(mode);
+}
+
+/* Before ES_LaunchTitle: RiftWii's own mode back, blank. `saved` gets the
+ * game's registers, for gc_vi_take_back when IOS says no. */
+static void gc_vi_hand_over(const struct gc_rt_context* ctx, uint32_t* saved) {
+    gc_vi_read_all(saved);
+    gc_vi_restart(ctx);
+}
+static void gc_vi_take_back(const struct gc_rt_context* ctx, const uint32_t* saved) {
+    if (gc_vi_register(gc_cold(ctx)->vi_at_jump, 1u) == 0) return;
+    gc_vi_write_all(saved);
 }
 
 typedef void (*gc_callback_fn)(uint32_t type);
@@ -1400,7 +1377,6 @@ static void gc_sample_tick(struct gc_rt_context* ctx, uint32_t os_context) {
     }
     if (ctx->sample_quiet >= GC_SAMPLE_QUIET_TICKS && os_context != 0) {
         ((gc_sampling_fn)(uintptr_t)ctx->pad_sampling)(GC_OS_INTERRUPT_PI_SI, os_context);
-        ctx->samples_stood_in++;
     }
     /* Taken after the call, so the stand-in's own PADRead does not count
      * as one from elsewhere. */
@@ -1424,7 +1400,7 @@ void gc_deliver(struct gc_rt_context* ctx) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
         if (type == GC_DI_TC && play->staged) {
-            gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
+            rt_copy_bytes((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
             gc_flush(play->destination, bytes);
         }
         play->trace[slot].delivery = play->frame;
@@ -1675,9 +1651,7 @@ void gc_on_di_start(struct gc_rt_context* ctx) {
         /* Stop motor: a two-disc game's change starts (gc_disc.h); for
          * any other game, answered as the default below. */
         gc_disc_motor_stop(ctx);
-        if (control & 2u) di[GC_DI_LENGTH] = 0;
-        di[GC_DI_IMM] = 0;
-        break;
+        /* fall through */
     default:
         if (control & 2u) di[GC_DI_LENGTH] = 0;
         di[GC_DI_IMM] = 0;
@@ -1837,7 +1811,7 @@ static void gc_stream_fill(struct gc_rt_context* ctx) {
         st->fetch_busy++;
         return;
     }
-    gc_copy((uint8_t*)(uintptr_t)(st->buf + at), (const uint8_t*)(uintptr_t)ctx->io_buffer, n);
+    rt_copy_bytes((uint8_t*)(uintptr_t)(st->buf + at), (const uint8_t*)(uintptr_t)ctx->io_buffer, n);
     st->pos += n;
     st->fetched += n;  /* last: the decoder may take these bytes from now on */
     st->refills++;
@@ -1848,6 +1822,13 @@ static void gc_stream_fill(struct gc_rt_context* ctx) {
 static void gc_stream_fetch(struct gc_rt_context* ctx) {
     const struct gc_rt_stream* st = (const struct gc_rt_stream*)(uintptr_t)ctx->stream;
     if (st != 0 && st->playing && !st->ended) gc_io_start(ctx, GC_IO_STREAM);
+}
+
+static void gc_ack_send(struct gc_rt_context* ctx) {
+    if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
+        gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
+        ctx->ipc_sending = 0;
+    }
 }
 
 /* ---- Broadband Adapter LAN transport (gc_bbanet.h) ------------------ */
@@ -1977,10 +1958,7 @@ static int bba_doorbell_free(struct gc_rt_context* ctx, uint32_t phys) {
         uint32_t reply;
         while ((reply = gc_ipc_take()) != 0) gc_ipc_route(ctx, reply);
         if (ctx->io_pending == phys && ctx->io_reply) ctx->io_pending = 0u;
-        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
-            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
-            ctx->ipc_sending = 0;
-        }
+        gc_ack_send(ctx);
     }
     return ctx->io_pending == 0u && !ctx->ipc_sending;
 }
@@ -2001,6 +1979,7 @@ static int bba_net_idle(struct gc_rt_context* ctx, struct gc_bbanet_state* net) 
  * may still read stays as it is (bba_doorbell_free). 0: busy, write nothing. */
 static int bba_ios_reserve(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     const uint32_t msr = gc_irq_off();
+    uint32_t i;
     if (!bba_doorbell_free(ctx, gc_physical((uint32_t)(uintptr_t)net->ipc))) {
         gc_irq_restore(msr);
         return 0;
@@ -2008,6 +1987,7 @@ static int bba_ios_reserve(struct gc_rt_context* ctx, struct gc_bbanet_state* ne
     ctx->io_reply = 0u;
     ctx->io_pending = gc_physical((uint32_t)(uintptr_t)net->ipc);
     gc_irq_restore(msr);
+    for (i = 0; i < 16u; ++i) net->ipc[i] = 0u;
     return 1;
 }
 
@@ -2044,9 +2024,7 @@ static int32_t bba_ios_ipc_wait(struct gc_rt_context* ctx, struct gc_bbanet_stat
 static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
                             uint32_t in_count, uint32_t out_count) {
     uint32_t* rq = net->ipc;
-    uint32_t i;
     if (!bba_ios_reserve(ctx, net)) return GC_BBA_IOS_BUSY;
-    for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_IOCTLV;
     rq[2] = (uint32_t)net->net_fd;
     rq[3] = ioctl;
@@ -2057,14 +2035,38 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     return bba_ios_ipc_wait(ctx, net);
 }
 
+static int32_t bba_receive(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
+    uint32_t i;
+    int32_t result;
+    for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
+    net->rx_params[0] = (uint32_t)net->socket;
+    /* No per-call flag, as on sends; the socket already is non-blocking. */
+    net->rx_params[1] = 0u;
+    for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
+    net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
+    for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
+    net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
+    net->vec[1] = 8u;
+    net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
+    net->vec[3] = GC_BBA_NET_BUF_BYTES;
+    net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
+    net->vec[5] = 8u;
+    gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
+    gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
+    gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
+    net->ios_recv_calls++;
+    result = bba_ios_call(ctx, net, GC_BBA_IOS_RECVFROM, 1u, 2u);
+    gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
+    gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
+    return result;
+}
+
 #if GC_BBA
 static int32_t bba_ios_ioctl(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t fd, uint32_t cmd,
                              void* in_buf, uint32_t in_len, void* out_buf, uint32_t out_len) {
     uint32_t* rq = net->ipc;
-    uint32_t i;
     int32_t res;
     if (!bba_ios_reserve(ctx, net)) return GC_BBA_IOS_BUSY;
-    for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_IOCTL;
     rq[2] = (uint32_t)fd;
     rq[3] = cmd;
@@ -2082,7 +2084,6 @@ static int32_t bba_ios_ioctl(struct gc_rt_context* ctx, struct gc_bbanet_state* 
 static int32_t bba_ios_open_kd(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     uint32_t* rq = net->ipc;
     uint32_t* path = (uint32_t*)net->rx_buf;
-    uint32_t i;
     if (!bba_ios_reserve(ctx, net)) return GC_BBA_IOS_BUSY;
     /* Build "/dev/net/kd/request" with word stores so the blob emits no .rodata. */
     path[0] = 0x2F646576u; /* "/dev" */
@@ -2091,7 +2092,6 @@ static int32_t bba_ios_open_kd(struct gc_rt_context* ctx, struct gc_bbanet_state
     path[3] = 0x72657175u; /* "requ" */
     path[4] = 0x65737400u; /* "est\0" */
     gc_flush((uint32_t)(uintptr_t)path, 32u);
-    for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_OPEN;
     rq[3] = gc_physical((uint32_t)(uintptr_t)path);
     return bba_ios_ipc_wait(ctx, net);
@@ -2099,24 +2099,18 @@ static int32_t bba_ios_open_kd(struct gc_rt_context* ctx, struct gc_bbanet_state
 
 static int32_t bba_ios_close_fd(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t fd) {
     uint32_t* rq = net->ipc;
-    uint32_t i;
     if (!bba_ios_reserve(ctx, net)) return GC_BBA_IOS_BUSY;
-    for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_CLOSE;
     rq[2] = (uint32_t)fd;
     return bba_ios_ipc_wait(ctx, net);
 }
 
 static void bba_close_socket(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
-    int free;
     if (net->socket < 0) return;
-    {
-        /* tx_params may still be read by a timed-out SENDTO: while its
-         * reply is out the socket stays open, and recovery closes it first
-         * (bbanet_try_recover), so none is left behind. */
-        free = bba_net_idle(ctx, net);
-    }
-    if (!free) return;
+    /* tx_params may still be read by a timed-out SENDTO: while its
+     * reply is out the socket stays open, and recovery closes it first
+     * (bbanet_try_recover), so none is left behind. */
+    if (!bba_net_idle(ctx, net)) return;
     net->tx_params[0] = (uint32_t)net->socket;
     bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_CLOSE, net->tx_params, 4u, 0, 0u);
     /* Forget the handle only once IOS has answered the close, whatever it
@@ -2214,10 +2208,10 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
             uint8_t* kd_out = net->rx_buf + 32;
             net->stale_kd = kd_fd;  /* until its close is answered */
             BBA_RECOVER_WAIT();
-            gc_zero(kd_out, 32u);
+            rt_clear_bytes(kd_out, 32u);
             bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_CLEANUP, 0, 0u, kd_out, 32u);
             BBA_RECOVER_WAIT();
-            gc_zero(kd_out, 32u);
+            rt_clear_bytes(kd_out, 32u);
             bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_STARTUP, 0, 0u, kd_out, 32u);
             BBA_RECOVER_WAIT();
             bba_ios_close_fd(ctx, net, kd_fd);
@@ -2429,7 +2423,6 @@ static void bbanet_drop_tx_queue(struct gc_rt_cold* cold, struct gc_bbanet_state
         gc_bbanet_txq_reset(&net->tx_q);
     }
     net->tx_flush_due = 0u;
-    net->tx_pending = 0u;
     gc_irq_restore(msr);
 }
 
@@ -2663,7 +2656,6 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                            struct gc_bbanet_state* net, uint32_t now_ms, int did_tx) {
     uint32_t burst;
     for (burst = 0u; burst < GC_BBA_IOS_RECV_BURST; ++burst) {
-        uint32_t i;
         int32_t result;
         int kind;
         const uint8_t* frames[GC_BBA_NET_BUNDLE_MAX_RX];
@@ -2682,26 +2674,7 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
             net->rx_due = 1u;  /* a request before this timed out: at the next poll */
             return;
         }
-        for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
-        net->rx_params[0] = (uint32_t)net->socket;
-        /* No per-call flag, as on sends; the socket already is non-blocking. */
-        net->rx_params[1] = 0u;
-        for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-        net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
-        for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
-        net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
-        net->vec[1] = 8u;
-        net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
-        net->vec[3] = GC_BBA_NET_BUF_BYTES;
-        net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-        net->vec[5] = 8u;
-        gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
-        gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-        gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
-        net->ios_recv_calls++;
-        result = bba_ios_call(ctx, net, GC_BBA_IOS_RECVFROM, 1u, 2u);
-        gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-        gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
+        result = bba_receive(ctx, net);
         if (result == GC_BBA_IOS_EAGAIN) {
             /* Not a sign of a working link: with Wi-Fi gone a receive still
              * finds nothing waiting while sends fail, so counting it as fine
@@ -2879,47 +2852,26 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
  * packets go straight to each console, one datagram per send, and only
  * netplay's own gate starts this job (gc_io_worker). */
 
-/* The datagram in tx_buf (tx_len bytes) to one console. 1: sent. */
-static int gc_netplay_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bbanet_state* net,
+/* Send the datagram in tx_buf (tx_len bytes) to one console. */
+static void gc_netplay_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bbanet_state* net,
                            uint32_t ip, uint16_t port) {
     const int32_t result = bbanet_sendto_buf(ctx, net, net->tx_buf, net->tx_len, ip, port);
     if (result >= 0) {
         net->tx_frames++;
-        return 1;
+        return;
     }
     net->tx_dropped++;
     cold->bba_tx_dropped++;
     if (result != GC_BBA_IOS_EAGAIN) net->last_error = result;
-    return 0;
 }
 
 /* One waiting datagram, handed to the console it came from. */
 static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     struct gc_netplay* play = gc_play(ctx);
-    uint32_t i;
     uint32_t port;
     int32_t result;
     if (!bba_net_idle(ctx, net)) return;  /* a timed-out send still owns the request */
-    for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
-    net->rx_params[0] = (uint32_t)net->socket;
-    /* No per-call flag, as on sends; the socket already is non-blocking. */
-    net->rx_params[1] = 0u;
-    for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-    net->rx_from[0] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16);  /* 8-byte address, as sends */
-    for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
-    net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
-    net->vec[1] = 8u;
-    net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
-    net->vec[3] = GC_BBA_NET_BUF_BYTES;
-    net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-    net->vec[5] = 8u;
-    gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
-    gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-    gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
-    net->ios_recv_calls++;
-    result = bba_ios_call(ctx, net, GC_BBA_IOS_RECVFROM, 1u, 2u);
-    gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-    gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
+    result = bba_receive(ctx, net);
     if (result == GC_BBA_IOS_EAGAIN) {
         net->ios_recv_eagain++;
         return;
@@ -2941,8 +2893,6 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
         if (!plain) continue;
         if (!gc_net_receive_from(play, index, net->rx_buf, plain)) break;
         ++net->rx_frames;
-        ++play->current.received;
-        play->current.received_bytes += result + 28u;
         return;
     }
     ++net->rx_refused;
@@ -2954,12 +2904,6 @@ static void gc_netplay_step(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
     struct gc_netplay* play = gc_play(ctx);
     uint32_t now = gc_timebase();
     unsigned drain;
-    if (now - play->rate_start >= 60750000u) {
-        play->previous = play->current;
-        play->current.sent = play->current.sent_bytes = 0;
-        play->current.received = play->current.received_bytes = 0;
-        play->rate_start = now;
-    }
     if (play->outage_ms && play->frame >= play->fault_frame) {
         if (!play->outage_start) play->outage_start = now;
         if (now - play->outage_start < play->outage_ms * 60750u) return;
@@ -2987,10 +2931,7 @@ static void gc_netplay_step(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
             if (!net->tx_len) continue;
             ++play->attempts;
             if (play->lose_every && play->attempts % play->lose_every == 0) continue;  /* test: a lost packet */
-            if (gc_netplay_send(ctx, cold, net, play->peers[index].ip, (uint16_t)play->peers[index].port)) {
-                ++play->current.sent;
-                play->current.sent_bytes += net->tx_len + 28u;
-            }
+            gc_netplay_send(ctx, cold, net, play->peers[index].ip, (uint16_t)play->peers[index].port);
         }
         play->verdict = play->compared;
     }
@@ -3094,10 +3035,7 @@ static int gc_io_start(struct gc_rt_context* ctx, uint32_t job) {
         if (ctx->io_reply) ctx->io_pending = 0;
         /* A send timeout may leave Y2 unconsumed. Its continuation is
          * gone now, so this recovery path owns the final acknowledgment. */
-        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
-            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
-            ctx->ipc_sending = 0;
-        }
+        gc_ack_send(ctx);
     }
     if (ctx->io_stack == 0 || ctx->io_job != 0 || ctx->storage_busy || ctx->io_pending != 0 || ctx->ipc_sending) {
         /* A job whose alarm couldn't be set (a libogc game with none free,
@@ -3185,10 +3123,7 @@ static int gc_io_drain(struct gc_rt_context* ctx, int keep_read) {
         uint32_t now;
         const uint32_t reply = gc_ipc_take();
         if (reply != 0) gc_ipc_route(ctx, reply);
-        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
-            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
-            ctx->ipc_sending = 0;
-        }
+        gc_ack_send(ctx);
         __asm__ volatile("mftb %0" : "=r"(now));
         if (now - started >= GC_IO_TIMEOUT_TICKS) {
             /* IOS still owns this memory. Neither a reset nor diagnostics
@@ -3404,7 +3339,6 @@ void gc_on_ai_dma(struct gc_rt_context* ctx, uint32_t start, uint32_t length) {
     }
     if (boost) {
         gc_volume_scale(out, length / 2, ctx->volume_gain);
-        ctx->volume_buffers++;
     }
     if (boost_on) ctx->volume_last = gc_volume_print(out, length / 2);
     gc_flush(addr, length);
@@ -3454,10 +3388,7 @@ static int32_t gc_leave_launch(struct gc_rt_context* ctx) {
         reply = gc_ipc_take();
         if (reply == physical) replied = 1;
         else if (reply != 0) gc_ipc_route(ctx, reply);
-        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
-            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
-            ctx->ipc_sending = 0;
-        }
+        gc_ack_send(ctx);
     }
     gc_invalidate((uint32_t)(uintptr_t)request, 64);
     return (int32_t)request[1];
@@ -3738,6 +3669,33 @@ static uint32_t gc_exec_end_line(uint8_t* buf, uint32_t at) {
     if (at < GC_SECTOR - 1u) buf[at++] = '\n';
     return at;
 }
+/* Both callers own the trace buffer with interrupts off. */
+static int gc_exec_begin(struct gc_rt_context* ctx, uint32_t sector, uint8_t* buf, uint32_t* end) {
+    uint32_t at;
+    if (!gc_sd_read(ctx, sector, 1, (uint32_t)(uintptr_t)buf)) return 0;
+    if (gc_exec_word(buf, 0) != GC_EXEC_IDLE_0 || gc_exec_word(buf, 4) != GC_EXEC_IDLE_1) return 0;
+    (void)gc_exec_bytes(buf, 0, GC_EXEC_LAUNCH_0, 4);
+    (void)gc_exec_bytes(buf, 4, GC_EXEC_LAUNCH_1, 4);
+    for (at = 0; at < GC_SECTOR && buf[at] != 0; ++at) {
+    }
+    *end = at;
+    return 1;
+}
+
+static void gc_exec_restore(struct gc_rt_context* ctx, uint32_t sector, uint8_t* buf) {
+    uint32_t msr;
+    if (!gc_io_drain(ctx, 0)) return;  /* no idle-file repair while IOS owns its buffers */
+    msr = gc_irq_off();
+    ctx->storage_busy = 1;
+    if (gc_sd_read(ctx, sector, 1, (uint32_t)(uintptr_t)buf)) {
+        (void)gc_exec_bytes(buf, 0, GC_EXEC_IDLE_0, 4);
+        (void)gc_exec_bytes(buf, 4, GC_EXEC_IDLE_1, 4);
+        (void)gc_sd_write_locked(ctx, sector, 1, (uint32_t)(uintptr_t)buf);
+    }
+    ctx->storage_busy = 0;
+    gc_irq_restore(msr);
+}
+
 void gc_on_boot_dol(struct gc_rt_context* ctx, uint32_t* args) {
     uint8_t* const buf = (uint8_t*)(uintptr_t)ctx->trace_buf;
     /* An older SDK's __OSReboot(resetCode, forceMenu) (GC_FLAG_OLD_REBOOT)
@@ -3750,7 +3708,6 @@ void gc_on_boot_dol(struct gc_rt_context* ctx, uint32_t* args) {
     const uint32_t restart_code = old_reboot ? args[0] : args[1];
     uint32_t first = 0, at, i;
     uint32_t msr;
-    int read;
     /* Even an unredirected SDK boot can discard the old OS and its alarms. */
     if (!gc_io_drain(ctx, 0)) return;  /* leave exec.txt and the quarantined buffers alone */
     if (ctx->exec_sector == 0 || ctx->leave_buf == 0 || ctx->leave_fd == 0xFFFFFFFFu) return;
@@ -3769,15 +3726,10 @@ void gc_on_boot_dol(struct gc_rt_context* ctx, uint32_t* args) {
     }
     msr = gc_irq_off();  /* the trace's buffer is this one: no heartbeat in between */
     ctx->storage_busy = 1;
-    read = gc_sd_read(ctx, ctx->exec_sector, 1, (uint32_t)(uintptr_t)buf);
-    if (!read || gc_exec_word(buf, 0) != GC_EXEC_IDLE_0 || gc_exec_word(buf, 4) != GC_EXEC_IDLE_1) {
+    if (!gc_exec_begin(ctx, ctx->exec_sector, buf, &at)) {
         ctx->storage_busy = 0;
         gc_irq_restore(msr);
         return;
-    }
-    (void)gc_exec_bytes(buf, 0, GC_EXEC_LAUNCH_0, 4);
-    (void)gc_exec_bytes(buf, 4, GC_EXEC_LAUNCH_1, 4);
-    for (at = 0; at < GC_SECTOR && buf[at] != 0; ++at) {
     }
     at = gc_exec_bytes(buf, at, 0x67635F64u, 4);  /* "gc_dol=" */
     at = gc_exec_bytes(buf, at, 0x6F6C3D00u, 3);
@@ -3799,16 +3751,7 @@ void gc_on_boot_dol(struct gc_rt_context* ctx, uint32_t* args) {
     gc_leave(ctx);
     /* Still here: IOS said no. The file back to idle, so no later start
      * of RiftWii takes the switch up, and the game's own goes on. */
-    if (!gc_io_drain(ctx, 0)) return;  /* no idle-file repair while IOS owns its buffers */
-    msr = gc_irq_off();
-    ctx->storage_busy = 1;
-    if (gc_sd_read(ctx, ctx->exec_sector, 1, (uint32_t)(uintptr_t)buf)) {
-        (void)gc_exec_bytes(buf, 0, GC_EXEC_IDLE_0, 4);
-        (void)gc_exec_bytes(buf, 4, GC_EXEC_IDLE_1, 4);
-        (void)gc_sd_write_locked(ctx, ctx->exec_sector, 1, (uint32_t)(uintptr_t)buf);
-    }
-    ctx->storage_busy = 0;
-    gc_irq_restore(msr);
+    gc_exec_restore(ctx, ctx->exec_sector, buf);
 }
 
 /* The argument list a bonus disc's menu hands the game it starts
@@ -3936,7 +3879,6 @@ void gc_on_tgc_start(struct gc_rt_context* ctx, uint32_t file, uint32_t args) {
 static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args) {
     uint8_t* const buf = (uint8_t*)(uintptr_t)ctx->trace_buf;
     uint32_t at, msr;
-    int read;
     /* An SD request under way (a read broke into it): the read's first
      * piece (gc_read_step) asks again once the card is free. */
     if (ctx->storage_busy) return;
@@ -3946,16 +3888,11 @@ static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args)
     }
     msr = gc_irq_off();  /* the trace's buffer is this one: no heartbeat in between */
     ctx->storage_busy = 1;
-    read = gc_sd_read(ctx, ctx->tgc_sector, 1, (uint32_t)(uintptr_t)buf);
-    if (!read || gc_exec_word(buf, 0) != GC_EXEC_IDLE_0 || gc_exec_word(buf, 4) != GC_EXEC_IDLE_1) {
+    if (!gc_exec_begin(ctx, ctx->tgc_sector, buf, &at)) {
         ctx->storage_busy = 0;
         ctx->tgc_count = 0;
         gc_irq_restore(msr);
         return;
-    }
-    (void)gc_exec_bytes(buf, 0, GC_EXEC_LAUNCH_0, 4);
-    (void)gc_exec_bytes(buf, 4, GC_EXEC_LAUNCH_1, 4);
-    for (at = 0; at < GC_SECTOR && buf[at] != 0; ++at) {
     }
     at = gc_exec_bytes(buf, at, 0x67635F74u, 4);  /* "gc_tgc=" */
     at = gc_exec_bytes(buf, at, 0x67633D00u, 3);
@@ -3974,16 +3911,7 @@ static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args)
     /* Still here: IOS said no. The file back to idle, so no later start
      * of RiftWii takes the start up, and the menu's own goes on. */
     ctx->tgc_count = 0;
-    if (!gc_io_drain(ctx, 0)) return;
-    msr = gc_irq_off();
-    ctx->storage_busy = 1;
-    if (gc_sd_read(ctx, ctx->tgc_sector, 1, (uint32_t)(uintptr_t)buf)) {
-        (void)gc_exec_bytes(buf, 0, GC_EXEC_IDLE_0, 4);
-        (void)gc_exec_bytes(buf, 4, GC_EXEC_IDLE_1, 4);
-        (void)gc_sd_write_locked(ctx, ctx->tgc_sector, 1, (uint32_t)(uintptr_t)buf);
-    }
-    ctx->storage_busy = 0;
-    gc_irq_restore(msr);
+    gc_exec_restore(ctx, ctx->tgc_sector, buf);
 }
 #endif /* GC_PROGRAMS */
 
@@ -4041,7 +3969,7 @@ static void gc_copy_region(uint32_t to, uint32_t from, uint32_t length) {
         while (words--) *dst++ = *src++;
         return;
     }
-    gc_copy((uint8_t*)(uintptr_t)to, (const uint8_t*)(uintptr_t)from, length);
+    rt_copy_bytes((uint8_t*)(uintptr_t)to, (const uint8_t*)(uintptr_t)from, length);
 }
 
 /* What the blob keeps about the game that the restart ends: the drive's
@@ -4064,18 +3992,18 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
     ctx->io_maintenance = 0;
     ctx->io_queued = 0;
     ctx->io_trace_where = 0;
-    gc_zero(ctx->io_alarm, sizeof(ctx->io_alarm));
+    rt_clear_bytes(ctx->io_alarm, sizeof(ctx->io_alarm));
     ctx->alarm_queued = 0;
     ctx->sample_queued = 0;
     ctx->sample_quiet = 0;
-    gc_zero(ctx->sample_alarm, sizeof(ctx->sample_alarm));
+    rt_clear_bytes(ctx->sample_alarm, sizeof(ctx->sample_alarm));
     {
         /* The held ARAM interrupt's alarm was in the old OS's queue; the
          * audio reset puts the DSP's interrupts back to masked anyway. */
         struct gc_rt_cold* cold = gc_cold(ctx);
         cold->ar_held = 0;
         cold->ar_alarm_queued = 0;
-        gc_zero(cold->ar_alarm, sizeof(cold->ar_alarm));
+        rt_clear_bytes(cold->ar_alarm, sizeof(cold->ar_alarm));
         if (cold->bba != 0u) {
             cold->bba_alarm_set = 0u;
             cold->bba_irq_pending = 0u;
@@ -4087,14 +4015,13 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
             cold->bba_dev1_waiting = 0u;
             cold->chan0_sdk_retries = 0u;
             cold->bba_ready = 0u;
-            gc_zero(cold->bba_alarm, sizeof(cold->bba_alarm));
+            rt_clear_bytes(cold->bba_alarm, sizeof(cold->bba_alarm));
         }
         if (cold->bba_net != 0u) {
             struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
             net->poll_alarm_set = 0u;
-            net->tx_pending = 0u;
             net->rx_due = 0u;
-            gc_zero(net->poll_alarm, sizeof(net->poll_alarm));
+            rt_clear_bytes(net->poll_alarm, sizeof(net->poll_alarm));
         }
     }
     ctx->last_read_end = 0;
@@ -4159,7 +4086,7 @@ static void gc_restore_and_start(struct gc_rt_context* ctx) {
     for (i = 0; i < ctx->restart_count; ++i) {
         const struct gc_restart_region* r = &regions[i];
         if (r->source == 0)
-            gc_zero((uint8_t*)(uintptr_t)r->address, r->length);
+            rt_clear_bytes((uint8_t*)(uintptr_t)r->address, r->length);
         else
             gc_copy_region(r->address, r->source, r->length);
         gc_flush(r->address, r->length);
@@ -4205,7 +4132,7 @@ static void gc_audio_reset(struct gc_rt_context* ctx) {
     const uint32_t before = gc_read16(GC_DSP_CSR);
     const uint32_t ai_kept = ctx->ai_cr_at_jump & (GC_AI_AFR | GC_AI_32K);
     const uint32_t acks = GC_DSP_CSR_DSPINT | GC_DSP_CSR_ARINT | GC_DSP_CSR_AIINT;
-    uint32_t slow = 0, start, now;
+    uint32_t slow = 0;
     /* The audio DMA and the stream. */
     gc_write16(GC_AI_DMA_CONTROL, gc_read16(GC_AI_DMA_CONTROL) & ~GC_AI_DMA_ON);
     gc_write32(GC_AI_CR, ai_kept | GC_AI_INT | GC_AI_SCRESET);
@@ -4220,10 +4147,7 @@ static void gc_audio_reset(struct gc_rt_context* ctx) {
     gc_write16(GC_DSP_MAIL_TO_DSP, 0);
     if (gc_read16(GC_DSP_MAIL_FROM_DSP) & 0x8000u) (void)gc_read16(GC_DSP_MAIL_FROM_DSP_LOW);
     /* A moment for the DSP to see the halt, then its reset. */
-    __asm__ volatile("mftb %0" : "=r"(start));
-    do {
-        __asm__ volatile("mftb %0" : "=r"(now));
-    } while (now - start < 600u);  /* 10 us */
+    gc_spin_ticks(600u);  /* 10 us */
     gc_write16(GC_DSP_CSR, GC_DSP_CSR_BOOT_ROM | GC_DSP_CSR_HALT | GC_DSP_CSR_RESET | acks);
     if (!gc_dsp_wait_clear(GC_DSP_CSR_RESET)) slow |= GC_AUDIO_RESET_SLOW;
     /* The ARAM interface as at the first start. */
@@ -4323,7 +4247,6 @@ void gc_on_program_start(struct gc_rt_context* ctx, uint32_t index) {
             gc_icache_invalidate(addresses[i], 4);
         }
     }
-    ctx->program_starts++;
     ctx->program_current = index + 1;  /* 0: the disc's own */
     /* The trace's record may write to the card: drained too, as Reset
      * does, before the old program's state is forgotten. */
@@ -4333,9 +4256,6 @@ void gc_on_program_start(struct gc_rt_context* ctx, uint32_t index) {
 }
 #endif /* GC_PROGRAMS */
 
-/* Test presses: every 240 reads, 10 reads of A, then B, then Start, on
- * port 1 (PADStatus: buttons at 0, err at 10; A 0x100, B 0x200, Start
- * 0x1000). */
 /* VIConfigure(rm) with 480p or a picture width on: the mode goes on as
  * gc_video_pick (gc_video.h) changes its copy, else as the game made it. */
 uint32_t gc_on_vi_configure(struct gc_rt_context* ctx, uint32_t mode) {
@@ -4402,7 +4322,7 @@ uint32_t gc_on_projection(struct gc_rt_context* ctx, uint32_t mtx, uint32_t type
  * controller (gc_hook_pad_motor). */
 uint32_t gc_pad_motor_port(struct gc_rt_context* ctx, uint32_t chan) {
     const struct gc_netplay* play = gc_play(ctx);
-    if (!play || !play->total) return chan;
+    if (!play) return chan;
     return chan >= play->first && chan - play->first < play->seats ? chan - play->first : GC_PORTS;
 }
 #endif
@@ -4416,18 +4336,18 @@ void gc_on_pad_motor(struct gc_rt_context* ctx, uint32_t chan, uint32_t command)
 }
 
 /* SIProbe(chan) has run (gc_hook_si_probe) and found `type`: the game
- * gets gc_ports_probe's answer, so a game that only reads a port SIProbe
+ * gets rt_si_probe's answer, so a game that only reads a port SIProbe
  * calls a controller (Mario Kart: Double Dash!!) takes a Wii Remote's
  * port where no GameCube port answers (a Wii U, an empty port). */
 uint32_t gc_on_si_probe(struct gc_rt_context* ctx, uint32_t chan, uint32_t type) {
-    uint32_t answer = gc_ports_probe(chan, type, ctx->pad_played);
+    uint32_t answer = rt_si_probe(chan, type, ctx->pad_played);
 #if GC_NETPLAY
     /* The same answer on every console, whatever is plugged in here: a
      * controller for each shared seat (as gc_net_pads fills them), nothing
      * in the other ports. */
     if (gc_play(ctx) && chan < GC_PORTS) {
-        const uint32_t total = gc_play(ctx)->total ? gc_play(ctx)->total : 2u;
-        answer = chan < total ? GC_PORTS_SI_CONTROLLER : RT_SI_NO_RESPONSE;
+        const uint32_t total = gc_play(ctx)->total;
+        answer = chan < total ? RT_SI_GC_CONTROLLER : RT_SI_NO_RESPONSE;
     }
 #endif
     ++ctx->si_probes;
@@ -4555,7 +4475,6 @@ static void gc_net_message(struct gc_netplay* play, const char* text, uint32_t f
 
 static void gc_net_measure(struct gc_netplay* play) {
     uint8_t pads[48];
-    uint32_t start = gc_timebase();
     gc_net_pads(play, pads);
     gc_net_record(play, pads);
     if (play->frame == play->fault_frame) {
@@ -4579,8 +4498,6 @@ static void gc_net_measure(struct gc_netplay* play) {
         digest->history = play->history;
         gc_net_checkpoint(play, hash);
     }
-    play->ticks = gc_timebase() - start;
-    if (play->ticks > play->peak_ticks) play->peak_ticks = play->ticks;
 }
 
 /* Resolve signed small-data displacements only after the game has set
@@ -4614,8 +4531,6 @@ static void gc_net_periodic_resolve(struct gc_netplay* play) {
 static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* play) {
     const uint32_t msr = gc_irq_off();
     const uint32_t now = gc_timebase();
-    const unsigned gate = (play->frame + 1) % 512;
-    const uint32_t issued = play->issued;
     int admitted = 0;
     int sample_ok;
     int awaiting_verdict;
@@ -4628,11 +4543,6 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
     if (!play->periodic_start) play->periodic_start = now;
     const int test_held = play->test_hold && play->frame + 1 >= play->test_hold;
     if (test_held) play->periodic_start = now;
-
-    play->gates[gate].frame = play->frame + 1;
-    play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
-    play->gates[gate].ticks = now - play->periodic_start;
-    play->gates[gate].progress = play->issued - issued;
 
     awaiting_verdict = gc_net_check_blocks(play);
     int peer_frame = -1;
@@ -4693,7 +4603,6 @@ static int gc_net_periodic_tick(struct gc_rt_context* ctx, struct gc_netplay* pl
 
     const int awaiting_after = gc_net_check_blocks(play);
     if (!play->stopped && !play->mismatch && !awaiting_after && play->report.waiting) {
-        play->resumed_frame = play->frame;
         play->report.waiting = 0;
         play->report.message[0] = 0;
     }
@@ -4790,7 +4699,6 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
         if (admitted) gc_net_card_done(play, now);
         if (!play->stopped && admitted && !play->mismatch && !gc_net_check_blocks(play)) {
             if (play->report.waiting) {
-                play->resumed_frame = play->frame;
                 play->report.waiting = 0;
                 play->report.message[0] = 0;
             }
@@ -4864,9 +4772,6 @@ void gc_net_periodic_pad(struct gc_rt_context* ctx, uint32_t handler) {
     play->periodic_start = gc_timebase();
     play->periodic_ok = 0;
     play->periodic_pushed = 0;
-    play->periodic_lead = play->sampled > play->frame && play->sampled - play->frame <= 64u
-                              ? play->sampled - play->frame
-                              : play->delay;
     if (!play->poll_queued) {
         play->poll_queued = 1;
         if (!gc_set_alarm(ctx, play->poll_alarm, GC_NET_POLL_TICKS)) play->poll_queued = 0;
@@ -4918,15 +4823,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         ctx->pad_idle = gc_ports_idle_update((const uint8_t*)(uintptr_t)status, native, ctx->pad_transfer_reads);
     gc_guard(ctx);  /* once a frame: IOS rewrites its counter there all the time */
     gc_stream_fetch(ctx);  /* the music ring's top-up, once a frame */
-    {
-        /* The test that MEM2 still runs code (gc_rt_cold.mem2_code): once,
-         * at the first pad read, when the game's OS has long been up. */
-        struct gc_rt_cold* const cold = gc_cold(ctx);
-        if (cold->mem2_code[0] != 0 && cold->mem2_code_ran == 0) {
-            uint32_t (*const mem2_code)(void) = (uint32_t(*)(void))(uintptr_t)cold->mem2_code;
-            cold->mem2_code_ran = mem2_code();
-        }
-    }
     /* The adapter's controllers first: they take their ports before the
      * Wii Remotes fill what is left (gc_gcad.h). */
     if (ctx->gcad && status != 0) {
@@ -4998,6 +4894,7 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         const uint32_t port = ((const struct gc_bt*)(uintptr_t)ctx->bt)->port_of[0];
         if (port < 4u) ((void (*)(uint32_t, uint32_t))(uintptr_t)ctx->test_motor)(port, (n % 240) == 30 ? 1u : 0u);
     }
+    /* Test port 1 with ten reads of A, B or Start every 240 reads. */
     if (GC_TEST_FLAG(ctx, GC_FLAG_PRESS) && status != 0 && (n % 240) < 10) {
         uint8_t* p = (uint8_t*)(uintptr_t)status;
         const uint32_t which = (n / 240) % 3;
@@ -5205,9 +5102,7 @@ uint32_t gc_on_ar_dma(struct gc_rt_context* ctx, uint32_t type, uint32_t main, u
  * next instruction, which keeps JSystem's count right (gc_ar_hold says
  * why). Only registers are read then (the DSP's control register and the
  * PI's cause). When the caller has interrupts on, nothing waits. */
-#define GC_PI_CAUSE 0xCC003000u
 #define GC_PI_CAUSE_DSP 0x00000040u
-#define GC_MSR_EE 0x8000u
 #define GC_AR_WAIT_TICKS 6075u        /* 100 us of a Wii's timebase; 32 bytes take far less */
 void gc_after_ar_dma(struct gc_rt_context* ctx) {
     struct gc_rt_cold* cold = gc_cold(ctx);
@@ -5232,7 +5127,7 @@ void gc_after_ar_dma(struct gc_rt_context* ctx) {
         const int finished = (csr & GC_DSP_CSR_DMA_BUSY) == 0 && (csr & GC_DSP_CSR_ARINT) != 0;
         /* With the game's ARAM interrupt masked there is nothing to wait
          * for beyond the transfer itself. */
-        const int raised = (csr & GC_DSP_CSR_ARINTMSK) == 0 || (gc_read32(GC_PI_CAUSE) & GC_PI_CAUSE_DSP) != 0;
+        const int raised = (csr & GC_DSP_CSR_ARINTMSK) == 0 || (gc_read32(GC_PI_INTSR) & GC_PI_CAUSE_DSP) != 0;
         __asm__ volatile("mftb %0" : "=r"(now));
         waited = now - start;
         if (finished && raised) break;

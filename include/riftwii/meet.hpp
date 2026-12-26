@@ -32,7 +32,6 @@ inline constexpr std::size_t kCodeLen = 8;
 inline constexpr std::size_t kCookieLen = 16;
 inline constexpr std::size_t kTokenLen = 16;
 inline constexpr std::size_t kGameIdLen = 6;
-inline constexpr std::size_t kPeerBytes = 22;
 inline constexpr std::size_t kMaxPeers = 7;  // a room holds 8, the receiver is not listed
 // Paths a console keeps for the room's whole life, also after their
 // member leaves (a joiner leaves once its path is open, and the host's
@@ -288,12 +287,7 @@ public:
     // while the client lives) holds every opened path, one per member id.
     // nullptr (the default) keeps only the host's path (a joiner's need).
     void attach_path_table(PathSlot* slots) { table_ = slots; }
-    bool has_path_table() const { return table_ != nullptr; }
     std::size_t opened_path_count() const { return opened_path_count_; }
-    // Paths that opened but could not be kept (other members', no table).
-    std::size_t untracked_path_count() const { return untracked_paths_; }
-    // The `i`th kept path (0 <= i < opened_path_count()), by member id.
-    OpenedPath opened_path(std::size_t i) const;
     // The path that opened to member `id`, kept after it leaves; nothing if
     // none did (or, without a table, `id` isn't the host).
     std::optional<Addr> opened_path_of(std::uint8_t id) const;
@@ -365,7 +359,6 @@ private:
     std::uint8_t max_players_ = 0;
     PathSlot* table_ = nullptr;
     Addr host_path_{};  // without a table: the host's path, once open
-    std::size_t untracked_paths_ = 0;  // without a table: other members' paths not kept
     std::size_t opened_path_count_ = 0;
     std::uint32_t last_open_ms_ = 0;
 };

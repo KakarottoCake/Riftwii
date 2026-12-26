@@ -120,7 +120,6 @@ void test_round_trip() {
     assert(file(writer, "ghosts/sub/deep", ""));
     assert(file(writer, "ghosts/two.rkg", "ghost two"));
     assert(file(writer, "rksys.dat", std::string("\0\x01\xFFsave", 7)));
-    assert(writer.entries() == 7);
     const auto bundle = writer.finish();
     const auto items = read_all(bundle);
     assert(items.size() == 7);
@@ -153,7 +152,6 @@ void test_writer_refuses() {
         assert(error.find("out of order") != std::string::npos);
         assert(!writer.add_file("b", "x", 1, error));  // twice
         assert(!writer.add_folder("b", error));        // a folder named like a file already there
-        assert(writer.entries() == 1);
         // The refused entries left nothing behind.
         assert(read_all(writer.finish()).size() == 1);
     }
@@ -183,7 +181,6 @@ void test_writer_refuses() {
         const std::string big(kNetSaveMaxBytes, 'x');
         assert(!writer.add_file("big", big.data(), big.size(), error));
         assert(error.find("MB") != std::string::npos);
-        assert(writer.entries() == 0);
     }
     {
         NetSaveWriter writer;
@@ -193,7 +190,6 @@ void test_writer_refuses() {
             assert(file(writer, name, ""));
         }
         assert(!writer.add_file("g", "", 0, error));
-        assert(writer.entries() == kNetSaveMaxEntries);
     }
 }
 
@@ -424,6 +420,14 @@ NetSaveXfer wire(const NetSaveXfer& message, std::vector<std::uint8_t>& buffer) 
     return out;
 }
 
+NetSaveXfer message(NetSaveMsg kind, std::uint32_t print, std::uint32_t size) {
+    NetSaveXfer packet;
+    packet.kind = kind;
+    packet.print = print;
+    packet.size = size;
+    return packet;
+}
+
 // The host and one receiver over a link that loses about one chunk in
 // `drop_data` and one status in `drop_status` (0: none), picked by a fixed
 // pseudo-random sequence (a fixed period could always hit the one chunk
@@ -447,10 +451,7 @@ NetSaveReceiver::Step run_transfer(const std::vector<std::uint8_t>& bundle, NetS
     for (rounds = 0; rounds < 100000; ++rounds) {
         bool heard = false;
         if (!sender.heard()) {
-            NetSaveXfer offer;
-            offer.kind = NetSaveMsg::Offer;
-            offer.print = print;
-            offer.size = size;
+            NetSaveXfer offer = message(NetSaveMsg::Offer, print, size);
             last = receiver.take(wire(offer, buffer), why);
             if (last == NetSaveReceiver::Step::Failed) return last;
         } else {
@@ -485,10 +486,7 @@ NetSaveReceiver::Step run_transfer(const std::vector<std::uint8_t>& bundle, NetS
         }
         if (!heard) sender.resend();
         if (sender.complete() && receiver.complete()) {
-            NetSaveXfer done;
-            done.kind = NetSaveMsg::Done;
-            done.print = print;
-            done.size = size;
+            NetSaveXfer done = message(NetSaveMsg::Done, print, size);
             receiver.take(wire(done, buffer), why);
             assert(receiver.done());
             return NetSaveReceiver::Step::Complete;
@@ -519,10 +517,7 @@ void test_messages() {
     buffer[4] = 9;
     assert(!decode_net_save_xfer(buffer.data(), size, out));
 
-    NetSaveXfer offer;
-    offer.kind = NetSaveMsg::Offer;
-    offer.print = 7;
-    offer.size = kNetSaveHeaderBytes;
+    NetSaveXfer offer = message(NetSaveMsg::Offer, 7, kNetSaveHeaderBytes);
     size = encode_net_save_xfer(offer, buffer.data());
     assert(size == kNetSaveXferHeaderBytes);
     assert(decode_net_save_xfer(buffer.data(), size, out) && out.kind == NetSaveMsg::Offer && out.data == nullptr);
@@ -590,10 +585,7 @@ void test_copy_and_new_offer() {
     const std::uint32_t print = net_save_print(bundle);
     std::vector<std::uint8_t> buffer;
     std::string why;
-    NetSaveXfer offer;
-    offer.kind = NetSaveMsg::Offer;
-    offer.print = print;
-    offer.size = static_cast<std::uint32_t>(bundle.size());
+    NetSaveXfer offer = message(NetSaveMsg::Offer, print, static_cast<std::uint32_t>(bundle.size()));
 
     NetSaveReceiver receiver;
     assert(!receiver.use_copy(std::vector<std::uint8_t>(bundle)));  // nothing offered yet
@@ -673,7 +665,6 @@ struct FakeOutbox final : NetSaveHostRun::Outbox {
     }
 };
 
-// The host's timing on a made-up clock of 1,000 ticks a second.
 // The host's Miis travel in front of the save, in one transfer.
 void test_shared_miis() {
     const auto save = big_save(3000, 5);
@@ -693,10 +684,7 @@ void test_shared_miis() {
 
     std::vector<std::uint8_t> buffer;
     std::string why;
-    NetSaveXfer offer;
-    offer.kind = NetSaveMsg::Offer;
-    offer.print = net_save_print(both);
-    offer.size = static_cast<std::uint32_t>(both.size());
+    NetSaveXfer offer = message(NetSaveMsg::Offer, net_save_print(both), static_cast<std::uint32_t>(both.size()));
     NetSaveReceiver receiver;
     assert(receiver.take(wire(offer, buffer), why) == NetSaveReceiver::Step::Offered);
     // The same save with other Miis isn't what the host offers.
@@ -704,6 +692,7 @@ void test_shared_miis() {
     assert(receiver.use_copy(net_shared_join(miis, save)) && receiver.complete());
 }
 
+// The host's timing on a made-up clock of 1,000 ticks a second.
 void test_host_run() {
     constexpr std::uint32_t kSec = 1000;
     const std::uint32_t size = static_cast<std::uint32_t>(kNetSaveChunkBytes * 40);
@@ -873,13 +862,6 @@ void test_guest_run() {
     const std::uint32_t print = net_save_print(bundle);
     const auto size = static_cast<std::uint32_t>(bundle.size());
     std::vector<std::uint8_t> buffer;
-    auto message = [&](NetSaveMsg kind, std::uint32_t with_print) {
-        NetSaveXfer m;
-        m.kind = kind;
-        m.print = with_print;
-        m.size = size;
-        return m;
-    };
     // Takes every chunk at time `now`, so the save is complete.
     auto send_all = [&](NetSaveGuestRun& run, std::uint32_t now) {
         std::string why;
@@ -899,7 +881,7 @@ void test_guest_run() {
     // An offer and then nothing: the wait counts from the offer.
     {
         NetSaveGuestRun run(0, kSec);
-        assert(run.take(wire(message(NetSaveMsg::Offer, print), buffer), 20000, why) ==
+        assert(run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 20000, why) ==
                NetSaveReceiver::Step::Offered);
         assert(run.check(49999, why) == State::Waiting);
         assert(run.check(50000, why) == State::Failed && why.find("stopped sending") != std::string::npos);
@@ -907,17 +889,17 @@ void test_guest_run() {
     // The save, then Done.
     {
         NetSaveGuestRun run(0, kSec);
-        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 10, why);
         send_all(run, 20);
         assert(run.check(20, why) == State::Waiting);  // the host may still be sending to a watcher
-        run.take(wire(message(NetSaveMsg::Done, print), buffer), 30, why);
+        run.take(wire(message(NetSaveMsg::Done, print, size), buffer), 30, why);
         assert(run.check(30, why) == State::Done && run.end() == End::Done);
     }
     // Every Done lost: the host's setup check lets it go on, but only once
     // it has the save.
     {
         NetSaveGuestRun run(0, kSec);
-        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 10, why);
         run.host_moved_on();
         assert(run.check(10, why) == State::Waiting);
         send_all(run, 20);
@@ -929,11 +911,11 @@ void test_guest_run() {
     // without.
     {
         NetSaveGuestRun run(0, kSec);
-        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 10, why);
         send_all(run, 20);
         std::uint32_t t = 20;
         for (; t <= 100000; t += 1000) {
-            run.take(wire(message(NetSaveMsg::Offer, print), buffer), t, why);
+            run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), t, why);
             assert(run.check(t, why) == State::Waiting);
         }
         const std::uint32_t last = t - 1000;
@@ -944,9 +926,9 @@ void test_guest_run() {
     // wait over: no going on with the old save.
     {
         NetSaveGuestRun run(0, kSec);
-        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 10, why);
+        run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 10, why);
         send_all(run, 20);
-        assert(run.take(wire(message(NetSaveMsg::Offer, print + 1), buffer), 1000, why) ==
+        assert(run.take(wire(message(NetSaveMsg::Offer, print + 1, size), buffer), 1000, why) ==
                NetSaveReceiver::Step::Offered);
         assert(!run.receiver().complete());
         assert(run.check(30999, why) == State::Waiting);
@@ -957,7 +939,7 @@ void test_guest_run() {
     {
         NetSaveGuestRun run(0, kSec);
         assert(!run.status_due(100));
-        run.take(wire(message(NetSaveMsg::Offer, print), buffer), 100, why);
+        run.take(wire(message(NetSaveMsg::Offer, print, size), buffer), 100, why);
         assert(run.status_due(100));  // 100 ms since it started
         assert(!run.status_due(120));
         assert(run.status_due(150));

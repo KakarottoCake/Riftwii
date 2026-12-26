@@ -5,6 +5,8 @@
 #include <cstdint>
 #include "rthid.h"
 
+struct _usb_device_entry;
+
 namespace riftwii::wii {
 
 // File access runs on the menu/loader thread, never an IPC callback.
@@ -17,6 +19,8 @@ bool HidPadsConnected();
 // /dev/usb/ven's list from libogc (it lists every device that is not
 // HID): the Xbox 360 makers' devices in it count as pads plugged in.
 void HidPadsRememberVen(const rthid_device* devices, unsigned count);
+// Convert a libogc list for the appropriate controller catalogue.
+void HidPadsRememberList(const _usb_device_entry* list, unsigned count, bool ven);
 // Reads libogc's ven list again and keeps it, empty or not (the menu's
 // look for pads every 2 s); a failed read leaves the last list.
 void HidPadsRefreshVen();

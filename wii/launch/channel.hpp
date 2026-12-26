@@ -40,10 +40,7 @@ void NoteChannelUpdateDeclined();
 void ForgetChannelUpdateDeclined();
 // Retire stale attempts and distinguish an interrupted installer from a normal return.
 riftwii::ChannelUpdateState ChannelInstallerUpdateState();
-// Postpone only this start. The failed attempt's marker stays, so later
-// starts offer Not now too until the channel no longer needs updating.
-void ChannelUpdateNotNow();
-// The installed channel's title ID (00010001-UFTW, or the old RFTW), 0
+// The installed channel's title ID (00010001-UFTW), 0
 // when it is not installed.
 unsigned long long ChannelTitle();
 

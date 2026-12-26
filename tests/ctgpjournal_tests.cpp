@@ -322,23 +322,6 @@ int main() {
         EXPECT_TRUE(fs::exists(jp));
         fs::remove(jp);
     }
-    {   // a damaged entry with more after it: the journal itself is damaged,
-        // so the replay fails and the journal is kept for another try
-        MemPack p = make_pack(size);
-        {
-            CtgpPackJournal j;
-            EXPECT_TRUE(j.begin(jp, p.io(), size, err));
-            do_writes(j.io());
-        }  // a crash, the journal's file closed
-        auto jd = slurp(jp);
-        jd[kHeader + 12 + 100] ^= 0xFF;  // inside the first entry's data
-        spit(jp, jd);
-        std::size_t n = 0;
-        EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::Failed);
-        EXPECT_TRUE(!err.empty());
-        EXPECT_TRUE(exists(jp));
-        std::remove(jp.c_str());
-    }
     {   // pack size mismatch: nothing written, journal kept
         MemPack p = make_pack(size);
         {
@@ -352,10 +335,6 @@ int main() {
         EXPECT_TRUE(!err.empty());
         EXPECT_TRUE(p.data == changed);
         EXPECT_TRUE(exists(jp));
-        // begin refuses while it exists
-        CtgpPackJournal j2;
-        EXPECT_TRUE(!j2.begin(jp, p.io(), size, err));
-        EXPECT_TRUE(!err.empty());
         EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::RolledBack);
     }
     {   // pack write fails: error is passed on; journal in a missing directory: begin fails
@@ -403,6 +382,7 @@ int main() {
         spit(jp, old);
         CtgpPackJournal j;
         EXPECT_TRUE(!j.begin(jp, p.io(), size, err));
+        EXPECT_TRUE(!err.empty());
         EXPECT_TRUE(slurp(jp) == old);
         std::remove(jp.c_str());
     }
@@ -592,6 +572,7 @@ int main() {
         spit(jp, jd);
         std::size_t n = 0;
         EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::Failed);
+        EXPECT_TRUE(!err.empty());
         EXPECT_TRUE(p.data == changed);
         EXPECT_TRUE(exists(jp));
         std::remove(jp.c_str());
@@ -777,14 +758,6 @@ int main() {
         v1.resize(v1.size() + 12 + 512 + 4, 0x11);
         spit(jp, v1);
         std::size_t n = 0;
-        EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::Failed);
-        EXPECT_TRUE(p.data == orig);
-        EXPECT_TRUE(exists(jp));
-        // The development builds' version 2 (a 44-byte header, no samples):
-        // refused too, however long the file.
-        v1[7] = 2;
-        v1.resize(4096, 0x22);
-        spit(jp, v1);
         EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::Failed);
         EXPECT_TRUE(p.data == orig);
         EXPECT_TRUE(exists(jp));

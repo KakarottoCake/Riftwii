@@ -17,9 +17,6 @@ struct PlannedPath {
 bool planned_paths(const Package& package, const DiscIdentity& disc, std::vector<PlannedPath>& out,
                    std::string& error) {
     PlanOptions allowed;
-    allowed.allow_filename_targets = true;
-    allowed.allow_folders = true;
-    allowed.allow_memory = true;
     allowed.allow_savegames = true;
     Plan plan;
     if (!plan_package(package, disc, allowed, plan, error)) return false;

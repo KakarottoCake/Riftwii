@@ -103,11 +103,16 @@ class Skip(Exception):
     """This file or mod is not listed (the reason goes to the log)."""
 
 
+class NotNow(OSError):
+    """The file could not be judged this time (a download cut short, no 7z
+    here): like a page that can't be reached, it is never remembered, and
+    the next run tries again."""
+
+
 # ------------------------------------------------------------------ web ---
 
 class Web:
-    def __init__(self, cache):
-        self.cache = cache
+    def __init__(self):
         self.last = 0.0
         self.requests = 0
 
@@ -162,8 +167,12 @@ class Web:
     def download(self, url, limit):
         with self.open(url) as r:
             data = r.read(limit + 1)
+            whole = r.headers.get("Content-Length", "")
         if len(data) > limit:
             raise Skip(f"bigger than {limit} bytes")
+        # read() with a limit doesn't say when the connection ended early.
+        if whole.isdigit() and len(data) < int(whole):
+            raise NotNow(f"the download stopped after {len(data)} of {whole} bytes")
         return data
 
 
@@ -301,7 +310,7 @@ def other_names_and_xml(data, ext):
     XMLs, through the 7z command."""
     tool = seven_zip()
     if not tool:
-        raise Skip(f"no 7z command to read a .{ext}")
+        raise NotNow(f"no 7z command to read a .{ext}")
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "mod." + ext)
         with open(path, "wb") as f:
@@ -426,10 +435,16 @@ def make_icon(image_bytes):
 # A "skip" stays: a file that wasn't a pack still isn't.
 VERDICT_VERSION = 3
 
+# Skips that were remembered before a download cut short was told from a bad
+# file (they carry no "v"): each is looked at once more.
+DOUBTFUL_SKIPS = ("the download's size is not", "the download's MD5 is not", "7z could not read", "no 7z command")
+
 
 def cached_verdict_ok(verdict):
     """Whether a cached verdict can be used as it is."""
-    return "skip" in verdict or verdict.get("v", 0) >= VERDICT_VERSION
+    if "skip" in verdict:
+        return "v" in verdict or not verdict["skip"].startswith(DOUBTFUL_SKIPS)
+    return verdict.get("v", 0) >= VERDICT_VERSION
 
 
 def zip_layout(data):
@@ -501,6 +516,25 @@ def read_hosted(path):
     return items
 
 
+def install_rules(entry, archive, name, log):
+    # Paths are relative to the pack root, so a long top folder does not
+    # count against each rule's limit.
+    root = archive["root"]
+    if len(root.encode()) > MAX_ROOT:
+        log(f"  {name}: its folder in the archive is too long ({root})")
+        return None
+    if root:
+        entry["root"] = root
+    rules = [{"from": archive["riivolution"], "to": "riivolution/"}]
+    rules += [{"from": top + "/", "to": top + "/"} for top in archive["folders"]]
+    for rule in rules:
+        if max(len(rule["from"].encode()), len(rule["to"].encode())) > app_list.LIMITS["rule"]:
+            log(f"  {name}: a path too long for the store ({rule['from']})")
+            return None
+    entry["install"] = rules
+    return entry
+
+
 def hosted_entry(item, v, log):
     """A rehosted mod's entry: its makers credited (the author field takes as
     many as fit, then "and others"; the description names them all)."""
@@ -531,19 +565,7 @@ def hosted_entry(item, v, log):
         "program": v["program"],
         "data_folders": v["folders"],
     }
-    if v["root"]:
-        if len(v["root"].encode()) > MAX_ROOT:
-            log(f"  {item['name']}: its folder in the archive is too long ({v['root']})")
-            return None
-        e["root"] = v["root"]
-    rules = [{"from": v["riivolution"], "to": "riivolution/"}]
-    rules += [{"from": top + "/", "to": top + "/"} for top in v["folders"]]
-    for rule in rules:
-        if len(rule["from"].encode()) > app_list.LIMITS["rule"]:
-            log(f"  {item['name']}: a path too long for the store ({rule['from']})")
-            return None
-    e["install"] = rules
-    return e
+    return install_rules(e, v, item["name"], log)
 
 
 class Builder:
@@ -591,8 +613,6 @@ class Builder:
                 for record in records:
                     game = record.get("_aGame") or {}
                     if game.get("_idRow"):
-                        # Only the plain search names games: the others match
-                        # loosely ("xml", "pack") and would bring in PC games.
                         if words == SEARCHES[0]:
                             games[game["_idRow"]] = game.get("_sName", "")
                         mods.setdefault(game["_idRow"], {})[record["_idRow"]] = record
@@ -621,11 +641,9 @@ class Builder:
         if cached and cached.get("stamp") == stamp:
             return cached["profile"]
         page = self.web.api(f"Mod/{key}/ProfilePage")
-        keep = {k: page.get(k) for k in ("_idRow", "_sName", "_sText", "_sVersion", "_sLicense", "_sProfileUrl",
-                                           "_bIsPrivate", "_bIsTrashed", "_bIsWithheld", "_bIsObsolete",
-                                           "_sInitialVisibility", "_tsDateAdded", "_tsDateModified")}
+        keep = {k: page.get(k) for k in ("_idRow", "_sName", "_sText", "_sVersion", "_sLicense",
+                                           "_bIsPrivate", "_bIsTrashed", "_bIsWithheld", "_sInitialVisibility")}
         keep["_aSubmitter"] = {"_sName": (page.get("_aSubmitter") or {}).get("_sName", "")}
-        keep["_aGame"] = {k: (page.get("_aGame") or {}).get(k) for k in ("_idRow", "_sName")}
         keep["_aFiles"] = page.get("_aFiles") or []
         images = ((page.get("_aPreviewMedia") or {}).get("_aImages") or [])
         keep["_sPicture"] = (images[0]["_sBaseUrl"] + "/" + images[0]["_sFile"]) if images else ""
@@ -642,7 +660,7 @@ class Builder:
         try:
             verdict = self.look_inside(f)
         except Skip as why:
-            verdict = {"skip": str(why)}
+            verdict = {"skip": str(why), "v": VERDICT_VERSION}
         except UNREADABLE as e:
             return {"skip": f"not reachable or readable now: {e}"}  # not cached: tried again next time
         self.state["files"][key] = verdict
@@ -696,7 +714,6 @@ class Builder:
                 try:
                     data = self.web.download(item["url"], MAX_DOWNLOAD)
                     verdict = zip_layout(data)
-                    verdict.update({"v": VERDICT_VERSION})
                 except Skip as why:
                     verdict = {"skip": str(why)}
                 except UNREADABLE as e:
@@ -780,20 +797,7 @@ class Builder:
             e["data_folders"] = v["folders"]
             e["download"]["files"] = v["files"]
             e["download"]["unpacked_size"] = v["unpacked"]
-            # The rules are under `root`, the folder in the archive that
-            # holds the pack, so a long top folder doesn't make them too long.
-            if len(v["root"].encode()) > MAX_ROOT:
-                self.log(f"  {name}: its folder in the archive is too long ({v['root']})")
-                return None
-            if v["root"]:
-                e["root"] = v["root"]
-            rules = [{"from": v["riivolution"], "to": "riivolution/"}]
-            rules += [{"from": top + "/", "to": top + "/"} for top in v["folders"]]
-            for rule in rules:
-                if len(rule["from"].encode()) > app_list.LIMITS["rule"] or len(rule["to"].encode()) > app_list.LIMITS["rule"]:
-                    self.log(f"  {name}: a path too long for the store ({rule['from']})")
-                    return None
-            e["install"] = rules
+            return install_rules(e, v, name, self.log)
         return e
 
 
@@ -825,7 +829,7 @@ def build(args):
         print(line, flush=True)
 
     log(seven_zip_note())
-    web = Web(args.cache)
+    web = Web()
     builder = Builder(web, args.cache, log)
     games, searched = builder.riivolution_search()
     log(f"a riivolution search names {len(games)} games")
@@ -921,9 +925,7 @@ def main():
     b.add_argument("--exclude", help="a file of GameBanana mod ids to leave out")
     b.add_argument("--hosted", help="hosted.json: mods kept in RiftWii/mods' own release")
     args = p.parse_args()
-    if args.cmd == "build":
-        return build(args)
-    return 2
+    return build(args)
 
 
 if __name__ == "__main__":

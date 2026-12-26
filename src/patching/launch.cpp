@@ -119,9 +119,7 @@ bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcC
     if (gc_widescreen_off(id) != GcWidescreenOff::no) return false;
     if (game.gc_widescreen == "16:9") return true;
     if (game.gc_widescreen == "game") return false;
-    if (console.aspect == "16:9") return true;
-    if (console.aspect == "4:3") return false;
-    return kGcWidescreenFollowsWiiTv && console.wii_widescreen;
+    return console.aspect == "16:9";
 }
 
 bool gc_progressive_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
@@ -480,14 +478,17 @@ std::string LaunchModel::pack_save_owner() const {
 }
 
 namespace {
+bool enabled_for_disc(const LaunchPackage& pack) {
+    return pack.valid && pack.for_disc && pack.enabled && !pack.code_build();
+}
+
 // An enabled pack for this disc that applies: something of it chosen, or
 // no options at all (it applies as a whole). Code builds don't count.
 bool pack_applies(const LaunchPackage& p) {
-    if (!p.valid || !p.for_disc || !p.enabled || p.code_build()) return false;
-    bool chosen = p.package.options.empty();
-    for (const Option& o : p.package.options)
-        if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
-    return chosen;
+    if (!enabled_for_disc(p)) return false;
+    for (const Option& option : p.package.options)
+        if (option.selected != 0 && option.selected <= option.choices.size()) return true;
+    return p.package.options.empty();
 }
 }  // namespace
 
@@ -565,21 +566,21 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
     return "";
 }
 
+bool is_controller_form(const std::string& choice) {
+    return choice == "classic" || choice == "nunchuk" || choice == "sideways" ||
+           choice == "pointing" || choice == "gamecube";
+}
+
 std::string LaunchModel::effective_gc_controllers() const {
-    if (game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" || game.gc_controllers == "sideways" ||
-        game.gc_controllers == "pointing" || game.gc_controllers == "gamecube")
+    if (is_controller_form(game.gc_controllers))
         return game.gc_controllers;
     const std::string from_pack = pack_gc_controllers();
     return from_pack.empty() ? "off" : from_pack;
 }
 
 bool LaunchModel::packs_patch_game() const {
-    for (const LaunchPackage& p : packages) {
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build()) continue;
-        if (p.package.options.empty()) return true;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) return true;
-    }
+    for (const LaunchPackage& p : packages)
+        if (pack_applies(p)) return true;
     return false;
 }
 
@@ -621,12 +622,7 @@ std::vector<std::size_t> LaunchModel::packs_with_nothing_picked() const {
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < packages.size(); ++i) {
         const LaunchPackage& p = packages[i];
-        // A pack with no options applies as a whole: nothing to pick.
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build() || p.package.options.empty()) continue;
-        bool picked = false;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) picked = true;
-        if (!picked) out.push_back(i);
+        if (enabled_for_disc(p) && !pack_applies(p)) out.push_back(i);
     }
     return out;
 }
@@ -687,8 +683,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.rumble == "off") text += "*riftwii*\trumble\toff\n";
     if (game.speaker == "off") text += "*riftwii*\tspeaker\toff\n";
     if (game.crash_logs == "off") text += "*riftwii*\tcrash_logs\toff\n";
-    if (game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" || game.gc_controllers == "sideways" ||
-        game.gc_controllers == "pointing" || game.gc_controllers == "gamecube")
+    if (is_controller_form(game.gc_controllers))
         text += "*riftwii*\tgccontrollers\t" + game.gc_controllers + "\n";
     if (game.region_strings == "on") text += "*riftwii*\tregionstrings\ton\n";
     if (game.nand_source == "real" || game.nand_source == "emu")
@@ -816,10 +811,7 @@ void LaunchModel::restore(const std::string& text) {
             } else if (key == "crash_logs") {
                 game.crash_logs = value == "off" ? "off" : "on";
             } else if (key == "gccontrollers") {
-                game.gc_controllers = value == "classic" || value == "nunchuk" || value == "sideways" ||
-                                              value == "pointing" || value == "gamecube"
-                                          ? value
-                                          : "off";
+                game.gc_controllers = is_controller_form(value) ? value : "off";
             } else if (key == "regionstrings") {
                 game.region_strings = value == "on" ? "on" : "off";
             } else if (key == "nandsource") {

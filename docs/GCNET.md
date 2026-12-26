@@ -456,8 +456,7 @@ hardware before adding a TCP/UDP gateway behind the exact same
     per target joiner.
     - *Traffic pattern note (Mario Kart: Double Dash!!):* During lobby
       discovery bursts, SSDP/ARP exchanges, or disc-read stalls, the 4-frame
-      queue prevents back-to-back frame drops (previously a single `tx_pending`
-      slot dropped a second frame sent before the worker ran) and coalesces
+      queue prevents back-to-back frame drops and coalesces
       bursts into kind-2 datagrams. During steady-state 60 Hz race play,
       however, Double Dash typically paces one game-state frame every
       ~16.67 ms (`>> 2 ms`), so a 2 ms hold rarely catches a second frame and
@@ -554,18 +553,37 @@ hardware before adding a TCP/UDP gateway behind the exact same
     the menu's lookup before the launch, so a headless or autorun launch
     with a saved code can't join: use the host's address there, or launch
     through the menu.
-  - **Public rooms:** the game's **Room** setting (shown under LAN play
-    when it is Host over the internet) is Unlisted by default. Public sets
-    the Create's public flag, so the room is listed on riftwii.com/rooms and
-    in the Discord bot (the meeting server builds the list and never puts an
+  - **Public rooms:** the game's **Room** setting (shown under LAN play when
+    it is Host over the internet) is Unlisted by default. Public sets the
+    Create's public flag, so the room is listed on riftwii.com/rooms and in
+    the Discord bot (the meeting server builds the list and never puts an
     address, name or token in it, only the code, game, revision and seats.
     See the protocol docs in
-    [RiftWii/riftwii-meet](https://github.com/RiftWii/riftwii-meet)). The meeting server fixes the flag when the room is created and
-    has no message to change it later, so it is a setting rather than a
-    choice on the room screen. The screen's first line says "Public room
-    code" or "Unlisted room code", and a public room says that anyone can
-    join. A friend types the code with any case, with or without the dash,
-    and with spaces or tabs around or inside it.
+    [RiftWii/riftwii-meet](https://github.com/RiftWii/riftwii-meet)). The
+    meeting server fixes the flag when the room is created and has no
+    message to change it later, so it is a setting rather than a choice on
+    the room screen. The screen's first line says "Public room code" or
+    "Unlisted room code", and a public room says that anyone can join.
+    Whoever joins is told the host's public address, which the Room row's
+    help says, and as the two consoles connect directly the host sees the
+    joiner's address too, a stranger's in a public room. A friend types the
+    code with any case, with or without the dash, and with spaces or tabs
+    around or inside it.
+  - **Joining from the list:** "Join over the internet" opens a page with
+    "Type a code or address" first, then the public rooms for this game ID
+    and disc revision, and "Refresh". Picking a room saves its code in
+    `gc_lan_host` as typing it would, so the launch is the same as for a
+    typed code. The list is `GET
+    https://rooms.riftwii.com/v1/rooms?game=<ID6>`, asked for when the page
+    opens and on Refresh only, on the network's background thread
+    (`wii/online/roomfetch.cpp`), and not at all with Downloads off. It is
+    untrusted (`src/net/roomlist.cpp`, `tests/roomlist_tests.cpp`): a body
+    up to 64 KiB and its first 200 entries are read, broken JSON lists
+    nothing, and an entry is shown only with mode `lan`, the same game and
+    revision (whatever the server filtered), a well-formed code, `max` 2 to
+    8 and a free seat. Codes are never logged. In `TEST=1` builds,
+    `sd:/riftwii/test_rooms_live` asks for the list with Downloads off, and
+    `sd:/riftwii/test_rooms.json` then stands in for the server's answer.
 - **Stage 6: Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.

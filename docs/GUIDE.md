@@ -1406,7 +1406,10 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
   network (no router setup needed).
 - **Host over the internet:** Lets this Wii act as the host so friends
   outside your home can connect. Before the game starts, RiftWii shows a
-  room code to give to your friends. Up to 7 friends can join.
+  room code to give to your friends. Up to 7 friends can join. **Room**
+  under it is Unlisted (only friends with the room code) or Public: a
+  public room is listed for everyone, and whoever joins can see your
+  internet address.
   A friend the code doesn't work for can use your public IP address (look
   it up by searching "what is my IP" on a phone or computer). For that,
   RiftWii asks your router to open **UDP port 53780** to the internet when
@@ -1415,9 +1418,16 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
   after 8 hours. If your router doesn't open it, forward UDP port 53780 in
   the router's settings to the Wii IP address shown before the game starts.
   A port you forward yourself stays open until you remove it.
-- **Join over the internet:** Type the host's room code, or their public IP
-  address or host name (with an optional `:port` if different from
-  `53780`). RiftWii remembers the last address per game.
+- **Join over the internet:** Pick **Type a code or address** and enter
+  the host's room code, or their public IP address or host name (with an
+  optional `:port` if different from `53780`). Or pick one of the public
+  rooms listed under it, each with its players, for example 2 of 4; only
+  rooms for your game and disc revision with a free place are shown.
+  **Refresh** asks for the list again. The two consoles connect directly,
+  so joining a public room also lets its host, who may be a stranger, see
+  your internet address. The list needs **Settings > Online >
+  Downloads** turned on; typing a code works without it. RiftWii remembers
+  the last code or address per game.
 
 RiftWii gives each Wii its own local LAN address automatically so
 connecting finishes in a couple of seconds, and reconnects in the
@@ -2152,7 +2162,7 @@ RiftWii reads the whole documented Riivolution patch format
 (<https://riivolution.github.io/wiki/Patch_Format/>): `<file>` (with
 `offset`, `fileoffset`, `length`, `resize` and `create`), `<folder>`,
 `<memory>` (plain, `search` and `ocarina`, `value` or `valuefile`),
-`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, `shiftfiles`, and the
+`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, and the
 `{$__gameid}`, `{$__region}`, `{$__maker}`, `{$__ngid}` and param
 placeholders. Unknown attributes and elements are tolerated and noted in
 the log. Packs match a game by its `<id>` (game ID, revision and disc

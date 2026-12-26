@@ -249,11 +249,6 @@ uint32_t wnet_seat_to_phys(const struct wnet_seat_map* map, uint32_t seat) {
     return seat - map->local_start;
 }
 
-int wnet_phys_is_allowed(const struct wnet_seat_map* map, uint32_t phys_chan) {
-    if (map == 0) return 0;
-    return phys_chan < map->local_count;
-}
-
 static size_t wnet_append_str(char* dst, size_t cap, size_t at, const char* s) {
     while (*s != '\0') {
         if (at + 1u < cap) dst[at] = *s;
@@ -630,11 +625,10 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     s->delay = (uint8_t)delay;
     s->max_batch = (uint8_t)max_batch;
     s->flags = (uint8_t)flags;
-    s->latest_local_frame = WNET_NO_FRAME;
-    s->last_sent_frame = WNET_NO_FRAME;
-    s->peer_ack_frame = WNET_NO_FRAME;
-    s->remote_recv_frame = WNET_NO_FRAME;
-    seed = delay > 0u ? delay - 1u : WNET_NO_FRAME;
+    seed = wnet_delay_seed(s);
+    s->latest_local_frame = seed;
+    s->last_sent_frame = seed;
+    s->remote_recv_frame = seed;
     for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) s->seat_recv[seat] = seed;
     remote = wnet_total_mask(s) & ~wnet_local_mask(s);
     if (remote != 0u) {
@@ -645,7 +639,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     for (i = 0u; i < WNET_RING_FRAMES; ++i) {
         struct wnet_frame_slot* sl = &s->ring[i];
         sl->frame = WNET_NO_FRAME;
-        sl->remote_reads = 0u;
         for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) wnet_init_rest_seat(&sl->seats[seat]);
     }
     /* Seed startup frames 0..delay-1 deterministically on both consoles. */
@@ -654,8 +647,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
         sl->frame = i;
         sl->local_ready = 1u;
         sl->remote_ready = 1u;
-        sl->local_reads = 0u;
-        sl->remote_reads = 0u;
         /* Some games stop calling KPADRead when every probe reports disconnected.
          * Keep assigned seats neutral until their first delayed samples arrive. */
         for (seat = 0u; seat < map->total_players && seat < WNET_MAX_SEATS; ++seat) {
@@ -663,12 +654,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
             sl->seats[seat].wpad_err = 0;
             sl->seats[seat].acc_y = -32;
         }
-    }
-    if (delay > 0u) {
-        s->latest_local_frame = delay - 1u;
-        s->last_sent_frame = delay - 1u;
-        s->peer_ack_frame = delay - 1u;
-        s->remote_recv_frame = delay - 1u;
     }
 }
 
@@ -689,7 +674,6 @@ int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_P
         wnet_peer_seed(&s->peers[i], seat_masks[i], wnet_delay_seed(s));
         ++s->peer_count;
     }
-    s->peer_ack_frame = s->peers[0].ack_frame;
     s->remote_recv_frame = s->peers[0].recv_frame;
     s->last_sent_frame = s->peers[0].last_sent_frame;
     return 1;
@@ -744,7 +728,6 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
         sl->remote_ready = 1u;
         sl->remote_reads = reads_completed;
     }
-    s->latest_local_reads = reads_completed;
     if (s->latest_local_frame == WNET_NO_FRAME || target_frame > s->latest_local_frame)
         s->latest_local_frame = target_frame;
     return 1;
@@ -1260,15 +1243,12 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
 
     if (count == 0u) {
         if (!apply) return at == len;
-        ++s->rx_packets;
-        s->rx_bytes += (uint32_t)len;
         return 1;
     }
 
     if (apply && ack_frame != WNET_NO_FRAME &&
         (peer->ack_frame == WNET_NO_FRAME || ack_frame > peer->ack_frame)) {
         peer->ack_frame = ack_frame;
-        if (peer_index == 0u) s->peer_ack_frame = ack_frame;
     }
 
     wnet_zero(cur_motion, sizeof(cur_motion));
@@ -1357,11 +1337,6 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
         }
         if (peer_index == 0u) s->remote_recv_frame = peer->recv_frame;
     }
-    if ((cur_reads & WNET_READS_MASK) > s->peer_reads_completed)
-        s->peer_reads_completed = cur_reads & WNET_READS_MASK;
-    info->remote_reads = cur_reads;
-    ++s->rx_packets;
-    s->rx_bytes += (uint32_t)len;
     return 1;
 }
 

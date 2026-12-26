@@ -108,11 +108,7 @@ bool jelly_write(const Fat32File& file, std::uint64_t offset, const std::uint8_t
 }
 
 // The DOL's C library calls, as the plugin takes them (CtgpUpdLibc).
-int libc_remove(const char* path) { return std::remove(path); }
-int libc_rename(const char* from, const char* to) { return std::rename(from, to); }
-int libc_fflush(std::FILE* file) { return std::fflush(file); }
 int libc_fileno(std::FILE* file) { return fileno(file); }
-int libc_fsync(int fd) { return fsync(fd); }
 int libc_ftruncate(int fd, long long length) { return ftruncate(fd, off_t(length)); }
 int* libc_errno() { return &errno; }
 
@@ -126,6 +122,15 @@ CtgpUpdater::~CtgpUpdater() {
 }
 
 bool CtgpUpdater::run(CtgpUpdRequest& request, std::string& error) {
+    if (request.op == CtgpUpdOp::Check || request.op == CtgpUpdOp::Download) {
+        request.io.send = [this](const std::uint8_t* data, std::size_t size) {
+            conn_.set_send_deadline(gettime() + millisecs_to_ticks(kCtgpCheckLimits.idle_ms));
+            return conn_.send(data, size);
+        };
+        request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
+            return receive_some(out, max, got);
+        };
+    }
     bad_update_ = false;
     channel_installs_ = false;
     channel_form_ = false;
@@ -168,11 +173,11 @@ bool CtgpUpdater::run(CtgpUpdRequest& request, std::string& error) {
     g_jelly_cut_armed = request.op == CtgpUpdOp::Install && mem::TestJellyCutAfter() != 0;
     g_jelly_blocks_left = mem::TestJellyCutAfter();
     if (g_jelly_cut_armed) logf("CTGP-R update: TEST: jelly.bin writes stop after %u blocks\n", unsigned(g_jelly_blocks_left));
-    request.libc.remove = libc_remove;
-    request.libc.rename = libc_rename;
-    request.libc.fflush = libc_fflush;
+    request.libc.remove = std::remove;
+    request.libc.rename = std::rename;
+    request.libc.fflush = std::fflush;
     request.libc.fileno = libc_fileno;
-    request.libc.fsync = libc_fsync;
+    request.libc.fsync = fsync;
     request.libc.ftruncate = libc_ftruncate;
     request.libc.errno_location = libc_errno;
     request.log = [](const std::string& line) { logf("CTGP-R update: %s\n", line.c_str()); };
@@ -258,22 +263,9 @@ bool CtgpUpdater::check(CtgpCheckReply& reply, std::string& error, bool keep_ope
         }
         return false;
     };
-    request.disconnect = [this]() {
-        conn_.close();
-        connected_ = false;
-    };
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) {
-        conn_.set_send_deadline(gettime() + millisecs_to_ticks(kCtgpCheckLimits.idle_ms));
-        return conn_.send(d, n);
-    };
-    request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return receive_some(out, max, got);
-    };
+    request.disconnect = [this] { close_connection(); };
     if (!run(request, error)) {
-        if (connected_) {
-            conn_.close();
-            connected_ = false;
-        }
+        close_connection();
         return false;
     }
     reply = request.reply;
@@ -352,16 +344,8 @@ bool CtgpUpdater::download_now(std::uint32_t size, const CtgpDownloadProgress& p
     watch_ = CtgpTransferWatch(kCtgpDownloadLimits, clock_ms());
     request.download_bytes = size;
     request.download_progress = progress;
-    request.io.send = [this](const std::uint8_t* d, std::size_t n) {
-        conn_.set_send_deadline(gettime() + millisecs_to_ticks(kCtgpCheckLimits.idle_ms));
-        return conn_.send(d, n);
-    };
-    request.io.receive_some = [this](std::uint8_t* out, std::size_t max, std::size_t& got) {
-        return receive_some(out, max, got);
-    };
     const bool ok = run(request, error);
-    conn_.close();
-    connected_ = false;
+    close_connection();
     if (!ok) std::remove(kCtgpUpdatePartPath);
     return ok;
 }
@@ -384,8 +368,6 @@ bool CtgpUpdater::install(const CtgpDiscBase& disc, const CtgpUpdateStep& step, 
 }
 
 namespace {
-
-bool recover_blob_journal(std::string& error);
 
 // The start-up undo of a HASH update cut off inside jelly.bin. The journal
 // holds jelly.bin's bytes as they lie on the card, so the replay needs no
@@ -457,24 +439,6 @@ bool recover_jelly_journal(std::string& error) {
     return true;
 }
 
-}  // namespace
-
-bool CtgpRecoverPackJournal(std::string& error) {
-    remove_scratch_files();
-    // Both are tried, whatever the other gives: one that can't be undone
-    // now must not leave the other half written.
-    std::string jelly_error;
-    const bool jelly_ok = recover_jelly_journal(jelly_error);
-    const bool blob_ok = recover_blob_journal(error);
-    if (!jelly_ok) {
-        error = jelly_error;
-        return false;
-    }
-    return blob_ok;
-}
-
-namespace {
-
 bool recover_blob_journal(std::string& error) {
     switch (presence(kCtgpJournalPath)) {
     case Presence::Absent:
@@ -538,6 +502,20 @@ bool recover_blob_journal(std::string& error) {
 }
 
 }  // namespace
+
+bool CtgpRecoverPackJournal(std::string& error) {
+    remove_scratch_files();
+    // Both are tried, whatever the other gives: one that can't be undone
+    // now must not leave the other half written.
+    std::string jelly_error;
+    const bool jelly_ok = recover_jelly_journal(jelly_error);
+    const bool blob_ok = recover_blob_journal(error);
+    if (!jelly_ok) {
+        error = jelly_error;
+        return false;
+    }
+    return blob_ok;
+}
 
 bool CtgpUndoWaiting() {
     return presence(kCtgpJournalPath) != Presence::Absent || presence(kCtgpJellyJournalPath) != Presence::Absent;

@@ -16,6 +16,19 @@
 extern "C" {
 #endif
 
+static inline void bbanet_copy(uint8_t* dst, const uint8_t* src, uint32_t len) {
+    while (len--) *dst++ = *src++;
+}
+
+static inline uint16_t bbanet_be16(const uint8_t* p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static inline void bbanet_put16(uint8_t* p, uint16_t v) {
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)(v & 0xFFu);
+}
+
 /* Unassigned UDP port in the dynamic/private range (49152-65535). */
 #define GC_BBA_NET_PORT 53780u
 
@@ -179,8 +192,7 @@ struct gc_bbanet_state {
     uint32_t local_ip;
     uint32_t broadcast_ip;
     uint8_t mac[6];
-    uint8_t mac_pad[2];
-    uint32_t tx_pending;
+    uint8_t mac_pad[6];  /* Keep the fixed Dolphin counter offsets (docs/GCNET.md). */
     uint32_t tx_len;
     uint32_t rx_due;
     uint32_t poll_alarm_set;
@@ -370,7 +382,7 @@ void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], ui
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
-/* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
+/* Like gc_bbanet_hub_learn, and reports the slot index and whether
  * this is a newly taken seat (at an endpoint nothing was sent to yet). A
  * `proven` joiner that would be refused takes the seat in its way when the
  * joiner there neither sent a proof nor a frame yet. */

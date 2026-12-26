@@ -20,7 +20,7 @@
  *    free port sits out until one is free.
  *  - A game that asks SIProbe what is in a port hears "a GameCube
  *    controller" for a port a remote or the adapter plays on, as long as
- *    no device of its own answers there (gc_ports_probe). */
+ *    no device of its own answers there (rt_si_probe). */
 #ifndef RIFTWII_GC_PORTS_H
 #define RIFTWII_GC_PORTS_H
 
@@ -156,17 +156,6 @@ static inline uint32_t gc_ports_played(uint32_t raw_errs, uint32_t filled_errs, 
         if (empty && filled == 0u) played |= 1u << port;
     }
     return played;
-}
-
-/* SIProbe's answer for a GameCube controller (the SDK's SI_GC_CONTROLLER). */
-#define GC_PORTS_SI_CONTROLLER RT_SI_GC_CONTROLLER
-
-/* What the game's SIProbe(chan) answers, from the SDK's own answer
- * `probed` (gc_hook_si_probe): a port in `played` (gc_ports_played)
- * answers as a controller while nothing answers there (rtsiprobe.h says
- * why; the Wii games' pad blob gives the same answer). */
-static inline uint32_t gc_ports_probe(uint32_t chan, uint32_t probed, uint32_t played) {
-    return rt_si_probe(chan, probed, played);
 }
 
 /* `pads`: bit p set when a GameCube controller answers in port p.

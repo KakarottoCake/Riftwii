@@ -20,7 +20,7 @@ namespace riftwii {
 // "#" comments. Unknown keys are kept, so an older RiftWii does not drop
 // what a newer one wrote.
 struct LoaderSettings {
-    std::string language = "auto";        // auto (the Wii's), en, es, ja, pt, it, ko
+    std::string language = "auto";        // auto (the Wii's), en, es, ja, pt, it, ko, fr
     std::string video_width = "game";     // riftwii/videopatch.hpp names
     std::string deflicker = "game";
     std::string borders = "keep";         // keep, remove (the sides), remove_all (experimental)
@@ -30,7 +30,7 @@ struct LoaderSettings {
     std::string game_cios = "auto";       // auto (d2x in 249-251), 248 ... 252
     std::string wfc_server = "off";       // online play: riftwii/wfcpatch.hpp names
     std::string wfc_domain;               // the "custom" server's domain
-    std::string home_tiles = "covers";    // Home's tiles: covers, names, shelf or channels
+    std::string home_tiles = "covers";    // Home's tiles: covers, names, shelf, channels, carousel or covers3d
     std::string channel_corners = "theme";  // theme, square, slight, round, rounder: the Channels view's tiles
     std::string channel_background = "none";
     std::string grid_spacing = "normal";  // normal, roomy: Home's grid smaller, with wider gaps at its sides
@@ -61,7 +61,7 @@ struct LoaderSettings {
     std::string clock = "auto";           // auto (as the menu's language writes it), 12, 24: Home's clock
     std::string menu_font = "riftwii";    // riftwii, wii: the Wii Menu's own font, read from the NAND (riftwii/sysfont.hpp)
     std::string return_to = "riftwii";    // riftwii, menu: where a game's "Wii Menu" goes
-    std::string screenshots = "off";      // in-game screenshots: on, off (demo: Dolphin tests)
+    std::string screenshots = "off";      // in-game screenshots: on, off
     bool disc_light = false;             // blink during loading and disc copying (off: it upset some consoles' cIOS launches)
     bool online = true;                   // download game names and cheats when the Wii is online
     bool emulator_covers = true;
@@ -165,16 +165,6 @@ private:
 // Where Home puts the focus while the drives are still being read at
 // start-up. Home first shows what is there and the SD card's and the USB
 // drive's games join in as each is read, however long that takes.
-//   KeepTile   the player has moved: leave the focus on the tile they chose,
-//              wherever the games that join in put it
-//   FirstTile  the first tile, so the first page
-//   LastGame   the tile of the game played last
-// `start_on` is the "home_start" setting; `player_moved` is true once the
-// player has pressed a button or pushed a stick (see PlayerActed); `last_game_listed` is true
-// when the last game played has a tile among the games read so far.
-enum class HomeStartAction { KeepTile, FirstTile, LastGame };
-HomeStartAction home_start_action(const std::string& start_on, bool player_moved, bool last_game_listed);
-
 // One part of the scan joining in, as the decision sees it. The tiles are
 // the ones Home lists now, in order: `identities` names each tile as Home
 // tells tiles apart across a refresh (the Disc drive's tile has its own),

@@ -1,10 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -166,21 +163,19 @@ static void test_font() {
 }
 
 static void test_u8() {
-    // Root, a folder, a file "wbf1.brfna" of 3 bytes at 0x40.
-    Bytes a(0x48, 0);
+    // Root, a folder, a file "wbf1.brfna" of 3 bytes at 0x58.
+    Bytes a(0x60, 0);
     put32(a, 0, 0x55AA382D);
     put32(a, 4, 0x20);
+    put32(a, 8, 3 * 12 + 15);  // the nodes and the names
     a[0x20] = 1;
     put32(a, 0x28, 3);  // three nodes
     put32(a, 0x2C, 0x01000001);
+    put32(a, 0x34, 3);  // the folder ends after the last node
     put32(a, 0x38, 0x00000004);  // file, its name at 4
-    put32(a, 0x3C, 0x40);
-    put32(a, 0x40, 3);
     // The names start after the three nodes, at 0x44.
-    a.resize(0x60, 0);
     const char names[] = "\0d\0\0wbf1.brfna";
     std::memcpy(a.data() + 0x44, names, sizeof names);
-    // The file's data lives elsewhere: at 0x58, 3 bytes.
     put32(a, 0x3C, 0x58);
     put32(a, 0x40, 3);
     std::size_t at = 0, len = 0;
@@ -189,35 +184,19 @@ static void test_u8() {
     EXPECT_EQ(len, 3u);
     EXPECT_FALSE(u8_find_file(a.data(), a.size(), "wbf2.brfna", at, len));
     EXPECT_FALSE(u8_find_file(a.data(), a.size(), "wbf1", at, len));
-}
-
-// With RIFTWII_WII_BITMAP_FONT set to the NAND content (a Wii's
-// /shared1/<name>.app with kWiiBitmapFontHash): the real font.
-static void test_real_font() {
-    const char* path = std::getenv("RIFTWII_WII_BITMAP_FONT");
-    if (!path) return;
-    std::ifstream in(path, std::ios::binary);
-    const Bytes arc((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::size_t at = 0, len = 0;
-    EXPECT_TRUE(u8_find_file(arc.data(), arc.size(), "wbf1.brfna", at, len));
-    std::size_t sheet_bytes = 0;
-    EXPECT_TRUE(BitmapFont::sheet_size(arc.data() + at, len, sheet_bytes));
-    Bytes slots(sheet_bytes * 4);
-    BitmapFont font;
-    std::string error;
-    EXPECT_TRUE(font.load(arc.data() + at, len, slots.data(), sheet_bytes, 4, error));
-    EXPECT_EQ(error, std::string());
-    BitmapFont::Glyph g;
-    for (const char* s = "RiftWii 0123 gjpqy"; *s; ++s) EXPECT_TRUE(font.render(static_cast<unsigned char>(*s), 18, g));
-    EXPECT_TRUE(font.render(0x3042, 18, g));  // hiragana a
-    std::cout << "real font: " << font.characters() << " characters" << std::endl;
+    // No folder around it, as in the Wii's own font content: the root's node
+    // and the file's are left, the folder's skipped as an empty one.
+    put32(a, 0x34, 2);
+    at = len = 0;
+    EXPECT_TRUE(u8_find_file(a.data(), a.size(), "wbf1.brfna", at, len));
+    EXPECT_EQ(at, 0x58u);
+    EXPECT_EQ(len, 3u);
 }
 
 int main() {
     test_huffman();
     test_font();
     test_u8();
-    test_real_font();
     if (g_failures == 0) std::cout << "brfnt tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

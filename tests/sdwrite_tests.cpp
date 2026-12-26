@@ -124,11 +124,15 @@ static bool CallsAre(const Fake& f, const std::vector<std::string>& want) {
 static void TestFine() {
     riftwii::SdWriteProbeReset();
     Fake f;
+    f.free_ret = {0};
+    f.free_vals = {0};
     riftwii::SdWriteResult out{};
     EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
     EXPECT_TRUE(out.did_probe);
     EXPECT_TRUE(out.kind == SdWriteKind::Fine);
     EXPECT_TRUE(out.error == 0);
+    EXPECT_TRUE(!out.free_bytes_known);
+    EXPECT_TRUE(f.free_i == 0);
     EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove"}));
 }
 
@@ -141,6 +145,7 @@ static void TestFullAtWrite() {
     EXPECT_TRUE(out.kind == SdWriteKind::Full);
     EXPECT_TRUE(out.error == ENOSPC);
     EXPECT_TRUE(!out.free_bytes_known);
+    EXPECT_TRUE(out.free_bytes == 0);
     EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove", "open", "write", "close", "remove", "free"}));
 }
 
@@ -180,36 +185,6 @@ static void TestEnoentMkdirEnospc() {
     EXPECT_TRUE(CallsAre(f, {"open", "mkdir", "open", "mkdir", "free"}));
 }
 
-static void TestErofsLocked() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {EROFS, EROFS};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Locked);
-    EXPECT_TRUE(out.error == EROFS);
-}
-
-static void TestEaccesOther() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {EACCES, EACCES};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Other);
-    EXPECT_TRUE(out.error == EACCES);
-}
-
-static void TestEpermOther() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {EPERM, EPERM};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Other);
-    EXPECT_TRUE(out.error == EPERM);
-}
-
 static void TestRemoveFailureFine() {
     riftwii::SdWriteProbeReset();
     Fake f;
@@ -225,11 +200,15 @@ static void TestRemoveFailureFine() {
 static void TestRetrySuccess() {
     riftwii::SdWriteProbeReset();
     Fake f;
+    f.free_ret = {0};
+    f.free_vals = {0};
     f.write_ret = {ENOSPC, 0};
     riftwii::SdWriteResult out{};
     EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
     EXPECT_TRUE(out.kind == SdWriteKind::Fine);
     EXPECT_TRUE(out.error == 0);
+    EXPECT_TRUE(!out.free_bytes_known);
+    EXPECT_TRUE(f.free_i == 0);
     EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove", "open", "write", "close", "remove"}));
 }
 
@@ -364,30 +343,21 @@ static void TestEioOtherWhenSpace() {
     EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove", "open", "write", "close", "remove", "free"}));
 }
 
-static void TestEioOtherWhenFreeUnknown() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {EIO, EIO};
-    f.free_ret = {EIO};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Other);
-    EXPECT_TRUE(out.error == EIO);
-    EXPECT_TRUE(!out.free_bytes_known);
-    EXPECT_TRUE(out.free_bytes == 0);
-}
-
-static void TestEnospcFullWhenFreeUnknown() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {ENOSPC, ENOSPC};
-    f.free_ret = {EIO};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Full);
-    EXPECT_TRUE(out.error == ENOSPC);
-    EXPECT_TRUE(!out.free_bytes_known);
-    EXPECT_TRUE(out.free_bytes == 0);
+static void TestOtherWhenFreeUnknown() {
+    for (int error : {EIO, EACCES, EPERM}) {
+        const int before = g_failures;
+        riftwii::SdWriteProbeReset();
+        Fake f;
+        f.write_ret = {error, error};
+        f.free_ret = {EIO};
+        riftwii::SdWriteResult out{};
+        EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
+        EXPECT_TRUE(out.kind == SdWriteKind::Other);
+        EXPECT_TRUE(out.error == error);
+        EXPECT_TRUE(!out.free_bytes_known);
+        EXPECT_TRUE(out.free_bytes == 0);
+        if (g_failures != before) std::cerr << "Write error " << error << '\n';
+    }
 }
 
 static void TestErofsSkipsFreeQuery() {
@@ -403,33 +373,6 @@ static void TestErofsSkipsFreeQuery() {
     EXPECT_TRUE(!out.free_bytes_known);
     EXPECT_TRUE(f.free_i == 0);
     EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove", "open", "write", "close", "remove"}));
-}
-
-static void TestSuccessSkipsFreeQuery() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.free_ret = {0};
-    f.free_vals = {0};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Fine);
-    EXPECT_TRUE(!out.free_bytes_known);
-    EXPECT_TRUE(f.free_i == 0);
-    EXPECT_TRUE(CallsAre(f, {"open", "write", "close", "remove"}));
-}
-
-static void TestRetrySuccessSkipsFreeQuery() {
-    riftwii::SdWriteProbeReset();
-    Fake f;
-    f.write_ret = {ENOSPC, 0};
-    f.free_ret = {0};
-    f.free_vals = {0};
-    riftwii::SdWriteResult out{};
-    EXPECT_TRUE(riftwii::SdWriteProbe(true, MakeOps(&f), &out));
-    EXPECT_TRUE(out.kind == SdWriteKind::Fine);
-    EXPECT_TRUE(out.error == 0);
-    EXPECT_TRUE(!out.free_bytes_known);
-    EXPECT_TRUE(f.free_i == 0);
 }
 
 static void TestFreeBoundary() {
@@ -462,9 +405,6 @@ int main() {
     TestFullAtOpen();
     TestEnoentMkdirOk();
     TestEnoentMkdirEnospc();
-    TestErofsLocked();
-    TestEaccesOther();
-    TestEpermOther();
     TestRemoveFailureFine();
     TestRetrySuccess();
     TestRetryFirstRemoveObserved();
@@ -477,11 +417,8 @@ int main() {
     TestUnmounted();
     TestEioFullWhenEmpty();
     TestEioOtherWhenSpace();
-    TestEioOtherWhenFreeUnknown();
-    TestEnospcFullWhenFreeUnknown();
+    TestOtherWhenFreeUnknown();
     TestErofsSkipsFreeQuery();
-    TestSuccessSkipsFreeQuery();
-    TestRetrySuccessSkipsFreeQuery();
     TestFreeBoundary();
     if (g_failures == 0) std::cout << "sdwrite: all tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;

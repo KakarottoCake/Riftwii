@@ -28,10 +28,7 @@ def parse_mac(text: str) -> bytes:
     parts = text.split(":")
     if len(parts) != 6:
         raise ValueError(f"invalid MAC address: {text!r}")
-    out = bytes(int(p, 16) for p in parts)
-    if len(out) != 6:
-        raise ValueError(f"invalid MAC address: {text!r}")
-    return out
+    return bytes(int(p, 16) for p in parts)
 
 
 def decode_rwba(dgram: bytes) -> tuple[bytes | None, str | None]:
@@ -107,8 +104,7 @@ def build_arp_reply(frame: bytes, reply_mac: bytes) -> bytes | None:
     reply_eth = req_sha + reply_mac + struct.pack(">H", 0x0806)
     reply_arp = struct.pack(">HHBBH", 1, 0x0800, 6, 4, 2) + reply_mac + req_tpa + req_sha + req_spa
     reply_frame = reply_eth + reply_arp
-    if len(reply_frame) < 60:
-        reply_frame += b"\x00" * (60 - len(reply_frame))
+    reply_frame += b"\x00" * (60 - len(reply_frame))
     return reply_frame
 
 

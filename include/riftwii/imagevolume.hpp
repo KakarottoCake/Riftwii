@@ -9,6 +9,7 @@
 
 #include "riftwii/fat32.hpp"
 #include "riftwii/overlay.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 

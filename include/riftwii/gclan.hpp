@@ -13,6 +13,9 @@ inline constexpr std::uint16_t kGcLanDefaultPort = 53780;
 inline constexpr std::size_t kGcLanMaxHost = 253;
 inline constexpr std::size_t kGcLanMaxAddress = kGcLanMaxHost + 6;  // ":65535"
 
+// Check the host only. GameCube LAN also excludes zero and broadcast addresses.
+bool validate_host(const std::string& host, bool& is_ipv4, std::uint32_t& ipv4);
+
 struct GcLanTarget {
     std::string host;
     std::uint16_t port = kGcLanDefaultPort;

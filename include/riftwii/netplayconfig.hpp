@@ -18,13 +18,9 @@ struct NetplayConfig {
     std::vector<std::string> peers;  // "addr:port", up to kNetplayMaxPeers
     unsigned seats = 1;
     unsigned slack = 4;
-    // Lines the screen does not know (comments, test switches), kept as written.
+    // Extra lines for saves, starting the game and watchers, kept as written.
     std::vector<std::string> other_lines;
 };
-
-// Reads netplay.txt. Unknown non-blank lines survive in other_lines. Out of
-// range seats and slack are clamped, and bad numbers keep their default.
-NetplayConfig ParseNetplayConfig(const std::string& text);
 
 // Writes netplay.txt's text in the order role, port, peer..., seats, slack
 // (host only; 0 to 9, where 0 is only written for Wii netplay, which adds

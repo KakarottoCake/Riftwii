@@ -16,6 +16,9 @@
 namespace skin = riftwii::wii::skin;
 namespace motion = riftwii::wii::transition;
 
+using riftwii::wii::AnyPointer;
+using riftwii::wii::Pressed;
+
 namespace {
 
 constexpr int kPad = 14;
@@ -61,16 +64,6 @@ constexpr int kBadgeRoom = kBadgeSide + kBadgeGap;
 constexpr int kCardGap = 3;         // above and below each card, inside its row
 constexpr int kCardShadow = 8;      // skin::tile9's margin
 constexpr u32 kWpadA = WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A;
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool Pressed(GuiTrigger* t, u32 wpad, u16 pad, u16 drc) {
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->pad.btns_d & pad) || (t->wiidrcdata.btns_d & drc);
-}
 
 // An Action with no value of its own that leads somewhere: just its ">".
 bool OpensScreen(const FlowRow& r) {
@@ -326,7 +319,7 @@ void GuiFlowList::Draw() {
             // value is translated here, before the arrow (issue 84). A value
             // already translated with tr() is no key either and stays as it is.
             std::string text = riftwii::wii::tr(r.value.c_str());
-            if (r.kind == FlowRow::Kind::Action && !r.dim && !(cards && r.button)) {
+            if (r.kind == FlowRow::Kind::Action && !r.dim && !r.button) {
                 if (!r.value.empty())
                     text += "  \xE2\x80\xBA";
                 else if (r.opens)
@@ -342,7 +335,7 @@ void GuiFlowList::Draw() {
             if (compact) {
                 // The name and value share the space left of the control.
                 const int room = ControlsRight() - x0 - kPad - (r.indent ? 22 : 0);
-                const bool onButton = cards && r.button && !text.empty();
+                const bool onButton = r.button && !text.empty();
                 int end = 0;
                 if (r.kind == FlowRow::Kind::Option && !r.dim) end = kSmallPair;
                 else if (r.kind == FlowRow::Kind::Toggle) end = kSwitchW;
@@ -369,10 +362,10 @@ void GuiFlowList::Draw() {
             // left a theme's name only "Dashb..." on a half-width list.
             const int textRoom = ControlsRight() - x0 - kPad - (r.indent ? 22 : 0) - (r.icon_column ? kIconRoom : 0);
             int control = ControlWidth(r);
-            if (cards && EndsInText(r) && !text.empty()) control = std::min(value[i]->GetTextWidth(), kChipW - 20);
-            if (cards && r.button && !text.empty()) control += 32;  // its button's padding
+            if (EndsInText(r) && !text.empty()) control = std::min(value[i]->GetTextWidth(), kChipW - 20);
+            if (r.button && !text.empty()) control += 32;  // its button's padding
             stepperMiddle[i] = kChipW;
-            if (cards && r.kind == FlowRow::Kind::Option && !r.dim) {
+            if (r.kind == FlowRow::Kind::Option && !r.dim) {
                 const int needed = value[i]->GetTextWidth() + 20;
                 stepperMiddle[i] = std::clamp(needed, kStepperMinMiddle, kChipW);
                 value[i]->SetMaxWidth(stepperMiddle[i] - 20);
@@ -391,8 +384,7 @@ void GuiFlowList::Draw() {
     // Rows are clipped to the list's box while they scroll past its edges.
     const int boxH = visible * rowH;
     // Cards' shadows reach past the box's sides: a little room there.
-    if (cards) Menu_Scissor(x0 - kCardShadow, y0, rowWidth + 2 * kCardShadow, boxH);
-    else Menu_Scissor(x0, y0, rowWidth + 1, boxH);
+    Menu_Scissor(x0 - kCardShadow, y0, rowWidth + 2 * kCardShadow, boxH);
 
     const int lit = dragging ? -1 : hover >= 0 ? hover : (AnyPointer() || !keysActive ? -1 : focus);
     const int right = ControlsRight();
@@ -411,28 +403,24 @@ void GuiFlowList::Draw() {
     }
     litFade = motion::Follow(litFade, litShown ? 1.0f : 0.0f, 47.0f);
     if (litFade < 0.02f) litFade = 0.0f;
-    if (cards) {
-        // What can be pressed looks it: each such row on a card, the lit
-        // one with the tiles' ring; what is only read (facts, notes, group
-        // names) is plain text on the backdrop. The texts go over them.
-        for (int i = 0; i <= visible; ++i) {
-            const int index = first + i;
-            if (index >= Count()) break;
-            const FlowRow& r = (*rows)[index];
-            if (r.kind == FlowRow::Kind::Info) continue;
-            const float y = y0 + index * rowH - scroll + kCardGap;
-            const float left = static_cast<float>(CardLeft(r));
-            skin::DrawNine(skin::tile9, left - kCardShadow, y - kCardShadow, CardRight() - left + 2 * kCardShadow,
-                           rowH - 2 * kCardGap + 2 * kCardShadow, skin::kTileCorner, r.dim ? alpha * 3 / 4 : alpha);
-        }
-        if (litFade > 0.0f && litRow >= 0 && litRow < Count()) {
-            const float y = y0 + litPos * rowH - scroll + kCardGap;
-            const float left = static_cast<float>(CardLeft((*rows)[litRow]));
-            skin::DrawNine(skin::tile9Over, left - kCardShadow, y - kCardShadow, CardRight() - left + 2 * kCardShadow,
-                           rowH - 2 * kCardGap + 2 * kCardShadow, skin::kTileCorner, static_cast<int>(alpha * litFade * motion::Pulse()));
-        }
-    } else if (litFade > 0.0f) {
-        skin::Draw(skin::rowFocus, x0, y0 + litPos * rowH - scroll, static_cast<int>(alpha * litFade * motion::Pulse()));
+    // What can be pressed looks it: each such row on a card, the lit
+    // one with the tiles' ring; what is only read (facts, notes, group
+    // names) is plain text on the backdrop. The texts go over them.
+    for (int i = 0; i <= visible; ++i) {
+        const int index = first + i;
+        if (index >= Count()) break;
+        const FlowRow& r = (*rows)[index];
+        if (r.kind == FlowRow::Kind::Info) continue;
+        const float y = y0 + index * rowH - scroll + kCardGap;
+        const float left = static_cast<float>(CardLeft(r));
+        skin::DrawNine(skin::tile9, left - kCardShadow, y - kCardShadow, CardRight() - left + 2 * kCardShadow,
+                       rowH - 2 * kCardGap + 2 * kCardShadow, skin::kTileCorner, r.dim ? alpha * 3 / 4 : alpha);
+    }
+    if (litFade > 0.0f && litRow >= 0 && litRow < Count()) {
+        const float y = y0 + litPos * rowH - scroll + kCardGap;
+        const float left = static_cast<float>(CardLeft((*rows)[litRow]));
+        skin::DrawNine(skin::tile9Over, left - kCardShadow, y - kCardShadow, CardRight() - left + 2 * kCardShadow,
+                       rowH - 2 * kCardGap + 2 * kCardShadow, skin::kTileCorner, static_cast<int>(alpha * litFade * motion::Pulse()));
     }
     if (static_cast<int>(switchPos.size()) != Count()) {
         switchPos.assign(Count(), -1.0f);
@@ -447,12 +435,10 @@ void GuiFlowList::Draw() {
         if (y >= y0 + boxH) break;
         const bool isLit = index == lit && r.kind != FlowRow::Kind::Info;
         const bool fact = r.kind == FlowRow::Kind::Info && !r.value.empty();
-        const auto plain = [](const FlowRow& row) { return row.kind == FlowRow::Kind::Info && row.value.empty(); };
         // Lines between rows: on cards, only between facts (the cards part
         // the rest).
         const auto lined = [&](const FlowRow& next) {
-            if (cards) return fact && next.kind == FlowRow::Kind::Info && !next.value.empty();
-            return !r.heading && !(plain(r) && plain(next)) && !next.heading;
+            return fact && next.kind == FlowRow::Kind::Info && !next.value.empty();
         };
         if (isLit) {
             // (the highlight, drawn above)
@@ -473,9 +459,9 @@ void GuiFlowList::Draw() {
         // label goes above the row's middle and the detail under it, in the
         // dim ink, as a value under a label is drawn elsewhere.
         const int textLeft = labelX + (r.icon_column ? kIconRoom : 0);
-        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !(cards && r.button) &&
+        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !r.button &&
                                 !SwitchSaysIt(r);
-        const bool buttonUnder = compact && stackedButton[i] && cards && r.button && !r.value.empty();
+        const bool buttonUnder = compact && stackedButton[i] && r.button && !r.value.empty();
         if (compact) {
             const int compactPoints = labelPoints[i];
             const int nameTop = y + kCardGap + kCompactTop;
@@ -512,7 +498,7 @@ void GuiFlowList::Draw() {
         }
         valueIn[index] = motion::Follow(valueIn[index], 1.0f, 58.0f);
         if (valueIn[index] > 0.98f) valueIn[index] = 1.0f;
-        const auto chipText = [&](int cx, int width = kChipW) {
+        const auto chipText = [&](int cx, int width) {
             const int tw = value[i]->GetTextWidth();
             const int shown = tw > width - 20 ? width - 20 : tw;
             value[i]->SetPosition(cx + (width - shown) / 2 + static_cast<int>(10.0f * (1.0f - valueIn[index])), textY);
@@ -528,7 +514,7 @@ void GuiFlowList::Draw() {
             value[i]->Draw();
             value[i]->SetAlpha(255);
         };
-        if (cards && r.kind != FlowRow::Kind::Toggle) {
+        if (r.kind != FlowRow::Kind::Toggle) {
             const bool liveOption = r.kind == FlowRow::Kind::Option && !r.dim;
             if (compact && (valueUnder || liveOption)) {
                 // Even a live option with no value retains both arrow targets.
@@ -576,53 +562,22 @@ void GuiFlowList::Draw() {
             }
             continue;
         }
-        switch (r.kind) {
-            case FlowRow::Kind::Option:
-                if (r.dim) {
-                    skin::Draw(skin::chipOff, right - kChipW - 2, cy - 3, alpha);
-                    chipText(right - kChipW);
-                } else {
-                    const int backX = right - kStepperW, chipX = backX + kStep + kGap, fwdX = right - kStep;
-                    const int by = y + (rowH - kStep) / 2;
-                    const bool overBack = index == hover && hoverPart == Part::Back && !dragging;
-                    const bool overFwd = index == hover && hoverPart == Part::Forward && !dragging;
-                    skin::Draw(overBack ? skin::stepBackOver : skin::stepBack, backX - 4, by - 4, alpha);
-                    skin::Draw(r.on ? skin::chipOn : skin::chipOff, chipX - 2, cy - 3, alpha);
-                    skin::Draw(overFwd ? skin::stepForwardOver : skin::stepForward, fwdX - 4, by - 4, alpha);
-                    chipText(chipX);
-                }
-                break;
-            case FlowRow::Kind::Toggle: {
-                const int swX = right - kSwitchW;
-                // Switched: one picture fades into the other.
-                float& sw = switchPos[index];
-                if (sw < 0.0f) sw = r.on ? 1.0f : 0.0f;
-                sw = motion::Follow(sw, r.on ? 1.0f : 0.0f, 47.0f);
-                if (std::fabs((r.on ? 1.0f : 0.0f) - sw) < 0.02f) sw = r.on ? 1.0f : 0.0f;
-                const int swAlpha = r.dim ? alpha / 2 : alpha;
-                if (sw < 1.0f) skin::Draw(skin::switchOff, swX - 3, cy - 4, swAlpha);
-                if (sw > 0.0f) skin::Draw(skin::switchOn, swX - 3, cy - 4, static_cast<int>(swAlpha * sw));
-                if (SwitchSaysIt(r)) break;
-                if (compact) {
-                    value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);
-                } else {
-                    value[i]->SetPosition(swX - 12 - value[i]->GetTextWidth(), textY);
-                }
-                value[i]->Draw();
-                break;
-            }
-            case FlowRow::Kind::Action:
-            case FlowRow::Kind::Header:
-                if (!r.value.empty()) {
-                    skin::Draw(r.on ? skin::chipOn : skin::chipOff, right - kChipW - 2, cy - 3, r.dim ? alpha / 2 : alpha);
-                    chipText(right - kChipW);
-                } else if (OpensScreen(r)) {
-                    endText();
-                }
-                break;
-            case FlowRow::Kind::Info:
-                break;
+        const int swX = right - kSwitchW;
+        // Switched: one picture fades into the other.
+        float& sw = switchPos[index];
+        if (sw < 0.0f) sw = r.on ? 1.0f : 0.0f;
+        sw = motion::Follow(sw, r.on ? 1.0f : 0.0f, 47.0f);
+        if (std::fabs((r.on ? 1.0f : 0.0f) - sw) < 0.02f) sw = r.on ? 1.0f : 0.0f;
+        const int swAlpha = r.dim ? alpha / 2 : alpha;
+        if (sw < 1.0f) skin::Draw(skin::switchOff, swX - 3, cy - 4, swAlpha);
+        if (sw > 0.0f) skin::Draw(skin::switchOn, swX - 3, cy - 4, static_cast<int>(swAlpha * sw));
+        if (SwitchSaysIt(r)) continue;
+        if (compact) {
+            value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);
+        } else {
+            value[i]->SetPosition(swX - 12 - value[i]->GetTextWidth(), textY);
         }
+        value[i]->Draw();
     }
     GX_SetScissor(0, 0, Menu_XfbWidth(), Menu_EfbHeight());
 
@@ -772,10 +727,12 @@ void GuiFlowList::Update(GuiTrigger* t) {
     int target = focus;
     if (t->Down()) target = focus + 1;
     else if (t->Up()) target = focus - 1;
-    // A group's name is passed over; past the first, the list shows its top.
+    // A group's name, and a row marked for it, is passed over; past the first, the list shows its top.
     const int dir = target - focus;
-    const auto isHeading = [&](int i) { return (*rows)[i].kind == FlowRow::Kind::Info && (*rows)[i].heading; };
-    while (dir != 0 && target >= 0 && target < Count() && isHeading(target)) target += dir;
+    const auto isPassed = [&](int i) {
+        return (*rows)[i].kind == FlowRow::Kind::Info && ((*rows)[i].heading || (*rows)[i].passed);
+    };
+    while (dir != 0 && target >= 0 && target < Count() && isPassed(target)) target += dir;
     if (dir != 0 && (target < 0 || target >= Count())) {
         if (dir < 0) ScrollTo(0);
         target = focus;

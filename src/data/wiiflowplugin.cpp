@@ -14,13 +14,6 @@ constexpr std::size_t kLineMax = 2048;
 constexpr std::size_t kArgumentsMax = 32;
 constexpr std::size_t kNameMax = 64;
 
-std::string trim(const std::string& text) { return trim_text(text); }
-
-std::string lower(std::string text) {
-    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
 bool printable(const std::string& text) {
     return std::all_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x20 && c != 0x7F; });
 }
@@ -50,7 +43,7 @@ std::vector<std::string> split_bars(const std::string& text) {
     std::size_t from = 0;
     while (from <= text.size()) {
         const auto end = text.find('|', from);
-        const std::string part = trim(text.substr(from, end == std::string::npos ? std::string::npos : end - from));
+        const std::string part = trim_text(text.substr(from, end == std::string::npos ? std::string::npos : end - from));
         if (!part.empty()) parts.push_back(part);
         if (end == std::string::npos) break;
         from = end + 1;
@@ -69,11 +62,11 @@ bool read_section(const std::string& text, std::vector<std::pair<std::string, st
             why = "a line is longer than 2048 characters";
             return false;
         }
-        const std::string line = trim(text.substr(from, length));
+        const std::string line = trim_text(text.substr(from, length));
         from = end == std::string::npos ? text.size() : end + 1;
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
         if (line.front() == '[') {
-            inside = lower(line) == "[plugin]";
+            inside = path_fold_case(line) == "[plugin]";
             continue;
         }
         const auto equals = line.find('=');
@@ -82,14 +75,14 @@ bool read_section(const std::string& text, std::vector<std::pair<std::string, st
             why = "the [PLUGIN] section has more than 64 keys";
             return false;
         }
-        keys.emplace_back(trim(line.substr(0, equals)), trim(line.substr(equals + 1)));
+        keys.emplace_back(trim_text(line.substr(0, equals)), trim_text(line.substr(equals + 1)));
     }
     return true;
 }
 
 std::string key_value(const std::vector<std::pair<std::string, std::string>>& keys, const char* name) {
     for (const auto& key : keys) {
-        if (lower(key.first) == lower(name)) return key.second;
+        if (path_fold_case(key.first) == path_fold_case(name)) return key.second;
     }
     return "";
 }
@@ -97,7 +90,7 @@ std::string key_value(const std::vector<std::pair<std::string, std::string>>& ke
 // WiiFlow's own lists, which a plugin file only switches on in WiiFlow:
 // Wii (NWII), GameCube (NGCM), channels (NAND, ENAN) and homebrew (HBRW).
 bool wiiflow_own_list(const std::string& magic) {
-    const std::string m = lower(magic);
+    const std::string m = path_fold_case(magic);
     return m == "4e574949" || m == "4e47434d" || m == "4e414e44" || m == "454e414e" || m.rfind("484252", 0) == 0;
 }
 
@@ -156,7 +149,8 @@ WiiflowPluginResult parse_wiiflow_plugin(const std::string& text, const std::str
     const std::string dol = key_value(keys, "dolFile");
     const std::string rom_dir = key_value(keys, "romDir");
     if (magic.empty()) return refuse("it has no magic, so WiiFlow doesn't use it either");
-    if (wiiflow_own_list(magic) || lower(dol) == "music" || lower(rom_dir).find("scummvm.ini") != std::string::npos) {
+    if (wiiflow_own_list(magic) || same_no_case(dol, "music") ||
+        path_fold_case(rom_dir).find("scummvm.ini") != std::string::npos) {
         why = "it is one of WiiFlow's own lists, its music player or ScummVM";
         return WiiflowPluginResult::NotAnEmulator;
     }
@@ -180,7 +174,7 @@ WiiflowPluginResult parse_wiiflow_plugin(const std::string& text, const std::str
 
     for (std::string type : split_bars(key_value(keys, "fileTypes"))) {
         if (!type.empty() && type.front() == '.') type.erase(type.begin());
-        type = lower(type);
+        type = path_fold_case(type);
         // RiftWii matches the last extension: ".bin.zip" style types are left out.
         const bool plain = !type.empty() && type.size() <= 16 &&
                            std::all_of(type.begin(), type.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)); });
@@ -216,7 +210,7 @@ WiiflowPluginResult parse_wiiflow_plugin(const std::string& text, const std::str
     auto& candidates = plugin.dol_candidates;
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [](const std::string& candidate) {
         return !emulator_path_valid(candidate) || candidate.size() < 4 ||
-               lower(candidate.substr(candidate.size() - 4)) != ".dol";
+               path_fold_case(candidate.substr(candidate.size() - 4)) != ".dol";
     }), candidates.end());
     if (candidates.empty()) return refuse("its dolFile is not a safe sd:/ or usb:/ path ending in .dol");
 
@@ -241,23 +235,17 @@ std::string wiiflow_plugin_identity(const EmulatorFile& file) {
     const auto add_list = [&](std::vector<std::string> values, bool unordered) {
         add_field(std::to_string(values.size()));
         if (unordered) {
-            for (auto& value : values) value = lower(value);
+            for (auto& value : values) value = path_fold_case(value);
             std::sort(values.begin(), values.end());
         }
         for (const auto& value : values) add_field(value);
     };
-    add_field(lower(file.dol));
+    add_field(path_fold_case(file.dol));
     add_list(file.folders, true);
     add_list(file.extensions, true);
     add_list(file.arguments, false);
     const auto digest = hash.finish();
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string key = "wiiflow-";
-    for (const auto byte : digest) {
-        key += hex[byte >> 4];
-        key += hex[byte & 15];
-    }
-    return key;
+    return "wiiflow-" + hex_bytes(digest.data(), digest.size());
 }
 
 }  // namespace riftwii

@@ -444,9 +444,6 @@ msgstr "ゲーム"
 msgid "Menu"
 msgstr "メニュー"
 
-msgid "Finding games"
-msgstr "ゲームを探す"
-
 msgid "Games on the SD card"
 msgstr "SDカードのゲーム"
 
@@ -560,9 +557,6 @@ msgstr "次にRiftWiiを起動したときに反映されます。"
 
 msgid "Starting"
 msgstr "起動中"
-
-msgid "Dumping files from"
-msgstr "ファイルをコピー中"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "準備ができるとゲームの画面に切り替わります。"
@@ -1292,9 +1286,6 @@ msgstr "24時間"
 
 msgid "Menu font"
 msgstr "メニューのフォント"
-
-msgid "Add a picture:"
-msgstr "画像を追加:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。"
@@ -5427,15 +5418,6 @@ msgstr "暗証番号を消し、すべてのゲームの制限を解除します
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "選んだ年齢をこえるゲームには暗証番号が必要です。忘れたらsd:/riftwii/settings.txtのparental_pinを消してください。"
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Wiiメニューに戻るか、電源を切ります。"
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Homebrew Channel か Wiiメニューに行くか、再起動するか、電源を切ります。"
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Homebrew Channel、Wiiメニュー、Priiloader に行くか、電源を切ります。"
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "設定をさらに表示します。オフでも検索で見つかります。"
 
@@ -5792,9 +5774,6 @@ msgstr "{1}の音楽を再生できません。Aで別の音楽を選べます�
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "メニューで流す曲、リスト、フォルダを選べます。"
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "テスト設定でWiiメニューに戻ります。Aで解除できます。"
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "HOMEメニューからゲームをやめるとWiiメニューに戻ります。"
@@ -6243,8 +6222,8 @@ msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから�
 msgid "Checking your network..."
 msgstr "ネットワークを確認中..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "ルームコードで友だちのルームに参加するか、IPアドレスまたはホスト名で接続します。"
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "公開ルームを選ぶか、友だちのコード、IPアドレス、ホスト名を入力します。"
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
@@ -6278,6 +6257,27 @@ msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "または、ルーターのUDPポート53780を {1} に転送し、友だちにグローバルIPアドレスを伝えてください。"
+
+msgid "Type a code or address"
+msgstr "コードかアドレスを入力"
+
+msgid "No public rooms to join for this game right now."
+msgstr "今、このゲームで参加できるルームはありません。"
+
+msgid "The room list could not be loaded."
+msgstr "ルームの一覧を読み込めませんでした。"
+
+msgid "Downloads are off in Settings."
+msgstr "設定でダウンロードがオフになっています。"
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "ルームコード、または友だちのIPアドレスかホスト名を入力します。"
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。ホストにあなたのIPアドレスが見えます。"
+
+msgid "Get the list of public rooms again."
+msgstr "公開ルームの一覧をもう一度取得します。"
 
 msgid "Room code or host address"
 msgstr "ルームコードまたはホストのアドレス"
@@ -6333,8 +6333,8 @@ msgstr "非公開"
 msgid "Public"
 msgstr "公開"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。"
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "「公開」はルームが一覧に載り、誰でも参加できてあなたのIPアドレスが見えます。「非公開」はコードを知る友だち向けです。"
 
 msgid "Friends join with this code."
 msgstr "友だちはこのコードで参加できます。"

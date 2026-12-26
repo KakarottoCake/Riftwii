@@ -12,6 +12,8 @@
 #include <unistd.h>
 #endif
 
+#include "ctgp_test_pack.hpp"
+#include "ctgphash_lists.hpp"
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -34,73 +36,6 @@ static int g_failures = 0;
 
 using namespace riftwii;
 namespace fs = std::filesystem;
-
-static const std::uint8_t kTestP[64] = {
-    0xAC, 0x45, 0xAB, 0x22, 0x82, 0xF4, 0xBD, 0xED, 0xA5, 0x08, 0x27, 0x00,
-    0x4C, 0xE7, 0xB5, 0x57, 0x2E, 0xFF, 0xB0, 0xDC, 0xF6, 0x5A, 0x78, 0xE3,
-    0x81, 0x73, 0xD2, 0x2D, 0xA8, 0x83, 0x88, 0x13, 0xC5, 0xA6, 0x0B, 0xFC,
-    0x16, 0xB0, 0xBD, 0x43, 0x4B, 0x1E, 0xE2, 0x39, 0xFE, 0x64, 0x14, 0xBA,
-    0x6F, 0x7F, 0xE9, 0xC4, 0x71, 0x9B, 0xE4, 0xE7, 0xB2, 0x83, 0xD7, 0x44,
-    0x0E, 0x18, 0x82, 0x73,
-};
-static const std::uint8_t kTestQ[20] = {
-    0xB3, 0x82, 0x4B, 0xC1, 0xB9, 0xEF, 0x94, 0x1A, 0x8C, 0xFE, 0x7E, 0xA8,
-    0xDF, 0x7A, 0x7A, 0xAB, 0xE8, 0xB2, 0x7F, 0x35,
-};
-static const std::uint8_t kTestG[64] = {
-    0x15, 0x08, 0xCE, 0xAB, 0xA0, 0x86, 0x99, 0xFE, 0x48, 0x8E, 0x62, 0xE8,
-    0x0C, 0x24, 0xFB, 0x78, 0x33, 0x8B, 0xA3, 0x2E, 0x5D, 0x18, 0xDE, 0x94,
-    0xA9, 0x56, 0xC0, 0xEE, 0x0A, 0xE2, 0x49, 0x53, 0x02, 0x9A, 0x19, 0x49,
-    0xC4, 0x59, 0x51, 0x7D, 0xF1, 0xA0, 0x98, 0x0D, 0xA3, 0xAA, 0xA9, 0xED,
-    0x1A, 0x72, 0x01, 0x8E, 0x11, 0xC1, 0x70, 0xFC, 0x2C, 0xDC, 0x63, 0x65,
-    0x1F, 0xE3, 0x8D, 0x58,
-};
-static const std::uint8_t kTestY[64] = {
-    0x1D, 0x85, 0xC9, 0x1B, 0x7F, 0x78, 0xA3, 0x33, 0xA6, 0x2F, 0xB8, 0x3C,
-    0xE5, 0x50, 0xD5, 0x71, 0x4F, 0x00, 0x7A, 0x19, 0x9C, 0xD3, 0x54, 0xF0,
-    0xC0, 0xE7, 0xDD, 0x21, 0xC2, 0xE6, 0x91, 0x5D, 0x2B, 0x3F, 0xC5, 0x8D,
-    0xC0, 0x1D, 0x92, 0x3E, 0x61, 0xF4, 0x89, 0x4F, 0xEB, 0xE2, 0x29, 0x5D,
-    0x6A, 0x8F, 0xD2, 0x2F, 0x0E, 0xC2, 0xDF, 0xEC, 0x51, 0xCE, 0x28, 0x17,
-    0xB4, 0x3F, 0x6A, 0x12,
-};
-static const std::uint8_t kTestList[203] = {
-    0x48, 0x61, 0x68, 0x30, 0x00, 0x00, 0x00, 0xCB, 0x00, 0x00, 0x00, 0x00,
-    0xE2, 0x83, 0xB8, 0x1B, 0xDD, 0x64, 0x49, 0x79, 0x3B, 0x89, 0x42, 0xCF,
-    0xCC, 0x08, 0x17, 0x6C, 0xD3, 0xC5, 0xB7, 0x36, 0x54, 0x45, 0x53, 0x54,
-    0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x2E,
-    0x30, 0x2C, 0x02, 0x14, 0x6F, 0x76, 0x0B, 0xE6, 0x35, 0x3D, 0xC7, 0x5E,
-    0xFD, 0xB3, 0x3C, 0x18, 0xAB, 0xD2, 0x93, 0x84, 0xD2, 0xF9, 0x93, 0xB6,
-    0x02, 0x14, 0x6B, 0x0A, 0x30, 0x6C, 0xBB, 0x8D, 0x86, 0xCA, 0xAA, 0xCF,
-    0x50, 0xEE, 0x3D, 0x64, 0x81, 0x00, 0x82, 0xB0, 0xD5, 0xEC, 0x00, 0x00,
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
-    0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,
-    0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x43, 0x00, 0x00, 0x00, 0x14,
-    0x00, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x57, 0x00, 0x00, 0x00, 0x14,
-    0x00, 0x41, 0x00, 0x6F, 0x6E, 0x65, 0x2E, 0x62, 0x69, 0x6E, 0x00, 0x74,
-    0x77, 0x6F, 0x2E, 0x62, 0x69, 0x6E, 0x00, 0xFE, 0x05, 0xBC, 0xDC, 0xDC,
-    0x49, 0x28, 0x01, 0x27, 0x81, 0xA5, 0xF1, 0xA2, 0xA7, 0x7C, 0xBB, 0x53,
-    0x98, 0xE1, 0x06, 0xAD, 0x78, 0x2E, 0xCD, 0xAC, 0x77, 0x0F, 0xC6, 0xEB,
-    0x9A, 0x62, 0xE4, 0x4F, 0x90, 0x87, 0x3F, 0xB9, 0x7F, 0xB2, 0x6B,
-};
-static const std::uint8_t kTestListOtherVersion[203] = {
-    0x48, 0x61, 0x68, 0x30, 0x00, 0x00, 0x00, 0xCB, 0x00, 0x00, 0x00, 0x00,
-    0xE2, 0x83, 0xB8, 0x1B, 0xDD, 0x64, 0x49, 0x79, 0x3B, 0x89, 0x42, 0xCF,
-    0xCC, 0x08, 0x17, 0x6C, 0xD3, 0xC5, 0xB7, 0x36, 0x54, 0x45, 0x53, 0x54,
-    0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x05, 0x00, 0x00, 0x00, 0x2F,
-    0x30, 0x2D, 0x02, 0x14, 0x47, 0xF9, 0xB9, 0x42, 0x0B, 0xBE, 0xDB, 0x42,
-    0xE4, 0x19, 0x94, 0x11, 0x72, 0xBE, 0xCB, 0x47, 0x29, 0x32, 0x7A, 0xFF,
-    0x02, 0x15, 0x00, 0xB0, 0x72, 0xCC, 0xEF, 0x4A, 0x2E, 0xCA, 0x00, 0xE8,
-    0xFE, 0x2A, 0x70, 0x3C, 0xAB, 0x4C, 0xE0, 0x2C, 0x39, 0xC1, 0x71, 0x00,
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
-    0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,
-    0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x43, 0x00, 0x00, 0x00, 0x14,
-    0x00, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x57, 0x00, 0x00, 0x00, 0x14,
-    0x00, 0x41, 0x00, 0x6F, 0x6E, 0x65, 0x2E, 0x62, 0x69, 0x6E, 0x00, 0x74,
-    0x77, 0x6F, 0x2E, 0x62, 0x69, 0x6E, 0x00, 0xFE, 0x05, 0xBC, 0xDC, 0xDC,
-    0x49, 0x28, 0x01, 0x27, 0x81, 0xA5, 0xF1, 0xA2, 0xA7, 0x7C, 0xBB, 0x53,
-    0x98, 0xE1, 0x06, 0xAD, 0x78, 0x2E, 0xCD, 0xAC, 0x77, 0x0F, 0xC6, 0xEB,
-    0x9A, 0x62, 0xE4, 0x4F, 0x90, 0x87, 0x3F, 0xB9, 0x7F, 0xB2, 0x6B,
-};
 
 namespace {
 
@@ -188,15 +123,6 @@ std::array<std::uint8_t, 16> jelly_key(const Fat32Entry& e) {
     return ctgp_efb_key(kWords, e.write_time, e.write_date, e.create_time, e.create_date);
 }
 
-fatimg::Bytes encrypt(const fatimg::Bytes& plain, const std::array<std::uint8_t, 16>& key) {
-    fatimg::Bytes out(plain.size());
-    const Aes128 aes(key.data());
-    for (std::size_t at = 0; at < plain.size(); at += kChunk) {
-        const auto iv = ctgp_efa_chunk_iv(kIv, std::uint32_t(at / 512));
-        aes.cbc_encrypt(iv.data(), plain.data() + at, out.data() + at, kChunk);
-    }
-    return out;
-}
 
 // The SD card: /CTGPR/JELLY.BIN in two pieces (clusters 10.. and 300..),
 // its entry carrying the times its key is made from, and a neighbour file
@@ -414,14 +340,13 @@ Setup setup(std::uint32_t inner_clusters, Damage damage = Damage::None) {
     e.write_time = e.create_time = kTime;
     e.write_date = e.create_date = kDate;
     s.key = jelly_key(e);
-    s.card = make_card(encrypt(inner_plain(old_list, inner_clusters, damage), s.key));
+    s.card = make_card(encrypt_pack(inner_plain(old_list, inner_clusters, damage), s.key, kIv));
     lookup(s.card, s.before_entry);
     s.before_card = s.card.img.bytes;
     return s;
 }
 
 void test_install(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     Setup s = setup(64);
     EXPECT_TRUE(s.before_entry.fragments.size() == 2);
     Raw raw{&s.card, s.before_entry};
@@ -429,7 +354,7 @@ void test_install(const fs::path& dir) {
     std::string e;
     const std::string jp = (dir / "jelly-journal.bin").string();
     const bool ok = ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 0x01031375u, jp,
-                                             [] { return true; }, rolled_back, e, &key);
+                                             [] { return true; }, rolled_back, e);
     if (!ok) std::cerr << "install: " << e << std::endl;
     EXPECT_TRUE(ok);
     EXPECT_TRUE(!fs::exists(jp));
@@ -454,12 +379,11 @@ void test_install(const fs::path& dir) {
     ro.write = [](std::uint64_t, const std::uint8_t*, std::uint32_t) { return false; };
     CtgpPackWriter jelly;
     EXPECT_TRUE(jelly.open(ro, s.card.jelly_size, jelly_key(after.entry), kIv, e));
-    EXPECT_TRUE(ctgp_hash_update_verify(jelly, {new_list()}, 0x01031375u, e, &key));
+    EXPECT_TRUE(ctgp_hash_update_verify(jelly, {new_list()}, packages_bin(0x01031375u), e));
     jelly.close();
 }
 
 void test_refusals(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     const std::string jp = (dir / "jelly-journal.bin").string();
     std::string e;
     bool rolled_back = false;
@@ -471,7 +395,7 @@ void test_refusals(const fs::path& dir) {
         Raw raw{&s.card, s.before_entry};
         bool grow = false;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {big}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(rolled_back && raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(grow);  // the channel's to install (it grows jelly.bin), not a bad update
     }
@@ -483,7 +407,7 @@ void test_refusals(const fs::path& dir) {
         Raw raw{&s.card, s.before_entry};
         bool grow = false;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {other}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(grow);  // the channel creates the list
     }
@@ -495,13 +419,10 @@ void test_refusals(const fs::path& dir) {
         Raw raw{&s.card, s.before_entry};
         const CtgpPackIo base = raw_io(raw);
         int reads = 0;
-        int reads_left = -1;
         CtgpPackIo counted;
         counted.identity = base.identity;
         counted.read = [&](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
             ++reads;
-            if (reads_left == 0) return false;
-            if (reads_left > 0) --reads_left;
             return base.read(offset, length, out);
         };
         counted.write = base.write;
@@ -534,7 +455,7 @@ void test_refusals(const fs::path& dir) {
             tio.write = tbase.write;
             bool grow = true;
             went_in = ctgp_hash_update_install(tio, t.card.jelly_size, t.key, kIv, {new_list()}, 0x01031375u, jp,
-                                               [] { return true; }, rolled_back, e, &key, &grow);
+                                               [] { return true; }, rolled_back, e, &grow);
             const std::string why = e;
             EXPECT_TRUE(!grow);
             if (went_in) break;
@@ -574,7 +495,7 @@ void test_refusals(const fs::path& dir) {
             list.disk_path = c.path;
             bool grow = !c.grow;
             EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {list}, 2, jp,
-                                                  [] { return true; }, rolled_back, e, &key, &grow));
+                                                  [] { return true; }, rolled_back, e, &grow));
             EXPECT_TRUE(grow == c.grow);
             EXPECT_TRUE(e.find(c.says) != std::string::npos);
             EXPECT_TRUE(raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(jp));
@@ -587,7 +508,7 @@ void test_refusals(const fs::path& dir) {
         const std::string nowhere = (dir / "no-such-folder" / "journal.bin").string();
         bool grow = true;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, nowhere,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(rolled_back && raw.writes == 0 && s.card.img.bytes == s.before_card && !fs::exists(nowhere));
         EXPECT_TRUE(!grow);  // the card's fault: the update may go in next time
     }
@@ -601,7 +522,7 @@ void test_refusals(const fs::path& dir) {
         raw.writes_left = 0;
         bool grow = true;
         EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
-                                              [] { return true; }, rolled_back, e, &key, &grow));
+                                              [] { return true; }, rolled_back, e, &grow));
         EXPECT_TRUE(!rolled_back && s.card.img.bytes == s.before_card && fs::exists(jp));
         EXPECT_TRUE(!grow);
         raw.writes_left = -1;
@@ -612,13 +533,25 @@ void test_refusals(const fs::path& dir) {
         EXPECT_TRUE(s.card.img.bytes == s.before_card && !fs::exists(jp));
     }
     {
-        // A read-back that doesn't check out (the wrong key for verifying):
-        // rolled back to the stock bytes, journal gone.
+        // Fail the first read after syncing and let the journal restore the card.
         Setup s = setup(64);
         Raw raw{&s.card, s.before_entry};
         bool grow = true;
-        EXPECT_TRUE(!ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
-                                              [] { return true; }, rolled_back, e, nullptr, &grow));
+        CtgpPackIo io = raw_io(raw);
+        const auto read = io.read;
+        bool fail_read = false;
+        io.read = [&](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
+            if (!fail_read) return read(offset, length, out);
+            fail_read = false;
+            return false;
+        };
+        const auto sync = [&] {
+            fail_read = true;
+            return true;
+        };
+        EXPECT_TRUE(!ctgp_hash_update_install(io, s.card.jelly_size, s.key, kIv, {new_list()}, 2, jp,
+                                              sync, rolled_back, e, &grow));
+        EXPECT_TRUE(e.find("did not read back right") != std::string::npos);
         EXPECT_TRUE(rolled_back && s.card.img.bytes == s.before_card && !fs::exists(jp));
         EXPECT_TRUE(!grow);
     }
@@ -628,7 +561,6 @@ void test_refusals(const fs::path& dir) {
 // install gets through: the next start's replay of the journal puts jelly.bin
 // back byte for byte, its entry and key unchanged.
 void test_cuts(const fs::path& dir) {
-    const CtgpDsaKey key = test_key();
     const std::string jp = (dir / "jelly-journal.bin").string();
     int completed_at = -1;
     for (int n = 1; n < 400 && completed_at < 0; ++n) {
@@ -638,7 +570,7 @@ void test_cuts(const fs::path& dir) {
         bool rolled_back = false;
         std::string e;
         const bool ok = ctgp_hash_update_install(raw_io(raw), s.card.jelly_size, s.key, kIv, {new_list()}, 0x01031375u,
-                                                 jp, [] { return true; }, rolled_back, e, &key);
+                                                 jp, [] { return true; }, rolled_back, e);
         if (ok) {
             completed_at = n;
             break;
@@ -704,7 +636,7 @@ void test_shrink_pays_for_growth() {
     img.chain(filler);
     fatimg::Bytes plain = img.bytes;
     plain.resize((plain.size() + kChunk - 1) / kChunk * kChunk, 0);
-    MemoryJelly jelly{encrypt(plain, kMemoryKey)};
+    MemoryJelly jelly{encrypt_pack(plain, kMemoryKey, kIv)};
 
     CtgpHashUpdateList shrink;
     shrink.package = "BIG";
@@ -745,7 +677,7 @@ void test_shrink_pays_for_growth() {
         roomy.chain(rest);
         fatimg::Bytes roomy_plain = roomy.bytes;
         roomy_plain.resize((roomy_plain.size() + kChunk - 1) / kChunk * kChunk, 0);
-        MemoryJelly spare{encrypt(roomy_plain, kMemoryKey)};
+        MemoryJelly spare{encrypt_pack(roomy_plain, kMemoryKey, kIv)};
         CtgpPackWriter r;
         EXPECT_TRUE(r.open(spare.io(), spare.image.size(), kMemoryKey, kIv, e));
         EXPECT_TRUE(r.free_clusters() == 0);
@@ -764,34 +696,33 @@ void test_shrink_pays_for_growth() {
 // The read-back compares the whole PACKAGES.BIN with what was written, and
 // wants the HASH record's 0x40000000 flag cleared.
 void test_verify_packages() {
-    const CtgpDsaKey key = test_key();
     std::string e;
     {
-        MemoryJelly jelly{encrypt(inner_plain(new_list().bytes, 64), kMemoryKey)};
+        MemoryJelly jelly{encrypt_pack(inner_plain(new_list().bytes, 64), kMemoryKey, kIv)};
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(jelly.io(), jelly.image.size(), kMemoryKey, kIv, e));
         const auto same = packages_bin(0x01031374u);
-        const bool ok = ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key, &same);
+        const bool ok = ctgp_hash_update_verify(w, {new_list()}, same, e);
         if (!ok) std::cerr << "verify packages: " << e << std::endl;
         EXPECT_TRUE(ok);
         auto other = same;
         other[16 + 11] ^= 1;  // the RMC record's version
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key, &other));
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, other, e));
         EXPECT_TRUE(e.find("version list") != std::string::npos);
-        // A damaged magic is refused even with nothing to compare against.
+        // A damaged header differs from the one written.
         auto damaged = same;
         damaged[0] = 'X';
         EXPECT_TRUE(w.replace_file("/PACKAGES.BIN", damaged.data(), damaged.size(), e));
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key));
-        EXPECT_TRUE(e.find("damaged") != std::string::npos);
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, packages_bin(0x01031374u), e));
+        EXPECT_TRUE(e.find("version list") != std::string::npos);
         w.close();
     }
     {
-        MemoryJelly jelly{encrypt(inner_plain(new_list().bytes, 64, Damage::None, 0x4B000000u), kMemoryKey)};
+        MemoryJelly jelly{encrypt_pack(inner_plain(new_list().bytes, 64, Damage::None, 0x4B000000u), kMemoryKey, kIv)};
         CtgpPackWriter w;
         EXPECT_TRUE(w.open(jelly.io(), jelly.image.size(), kMemoryKey, kIv, e));
-        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, 0x01031374u, e, &key));
-        EXPECT_TRUE(e.find("HASH record") != std::string::npos);
+        EXPECT_TRUE(!ctgp_hash_update_verify(w, {new_list()}, packages_bin(0x01031374u), e));
+        EXPECT_TRUE(e.find("version list") != std::string::npos);
         w.close();
     }
 }

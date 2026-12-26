@@ -32,6 +32,23 @@ void ZipInflateUse(std::uint8_t* zlib_block, std::uint8_t* chunk_block) {
     g_chunk = chunk_block;
 }
 
+// A PNG's zlib stream into exactly `out_size` bytes (pngdecode.hpp).
+bool ZipPngInflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size) {
+    g_heap.used = 0;
+    z_stream z = {};
+    z.zalloc = Alloc;
+    z.zfree = Free;
+    if (inflateInit(&z) != Z_OK) return false;
+    z.next_in = const_cast<Bytef*>(data);
+    z.avail_in = static_cast<uInt>(size);
+    z.next_out = out;
+    z.avail_out = static_cast<uInt>(out_size);
+    int result = Z_OK;
+    while (z.avail_out > 0 && result == Z_OK) result = inflate(&z, Z_SYNC_FLUSH);
+    inflateEnd(&z);
+    return z.avail_out == 0 && (result == Z_OK || result == Z_STREAM_END || result == Z_BUF_ERROR);
+}
+
 bool ZipInflate(const std::uint8_t* in, std::size_t in_size, std::uint64_t expected, const ZipSink& sink) {
     if (!g_heap.base || !g_chunk) return false;
     g_heap.used = 0;

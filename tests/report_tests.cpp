@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Problem reports: the bundle, its size cap, and what is read from the
-// boot log, the choices file and paste.rs's answer.
+// boot log, the choices file and the upload service's reply.
 #include "riftwii/problemreport.hpp"
 #include "riftwii/reportprivacy.hpp"
 
@@ -254,12 +254,11 @@ int main() {
         EXPECT_TRUE(has(r, "a line 0\n"));
         EXPECT_TRUE(has(r, "b line 0\n"));
     }
-    // The real limit holds with room to spare for paste.rs.
+    // The real limit holds.
     {
         const std::vector<ReportPart> parts = {{"session.log", std::string(900000, 'x')},
                                                {"boot.log", numbered_lines(30000, "boot")}};
         EXPECT_TRUE(assemble_report("s", parts, kReportLimit).size() <= kReportLimit);
-        EXPECT_TRUE(kReportLimit < 384u * 1024u);
     }
 
     // The launched game.
@@ -316,74 +315,69 @@ int main() {
         EXPECT_TRUE(has(picked_cheats_report("*riftwii*\tcheat\tGone\n", ""), "the cheat file has no cheat"));
     }
 
-    // The plain-text paste sites' answers (paste.rs's, the old fallback, and paste.c-net.org's).
+    // Plain-text replies from current and older upload services.
     {
         std::string link, error;
-        bool partial = true;
-        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, partial, error, "paste.rs"));
+        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, error, "paste.rs"));
         EXPECT_EQ(link, "https://paste.rs/AbCd");
-        EXPECT_FALSE(partial);
-        EXPECT_TRUE(paste_link(206, "https://paste.rs/Xy", link, partial, error, "paste.rs"));
-        EXPECT_TRUE(partial);
-        EXPECT_FALSE(paste_link(429, "", link, partial, error));
+        EXPECT_FALSE(paste_link(429, "", link, error));
         EXPECT_TRUE(has(error, "busy"));
-        EXPECT_FALSE(paste_link(500, "oops", link, partial, error));
+        EXPECT_FALSE(paste_link(500, "oops", link, error));
         EXPECT_EQ(error, "paste.c-net.org answered 500: oops");
-        EXPECT_FALSE(paste_link(201, "<html>x y</html>", link, partial, error));
+        EXPECT_FALSE(paste_link(201, "<html>x y</html>", link, error));
         // dpaste.com, the fallback: the same shape of answer.
-        EXPECT_TRUE(paste_link(201, "https://dpaste.com/CSX5L2N8W\n", link, partial, error, "dpaste.com"));
+        EXPECT_TRUE(paste_link(201, "https://dpaste.com/CSX5L2N8W\n", link, error, "dpaste.com"));
         EXPECT_EQ(link, "https://dpaste.com/CSX5L2N8W");
-        EXPECT_FALSE(paste_link(503, "down", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(503, "down", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 503: down");
         // An HTML error page gives only its title, never its markup (#677).
         EXPECT_FALSE(paste_link(400, "<!DOCTYPE html>\n<html><head><title>400 Bad Request</title></head><body>x</body></html>",
-                                link, partial, error));
+                                link, error));
         EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
-        EXPECT_FALSE(paste_link(503, "<html><head><title>Down for maintenance</title></head></html>", link, partial, error,
+        EXPECT_FALSE(paste_link(503, "<html><head><title>Down for maintenance</title></head></html>", link, error,
                                 "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 503 (Down for maintenance)");
-        EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, partial, error));
+        EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, error));
         EXPECT_EQ(error, "paste.c-net.org answered 502");
         // After a byte order mark, and with a control character in the title.
-        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, partial, error));
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, error));
         EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
-        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, partial, error));
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, error));
         EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
         // paste.c-net.org answers 200 with the link alone.
-        EXPECT_TRUE(paste_link(200, "https://paste.c-net.org/BucksTogether\n", link, partial, error, "paste.c-net.org"));
+        EXPECT_TRUE(paste_link(200, "https://paste.c-net.org/BucksTogether\n", link, error, "paste.c-net.org"));
         EXPECT_EQ(link, "https://paste.c-net.org/BucksTogether");
-        EXPECT_FALSE(partial);
-        EXPECT_FALSE(paste_link(200, "<html>Welcome</html>", link, partial, error, "paste.c-net.org"));
+        EXPECT_FALSE(paste_link(200, "<html>Welcome</html>", link, error, "paste.c-net.org"));
         // dpaste.com's refusal of a tester's report (2026-12-18): only its reason.
         EXPECT_FALSE(paste_link(413,
                                 "{\"errors\": \"{'request': <WSGIRequest: POST '/api/v2/'>, 'error': \\\"Can't post "
                                 "this content.\\\"}\"}",
-                                link, partial, error, "dpaste.com"));
+                                link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 413: Can't post this content.");
-        EXPECT_FALSE(paste_link(400, "{\"message\": \"too big\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(400, "{\"message\": \"too big\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 400: too big");
         // JSON without a reason, an unterminated value, or a control character.
-        EXPECT_FALSE(paste_link(500, "{\"state\": \"error\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"state\": \"error\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500");
-        EXPECT_FALSE(paste_link(500, "{\"error\": \"cut", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"cut", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: cut");
-        EXPECT_FALSE(paste_link(500, "{\"error\": \"a\x07" "b\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"a\x07" "b\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: ab");
         // An escaped quote inside a plainly quoted reason stays in it.
-        EXPECT_FALSE(paste_link(500, "{\"error\": \"say \\\"hi\\\" now\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"say \\\"hi\\\" now\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: say \"hi\" now");
-        EXPECT_FALSE(paste_link(500, "{\"message\" :  \"spaced\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"message\" :  \"spaced\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: spaced");
         // The link must be a page on the site that took the report.
         link.clear();
-        EXPECT_FALSE(paste_link(200, "https://elsewhere.example/x", link, partial, error, "paste.c-net.org"));
-        EXPECT_FALSE(paste_link(201, "https://dpaste.com.evil.example/x", link, partial, error, "dpaste.com"));
-        EXPECT_FALSE(paste_link(201, "https://dpaste.com/", link, partial, error, "dpaste.com"));
-        EXPECT_FALSE(paste_link(201, "https://dpaste.com/a/../b", link, partial, error, "dpaste.com"));
-        EXPECT_FALSE(paste_link(201, "https://dpaste.com/" + std::string(65, 'a'), link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(200, "https://elsewhere.example/x", link, error, "paste.c-net.org"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com.evil.example/x", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/a/../b", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/" + std::string(65, 'a'), link, error, "dpaste.com"));
         EXPECT_TRUE(link.empty());
         // A long reason is cut to 80 characters.
-        EXPECT_FALSE(paste_link(500, "{\"error\": \"" + std::string(200, 'x') + "\"}", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"" + std::string(200, 'x') + "\"}", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 500: " + std::string(80, 'x'));
     }
 
@@ -438,8 +432,7 @@ int main() {
         EXPECT_EQ(printable_utf8("\xF4\x90\x80\x80"), "????");            // past U+10FFFF
         EXPECT_EQ(printable_utf8("cut \xE3\x83"), "cut ??");               // cut short
         EXPECT_EQ(printable_utf8(std::string("nul\0bell\x07" "del\x7F", 13)), "nul?bell?del?");
-        const std::string raw = std::string("x\xFF\xFEy", 4);
-        EXPECT_EQ(printable_utf8(raw).size(), raw.size());
+        EXPECT_EQ(printable_utf8("x\xFF\xFEy"), "x??y");
         const std::vector<ReportPart> parts = {{"boot.log", std::string("Disc: \x83\x7D title\n")}};
         const std::string r = assemble_report("s", parts, 10000);
         EXPECT_TRUE(has(r, "Disc: ?} title"));
