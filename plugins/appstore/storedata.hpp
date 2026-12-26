@@ -129,6 +129,8 @@ public:
         return ((job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData) && job_index_ == index) ||
                (queued_job_ != Job::None && queued_index_ == index);
     }
+    // Not begun yet: a Stop now drops a removal too.
+    bool Waiting() const { return queued_job_ != Job::None; }
     void CancelInstall();
     // The store is closing: no new job starts (a queued icon stays
     // queued) and an install is stopped. Busy() then says when the last
