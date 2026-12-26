@@ -1930,17 +1930,34 @@ static constexpr int kTitleBand = 70;
 static constexpr int kControlsBand = 410;
 static GXColor ScaledColor(GXColor c, float k);
 
+void skin::DrawControlsBand(int alpha)
+{
+	Menu_FillScreen(kControlsBand, 1000, WithAlpha(kBar, alpha));
+	for (int at = kControlsBand; at < 480; at += 8)
+		Menu_FillScreen(at, 8,
+			WithAlpha(ScaledColor(kBar, 1.0f - 0.05f * (at - kControlsBand) / 70.0f), alpha));
+	Menu_FillScreen(kControlsBand - 3, 3, WithAlpha(kDivider, 45 * alpha / 255));
+	Menu_FillScreen(kControlsBand, 2, WithAlpha(kAccent, alpha));
+	Menu_FillScreen(kControlsBand + 2, 1, WithAlpha(kCard, 180 * alpha / 255));
+}
+
+void skin::DrawTitleBand(int band, int alpha)
+{
+	Menu_FillScreen(-1000, 1000 + band, WithAlpha(kBar, alpha));
+	for (int at = 0; at < band - 4; at += 6)
+		Menu_FillScreen(at, 6, WithAlpha(ScaledColor(kBar, 1.0f - 0.05f * at / band), alpha));
+	Menu_FillScreen(band - 5, 2, WithAlpha(kCard, 180 * alpha / 255));
+	Menu_FillScreen(band - 3, 3, WithAlpha(kAccent, alpha));
+	Menu_FillScreen(band, 2, GXColor{0, 0, 0, static_cast<u8>(26 * alpha / 255)});
+	Menu_FillScreen(band + 2, 3, GXColor{0, 0, 0, static_cast<u8>(12 * alpha / 255)});
+}
+
 // Behind the prompts and any short status at the foot, with no change to
 // their safe positions. Home keeps its own clock and round-button bar.
 class PageControlsBand : public GuiElement {
 public:
 	void Draw() override {
-		Menu_FillScreen(kControlsBand, 1000, skin::kBar);
-		for (int y = kControlsBand; y < 480; y += 8)
-			Menu_FillScreen(y, 8, ScaledColor(skin::kBar, 1.0f - 0.05f * (y - kControlsBand) / 70.0f));
-		Menu_FillScreen(kControlsBand - 3, 3, skin::WithAlpha(skin::kDivider, 45));
-		Menu_FillScreen(kControlsBand, 2, skin::kAccent);
-		Menu_FillScreen(kControlsBand + 2, 1, skin::WithAlpha(skin::kCard, 180));
+		skin::DrawControlsBand();
 	}
 };
 
@@ -1948,13 +1965,7 @@ class TitleBand : public GuiElement {
 public:
 	void Draw() override {
 		controls.Draw();
-		Menu_FillScreen(-1000, 1000 + kTitleBand, skin::kBar);
-		for (int y = 0; y < kTitleBand - 4; y += 6)
-			Menu_FillScreen(y, 6, ScaledColor(skin::kBar, 1.0f - 0.05f * y / kTitleBand));
-		Menu_FillScreen(kTitleBand - 5, 2, skin::WithAlpha(skin::kCard, 180));
-		Menu_FillScreen(kTitleBand - 3, 3, skin::kAccent);
-		Menu_FillScreen(kTitleBand, 2, (GXColor){0, 0, 0, 26});
-		Menu_FillScreen(kTitleBand + 2, 3, (GXColor){0, 0, 0, 12});
+		skin::DrawTitleBand(kTitleBand);
 	}
 private:
 	PageControlsBand controls;
@@ -3337,25 +3348,34 @@ private:
 
 // A QR code on screen: a white quiet zone of two modules, then the dark
 // modules, a run of them on a row as one rectangle.
+void skin::DrawQr(const QrCode& code, float left, float top, int module, int alpha)
+{
+	if (code.size == 0) return;
+	const int side = (code.size + 4) * module;
+	Menu_DrawRectangle(left, top, side, side, WithAlpha(kWhite, alpha), 1);
+	const GXColor dark{0, 0, 0, static_cast<u8>(alpha)};
+	for (int r = 0; r < code.size; ++r) {
+		for (int col = 0; col < code.size;) {
+			if (!code.at(col, r)) {
+				++col;
+				continue;
+			}
+			int end = col;
+			while (end < code.size && code.at(end, r)) ++end;
+			Menu_DrawRectangle(left + 2 * module + col * module, top + 2 * module + r * module,
+				(end - col) * module, module, dark, 1);
+			col = end;
+		}
+	}
+}
+
 class QrImage : public GuiElement {
 public:
 	QrImage(const riftwii::QrCode& code, int x, int y, int module) : code(code), x(x), y(y), module(module) {}
 	static int Side(const riftwii::QrCode& code, int module) { return (code.size + 4) * module; }
 	void Draw() override
 	{
-		if (code.size == 0) return;
-		const int quiet = 2 * module;
-		Menu_DrawRectangle(x, y, Side(code, module), Side(code, module), skin::kWhite, 1);
-		for (int r = 0; r < code.size; ++r) {
-			for (int c = 0; c < code.size;) {
-				if (!code.at(c, r)) { ++c; continue; }
-				int end = c;
-				while (end < code.size && code.at(end, r)) ++end;
-				Menu_DrawRectangle(x + quiet + c * module, y + quiet + r * module, (end - c) * module, module,
-					(GXColor){0, 0, 0, 255}, 1);
-				c = end;
-			}
-		}
+		skin::DrawQr(code, x, y, module);
 	}
 private:
 	riftwii::QrCode code;
@@ -5992,12 +6012,6 @@ static void ShowGcCardOffOnce(const FrontendState& state)
 // Keep puts it in the game's "SD, from Wii save" folder, the save a netplay
 // host plays on; a save already there is kept beside it as a backup, after
 // asking, and the game's Saves page can bring it back.
-static bool PathThere(const std::string& path)
-{
-	struct stat st;
-	return stat(path.c_str(), &st) == 0;
-}
-
 // Whether a save folder holds anything (hidden files too: a clone marker
 // means a copy that was cut short, which is still the player's).
 // `unread`, when given: the folder may be there but could not be read, so
@@ -6039,7 +6053,7 @@ static std::string SaveBackupStamp()
 static riftwii::SavePublishOps SdSaveMoves()
 {
 	riftwii::SavePublishOps ops;
-	ops.exists = [](const std::string& p) { return PathThere(p); };
+	ops.exists = [](const std::string& p) { return riftwii::wii::PathExists(p); };
 	ops.move = [](const std::string& from, const std::string& to) { return std::rename(from.c_str(), to.c_str()) == 0; };
 	return ops;
 }
@@ -6073,7 +6087,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 	// Power lost while a newer copy was being swapped in leaves this one
 	// beside its place (UnpackNetSave).
 	const std::string old = folder + ".old";
-	if (!PathThere(folder) && PathThere(old) && std::rename(old.c_str(), folder.c_str()) != 0) {
+	if (!riftwii::wii::PathExists(folder) && riftwii::wii::PathExists(old) && std::rename(old.c_str(), folder.c_str()) != 0) {
 		logf("Netplay save: %s could not be moved back to %s\n", old.c_str(), folder.c_str());
 		return false;
 	}
@@ -6116,14 +6130,14 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
 		return false;
 	}
-	if (PathThere(target) && !FolderHasEntries(target)) {
+	if (riftwii::wii::PathExists(target) && !FolderHasEntries(target)) {
 		// An empty folder is no save: nothing to keep as a backup.
 		rmdir(target.c_str());
 	}
 	// Only a player who said so: a save the card didn't show just now isn't
 	// replaced without the question (save_publish looks again).
 	bool replace = false;
-	if (PathThere(target)) {
+	if (riftwii::wii::PathExists(target)) {
 		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
 			tr("{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
 			tr("Don't replace"), tr("Replace")) != 1) {
@@ -6143,7 +6157,7 @@ static bool AskAboutNetplaySave(const FrontendState& state, const std::string& i
 		return false;
 	}
 	if (riftwii::save_publish(data, target, backup, replace, ops, error)) {
-		if (PathThere(backup))
+		if (riftwii::wii::PathExists(backup))
 			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
 		else
 			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
@@ -6174,7 +6188,7 @@ static void AskAboutNetplaySavesOnce(const FrontendState& state)
 	closedir(dir);
 	for (const std::string& id : ids) {
 		const std::string note = riftwii::netplay_ask_path(id);
-		if (AskAboutNetplaySave(state, id, note) && PathThere(note) && unlink(note.c_str()) != 0)
+		if (AskAboutNetplaySave(state, id, note) && riftwii::wii::PathExists(note) && unlink(note.c_str()) != 0)
 			logf("Netplay save: the note %s could not be removed, so its question may come back\n", note.c_str());
 	}
 }
@@ -12114,12 +12128,6 @@ static void ShowCompatReport(const FrontendState& state)
 			"\n" + link.substr(0, hash) + "\n" + link.substr(hash));
 }
 
-static std::string ImageGameName(const riftwii::wii::ImageGame& game)
-{
-	if (!game.display.empty()) return game.display;
-	return game.title.empty() ? game.id : game.title;
-}
-
 // The game a patch makes its game from, when it is listed.
 static const riftwii::wii::ImageGame* GcOriginal(const FrontendState& state, const riftwii::wii::ImageGame& patch)
 {
@@ -17248,7 +17256,7 @@ static bool BrowseFolder(std::string& choice, BrowseFor purpose)
 			// A drive's top would make every folder on it a game folder.
 			add(RowWhat::Use, "", ActionRow(tr("Use this folder"), tr("Pick")));
 		}
-		const auto entries = music ? riftwii::wii::MenuMusicBrowse(listed()) : riftwii::wii::MenuFolderBrowse(listed());
+		const auto entries = riftwii::wii::MenuMusicBrowse(listed(), !music);
 		for (const auto& entry : entries) {
 			if (!music) {
 				add(RowWhat::Folder, entry.name, ActionRow(entry.name + "/"));

@@ -115,7 +115,7 @@ bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& out) { re
 // libfat's rename refuses a name that is taken, so the old file is moved
 // aside before the new one takes its name (and a .bak from an earlier save
 // is removed first).
-FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size) {
+static FileResult Replace(const std::string& path, const void* data, std::size_t size, bool picture) {
     const std::string temp = path + ".part";
     const FileResult written = WriteFileResult(temp, data, size);
     if (written != FileResult::Ok) {
@@ -125,6 +125,10 @@ FileResult ReplaceFileResult(const std::string& path, const void* data, std::siz
     const std::string backup = path + ".bak";
     struct stat present;
     const bool had_old = stat(path.c_str(), &present) == 0;
+    if (had_old && picture && !S_ISREG(present.st_mode)) {
+        std::remove(temp.c_str());
+        return FileResult::RenameFailed;
+    }
     if (had_old) {
         std::remove(backup.c_str());
         if (std::rename(path.c_str(), backup.c_str()) != 0) {
@@ -133,11 +137,23 @@ FileResult ReplaceFileResult(const std::string& path, const void* data, std::siz
         }
     }
     if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        if (had_old) std::rename(backup.c_str(), path.c_str());
+        if (had_old && std::rename(backup.c_str(), path.c_str()) != 0) {
+            logf("%s could not be saved, and the file before it could not be put back: it is kept as %s\n", path.c_str(),
+                 backup.c_str());
+        }
+        if (picture) std::remove(temp.c_str());
         return FileResult::RenameFailed;
     }
     std::remove(backup.c_str());
     return FileResult::Ok;
+}
+
+bool ReplacePictureFile(const std::string& path, const void* data, std::size_t size) {
+    return Replace(path, data, size, true) == FileResult::Ok;
+}
+
+FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size) {
+    return Replace(path, data, size, false);
 }
 
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size) {

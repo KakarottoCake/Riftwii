@@ -18,6 +18,7 @@
 #include "menutheme.hpp"
 #include "riftwii/coverart.hpp"
 #include "riftwii/emulatorart.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "skin.hpp"
@@ -209,13 +210,6 @@ GuiText* MakeText(GuiElement* parent, int size, GXColor color) {
     t->SetParent(parent);
     t->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
     return t;
-}
-
-// A cut at byte `n` moved back to the start of a UTF-8 character, so a
-// name is never split inside one.
-std::size_t CharBoundary(const std::string& s, std::size_t n) {
-    while (n > 0 && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
-    return n;
 }
 
 // A GameCube game's badge in the GameCube's indigo, so it stands out
@@ -569,18 +563,40 @@ std::string GuiGameGrid::Fit(const std::string& text, int widthLimit) {
     };
     if (text.empty() || width_of(text) <= widthLimit) return text;
     std::string cut = text;
-    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(CharBoundary(cut, cut.size() - 1));
+    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(riftwii::utf8_cut(cut, cut.size() - 1));
     while (!cut.empty() && cut.back() == ' ') cut.pop_back();
     return cut + "...";
 }
 
-// Greedy word wrap, at spaces and after hyphens; a name without either
-// (Japanese) is cut by characters.
-std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
-    const auto width_of = [&](const std::string& s) {
-        measure->SetText(s.c_str());
-        return measure->GetTextWidth();
+std::string riftwii::wii::TakeTitleLine(GuiText& measure, std::string& rest, int widthLimit, bool* split) {
+    const auto width_of = [&](const std::string& text) {
+        measure.SetText(text.c_str());
+        return measure.GetTextWidth();
     };
+    std::string line;
+    std::size_t at = 0;
+    while (at < rest.size()) {
+        std::size_t next = rest.find_first_of(" -", at);
+        if (next == std::string::npos) next = rest.size();
+        else if (rest[next] == '-') ++next;  // the hyphen stays on the line
+        const std::string candidate = rest.substr(0, next);
+        if (width_of(candidate) > widthLimit) break;
+        line = candidate;
+        at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
+    }
+    if (line.empty()) {
+        // One long word: cut it by characters.
+        std::size_t n = rest.size();
+        while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = riftwii::utf8_cut(rest, n - 1);
+        line = rest.substr(0, n);
+        at = n;
+        if (split) *split = n < rest.size() && rest[n] != ' ';
+    }
+    rest = at < rest.size() ? rest.substr(at) : "";
+    return line;
+}
+
+std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
     std::vector<std::string> out;
     std::string rest = text;
     wrapCut = false;
@@ -594,28 +610,7 @@ std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLim
             out.push_back(fitted);
             break;
         }
-        // Words onto the line while they fit.
-        std::string line;
-        std::size_t at = 0;
-        while (at < rest.size()) {
-            std::size_t next = rest.find_first_of(" -", at);
-            if (next == std::string::npos) next = rest.size();
-            else if (rest[next] == '-') ++next;  // the hyphen stays on the line
-            const std::string candidate = rest.substr(0, next);
-            if (width_of(candidate) > widthLimit) break;
-            line = candidate;
-            at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
-        }
-        if (line.empty()) {
-            // One long word: cut it by characters.
-            std::size_t n = rest.size();
-            while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = CharBoundary(rest, n - 1);
-            line = rest.substr(0, n);
-            at = n;
-            wrapSplit = n < rest.size() && rest[n] != ' ';
-        }
-        out.push_back(line);
-        rest = at < rest.size() ? rest.substr(at) : "";
+        out.push_back(riftwii::wii::TakeTitleLine(*measure, rest, widthLimit, &wrapSplit));
     }
     return out;
 }
@@ -675,7 +670,7 @@ void GuiGameGrid::Layout() {
         // An emulator author names the system; a long name must stay
         // inside its tile just as the short built-in source badges do.
         while (!badge.empty() && s.badge->GetTextWidth() > textWidth - 10) {
-            badge.resize(CharBoundary(badge, badge.size() - 1));
+            badge.resize(riftwii::utf8_cut(badge, badge.size() - 1));
             s.badge->SetText(badge.c_str());
         }
         s.badge->SetColor(ReadableOn(BadgeColor(item)));

@@ -8,10 +8,8 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
-#include <zlib.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -50,38 +48,10 @@ constexpr std::size_t kRawBytes = kThemePreviewMaxBytes + 8192;
 // The PNG decoder's three buffers for a 640x480 picture: the joined image
 // data, the unfiltered rows and the RGBA result (2.7 MB at 8 bits a channel).
 constexpr std::size_t kScratchBytes = 3u << 20;
-// zlib's state and window for one inflate (about 40 KB), and the chunk
-// each zip inflate hands on (zipinflate.hpp).
-constexpr std::size_t kZlibBytes = kZipZlibBytes;
-constexpr std::size_t kChunkBytes = kZipChunkBytes;
 // What a zip's download may be over its size: the HTTP headers.
 constexpr std::size_t kHeaderRoom = 8192;
 
-// A block of MEM2 that is kept between visits when it cannot be given back
-// (the arena only moves one way: see skin::Mem2Release).
-struct Block {
-    u8* data = nullptr;
-    std::size_t bytes = 0;
-};
-
-Block g_thumbs, g_listBlock, g_work, g_zip;
-
-// Takes `need` bytes into `block`: the block already held when it is big
-// enough, else a new one (the old one given back when it can be).
-bool Ensure(Block& block, std::size_t need) {
-    if (block.data && block.bytes >= need) return true;
-    if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
-    block.data = skin::Mem2Alloc(need, skin::Mem2Part::ThemeBrowser);
-    block.bytes = block.data ? need : 0;
-    return block.data != nullptr;
-}
-
-std::size_t Giveback(Block& block) {
-    if (!block.data || !skin::Mem2Release(block.data, block.bytes)) return 0;
-    const std::size_t released = block.bytes;
-    block = Block{};
-    return released;
-}
+skin::PageBlock g_thumbs, g_listBlock, g_work, g_zip;
 
 // ---- State of the page ----
 
@@ -125,31 +95,7 @@ std::string g_installFolder, g_installError;
 volatile Stage g_stage = Stage::Download;
 volatile std::uint32_t g_done = 0, g_total = 0;
 
-std::string Lower(const std::string& text) {
-    std::string out = text;
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 u8* SlotData(int slot) { return g_thumbs.data + static_cast<std::size_t>(slot) * kThumbBytes; }
-
-// ---- zlib in MEM2 ----
-// zlib asks for its state and window from the heap; here it is lent a block
-// of the work area instead, handed out once per inflate.
-struct ZlibHeap {
-    u8* base = nullptr;
-    std::size_t size = 0, used = 0;
-};
-ZlibHeap g_zheap;
-
-voidpf ZlibAlloc(voidpf, uInt items, uInt size) {
-    const std::size_t bytes = (static_cast<std::size_t>(items) * size + 7) & ~std::size_t(7);
-    if (bytes > g_zheap.size - g_zheap.used) return Z_NULL;
-    voidpf at = g_zheap.base + g_zheap.used;
-    g_zheap.used += bytes;
-    return at;
-}
-void ZlibFree(voidpf, voidpf) {}
 
 struct WorkParts {
     u8* tls = nullptr;
@@ -162,8 +108,8 @@ WorkParts g_parts;
 
 bool ArrangeWork() {
     const std::size_t tls = (TlsStream::memory_needed() + 31) & ~std::size_t(31);
-    const std::size_t total = tls + kRawBytes + kScratchBytes + kZlibBytes + kChunkBytes;
-    if (!Ensure(g_work, total)) return false;
+    const std::size_t total = tls + kRawBytes + kScratchBytes + kZipZlibBytes + kZipChunkBytes;
+    if (!g_work.Ensure(total, skin::Mem2Part::ThemeBrowser)) return false;
     u8* at = g_work.data;
     g_parts.tls = at;
     at += tls;
@@ -172,34 +118,11 @@ bool ArrangeWork() {
     g_parts.scratch = at;
     at += kScratchBytes;
     g_parts.zlib = at;
-    at += kZlibBytes;
+    at += kZipZlibBytes;
     g_parts.chunk = at;
     // The zip reader's inflate (zipinflate.hpp) works in the same blocks.
     ZipInflateUse(g_parts.zlib, g_parts.chunk);
     return true;
-}
-
-void ResetZlibHeap() {
-    g_zheap.base = g_parts.zlib;
-    g_zheap.size = kZlibBytes;
-    g_zheap.used = 0;
-}
-
-// A PNG's zlib stream into exactly `out_size` bytes (pngdecode.hpp).
-bool PngInflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size) {
-    ResetZlibHeap();
-    z_stream z = {};
-    z.zalloc = ZlibAlloc;
-    z.zfree = ZlibFree;
-    if (inflateInit(&z) != Z_OK) return false;
-    z.next_in = const_cast<Bytef*>(data);
-    z.avail_in = static_cast<uInt>(size);
-    z.next_out = out;
-    z.avail_out = static_cast<uInt>(out_size);
-    int result = Z_OK;
-    while (z.avail_out > 0 && result == Z_OK) result = inflate(&z, Z_SYNC_FLUSH);
-    inflateEnd(&z);
-    return z.avail_out == 0 && (result == Z_OK || result == Z_STREAM_END || result == Z_BUF_ERROR);
 }
 
 // ---- Thumbnails ----
@@ -327,7 +250,7 @@ void RunPreview() {
     }
     const std::uint8_t* rgba = nullptr;
     std::uint32_t w = 0, h = 0;
-    if (!decode_png_in(get.buffer + get.body_offset, get.body_length, &PngInflate, 1024, g_parts.scratch, kScratchBytes,
+    if (!decode_png_in(get.buffer + get.body_offset, get.body_length, &ZipPngInflate, 1024, g_parts.scratch, kScratchBytes,
                        rgba, w, h, g_jobError))
         return;
     u8* out = SlotData(g_jobSlot);
@@ -367,7 +290,7 @@ bool InstallTheme(const ThemeListing& theme, MemoryGet& get, std::string& error)
     }
     const std::uint8_t* zip = get.buffer + get.body_offset;
     const auto digest = sha256(zip, get.body_length);
-    if (hex_bytes(digest.data(), digest.size()) != theme.sha256) {
+    if (!DigestMatches(digest, theme.sha256)) {
         error = "the download is not the file the theme list names (its SHA-256 differs)";
         return false;
     }
@@ -452,7 +375,7 @@ bool InstallTheme(const ThemeListing& theme, MemoryGet& get, std::string& error)
         const std::uint8_t* rgba = nullptr;
         std::uint32_t w = 0, h = 0;
         std::string why;
-        if (!decode_png_in(get.buffer, static_cast<std::size_t>(st.st_size), &PngInflate, 1024, g_parts.scratch,
+        if (!decode_png_in(get.buffer, static_cast<std::size_t>(st.st_size), &ZipPngInflate, 1024, g_parts.scratch,
                            kScratchBytes, rgba, w, h, why)) {
             error = std::string(image.name) + ".png is damaged (" + why + ")";
             return false;
@@ -491,7 +414,7 @@ void RunInstall() {
     g_jobError.clear();
     const ThemeListing theme = g_listing[g_jobIndex];
     const std::size_t need = std::size_t(theme.size) + kHeaderRoom;
-    if (!Ensure(g_zip, need)) {
+    if (!g_zip.Ensure(need, skin::Mem2Part::ThemeBrowser)) {
         g_jobError = "not enough free memory for this download";
         return;
     }
@@ -508,7 +431,7 @@ void RunInstall() {
     g_jobOk = ok;
     g_jobError = error;
     // Logged by FinishJob on the menu thread, with what it still gives back.
-    g_installReleased = Giveback(g_zip);
+    g_installReleased = g_zip.GiveBack();
 }
 
 void JobEntry() {
@@ -611,7 +534,7 @@ void FinishJob() {
         else logf("Themes: %s was not installed: %s\n", g_installFolder.c_str(), g_installError.c_str());
         g_cancel = false;
         {
-            const std::size_t released = g_installReleased + Giveback(g_zip);
+            const std::size_t released = g_installReleased + g_zip.GiveBack();
             g_installReleased = 0;
             if (released > 0) {
                 logf("Theme browser: gave back %u KiB of MEM2 after installing\n",
@@ -629,11 +552,12 @@ void FinishJob() {
 bool Open(std::string& error) {
     if (g_open) return true;
     const std::size_t list_bytes = kThemeListMaxThemes * (sizeof(ThemeListing) + 2) + 64;
-    if (!Ensure(g_thumbs, kSlots * kThumbBytes) || !Ensure(g_listBlock, list_bytes) || !ArrangeWork()) {
+    if (!g_thumbs.Ensure(kSlots * kThumbBytes, skin::Mem2Part::ThemeBrowser) ||
+        !g_listBlock.Ensure(list_bytes, skin::Mem2Part::ThemeBrowser) || !ArrangeWork()) {
         error = "there is not enough free memory for the theme browser";
-        Giveback(g_work);
-        Giveback(g_listBlock);
-        Giveback(g_thumbs);
+        g_work.GiveBack();
+        g_listBlock.GiveBack();
+        g_thumbs.GiveBack();
         return false;
     }
     std::memset(g_listBlock.data, 0, list_bytes);
@@ -674,10 +598,10 @@ void Close() {
     // Last taken, first given back: only a block that is on top of the arena
     // can be. The rest stays held for the next visit.
     std::size_t released = 0;
-    released += Giveback(g_zip);
-    released += Giveback(g_work);
-    released += Giveback(g_listBlock);
-    released += Giveback(g_thumbs);
+    released += g_zip.GiveBack();
+    released += g_work.GiveBack();
+    released += g_listBlock.GiveBack();
+    released += g_thumbs.GiveBack();
     if (released > 0) {
         logf("Theme browser: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
     }
@@ -758,14 +682,14 @@ void RefreshInstalled() {
     ReadTextFile(kRecordsPath, records, kRecordsCap);
     if (DIR* d = opendir(kThemesDir)) {
         while (const dirent* e = readdir(d)) {
-            if (e->d_name[0] != '.') folders.insert(Lower(e->d_name));
+            if (e->d_name[0] != '.') folders.insert(path_fold_case(e->d_name));
         }
         closedir(d);
     }
     if (!g_installed) return;
     for (std::size_t i = 0; i < g_count; ++i) {
         std::string recorded;
-        const bool there = folders.count(Lower(g_listing[i].folder)) != 0;
+        const bool there = folders.count(path_fold_case(g_listing[i].folder)) != 0;
         const bool known = theme_record_find(records, g_listing[i].folder, recorded);
         g_installed[i] = static_cast<unsigned char>(theme_install_state(there, known, recorded, g_listing[i].sha256));
     }

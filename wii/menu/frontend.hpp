@@ -139,6 +139,8 @@ inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
            state.channels[state.channel_index].kind.kind == ChannelKind::Wfs;
 }
 
+void ResetPickedGame(FrontendState& state);
+void ResetGameWarning(FrontendState& state);
 bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*) = nullptr);
 // A cover check only, called on the menu thread while Home or a page is idle.
 void PollDiscCover();

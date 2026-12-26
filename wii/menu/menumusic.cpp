@@ -587,7 +587,7 @@ std::string MenuMusicPickProblem() {
     return g_pick_failed ? "failed" : "";
 }
 
-std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder) {
+std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder, bool folders_only) {
     std::vector<MusicFolderEntry> folders, files;
     std::vector<MusicFolderEntry> entries;
     if (!ListFolder(folder, entries)) return folders;
@@ -596,23 +596,12 @@ std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder) {
         if (entry.name.empty() || entry.name[0] == '.') continue;
         if (entry.is_directory) {
             if (folders.size() < 300) folders.push_back(entry);
-        } else if ((music_format(entry.name) != MusicFormat::None || music_is_playlist(entry.name)) &&
-                   files.size() < 500) {
+        } else if (!folders_only && files.size() < 500 &&
+                   (music_format(entry.name) != MusicFormat::None || music_is_playlist(entry.name))) {
             files.push_back(entry);
         }
     }
     folders.insert(folders.end(), files.begin(), files.end());
-    return folders;
-}
-
-std::vector<MusicFolderEntry> MenuFolderBrowse(const std::string& folder) {
-    std::vector<MusicFolderEntry> folders;
-    std::vector<MusicFolderEntry> entries;
-    if (!ListFolder(folder, entries)) return folders;
-    for (const MusicFolderEntry& entry : entries) {
-        if (entry.name.empty() || entry.name[0] == '.' || !entry.is_directory) continue;
-        if (folders.size() < 300) folders.push_back(entry);
-    }
     return folders;
 }
 

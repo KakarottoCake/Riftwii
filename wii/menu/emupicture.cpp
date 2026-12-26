@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <sys/stat.h>
 
+#include "emulatorcovers.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
@@ -24,13 +25,6 @@ bool download_text(const std::string& url, std::string& text, std::string& error
     return !NetCancelRequested();
 }
 
-bool api_text(const std::string& path, const std::string& key, std::string& text, std::string& error) {
-    std::vector<std::uint8_t> bytes;
-    if (!HttpSteamGridGet(path, key, bytes, error) || !try_reserve(text, bytes.size())) return false;
-    text.assign(bytes.begin(), bytes.end());
-    return !NetCancelRequested();
-}
-
 bool make_parents(const std::string& path) {
     for (auto slash = path.find('/', 4); slash != std::string::npos; slash = path.find('/', slash + 1)) {
         const std::string directory = path.substr(0, slash);
@@ -41,34 +35,6 @@ bool make_parents(const std::string& path) {
             return false;
         }
     }
-    return true;
-}
-
-bool replace_file(const std::string& path, const void* data, std::size_t size) {
-    const std::string temporary = path + ".part";
-    if (!WriteWholeFile(temporary, data, size)) {
-        std::remove(temporary.c_str());
-        return false;
-    }
-    // Keep the previous picture until the completed replacement is on
-    // disk. A failed rename restores it instead of losing a hand-made PNG.
-    const std::string backup = path + ".old";
-    struct stat info {};
-    const bool existed = lstat(path.c_str(), &info) == 0;
-    if (existed && (!S_ISREG(info.st_mode) || std::rename(path.c_str(), backup.c_str()) != 0)) {
-        std::remove(temporary.c_str());
-        return false;
-    }
-    if (std::rename(temporary.c_str(), path.c_str()) != 0) {
-        // Putting the old picture back can fail too: then its .old copy is
-        // the only one left, so it stays, and the log says where it is.
-        if (existed && std::rename(backup.c_str(), path.c_str()) != 0)
-            logf("Picture picker: the new picture could not be saved and the old one could not be put back; it is kept as %s.\n",
-                 backup.c_str());
-        std::remove(temporary.c_str());
-        return false;
-    }
-    if (existed) std::remove(backup.c_str());
     return true;
 }
 
@@ -93,25 +59,21 @@ bool FindEmulatorPictures(const std::string& system, const std::string& game, bo
     }
     if (steamgrid && !NetCancelRequested()) {
         std::string key;
-        if (ReadTextFile("sd:/riftwii/steamgriddb.txt", key, 132)) {
-            if (!key.empty() && key.back() == '\n') key.pop_back();
-            if (!key.empty() && key.back() == '\r') key.pop_back();
-        }
-        if (steamgrid_key_valid(key)) {
-            std::string search = game.substr(0, game.find_first_of("(["));
-            while (!search.empty() && search.back() == ' ') search.pop_back();
+        if (ReadSteamGridKey(key)) {
+            const std::string search = SteamGridSearchTitle(game);
             std::string text;
             std::vector<SteamGridGame> games;
-            if (!search.empty() && api_text("/api/v2/search/autocomplete/" + url_encode(search), key, text, error) &&
-                parse_steamgrid_search(text, games)) {
+            if (!search.empty() && SteamGridJson("/api/v2/search/autocomplete/" + url_encode(search), key, text, error) &&
+                !NetCancelRequested() && parse_steamgrid_search(text, games)) {
                 const auto id = match_steamgrid_game(game, games);
                 answered = true;
                 if (id && !NetCancelRequested()) {
                     text.clear();
                     std::vector<std::string> urls;
-                    if (api_text("/api/v2/grids/game/" + std::to_string(id) +
-                                 "?dimensions=460x215,920x430&mimes=image/png", key, text, error) &&
-                        parse_steamgrid_grids(text, urls, true) && !picture_add_steamgrid(candidates, urls)) return false;
+                    if (SteamGridJson("/api/v2/grids/game/" + std::to_string(id) +
+                                      "?dimensions=460x215,920x430&mimes=image/png", key, text, error) &&
+                        !NetCancelRequested() && parse_steamgrid_grids(text, urls, true) &&
+                        !picture_add_steamgrid(candidates, urls)) return false;
                 }
             }
         }
@@ -137,9 +99,10 @@ bool SavePickedPicture(const std::string& path, const std::vector<std::uint8_t>&
     if (!picture_save_path_valid(path) || png.empty() || png.size() > kEmulatorCoverMax || !make_parents(path)) return false;
     const std::string marker = picture_pick_marker(png);
     CardWriteHold hold;
-    if (!replace_file(path, png.data(), png.size())) return false;
+    if (!ReplacePictureFile(path, png.data(), png.size())) return false;
     // A failed note is conservative: Back to automatic will ask first.
-    if (!replace_file(path + ".pick", marker.data(), marker.size())) std::remove((path + ".pick").c_str());
+    if (!ReplacePictureFile(path + ".pick", marker.data(), marker.size()))
+        std::remove((path + ".pick").c_str());
     logf("Picture picker: saved the chosen picture to %s.\n", path.c_str());
     return true;
 }

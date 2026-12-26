@@ -190,18 +190,24 @@ MotionSaved SaveMotion(const char* from, const u8* bytes, std::size_t size) {
 }
 #endif
 
+// Both passes run in sequence on the import worker. ISFS needs an aligned buffer.
+const char* ShotNames(const char* dir, u32& count) {
+    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
+    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return nullptr;
+    if (count > 64) count = 64;
+    std::memset(names, 0, sizeof(names));
+    if (ISFS_ReadDir(dir, names, &count) < 0) return nullptr;
+    return names;
+}
+
 // Shots still being written when their game ended (the blob writes in
 // part/ and moves a file out once it is whole): never whole, deleted.
 void DropUnfinishedShots() {
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
     char dir[48];
     std::snprintf(dir, sizeof(dir), "%s/part", kGameShotDir);
     u32 count = 0;
-    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return;
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(dir, names, &count) < 0) return;
-    const char* name = names;
+    const char* name = ShotNames(dir, count);
+    if (!name) return;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         char path[80];
         // A NAND file name is at most 12 characters.
@@ -216,18 +222,14 @@ void DropUnfinishedShots() {
 void ImportOpenShots() {
     DropUnfinishedShots();
     u32 count = 0;
-    if (ISFS_ReadDir(kGameShotDir, nullptr, &count) < 0 || count == 0) return;
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(kGameShotDir, names, &count) < 0) return;
+    const char* name = ShotNames(kGameShotDir, count);
+    if (!name) return;
     if (!Buffers()) {
         logf("Screenshot: no memory to import the game's screenshots\n");
         return;
     }
     // In the order they were taken (the NAND lists in its own order).
     std::vector<std::string> files;
-    const char* name = names;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         const std::size_t len = std::strlen(name);
         if (len >= 5 && len <= 12 && std::strcmp(name + len - 4, ".raw") == 0) files.push_back(name);

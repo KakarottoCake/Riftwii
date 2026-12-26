@@ -5,7 +5,6 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
-#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -18,6 +17,7 @@
 #include "tls.hpp"
 #include "zipinflate.hpp"
 #include "riftwii/ghcheats.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -32,13 +32,8 @@ constexpr std::size_t kIndexCap = 256u << 10;
 bool g_asked = false;
 
 // One block of MEM2 for everything: TLS state, the download or the zip read
-// from the card, zlib's state and the unpack chunk. Kept between uses when
-// it cannot be given back (the arena only moves one way: skin::Mem2Release).
-struct Block {
-    std::uint8_t* data = nullptr;
-    std::size_t bytes = 0;
-};
-Block g_block;
+// from the card, zlib's state and the unpack chunk.
+skin::PageBlock g_block;
 
 struct Parts {
     std::uint8_t* tls = nullptr;
@@ -54,12 +49,7 @@ bool Arrange(std::size_t raw_bytes, Parts& parts) {
     // zlib's block follows the buffer and wants 8-byte alignment.
     raw_bytes = (raw_bytes + 31) & ~std::size_t(31);
     const std::size_t need = TlsBytes() + raw_bytes + kZipZlibBytes + kZipChunkBytes;
-    if (!g_block.data || g_block.bytes < need) {
-        if (g_block.data && skin::Mem2Release(g_block.data, g_block.bytes)) g_block = Block{};
-        g_block.data = skin::Mem2Alloc(need, skin::Mem2Part::Downloads);
-        g_block.bytes = g_block.data ? need : 0;
-        if (!g_block.data) return false;
-    }
+    if (!g_block.Ensure(need, skin::Mem2Part::Downloads)) return false;
     std::uint8_t* at = g_block.data;
     parts.tls = at;
     at += TlsBytes();
@@ -72,9 +62,8 @@ bool Arrange(std::size_t raw_bytes, Parts& parts) {
 }
 
 void GiveBack() {
-    if (g_block.data && skin::Mem2Release(g_block.data, g_block.bytes)) {
-        const std::size_t released = g_block.bytes;
-        g_block = Block{};
+    const std::size_t released = g_block.GiveBack();
+    if (released) {
         logf("Cheat archive: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
     }
 }
@@ -156,9 +145,7 @@ void RemoveOtherZips(const std::string& keep) {
         const std::string name = item->d_name;
         // Compared without regard to case so a card that lists the name
         // differently never costs the zip just written.
-        bool same = name.size() == keep.size();
-        for (std::size_t i = 0; same && i < name.size(); ++i)
-            same = std::tolower(static_cast<unsigned char>(name[i])) == std::tolower(static_cast<unsigned char>(keep[i]));
+        const bool same = same_no_case(name, keep);
         if (!same && gamehacking_zip_name_ok(name)) doomed.push_back(name);
     }
     closedir(dir);

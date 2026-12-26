@@ -12,6 +12,11 @@
 #include "skin.hpp"
 #include "gui_motion.hpp"
 
+namespace riftwii::wii {
+// Consume one line at spaces or after hyphens, splitting long words only at character boundaries.
+std::string TakeTitleLine(GuiText& measure, std::string& rest, int widthLimit, bool* split = nullptr);
+}  // namespace riftwii::wii
+
 // A game's box on the shelf, in the shelf's own terms: where it stands
 // (x along the shelf, z out of it), how far it is turned and lifted.
 struct ShelfFlight {
@@ -360,6 +365,9 @@ private:
         bool quad = false;
         float cornerX[4] = {}, cornerY[4] = {};
     };
+    void StepShelfPixels(float& pixels);
+    void AdvanceShelf();
+    void ChooseShelfBox(int index);
     void DrawShelf(int alpha);
     void DrawRing(int alpha);
     void DrawShelfCaption(int alpha);

@@ -142,44 +142,40 @@ bool FontChecksum(const u8* data, std::size_t size) {
 
 u8* ReadAt(const std::string& path, std::size_t& size, std::string& why) {
     // RiftWii's USB view also supports NTFS; it is not a stdio mount.
+    FILE* file = nullptr;
+    std::uint64_t length = 0;
     if (path.compare(0, 4, "usb:") == 0) {
-        std::uint64_t length = 0;
         if (!mount_usb_files(why) || !read_usb_range(path, 0, nullptr, 0, length) ||
             length == 0 || length > kMaxFontBytes) {
             why = path + " could not be read from the USB drive: " + why;
             return nullptr;
         }
         size = static_cast<std::size_t>(length);
-        u8* data = can_allocate(size) ? skin::Mem2Alloc(size, skin::Mem2Part::Fonts) : nullptr;
-        if (data == nullptr) {
-            why = "there is no memory for " + path;
+    } else {
+        file = std::fopen(path.c_str(), "rb");
+        struct stat info;
+        if (!file || fstat(fileno(file), &info) != 0 || info.st_size <= 0 ||
+            info.st_size > static_cast<long>(kMaxFontBytes)) {
+            if (file) std::fclose(file);
+            why = path + " is missing, unreadable or larger than 16 MiB";
             return nullptr;
         }
-        if (!read_usb_range(path, 0, data, size, length) || !FontChecksum(data, size)) {
-            skin::Mem2Release(data, size);
-            why = path + " is incomplete or has a damaged TrueType checksum";
-            return nullptr;
-        }
-        return data;
+        size = static_cast<std::size_t>(info.st_size);
     }
-    FILE* file = std::fopen(path.c_str(), "rb");
-    struct stat info;
-    if (file == nullptr || fstat(fileno(file), &info) != 0 || info.st_size <= 0 ||
-        info.st_size > static_cast<long>(kMaxFontBytes)) {
-        if (file != nullptr) std::fclose(file);
-        why = path + " is missing, unreadable or larger than 16 MiB";
-        return nullptr;
-    }
-    size = static_cast<std::size_t>(info.st_size);
     u8* data = can_allocate(size) ? skin::Mem2Alloc(size, skin::Mem2Part::Fonts) : nullptr;
     if (data == nullptr) {
-        std::fclose(file);
+        if (file) std::fclose(file);
         why = "there is no memory for " + path;
         return nullptr;
     }
-    const bool complete = std::fread(data, 1, size, file) == size;
-    const bool closed = std::fclose(file) == 0;
-    if (!complete || !closed || !FontChecksum(data, size)) {
+    bool complete;
+    if (file) {
+        complete = std::fread(data, 1, size, file) == size;
+        complete = std::fclose(file) == 0 && complete;
+    } else {
+        complete = read_usb_range(path, 0, data, size, length);
+    }
+    if (!complete || !FontChecksum(data, size)) {
         skin::Mem2Release(data, size);
         why = path + " is incomplete or has a damaged TrueType checksum";
         return nullptr;

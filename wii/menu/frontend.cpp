@@ -180,14 +180,23 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
     SelectDisc(state, error, progress);
 }
 
-bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+// Even an unsuccessful pick drops the last tile's choices and compiled mod.
+void ResetPickedGame(FrontendState& state) {
     state.profile_key.clear();
     state.profile_name.clear();
+    state.has_compiled = false;
+    state.compiled = CompiledMod{};
+}
+
+void ResetGameWarning(FrontendState& state) {
     state.launch_warning.clear();
     state.rvz_note_hideable = false;
     state.warning_shown = false;
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+}
+
+bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = false;
@@ -253,13 +262,8 @@ static bool RvzNoteOff() {
 
 // The USB game the games screen hands over: index into the catalog.
 bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.launch_warning.clear();
-    state.rvz_note_hideable = false;
-    state.warning_shown = false;
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     if (index >= state.usb_catalog.games.size()) {
         error = "no such USB game";
         return false;
@@ -303,9 +307,7 @@ static std::string GcRvzWarning(const ImageGame& game, bool plain_note_off = fal
 }
 
 bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.has_compiled = false; state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.sd_catalog.games.size()) { error = "no such SD game"; return false; }
     if (!check_image_game(state.sd_catalog.games[index], error)) return false;
     state.use_usb = false; state.use_sd = true; state.use_channel = false; state.use_share = false; state.usb_index = 0; state.sd_index = index;
@@ -329,12 +331,7 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
 }
 
 bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) {
-    // A mod's own tile may have been open before: its name and choices are
-    // not this channel's.
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.channels.size()) {
         error = "no such channel";
         return false;
@@ -349,9 +346,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
     state.use_channel = true;
     state.use_share = false;
     state.channel_index = index;
-    state.launch_warning.clear();
-    state.rvz_note_hideable = false;
-    state.warning_shown = false;
+    ResetGameWarning(state);
     state.game_id = channel.game_id;
     state.disc_title = nand_channel_name(channel, BannerLanguageIndex());
     state.disc_status = "Wii: " + state.disc_title + "  (" + channel.game_id + ")";

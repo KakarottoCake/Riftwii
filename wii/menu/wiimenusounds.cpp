@@ -35,7 +35,6 @@
 namespace riftwii::wii {
 namespace {
 
-constexpr std::size_t kMaxContent = 16 * 1024 * 1024;
 constexpr std::size_t kMaxArchive = 4 * 1024 * 1024;
 constexpr std::size_t kMaxEffects = 1536 * 1024;
 // The music's decoded bank, kept in the heap while the menu runs: WiiSoundPlayer
@@ -84,7 +83,7 @@ bool ReadArchive(std::string& why) {
     for (const TmdContent& content : tmd.contents) {
         // Keep the metadata filter to avoid opening unrelated contents. A
         // theme's resource replacement is measured and capped by Read itself.
-        if (content.index == tmd.boot_index || content.size < 32 || content.size > kMaxContent) continue;
+        if (content.index == tmd.boot_index || content.size < 32 || content.size > kMaxMenuContentSize) continue;
         if (++examined > 16) {
             why = "the System Menu has too many resource contents";
             return false;
@@ -247,13 +246,6 @@ void* MusicThread(void*) {
     return nullptr;
 }
 
-void StopVoicesUsing(const u8* pcm) {
-    if (!pcm) return;
-    for (s32 voice = 0; voice < 16; ++voice) {
-        if (ASND_TestPointer(voice, const_cast<u8*>(pcm)) != 0) ASND_StopVoice(voice);
-    }
-}
-
 void MaybeReleaseArchive(std::size_t& released) {
     if (Settings().wii_menu_sounds || g_music_ready || !g_archive_data) return;
     if (!skin::Mem2Release(g_archive_data, g_archive_bytes)) return;
@@ -268,6 +260,13 @@ void MaybeReleaseArchive(std::size_t& released) {
 }
 
 }  // namespace
+
+void StopVoicesUsing(const u8* pcm) {
+    if (!pcm) return;
+    for (s32 voice = 0; voice < 16; ++voice) {
+        if (ASND_TestPointer(voice, const_cast<u8*>(pcm)) != 0) ASND_StopVoice(voice);
+    }
+}
 
 bool LoadWiiMenuSounds() {
     if (!Settings().wii_menu_sounds || g_effects_tried) return true;

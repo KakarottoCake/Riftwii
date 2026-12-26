@@ -12,8 +12,6 @@
 
 #include "log.hpp"
 #include "riftwii/checkedalloc.hpp"
-#include "riftwii/sha256.hpp"
-#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wiiflowplugin.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -30,11 +28,6 @@ constexpr std::size_t kMaxGames = 2048;
 constexpr std::size_t kMaxEntries = 16384;
 constexpr std::size_t kMaxFolders = 512;
 constexpr unsigned kMaxDepth = 4;
-
-std::string digest_key(const std::string& text) {
-    const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    return hex_bytes(digest.data(), digest.size());
-}
 
 std::string values_path(const EmulatorAddon& addon, const std::string& game) {
     const std::string& identity = addon.plugin_identity.empty() ? addon.folder : addon.plugin_identity;

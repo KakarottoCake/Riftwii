@@ -9,6 +9,7 @@
 #include "riftwii/textlines.hpp"
 
 #include "log.hpp"
+#include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -76,12 +77,7 @@ bool Save() {
     const std::string temp = std::string(kCodeModsPath) + ".part";
     const std::string old = std::string(kCodeModsPath) + ".old";
     const std::string text = serialize_code_mods(g_answers, g_crash_logs);
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    bool ok = f != nullptr;
-    if (f) {
-        ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        ok = std::fclose(f) == 0 && ok;
-    }
+    bool ok = WriteWholeFile(temp, text.data(), text.size());
     struct stat st;
     const bool had = stat(kCodeModsPath, &st) == 0;
     if (ok && had) {

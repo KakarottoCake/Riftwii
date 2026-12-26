@@ -9,7 +9,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -18,6 +17,7 @@
 #include "i18n.hpp"
 #include "log.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "rtvsd.h"
 #include "usbcatalog.hpp"
@@ -30,11 +30,6 @@ constexpr std::uint64_t kPartBytes = 4000ull << 20;  // as 7-Zip splits them
 constexpr std::size_t kMaxItems = 60000;
 // Room left for what the game writes (replays, custom stages, settings).
 constexpr std::uint64_t kSpareMin = 128ull << 20, kSpareMax = 512ull << 20;
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 bool stat_of(const std::string& path, struct stat& st) { return stat(path.c_str(), &st) == 0; }
 
@@ -53,8 +48,8 @@ std::vector<std::string> top_names() {
 
 // What a Mac or Windows leaves beside a build's files.
 bool junk(const std::string& name) {
-    return name.compare(0, 2, "._") == 0 || name == ".DS_Store" || lower(name) == "thumbs.db" ||
-           lower(name) == "desktop.ini";
+    return name.compare(0, 2, "._") == 0 || name == ".DS_Store" || path_fold_case(name) == "thumbs.db" ||
+           path_fold_case(name) == "desktop.ini";
 }
 
 // Everything under the card path `path` ("/Project+"), folders and files.
@@ -129,7 +124,7 @@ std::string image_name(const std::string& top) {
         out.push_back(c);
     }
     while (!out.empty() && (out.back() == '.' || out.back() == ' ')) out.pop_back();
-    if (out.empty() || lower(out) == "sd") out = "build";  // sd.raw is the card of old
+    if (out.empty() || path_fold_case(out) == "sd") out = "build";  // sd.raw is the card of old
     return out + ".raw";
 }
 
@@ -249,7 +244,7 @@ bool plan_make(const std::string& key, const std::string& game_id, VsdMakePlan& 
     const std::vector<std::string> names = top_names();
     std::string named;  // the first folder named that is not the build's own
     for (const std::string& folder : riftwii::vsd_gct_folders(gct)) {
-        const std::string l = lower(folder);
+        const std::string l = path_fold_case(folder);
         // Never the card's own folders, nor another game's whole save folder.
         if (l == "riftwii" || l == "private" || l == "apps" || l == "wbfs" || l == "games" || l == "riivolution" ||
             l == "wad")
@@ -302,7 +297,7 @@ bool plan_make(const std::string& key, const std::string& game_id, VsdMakePlan& 
     }
 
     // A root build ("codes") takes the name of the folder its codes name.
-    out.image = image_name(lower(top) == "codes" && !named.empty() ? named : top);
+    out.image = image_name(path_fold_case(top) == "codes" && !named.empty() ? named : top);
     out.parts = out.plan.image_bytes > riftwii::kVsdMaxFileBytes
                     ? static_cast<unsigned>((out.plan.image_bytes + kPartBytes - 1) / kPartBytes)
                     : 0;
