@@ -401,6 +401,8 @@ $(RVZOUT)/rt_zstd.o: private ZSTDFLAGS += -flto=auto
 # stack audit uses these .su files rather than host pointer sizes.
 $(FAULTOBJS) $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf: private CFLAGS += -fstack-usage
 $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
+# The signing blob is built without LTO, so it is in neither list.
+$(SIGNOBJS) $(SIGNOUT)/riftwii_sign.elf $(SIGNOUT)/riftwii_sign_alt.elf: Makefile.runtime
 
 # The seventeen pad builds with LTO too (phase 3 diet): each build seen whole
 # saves 2 to 6 KB of the game's memory. Two objects stay out: the entry

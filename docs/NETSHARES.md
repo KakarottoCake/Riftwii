@@ -441,6 +441,10 @@ Limits:
   repeated interim replies and empty directory pages are bounded too.
 - Four clients can be connected at once. Each client belongs to one
   thread. Share operations are read-only; no server files are changed.
+- Don't change a game's image on the server while it is being played. The
+  file is checked again when the game's own connection opens it, not after
+  that, and the open lets others write to it. A signature shows that the
+  server sent the data, not that the image is still the same one.
 - NFS file handles are at most 64 bytes. RPC replies use one record
   fragment and the requested TYPE, SIZE and TIME_MODIFY attributes.
 
