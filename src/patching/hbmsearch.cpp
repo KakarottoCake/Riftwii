@@ -778,6 +778,38 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
     return matches == 1 ? found : 0;
 }
 
+namespace {
+
+// The channel's entry in a table of words, as WPAD's functions take it: the
+// channel times 4 in a register (indexes_channel), then an `lwzx` by it.
+// loads_entry() before the word's regs.step(), step() after it.
+class ChannelIndex {
+public:
+    // Whether `insn` loads the channel's entry (CodeRabbit CLI: a load by
+    // another register isn't the channel's). `table` gets the table's
+    // address, 0 when not known. As its base, rA = 0 means zero, not r0
+    // (CodeRabbit, #29).
+    bool loads_entry(const RegTrack& regs, std::uint32_t insn, std::uint32_t& table) {
+        made_here_ = indexes_channel(insn, regs.copies(3));
+        const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+        const int a = static_cast<int>(reg_a(insn)), b = static_cast<int>((insn >> 11) & 31u);
+        if (!lwzx || a == 0 || reg_ < 0 || (a != reg_ && b != reg_)) return false;
+        table = regs.address(static_cast<unsigned>(b == reg_ ? a : b));
+        return true;
+    }
+    void step(const RegTrack& regs, std::size_t k, std::uint32_t insn) {
+        if (made_here_) reg_ = static_cast<int>(reg_a(insn));
+        else if (reg_ >= 0 && regs.clobbers(k, static_cast<unsigned>(reg_))) reg_ = -1;
+    }
+    bool made_here() const { return made_here_; }
+
+private:
+    int reg_ = -1;
+    bool made_here_ = false;
+};
+
+}  // namespace
+
 WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
     constexpr std::size_t kMaxWords = 64;
     constexpr unsigned kSmallData = 13;  // r13, the small-data base
@@ -792,7 +824,7 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
         regs.follow(3);
         regs.follow(4);
         bool index = false, one = false, stores_block = false;
-        int channel_index = -1;  // the register holding the channel times 4 (`slwi rX,rChannel,2`)
+        ChannelIndex channel_index;
         int block = -1;          // the register the channel's control block was loaded into, by that index
         int normalized = -1;     // the register holding the command as 0 or 1 (`neg`, then `srwi` by 31)
         int negated = -1;        // a register holding the command's negation, waiting for its `srwi`
@@ -803,19 +835,13 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             // The registers as this instruction finds them.
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t command = regs.copies(4) & ~(1u << 4);
             const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const bool indexes = indexes_channel(insn, channel);
-            index = index || indexes;
-            // The block is the `lwzx` that takes that index (CodeRabbit CLI:
-            // a table load by another register isn't the channel's block).
-            // As its base, rA = 0 means zero, not r0 (CodeRabbit, #29).
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
             const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool index_as_base = a != 0 && static_cast<int>(a) == channel_index;
-            const bool block_load = lwzx && channel_index >= 0 && (rb == channel_index || index_as_base);
+            std::uint32_t table = 0;
+            const bool block_load = channel_index.loads_entry(regs, insn, table);
             if (block_load) block = static_cast<int>(d);
+            index = index || channel_index.made_here();
             // `cmplwi rC,1` on the command's copy.
             if (opcode(insn) == 10 && ((insn >> 23) & 7u) == 0 && (insn & 0xFFFFu) == 1u && ((command >> a) & 1u))
                 one = true;
@@ -857,10 +883,7 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
             // (or a `neg` over it) leaves no 0 or 1 behind (CodeRabbit CLI).
             if (negated >= 0 && !folds && regs.clobbers(k, static_cast<unsigned>(negated))) negated = -1;
             if (normalized >= 0 && !normalizes && regs.clobbers(k, static_cast<unsigned>(normalized))) normalized = -1;
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
@@ -896,7 +919,7 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
         regs.follow(5);  // callback
         bool has_block = false, has_speaker_reg = false, has_enable = false, has_mute = false;
         bool has_no_ctrl = false, has_busy = false, has_cmd_zero = false, calls_cb = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         int block = -1;
         std::uint32_t table = 0;
         std::int32_t field_offset[32] = {};
@@ -905,28 +928,15 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
         bool ctr_from_cb = false;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t command = regs.copies(4);
             const std::uint32_t callback = regs.copies(5);
             const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
             std::uint32_t loaded_table = 0;
-            bool block_load = false;
-            if (lwzx && channel_index >= 0) {
-                if (rb == channel_index && a != 0) {
-                    loaded_table = regs.address(a);
-                    block_load = true;
-                } else if (a != 0 && static_cast<int>(a) == channel_index) {
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                    block_load = true;
-                }
-            }
+            const bool block_load = channel_index.loads_entry(regs, insn, loaded_table);
             if (block_load) {
                 block = static_cast<int>(d);
                 has_block = true;
-                if (loaded_table != 0 && table == 0) table = loaded_table;
+                if (table == 0) table = loaded_table;
             }
             // Record word fields loaded from the control block before the command switch.
             const bool loads_field = opcode(insn) == 32 && block >= 0 && static_cast<int>(a) == block &&
@@ -953,10 +963,7 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
             if (insn == kBctrl && ctr_from_cb) calls_cb = true;
 
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
@@ -996,7 +1003,7 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
         regs.follow(5);  // length
         bool has_block = false, has_len_shift = false, has_report = false, has_payload = false;
         bool has_cmp_neg1 = false, returns_neg1 = false, returns_neg2 = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         std::uint32_t table = 0;
         std::uint32_t helper = 0;
         bool two_helpers = false;
@@ -1004,18 +1011,11 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             const std::uint32_t channel = regs.copies(3);
             const std::uint32_t length = regs.copies(5);
-            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            if (lwzx && channel_index >= 0) {
-                if (rb == channel_index && a != 0) {
-                    has_block = true;
-                    if (table == 0) table = regs.address(a);
-                } else if (a != 0 && static_cast<int>(a) == channel_index) {
-                    has_block = true;
-                    if (table == 0) table = regs.address(static_cast<unsigned>(rb));
-                }
+            const std::uint32_t d = reg_d(insn);
+            std::uint32_t loaded_table = 0;
+            if (channel_index.loads_entry(regs, insn, loaded_table)) {
+                has_block = true;
+                if (table == 0) table = loaded_table;
             }
             // `rlwinm rA,rLen,3,24,28`: packs stream length into report 0x18's upper 5 bits.
             if ((insn & 0xFC00FFFFu) == 0x54001E38u && ((length >> d) & 1u)) has_len_shift = true;
@@ -1035,10 +1035,7 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
                 }
             }
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
         }
         if (!(has_block && has_len_shift && has_report && has_payload && has_cmp_neg1 && returns_neg1 && returns_neg2))
             return;
@@ -1069,22 +1066,15 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
         bool has_block = false, has_cmp_neg1 = false, calls_helper = false;
         bool returns_zero = false, returns_one = false, returns_error = false;
         bool has_no_dev = false, has_queue_limit = false, has_buf_limit = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
             const std::uint32_t channel = regs.copies(3);
-            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
-            const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            if (lwzx && channel_index >= 0) {
-                std::uint32_t loaded_table = 0;
-                if (rb == channel_index && a != 0)
-                    loaded_table = regs.address(a);
-                else if (a != 0 && static_cast<int>(a) == channel_index)
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                if (send.block_table == 0 || loaded_table == send.block_table) has_block = true;
-            }
+            const std::uint32_t d = reg_d(insn);
+            std::uint32_t loaded_table = 0;
+            if (channel_index.loads_entry(regs, insn, loaded_table) &&
+                (send.block_table == 0 || loaded_table == send.block_table))
+                has_block = true;
             if (is_cmpwi(insn, -1)) has_cmp_neg1 = true;
             if (is_li(insn, 0) && d == 3) returns_zero = true;
             if (is_li(insn, 1) && d == 3) returns_one = true;
@@ -1106,10 +1096,7 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
                 if (cmplwi && (insn & 0xFFFFu) == 10u) has_buf_limit = true;
             }
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
         }
         const bool busy_ok = send.busy_helper != 0 ? calls_helper : (has_no_dev && has_queue_limit && has_buf_limit);
         if (!(has_block && has_cmp_neg1 && busy_ok && returns_zero && returns_one && !returns_error)) return;
@@ -1137,28 +1124,19 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
         regs.follow(3);  // channel
         bool has_block = false, loaded_enabled = false, returned_enabled = false;
         bool has_compare = false, has_non_stack_store = false, has_other_block_load = false;
-        int channel_index = -1;
+        ChannelIndex channel_index;
         int block = -1;
         int result_reg = -1;
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
-            const std::uint32_t channel = regs.copies(3);
             const std::uint32_t op = opcode(insn), d = reg_d(insn), a = reg_a(insn);
             const int rb = static_cast<int>((insn >> 11) & 31u);
-            const bool indexes = indexes_channel(insn, channel);
-            const bool lwzx = op == 31 && ((insn >> 1) & 0x3FFu) == 23;
-            bool block_load = false;
-            if (lwzx && channel_index >= 0) {
-                std::uint32_t loaded_table = 0;
-                if (rb == channel_index && a != 0)
-                    loaded_table = regs.address(a);
-                else if (a != 0 && static_cast<int>(a) == channel_index)
-                    loaded_table = regs.address(static_cast<unsigned>(rb));
-                if (loaded_table == control.block_table) {
-                    has_block = true;
-                    block = static_cast<int>(d);
-                    block_load = true;
-                }
+            std::uint32_t loaded_table = 0;
+            const bool block_load =
+                channel_index.loads_entry(regs, insn, loaded_table) && loaded_table == control.block_table;
+            if (block_load) {
+                has_block = true;
+                block = static_cast<int>(d);
             }
             if (op == 10 || op == 11 || (op == 31 && (((insn >> 1) & 0x3FFu) == 0 || ((insn >> 1) & 0x3FFu) == 32)))
                 has_compare = true;
@@ -1183,10 +1161,7 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
             if (is_mr && a == 3 && result_reg >= 0 && static_cast<int>(d) == result_reg) r3_set_here = true;
 
             regs.step(k);
-            if (indexes)
-                channel_index = static_cast<int>(a);
-            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
-                channel_index = -1;
+            channel_index.step(regs, k, insn);
             if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
                 !epilogue_restore(r.bytes, k, end))
                 block = -1;
