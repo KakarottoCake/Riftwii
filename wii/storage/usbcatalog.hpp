@@ -237,6 +237,9 @@ std::string GameCubeRescanMessage();
 // RVZ's entry only spares the Wii scan from opening it: the GameCube scan
 // still opens an RVZ for its playability verdict.
 void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified);
+// On a FAT32 partition of the drive, the only kind RiftWii writes to.
+bool usb_file_on_fat32(const std::string& path);
+// That, and the drive may be written to now (usb_drive_read_only below).
 bool usb_file_writable(const std::string& path);
 // The drive had to be closed and opened again (it was unplugged, say), so
 // nothing is written to it until the next scan (docs/USB_SCAN.md).

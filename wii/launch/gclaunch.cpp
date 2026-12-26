@@ -1114,6 +1114,12 @@ void find_second_disc(GcImage& image) {
          image.disc2_path.c_str());
 }
 
+// Why a memory card file on a drive that was closed and opened again is not
+// saved to: the game writes to the sectors that the list from before gives.
+std::string usb_card_rescan_message() {
+    return tr("RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.");
+}
+
 // A game or a pack on the USB drive: the image's pieces through the
 // menu's view of the drive (libogc's USB driver, IOS 58 only), then the
 // reload into a d2x cIOS whose USB device the game's loader reads the
@@ -1152,6 +1158,13 @@ bool ready_usb(GcImage& image, const UsbCheck& pack_check, std::string& error) {
     std::uint64_t size = 0;
     if (check_path.empty() || !read_usb_range(check_path, 0, first, sizeof(first), size)) {
         error = "cannot read " + (check_path.empty() ? std::string("the USB drive") : check_path);
+        return false;
+    }
+    // The menu's last read of the drive was the one above. Any read since the
+    // card was checked may have closed and opened the drive again, and the
+    // game writes to the card's sectors without asking the menu.
+    if (GcImageOnUsb(image.external_card_path) && usb_drive_read_only()) {
+        error = usb_card_rescan_message();
         return false;
     }
     ImageGame game;  // what image_cios_order goes by
@@ -1355,8 +1368,10 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         std::uint64_t mapped_bytes = 0;
         const bool card_usb = GcImageOnUsb(image.external_card_path);
         if (card_usb && !usb_file_writable(image.external_card_path)) {
-            error = usb_drive_read_only()
-                ? tr("RiftWii lost the USB drive for a moment and opened it again. To save to it, use Look for games again first.")
+            // A scan makes a drive that was opened again writable, never an
+            // NTFS or exFAT one.
+            error = usb_file_on_fat32(image.external_card_path)
+                ? usb_card_rescan_message()
                 : tr("This memory card needs a FAT32 drive so the game can save to it.");
             return false;
         }

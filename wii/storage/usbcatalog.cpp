@@ -464,7 +464,9 @@ bool is_mass_storage(const usb_device_entry& entry, bool& no_interface) {
     return storage;
 }
 
-// Reopens the picked drive by what it is, after it went away.
+// Reopens the picked drive by what it is, after it went away. The scan's
+// deadline is checked between drives; it can't end a device list that IOS
+// itself never returns (docs/USB_SCAN.md).
 bool reopen_picked() {
     if (!g_picked.known) return false;
     if (g_picked.open) USBStorage_Close(&g_picked.handle);
@@ -2633,13 +2635,17 @@ bool write_usb_file_range(const std::string& path, std::uint64_t offset, const s
     return length == 0;
 }
 
+bool usb_file_on_fat32(const std::string& path) {
+    UsbLocked locked;
+    const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
+    return volume && std::strcmp(volume->kind(), "FAT32") == 0;
+}
+
 bool usb_file_writable(const std::string& path) {
     UsbLocked locked;
     // Also for a game that saves to the file's sectors itself: they come from
     // the list read before the drive was closed and opened again.
-    if (g_mounted_usb.read_only()) return false;
-    const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
-    return volume && std::strcmp(volume->kind(), "FAT32") == 0;
+    return !g_mounted_usb.read_only() && usb_file_on_fat32(path);
 }
 
 bool usb_drive_read_only() {
