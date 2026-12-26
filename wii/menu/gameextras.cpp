@@ -431,10 +431,12 @@ bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
         return false;
     }
     const std::string text = serialize_home_order(order);
-    // Only what ReadHomeOrderFile reads back counts as saved: a longer file
-    // (120 apps with very long folder names) would lose its end at the
-    // next start, so the file on the card stays as it was.
-    if (text.size() > kHomeOrderMaxBytes) {
+    // Homebrew's list: only what ReadHomeOrderFile reads back counts as
+    // saved. A longer file (120 apps with very long folder names) would lose
+    // its end at the next start, so the file on the card stays as it was.
+    // Home's own list is written as before: its first 64 KiB come back,
+    // and a move near the front is kept.
+    if (list == OrderList::Homebrew && text.size() > kHomeOrderMaxBytes) {
         logf("Home order: %s would be %u KiB, more than the %u KiB read back, so it is left as it was and the "
              "new order lasts until RiftWii closes\n",
              path, static_cast<unsigned>((text.size() + 1023) >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));

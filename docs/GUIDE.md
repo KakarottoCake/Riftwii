@@ -352,7 +352,9 @@ the pointer, move it with the D-pad, press A to put it down, or B to cancel.
 **Settings > Home > Home order > Your order** keeps that order. Homebrew
 apps move the same way. They keep an order of their own, so moving one
 doesn't move apps in Favorites. Moving a tile while Home is in another
-order switches it to Your order. Moving is unavailable on the shelf,
+order switches it to Your order. A game's move starts from the order you
+see. An app's move brings back the order you gave your games and
+Favorites before. Moving is unavailable on the shelf,
 carousel and 3D ring, in searches and in Recently played, and the Disc
 Channel stays first. Pressing B and A there shows a note that says why.
 
