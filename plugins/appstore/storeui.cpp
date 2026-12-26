@@ -808,8 +808,10 @@ private:
             return tr("{1} of {2} files", std::to_string(p.done), std::to_string(p.total));
         return "";
     }
-    // Whether Stop is still taken: until the files start moving in.
+    // Whether Stop is still taken: while it waits for another download to
+    // end, and until the files start moving in.
     bool CanStop() const {
+        if (store_.Waiting()) return true;
         const InstallStage stage = store_.progress.Read().stage;
         return stage == InstallStage::Download || stage == InstallStage::Check || stage == InstallStage::Unpack;
     }
