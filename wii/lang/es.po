@@ -4945,7 +4945,7 @@ msgid "The Wii did not allow this change. Nothing was changed. See session.log f
 msgstr "La Wii no permitió este cambio. No se ha cambiado nada. Consulta session.log."
 
 msgid "The action could not be done. Nothing was changed. See session.log for details."
-msgstr "No se pudo hacer. No se ha cambiado nada. Consulta session.log."
+msgstr "No se pudo completar la operación. No se ha cambiado nada. Consulta session.log."
 
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "No se pudo terminar. Una partida puede haberse copiado parcialmente. Las copias siguen en la carpeta de NAND emulada. Consulta session.log."

@@ -429,8 +429,10 @@ bool nand_staging_path(const Location& to, Location& result, std::string& error)
 // lets RiftWii give new files the attributes they will need. Which user IOS
 // runs RiftWii as depends on how it was started, and the answer on that. The
 // log has the facts either way. Each set of attributes is tried once.
+// `failure` becomes Refused only when IOS refused the attributes themselves;
+// a test file that can't be made, read or removed is another reason.
 bool wii_takes_files(const std::vector<Attributes>& wanted, EmuNandFailure& failure, std::string& error) {
-    failure = EmuNandFailure::Refused;
+    failure = EmuNandFailure::Unchanged;
     for (auto at = wanted.begin(); at != wanted.end(); ++at) {
         if (std::find(wanted.begin(), at, *at) != at) continue;
         Location temp;
@@ -440,10 +442,10 @@ bool wii_takes_files(const std::vector<Attributes>& wanted, EmuNandFailure& fail
         const bool ok = try_nand_owner(nand, temp.path, *at, trial, error);
         if (ok || trial.asked) logf("Emulated NAND: %s.\n", describe_nand_owner_trial(trial).c_str());
         if (ok) continue;
+        if (trial.asked && trial.result < 0) failure = EmuNandFailure::Refused;
         error += "; nothing was changed";
         return false;
     }
-    failure = EmuNandFailure::Unchanged;
     return true;
 }
 
@@ -922,21 +924,26 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
         if (into_wii) {
             if (!room_on_wii(incoming, previous, error)) return false;
             // A file already there keeps its attributes; a new one gets the
-            // title's.
+            // title's. A folder counts only when make_directory will create
+            // it or give it another owner: a copy that changes no owner must
+            // not be refused for one.
             std::vector<Attributes> wanted;
             for (const Node& node : incoming.nodes) {
-                if (node.directory) continue;
-                Attributes file = attributes;
+                Attributes needed = attributes;
                 const std::string path = child(destination, node.relative).path;
                 const bool there = std::any_of(previous.nodes.begin(), previous.nodes.end(),
                     [&](const Node& old) { return old.relative == node.relative; });
-                const s32 read = there ? WiiNand().get_attributes(path, file) : 0;
+                const s32 read = there ? WiiNand().get_attributes(path, needed) : 0;
                 if (read < 0) {
                     error = "could not read the permissions of " + path + nand_call_error("ISFS_GetAttr", read);
                     return false;
                 }
-                if (std::find(wanted.begin(), wanted.end(), file) != wanted.end()) continue;
-                if (!try_push_back(wanted, file)) {
+                if (node.directory) {
+                    if (there && needed.owner == attributes.owner && needed.group == attributes.group) continue;
+                    needed = attributes;
+                }
+                if (std::find(wanted.begin(), wanted.end(), needed) != wanted.end()) continue;
+                if (!try_push_back(wanted, needed)) {
                     error = "there is not enough memory to check the save's owners";
                     return false;
                 }

@@ -5,7 +5,8 @@
 // Putting a file in the Wii's memory for the title that owns it, one step
 // at a time, with every step's failure named (wii/storage/emunandmanage.cpp).
 // The calls to IOS go through NandFiles, so the host tests run the same
-// steps against a file system that keeps IOS's rules.
+// steps against a made-up file system. Its rules on owners and renames are
+// Dolphin's reading of IOS, not a Wii's answers.
 #include <cstddef>
 #include <cstdint>
 #include <string>

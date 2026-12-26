@@ -4,8 +4,8 @@
 // (riftwii/nandwrite.hpp), against a made-up file system. Its rules on
 // owners and renames, and its error numbers, are Dolphin's reading of IOS,
 // not a Wii's answers; who may open or rename a file is not modelled.
-// (The order until December 2026, the owner given after the writing, fails
-// against the same rules in tests/emunandio_tests.cpp.)
+// It refuses a new owner for a file that has something in it, so the copies
+// that must succeed here fail if the owner is ever given after the writing.
 #include <algorithm>
 #include <cstring>
 #include <iostream>

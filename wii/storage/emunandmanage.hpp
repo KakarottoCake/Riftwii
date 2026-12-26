@@ -24,10 +24,14 @@ enum class EmuNandAction {
     MiisToEmulated, MiisToWii, RemoveSettings
 };
 
-// How far a request that failed came. A backup may have been made in any of
-// them but Refused; it is not counted as a change.
+// How far a request that failed came. "Changed" is about what the request
+// was to change: until Started, every save, Mii database, title and settings
+// file is as it was, in the Wii's memory and on the card. Not counted: a
+// backup, empty folders made on the card for a copy, and temporary files
+// (RiftWii's /tmp/riftwii on the Wii, its own names on the card). With
+// Refused there is no backup and no new folder on the card either.
 enum class EmuNandFailure {
-    Refused,    // the Wii does not let RiftWii write there; found out before anything was changed
+    Refused,    // IOS refused the owner or permissions a copy needs, on a test file before anything else
     Unchanged,  // stopped for another reason before anything was changed
     Started     // stopped after changes began, or perhaps during the first
 };
