@@ -4267,11 +4267,16 @@ static int ShowPopupSafeFirst(const std::string& title, const std::string& body,
 // One turn of a loop that waits for the player with the GUI running, 20 ms.
 // The tick says the menu still answers: without it MenuWatchdog takes a wait
 // of over 4 seconds for a frozen menu, and RESET or HOME for the way out of
-// it, to the Wii Menu.
+// it, to the Wii Menu. Only a new frame counts: with the GUI thread stuck, no
+// button reaches what is waited for, and the watchdog is the only way out.
 static void WaitForPlayer()
 {
+	static u32 frameSeen = 0;
 	usleep(20000);
-	g_menuTick = gettime();
+	if (FrameTimer != frameSeen) {
+		frameSeen = FrameTimer;
+		g_menuTick = gettime();
+	}
 	RestartIfOutOfMemory();
 }
 
