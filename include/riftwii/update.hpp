@@ -47,8 +47,8 @@ bool update_pack_memory_size(unsigned long long pack_bytes, std::size_t tls_byte
 bool riftwii_release_asset_url(const std::string& url);
 
 // The first asset named `name` in a GitHub API answer, with decoded strings; a missing or null
-// digest/size stays empty/0 while any other present digest/size refuses the asset. False when
-// malformed, unmatched, or refused, with `out` unchanged.
+// digest/size stays empty/0 while any other present digest/size refuses the asset, as does a
+// size of 4 GiB or more. False when malformed, unmatched, or refused, with `out` unchanged.
 bool release_asset_from_json(const std::string& json, const std::string& name, ReleaseAsset& out);
 
 // Compare YYMM or YYMM-N, with an optional v prefix. Returns -1, 0 or 1.

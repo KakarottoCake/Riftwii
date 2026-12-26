@@ -5,12 +5,13 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
-#include <limits>
 #include <string_view>
 #include <vector>
 
-#include "riftwii/pluginfile.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/jsonreader.hpp"
+#include "riftwii/pluginfile.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
@@ -33,291 +34,75 @@ bool update_pack_memory_size(unsigned long long pack_bytes, std::size_t tls_byte
 
 namespace {
 
-bool blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+// Calls member(key) with the reader at each member's value, which it reads
+// or skips.
+template <typename Member>
+bool read_object(JsonReader& reader, Member member) {
+    if (!reader.take('{')) return false;
+    if (reader.take('}')) return true;
+    do {
+        std::string key;
+        if (!reader.string(key) || !reader.take(':') || !member(key)) return false;
+    } while (reader.take(','));
+    return reader.take('}');
+}
 
-// Walk structure without allocating skipped values (an uploader or release
-// body can be large). Depth is bounded because API answers are untrusted.
-class JsonReader {
-public:
-    explicit JsonReader(std::string_view text) : text_(text) {}
-
-    void skip_space() {
-        while (at_ < text_.size() && blank(text_[at_])) ++at_;
-    }
-
-    bool take(char c) {
-        skip_space();
-        if (at_ == text_.size() || text_[at_] != c) return false;
-        ++at_;
-        return true;
-    }
-
-    bool done() {
-        skip_space();
-        return at_ == text_.size();
-    }
-
-    bool string(std::string_view& out) {
-        skip_space();
-        const std::size_t start = at_;
-        if (!take('"')) return false;
-        while (at_ < text_.size()) {
-            const unsigned char c = static_cast<unsigned char>(text_[at_++]);
-            if (c == '"') {
-                out = text_.substr(start + 1, at_ - start - 2);
-                return true;
-            }
-            if (c < 0x20) return false;
-            if (c != '\\') continue;
-            if (at_ == text_.size()) return false;
-            const char escape = text_[at_++];
-            if (escape == 'u') {
-                for (unsigned i = 0; i < 4; ++i) {
-                    if (at_ == text_.size() || !std::isxdigit(static_cast<unsigned char>(text_[at_]))) return false;
-                    ++at_;
-                }
-            } else if (std::string_view("\"\\/bfnrt").find(escape) == std::string_view::npos) {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    bool value(std::string_view& out, unsigned depth = 0) {
-        if (depth > 12) return false;
-        skip_space();
-        if (at_ == text_.size()) return false;
-        const std::size_t start = at_;
-        const char first = text_[at_];
-        if (first == '"') {
-            std::string_view ignored;
-            if (!string(ignored)) return false;
-        } else if (first == '{' || first == '[') {
-            ++at_;
-            const char close = first == '{' ? '}' : ']';
-            if (!take(close)) {
-                for (;;) {
-                    std::string_view ignored;
-                    if (first == '{' && (!string(ignored) || !take(':'))) return false;
-                    if (!value(ignored, depth + 1)) return false;
-                    if (take(close)) break;
-                    if (!take(',')) return false;
-                }
-            }
-        } else {
-            while (at_ < text_.size() && !blank(text_[at_]) && text_[at_] != ',' &&
-                   text_[at_] != '}' && text_[at_] != ']')
-                ++at_;
-            if (at_ == start) return false;
-            const std::string_view token = text_.substr(start, at_ - start);
-            if (token != "true" && token != "false" && token != "null" && !number(token)) return false;
-        }
-        out = text_.substr(start, at_ - start);
-        return true;
-    }
-
-private:
-    static bool number(std::string_view token) {
-        std::size_t at = token[0] == '-' ? 1 : 0;
-        const auto digits = [&] {
-            const std::size_t start = at;
-            while (at < token.size() && token[at] >= '0' && token[at] <= '9') ++at;
-            return at != start;
-        };
-        if (at == token.size()) return false;
-        if (token[at] == '0') ++at;
-        else if (!digits()) return false;
-        if (at < token.size() && token[at] == '.') {
-            ++at;
-            if (!digits()) return false;
-        }
-        if (at < token.size() && (token[at] == 'e' || token[at] == 'E')) {
-            ++at;
-            if (at < token.size() && (token[at] == '+' || token[at] == '-')) ++at;
-            if (!digits()) return false;
-        }
-        return at == token.size();
-    }
-
-    std::string_view text_;
-    std::size_t at_ = 0;
+struct AssetEntry {
+    std::string name;
+    ReleaseAsset asset;
+    bool refused = false;  // a digest or size GitHub wouldn't send
 };
 
-// Only immediate members count: uploader.name is not the asset's name.
-// The whole document is validated first, so these walks can stop at a match.
-bool member(std::string_view object, const char* wanted, std::string_view& out) {
-    JsonReader reader(object);
-    if (!reader.take('{') || reader.take('}')) return false;
-    do {
-        std::string_view key;
-        std::string_view value;
-        if (!reader.string(key) || !reader.take(':') || !reader.value(value)) return false;
-        if (key == wanted) {
-            out = value;
+// One entry of the release's "assets". An uploader's own members are
+// skipped with it, so they never count as the asset's.
+bool read_asset(JsonReader& reader, AssetEntry& entry) {
+    constexpr int kMemberDepth = 3;
+    return read_object(reader, [&](const std::string& key) {
+        const char first = reader.peek();
+        if (key == "name" && first == '"') return reader.string(entry.name);
+        if (key == "browser_download_url" && first == '"') return reader.string(entry.asset.url);
+        if (first == 'n') return reader.skip_value(kMemberDepth);  // null: GitHub has none
+        if (key == "digest") {
+            std::string digest;
+            if (first != '"') {
+                entry.refused = true;
+                return reader.skip_value(kMemberDepth);
+            }
+            if (!reader.string(digest)) return false;
+            for (char& letter : digest) letter = ascii_lower(letter);
+            if (digest.compare(0, 7, "sha256:") == 0) entry.asset.sha256 = digest.substr(7);
+            if (!sha256_hex_ok(entry.asset.sha256)) entry.refused = true;
             return true;
         }
-    } while (reader.take(','));
-    return false;
+        if (key == "size") {
+            std::uint64_t size = 0;
+            bool whole = false;
+            if (!reader.number(size, whole)) return false;
+            if (!whole || size == 0) entry.refused = true;
+            entry.asset.size = size;
+            return true;
+        }
+        return reader.skip_value(kMemberDepth);
+    });
 }
 
-// The text between the quotes, with JSON escapes resolved to bytes.
-// A lone or reversed surrogate and a NUL character escape are malformed.
-bool decode_json_string(std::string_view raw, std::string& out) {
-    out.clear();
-    std::size_t at = 0;
-    const auto hex_value = [](char c, unsigned& v) {
-        if (c >= '0' && c <= '9') v = static_cast<unsigned>(c - '0');
-        else if (c >= 'a' && c <= 'f') v = static_cast<unsigned>(c - 'a' + 10);
-        else if (c >= 'A' && c <= 'F') v = static_cast<unsigned>(c - 'A' + 10);
-        else return false;
-        return true;
-    };
-    const auto unit_at = [&](std::size_t pos, unsigned& unit) {
-        if (pos + 4 > raw.size()) return false;
-        unit = 0;
-        for (unsigned i = 0; i < 4; ++i) {
-            unsigned v = 0;
-            if (!hex_value(raw[pos + i], v)) return false;
-            unit = unit * 16 + v;
-        }
-        return true;
-    };
-    const auto append_utf8 = [&](unsigned point) {
-        if (point < 0x80) {
-            out += static_cast<char>(point);
-        } else if (point < 0x800) {
-            out += static_cast<char>(0xc0 | (point >> 6));
-            out += static_cast<char>(0x80 | (point & 0x3f));
-        } else if (point < 0x10000) {
-            out += static_cast<char>(0xe0 | (point >> 12));
-            out += static_cast<char>(0x80 | ((point >> 6) & 0x3f));
-            out += static_cast<char>(0x80 | (point & 0x3f));
-        } else {
-            out += static_cast<char>(0xf0 | (point >> 18));
-            out += static_cast<char>(0x80 | ((point >> 12) & 0x3f));
-            out += static_cast<char>(0x80 | ((point >> 6) & 0x3f));
-            out += static_cast<char>(0x80 | (point & 0x3f));
-        }
-    };
-    while (at < raw.size()) {
-        const char c = raw[at];
-        if (c == '\\') {
-            if (at + 1 >= raw.size()) return false;
-            const char escape = raw[at + 1];
-            if (escape == '"') out += '"';
-            else if (escape == '\\') out += '\\';
-            else if (escape == '/') out += '/';
-            else if (escape == 'b') out += '\b';
-            else if (escape == 'f') out += '\f';
-            else if (escape == 'n') out += '\n';
-            else if (escape == 'r') out += '\r';
-            else if (escape == 't') out += '\t';
-            else if (escape == 'u') {
-                unsigned unit = 0;
-                if (!unit_at(at + 2, unit)) return false;
-                if (unit >= 0xd800 && unit <= 0xdbff) {
-                    if (at + 8 >= raw.size() || raw[at + 6] != '\\' || raw[at + 7] != 'u') return false;
-                    unsigned low = 0;
-                    if (!unit_at(at + 8, low)) return false;
-                    if (low < 0xdc00 || low > 0xdfff) return false;
-                    append_utf8(0x10000u + ((unit - 0xd800u) << 10) + (low - 0xdc00u));
-                    at += 12;
-                    continue;
-                }
-                if (unit >= 0xdc00 && unit <= 0xdfff) return false;
-                if (unit == 0) return false;
-                append_utf8(unit);
-                at += 6;
-                continue;
-            } else {
-                return false;
-            }
-            at += 2;
-            continue;
-        }
-        if (c == '"' || static_cast<unsigned char>(c) < 0x20) return false;
-        out += c;
-        ++at;
-    }
-    return true;
-}
-
-// A raw value decoded when it is a string; false when not a string or malformed.
-bool decode_string_value(std::string_view value, std::string& text) {
-    if (value.size() < 2 || value.front() != '"' || value.back() != '"') return false;
-    return decode_json_string(value.substr(1, value.size() - 2), text);
-}
-
-// A direct member decoded as a string; false when missing, not a string,
-// or malformed, so callers can tell a match from a refusal.
-bool member_text(std::string_view object, const char* key, std::string& text) {
-    std::string_view value;
-    if (!member(object, key, value)) return false;
-    return decode_string_value(value, text);
-}
-
-// The first asset named by the caller in one release, with decoded strings; a missing or null
-// digest/size stays empty/0 while any other present digest/size refuses the asset.
-bool release_asset(std::string_view release, const std::string& name, ReleaseAsset& out) {
-    std::string_view assets;
-    if (!member(release, "assets", assets)) return false;
-    JsonReader reader(assets);
-    if (!reader.take('[') || reader.take(']')) return false;
-    do {
-        std::string_view object;
-        std::string text;
-        if (!reader.value(object)) return false;
-        if (object.empty() || object.front() != '{') continue;
-        if (!member_text(object, "name", text) || text != name) continue;
-        ReleaseAsset asset;
-        if (!member_text(object, "browser_download_url", text) ||
-            !riftwii_release_asset_url(text)) return false;
-        asset.url = text;
-        std::string_view digest_value;
-        if (member(object, "digest", digest_value)) {
-            if (digest_value != "null") {
-                if (!decode_string_value(digest_value, text)) return false;
-                if (text.size() != 7 + 64 || text.compare(0, 7, "sha256:") != 0) return false;
-                asset.sha256.clear();
-                for (std::size_t i = 7; i < text.size(); ++i) {
-                    if (!std::isxdigit(static_cast<unsigned char>(text[i]))) return false;
-                    asset.sha256 += static_cast<char>(std::tolower(static_cast<unsigned char>(text[i])));
-                }
-            }
-        }
-        std::string_view size_value;
-        if (member(object, "size", size_value)) {
-            if (size_value != "null") {
-                if (size_value.empty()) return false;
-                for (const char c : size_value) {
-                    if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-                }
-                if (size_value.front() == '0') return false;
-                unsigned long long value = 0;
-                constexpr unsigned long long kMax = std::numeric_limits<unsigned long long>::max();
-                for (const char c : size_value) {
-                    const unsigned digit = static_cast<unsigned>(c - '0');
-                    if (value > (kMax - digit) / 10) return false;
-                    value = value * 10 + digit;
-                }
-                asset.size = value;
-            }
-        }
-        out = asset;
-        return true;
-    } while (reader.take(','));
-    return false;
+// Reads the whole answer: read_member gets each of the release's own
+// members, and nothing may follow the release.
+template <typename Member>
+bool read_release(const std::string& json, Member read_member) {
+    JsonReader reader(json.data(), json.size());
+    return read_object(reader, [&](const std::string& key) { return read_member(reader, key); }) && reader.at_end();
 }
 
 }  // namespace
 
 bool release_tag_from_json(const std::string& json, std::string& tag) {
-    JsonReader document(json);
-    std::string_view root;
-    if (!document.value(root) || !document.done()) return false;
-    if (root.front() != '{') return false;
     std::string text;
-    if (!member_text(root, "tag_name", text)) return false;
+    const bool read = read_release(json, [&](JsonReader& reader, const std::string& key) {
+        if (key == "tag_name" && text.empty() && reader.peek() == '"') return reader.string(text);
+        return reader.skip_value(1);
+    });
+    if (!read) return false;
     // Tags are stored and later appended to a GitHub API URL (releases look like "v2610-691"),
     // so only A-Z a-z 0-9 . _ + - pass.
     if (text.empty() || text.size() > 64) return false;
@@ -336,7 +121,11 @@ bool release_tag_from_json(const std::string& json, std::string& tag) {
 bool riftwii_release_asset_url(const std::string& url) {
     // Owner and repository names are not case-sensitive on GitHub.
     std::string lowered;
-    for (const char c : url) lowered += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char c : url) {
+        // No address has a blank or a control character; a NUL would cut it short later.
+        if (static_cast<unsigned char>(c) <= ' ') return false;
+        lowered += ascii_lower(c);
+    }
     static const char* const kReleaseFiles[] = {
         "https://github.com/kakarottocake/riftwii/releases/download/",
         "https://github.com/riftwii/riftwii/releases/download/",
@@ -356,10 +145,24 @@ bool riftwii_release_asset_url(const std::string& url) {
 }
 
 bool release_asset_from_json(const std::string& json, const std::string& name, ReleaseAsset& out) {
-    JsonReader document(json);
-    std::string_view root;
-    if (!document.value(root) || !document.done()) return false;
-    return root.front() == '{' && release_asset(root, name, out);
+    AssetEntry found;
+    const bool read = read_release(json, [&](JsonReader& reader, const std::string& key) {
+        if (key != "assets" || !reader.take('[')) return reader.skip_value(1);
+        if (reader.take(']')) return true;
+        do {
+            AssetEntry entry;
+            if (reader.peek() != '{') {
+                if (!reader.skip_value(2)) return false;
+            } else if (!read_asset(reader, entry)) {
+                return false;
+            }
+            if (found.name.empty() && entry.name == name) found = entry;
+        } while (reader.take(','));
+        return reader.take(']');
+    });
+    if (!read || found.name.empty() || found.refused || !riftwii_release_asset_url(found.asset.url)) return false;
+    out = found.asset;
+    return true;
 }
 
 namespace {
